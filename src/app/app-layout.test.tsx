@@ -163,23 +163,33 @@ describe("AppNav", () => {
   // Owner's request, 2026-11-30: past the hero the sticky header shrinks to the three-star mark.
   it("shrinks to the three-star mark once the page's first section has scrolled under it, and back", () => {
     let heroBottom = 600;
+    let fullHeight = 115; // the full header; the compact one measures 60
     const rect = (bottom: number, height: number) => ({ top: bottom - height, bottom, height, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
     const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      if (this.tagName === "HEADER") return rect(115, 115);
+      if (this.tagName === "HEADER") { const h = this.classList.contains("twc-header--compact") ? 60 : fullHeight; return rect(h, h); }
       if (this.dataset.testid === "hero") return rect(heroBottom, 500);
       return rect(0, 0);
     });
     const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { cb(0); return 0; }); // runs at once, so nothing is left pending
+    const scrollTo = (bottom: number) => { heroBottom = bottom; act(() => { fireEvent.scroll(window); }); };
     try {
       renderWithQueries(<><AppNav /><main id="main"><section data-testid="hero" /></main></>, signedOut);
       const header = screen.getByRole("banner");
       expect(header.className).toBe("twc-header");
       expect(header.querySelector("img.twc-header__mark")!.getAttribute("width")).toBe("168"); // the canvas's mark-ink
-      heroBottom = 100;
-      act(() => { fireEvent.scroll(window); });
+      scrollTo(100);
       expect(header.className.split(" ")).toEqual(["twc-header", "twc-header--compact"]);
-      heroBottom = 400;
-      act(() => { fireEvent.scroll(window); });
+      scrollTo(110); // under the full header's 115px, though the compact one is only 60px tall: stays compact
+      expect(header.className).toContain("twc-header--compact");
+      scrollTo(400);
+      expect(header.className).toBe("twc-header");
+      // A narrow window's taller header (170px), compact, then widened to the desktop's 115px: the threshold follows.
+      fullHeight = 170;
+      act(() => { fireEvent(window, new Event("resize")); });
+      scrollTo(160);
+      expect(header.className).toContain("twc-header--compact");
+      fullHeight = 115;
+      act(() => { fireEvent(window, new Event("resize")); });
       expect(header.className).toBe("twc-header");
     } finally {
       spy.mockRestore();

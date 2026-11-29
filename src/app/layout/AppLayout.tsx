@@ -64,31 +64,42 @@ function Lockup() {
 /**
  * `true` once the page's first section (the hero, `#main`'s first child) has scrolled up under the header, so the sticky
  * header can shrink (`.twc-header--compact`, above 1100px only). The compact header keeps its full height in the flow
- * (twc.css adds the difference as margin, at once), so the switch never moves the page; the threshold is the full
- * header's height, measured while it is full, so it can't flicker. A header with no height (as in jsdom) stays full.
+ * (twc.css adds the difference as margin, at once), so the switch never moves the page; the threshold is always the
+ * full header's height (re-read after a resize), so it can't flicker. A header with no height (as in jsdom) stays full.
  */
 function useCompactHeader(ref: React.RefObject<HTMLElement | null>) {
   const [compact, setCompact] = React.useState(false);
   React.useEffect(() => {
     const header = ref.current;
     if (!header) return;
+    const COMPACT = "twc-header--compact";
     let frame = 0;
-    let full = 0; // the full header's height, measured only while it is full
+    let remeasure = true;
+    let full = 0; // the full header's height: measured at the start and after a resize, never while scrolling
+    // Measure the full header even while it is compact: drop the class for one synchronous layout (nothing paints in
+    // between) and put it back, so a width change (a phone's taller header, then a desktop's) is always re-read.
+    const measureFull = () => {
+      const was = header.classList.contains(COMPACT);
+      if (was) header.classList.remove(COMPACT);
+      full = header.getBoundingClientRect().height;
+      if (was) header.classList.add(COMPACT);
+    };
     const check = () => {
       frame = 0;
-      if (!header.classList.contains("twc-header--compact")) full = header.getBoundingClientRect().height;
+      if (remeasure || !full) { measureFull(); remeasure = false; }
       if (!full) return;
       const hero = document.querySelector("#main > *");
       const edge = hero ? hero.getBoundingClientRect().bottom : full * 3 - window.scrollY;
       setCompact(edge <= full);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(check); };
+    const onResize = () => { remeasure = true; schedule(); };
     check();
     window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
+    window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", onResize);
       if (frame) cancelAnimationFrame(frame);
     };
   }, [ref]);

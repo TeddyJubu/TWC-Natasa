@@ -40,7 +40,8 @@ function useBandFocus() {
   const before = useRef<number | null>(null); // scrollY before the first band opened
   const quiet = useRef(new WeakSet<HTMLDetailsElement>()); // bands this code closed itself: their toggle is no request
   return (el: HTMLDetailsElement) => {
-    if (quiet.current.has(el)) { quiet.current.delete(el); return; }
+    // A close this code made is no request, unless she reopened it before its toggle event arrived.
+    if (quiet.current.delete(el) && !el.open) return;
     const behavior: ScrollBehavior = reduced() ? "auto" : "smooth";
     const list = el.parentElement;
     if (el.open) {

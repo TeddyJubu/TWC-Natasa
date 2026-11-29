@@ -89,6 +89,17 @@ describe("/constellations", () => {
       bands[3].open = false;
       await toggled();
       expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 640 })); // before the first band opened
+      // A band closed for another one is reopened before that close's toggle event arrives.
+      bands[1].open = true;
+      await toggled();
+      bands[2].open = true;
+      await toggled(); // Brownstone Brooklyn's toggle ran and closed Western Queens; that close's event is still queued
+      expect(bands[1].open).toBe(false);
+      bands[1].open = true; // reopened at once
+      await toggled();
+      await toggled();
+      expect(into.mock.contexts.at(-1)).toBe(bands[1]); // handled as an open, not ignored as the quiet close
+      expect(bands.filter((b) => b.open)).toEqual([bands[1]]);
     } finally {
       scrollTo.mockRestore();
       delete (Element.prototype as Partial<Element>).scrollIntoView;
