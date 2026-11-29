@@ -160,6 +160,42 @@ describe("AppNav", () => {
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull(); // the links wrap below 1100px, no menu
   });
 
+  // Owner's request, 2026-11-30: past the hero the sticky header shrinks to the three-star mark.
+  it("shrinks to the three-star mark once the page's first section has scrolled under it, and back", () => {
+    let heroBottom = 600;
+    const rect = (bottom: number, height: number) => ({ top: bottom - height, bottom, height, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.tagName === "HEADER") return rect(115, 115);
+      if (this.dataset.testid === "hero") return rect(heroBottom, 500);
+      return rect(0, 0);
+    });
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { cb(0); return 0; }); // runs at once, so nothing is left pending
+    try {
+      renderWithQueries(<><AppNav /><main id="main"><section data-testid="hero" /></main></>, signedOut);
+      const header = screen.getByRole("banner");
+      expect(header.className).toBe("twc-header");
+      expect(header.querySelector("img.twc-header__mark")!.getAttribute("width")).toBe("168"); // the canvas's mark-ink
+      heroBottom = 100;
+      act(() => { fireEvent.scroll(window); });
+      expect(header.className.split(" ")).toEqual(["twc-header", "twc-header--compact"]);
+      heroBottom = 400;
+      act(() => { fireEvent.scroll(window); });
+      expect(header.className).toBe("twc-header");
+    } finally {
+      spy.mockRestore();
+      raf.mockRestore();
+    }
+  });
+
+  it("keeps the compact header's full height in the flow, above 1100px only", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/app/twc.css"), "utf8");
+    const block = css.slice(css.indexOf("@media (min-width: 1101px) {"));
+    // 18 + 81 + 16 = 115px full; 10 + 40 + 10 = 60px compact; the 55px margin makes up the difference.
+    expect(block).toMatch(/^@media \(min-width: 1101px\) \{[^@]*\.twc-header--compact \{ padding-block: 10px; margin-bottom: 55px;/);
+    expect(css).toMatch(/\.twc-header__mark \{ display: none;[^}]*height: 40px;/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.twc-header \{ transition: none; \}/);
+  });
+
   it("links Directory to /directory for everyone; that page decides who sees members", () => {
     for (const viewer of [signedOut[0][1], { signedIn: true, member: false, admin: false }, { signedIn: true, member: true, admin: false }]) {
       const { unmount } = renderWithQueries(<AppNav />, [[["viewer"], viewer]]);

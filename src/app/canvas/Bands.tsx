@@ -16,10 +16,11 @@ type Con = (typeof CONSTELLATIONS)[number];
 /** `cardHeading`: the profile cards' name level, one below the section's own heading (h3 under an h2, h2 under the h1). */
 export function Bands({ cardHeading = "h3" }: { cardHeading?: "h2" | "h3" }) {
   const roster = useQuery(rosterQuery).data;
+  const onToggle = useBandFocus();
   return (
     <div className="twc-cbands">
       {CONSTELLATIONS.map((c, i) => (
-        <Band key={c.short} c={c} no={i + 1} H={cardHeading} lead={roster?.leads[c.short]}
+        <Band key={c.short} c={c} no={i + 1} H={cardHeading} lead={roster?.leads[c.short]} onToggle={onToggle}
           members={(roster?.members ?? []).filter((m) => m.constellation === c.short && !m.founder)} />
       ))}
     </div>
@@ -28,9 +29,44 @@ export function Bands({ cardHeading = "h3" }: { cardHeading?: "h2" | "h3" }) {
 
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/**
+ * One band at a time takes the screen (owner's request, 2026-11-30): opening a band closes any other at once (no slide,
+ * so this one's place is final) and scrolls it up to sit just under the header (`scroll-margin-top` in
+ * twc-sections.css: the compact header's height above 1100px, the top of the window below it, where the header scrolls
+ * away). Closing it scrolls back to where the page was before the first band opened. The scroll is checked again once
+ * the sheet has finished opening, because near the end of the page there may not have been room for it yet.
+ */
+function useBandFocus() {
+  const before = useRef<number | null>(null); // scrollY before the first band opened
+  const quiet = useRef(new WeakSet<HTMLDetailsElement>()); // bands this code closed itself: their toggle is no request
+  return (el: HTMLDetailsElement) => {
+    if (quiet.current.has(el)) { quiet.current.delete(el); return; }
+    const behavior: ScrollBehavior = reduced() ? "auto" : "smooth";
+    const list = el.parentElement;
+    if (el.open) {
+      before.current ??= window.scrollY;
+      list?.querySelectorAll<HTMLDetailsElement>("details[open]").forEach((d) => {
+        if (d === el) return;
+        quiet.current.add(d);
+        d.classList.add("is-instant");
+        d.open = false;
+        void d.getBoundingClientRect(); // settle it closed before the slide comes back
+        d.classList.remove("is-instant");
+      });
+      const atTop = () => Math.abs(el.getBoundingClientRect().top - (parseFloat(getComputedStyle(el).scrollMarginTop) || 0)) < 2;
+      el.scrollIntoView?.({ block: "start", behavior });
+      window.setTimeout(() => { if (el.open && !atTop()) el.scrollIntoView?.({ block: "start", behavior }); }, 600);
+    } else if (!list?.querySelector("details[open]")) {
+      const y = before.current;
+      before.current = null;
+      if (y !== null) window.scrollTo({ top: y, behavior });
+    }
+  };
+}
+
 /** One constellation (canvas bands()): a native <details> folder whose sheet holds the words, the star chart and the
  *  sliding profile cards; a member's spark and card light up together (data-m), and a spark shows her card. */
-function Band({ c, no, lead, members, H }: { c: Con; no: number; H: "h2" | "h3"; lead?: string; members: RosterMember[] }) {
+function Band({ c, no, lead, members, H, onToggle }: { c: Con; no: number; H: "h2" | "h3"; lead?: string; members: RosterMember[]; onToggle: (el: HTMLDetailsElement) => void }) {
   const [hl, setHl] = useState<string | null>(null);
   const slider = useRef<HTMLDivElement>(null);
   const ids = members.map((_, i) => `${c.short.toLowerCase()}-${String(i + 1).padStart(2, "0")}`);
@@ -46,7 +82,7 @@ function Band({ c, no, lead, members, H }: { c: Con; no: number; H: "h2" | "h3";
   };
   const by = lead ?? c.led;
   return (
-    <details className={`twc-cband ${c.field}`}>
+    <details className={`twc-cband ${c.field}`} onToggle={(e) => onToggle(e.currentTarget)}>
       <summary>
         <span className="twc-cband__no">Nº{no}<b>{c.short}</b></span>
         <span className="twc-cband__name">{c.name}</span>
