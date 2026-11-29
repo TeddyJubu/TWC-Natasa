@@ -160,6 +160,52 @@ describe("AppNav", () => {
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull(); // the links wrap below 1100px, no menu
   });
 
+  // Owner's request, 2026-11-30: past the hero the sticky header shrinks to the three-star mark.
+  it("shrinks to the three-star mark once the page's first section has scrolled under it, and back", () => {
+    let heroBottom = 600;
+    let fullHeight = 115; // the full header; the compact one measures 60
+    const rect = (bottom: number, height: number) => ({ top: bottom - height, bottom, height, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.tagName === "HEADER") { const h = this.classList.contains("twc-header--compact") ? 60 : fullHeight; return rect(h, h); }
+      if (this.dataset.testid === "hero") return rect(heroBottom, 500);
+      return rect(0, 0);
+    });
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => { cb(0); return 0; }); // runs at once, so nothing is left pending
+    const scrollTo = (bottom: number) => { heroBottom = bottom; act(() => { fireEvent.scroll(window); }); };
+    try {
+      renderWithQueries(<><AppNav /><main id="main"><section data-testid="hero" /></main></>, signedOut);
+      const header = screen.getByRole("banner");
+      expect(header.className).toBe("twc-header");
+      expect(header.querySelector("img.twc-header__mark")!.getAttribute("width")).toBe("168"); // the canvas's mark-ink
+      scrollTo(100);
+      expect(header.className.split(" ")).toEqual(["twc-header", "twc-header--compact"]);
+      scrollTo(110); // under the full header's 115px, though the compact one is only 60px tall: stays compact
+      expect(header.className).toContain("twc-header--compact");
+      scrollTo(400);
+      expect(header.className).toBe("twc-header");
+      // A narrow window's taller header (170px), compact, then widened to the desktop's 115px: the threshold follows.
+      fullHeight = 170;
+      act(() => { fireEvent(window, new Event("resize")); });
+      scrollTo(160);
+      expect(header.className).toContain("twc-header--compact");
+      fullHeight = 115;
+      act(() => { fireEvent(window, new Event("resize")); });
+      expect(header.className).toBe("twc-header");
+    } finally {
+      spy.mockRestore();
+      raf.mockRestore();
+    }
+  });
+
+  it("keeps the compact header's full height in the flow, above 1100px only", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/app/twc.css"), "utf8");
+    const block = css.slice(css.indexOf("@media (min-width: 1101px) {"));
+    // 18 + 81 + 16 = 115px full; 10 + 40 + 10 = 60px compact; the 55px margin makes up the difference.
+    expect(block).toMatch(/^@media \(min-width: 1101px\) \{[^@]*\.twc-header--compact \{ padding-block: 10px; margin-bottom: 55px;/);
+    expect(css).toMatch(/\.twc-header__mark \{ display: none;[^}]*height: 40px;/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.twc-header \{ transition: none; \}/);
+  });
+
   it("links Directory to /directory for everyone; that page decides who sees members", () => {
     for (const viewer of [signedOut[0][1], { signedIn: true, member: false, admin: false }, { signedIn: true, member: true, admin: false }]) {
       const { unmount } = renderWithQueries(<AppNav />, [[["viewer"], viewer]]);

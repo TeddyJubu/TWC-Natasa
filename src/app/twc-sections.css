@@ -46,6 +46,12 @@
 .twc-cband__more p.body { font-size: 16px; max-width: 34ch; margin: 0 0 var(--twc-space-16); }
 .twc-cband::details-content { block-size: 0; overflow: clip; transition: block-size 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), content-visibility 0.45s allow-discrete; }
 .twc-cband[open]::details-content { block-size: auto; }
+/* An opened band scrolls up to sit just under the sticky header (Bands.tsx useBandFocus): the compact header is 60px
+   above 1100px; below it the header scrolls away, so the band meets the top of the window. A band closed because
+   another opened shuts at once (.is-instant), so the one opening doesn't slide while the page scrolls to it. */
+.twc-cband { scroll-margin-top: 0; }
+@media (min-width: 1101px) { .twc-cband { scroll-margin-top: 60px; } }
+.twc-cband.is-instant::details-content { transition: none; }
 @media (min-width: 1101px) { .twc-cband__more:has(> .twc-pf) { min-height: calc(1050px - 76px); } } /* no card row (a live band with no one to show): no empty sheet */
 @media (max-width: 1100px) {
   .twc-cband > summary { grid-template-columns: 1fr auto; padding: 14px var(--twc-gut) 16px; }

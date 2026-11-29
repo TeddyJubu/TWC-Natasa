@@ -65,6 +65,54 @@ describe("/constellations", () => {
     expect(main().querySelector(".twc-pf-card:not(.is-open)")).toBeNull();
     expect(main().querySelector("img[src^='/media/roster/']")).toBeNull();
   });
+
+  // Owner's request, 2026-11-30: an opened band takes the screen, just under the header; closing it goes back.
+  it("scrolls an opened band up under the header, keeps one open at a time, and on closing returns to where the page was", async () => {
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = into;
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    const toggled = () => new Promise((r) => setTimeout(r, 0)); // a <details> fires "toggle" in a later task
+    try {
+      show(Constellations);
+      const bands = [...main().querySelectorAll<HTMLDetailsElement>("details.twc-cband")];
+      Object.defineProperty(window, "scrollY", { configurable: true, value: 640 });
+      bands[0].open = true;
+      await toggled();
+      expect(into).toHaveBeenLastCalledWith(expect.objectContaining({ block: "start" }));
+      expect(into.mock.contexts.at(-1)).toBe(bands[0]);
+      Object.defineProperty(window, "scrollY", { configurable: true, value: 900 }); // scrolled while reading it
+      bands[3].open = true;
+      await toggled();
+      expect(bands.map((b) => b.open)).toEqual([false, false, false, true, false]);
+      expect(into.mock.contexts.at(-1)).toBe(bands[3]);
+      expect(scrollTo).not.toHaveBeenCalled(); // closing North Brooklyn for it was no request to go back
+      bands[3].open = false;
+      await toggled();
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 640 })); // before the first band opened
+      // A band closed for another one is reopened before that close's toggle event arrives.
+      bands[1].open = true;
+      await toggled();
+      bands[2].open = true;
+      await toggled(); // Brownstone Brooklyn's toggle ran and closed Western Queens; that close's event is still queued
+      expect(bands[1].open).toBe(false);
+      bands[1].open = true; // reopened at once
+      await toggled();
+      await toggled();
+      expect(into.mock.contexts.at(-1)).toBe(bands[1]); // handled as an open, not ignored as the quiet close
+      expect(bands.filter((b) => b.open)).toEqual([bands[1]]);
+    } finally {
+      scrollTo.mockRestore();
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+      Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
+    }
+  });
+
+  it("sets the opened band's stop just under the compact header, and closes a band at once when another opens", () => {
+    const css = readFileSync("src/app/twc-sections.css", "utf8");
+    expect(css).toMatch(/@media \(min-width: 1101px\) \{ \.twc-cband \{ scroll-margin-top: 60px; \} \}/);
+    expect(readFileSync("src/app/twc.css", "utf8")).toMatch(/\.twc-header--compact \{ padding-block: 10px;[^}]*\}/); // 10 + 40 + 10 = 60
+    expect(css).toMatch(/\.twc-cband\.is-instant::details-content \{ transition: none; \}/);
+  });
 });
 
 describe("/membership", () => {

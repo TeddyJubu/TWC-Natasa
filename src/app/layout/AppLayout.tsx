@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ImageTrail, LOCKUP, cn } from "@/index";
+import { ImageTrail, LOCKUP, cn, constellationLogoSources, constellationLogoSrcSet } from "@/index";
 import { viewerQuery } from "@/features/members/queries";
 import { JOIN_CLASS, JoinButton } from "./twc";
 
@@ -42,25 +42,89 @@ const NAV: SiteLink[] = [
   { label: "Partner", to: "/partnerships", wide: true },
 ];
 
-/** The boxed club lockup (stars over the name), drawn as an image; its text is the link's or the page's. */
+/** The boxed club lockup (stars over the name), drawn as an image; its text is the link's or the page's. Past the page's
+ *  first section the compact header shows only the three-star mark instead (CSS swaps them; both stay in the HTML). */
 function Lockup() {
-  return <img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" className="twc-header__lockup" />;
+  return (
+    <>
+      <img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" className="twc-header__lockup" />
+      <img
+        src={constellationLogoSources.ink}
+        srcSet={constellationLogoSrcSet(constellationLogoSources.ink)}
+        sizes="40px"
+        width={168}
+        height={240}
+        alt=""
+        className="twc-header__mark"
+      />
+    </>
+  );
+}
+
+/**
+ * `true` once the page's first section (the hero, `#main`'s first child) has scrolled up under the header, so the sticky
+ * header can shrink (`.twc-header--compact`, above 1100px only). The compact header keeps its full height in the flow
+ * (twc.css adds the difference as margin, at once), so the switch never moves the page; the threshold is always the
+ * full header's height (re-read after a resize), so it can't flicker. A header with no height (as in jsdom) stays full.
+ */
+function useCompactHeader(ref: React.RefObject<HTMLElement | null>) {
+  const [compact, setCompact] = React.useState(false);
+  React.useEffect(() => {
+    const header = ref.current;
+    if (!header) return;
+    const COMPACT = "twc-header--compact";
+    let frame = 0;
+    let remeasure = true;
+    let full = 0; // the full header's height: measured at the start and after a resize, never while scrolling
+    // Measure the full header even while it is compact: drop the class for one synchronous layout (nothing paints in
+    // between) and put it back, so a width change (a phone's taller header, then a desktop's) is always re-read.
+    const measureFull = () => {
+      const was = header.classList.contains(COMPACT);
+      if (was) header.classList.remove(COMPACT);
+      full = header.getBoundingClientRect().height;
+      if (was) header.classList.add(COMPACT);
+    };
+    const check = () => {
+      frame = 0;
+      if (remeasure || !full) { measureFull(); remeasure = false; }
+      if (!full) return;
+      const hero = document.querySelector("#main > *");
+      const edge = hero ? hero.getBoundingClientRect().bottom : full * 3 - window.scrollY;
+      setCompact(edge <= full);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(check); };
+    const onResize = () => { remeasure = true; schedule(); };
+    check();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", onResize);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [ref]);
+  return compact;
 }
 
 /** The site header, the canvas's `.twc-header` (Programme): the club lockup, then Constellations · Directory · Events ·
- *  Leadership · Membership · Partner, Log in and the small ink Join pill. Sticky above 1100px; below, the links wrap under
- *  the lockup, as the canvas draws it (no menu button). */
+ *  Leadership · Membership · Partner, Log in and the small ink Join pill. Sticky above 1100px, where it shrinks once the
+ *  page's first section has scrolled under it: the three-star mark instead of the lockup, smaller links and pill (owner's
+ *  request, 2026-11-30). Below 1100px the links wrap under the lockup, as the canvas draws it (no menu button). */
 export function AppNav({ bare = false }: { bare?: boolean }) {
   // ponytail: pre-launch, the form pages (and sign-in, where /join leads) show only the name, so nobody browses the
   // unpublished site from them. Drop `bare` from the form routes at launch.
-  if (bare) {
-    return (
-      <header className="twc-header twc-header--bare">
-        <span className="twc-logo"><Lockup /><span className="sr-only">The Women’s Collective</span></span>
-      </header>
-    );
-  }
+  if (bare) return <BareNav />;
   return <SiteNav />;
+}
+
+function BareNav() {
+  const ref = React.useRef<HTMLElement>(null);
+  const compact = useCompactHeader(ref);
+  return (
+    <header ref={ref} className={cn("twc-header twc-header--bare", compact && "twc-header--compact")}>
+      <span className="twc-logo"><Lockup /><span className="sr-only">The Women’s Collective</span></span>
+    </header>
+  );
 }
 
 /** The full nav. Bare pages never mount it, so they never ask who is looking (the PIN leaves that function shut). */
@@ -68,8 +132,10 @@ function SiteNav() {
   // Known only in the browser: the server's HTML and first paint are the signed-out nav, so hydration always matches.
   const viewer = useQuery({ ...viewerQuery, staleTime: 60_000 }).data;
   const signedIn = viewer?.signedIn === true;
+  const ref = React.useRef<HTMLElement>(null);
+  const compact = useCompactHeader(ref);
   return (
-    <header className="twc-header">
+    <header ref={ref} className={cn("twc-header", compact && "twc-header--compact")}>
       <Link to="/" activeOptions={{ exact: true }} className="twc-logo" aria-label="The Women’s Collective home"><Lockup /></Link>
       <nav aria-label="Main" className="twc-nav">
         {NAV.map((l) => <Link key={l.to} to={l.to} className={l.wide ? "twc-nav__wide" : undefined}>{l.label}</Link>)}
@@ -92,7 +158,6 @@ const FOOTER: SiteLink[] = [
   { label: "Fellowship", to: "/fellowship" },
   { label: "Contact", to: "/contact" },
 ];
-const PHOTOGRAPHERS = "Pavel Danilyuk, Natalia S, Katrin Bolovtsova, cottonbro studio, Henri Mathieu-Saint-Laurent, RDNE Stock project, Rachel Claire, Jimme Deknatel, Sasha Zilov, Antonio López, Alistair Freeman, Phil Evenden, Mateusz Pielech, Bilguun Gantumur, Yan Krukau, Roman Odintsov and Camilo Ospina";
 
 /** Site footer, the canvas's `.twc-footer`: a giant "find your people." over four Plex Mono columns (the serif wordmark,
  *  the five constellations, the Collective's pages, the small print). No legal links until the pages exist again
@@ -121,7 +186,6 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
         )}
         <div>
           <p>Small print</p>
-          <details className="twc-footer__credits"><summary>Photo credits</summary><p>Photos from Pexels by {PHOTOGRAPHERS}.</p></details>
           {/* Owner's request, 2026-11-27 */}
           <p className="mt-2">Member headshots are the property of The Women’s Collective and may not be copied or used on any other platform without our written permission.</p>
         </div>
