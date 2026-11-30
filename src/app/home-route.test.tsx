@@ -263,6 +263,23 @@ describe("/ (home) structure", () => {
     expect(within(section).getByRole("link", { name: /^Come as a guest/ }).getAttribute("href")).toBe("/events/coffee");
   });
 
+  it("a program strip opens with the event's poster, whole and from our own origin; with no posters there is no column", () => {
+    const at = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    const event = { uid: "u1", slug: "coffee", title: "Coffee morning", description: null, category: null, coverImageUrl: "https://images.example/p.jpg", coverSrc: "/media/covers/u1?v=abc123def456", startTime: at, endTime: at,
+      timeZone: "America/New_York", location: null, capacity: null, status: "SCHEDULED", host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [] };
+    const bare = { ...event, uid: "u2", slug: "walk", title: "Walk", coverImageUrl: null, coverSrc: null };
+    const show = (events: unknown[]) => renderWithQueries(<Page />, [[["cal", "events", { tab: "upcoming", take: 5 }], { events, total: events.length, categories: [], host: null }]]).container;
+    const strips = [...show([event, bare]).querySelectorAll(".twc-evs--posters .twc-ev")];
+    expect(strips.map((s) => s.firstElementChild!.className)).toEqual(["twc-ev__poster", "twc-ev__poster"]);
+    const img = strips[0].querySelector("img")!;
+    expect([img.getAttribute("src"), img.alt, img.className]).toEqual([event.coverSrc, "", "object-contain"]);
+    expect(strips[1].firstElementChild!.childNodes).toHaveLength(0);
+    cleanup();
+    const none = show([bare]);
+    expect(none.querySelector(".twc-ev")).toBeTruthy();
+    expect(none.querySelector(".twc-evs--posters, .twc-ev__poster")).toBeNull();
+  });
+
   it("a program row says only what the event says: its constellation, its kind, and never a call's link or a headshot's cost", () => {
     const base = { uid: "u", slug: "s", description: null, category: null, coverImageUrl: null, startTime: "2026-12-03T00:00:00.000Z", endTime: "2026-12-03T01:00:00.000Z",
       timeZone: "America/New_York", location: null, capacity: null, status: "SCHEDULED" as const, host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [] };

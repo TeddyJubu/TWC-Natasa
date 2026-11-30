@@ -102,6 +102,22 @@
 .twc-ev h3 { overflow-wrap: break-word; min-width: 0; }
 .twc-ev p.twc-meta { min-width: 0; overflow-wrap: anywhere; }
 .twc-ev__cta { position: relative; z-index: 2; }
+/* The event's poster before its title (owner's request, 2026-11-30): always whole, in a 4:5 space held while it loads. An
+   event without one leaves its column empty, so the strips still line up; a phone gives the space back. */
+.twc-evs--posters .twc-ev { grid-template-columns: 132px minmax(0, 1fr) 120px 150px 220px; }
+.twc-ev__poster img { display: block; width: 100%; aspect-ratio: 4 / 5; object-position: left top; }
+@media (max-width: 1100px) {
+  .twc-evs--posters .twc-ev { grid-template-columns: 132px minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
+  .twc-evs--posters .twc-ev__poster { grid-row: 1 / span 3; }
+  .twc-evs--posters .twc-ev h3 { grid-column: 2 / -1; }
+}
+@media (max-width: 600px) {
+  .twc-evs--posters .twc-ev { grid-template-columns: 96px minmax(0, 1fr); grid-template-rows: auto; gap: 10px 16px; }
+  .twc-evs--posters .twc-ev__poster { grid-row: 1 / span 4; }
+  .twc-evs--posters .twc-ev > :not(.twc-ev__poster) { grid-column: 2; }
+  .twc-evs--posters .twc-ev > .twc-meta:empty { display: none; }
+  .twc-evs--posters .twc-ev:has(.twc-ev__poster:empty) { grid-template-columns: 0 minmax(0, 1fr); column-gap: 0; }
+}
 @media (max-width: 600px) { .twc-ev__cta { display: inline-block; padding-block: 12px; } } /* a 44px tap target */
 
 /* No dates yet: one line under the tiles */

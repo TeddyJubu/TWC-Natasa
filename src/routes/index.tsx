@@ -4,6 +4,7 @@ import { calEventsQuery } from "@/features/cal/queries";
 import { viewerQuery } from "@/features/members/queries";
 import { rosterQuery } from "@/features/roster/queries";
 import { stripMembers } from "@/app/canvas/strip";
+import { CoverImage } from "@/features/cal/events-ui";
 import { programRow } from "@/app/canvas/program";
 import { Experiences } from "@/app/canvas/Experiences";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
@@ -137,11 +138,12 @@ function Program() {
           <p className="twc-meta">Members<br />Zooms, coffees and happy hours included</p>
         </div>
       </div>
-      <div className="twc-evs">
+      <div className={events.some((e) => e.coverSrc) ? "twc-evs twc-evs--posters" : "twc-evs"}>
         {events.map((e) => {
           const r = programRow(e, viewer?.member === true || viewer?.admin === true);
           return (
             <article key={e.uid} className={`twc-ev ${r.field}`}>
+              {events.some((o) => o.coverSrc) && <div className="twc-ev__poster"><CoverImage event={e} className="object-contain" /></div>}
               <h3>
                 <Link to="/events/$slug" params={{ slug: e.slug }} className="twc-ev__link">{e.title}</Link>
                 {r.tag && <><b aria-hidden>{r.tag.short}</b><span className="sr-only"> ({r.tag.name})</span></>}
