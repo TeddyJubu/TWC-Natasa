@@ -131,7 +131,7 @@ describe("/join", () => {
       const login = screen.getByRole("link", { name: /create your login/i });
       await waitFor(() => expect(login.getAttribute("data-state")).toBe(JSON.stringify({ applicantEmail: "rosa@x.test" })));
       expect(login.getAttribute("href")).toBe("/auth?mode=signup");
-      expect(screen.queryAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["#main", "/auth?mode=signup"]);
+      expect(screen.queryAllByRole("link").filter((a) => !a.closest(".twc-footer")).map((a) => a.getAttribute("href"))).toEqual(["#main", "/auth?mode=signup"]);
     });
 
     it("without a handed-on email still offers Create account, with nothing to prefill", async () => {
@@ -390,7 +390,7 @@ describe("plain /join", () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({} as never);
     renderSignedOut();
     expect(screen.getByRole("heading", { name: "Which area is yours?", level: 2 })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /^North Brooklyn/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^North Brooklyn(?! ·)/ })).toBeTruthy(); // not the footer's constellations line
     expect(screen.getByRole("link", { name: /^Queens/ })).toBeTruthy();
     expect(document.querySelector("input[name=area]")).toBeNull();
     expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();

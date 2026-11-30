@@ -225,10 +225,23 @@ describe("AppNav", () => {
 
 // Pre-launch: the form pages (and sign-in, where /join leads) carry the name only, no site links.
 describe("bare chrome", () => {
-  it("AppNav and AppFooter link nowhere", () => {
-    render(<><AppNav bare /><AppFooter bare /></>);
+  it("AppNav links nowhere", () => {
+    render(<AppNav bare />);
     expect(screen.queryAllByRole("link")).toEqual([]);
     expect(screen.getAllByText("The Women’s Collective").length).toBeGreaterThan(0);
+  });
+  it("AppFooter is the site footer, its links loading from the server (a router Link would pass the PIN)", () => {
+    const bare = render(<AppFooter bare />).container.innerHTML;
+    cleanup();
+    expect(bare).toBe(render(<AppFooter />).container.innerHTML); // the stubbed Link draws a plain <a href>
+    const src = readFileSync(resolve(process.cwd(), "src/app/layout/AppLayout.tsx"), "utf8");
+    const footer = src.slice(src.indexOf("export function AppFooter"));
+    expect(footer.match(/<Link/g)).toHaveLength(1);
+    expect(footer).toContain("bare ? <a key={to} href={to}>{label}</a> : <Link");
+  });
+  it("every page shell draws the one footer", () => {
+    for (const f of ["src/app/layout/AppShell.tsx", "src/features/account/AirShell.tsx", "src/app/layout/StatusPages.tsx", "src/app/auth-ui.tsx"])
+      expect(readFileSync(resolve(process.cwd(), f), "utf8"), f).toMatch(/<AppFooter\b/);
   });
   it.each(["join", "join_.thanks", "review", "contact", "partnerships", "spotlight", "f.$slug", "f.$slug_.thanks"])("src/routes/%s.tsx uses only the bare chrome", (f) => {
     const src = readFileSync(resolve(process.cwd(), `src/routes/${f}.tsx`), "utf8");

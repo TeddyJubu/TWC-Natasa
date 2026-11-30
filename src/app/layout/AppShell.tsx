@@ -9,6 +9,7 @@ import { Icon, type IconName } from "./icons";
 import { useWaiting } from "@/features/admin/waiting";
 import { ADMIN_AREAS, areaOf, sectionItem, type AdminSection, type ShellPage } from "./shell-nav";
 import { ring, secondaryButton } from "./app-classes";
+import { AppFooter } from "./AppLayout";
 import { useSignOut } from "./sign-out";
 import { useButtonSparkles } from "./sparkles";
 import { ConfirmHost } from "./ConfirmHost";
@@ -110,17 +111,21 @@ export function AppShell({ page, children }: { page: ShellPage; children: React.
   useButtonSparkles();
   // Cards land below the sticky bar when a sidebar link jumps to them: the menu bar on phones, the TopBar from lg.
   return (
-    <div className="app-ground air min-h-screen text-ink lg:flex [&_.air-card]:scroll-mt-22 lg:[&_.air-card]:scroll-mt-28">
+    <div className="app-ground air text-ink [&_.air-card]:scroll-mt-22 lg:[&_.air-card]:scroll-mt-28">
       <ConfirmHost />
-      <MobileBar page={page} onSignOut={signOut} />
-      <aside className="air-panel sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r border-ink px-5 pt-6 pb-6 lg:flex">
-        <Brand />
-        <ShellNav page={page} onSignOut={signOut} />
-      </aside>
-      <div className="min-w-0 flex-1">
-        {error && <p role="alert" className="mx-4 mt-4 px-4 py-3 text-sm text-danger shadow-[inset_0_0_0_1.5px_currentColor] sm:mx-8">{error}</p>}
-        {children}
+      <div className="min-h-screen lg:flex">
+        <MobileBar page={page} onSignOut={signOut} />
+        <aside className="air-panel sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r border-ink px-5 pt-6 pb-6 lg:flex">
+          <Brand />
+          <ShellNav page={page} onSignOut={signOut} />
+        </aside>
+        <div className="min-w-0 flex-1">
+          {error && <p role="alert" className="mx-4 mt-4 px-4 py-3 text-sm text-danger shadow-[inset_0_0_0_1.5px_currentColor] sm:mx-8">{error}</p>}
+          {children}
+        </div>
       </div>
+      {/* Room under the last line for the floating Eve button */}
+      <div className="bg-sb-paper pb-16"><AppFooter /></div>
     </div>
   );
 }
@@ -136,7 +141,7 @@ export type Who = { name: string; avatar?: string };
 export function TopBar({ title, heading, who }: { title: string; heading?: boolean; who?: Who }) {
   const Title = heading ? "h1" : "p";
   return (
-    <div className="air-panel z-10 flex flex-wrap items-end justify-between gap-x-5 gap-y-3 border-b border-ink px-4 pt-8 pb-4 sm:px-8 lg:sticky lg:top-0 lg:max-w-250 lg:pt-12">
+    <div className="air-panel z-20 flex flex-wrap items-end justify-between gap-x-5 gap-y-3 border-b border-ink px-4 pt-8 pb-4 sm:px-8 lg:sticky lg:top-0 lg:max-w-250 lg:pt-12">
       <Title className="air-title min-w-0 truncate text-ink">{title}</Title>
       {who && (
         <Link to="/account" aria-label={`${who.name}, your account`} className={cn("mb-1 flex min-w-0 items-center gap-2.5 rounded-full text-sm font-semibold text-ink underline-offset-4 hover:underline", ring)}>

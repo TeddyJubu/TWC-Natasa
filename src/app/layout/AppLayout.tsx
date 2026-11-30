@@ -161,8 +161,10 @@ const FOOTER: SiteLink[] = [
 
 /** Site footer, the canvas's `.twc-footer`: a giant "find your people." over four Plex Mono columns (the serif wordmark,
  *  the five constellations, the Collective's pages, the small print). No legal links until the pages exist again
- *  (docs/LEGAL-PAGES-REQUIRED.md); `bare` drops the links on the pre-launch form pages. */
+ *  (docs/LEGAL-PAGES-REQUIRED.md). The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
+ *  PIN, its links load from the server: a router Link would draw the unpublished site in the browser, past the PIN. */
 export function AppFooter({ bare = false }: { bare?: boolean }) {
+  const link = (to: SiteLink["to"], label: string) => (bare ? <a key={to} href={to}>{label}</a> : <Link key={to} to={to}>{label}</Link>);
   return (
     <footer className="twc-footer">
       <p className="twc-footer__big">find your people.</p>
@@ -173,17 +175,13 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
         </div>
         <div>
           <p>Constellations</p>
-          {bare
-            ? <p>North Brooklyn · Western Queens · Brownstone Brooklyn · Uptown Manhattan · Downtown Manhattan</p>
-            : <p><Link to="/constellations">North Brooklyn · Western Queens · Brownstone Brooklyn · Uptown Manhattan · Downtown Manhattan</Link></p>}
+          <p>{link("/constellations", "North Brooklyn · Western Queens · Brownstone Brooklyn · Uptown Manhattan · Downtown Manhattan")}</p>
         </div>
-        {!bare && (
-          <div>
-            <p>The Collective</p>
-            <nav aria-label="Footer">{FOOTER.map((l) => <Link key={l.to} to={l.to}>{l.label}</Link>)}</nav>
-            <p className="mt-2"><a href="mailto:info@thewomenscollective.club">info@thewomenscollective.club</a></p>
-          </div>
-        )}
+        <div>
+          <p>The Collective</p>
+          <nav aria-label="Footer">{FOOTER.map((l) => link(l.to, l.label))}</nav>
+          <p className="mt-2"><a href="mailto:info@thewomenscollective.club">info@thewomenscollective.club</a></p>
+        </div>
         <div>
           <p>Small print</p>
           {/* Owner's request, 2026-11-27 */}

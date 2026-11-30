@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
@@ -26,6 +28,21 @@ describe("NotFound", () => {
     expect(screen.getByRole("link", { name: /back to home/i }).getAttribute("href")).toBe("/");
     const quick = within(screen.getByRole("navigation", { name: "Try instead" })).getAllByRole("link");
     expect(quick.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Events", "/events"], ["Join", "/join"], ["Sign in", "/account"]]);
+  });
+});
+
+describe("on an address that needs no PIN", () => {
+  it.each(["/f/nope", "/f/a/b/c", "/review"])("%s: the header links nowhere, so a visitor can't browse past the PIN", (path) => {
+    window.history.replaceState(null, "", path);
+    try {
+      const { container } = renderWithQueries(<NotFound />);
+      expect(container.querySelector("header")!.querySelectorAll("a")).toHaveLength(0);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+  it("links load from the server: the file has no router Link", () => {
+    expect(readFileSync(resolve(process.cwd(), "src/app/layout/StatusPages.tsx"), "utf8")).not.toMatch(/<Link\b/);
   });
 });
 

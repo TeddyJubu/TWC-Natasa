@@ -1,7 +1,8 @@
 // The live site's 404 and error pages, wired as the router defaults in `src/router.tsx`.
 import * as React from "react";
-import { Link, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
+import { useLocation, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { ConstellationLogo } from "@/index";
+import { isPinOpen } from "@/server/pin-open";
 import { AppFooter, AppNav, AppPage } from "./AppLayout";
 import { Icon } from "./twc";
 
@@ -12,10 +13,12 @@ const QUICK = [
 ] as const;
 
 /** The canvas page head on its own: an eyebrow, the h1, a message and the actions, with the mark at the side.
- *  `tilt` is kept for the form pages that still pass it; the canvas head has no tilt. */
-export function StatusPage({ script, title, intro, children, bare }: {
+ *  `tilt` is kept for the form pages that still pass it; the canvas head has no tilt. An address that needs no PIN (a bad
+ *  form or review link) is always bare: the full nav would draw the unpublished site in the browser, past the PIN. */
+export function StatusPage({ script, title, intro, children, bare: asked }: {
   script: string; tilt?: string; title: string; intro: string; children?: React.ReactNode; bare?: boolean;
 }) {
+  const bare = isPinOpen(useLocation().pathname) || asked;
   return (
     <AppPage>
       <AppNav bare={bare} />
@@ -35,6 +38,7 @@ export function StatusPage({ script, title, intro, children, bare }: {
   );
 }
 
+// Both load their links from the server, which also asks for the PIN where one is needed.
 export function NotFound() {
   return (
     <StatusPage
@@ -42,12 +46,12 @@ export function NotFound() {
       title="We couldn’t find that page."
       intro="The link may be old, or the page may have moved. Head home and find your people from there."
     >
-      <Link to="/" className="twc-btn">Back to home <Icon name="arrow" className="twc-arrow" /></Link>
+      <a href="/" className="twc-btn">Back to home <Icon name="arrow" className="twc-arrow" /></a>
       <nav aria-label="Try instead" className="flex flex-wrap gap-x-2 text-sm text-sb-muted">
         {QUICK.map((l, i) => (
           <React.Fragment key={l.to}>
             {i > 0 && <span aria-hidden>·</span>}
-            <Link to={l.to} className="twc-inlink">{l.label}</Link>
+            <a href={l.to} className="twc-inlink">{l.label}</a>
           </React.Fragment>
         ))}
       </nav>
@@ -77,7 +81,7 @@ export function ErrorPage({ error, reset }: ErrorComponentProps) {
         >
           Try again <Icon name="arrow" className="twc-arrow" />
         </button>
-        <Link to="/" className="twc-btn twc-btn--outline">Back to home</Link>
+        <a href="/" className="twc-btn twc-btn--outline">Back to home</a>
       </>
     </StatusPage>
   );
