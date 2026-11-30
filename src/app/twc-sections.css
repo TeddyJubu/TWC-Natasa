@@ -21,9 +21,12 @@
 /* ---- Constellation band (canvas .twc-band, 01 Programme "folders"): a coloured tab — number, name, status — that
    opens onto a white sheet. Markup: <details class="twc-cband twc-c-band-lime"><summary>…no / .name / .st…</summary>
    <div class="twc-cband__more">…intro, .twc-cband__chart, .twc-pf, .twc-cband__facts…</div></details>. Opens on
-   click/Enter (native details). On a wide screen the open folder is the canvas's 1050px. ---- */
+   click/Enter (native details; data-closing while it folds, Bands.tsx). On a wide screen the open folder is the canvas's 1050px. ---- */
 .twc-cbands { border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
-.twc-cband { position: relative; color: var(--color-sb-ink); box-shadow: var(--twc-shadow-band); border: 1px solid var(--color-sb-ink); interpolate-size: allow-keywords; }
+.twc-cband { position: relative; color: var(--color-sb-ink); box-shadow: var(--twc-shadow-band); border: 1px solid var(--color-sb-ink); interpolate-size: allow-keywords;
+  --band-dur: 560ms; --band-ease: cubic-bezier(0.65, 0, 0.35, 1); } /* the clock Bands.tsx glides the page on */
+.twc-cband[open] { --band-dur: 760ms; }
+.twc-cband[data-closing] { --band-dur: 560ms; }
 .twc-cband + .twc-cband { border-top: 0; }
 .twc-cband > summary { list-style: none; display: grid; grid-template-columns: 150px 1fr 230px; align-items: start; gap: var(--twc-space-16); min-height: 74px; padding: var(--twc-space-16) var(--twc-gut) 0; cursor: pointer; }
 .twc-cband > summary::-webkit-details-marker { display: none; }
@@ -33,9 +36,9 @@
 .twc-cband__name { min-width: 0; min-height: 1lh; overflow: hidden; margin: -4px 0 0; text-align: center; white-space: nowrap; font: 800 clamp(40px, 4.4vw, 68px)/0.84 var(--font-display); font-stretch: 62%; letter-spacing: -0.01em; text-transform: uppercase; }
 .twc-cband__st { text-align: right; font-size: 20px; font-weight: 500; white-space: nowrap; }
 /* The open/close cue: a + that turns to × while the band is open (the summary already tells screen readers) */
-.twc-cband__cue { display: inline-block; margin-left: 12px; font-size: 1.3em; line-height: 0.8; vertical-align: -0.06em; transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.twc-cband__cue { display: inline-block; margin-left: 12px; font-size: 1.3em; line-height: 0.8; vertical-align: -0.06em; transition: transform var(--band-dur) var(--band-ease); }
 .twc-cband__cue::before { content: "+"; }
-.twc-cband[open] .twc-cband__cue { transform: rotate(45deg); }
+.twc-cband[open]:not([data-closing]) .twc-cband__cue { transform: rotate(45deg); }
 .twc-cband__acts { display: flex; flex-wrap: wrap; gap: var(--twc-space-8); }
 .twc-cband__more { display: grid; grid-template-columns: minmax(0, 380px) 1fr; grid-template-rows: auto 1fr auto; column-gap: var(--twc-space-40); row-gap: var(--twc-space-40); align-items: start;
   margin: 2px 0 0; padding: var(--twc-space-40) var(--twc-gut); background: var(--color-sb-paper); border-top: 1px solid var(--color-sb-ink); cursor: auto; }
@@ -44,14 +47,18 @@
 .twc-cband__chart { grid-column: 2; grid-row: 1 / 3; min-width: 0; }
 .twc-cband__more > .twc-pf { grid-column: 1 / -1; grid-row: 3; }
 .twc-cband__more p.body { font-size: 16px; max-width: 34ch; margin: 0 0 var(--twc-space-16); }
-.twc-cband::details-content { block-size: 0; overflow: clip; transition: block-size 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), content-visibility 0.45s allow-discrete; }
-.twc-cband[open]::details-content { block-size: auto; }
+.twc-cband::details-content { block-size: 0; display: flow-root; overflow: clip; transition: block-size var(--band-dur) var(--band-ease); }
+.twc-cband[open]:not([data-closing])::details-content { block-size: auto; }
+/* The sheet's parts rise in behind the opening edge, one after another, and fade as it folds */
+.twc-cband__more > * { opacity: 0; translate: 0 20px; transition: opacity 220ms ease, translate 560ms var(--twc-ease); }
+.twc-cband[open]:not([data-closing]) .twc-cband__more > * { opacity: 1; translate: none; transition-duration: 480ms, 760ms; transition-delay: 160ms; }
+.twc-cband[open]:not([data-closing]) .twc-cband__more > .twc-cband__chart { transition-delay: 230ms; }
+.twc-cband[open]:not([data-closing]) .twc-cband__more > .twc-pf { transition-delay: 300ms; }
+@starting-style { .twc-cband[open]:not([data-closing]) .twc-cband__more > * { opacity: 0; translate: 0 20px; } }
 /* An opened band scrolls up to sit just under the sticky header (Bands.tsx useBandFocus): the compact header is 60px
-   above 1100px; below it the header scrolls away, so the band meets the top of the window. A band closed because
-   another opened shuts at once (.is-instant), so the one opening doesn't slide while the page scrolls to it. */
+   above 1100px; below it the header scrolls away, so the band meets the top of the window. */
 .twc-cband { scroll-margin-top: 0; }
 @media (min-width: 1101px) { .twc-cband { scroll-margin-top: 60px; } }
-.twc-cband.is-instant::details-content { transition: none; }
 @media (min-width: 1101px) { .twc-cband__more:has(> .twc-pf) { min-height: calc(1050px - 76px); } } /* no card row (a live band with no one to show): no empty sheet */
 @media (max-width: 1100px) {
   .twc-cband > summary { grid-template-columns: 1fr auto; padding: 14px var(--twc-gut) 16px; }
@@ -147,7 +154,7 @@
 .twc-toast[data-open] { --toast-y: 0; opacity: 1; transition-duration: var(--twc-toast-open); }
 
 @media (prefers-reduced-motion: reduce) {
-  .twc-cband::details-content, .twc-cband__cue, .twc-toast { transition: none; }
+  .twc-cband::details-content, .twc-cband__cue, .twc-cband .twc-cband__more > *, .twc-toast { transition: none !important; }
 }
 }
 

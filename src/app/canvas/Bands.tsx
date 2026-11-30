@@ -3,7 +3,7 @@
 // the leads' names come only from the roster (rosterQuery: real data that never enters this public repository, empty
 // for a visitor once the PIN is lifted). Only a constellation not yet live draws open seats; a live one with no members
 // to show (the roster loading, hidden, or naming nobody there) has no card row at all.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { rosterQuery, type RosterMember } from "@/features/roster/queries";
@@ -16,11 +16,11 @@ type Con = (typeof CONSTELLATIONS)[number];
 /** `cardHeading`: the profile cards' name level, one below the section's own heading (h3 under an h2, h2 under the h1). */
 export function Bands({ cardHeading = "h3" }: { cardHeading?: "h2" | "h3" }) {
   const roster = useQuery(rosterQuery).data;
-  const onToggle = useBandFocus();
+  const focus = useBandFocus();
   return (
     <div className="twc-cbands">
       {CONSTELLATIONS.map((c, i) => (
-        <Band key={c.short} c={c} no={i + 1} H={cardHeading} lead={roster?.leads[c.short]} onToggle={onToggle}
+        <Band key={c.short} c={c} no={i + 1} H={cardHeading} lead={roster?.leads[c.short]} focus={focus}
           members={(roster?.members ?? []).filter((m) => m.constellation === c.short && !m.founder)} />
       ))}
     </div>
@@ -29,45 +29,84 @@ export function Bands({ cardHeading = "h3" }: { cardHeading?: "h2" | "h3" }) {
 
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+// One clock for a band's motion: the sheet's CSS (--band-dur, --band-ease in twc-sections.css) and the page's glide.
+const OPEN_MS = 760, CLOSE_MS = 560;
+const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
+
+/** Moves the page by `step(k)` px each frame while k eases 0 → 1. The reader's own scroll, touch or key stops it. */
+let stopGlide = () => {};
+function glide(ms: number, step: (k: number) => number) {
+  stopGlide();
+  const t0 = performance.now(), own = new AbortController();
+  let frame = 0;
+  stopGlide = () => { cancelAnimationFrame(frame); own.abort(); };
+  for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) window.addEventListener(type, stopGlide, { passive: true, signal: own.signal });
+  const tick = () => {
+    const t = Math.min(1, (performance.now() - t0) / ms);
+    window.scrollBy({ top: step(ease(t)), behavior: "instant" });
+    if (t < 1) frame = requestAnimationFrame(tick); else stopGlide();
+  };
+  frame = requestAnimationFrame(tick);
+}
+
 /**
- * One band at a time takes the screen (owner's request, 2026-11-30): opening a band closes any other at once (no slide,
- * so this one's place is final) and scrolls it up to sit just under the header (`scroll-margin-top` in
- * twc-sections.css: the compact header's height above 1100px, the top of the window below it, where the header scrolls
- * away). Closing it scrolls back to where the page was before the first band opened. The scroll is checked again once
- * the sheet has finished opening, because near the end of the page there may not have been room for it yet.
+ * One band at a time takes the screen (owner's request, 2026-11-30): opening a band folds any other and brings it up to
+ * sit just under the header (`scroll-margin-top` in twc-sections.css: the compact header's height above 1100px, the top
+ * of the window below it, where the header scrolls away). Closing it goes back to where the page was before the first
+ * band opened. The glide steers by the band's own place each frame, so another sheet folding above it, or the page
+ * growing under it, never makes it jump. Reduced motion: all of it at once.
  */
 function useBandFocus() {
   const before = useRef<number | null>(null); // scrollY before the first band opened
   const quiet = useRef(new WeakSet<HTMLDetailsElement>()); // bands this code closed itself: their toggle is no request
-  return (el: HTMLDetailsElement) => {
-    // A close this code made is no request, unless she reopened it before its toggle event arrived.
-    if (quiet.current.delete(el) && !el.open) return;
-    const behavior: ScrollBehavior = reduced() ? "auto" : "smooth";
-    const list = el.parentElement;
-    if (el.open) {
-      before.current ??= window.scrollY;
-      list?.querySelectorAll<HTMLDetailsElement>("details[open]").forEach((d) => {
-        if (d === el) return;
-        quiet.current.add(d);
-        d.classList.add("is-instant");
-        d.open = false;
-        void d.getBoundingClientRect(); // settle it closed before the slide comes back
-        d.classList.remove("is-instant");
-      });
-      const atTop = () => Math.abs(el.getBoundingClientRect().top - (parseFloat(getComputedStyle(el).scrollMarginTop) || 0)) < 2;
-      el.scrollIntoView?.({ block: "start", behavior });
-      window.setTimeout(() => { if (el.open && !atTop()) el.scrollIntoView?.({ block: "start", behavior }); }, 600);
-    } else if (!list?.querySelector("details[open]")) {
-      const y = before.current;
-      before.current = null;
-      if (y !== null) window.scrollTo({ top: y, behavior });
-    }
+  useEffect(() => () => stopGlide(), []);
+
+  // The place to go back to is kept until every band has closed, so a band reopened while it folds keeps it.
+  const forget = (list: Element | null) => { if (!list?.querySelector("details[open]")) before.current = null; };
+  const shut = (d: HTMLDetailsElement) => { delete d.dataset.closing; quiet.current.add(d); d.open = false; forget(d.parentElement); };
+  // WebKit hides a closing <details> at once, so a band stays `open` while its sheet folds (data-closing).
+  const fold = (d: HTMLDetailsElement) => {
+    if (reduced()) shut(d);
+    else if (!d.dataset.closing) d.dataset.closing = String(window.setTimeout(() => shut(d), CLOSE_MS));
+  };
+  const unfold = (d: HTMLDetailsElement) => { clearTimeout(Number(d.dataset.closing)); delete d.dataset.closing; };
+  const opened = (list: Element | null) => [...(list?.querySelectorAll<HTMLDetailsElement>("details[open]:not([data-closing])") ?? [])];
+
+  const takeScreen = (el: HTMLDetailsElement) => {
+    before.current ??= window.scrollY;
+    opened(el.parentElement).forEach((d) => { if (d !== el) fold(d); });
+    if (reduced()) { el.scrollIntoView?.({ block: "start", behavior: "auto" }); return; }
+    const top = () => el.getBoundingClientRect().top, from = top(), to = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
+    glide(OPEN_MS, (k) => top() - (from + (to - from) * k));
+  };
+  const goBack = (list: Element | null) => {
+    const y = before.current;
+    if (opened(list).length || y === null) return;
+    forget(list);
+    if (reduced()) { window.scrollTo({ top: y, behavior: "auto" }); return; }
+    const from = window.scrollY;
+    glide(CLOSE_MS, (k) => from + (y - from) * k - window.scrollY);
+  };
+
+  return {
+    onToggle: (el: HTMLDetailsElement) => {
+      // A close this code made is no request, unless she reopened it before its toggle event arrived.
+      if (quiet.current.delete(el) && !el.open) return;
+      if (el.open) takeScreen(el); else goBack(el.parentElement);
+    },
+    /** A click on an open band folds it; on a folding one, opens it again. Opening is the browser's own. */
+    onTab: (e: React.MouseEvent<HTMLElement>) => {
+      const d = e.currentTarget.parentElement as HTMLDetailsElement;
+      if (!d.open || reduced()) return;
+      e.preventDefault();
+      if (d.dataset.closing) { unfold(d); takeScreen(d); } else { fold(d); goBack(d.parentElement); }
+    },
   };
 }
 
 /** One constellation (canvas bands()): a native <details> folder whose sheet holds the words, the star chart and the
  *  sliding profile cards; a member's spark and card light up together (data-m), and a spark shows her card. */
-function Band({ c, no, lead, members, H, onToggle }: { c: Con; no: number; H: "h2" | "h3"; lead?: string; members: RosterMember[]; onToggle: (el: HTMLDetailsElement) => void }) {
+function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" | "h3"; lead?: string; members: RosterMember[]; focus: ReturnType<typeof useBandFocus> }) {
   const [hl, setHl] = useState<string | null>(null);
   const slider = useRef<HTMLDivElement>(null);
   const ids = members.map((_, i) => `${c.short.toLowerCase()}-${String(i + 1).padStart(2, "0")}`);
@@ -83,8 +122,8 @@ function Band({ c, no, lead, members, H, onToggle }: { c: Con; no: number; H: "h
   };
   const by = lead ?? c.led;
   return (
-    <details className={`twc-cband ${c.field}`} onToggle={(e) => onToggle(e.currentTarget)}>
-      <summary>
+    <details className={`twc-cband ${c.field}`} onToggle={(e) => focus.onToggle(e.currentTarget)}>
+      <summary onClick={focus.onTab}>
         <span className="twc-cband__no">Nº{no}<b>{c.short}</b></span>
         <span className="twc-cband__name">{c.name}</span>
         <span className="twc-cband__st">{c.status}<span className="twc-cband__cue" aria-hidden /></span>

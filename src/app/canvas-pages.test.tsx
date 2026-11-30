@@ -107,11 +107,55 @@ describe("/constellations", () => {
     }
   });
 
-  it("sets the opened band's stop just under the compact header, and closes a band at once when another opens", () => {
+  it("folds a band before it closes, reopens it on a second click, and folds it when another opens", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "requestAnimationFrame", "cancelAnimationFrame"] });
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const scrollBy = vi.fn();
+    vi.stubGlobal("scrollBy", scrollBy);
+    try {
+      show(Constellations);
+      const [a, b] = main().querySelectorAll<HTMLDetailsElement>("details.twc-cband"), tab = a.querySelector("summary")!;
+      const folding = (d: HTMLDetailsElement) => d.open && d.hasAttribute("data-closing");
+      a.open = true;
+      fireEvent(a, new Event("toggle"));
+      vi.advanceTimersByTime(100);
+      expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ behavior: "instant" }));
+      fireEvent.wheel(window); // her own scroll stops the glide
+      const calls = scrollBy.mock.calls.length;
+      vi.advanceTimersByTime(800);
+      expect(scrollBy).toHaveBeenCalledTimes(calls);
+      fireEvent.click(tab);
+      expect(folding(a)).toBe(true);
+      vi.advanceTimersByTime(400);
+      fireEvent.click(tab); // changed her mind
+      expect(a.open && !folding(a)).toBe(true);
+      fireEvent.click(tab);
+      vi.advanceTimersByTime(400); // the first click's timer must not end this fold early
+      expect(folding(a)).toBe(true);
+      fireEvent.click(tab);
+      b.open = true;
+      fireEvent(b, new Event("toggle"));
+      expect([folding(a), folding(b)]).toEqual([true, false]);
+      vi.advanceTimersByTime(600);
+      expect([a.open, b.open, a.hasAttribute("data-closing")]).toEqual([false, true, false]);
+      // Reopened while the page was gliding back, then closed for good: it still goes back to the first place.
+      vi.advanceTimersByTime(800);
+      Object.defineProperty(window, "scrollY", { configurable: true, value: 589 });
+      const bTab = b.querySelector("summary")!;
+      fireEvent.click(bTab);
+      fireEvent.click(bTab);
+      vi.advanceTimersByTime(800);
+      fireEvent.click(bTab);
+      vi.advanceTimersByTime(600);
+      expect(scrollBy.mock.lastCall![0].top).toBe(-589);
+      expect(b.open).toBe(false);
+    } finally { vi.unstubAllGlobals(); vi.useRealTimers(); Object.defineProperty(window, "scrollY", { configurable: true, value: 0 }); }
+  });
+
+  it("sets the opened band's stop just under the compact header", () => {
     const css = readFileSync("src/app/twc-sections.css", "utf8");
     expect(css).toMatch(/@media \(min-width: 1101px\) \{ \.twc-cband \{ scroll-margin-top: 60px; \} \}/);
     expect(readFileSync("src/app/twc.css", "utf8")).toMatch(/\.twc-header--compact \{ padding-block: 10px;[^}]*\}/); // 10 + 40 + 10 = 60
-    expect(css).toMatch(/\.twc-cband\.is-instant::details-content \{ transition: none; \}/);
   });
 });
 
