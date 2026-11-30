@@ -271,6 +271,8 @@ describe("/ (home) structure", () => {
       field: "twc-c-ev-mint", tag: { short: "NB", name: "North Brooklyn" }, day: "Wed 2 Dec", time: "7:00 pm",
       access: ["Included in membership", "North Brooklyn members"], where: "Online", cta: "Join to attend", to: "membership" });
     expect(row({ title: "Incubator Growth Session", location: "Online · small group" })).toMatchObject({ field: "twc-c-ev-peri", tag: { short: "All" }, where: "Online · small group", access: ["Members only", "Separate paid program"] });
+    // The club's own short name for its North Brooklyn constellation, over an online place's "all".
+    expect(row({ title: "NBWC: December Zoom", location: "Online · Zoom" })).toMatchObject({ tag: { short: "NB" }, where: "Online · Zoom" });
     expect(row({ title: "All-Constellation Zoom", location: "Zoom" }).access).toEqual(["Business members", "All-Constellation Access"]);
     expect(row({ title: "Expert Panel: Pricing your services", location: "Greenpoint Library" })).toMatchObject({ tag: { short: "NB" }, cta: "Get tickets", to: "event" });
     expect(row({ title: "Expert Panel", location: "Greenpoint" }, true)).toMatchObject({ cta: "Save a seat", to: "event" });

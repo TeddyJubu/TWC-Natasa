@@ -6,7 +6,7 @@ import type { CalEvent } from "@/features/cal/types";
 import { CONSTELLATIONS } from "./constellations";
 
 const PLACES = CONSTELLATIONS.map((c) => {
-  const names = [c.name, ...c.hoods.split(" — "), ...(c.short === "WQ" ? queensOptions : [])];
+  const names = [c.name, ...c.hoods.split(" — "), ...(c.short === "WQ" ? queensOptions : c.short === "NB" ? ["NBWC"] : [])];
   return { c, re: new RegExp(`\\b(${names.join("|")})\\b`, "i") };
 });
 const named = (text: string) => {

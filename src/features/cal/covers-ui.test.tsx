@@ -4,13 +4,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { renderWithQueries } from "@/test/dom";
 import { gatheringsLd } from "@/features/events/structured-data";
 import { EventEditorForm } from "./admin-ui";
-import { CoverImage } from "./events-ui";
+import { CoverImage, EventHero } from "./events-ui";
 import type { AdminCalEvent } from "./types";
 
 const { save } = vi.hoisted(() => ({ save: vi.fn() }));
 vi.mock("./fns", async (original) => ({ ...(await original<typeof import("./fns")>()), saveCalEventFn: save, adminCalEventsFn: vi.fn().mockResolvedValue({ events: [], total: 0, categories: [] }) }));
 vi.mock("@tanstack/react-router", async (original) => ({
-  ...(await original<typeof import("@tanstack/react-router")>()), useNavigate: () => vi.fn(),
+  ...(await original<typeof import("@tanstack/react-router")>()), ...(await import("@/test/dom")).routerStubs, useNavigate: () => vi.fn(),
 }));
 
 const SOURCE = "https://images.example/supper.jpg?w=1200";
@@ -29,6 +29,12 @@ describe("CoverImage", () => {
     const { container } = render(<CoverImage event={event} />);
     expect(image(container)?.getAttribute("src")).toBe(SRC);
     expect(container.innerHTML).not.toContain("images.example");
+  });
+
+  it("shows a whole poster on the event page, never a cropped one", () => {
+    const { container } = renderWithQueries(<EventHero event={event} />);
+    expect(image(container)?.className).toContain("object-contain");
+    expect(image(container)?.className).not.toContain("object-cover");
   });
 
   it("shows the fallback with no cover", () => {

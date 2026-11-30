@@ -208,7 +208,7 @@ export function EventHero({ event }: { event: CalEvent }) {
           <h1 className="twc-display break-words">{event.title}</h1>
         </div>
       </div>
-      <CoverImage event={event} className="block max-h-[480px] w-full border-t border-sb-ink" />
+      <CoverImage event={event} className="block max-h-[min(640px,80vh)] w-full border-t border-sb-ink bg-sb-cream object-contain" />
     </header>
   );
 }
