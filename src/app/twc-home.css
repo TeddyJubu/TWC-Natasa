@@ -97,6 +97,13 @@
 .twc-home-intro__h i { font-style: italic; }
 .twc-home-intro__p { max-width: 60ch; margin: var(--twc-space-18) 0 0; font-size: 17px; line-height: 1.45; }
 
+/* The program's strips (canvas EV_FIELD): a strip's colour is its constellation's, peri for all of them */
+.twc-c-ev-sky { background: var(--color-sb-ev-sky); } .twc-c-ev-peri { background: var(--color-sb-ev-peri); }
+.twc-ev h3 { overflow-wrap: break-word; min-width: 0; }
+.twc-ev p.twc-meta { min-width: 0; overflow-wrap: anywhere; }
+.twc-ev__cta { position: relative; z-index: 2; }
+@media (max-width: 600px) { .twc-ev__cta { display: inline-block; padding-block: 12px; } } /* a 44px tap target */
+
 /* No dates yet: one line under the tiles */
 .twc-home-next { margin: 0; font-size: 17px; color: var(--color-sb-ink); }
 }

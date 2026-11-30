@@ -1,10 +1,10 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { calEventsQuery } from "@/features/cal/queries";
-import { kindClass } from "@/features/cal/event-state";
-import { formatRange } from "@/features/cal/time";
+import { viewerQuery } from "@/features/members/queries";
 import { rosterQuery } from "@/features/roster/queries";
 import { stripMembers } from "@/app/canvas/strip";
+import { programRow } from "@/app/canvas/program";
 import { Experiences } from "@/app/canvas/Experiences";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Arches } from "@/app/canvas/Arches";
@@ -118,6 +118,7 @@ function Members() {
 function Program() {
   // The public calendar the events page reads, in the browser only: the home page has no loader.
   const { data, isPending } = useQuery(calEventsQuery({ tab: "upcoming", take: 5 }));
+  const viewer = useQuery({ ...viewerQuery, staleTime: 60_000 }).data;
   const events = data?.events ?? [];
   // Nothing while it loads; with no dates, one line under the tiles instead of an empty section.
   if (isPending) return null;
@@ -130,21 +131,33 @@ function Program() {
   return (
     <section aria-labelledby="program-title">
       <div className="twc-sec">
-        <div className="twc-home-shead">
+        <div className="twc-shead twc-shead--meta">
           <h2 id="program-title" className="twc-h2">Program, <i>{month}</i></h2>
           <p className="twc-meta">Season<br />Winter 2026–27</p>
           <p className="twc-meta">Members<br />Zooms, coffees and happy hours included</p>
         </div>
       </div>
       <div className="twc-evs">
-        {events.map((e) => (
-          <article key={e.uid} className={`twc-ev ${kindClass(e.category)}`}>
-            <h3>{e.title}{e.category && <b>{e.category}</b>}</h3>
-            <p className="twc-meta">{formatRange(e.startTime, e.endTime, e.timeZone)}</p>
-            <p className="twc-meta">{e.location}</p>
-            <p className="twc-meta"><Link to="/events/$slug" params={{ slug: e.slug }}>Details and RSVP<span className="sr-only">: {e.title}</span> ↗</Link></p>
-          </article>
-        ))}
+        {events.map((e) => {
+          const r = programRow(e, viewer?.member === true || viewer?.admin === true);
+          return (
+            <article key={e.uid} className={`twc-ev ${r.field}`}>
+              <h3>
+                <Link to="/events/$slug" params={{ slug: e.slug }} className="twc-ev__link">{e.title}</Link>
+                {r.tag && <><b aria-hidden>{r.tag.short}</b><span className="sr-only"> ({r.tag.name})</span></>}
+              </h3>
+              <p className="twc-meta"><time dateTime={e.startTime}>{r.day}<br />{r.time}</time></p>
+              <p className="twc-meta">{r.access.map((line) => <span key={line} className="block">{line}</span>)}</p>
+              <p className="twc-meta">
+                {r.where && <span className="block">{r.where}</span>}
+                {/* Above the title's link, which covers the whole strip */}
+                <Link {...(r.to === "event" ? { to: "/events/$slug", params: { slug: e.slug } } : { to: "/membership" })} className="twc-ev__cta">
+                  {r.cta}<span className="sr-only">: {e.title}</span> <span aria-hidden>↗</span>
+                </Link>
+              </p>
+            </article>
+          );
+        })}
       </div>
     </section>
   );

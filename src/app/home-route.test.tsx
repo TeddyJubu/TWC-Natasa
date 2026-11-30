@@ -3,6 +3,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { programRow } from "@/app/canvas/program";
+import type { CalEvent } from "@/features/cal/types";
 import type { RosterMember } from "@/features/roster/queries";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
@@ -253,7 +255,35 @@ describe("/ (home) structure", () => {
     const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "America/New_York" }).format(new Date(at));
     const section = screen.getByRole("heading", { name: `Program, ${month}`, level: 2 }).closest("section")!;
     expect(within(section).getByRole("heading", { name: /^Coffee morning/, level: 3 })).toBeTruthy();
-    expect(within(section).getByRole("link", { name: /Details and RSVP/ }).getAttribute("href")).toBe("/events/coffee");
+    const strip = section.querySelector(".twc-ev")!;
+    expect(strip.className).toContain("twc-c-lilac");
+    expect(strip.querySelector("h3 b")!.textContent).toBe("WQ");
+    expect(strip.textContent).toMatch(/Included in membership.*First visit free for invited guests.*Astoria/);
+    expect(within(section).getByRole("link", { name: "Coffee morning" }).getAttribute("href")).toBe("/events/coffee");
+    expect(within(section).getByRole("link", { name: /^Come as a guest/ }).getAttribute("href")).toBe("/events/coffee");
+  });
+
+  it("a program row says only what the event says: its constellation, its kind, and never a call's link or a headshot's cost", () => {
+    const base = { uid: "u", slug: "s", description: null, category: null, coverImageUrl: null, startTime: "2026-12-03T00:00:00.000Z", endTime: "2026-12-03T01:00:00.000Z",
+      timeZone: "America/New_York", location: null, capacity: null, status: "SCHEDULED" as const, host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [] };
+    const row = (o: Partial<CalEvent> & { title: string }, member = false) => programRow({ ...base, ...o }, member);
+    expect(row({ title: "Constellation Zoom: North Brooklyn", location: "https://us02web.zoom.us/j/123?pwd=x" })).toEqual({
+      field: "twc-c-ev-mint", tag: { short: "NB", name: "North Brooklyn" }, day: "Wed 2 Dec", time: "7:00 pm",
+      access: ["Included in membership", "North Brooklyn members"], where: "Online", cta: "Join to attend", to: "membership" });
+    expect(row({ title: "Incubator Growth Session", location: "Online · small group" })).toMatchObject({ field: "twc-c-ev-peri", tag: { short: "All" }, where: "Online · small group", access: ["Members only", "Separate paid program"] });
+    expect(row({ title: "All-Constellation Zoom", location: "Zoom" }).access).toEqual(["Business members", "All-Constellation Access"]);
+    expect(row({ title: "Expert Panel: Pricing your services", location: "Greenpoint Library" })).toMatchObject({ tag: { short: "NB" }, cta: "Get tickets", to: "event" });
+    expect(row({ title: "Expert Panel", location: "Greenpoint" }, true)).toMatchObject({ cta: "Save a seat", to: "event" });
+    expect(row({ title: "Coffee", location: "Online: us02web.zoom.us/j/99" }).where).toBe("Online");
+    expect(row({ title: "Coffee", location: "Online, meeting 812 3456 7890" }).where).toBe("Online");
+    // Nothing known: no tag, no access lines, the plain link.
+    expect(row({ title: "Supper club", location: "12 Main St" })).toMatchObject({ field: "twc-c-ev-peri", tag: undefined, access: [], where: "12 Main St", cta: "Details and RSVP", to: "event" });
+    expect(row({ title: "Constellation Meetup", location: "12 Main St" }).access).toEqual([]);
+    expect(row({ title: "North Brooklyn meets Western Queens" }).tag).toBeUndefined();
+    expect(row({ title: "Headshots and coffee", category: "Coffee" })).toMatchObject({ access: [], cta: "Details and RSVP" });
+    expect(row({ title: "Coffee", location: "https://maps.google.com/x" }).where).toBeNull();
+    expect(row({ title: "Coffee", status: "CANCELLED" })).toMatchObject({ where: "Cancelled", access: [], cta: "Details" });
+    expect(row({ title: "Coffee", capacity: 4, spotsLeft: 0 }).cta).toBe("Full: see the waitlist");
   });
 
   it("the program with no events (or Cal down) is one line under the tiles linking the calendar, not an empty section", () => {
