@@ -1,12 +1,12 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { calEventsQuery } from "@/features/cal/queries";
-import { viewerQuery } from "@/features/members/queries";
+import type { CalEvent } from "@/features/cal/types";
 import { rosterQuery } from "@/features/roster/queries";
 import { stripMembers } from "@/app/canvas/strip";
 import { CoverImage } from "@/features/cal/events-ui";
 import { cn } from "@/index";
-import { programRow } from "@/app/canvas/program";
+import { programRow, programWeeks } from "@/app/canvas/program";
 import { Experiences } from "@/app/canvas/Experiences";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Arches } from "@/app/canvas/Arches";
@@ -117,10 +117,27 @@ function Members() {
   );
 }
 
+/** One event on its day; the whole of it is its link. `under` is the month in the heading: another one is named. */
+function ProgramEvent({ event, under }: { event: CalEvent; under: string }) {
+  const r = programRow(event);
+  return (
+    <article className={`twc-prog__ev ${r.field}`}>
+      {event.coverSrc && <div className="twc-prog__poster"><CoverImage event={event} className="object-contain" /></div>}
+      <div className="min-w-0">
+        <time dateTime={event.startTime} className="twc-prog__date">
+          <span className={r.month === under ? "sr-only" : undefined}>{r.month} </span><b className="twc-prog__n">{r.date}</b>
+        </time>
+        <h3><Link to="/events/$slug" params={{ slug: event.slug }}>{event.title}</Link></h3>
+        <p><b>{r.weekday}, {r.time}</b></p>
+        {[r.note, r.where, r.tag].map((line, i) => line && <p key={i} className={i === 0 ? "font-semibold" : undefined}>{line}</p>)}
+      </div>
+    </article>
+  );
+}
+
 function Program() {
   // The public calendar the events page reads, in the browser only: the home page has no loader.
   const { data, isPending } = useQuery(calEventsQuery({ tab: "upcoming", take: 5 }));
-  const viewer = useQuery({ ...viewerQuery, staleTime: 60_000 }).data;
   const events = data?.events ?? [];
   // Nothing while it loads; with no dates, one line under the tiles instead of an empty section.
   if (isPending) return null;
@@ -129,7 +146,7 @@ function Program() {
       <p className="twc-sec twc-home-next">New dates are posted as they’re announced. <Link to="/events" className="twc-inlink">See the calendar</Link></p>
     );
   }
-  const posters = events.some((e) => e.coverSrc);
+  const { wide, weeks } = programWeeks(events);
   const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: events[0].timeZone }).format(new Date(events[0].startTime));
   return (
     <section aria-labelledby="program-title">
@@ -140,32 +157,21 @@ function Program() {
           <p className="twc-meta">Members<br />Zooms, coffees and happy hours included</p>
         </div>
       </div>
-      <div className={cn("twc-evs twc-prog", posters && "twc-prog--posters")}>
-        {events.map((e) => {
-          const r = programRow(e, viewer?.member === true || viewer?.admin === true);
-          return (
-            <article key={e.uid} className={`twc-ev ${r.field}`}>
-              {posters && <div className="twc-prog__poster"><CoverImage event={e} className="object-contain" /></div>}
-              <time dateTime={e.startTime} className="twc-prog__date">
-                <b>{r.date}</b> <span>{r.month}<br />{r.weekday}, {r.time}</span>
-              </time>
-              <div className="twc-prog__what">
-                <h3><Link to="/events/$slug" params={{ slug: e.slug }} className="twc-ev__link">{e.title}</Link></h3>
-                {(r.tag || r.where || r.access.length > 0) && (
-                  <ul className="twc-prog__facts">
-                    {r.tag && <li className="font-semibold">{r.tag.name}</li>}
-                    {r.where && <li>{r.where}</li>}
-                    {r.access.map((line) => <li key={line}>{line}</li>)}
-                  </ul>
-                )}
+      <div className={cn("twc-prog", wide.filter(Boolean).length > 3 && "twc-prog--busy")}>
+        <div className="twc-prog__week twc-prog__names" aria-hidden>
+          {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((name, i) => <span key={name} className={wide[i] ? "is-wide" : undefined}>{name}</span>)}
+        </div>
+        {weeks.map((week) => (
+          <div key={week[0].key} className="twc-prog__week">
+            {week.map((day, i) => day.events.length ? (
+              <div key={day.key} className="twc-prog__day is-wide is-on">
+                {day.events.map((e) => <ProgramEvent key={e.uid} event={e} under={month} />)}
               </div>
-              {/* Above the title's link, which covers the whole strip */}
-              <Link {...(r.to === "event" ? { to: "/events/$slug", params: { slug: e.slug } } : { to: "/membership" })} className="twc-btn twc-btn--outline twc-ev__cta">
-                {r.cta}<span className="sr-only">: {e.title}</span>
-              </Link>
-            </article>
-          );
-        })}
+            ) : (
+              <div key={day.key} className={cn("twc-prog__day", wide[i] && "is-wide")} aria-hidden><span className="twc-prog__n">{Number(day.key.slice(8))}</span></div>
+            ))}
+          </div>
+        ))}
       </div>
       <p className="twc-prog__more"><Link to="/events" className="twc-btn">See the calendar</Link></p>
     </section>
