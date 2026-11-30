@@ -257,8 +257,8 @@ describe("/ (home) structure", () => {
     expect(within(section).getByRole("heading", { name: /^Coffee morning/, level: 3 })).toBeTruthy();
     const strip = section.querySelector(".twc-ev")!;
     expect(strip.className).toContain("twc-c-lilac");
-    expect(strip.querySelector("h3 b")!.textContent).toBe("WQ");
-    expect(strip.textContent).toMatch(/Included in membership.*First visit free for invited guests.*Astoria/);
+    expect(strip.querySelector(".twc-prog__facts li")!.textContent).toBe("Western Queens");
+    expect(strip.textContent).toMatch(/Astoria.*Included in membership.*First visit free for invited guests/);
     expect(within(section).getByRole("link", { name: "Coffee morning" }).getAttribute("href")).toBe("/events/coffee");
     expect(within(section).getByRole("link", { name: /^Come as a guest/ }).getAttribute("href")).toBe("/events/coffee");
   });
@@ -269,15 +269,15 @@ describe("/ (home) structure", () => {
       timeZone: "America/New_York", location: null, capacity: null, status: "SCHEDULED", host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [] };
     const bare = { ...event, uid: "u2", slug: "walk", title: "Walk", coverImageUrl: null, coverSrc: null };
     const show = (events: unknown[]) => renderWithQueries(<Page />, [[["cal", "events", { tab: "upcoming", take: 5 }], { events, total: events.length, categories: [], host: null }]]).container;
-    const strips = [...show([event, bare]).querySelectorAll(".twc-evs--posters .twc-ev")];
-    expect(strips.map((s) => s.firstElementChild!.className)).toEqual(["twc-ev__poster", "twc-ev__poster"]);
+    const strips = [...show([event, bare]).querySelectorAll(".twc-prog--posters .twc-ev")];
+    expect(strips.map((s) => s.firstElementChild!.className)).toEqual(["twc-prog__poster", "twc-prog__poster"]);
     const img = strips[0].querySelector("img")!;
     expect([img.getAttribute("src"), img.alt, img.className]).toEqual([event.coverSrc, "", "object-contain"]);
     expect(strips[1].firstElementChild!.childNodes).toHaveLength(0);
     cleanup();
     const none = show([bare]);
     expect(none.querySelector(".twc-ev")).toBeTruthy();
-    expect(none.querySelector(".twc-evs--posters, .twc-ev__poster")).toBeNull();
+    expect(none.querySelector(".twc-prog--posters, .twc-prog__poster")).toBeNull();
   });
 
   it("a program row says only what the event says: its constellation, its kind, and never a call's link or a headshot's cost", () => {
@@ -285,7 +285,7 @@ describe("/ (home) structure", () => {
       timeZone: "America/New_York", location: null, capacity: null, status: "SCHEDULED" as const, host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [] };
     const row = (o: Partial<CalEvent> & { title: string }, member = false) => programRow({ ...base, ...o }, member);
     expect(row({ title: "Constellation Zoom: North Brooklyn", location: "https://us02web.zoom.us/j/123?pwd=x" })).toEqual({
-      field: "twc-c-ev-mint", tag: { short: "NB", name: "North Brooklyn" }, day: "Wed 2 Dec", time: "7:00 pm",
+      field: "twc-c-ev-mint", tag: { short: "NB", name: "North Brooklyn" }, weekday: "Wed", date: "2", month: "December", time: "7:00 pm",
       access: ["Included in membership", "North Brooklyn members"], where: "Online", cta: "Join to attend", to: "membership" });
     expect(row({ title: "Incubator Growth Session", location: "Online · small group" })).toMatchObject({ field: "twc-c-ev-peri", tag: { short: "All" }, where: "Online · small group", access: ["Members only", "Separate paid program"] });
     // The club's own short name for its North Brooklyn constellation, over an online place's "all".

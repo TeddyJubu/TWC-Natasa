@@ -50,7 +50,7 @@ const kindOf = (e: Pick<CalEvent, "title" | "category">) =>
   /headshot/i.test(`${e.title} ${e.category ?? ""}`) ? undefined : KINDS.find((k) => k.re.test(e.category?.trim() || e.title));
 
 export type ProgramRow = {
-  field: string; tag?: { short: string; name: string }; day: string; time: string; access: string[]; where: string | null;
+  field: string; tag?: { short: string; name: string }; weekday: string; date: string; month: string; time: string; access: string[]; where: string | null;
   cta: string; to: "event" | "membership";
 };
 
@@ -66,7 +66,7 @@ export function programRow(e: CalEvent, member: boolean): ProgramRow {
   return {
     field: own ? FIELD[own.short] : "twc-c-ev-peri",
     tag: own ? { short: own.short, name: own.name } : con === "all" ? { short: "All", name: "All constellations" } : undefined,
-    day: `${fmt({ weekday: "short" })} ${fmt({ day: "numeric" })} ${fmt({ month: "short" })}`,
+    weekday: fmt({ weekday: "short" }), date: fmt({ day: "numeric" }), month: fmt({ month: "long" }),
     time: fmt({ hour: "numeric", minute: "2-digit" }).replace(/\s?([AP]M)$/, (_, m: string) => ` ${m.toLowerCase()}`),
     access,
     where: e.status === "CANCELLED" ? "Cancelled" : whereOf(e.location),

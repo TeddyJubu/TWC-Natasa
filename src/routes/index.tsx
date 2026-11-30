@@ -5,6 +5,7 @@ import { viewerQuery } from "@/features/members/queries";
 import { rosterQuery } from "@/features/roster/queries";
 import { stripMembers } from "@/app/canvas/strip";
 import { CoverImage } from "@/features/cal/events-ui";
+import { cn } from "@/index";
 import { programRow } from "@/app/canvas/program";
 import { Experiences } from "@/app/canvas/Experiences";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
@@ -128,6 +129,7 @@ function Program() {
       <p className="twc-sec twc-home-next">New dates are posted as they’re announced. <Link to="/events" className="twc-inlink">See the calendar</Link></p>
     );
   }
+  const posters = events.some((e) => e.coverSrc);
   const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: events[0].timeZone }).format(new Date(events[0].startTime));
   return (
     <section aria-labelledby="program-title">
@@ -138,29 +140,34 @@ function Program() {
           <p className="twc-meta">Members<br />Zooms, coffees and happy hours included</p>
         </div>
       </div>
-      <div className={events.some((e) => e.coverSrc) ? "twc-evs twc-evs--posters" : "twc-evs"}>
+      <div className={cn("twc-evs twc-prog", posters && "twc-prog--posters")}>
         {events.map((e) => {
           const r = programRow(e, viewer?.member === true || viewer?.admin === true);
           return (
             <article key={e.uid} className={`twc-ev ${r.field}`}>
-              {events.some((o) => o.coverSrc) && <div className="twc-ev__poster"><CoverImage event={e} className="object-contain" /></div>}
-              <h3>
-                <Link to="/events/$slug" params={{ slug: e.slug }} className="twc-ev__link">{e.title}</Link>
-                {r.tag && <><b aria-hidden>{r.tag.short}</b><span className="sr-only"> ({r.tag.name})</span></>}
-              </h3>
-              <p className="twc-meta"><time dateTime={e.startTime}>{r.day}<br />{r.time}</time></p>
-              <p className="twc-meta">{r.access.map((line) => <span key={line} className="block">{line}</span>)}</p>
-              <p className="twc-meta">
-                {r.where && <span className="block">{r.where}</span>}
-                {/* Above the title's link, which covers the whole strip */}
-                <Link {...(r.to === "event" ? { to: "/events/$slug", params: { slug: e.slug } } : { to: "/membership" })} className="twc-ev__cta">
-                  {r.cta}<span className="sr-only">: {e.title}</span> <span aria-hidden>↗</span>
-                </Link>
-              </p>
+              {posters && <div className="twc-prog__poster"><CoverImage event={e} className="object-contain" /></div>}
+              <time dateTime={e.startTime} className="twc-prog__date">
+                <b>{r.date}</b> <span>{r.month}<br />{r.weekday}, {r.time}</span>
+              </time>
+              <div className="twc-prog__what">
+                <h3><Link to="/events/$slug" params={{ slug: e.slug }} className="twc-ev__link">{e.title}</Link></h3>
+                {(r.tag || r.where || r.access.length > 0) && (
+                  <ul className="twc-prog__facts">
+                    {r.tag && <li className="font-semibold">{r.tag.name}</li>}
+                    {r.where && <li>{r.where}</li>}
+                    {r.access.map((line) => <li key={line}>{line}</li>)}
+                  </ul>
+                )}
+              </div>
+              {/* Above the title's link, which covers the whole strip */}
+              <Link {...(r.to === "event" ? { to: "/events/$slug", params: { slug: e.slug } } : { to: "/membership" })} className="twc-btn twc-btn--outline twc-ev__cta">
+                {r.cta}<span className="sr-only">: {e.title}</span>
+              </Link>
             </article>
           );
         })}
       </div>
+      <p className="twc-prog__more"><Link to="/events" className="twc-btn">See the calendar</Link></p>
     </section>
   );
 }
