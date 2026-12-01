@@ -129,4 +129,12 @@ describe("/events/<slug>", () => {
     expect(link.getAttribute("href")).toBe("https://example.org/room");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   });
+
+  it("says nothing about numbers it doesn't have when RSVPs are elsewhere", () => {
+    loaderData = { event: detail({ capacity: null, spotsLeft: null, goingCount: 0, rsvp: { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null } }), viewer: signedOut };
+    renderWithQueries(<Page />);
+    expect(screen.getByRole("link", { name: /^RSVP on Partiful/ })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\d+ going/);
+    expect(within(screen.getByRole("complementary", { name: "Are you coming?" })).queryByRole("link", { name: "Log in" })).toBeNull();
+  });
 });

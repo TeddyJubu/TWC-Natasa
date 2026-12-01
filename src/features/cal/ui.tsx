@@ -5,7 +5,7 @@ import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogTitle } f
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { cn } from "@/index";
 import { buildIcs, formatDay, formatRange, formatTime, googleCalendarUrl, zoneLabel } from "./time";
-import { slugify } from "./types";
+import { RSVP_PLACE_NAME, slugify, type OutsideRsvp } from "./types";
 
 export type StatusKind = "cancelled" | "ended" | "full" | "hidden" | "scheduled" | "accepted" | "pending" | "rejected";
 const STATUS: Record<StatusKind, { label: string; className: string }> = {
@@ -27,6 +27,15 @@ export const EndedBadge = () => <StatusBadge kind="ended" />;
 
 export function CategoryChip({ category, className }: { category: string; className?: string }) {
   return <span className={cn("twc-chip twc-chip--ring", className)}>{category}</span>;
+}
+
+/** The way to an event's RSVP on Partiful or Luma: always a new tab, and the other side isn't told which page it was. */
+export function OutsideRsvpLink({ rsvp, title, label, className }: { rsvp: OutsideRsvp; title: string; label?: string; className?: string }) {
+  return (
+    <a href={rsvp.url} target="_blank" rel="noopener noreferrer" className={className}>
+      {label ?? `RSVP on ${RSVP_PLACE_NAME[rsvp.place]}`}<span className="sr-only"> for {title} (opens in a new tab)</span>
+    </a>
+  );
 }
 
 /**

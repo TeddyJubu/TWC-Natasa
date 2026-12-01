@@ -13,8 +13,8 @@ import {
   CalRequestError, invalidateCal, joinWaitlist, lastRsvp, memberEventRsvpQuery, rememberWaitlist, sendRsvp, storedRsvp, storeRsvp,
   waitlistedHere, type LastRsvp,
 } from "./queries";
-import { checkRsvp, MAX_PLUS_ONES, RSVP_STATUSES, type CalEvent, type RsvpStatus } from "./types";
-import { AddToCalendar, FormField } from "./ui";
+import { checkRsvp, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
+import { AddToCalendar, FormField, OutsideRsvpLink } from "./ui";
 
 const STATUS_LABEL: Record<RsvpStatus, string> = { GOING: "Going", MAYBE: "Maybe", NOT_GOING: "Can’t go" };
 const CONFIRMED: Record<RsvpStatus, string> = {
@@ -125,6 +125,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       // A seat taken in the meantime closes Going, so the answer moves to Maybe, with the waitlist offered beside it.
       setStatus(failure.code === "EVENT_FULL" ? "MAYBE" : answer);
       setProblem({ code: failure.code, message: failure.message });
+      if (failure.code === "RSVP_ELSEWHERE") void invalidateCal(queryClient);
     } finally {
       setBusy(false);
     }
@@ -151,6 +152,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
     } catch (error) {
       const failure = error instanceof CalRequestError ? error : new CalRequestError("Something went wrong. Please try again.", "UNAVAILABLE", 0);
       setProblem({ code: failure.code, message: failure.message });
+      if (failure.code === "RSVP_ELSEWHERE") void invalidateCal(queryClient);
     } finally {
       setBusy(false);
     }
@@ -223,9 +225,35 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
       <h2 id="rsvp-title" className="twc-h3">Are you coming?</h2>
       <CapacityBar event={event} />
       {/* Members answer through her account on the club's own calendar; another business's event takes the form. */}
-      {closed ? <p>{closed}</p> : checking ? <p role="status" className="text-sm">Loading…</p> : member && !business ? <MemberRsvp event={event} />
+      {closed ? <p>{closed}</p> : event.rsvp ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />
+        : checking ? <p role="status" className="text-sm">Loading…</p> : member && !business ? <MemberRsvp event={event} />
         : <GuestRsvp event={event} business={business} memberHint={signedIn === false && !business} />}
     </aside>
+  );
+}
+
+/** RSVPs are on Partiful or Luma: one way there. Luma's own form can open here, but nothing of it loads before the tap. */
+function OutsideRsvpPanel({ title, rsvp }: { title: string; rsvp: OutsideRsvp }) {
+  const [open, setOpen] = React.useState(false);
+  const frame = React.useRef<HTMLIFrameElement>(null);
+  React.useEffect(() => { if (open) frame.current?.focus(); }, [open]);
+  const name = RSVP_PLACE_NAME[rsvp.place];
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm">RSVPs for this event are on {name}.</p>
+      {rsvp.lumaId && open && (
+        <iframe
+          ref={frame} title={`RSVP to ${title} on Luma`} src={`https://luma.com/embed/event/${rsvp.lumaId}/simple`}
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+          className="h-[480px] w-full border border-sb-ink bg-sb-paper"
+        />
+      )}
+      <div className="flex flex-wrap gap-3">
+        {rsvp.lumaId && !open && <button type="button" className="twc-btn" onClick={() => setOpen(true)}>RSVP here</button>}
+        <OutsideRsvpLink rsvp={rsvp} title={title} label={rsvp.lumaId ? "Open in Luma" : undefined} className={cn("twc-btn", rsvp.lumaId && "twc-btn--outline")} />
+      </div>
+      {rsvp.lumaId && !open && <p className="text-sm">“RSVP here” loads Luma’s form on this page.</p>}
+    </div>
   );
 }
 
@@ -286,6 +314,7 @@ function MemberRsvp({ event }: { event: CalEvent }) {
   const fail = (error: unknown) => {
     setAnnounce("");
     setProblem((error as Error | null)?.message || "Something went wrong. Please try again.");
+    void invalidateCal(queryClient); // it may have changed: a full event, or one that moved its RSVPs
   };
   const answer = useMutation({
     mutationFn: (status: RsvpStatus) => setRsvpFn({ data: { eventId: event.uid, status } }),

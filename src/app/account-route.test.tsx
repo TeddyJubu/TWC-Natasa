@@ -599,6 +599,14 @@ describe("/account", () => {
       await waitFor(() => expect(fake.calls[0]).toEqual(["setRsvpFn", { eventId: "e1", going: false }]));
     });
 
+    it("an event whose RSVPs are elsewhere leads there, and takes no answer here", () => {
+      withPlans([ev("e1", { title: "Supper Club", rsvp: { place: "luma", url: "https://luma.com/abc", lumaId: "evt-Ab12" } })], []);
+      const link = screen.getByRole("link", { name: /^RSVP on Luma/ });
+      expect(link.getAttribute("href")).toBe("https://luma.com/abc");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+      expect(screen.queryByRole("button", { name: /Save my seat|waitlist/ })).toBeNull();
+    });
+
     it("shows her real answer on each event, her plans first, then what's coming up", () => {
       withPlans(
         [ev("open"), ev("going"), ev("maybe"), ev("waiting", { full: true }), ev("full", { full: true }), ev("maybe-full", { full: true })],

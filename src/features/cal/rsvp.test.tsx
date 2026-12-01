@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
+import { EventList } from "./events-ui";
 import { RsvpPanel } from "./rsvp";
 import type { CalEvent } from "./types";
 
@@ -262,5 +263,76 @@ describe("a signed-in member", () => {
     renderWithQueries(<RsvpPanel event={event} member checking />, [mine("GOING")]);
     expect(screen.queryByLabelText(/Email/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Going" })).toBeNull();
+  });
+});
+
+describe("an event whose RSVPs are elsewhere", () => {
+  const partiful: CalEvent = { ...event, capacity: null, spotsLeft: null, goingCount: 0, rsvp: { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null } };
+  const luma: CalEvent = { ...partiful, rsvp: { place: "luma", url: "https://luma.com/abc", lumaId: "evt-Ab12" } };
+
+  it.each([["a visitor", {}], ["a signed-out visitor", { signedIn: false }], ["a member", { member: true, signedIn: true }], ["someone still being checked", { checking: true }]])(
+    "%s gets one button, in a new tab, and no form", (_who, props) => {
+      const { container } = renderWithQueries(<RsvpPanel event={partiful} {...props} />);
+      const link = screen.getByRole("link", { name: /^RSVP on Partiful/ });
+      expect(link.getAttribute("href")).toBe("https://partiful.com/e/abc");
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+      expect(link.textContent).toMatch(/opens in a new tab/);
+      expect(screen.getAllByRole("link")).toHaveLength(1);
+      expect(screen.queryAllByRole("button")).toEqual([]);
+      expect(container.querySelector("form, input, iframe, progress")).toBeNull();
+      expect(fake.calls).toEqual([]);
+    });
+
+  it("loads Luma's form only when asked, named for the event, with Luma itself still a tap away", () => {
+    const { container } = renderWithQueries(<RsvpPanel event={luma} member />);
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.innerHTML).not.toContain("luma.com/embed");
+    fireEvent.click(screen.getByRole("button", { name: "RSVP here" }));
+    const frame = screen.getByTitle("RSVP to Supper club on Luma");
+    expect(frame.getAttribute("src")).toBe("https://luma.com/embed/event/evt-Ab12/simple");
+    expect(document.activeElement).toBe(frame);
+    expect(screen.queryByRole("button", { name: "RSVP here" })).toBeNull();
+    expect(screen.getByRole("link", { name: /^Open in Luma/ }).getAttribute("href")).toBe("https://luma.com/abc");
+  });
+
+  it("without Luma's id there is only the button", () => {
+    renderWithQueries(<RsvpPanel event={{ ...luma, rsvp: { ...luma.rsvp!, lumaId: null } }} />);
+    expect(screen.getByRole("link", { name: /^RSVP on Luma/ })).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("a cancelled or ended one offers no way in", () => {
+    for (const over of [{ status: "CANCELLED" as const }, { endTime: future(-1) }]) {
+      const { unmount } = renderWithQueries(<RsvpPanel event={{ ...luma, ...over }} />);
+      expect(screen.queryByRole("link")).toBeNull();
+      expect(screen.queryByRole("button")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("the programme strip names the place, and still opens the event's own page", () => {
+    renderWithQueries(<EventList events={[partiful, { ...partiful, uid: "gone", title: "Gone", status: "CANCELLED" }]} />);
+    expect(screen.getAllByText("RSVP on Partiful")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Supper club" }).getAttribute("href")).toBe("/events/supper");
+  });
+
+  it("a form left open when it moved says where to go and asks for the event again", async () => {
+    replies = [refused(409, "RSVP_ELSEWHERE", "RSVPs for this event are on Partiful.")];
+    const { queryClient } = renderWithQueries(<RsvpPanel event={event} />);
+    const again = vi.spyOn(queryClient, "invalidateQueries");
+    fill();
+    send();
+    expect(await screen.findByText("RSVPs for this event are on Partiful.", { selector: ".twc-notice p" })).toBeTruthy();
+    expect(again).toHaveBeenCalledWith({ queryKey: ["cal"] });
+  });
+
+  it("a member's refused tap asks for the event again too", async () => {
+    fake.results = [new Error("RSVPs for this event are on Partiful."), { status: null, plusOnes: 0, waitlisted: false }];
+    const { queryClient } = renderWithQueries(<RsvpPanel event={event} member />, [[["rsvps", "event", "evt1"], { status: null, plusOnes: 0, waitlisted: false }]]);
+    const again = vi.spyOn(queryClient, "invalidateQueries");
+    fireEvent.click(screen.getByRole("button", { name: "Going" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("RSVPs for this event are on Partiful.");
+    expect(again).toHaveBeenCalledWith({ queryKey: ["cal"] });
   });
 });

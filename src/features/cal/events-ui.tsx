@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { Icon } from "@/app/layout/twc";
 import { isEnded, isFull, kindClass, locationKind, mapSearchUrl, spotsLeft, type GatheringsView } from "./event-state";
-import type { CalEvent } from "./types";
+import { RSVP_PLACE_NAME, type CalEvent } from "./types";
 import { CancelledBadge, CategoryChip, DateTimeText, EndedBadge, StatusBadge, useToast } from "./ui";
 
 export function EventStatus({ event }: { event: CalEvent }) {
@@ -122,7 +122,9 @@ export function SpotsLeft({ event }: { event: CalEvent }) {
 export function EventList({ events, business, going }: { events: CalEvent[]; business?: string; going?: ReadonlySet<string> }) {
   return (
     <ol className="twc-evs twc-evs--list twc-bleed">
-      {events.map((e) => (
+      {events.map((e) => {
+        const elsewhere = e.rsvp && e.status === "SCHEDULED" && !isEnded(e) ? e.rsvp : null;
+        return (
         <li key={e.uid} className={cn("twc-ev", kindClass(e.category))}>
           <div className="min-w-0">
             <h3>
@@ -130,11 +132,12 @@ export function EventList({ events, business, going }: { events: CalEvent[]; bus
                 {e.title}
               </Link>
             </h3>
-            {(e.category || e.status === "CANCELLED" || isEnded(e) || isFull(e) || spotsLeft(e) !== null || going?.has(e.uid)) && (
+            {(e.category || e.status === "CANCELLED" || isEnded(e) || isFull(e) || spotsLeft(e) !== null || elsewhere || going?.has(e.uid)) && (
               <div className="twc-ev__tags">
                 {going?.has(e.uid) && <span className="twc-chip bg-sb-ink text-sb-paper">You’re going</span>}
                 {e.category && <CategoryChip category={e.category} />}
                 <EventStatus event={e} />
+                {elsewhere && <span className="twc-chip twc-chip--ring">{`RSVP on ${RSVP_PLACE_NAME[elsewhere.place]}`}</span>}
                 <SpotsLeft event={e} />
               </div>
             )}
@@ -142,7 +145,8 @@ export function EventList({ events, business, going }: { events: CalEvent[]; bus
           <p className="twc-meta"><EventDateTime event={e} /></p>
           <p className="twc-meta">{e.location && <EventLocation location={e.location} />}</p>
         </li>
-      ))}
+        );
+      })}
     </ol>
   );
 }

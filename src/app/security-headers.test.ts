@@ -20,8 +20,15 @@ describe("content security policy", () => {
     expect(contentSecurityPolicy()).toBe(
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data: blob:; connect-src 'self' https://tiles.openfreemap.org; font-src 'self'; " +
-        "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'",
+        "frame-src https://luma.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'",
     );
+  });
+
+  it("frames Luma and nothing else, on every page: moving around the site keeps the first page's policy", () => {
+    for (const csp of [contentSecurityPolicy(), contentSecurityPolicy({ nonce: "abc" }), contentSecurityPolicy({ inline: true })]) {
+      expect(csp.split("; ").filter((d) => d.startsWith("frame-src"))).toEqual(["frame-src https://luma.com"]);
+      expect(csp.split("; ").find((d) => d.startsWith("script-src"))).not.toContain("luma");
+    }
   });
 
   it("allows the doop design-sync host only in a VITE_DOOP_SYNC=true build", () => {
@@ -52,14 +59,14 @@ describe("content security policy", () => {
     for (const n of nonces) expect(atob(n)).toHaveLength(16);
   });
 
-  it("is what SECURITY_HEADERS sends; the map's tile host is the only third-party origin", () => {
+  it("is what SECURITY_HEADERS sends; the map's tiles and Luma's frame are the only third-party origins", () => {
     const csp = SECURITY_HEADERS["Content-Security-Policy"];
     expect(csp).toBe(contentSecurityPolicy());
     // Tiles are fetched, never scripted: the map's host is in connect-src only.
     expect(csp).toMatch(/connect-src [^;]*https:\/\/tiles\.openfreemap\.org/);
     expect(csp).not.toMatch(/script-src [^;]*openfreemap/);
     expect(csp).not.toMatch(/supabase|lovable|gptengineer|wss?:|\*|http:\/\//);
-    expect(csp.match(/https:\/\/[^;\s]+/g)).toEqual(["https://tiles.openfreemap.org"]);
+    expect(csp.match(/https:\/\/[^;\s]+/g)).toEqual(["https://tiles.openfreemap.org", "https://luma.com"]);
   });
 });
 

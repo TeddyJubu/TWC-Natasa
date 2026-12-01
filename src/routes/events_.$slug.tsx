@@ -104,7 +104,7 @@ function GatheringPage() {
                 <EarlyRsvp event={event} />
                 <EventDescription text={event.description} />
                 <HostCard host={event.host} />
-                <AttendanceSummary event={event} />
+                {!event.rsvp && <AttendanceSummary event={event} />}
                 <AttendeeList names={event.attendees} />
                 <div><ShareButton title={event.title} path={`/events/${encodeURIComponent(event.slug)}`} /></div>
               </div>

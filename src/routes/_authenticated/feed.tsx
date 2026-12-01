@@ -13,6 +13,7 @@ import { AirShell } from "@/features/account/AirShell";
 import { DeclinedSlot } from "@/features/account/shared";
 import { eventsQuery, rsvpsQuery } from "@/features/events/queries";
 import { eventWhen } from "@/features/events/format";
+import { OutsideRsvpLink } from "@/features/cal/ui";
 import { introsQuery, profileQuery, viewerQuery, type ProfileData } from "@/features/members/queries";
 import { Composer } from "@/features/feed/Composer";
 import { FeedPost, MiniStamp } from "@/features/feed/FeedPost";
@@ -203,6 +204,7 @@ function ComingUp({ userId }: { userId: string }) {
                 <p className="air-evlist-n">{e.title}</p>
                 <p className="air-evlist-m">{when.weekday}, {when.month} {when.day} · {when.time}{e.location && ` · ${e.location}`}</p>
                 {going && <Chip tone="ok" className="mt-1.5">You’re going</Chip>}
+                {e.rsvp && <p className="mt-1.5"><OutsideRsvpLink rsvp={e.rsvp} title={e.title} className={cn("air-link", ring)} /></p>}
               </div>
             </li>
           );

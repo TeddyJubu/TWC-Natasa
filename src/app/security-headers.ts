@@ -3,8 +3,8 @@ import { DOOP_ORIGIN, doopSyncOn } from "./doop-sync";
 
 /**
  * The enforced CSP. Everything the app loads or fetches is same-origin: pages, server functions, /api/auth and
- * /media images, except the map's tiles and, only in a VITE_DOOP_SYNC=true build, the /f/<slug> design-sync script,
- * which also posts its capture to `https://doop.design`. Inline scripts run only with the page's `nonce`: SSR
+ * /media images, except the map's tiles, Luma's RSVP form in a frame and, only in a VITE_DOOP_SYNC=true build, the
+ * /f/<slug> design-sync script, which also posts its capture to `https://doop.design`. Inline scripts run only with the page's `nonce`: SSR
  * hydration's inline scripts carry it (the router's `ssr.nonce`, src/router.tsx), so an inline script injected into
  * the HTML on the way out doesn't run. Without a nonce (static files, the PIN page, API and server-function
  * responses) no inline script runs at all; `inline` (the dev server only, whose inline preamble has no nonce) allows
@@ -23,6 +23,8 @@ export function contentSecurityPolicy({ doop = doopSyncOn(), nonce, inline = fal
     // OpenFreeMap: the /account neighborhood map's style, vector tiles, glyphs and sprites (NeighborhoodMap.tsx).
     `connect-src 'self'${sync} https://tiles.openfreemap.org`,
     "font-src 'self'",
+    // Luma's RSVP form on an event page, only after someone taps for it (rsvp.tsx).
+    "frame-src https://luma.com",
     "frame-ancestors 'self'",
     "base-uri 'self'",
     "form-action 'self'",

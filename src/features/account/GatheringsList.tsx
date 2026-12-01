@@ -10,6 +10,7 @@ import { eventWhen } from "@/features/events/format";
 import { ring, secondaryButton } from "@/app/layout/app-classes";
 import { Chip, EmptySlot, InlineError, Letter, TicketDate } from "@/app/layout/app-ui";
 import { Icon } from "@/app/layout/icons";
+import { OutsideRsvpLink } from "@/features/cal/ui";
 import { errorMessage, hoodStyle } from "./helpers";
 import { Locked } from "./shared";
 
@@ -112,7 +113,9 @@ function Ticket({ ev, plan, color, ready, busy, onChange }: {
           {ev.description && <p>{ev.description}</p>}
           {/* Her answer is a state with a quiet way out; an invitation is the only button with a border. */}
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
-            {going ? (
+            {ev.rsvp ? (
+              <OutsideRsvpLink rsvp={ev.rsvp} title={ev.title} className={cn(secondaryButton, "shrink-0")} />
+            ) : going ? (
               <>
                 <span className="air-btn air-btn--navy air-btn--sm cursor-default"><Icon name="check" />You’re going</span>
                 {cantMake}
