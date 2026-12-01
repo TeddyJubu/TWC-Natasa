@@ -1,6 +1,6 @@
 # Internal and public events, one RSVP place, synced calendars
 
-Date: 2026-12-01. Status: draft for the owner's review. Payment is left out (owner's decision, 2026-12-01).
+Date: 2026-12-01. Status: approved by the owner, 2026-12-01. Payment is left out (owner's decision, 2026-12-01).
 
 ## Intent
 
@@ -8,7 +8,7 @@ The owner wants to manage events in one place, with some for the public and some
 
 **Said by the owner:** internal and public events; calendars and events in sync; Partiful or Luma embedded in the website; skip payment for now.
 
-**Assumed, for the owner to correct:**
+**Assumed (1 confirmed by the owner):**
 1. Every approved member sees every members-only event. There is no split by constellation or tier.
 2. A visitor learns nothing about a members-only event, not even that it exists.
 3. Public pages look the same for everyone. Members see internal events on `/calendar`, `/feed`, `/account` and the event's own page.
@@ -45,7 +45,7 @@ The owner wants to manage events in one place, with some for the public and some
 
 ### Data: migration `0023_event_settings.sql`
 
-`event_settings`: `event_uid` primary key (1–64 characters), `members_only` (0 or 1, default 0), `rsvp_url` and `luma_event_id` (text, default `''`), `created_at`, `updated_at`. No row means no members-only rule and RSVP on our site. All columns are `not null`. Queries are parameterised and read the whole table once per list, never once per event.
+`event_settings`: `event_uid` primary key (1–64 characters), `members_only` (0 or 1, default 0), `created_at`, `updated_at`, all `not null`. No row means no members-only rule. Phase 2 adds its RSVP columns in its own migration. Queries are parameterised and read the members-only uids once per list, never once per event.
 
 ### The three choices
 
@@ -58,7 +58,7 @@ The owner wants to manage events in one place, with some for the public and some
 `members_only = 1` always wins, even if someone clears `hidden` inside Cal.
 
 **Write order fails closed.** Everything is validated before anything is written.
-- **New event:** create in Cal with `hidden: true`, write the row, then un-hide it if Public.
+- **New event:** created in Cal with `hidden` already set; for Members only the row is written straight after.
 - **To Members only:** write the row, then set `hidden: true` in Cal. If Cal fails, our site already restricts it and the admin sees the error.
 - **From Members only:** change Cal first, then clear the row.
 - Duplicate starts as Link only, with no RSVP link.
@@ -81,7 +81,9 @@ Every not-found page under `/events/` carries the same line, "If this is a membe
 
 Making a public event members-only keeps existing RSVPs. Admins still see guests in the list, and removing them stays a person's decision.
 
-**Check before building:** whether Cal's own web app shows a hidden event by direct link. The addresses tried on 2026-12-01 gave 404, but Cal's real event path isn't known. If it does, its public event pages must be closed before the first members-only event, because our guard cannot cover Cal's host. Closing them means a Caddy change, which needs the owner's approval first.
+**Cal's own site (checked 2026-12-01 in the fork's `deploy/twc-vps` source):** no event page was found there. Events are read only through the API, which needs the key. The one open event address is `POST /api/community-events/<uid>/rsvp`, by random uid; it shows nothing about the event. Someone who saw a public event's uid before it became members-only could still post an RSVP to Cal directly; an admin sees it in the list.
+
+Members only works on the club's own calendar. Saving one on a second connected business is refused, because members' one-tap RSVP only reaches the club's calendar.
 
 ### Admin
 The Unlisted/Draft toggle becomes one choice, "Who can see it", in the existing Select control. The events table shows a chip for Link only and Members only.
@@ -117,7 +119,7 @@ Partiful stays a button. The site does not copy or proxy Partiful pages.
 
 ### Members: a private feed
 
-- **Migration `0024_calendar_feeds.sql`:** `user_id` primary key (cascades with the account), `token_hash` unique, `created_at`, `updated_at`.
+- **Migration `0025_calendar_feeds.sql`:** `user_id` primary key (cascades with the account), `token_hash` unique, `created_at`, `updated_at`.
 - `/account` and `/calendar` offer "Subscribe to the members' calendar". It creates a 32-byte link and shows it once, with buttons for Google and for Apple or Outlook. Only its SHA-256 is stored. "Get a new link" replaces the old one; "Turn off" deletes it.
 - `GET /api/calendar/<token>.ics` is open past the PIN, because calendar apps have no cookie. It checks on every request that the owner of the link is an approved member or admin. A bad, replaced or no-longer-approved link gets one same 404.
 - It holds public and members-only events, from 30 days back, with cancelled ones marked as cancelled. Link-only events are never in it. It uses the same ICS writer as the single-event download.
