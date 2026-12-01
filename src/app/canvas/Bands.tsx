@@ -1,7 +1,7 @@
 // The design canvas's five constellation bands (docs/design-canvas/, bands()), shared by `/` and `/constellations`: a
 // native <details> folder whose white sheet holds the words, the star chart and the sliding profile cards. Members and
-// the leads' names come only from the roster (rosterQuery: real data that never enters this public repository, empty
-// for a visitor once the PIN is lifted). Only a constellation not yet live draws open seats; a live one with no members
+// the leads' names come only from the roster (rosterQuery: real data that never enters this public repository, no
+// member of it for a visitor). Only a constellation not yet live draws open seats; a live one with no members
 // to show (the roster loading, hidden, or naming nobody there) has no card row at all.
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";

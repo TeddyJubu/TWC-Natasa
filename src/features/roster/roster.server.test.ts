@@ -22,30 +22,41 @@ beforeAll(() => {
     leads: { WQ: "A Lead" },
     members: [
       { name: "Ann Example", hood: "Greenpoint", constellation: "NB", file: "ann.webp", role: "Florist", business: "Stems" },
+      { name: "Fay Example", hood: "Williamsburg", constellation: "NB", file: "fay.webp", founder: true },
       { name: "Bad Name", hood: "Greenpoint", constellation: "NB", file: "../secret.webp" },
     ],
   }));
   writeFileSync(join(dir, "roster", "ann.webp"), "RIFF0000WEBP");
+  writeFileSync(join(dir, "roster", "fay.webp"), "RIFF0000WEBP");
   writeFileSync(join(dir, "roster", "loose.webp"), "RIFF0000WEBP"); // on disk but not in roster.json
 });
 beforeEach(() => vi.stubEnv("DATA_DIR", dir));
 afterEach(() => vi.unstubAllEnvs());
 
 const actor = (id: string) => ({ id, email: "x@x.test" });
+const FOUNDER = { name: "Fay Example", hood: "Williamsburg", constellation: "NB", photo: "/media/roster/fay.webp", founder: true };
 const PHOTO = "/media/roster/ann.webp";
 
-describe("the roster (real members) lives on the server and stays behind the PIN", () => {
+describe("the roster (real members) lives on the server and is for members only", () => {
   it("reads roster.json from DATA_DIR: photo URLs under /media/roster, leads, and no file name that leaves the folder", () => {
     vi.stubEnv("SITE_PIN", "1234");
-    expect(roster({ db, actor: null })).toEqual({
+    expect(roster({ db, actor: actor(MEMBER) })).toEqual({
       leads: { WQ: "A Lead" },
-      members: [{ name: "Ann Example", hood: "Greenpoint", constellation: "NB", photo: PHOTO, role: "Florist", business: "Stems" }],
+      members: [{ name: "Ann Example", hood: "Greenpoint", constellation: "NB", photo: PHOTO, role: "Florist", business: "Stems" }, FOUNDER],
     });
   });
 
-  it("while SITE_PIN is set, anyone past the PIN gets the photos, privately cached", () => {
+  it("the PIN opens no member: past it, a visitor or a pending account gets only who leads the club, and no photo", () => {
     vi.stubEnv("SITE_PIN", "1234");
-    const res = serveRosterPhoto(db, null, PHOTO);
+    for (const who of [null, actor(PENDING)]) {
+      expect(roster({ db, actor: who })).toEqual({ leads: { WQ: "A Lead" }, members: [FOUNDER] });
+      expect(serveRosterPhoto(db, who, PHOTO).status).toBe(404);
+      expect(serveRosterPhoto(db, who, FOUNDER.photo).status).toBe(404);
+    }
+  });
+
+  it("serves a member the photos, privately cached", () => {
+    const res = serveRosterPhoto(db, actor(MEMBER), PHOTO);
     expect([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")]).toEqual([200, "image/webp", "private, max-age=3600"]);
   });
 
@@ -55,20 +66,20 @@ describe("the roster (real members) lives on the server and stays behind the PIN
     expect(roster({ db, actor: actor(PENDING) }).members).toEqual([]);
     expect(serveRosterPhoto(db, null, PHOTO).status).toBe(404);
     expect(serveRosterPhoto(db, actor(PENDING), PHOTO).status).toBe(404);
-    expect(roster({ db, actor: actor(MEMBER) }).members).toHaveLength(1);
+    expect(roster({ db, actor: actor(MEMBER) }).members).toHaveLength(2);
     expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(200);
   });
 
   it("serves only files roster.json names: no other file, no path out of the folder", () => {
     vi.stubEnv("SITE_PIN", "1234");
     for (const p of ["/media/roster/loose.webp", "/media/roster/roster.json", "/media/roster/../../x.webp", "/media/roster/", "/media/roster/%2e%2e/x.webp"])
-      expect(serveRosterPhoto(db, null, p).status).toBe(404);
+      expect(serveRosterPhoto(db, actor(MEMBER), p).status).toBe(404);
   });
 
   it("a server without a roster has none: open seats, no error", () => {
     vi.stubEnv("SITE_PIN", "1234");
     vi.stubEnv("DATA_DIR", join(dir, "nowhere"));
-    expect(roster({ db, actor: null })).toEqual({ members: [], leads: {} });
-    expect(serveRosterPhoto(db, null, PHOTO).status).toBe(404);
+    expect(roster({ db, actor: actor(MEMBER) })).toEqual({ members: [], leads: {} });
+    expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(404);
   });
 });

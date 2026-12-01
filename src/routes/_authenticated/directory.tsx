@@ -1,7 +1,7 @@
 // The signed-in directory (DESIGN.md "Member directory"): the canvas's `directory()` — its page head, the search,
 // constellation and neighborhood filters, the people grid of directory cards beside the constellation map; a card or
 // a star opens her profile. Members and admins read the real directory (`directoryQuery`); anyone else signed in
-// reads the club's roster (`rosterQuery`), which is empty unless the site is behind its PIN — then only a notice.
+// sees only a notice (owner's decision, 2026-12-01: members only, behind the preview's PIN too).
 import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -13,9 +13,8 @@ import { Icon } from "@/app/layout/icons";
 import { AirShell } from "@/features/account/AirShell";
 import { matchesSearch } from "@/features/admin/format";
 import { CONSTELLATIONS, DirectoryMap, type ConId } from "@/features/directory/DirectoryMap";
-import { PersonCard, PersonDialog, fromMember, fromRoster, whereOf, type Person } from "@/features/directory/directory-people";
+import { PersonCard, PersonDialog, fromMember, whereOf, type Person } from "@/features/directory/directory-people";
 import { directoryQuery, profileQuery, viewerQuery } from "@/features/members/queries";
-import { rosterQuery } from "@/features/roster/queries";
 
 export const Route = createFileRoute("/_authenticated/directory")({
   head: () => ({
@@ -35,15 +34,14 @@ function DirectoryPage() {
   const { user } = Route.useRouteContext();
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
-  // Admins read the directory like approved members. It is members-only (owner decision, 2026-11-24): anyone else
-  // signed in (pending, declined) gets the roster at most — empty once the PIN is lifted — and never a database card.
+  // Admins read the directory like approved members. It is members-only (owner's decisions, 2026-11-24 and
+  // 2026-12-01): anyone else signed in (pending, declined) gets a notice and no card from any source.
   const member = viewer.data?.member === true || viewer.data?.admin === true;
   const outsider = viewer.isSuccess && !member;
   const list = useQuery({ ...directoryQuery, enabled: member });
-  const roster = useQuery({ ...rosterQuery, enabled: outsider });
   const all: Person[] = React.useMemo(
-    () => (member ? (list.data ?? []).map(fromMember) : (roster.data?.members ?? []).map(fromRoster)),
-    [member, list.data, roster.data],
+    () => (member ? (list.data ?? []).map(fromMember) : []),
+    [member, list.data],
   );
 
   const [con, setCon] = React.useState<ConId | "all">("all");
@@ -63,9 +61,8 @@ function DirectoryPage() {
   const filter = (next: () => void) => { next(); setPage(0); };
   const chooseCon = (next: ConId | "all") => filter(() => { setCon(next); setHood("All"); });
 
-  const loading = viewer.isPending || (member ? list.isPending : outsider && roster.isPending);
-  const failed = viewer.isError || list.isError || roster.isError;
-  const empty = outsider && !loading && !failed && all.length === 0;
+  const loading = viewer.isPending || (member && list.isPending);
+  const failed = viewer.isError || list.isError;
   const lead = member
     ? `Search ${all.length || "no"} ${all.length === 1 ? "member" : "members"} across North Brooklyn and Queens: a designer in Greenpoint, a bookkeeper in Astoria.`
     : "The women of the Collective, across North Brooklyn and Queens.";
@@ -83,7 +80,6 @@ function DirectoryPage() {
               <h1>Women-owned, <i>nearby</i></h1>
               <p className="twc-lede">{lead}</p>
             </div>
-            {outsider && !empty && <span className="twc-flag">Full cards are for members</span>}
           </section>
 
           <section className="air-sec">
@@ -98,10 +94,10 @@ function DirectoryPage() {
               )
             )}
             {failed ? (
-              <InlineError message="We couldn’t load the member directory right now." onRetry={() => void (viewer.isError ? viewer.refetch() : member ? list.refetch() : roster.refetch())} />
+              <InlineError message="We couldn’t load the member directory right now." onRetry={() => void (viewer.isError ? viewer.refetch() : list.refetch())} />
             ) : loading ? (
               <p role="status" className="text-sm text-app-muted">Loading members…</p>
-            ) : empty ? null : (
+            ) : outsider ? null : (
               <div className="dir-cols">
                 <div className="min-w-0">
                   <div className="dir-bar">

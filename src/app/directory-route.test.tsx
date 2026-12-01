@@ -111,34 +111,21 @@ describe("/directory", () => {
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(screen.queryByRole("group", { name: /Members, page/ })).toBeNull();
     expect(fake.calls).not.toContainEqual(["directoryFn"]);
-    expect(fake.calls).toContainEqual(["rosterFn"]); // empty (null here): the site isn't behind its PIN
-  });
-
-  it("shows anyone else signed in the club's roster while the site is behind its PIN, never the database", () => {
-    renderWithQueries(<Page />, [
-      [["viewer"], { signedIn: true, member: false, admin: false, declined: false }],
-      [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined }],
-      [["roster"], { leads: {}, members: [{ name: "Ada Roster", hood: "Greenpoint", constellation: "NB", photo: "/media/roster/ada.webp", role: "Florist", founder: true }] }],
-    ]);
-    expect(screen.getByText(/It unlocks once you’re welcomed in\./)).toBeTruthy();
-    const card = within(sheet()).getByRole("article");
-    expect(within(card).getByRole("heading", { name: "Ada Roster" })).toBeTruthy();
-    expect(within(card).getByText("Founder")).toBeTruthy();
-    expect(within(card).getByText("Greenpoint · North Brooklyn")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Ada Roster, Greenpoint" })).toBeTruthy();
-    fireEvent.click(within(card).getByRole("button", { name: "View Ada Roster’s profile" }));
-    expect(within(screen.getByRole("dialog", { name: "Ada Roster" })).queryByRole("link")).toBeNull();
-    expect(fake.calls).not.toContainEqual(["directoryFn"]);
+    expect(fake.calls).not.toContainEqual(["rosterFn"]);
   });
 
   it("shows a pending account no member at all, only that the directory unlocks once she's welcomed in", async () => {
     renderWithQueries(<Page />, [
       [["viewer"], { signedIn: true, member: false, admin: false, declined: false }],
       [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined }],
+      // Even a roster already in the cache is never drawn here.
+      [["roster"], { leads: {}, members: [{ name: "Ada Roster", hood: "Greenpoint", constellation: "NB", photo: "/media/roster/ada.webp" }] }],
     ]);
+    expect(screen.queryByText("Ada Roster")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Directory" })).toBeNull(); // nor is the directory in her nav
     expect(screen.getByText(/The directory is for members\. It unlocks once you’re welcomed in\./)).toBeTruthy();
     await act(() => new Promise((r) => setTimeout(r, 20)));
-    // Her roster is empty once the PIN is lifted: no cards, no search, no map.
+    // No cards, no search, no map.
     expect(screen.queryByRole("group", { name: /Members, page/ })).toBeNull();
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.queryByRole("img", { name: /Planning-style map/ })).toBeNull();

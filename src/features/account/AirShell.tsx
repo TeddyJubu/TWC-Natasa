@@ -17,7 +17,7 @@ import { ConfirmHost } from "@/app/layout/ConfirmHost";
 /** The signed-in pages on this frame. */
 export type AirPage = "/account" | "/feed" | "/directory" | "/calendar";
 
-/** The canvas's member nav. Rooms and Upgrade are left out: there is no chat and no paid tier behind them. */
+/** The canvas's member nav (Directory for members and admins only). Rooms and Upgrade are left out: there is no chat and no paid tier behind them. */
 const NAV: { to: AirPage; label: string }[] = [
   { to: "/feed", label: "Feed" },
   { to: "/directory", label: "Directory" },
@@ -45,7 +45,7 @@ export function AirShell({ page = "/account", admin, declined = false, name, ava
           <img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" />
         </Link>
         <nav aria-label="Members" className="air-nav">
-          {NAV.map((l) => (
+          {NAV.filter((l) => l.to !== "/directory" || flag).map((l) => (
             <Link key={l.to} to={l.to} aria-current={l.to === page ? "page" : undefined} className={ring}>{l.label}</Link>
           ))}
           <AccountMenu

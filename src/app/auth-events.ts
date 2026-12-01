@@ -9,6 +9,7 @@ export function handleAuthEvent(event: string, queryClient: QueryClient, invalid
   if (event === "SIGNED_OUT") {
     // Covers sign-outs the account page didn't start (another tab): drop members-only data.
     queryClient.removeQueries({ queryKey: ["directory"] });
+    void queryClient.resetQueries({ queryKey: ["roster"] }); // its members too; a public page still open asks again
     void queryClient.resetQueries({ queryKey: ["viewer"] });
   } else {
     void queryClient.invalidateQueries();

@@ -1,8 +1,9 @@
 // The club's real members and leads as the design canvas shows them. Member data, so none of it is in this
 // (public) repository: the list and the photos live on the server in `${DATA_DIR}/roster/` (roster.json + the photo
 // files it names; README "Roster"), never under public/ or src/, so nothing ships in the open /assets bundle.
-// Who sees it (user decision, 2026-11-26): anyone past the PIN while the whole site is a private preview behind
-// SITE_PIN, and approved members and admins always. After launch a visitor gets an empty roster and a 404 photo.
+// Who sees it (owner's decision, 2026-12-01): approved members and admins only; the preview's SITE_PIN opens no member.
+// Past the PIN anyone else gets only who leads the club (the leads' names and the founder, for /leadership); without a
+// PIN, nothing. A photo is a 404 for anyone but a member or admin.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Ctx } from "@/server/context.server";
@@ -44,13 +45,16 @@ export function readRoster(): Roster {
   return { members, leads: s.leads ?? {} };
 }
 
-/** True while the site is behind its PIN, or for an approved member or admin. */
-export function canSeeRoster(db: DB, actor: Actor, env: NodeJS.ProcessEnv = process.env): boolean {
-  return Boolean(env.SITE_PIN) || isMember(db, actor?.id) || isAdmin(db, actor?.id);
+/** Approved members and admins only, behind the PIN or not. */
+export function canSeeRoster(db: DB, actor: Actor): boolean {
+  return isMember(db, actor?.id) || isAdmin(db, actor?.id);
 }
 
 export function roster({ db, actor }: Ctx): Roster {
-  return canSeeRoster(db, actor) ? readRoster() : EMPTY;
+  if (canSeeRoster(db, actor)) return readRoster();
+  if (!process.env.SITE_PIN) return EMPTY;
+  const { members, leads } = readRoster();
+  return { members: members.filter((m) => m.founder), leads };
 }
 
 /** `/media/roster/<file>`: a photo roster.json names, to a viewer who may see the roster; anything else a 404. */

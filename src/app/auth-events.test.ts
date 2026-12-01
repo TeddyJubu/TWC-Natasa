@@ -6,15 +6,17 @@ const setup = () => {
   const qc = new QueryClient();
   qc.setQueryData(["viewer"], { signedIn: true, member: true });
   qc.setQueryData(["directory"], [{ id: "u1" }]);
+  qc.setQueryData(["roster"], { leads: {}, members: [{ name: "Ann Example" }] });
   return { qc, router: vi.fn() };
 };
 
 describe("handleAuthEvent", () => {
-  it("on sign-out drops the members-only directory and resets the viewer", () => {
+  it("on sign-out drops the members-only directory and roster and resets the viewer", () => {
     const { qc, router } = setup();
     handleAuthEvent("SIGNED_OUT", qc, router);
     expect(router).toHaveBeenCalledOnce();
     expect(qc.getQueryData(["directory"])).toBeUndefined();
+    expect(qc.getQueryData(["roster"])).toBeUndefined();
     expect(qc.getQueryData(["viewer"])).toBeUndefined();
   });
 

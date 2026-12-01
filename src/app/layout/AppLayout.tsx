@@ -28,14 +28,15 @@ export function AppPage({ children, className, trail = true }: { children: React
   );
 }
 
-/** `wide`: shown only on wider screens; on a phone the link is still in the footer, so the header stays short. */
-export type SiteLink = { label: string; to: "/constellations" | "/directory" | "/events" | "/leadership" | "/membership" | "/partnerships" | "/about" | "/faq" | "/fellowship" | "/contact"; wide?: boolean };
+/** `wide`: shown only on wider screens; on a phone the link is still in the footer, so the header stays short.
+ *  `members`: shown only to approved members and admins. */
+export type SiteLink = { label: string; to: "/constellations" | "/directory" | "/events" | "/leadership" | "/membership" | "/partnerships" | "/about" | "/faq" | "/fellowship" | "/contact"; wide?: boolean; members?: boolean };
 
-// The canvas's visitor nav, in its order. Directory links to /directory for everyone; that page decides who sees members
-// (owner decision, 2026-11-26: no deliberate differences from the canvas).
+// The canvas's visitor nav, in its order, but Directory is for members and admins (owner's decision, 2026-12-01). Hiding
+// the link is only words: the server decides who reads a member.
 const NAV: SiteLink[] = [
   { label: "Constellations", to: "/constellations" },
-  { label: "Directory", to: "/directory" },
+  { label: "Directory", to: "/directory", members: true },
   { label: "Events", to: "/events" },
   { label: "Leadership", to: "/leadership", wide: true },
   { label: "Membership", to: "/membership" },
@@ -106,8 +107,8 @@ function useCompactHeader(ref: React.RefObject<HTMLElement | null>) {
   return compact;
 }
 
-/** The site header, the canvas's `.twc-header` (Programme): the club lockup, then Constellations · Directory · Events ·
- *  Leadership · Membership · Partner, Log in and the small ink Join pill. Sticky above 1100px, where it shrinks once the
+/** The site header, the canvas's `.twc-header` (Programme): the club lockup, then Constellations · Directory (members and
+ *  admins only) · Events · Leadership · Membership · Partner, Log in and the small ink Join pill. Sticky above 1100px, where it shrinks once the
  *  page's first section has scrolled under it: the three-star mark instead of the lockup, smaller links and pill (owner's
  *  request, 2026-11-30). Below 1100px the links wrap under the lockup, as the canvas draws it (no menu button). */
 export function AppNav({ bare = false }: { bare?: boolean }) {
@@ -132,13 +133,14 @@ function SiteNav() {
   // Known only in the browser: the server's HTML and first paint are the signed-out nav, so hydration always matches.
   const viewer = useQuery({ ...viewerQuery, staleTime: 60_000 }).data;
   const signedIn = viewer?.signedIn === true;
+  const member = viewer?.member === true || viewer?.admin === true;
   const ref = React.useRef<HTMLElement>(null);
   const compact = useCompactHeader(ref);
   return (
     <header ref={ref} className={cn("twc-header", compact && "twc-header--compact")}>
       <Link to="/" activeOptions={{ exact: true }} className="twc-logo" aria-label="The Women’s Collective home"><Lockup /></Link>
       <nav aria-label="Main" className="twc-nav">
-        {NAV.map((l) => <Link key={l.to} to={l.to} className={l.wide ? "twc-nav__wide" : undefined}>{l.label}</Link>)}
+        {NAV.filter((l) => !l.members || member).map((l) => <Link key={l.to} to={l.to} className={l.wide ? "twc-nav__wide" : undefined}>{l.label}</Link>)}
         {signedIn
           ? <Link to="/account" className={cn(JOIN_CLASS, "twc-btn--sm")}>Account</Link>
           : <><Link to="/auth">Log in</Link><JoinButton className="twc-btn--sm">Join</JoinButton></>}
