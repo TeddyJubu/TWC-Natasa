@@ -19,7 +19,7 @@ const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOS
 const detail = (over: Partial<CalEventDetail> = {}): CalEventDetail => ({
   uid: "e1", slug: "supper", title: "Supper club", description: "Long table.", category: "Supper", coverImageUrl: null, startTime: future(3),
   endTime: future(4), timeZone: "America/New_York", location: "Sunnyside Bakery, 41-10 Queens Blvd", capacity: 10, status: "SCHEDULED",
-  host: { name: "Host", username: "twc" }, goingCount: 1, maybeCount: 0, spotsLeft: 9, attendees: [], unlisted: false, ...over,
+  host: { name: "Host", username: "twc" }, goingCount: 1, maybeCount: 0, spotsLeft: 9, attendees: [], unlisted: false, membersOnly: false, ...over,
 });
 const signedOut = { signedIn: false, member: false, admin: false, declined: false };
 

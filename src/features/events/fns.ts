@@ -18,7 +18,7 @@ export const publicEventsFn = createServerFn()
   })
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("@/features/cal/cal.server")]);
-    return serve(() => m.publicGatherings(data.from));
+    return serve((c) => m.publicGatherings(c.db, data.from));
   });
 
 export const rsvpsFn = createServerFn().handler(async () => {

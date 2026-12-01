@@ -8,8 +8,11 @@ export const Route = createFileRoute("/media/$")({
       GET: async ({ request }: { request: Request }) => {
         const url = new URL(request.url);
         if (url.pathname.startsWith("/media/covers/")) {
-          const [{ serveCover }, { coverSource }] = await Promise.all([import("@/server/covers"), import("@/features/cal/cal.server")]);
-          return serveCover(url, request.headers, coverSource);
+          const [{ getDb }, { actorFrom }, { serveCover }, { coverSource }] = await Promise.all([
+            import("@/server/db"), import("@/server/context.server"), import("@/server/covers"), import("@/features/cal/cal.server"),
+          ]);
+          const c = { db: getDb(), actor: await actorFrom(request.headers) };
+          return serveCover(url, request.headers, (uid, business) => coverSource(c, uid, business));
         }
         if (url.pathname.startsWith("/media/roster/")) {
           const [{ getDb }, { actorFrom }, { serveRosterPhoto }] = await Promise.all([

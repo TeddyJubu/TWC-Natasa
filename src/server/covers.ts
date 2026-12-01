@@ -17,8 +17,8 @@ const MAX_DOWNLOADS = 3;
 // Small on purpose: these are copies that can be downloaded again, on a small disk, and the nightly backup excludes them.
 export const COVER_LIMITS = { files: 200, bytes: 50 * 1024 * 1024 };
 
-/** What Cal says about an event's cover; `unlisted` keeps it out of shared caches. */
-export type CoverSource = (uid: string, business?: string) => Promise<{ url: string; unlisted: boolean } | null>;
+/** What Cal says about an event's cover; `unlisted` keeps it out of shared caches, `membersOnly` out of every cache. */
+export type CoverSource = (uid: string, business?: string) => Promise<{ url: string; unlisted: boolean; membersOnly?: boolean } | null>;
 type Fetcher = (url: string) => Promise<Uint8Array>;
 
 const sha256 = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
@@ -191,7 +191,7 @@ export async function serveCover(url: URL, requestHeaders: Headers, source: Cove
     const mtime = Math.floor(stat.mtimeMs);
     const open = !cover.unlisted && !process.env.SITE_PIN;
     const headers: Record<string, string> = {
-      "Cache-Control": open ? "public, max-age=60" : "private, max-age=3600",
+      "Cache-Control": cover.membersOnly ? "private, no-store" : open ? "public, max-age=60" : "private, max-age=3600",
       ETag: `W/"${stat.size.toString(16)}-${mtime.toString(16)}-${stat.ino.toString(16)}"`,
       "Last-Modified": new Date(mtime).toUTCString(),
       ...(cover.unlisted ? { "X-Robots-Tag": "noindex" } : {}),

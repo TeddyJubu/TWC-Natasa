@@ -12,14 +12,14 @@ export const calEventsFn = createServerFn()
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
     const { tab, category, month, q, skip, take, business } = data ?? {};
-    return serve(() => m.listPublicEvents({ tab, category, month, q: typeof q === "string" ? q.slice(0, 100) : undefined, skip, take, business }));
+    return serve((c) => m.listPublicEvents(c.db, { tab, category, month, q: typeof q === "string" ? q.slice(0, 100) : undefined, skip, take, business }));
   });
 
 export const calEventFn = createServerFn()
   .validator(pass<{ slug: string } & Business>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
-    return serve(() => m.getPublicEvent(String(data.slug).slice(0, 120), data.business));
+    return serve((c) => m.getPublicEvent(c, String(data.slug).slice(0, 120), data.business));
   });
 
 export const calEventTypesFn = createServerFn()

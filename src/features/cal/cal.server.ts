@@ -5,11 +5,12 @@ import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { coverPath } from "@/server/covers";
 import { appUrl } from "@/server/email";
-import { requireAdmin, requireMember } from "@/server/guard";
+import { isAdmin, isMember, requireAdmin, requireMember } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
 import { checkSize, clientIp, HttpError, publicError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { cancelledMail, changedFacts, changedMail, cleanNote, sendAll, uniqueRecipients, type Recipient } from "./event-mail.server";
+import { membersOnlyUids } from "./event-settings.server";
 import { monthKey } from "./time";
 import {
   checkBooking, checkEvent, checkEventType, checkRsvp, isEmail, isTimeZone, MAX_GUESTS, RSVP_STATUSES,
@@ -184,11 +185,16 @@ export type EventFilter = { tab?: EventTab | "all"; category?: string; month?: s
 const fold = (value: string) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const matches = (e: RawEvent, q: string) => fold([e.title, e.description, e.location, e.category].filter(Boolean).join(" ")).includes(fold(q));
 
-/** Hidden events never pass: they are reachable only by their direct link. */
-export function filterPublic(events: RawEvent[], { tab = "upcoming", category, month, q, now = Date.now() }: EventFilter): RawEvent[] {
+/** Who a list is for. Link-only events are in neither: they are reachable only by their direct link. */
+type Listed = (inner: ReadonlySet<string>) => (e: RawEvent) => boolean;
+const publicly: Listed = (inner) => (e) => e.hidden !== true && !inner.has(e.uid);
+const forMembers: Listed = (inner) => (e) => e.hidden !== true || inner.has(e.uid);
+const isInsider = ({ db, actor }: Ctx) => isMember(db, actor?.id) || isAdmin(db, actor?.id);
+
+export function filterListed(events: RawEvent[], { tab = "upcoming", category, month, q, now = Date.now() }: EventFilter, show: (e: RawEvent) => boolean): RawEvent[] {
   const direction = tab === "past" ? -1 : 1;
   return events
-    .filter((e) => e.hidden !== true)
+    .filter(show)
     .filter((e) => tab === "all" || (tab === "past") === isPast(e, now))
     .filter((e) => !category || e.category === category)
     .filter((e) => !q?.trim() || matches(e, q.trim()))
@@ -206,40 +212,54 @@ const me = (acc: Account) => cached(`${acc.name ?? ""}:me`, () => call<{ usernam
 
 export type ListInput = EventFilter & { business?: string; skip?: number; take?: number };
 
-export async function listPublicEvents(input: ListInput = {}): Promise<EventList> {
+async function listFor(db: DB, input: ListInput, listed: Listed): Promise<EventList> {
   const acc = account(input.business);
   const [events, host] = await Promise.all([allEvents(acc), me(acc).catch(() => null)]);
+  const show = listed(membersOnlyUids(db)); // read after Cal answered, so an event closed meanwhile stays out
   const { now: _clock, ...filters } = input;
-  const shown = filterPublic(events, filters);
+  const shown = filterListed(events, filters, show);
   const skip = clamp(input.skip, 0, 100_000);
   const take = clamp(input.take, 24, PAGE) || 24;
   return {
     events: shown.slice(skip, skip + take).map((e) => toPublicEvent(e, acc.name)),
     total: shown.length,
-    categories: categoriesOf(events.filter((e) => e.hidden !== true)),
-    host: host?.name ?? events[0]?.host?.name ?? null,
+    categories: categoriesOf(events.filter(show)),
+    host: host?.name ?? events.find(show)?.host?.name ?? null,
   };
 }
+/** The public list: the same for everyone, members included. */
+export const listPublicEvents = (db: DB, input: ListInput = {}): Promise<EventList> => listFor(db, input, publicly);
+/** Public and members-only events, for /calendar. */
+export async function listMemberEvents({ db, actor }: Ctx, input: ListInput = {}): Promise<EventList> {
+  requireMember(db, actor);
+  return listFor(db, input, forMembers);
+}
 
-/** One event by slug or uid. A hidden one is reachable this way, marked `unlisted` for `noindex`. */
-export async function getPublicEvent(slugOrUid: string, business?: string): Promise<CalEventDetail> {
+/**
+ * One event by slug or uid. A hidden one is reachable this way, marked `unlisted` for `noindex`; a members-only one
+ * only by a member or admin, and for anyone else exactly like an event that doesn't exist.
+ */
+export async function getPublicEvent(c: Ctx, slugOrUid: string, business?: string): Promise<CalEventDetail> {
   const acc = account(business);
   const event = (await allEvents(acc)).find((e) => e.slug === slugOrUid || e.uid === slugOrUid);
-  if (!event) throw notFound("That event");
-  return { ...toPublicEvent(event, acc.name), unlisted: event.hidden === true };
+  const membersOnly = !!event && membersOnlyUids(c.db).has(event.uid);
+  if (!event || (membersOnly && !isInsider(c))) throw notFound("That event");
+  return { ...toPublicEvent(event, acc.name), unlisted: membersOnly || event.hidden === true, membersOnly };
 }
 
 /** The cover behind `/media/covers/<uid>`: the same reach as the event page, by uid only. */
-export async function coverSource(uid: string, business?: string): Promise<{ url: string; unlisted: boolean } | null> {
+export async function coverSource(c: Ctx, uid: string, business?: string): Promise<{ url: string; unlisted: boolean; membersOnly: boolean } | null> {
   const event = (await allEvents(account(business))).find((e) => e.uid === uid);
-  return event?.coverImageUrl ? { url: event.coverImageUrl, unlisted: event.hidden === true } : null;
+  const membersOnly = membersOnlyUids(c.db).has(uid);
+  if (!event?.coverImageUrl || (membersOnly && !isInsider(c))) return null;
+  return { url: event.coverImageUrl, unlisted: membersOnly || event.hidden === true, membersOnly };
 }
 
-/** Listed events for the sitemap: never a hidden one. An unreachable calendar simply adds nothing. */
-export async function sitemapEvents(): Promise<{ slug: string; updated: string }[]> {
+/** Listed events for the sitemap: never a hidden or members-only one. An unreachable calendar simply adds nothing. */
+export async function sitemapEvents(db: DB): Promise<{ slug: string; updated: string }[]> {
   try {
     const events = await allEvents(account());
-    return events.filter((e) => e.hidden !== true && e.status === "SCHEDULED").map((e) => ({ slug: e.slug, updated: e.startTime }));
+    return events.filter(publicly(membersOnlyUids(db))).filter((e) => e.status === "SCHEDULED").map((e) => ({ slug: e.slug, updated: e.startTime }));
   } catch {
     return [];
   }
@@ -254,16 +274,18 @@ const toGathering = (e: RawEvent): GatheringRow => ({
   // ponytail: a Cal event's category doubles as its neighborhood; add a real field if the two ever need to differ.
   neighborhood: e.category ?? "", starts_at: e.startTime, kind: "gathering",
 });
-const upcomingListed = async (acc: Account, from: string) =>
-  filterPublic(await allEvents(acc), { tab: "upcoming", now: Date.parse(from) || Date.now() })
+async function upcomingFor(db: DB, acc: Account, from: string, listed: Listed): Promise<RawEvent[]> {
+  const events = await allEvents(acc);
+  return filterListed(events, { tab: "upcoming", now: Date.parse(from) || Date.now() }, listed(membersOnlyUids(db)))
     .filter((e) => e.status === "SCHEDULED" && Date.parse(e.startTime) >= (Date.parse(from) || 0));
+}
 
-export async function publicGatherings(from: string): Promise<GatheringRow[]> {
-  return (await upcomingListed(account(), from)).map(toGathering);
+export async function publicGatherings(db: DB, from: string): Promise<GatheringRow[]> {
+  return (await upcomingFor(db, account(), from, publicly)).map(toGathering);
 }
 export async function memberGatherings({ db, actor }: Ctx, from?: string): Promise<GatheringRow[]> {
   requireMember(db, actor);
-  return (await upcomingListed(account(), from ?? new Date().toISOString())).map(toGathering);
+  return (await upcomingFor(db, account(), from ?? new Date().toISOString(), forMembers)).map(toGathering);
 }
 
 const rsvpsOf = (acc: Account, uid: string) =>
@@ -286,7 +308,7 @@ export type MemberPlan = { eventId: string; status: "GOING" | "MAYBE" | null; wa
 async function plansOf(db: DB, email: string): Promise<MemberPlan[]> {
   const acc = account();
   // ponytail: one read per event that has any answer, cached a minute.
-  const events = (await upcomingListed(acc, new Date().toISOString())).slice(0, 20);
+  const events = (await upcomingFor(db, acc, new Date().toISOString(), forMembers)).slice(0, 20);
   const waiting = new Set(
     (db.prepare("select event_uid from event_waitlist where email = ?").all(email.trim().toLowerCase()) as { event_uid: string }[]).map((r) => r.event_uid),
   );
@@ -748,15 +770,21 @@ export async function sendRsvp(uid: string, input: unknown, ip: string, business
   throw unavailable();
 }
 
-export function rsvpRequest(request: Request, uid: string, db?: DB): Promise<Response> {
+/** The visitors' routes know no caller, so a members-only event isn't there for them; members answer as themselves. */
+function openToVisitors(db: DB, uid: string) {
+  if (membersOnlyUids(db).has(uidOf(uid))) throw notFound("That event");
+}
+
+export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Response> {
   return respondCal(async () => {
     const ip = clientIp(request.headers);
     if (!rsvpLimit(`${ip}:${uid}`)) throw limited();
     const input = await readJson(request);
+    openToVisitors(db, uid);
     const result = await sendRsvp(uid, input, ip, businessOf(input));
     // A seat after all: her waiting place is no longer needed.
-    if (db && result.status === "GOING" && isObject(input) && typeof input.email === "string") leaveWaitlist(db, uidOf(uid), input.email);
-    if (db) await alertOpenSpot(db, account(businessOf(input)), uidOf(uid));
+    if (result.status === "GOING" && isObject(input) && typeof input.email === "string") leaveWaitlist(db, uidOf(uid), input.email);
+    await alertOpenSpot(db, account(businessOf(input)), uidOf(uid));
     return result;
   });
 }
@@ -768,6 +796,7 @@ export function waitlistRequest(db: DB, request: Request, uid: string): Promise<
     if (!rsvpLimit(`${ip}:${uid}`)) throw limited();
     const input = await readJson(request);
     const { name, email } = checked(checkRsvp(isObject(input) ? { name: input.name, email: input.email, status: "MAYBE" } : {}));
+    openToVisitors(db, uid);
     await joinWaitlist(db, account(businessOf(input)), uidOf(uid), { name, email, userId: null });
     return { waitlisted: true };
   });

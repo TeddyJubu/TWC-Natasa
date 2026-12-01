@@ -6,10 +6,14 @@ import { coverVersion } from "@/server/covers";
 import type { Ctx } from "@/server/context.server";
 import { openDb, type DB } from "@/server/db";
 import {
-  addAdminRsvp, adminEvent, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterPublic, getPublicBooking, getPublicEvent, getSlots, listPublicEvents,
-  manageBooking, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
+  addAdminRsvp, adminEvent, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
+  manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
 } from "./cal.server";
+import { setMembersOnly } from "./event-settings.server";
 import { checkEvent } from "./types";
+
+/** A visitor, on an empty database. */
+const plain: Ctx = { db: openDb(":memory:"), actor: null };
 
 const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 const event = (uid: string, over: Partial<RawEvent> = {}): RawEvent => ({
@@ -45,6 +49,99 @@ const eventsApi = (events: RawEvent[]) => (c: Call) => {
   if (c.url.pathname.endsWith("/me")) return ok({ username: "twc", name: "TWC" });
   return ok(c.url.searchParams.get("period") === "upcoming" ? events : []);
 };
+
+describe("members-only events (0023)", () => {
+  const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
+  const [ADMIN, BEA, PIA, DEE] = ["a2", "b2", "c2", "d2"].map(id);
+  let db: DB;
+  const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
+  const COVER = "https://images.example/inner.jpg";
+  // `inner` is hidden in Cal as saved; `leaky` is members-only here although someone cleared "hidden" inside Cal.
+  const inner = event("inner", { hidden: true, category: "Inner", coverImageUrl: COVER, capacity: 1, spotsLeft: 0, goingCount: 1 });
+  const leaky = event("leaky", { hidden: false, category: "Leaky" });
+  const shown = event("shown", { category: "Supper" });
+  const link = event("link", { hidden: true });
+  const outsiders = (): [string, Ctx][] => [["a visitor", as(null)], ["a pending account", as(PIA)], ["a declined account", as(DEE)]];
+  const insiders = (): [string, Ctx][] => [["a member", as(BEA)], ["an admin", as(ADMIN)]];
+
+  beforeEach(() => {
+    vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-cal-inner-")));
+    db = openDb(":memory:");
+    const now = new Date().toISOString();
+    for (const who of [ADMIN, BEA, PIA, DEE]) {
+      db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'X', ?, 1, ?, ?)`).run(who, `${who}@x.test`, now, now);
+    }
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    db.prepare("update profiles set status = 'declined' where id = ?").run(DEE);
+    for (const uid of ["inner", "leaky"]) setMembersOnly(db, uid, true);
+    answer = eventsApi([shown, link, inner, leaky]);
+  });
+
+  it("no public read carries one, for anyone, even with hidden cleared in Cal", async () => {
+    const list = await listPublicEvents(db, { tab: "all" });
+    expect(list.events.map((e) => e.uid)).toEqual(["shown"]);
+    expect(list.total).toBe(1);
+    expect(list.categories).toEqual(["Supper"]);
+    expect((await listPublicEvents(db, { tab: "all", q: "leaky" })).events).toEqual([]);
+    expect((await sitemapEvents(db)).map((e) => e.slug)).toEqual(["shown"]);
+    expect((await publicGatherings(db, new Date().toISOString())).map((g) => g.id)).toEqual(["shown"]);
+  });
+
+  it("its page and cover answer an outsider exactly like an unknown event", async () => {
+    const unknown = await getPublicEvent(as(null), "nope").catch((e: Error) => e);
+    for (const [who, c] of outsiders()) {
+      for (const uid of ["inner", "leaky"]) {
+        const refused = await getPublicEvent(c, uid).catch((e: Error) => e);
+        expect(refused, who).toMatchObject({ message: (unknown as Error).message, status: 404 });
+      }
+      expect(await coverSource(c, "inner"), who).toBeNull();
+    }
+  });
+
+  it("a member or admin opens it, out of search, with a cover no cache may keep", async () => {
+    for (const [who, c] of insiders()) {
+      expect(await getPublicEvent(c, "inner"), who).toMatchObject({ uid: "inner", unlisted: true, membersOnly: true });
+      expect(await coverSource(c, "inner"), who).toEqual({ url: COVER, unlisted: true, membersOnly: true });
+    }
+    expect(await getPublicEvent(as(BEA), "link")).toMatchObject({ unlisted: true, membersOnly: false });
+  });
+
+  it("members' lists add it; link-only events stay out of them", async () => {
+    for (const [who, c] of insiders()) {
+      expect((await listMemberEvents(c, { tab: "all" })).events.map((e) => e.uid).sort(), who).toEqual(["inner", "leaky", "shown"]);
+      expect((await memberGatherings(c)).map((g) => g.id).sort(), who).toEqual(["inner", "leaky", "shown"]);
+    }
+    for (const [who, c] of outsiders()) await expect(listMemberEvents(c, {}), who).rejects.toThrow(/sign in|members only/i);
+  });
+
+  it("a withdrawn approval closes it on the next read", async () => {
+    expect((await getPublicEvent(as(BEA), "inner")).uid).toBe("inner");
+    db.prepare("update profiles set status = 'declined' where id = ?").run(BEA);
+    await expect(getPublicEvent(as(BEA), "inner")).rejects.toMatchObject({ status: 404 });
+    expect(await coverSource(as(BEA), "inner")).toBeNull();
+    await expect(listMemberEvents(as(BEA), {})).rejects.toThrow(/members only/i);
+  });
+
+  it("the visitors' RSVP and waitlist posts are refused before Cal hears of them", async () => {
+    const post = (path: string, body: unknown) => {
+      const text = JSON.stringify(body);
+      return new Request(`http://app.test/api/gatherings/inner/${path}`, {
+        method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": "198.51.100.231" },
+      });
+    };
+    expect((await rsvpRequest(post("rsvp", { name: "Guest", email: "g@x.test", status: "GOING" }), "inner", db)).status).toBe(404);
+    expect((await waitlistRequest(db, post("waitlist", { name: "Guest", email: "g@x.test" }), "inner")).status).toBe(404);
+    expect(calls).toEqual([]);
+    expect(db.prepare("select count(*) as n from event_waitlist").get()).toEqual({ n: 0 });
+  });
+
+  it("going back to public reopens it; setting it twice changes nothing", async () => {
+    setMembersOnly(db, "leaky", true);
+    setMembersOnly(db, "leaky", false);
+    expect((await listPublicEvents(db, { tab: "all" })).events.map((e) => e.uid).sort()).toEqual(["leaky", "shown"]);
+  });
+});
 
 describe("toAdminBooking", () => {
   it("shows a guest once, under guests, not again as an attendee", () => {
@@ -88,25 +185,25 @@ describe("toCalError", () => {
 describe("public events", () => {
   it("never lists a hidden event, in any tab, filter or page", async () => {
     answer = eventsApi([event("shown", { category: "Supper" }), event("secret", { hidden: true, category: "Secret" })]);
-    const list = await listPublicEvents({});
+    const list = await listPublicEvents(plain.db, {});
     expect(list.events.map((e) => e.uid)).toEqual(["shown"]);
     expect(list.total).toBe(1);
     expect(list.categories).toEqual(["Supper"]);
-    expect((await listPublicEvents({ tab: "all", q: "secret" })).events).toEqual([]);
-    expect(filterPublic([event("x", { hidden: true })], { tab: "all" })).toEqual([]);
+    expect((await listPublicEvents(plain.db, { tab: "all", q: "secret" })).events).toEqual([]);
+    expect(filterListed([event("x", { hidden: true })], { tab: "all" }, (e) => e.hidden !== true)).toEqual([]);
   });
   it("reaches a hidden event only by direct link, marked unlisted", async () => {
     answer = eventsApi([event("secret", { hidden: true })]);
-    expect(await getPublicEvent("secret")).toMatchObject({ uid: "secret", unlisted: true });
-    await expect(getPublicEvent("nope")).rejects.toMatchObject({ status: 404 });
+    expect(await getPublicEvent(plain, "secret")).toMatchObject({ uid: "secret", unlisted: true });
+    await expect(getPublicEvent(plain, "nope")).rejects.toMatchObject({ status: 404 });
   });
   it("keeps hidden and cancelled events out of the sitemap, and survives an outage", async () => {
     answer = eventsApi([event("shown"), event("secret", { hidden: true }), event("off", { status: "CANCELLED" })]);
-    expect((await sitemapEvents()).map((e) => e.slug)).toEqual(["shown"]);
+    expect((await sitemapEvents(plain.db)).map((e) => e.slug)).toEqual(["shown"]);
     clearCalCache();
     answer = () => new Response("down", { status: 502 });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    expect(await sitemapEvents()).toEqual([]);
+    expect(await sitemapEvents(plain.db)).toEqual([]);
   });
   it("passes only allowlisted fields: no email, note or RSVP detail", () => {
     const raw = event("e", { attendees: ["Rosa Diaz", "  Mei  Lin "], ownerEmail: "owner@x.test", rsvps: [{ email: "guest@x.test", note: "private" }], hidden: false } as Partial<RawEvent>);
@@ -117,7 +214,7 @@ describe("public events", () => {
   });
   it("searches accents-insensitively, before paging", async () => {
     answer = eventsApi([event("a", { title: "Café social" }), event("b", { title: "Book club" })]);
-    expect((await listPublicEvents({ q: "cafe" })).events.map((e) => e.uid)).toEqual(["a"]);
+    expect((await listPublicEvents(plain.db, { q: "cafe" })).events.map((e) => e.uid)).toEqual(["a"]);
   });
 });
 
@@ -149,17 +246,17 @@ describe("event covers", () => {
 
   it("every list and detail read carries coverSrc", async () => {
     answer = eventsApi([event("e1", { coverImageUrl: COVER })]);
-    expect((await listPublicEvents()).events[0].coverSrc).toContain("/media/covers/e1?v=");
-    expect((await getPublicEvent("e1")).coverSrc).toContain("/media/covers/e1?v=");
+    expect((await listPublicEvents(plain.db)).events[0].coverSrc).toContain("/media/covers/e1?v=");
+    expect((await getPublicEvent(plain, "e1")).coverSrc).toContain("/media/covers/e1?v=");
   });
 
   it("looks a cover up by uid only, with the event page's reach", async () => {
     answer = eventsApi([event("e1", { slug: "supper", coverImageUrl: COVER }), event("hid", { coverImageUrl: COVER, hidden: true }), event("none")]);
-    expect(await coverSource("e1")).toEqual({ url: COVER, unlisted: false });
-    expect(await coverSource("hid")).toEqual({ url: COVER, unlisted: true });
-    expect(await coverSource("none")).toBeNull();
-    expect(await coverSource("supper")).toBeNull(); // a slug is not a key
-    expect(await coverSource("unknown")).toBeNull();
+    expect(await coverSource(plain, "e1")).toEqual({ url: COVER, unlisted: false, membersOnly: false });
+    expect(await coverSource(plain, "hid")).toEqual({ url: COVER, unlisted: true, membersOnly: false });
+    expect(await coverSource(plain, "none")).toBeNull();
+    expect(await coverSource(plain, "supper")).toBeNull(); // a slug is not a key
+    expect(await coverSource(plain, "unknown")).toBeNull();
   });
 
   it("an admin save sends the original coverImageUrl back to Cal, and never coverSrc", async () => {

@@ -16,8 +16,8 @@ export type CalEvent = {
   capacity: number | null; status: "SCHEDULED" | "CANCELLED"; host: { name: string | null; username: string | null };
   goingCount: number; maybeCount: number; spotsLeft: number | null; attendees: string[];
 };
-/** A detail page's event; `unlisted` puts `noindex` on the page. */
-export type CalEventDetail = CalEvent & { unlisted: boolean };
+/** A detail page's event; `unlisted` puts `noindex` on the page, `membersOnly` marks an internal event. */
+export type CalEventDetail = CalEvent & { unlisted: boolean; membersOnly: boolean };
 /** `waiting`: how many are on its waitlist (event_waitlist), on the admin list and event page. */
 export type AdminCalEvent = CalEvent & { hidden: boolean; showAttendees: boolean; waiting?: number };
 export type EventList = { events: CalEvent[]; total: number; categories: string[]; host: string | null };
