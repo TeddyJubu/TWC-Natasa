@@ -34,7 +34,7 @@ const write = (area: string, label: string, input: string, run: EveOperation["ru
 const STATUS = `"pending" | "approved" | "declined"`;
 const BUSINESS = `business?: string`;
 const LOGGED = `kind: "headshot_invite" | "headshot_booked" | "headshot_done" | "email_sent" | "call" | "meeting" | "other", actionDate: "YYYY-MM-DD", note?: string`;
-const EVENT = `{ title, slug?, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, location, capacity: number|null, visibility: "link" | "members" | "public", showAttendees: boolean }`;
+const EVENT = `{ title, slug?, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, location, capacity: number|null, visibility: "link" | "members" | "public", showAttendees: boolean, rsvp?: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null } (null = on this site; left out = unchanged) }`;
 const QUESTION = `{ key: lower_snake, type, label, required?, help?, choices?: [{ value, label }] }`;
 
 export const EVE_OPERATIONS: Record<string, EveOperation> = {

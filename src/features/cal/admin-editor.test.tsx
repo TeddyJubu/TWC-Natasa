@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 import * as React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { chooseValue, renderWithQueries } from "@/test/dom";
 import { matchCategory, nextWeekly } from "./admin-state";
-import { EventEditorForm, PublishBar } from "./admin-ui";
+import { AdminEventsTable, CancelEventDialog, EventEditorForm, PublishBar, RsvpTable, WaitlistCard } from "./admin-ui";
 import type { AdminCalEvent, EventVisibility } from "./types";
 
-const { save, list } = vi.hoisted(() => ({ save: vi.fn(), list: vi.fn() }));
-vi.mock("./fns", async (original) => ({ ...(await original<typeof import("./fns")>()), saveCalEventFn: save, adminCalEventsFn: list }));
+const { save, list, rsvps, waitlist } = vi.hoisted(() => ({ save: vi.fn(), list: vi.fn(), rsvps: vi.fn(), waitlist: vi.fn() }));
+vi.mock("./fns", async (original) => ({
+  ...(await original<typeof import("./fns")>()), saveCalEventFn: save, adminCalEventsFn: list, adminCalRsvpsFn: rsvps, adminCalWaitlistFn: waitlist,
+}));
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()), useNavigate: () => vi.fn(),
+  Link: (await import("@/test/dom")).routerStubs.Link,
 }));
 
 const event: AdminCalEvent = {
@@ -147,5 +150,82 @@ describe("publishing", () => {
   it("shows nothing for a published or cancelled event", () => {
     const { container } = renderWithQueries(<><PublishBar event={event} /><PublishBar event={{ ...event, visibility: "link", status: "CANCELLED" }} /></>);
     expect(container.textContent).toBe("");
+  });
+});
+
+describe("where people RSVP", () => {
+  const luma = { place: "luma" as const, url: "https://luma.com/abc", lumaId: "evt-Ab12" };
+  const upcoming = { ...event, startTime: "2099-01-08T14:00:00.000Z", endTime: "2099-01-08T15:30:00.000Z" };
+  beforeEach(() => {
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    save.mockResolvedValue(event);
+    rsvps.mockResolvedValue([]);
+    waitlist.mockResolvedValue([{ id: 1, name: "Rosa", email: "rosa@x.test", member: false, createdAt: "2026-12-01T00:00:00Z" }]);
+  });
+
+  it("is our site unless chosen, and says so on save", async () => {
+    renderWithQueries(<EventEditorForm event={event} />);
+    expect(screen.queryByLabelText(/RSVP link/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent().event.rsvp).toBeNull();
+  });
+  it("takes Luma's link and embed code, keeping only the id", async () => {
+    renderWithQueries(<EventEditorForm event={event} />);
+    chooseValue(screen.getByLabelText(/^Where people RSVP/), "luma");
+    fireEvent.change(screen.getByLabelText(/^Luma RSVP link/), { target: { value: "https://lu.ma/abc?tk=mine" } });
+    fireEvent.change(screen.getByLabelText(/^Luma embed code/), { target: { value: `<iframe src="https://luma.com/embed/event/evt-Ab12/simple">` } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent().event.rsvp).toEqual({ place: "luma", url: "https://lu.ma/abc", lumaId: "evt-Ab12" });
+  });
+  it("refuses another place's link beside its field, and sends nothing", async () => {
+    renderWithQueries(<EventEditorForm event={event} />);
+    chooseValue(screen.getByLabelText(/^Where people RSVP/), "partiful");
+    expect(screen.queryByLabelText(/^Luma embed code/)).toBeNull();
+    const link = screen.getByLabelText(/^Partiful RSVP link/);
+    fireEvent.change(link, { target: { value: "https://luma.com/abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(link.getAttribute("aria-invalid")).toBe("true"));
+    expect(save).not.toHaveBeenCalled();
+  });
+  it("says how many already answered here before it moves, and what it can't do", () => {
+    renderWithQueries(<EventEditorForm event={{ ...upcoming, maybeCount: 1, waiting: 2, visibility: "members" }} />);
+    chooseValue(screen.getByLabelText(/^Where people RSVP/), "partiful");
+    const note = screen.getByText(/already answered here/).textContent;
+    expect(note).toMatch(/3 going, 1 maybe and 2 on the waitlist already answered here/);
+    expect(note).toMatch(/Nothing is moved or deleted/);
+    expect(screen.getByText(/Anyone with the Partiful link can open it there/)).toBeTruthy();
+  });
+  it("Publish keeps the link; a duplicate starts without one", async () => {
+    const { unmount } = renderWithQueries(<PublishBar event={{ ...event, visibility: "link", rsvp: luma }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent().event.rsvp).toEqual(luma);
+    unmount();
+    save.mockClear();
+    renderWithQueries(<EventEditorForm template={{ ...event, rsvp: luma }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent().event.rsvp).toBeNull();
+  });
+  it("offers nothing the server refuses: no adding an RSVP, no moving up the waitlist", async () => {
+    const full = { ...upcoming, rsvp: luma, capacity: 3, spotsLeft: 1, waiting: 1 };
+    const { container } = renderWithQueries(<><RsvpTable event={full} /><WaitlistCard event={full} /></>);
+    expect(await screen.findByText("Rosa")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add an RSVP" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add as going/ })).toBeNull();
+    expect(container.textContent).not.toMatch(/spot is open/i);
+    expect(screen.getByText(/People RSVP on Luma/)).toBeTruthy();
+  });
+  it("the list names the place instead of calling it full", () => {
+    renderWithQueries(<AdminEventsTable events={[{ ...upcoming, rsvp: luma, spotsLeft: 0, waiting: 0 }]} caption="Upcoming events" />);
+    expect(screen.getByText("RSVP on Luma")).toBeTruthy();
+    expect(screen.queryByText("Full")).toBeNull();
+  });
+  it("cancelling reminds the admin that Luma's guests must be told there", () => {
+    renderWithQueries(<CancelEventDialog event={{ ...upcoming, rsvp: luma }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel event" }));
+    expect(screen.getByText("Guests on Luma must be told there.")).toBeTruthy();
   });
 });

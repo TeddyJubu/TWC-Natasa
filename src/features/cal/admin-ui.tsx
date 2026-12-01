@@ -14,8 +14,8 @@ import {
 } from "./queries";
 import { formatRange, isoToWall, timeZones, wallToIso } from "./time";
 import {
-  checkEvent, checkEventType, checkRsvp, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_STATUSES, slugify,
-  type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventTab, type EventVisibility, type RsvpStatus,
+  checkEvent, checkEventType, checkRsvp, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_PLACES, RSVP_STATUSES, slugify,
+  type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
 } from "./types";
 import { ConfirmDialog, FormField, useToast } from "./ui";
 
@@ -57,11 +57,11 @@ const VISIBILITY_HINT: Record<EventVisibility, string> = {
 
 const eventChip = (e: AdminCalEvent): [ChipTone, string] =>
   e.status === "CANCELLED" ? ["no", "Cancelled"] : Date.parse(e.endTime) <= Date.now() ? ["muted", "Ended"]
-    : e.capacity !== null && (e.spotsLeft ?? 1) <= 0 ? ["pending", "Full"] : ["ok", "Scheduled"];
+    : !e.rsvp && e.capacity !== null && (e.spotsLeft ?? 1) <= 0 ? ["pending", "Full"] : ["ok", "Scheduled"];
 
 /** A scheduled, upcoming event with people waiting and a seat free: someone should be moved up. */
 const spotForWaitlist = (e: AdminCalEvent) =>
-  (e.waiting ?? 0) > 0 && e.status === "SCHEDULED" && Date.parse(e.endTime) > Date.now() && e.capacity !== null && (e.spotsLeft ?? 0) > 0;
+  !e.rsvp && (e.waiting ?? 0) > 0 && e.status === "SCHEDULED" && Date.parse(e.endTime) > Date.now() && e.capacity !== null && (e.spotsLeft ?? 0) > 0;
 
 export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[]; caption: string }) {
   return (
@@ -82,6 +82,7 @@ export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[];
                 <th scope="row" className="min-w-52 px-4 py-3 font-normal">
                   <Link to="/admin/events/$uid" params={{ uid: e.uid }} className="font-display text-lg text-ink underline-offset-2 hover:underline">{e.title}</Link>
                   {e.visibility !== "public" && <span className="ml-2 align-middle"><Chip>{VISIBILITY_LABEL[e.visibility]}</Chip></span>}
+                  {e.rsvp && <span className="ml-2 align-middle"><Chip>RSVP on {RSVP_PLACE_NAME[e.rsvp.place]}</Chip></span>}
                   {e.category && <span className="block text-sm text-app-muted">{e.category}</span>}
                 </th>
                 <td className="px-4 py-3 text-sm">{formatRange(e.startTime, e.endTime, e.timeZone, "en-US")}</td>
@@ -161,6 +162,8 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       capacity: source?.capacity === null || source?.capacity === undefined ? "" : String(source.capacity),
       // A new event (or copy) is a draft until it is published.
       visibility: event?.visibility ?? ("link" as EventVisibility), showAttendees: source?.showAttendees ?? true,
+      // A copy is a new event: its RSVP page elsewhere isn't this one's.
+      rsvpPlace: (event?.rsvp?.place ?? "site") as RsvpPlace | "site", rsvpUrl: event?.rsvp?.url ?? "", lumaId: event?.rsvp?.lumaId ?? "",
     };
   });
   // The categories in use, offered as the field's suggestions; one typed in another case takes the used spelling.
@@ -176,6 +179,8 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     mutationFn: (body: unknown) => saveCalEventFn({ data: { ...(event ? { uid: event.uid } : {}), event: body, ...(business ? { business } : {}) } }),
     onSuccess: async (saved) => {
       await invalidateCal(queryClient);
+      // What was kept: a pasted link loses its query.
+      if (event) setD((v) => ({ ...v, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
       toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved");
       if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid } });
     },
@@ -187,6 +192,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     const raw = {
       title: d.title, slug, description: d.description, category: matchCategory(d.category, known), coverImageUrl: d.coverImageUrl, location: d.location,
       timeZone: d.timeZone, capacity: d.capacity, visibility: d.visibility, showAttendees: d.showAttendees,
+      rsvp: d.rsvpPlace === "site" ? null : { place: d.rsvpPlace, url: d.rsvpUrl, lumaId: d.lumaId },
       startTime: wallToIso(d.start, d.timeZone) ?? "", endTime: wallToIso(d.end, d.timeZone) ?? "",
     };
     const checked = checkEvent(raw);
@@ -194,7 +200,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     setErrors({});
     return save.mutate(checked.value);
   };
-  const text = (key: "title" | "slug" | "coverImageUrl" | "location", label: string, hint?: string, required?: boolean) => (
+  const text = (key: "title" | "slug" | "coverImageUrl" | "location" | "rsvpUrl" | "lumaId", label: string, hint?: string, required?: boolean) => (
     <FormField label={label} hint={hint} error={errors[key]} required={required}>
       {(p) => <input {...p} className={fieldClass} value={d[key]} onChange={(e) => set(key, e.target.value)} />}
     </FormField>
@@ -241,6 +247,26 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
           </SelectControl>
         )}
       </FormField>
+      <FormField label="Where people RSVP" hint={d.rsvpPlace === "site" ? "On the event’s page here." : `The event’s page links there. If the time or place changes, change it on ${RSVP_PLACE_NAME[d.rsvpPlace]} too.`}>
+        {(p) => (
+          <SelectControl {...p} className={fieldClass} value={d.rsvpPlace} onValueChange={(v) => set("rsvpPlace", v as RsvpPlace | "site")}>
+            <option value="site">On this site</option>
+            {RSVP_PLACES.map((place) => <option key={place} value={place}>{RSVP_PLACE_NAME[place]}</option>)}
+          </SelectControl>
+        )}
+      </FormField>
+      {d.rsvpPlace !== "site" && (
+        <>
+          {text("rsvpUrl", `${RSVP_PLACE_NAME[d.rsvpPlace]} RSVP link`, "The event’s https:// link.", true)}
+          {d.rsvpPlace === "luma" && text("lumaId", "Luma embed code", "Optional. Paste Luma’s embed code or event ID (evt-…) and people can answer without leaving the page.")}
+          {d.visibility === "members" && <p className="text-sm">Anyone with the {RSVP_PLACE_NAME[d.rsvpPlace]} link can open it there: it doesn’t know who is a member.</p>}
+          {event && !event.rsvp && event.goingCount + event.maybeCount + (event.waiting ?? 0) > 0 && (
+            <p role="status" className="border border-ink bg-app-pending px-3 py-2 text-sm text-ink">
+              {event.goingCount} going, {event.maybeCount} maybe and {event.waiting ?? 0} on the waitlist already answered here. Nothing is moved or deleted, and they aren’t told: ask them to RSVP on {RSVP_PLACE_NAME[d.rsvpPlace]}.
+            </p>
+          )}
+        </>
+      )}
       <Toggle label="Show who’s coming" description="First names on the public page." checked={d.showAttendees} onCheckedChange={(on) => set("showAttendees", on)} />
       {save.isError && <p role="alert" className="twc-error">{messageOf(save.error)}</p>}
       <button type="submit" className={cn(mainButton, "w-fit")} disabled={save.isPending}>{save.isPending ? "Saving…" : event ? "Save changes" : d.visibility === "link" ? "Save draft" : "Create and publish"}</button>
@@ -292,7 +318,7 @@ function CoverUpload({ onUploaded }: { onUploaded: (url: string) => void }) {
 const asInput = (e: AdminCalEvent) => ({
   title: e.title, slug: e.slug, description: e.description ?? "", category: e.category ?? "", coverImageUrl: e.coverImageUrl ?? "",
   location: e.location ?? "", timeZone: e.timeZone, capacity: e.capacity, visibility: e.visibility, showAttendees: e.showAttendees,
-  startTime: e.startTime, endTime: e.endTime,
+  startTime: e.startTime, endTime: e.endTime, rsvp: e.rsvp ?? null,
 });
 
 /** A Link only, scheduled event is a draft: this says so above the editor and publishes it in one press. */
@@ -342,6 +368,7 @@ export function CancelEventDialog({ event, business }: { event: AdminCalEvent; b
         onClose={() => setOpen(false)} onConfirm={() => cancel.mutate()}
       >
         <p>It stays on the calendar marked cancelled, and no one can RSVP. {event.goingCount} {event.goingCount === 1 ? "person is" : "people are"} going.</p>
+        {event.rsvp && <p>Guests on {RSVP_PLACE_NAME[event.rsvp.place]} must be told there.</p>}
         {!ended && (
           <FormField label="A note for them (optional)" hint="Everyone going, maybe or on the waitlist gets an email saying it’s cancelled, with this note.">
             {(p) => <textarea {...p} className={fieldClass} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}
@@ -410,8 +437,9 @@ export function RsvpTable({ event, business }: { event: AdminCalEvent; business?
   return (
     <Card
       title="RSVPs" subtitle={`${totals.going} going${totals.guests ? ` + ${totals.guests} guests = ${totals.seats} seats` : ""} · ${totals.maybe} maybe · ${totals.notGoing} can’t go`}
-      action={<AddRsvpDialog event={event} business={business} />}
+      action={event.rsvp ? undefined : <AddRsvpDialog event={event} business={business} />}
     >
+      {event.rsvp && <p className="px-4 pt-3 text-sm">People RSVP on {RSVP_PLACE_NAME[event.rsvp.place]}. This list is who answered here before.</p>}
       <div className="flex flex-wrap items-end justify-between gap-3 px-4 py-3">
         <FormField label="Show" className="max-w-50">
           {(p) => (
@@ -484,9 +512,11 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
                   {r.member && <Chip tone="ok">Member</Chip>}
                   <span className="text-sm text-app-muted">{new Date(r.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</span>
                 </span>
-                <button type="button" className={secondaryButton} disabled={add.isPending} onClick={() => add.mutate({ name: r.name, email: r.email })}>
-                  Add as going<span className="sr-only">: {r.name}</span>
-                </button>
+                {!event.rsvp && (
+                  <button type="button" className={secondaryButton} disabled={add.isPending} onClick={() => add.mutate({ name: r.name, email: r.email })}>
+                    Add as going<span className="sr-only">: {r.name}</span>
+                  </button>
+                )}
               </li>
             ))}
           </ol>
