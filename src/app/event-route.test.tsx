@@ -65,6 +65,21 @@ describe("/events/<slug>", () => {
     expect(queryClient.getQueryData(["cal", "event", "supper", null])).toBeUndefined();
   });
 
+  it("tells browsers not to keep a members-only event's page, and leaves the others alone", () => {
+    const headers = Route.options.headers as (c: unknown) => Record<string, string> | undefined;
+    expect(headers({ loaderData: { event: detail({ unlisted: true, membersOnly: true }), viewer: null } })).toEqual({ "Cache-Control": "private, no-store" });
+    expect(headers({ loaderData: { event: detail(), viewer: null } }) ?? {}).toEqual({});
+    expect(headers({ loaderData: undefined }) ?? {}).toEqual({});
+  });
+
+  it("an old copy of a members-only page shows nothing once the server says it isn't there", async () => {
+    loaderData = { event: detail({ unlisted: true, membersOnly: true }), viewer: { ...signedOut, signedIn: true, member: true } };
+    fake.results = Array.from({ length: 6 }, () => new Error("That event wasn’t found."));
+    const { container } = renderWithQueries(<Page />);
+    await screen.findByRole("heading", { level: 1, name: /couldn’t find that page/ });
+    expect(container.textContent).not.toContain("Supper club");
+  });
+
   it("takes \"not found\" at once, so an internal event leaves the screen without waiting for retries; an outage is retried", () => {
     const retry = calEventQuery("supper").retry as (failures: number, error: Error) => boolean;
     expect(retry(0, new Error("That event wasn’t found."))).toBe(false);

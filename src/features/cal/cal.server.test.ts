@@ -132,6 +132,8 @@ describe("members-only events (0023)", () => {
     };
     expect((await rsvpRequest(post("rsvp", { name: "Guest", email: "g@x.test", status: "GOING" }), "inner", db)).status).toBe(404);
     expect((await waitlistRequest(db, post("waitlist", { name: "Guest", email: "g@x.test" }), "inner")).status).toBe(404);
+    // A bad form is refused the same way for any address, so it can't be used to ask which ones exist.
+    expect((await rsvpRequest(post("rsvp", {}), "inner", db)).status).toBe((await rsvpRequest(post("rsvp", {}), "nope", db)).status);
     expect(calls).toEqual([]);
     expect(db.prepare("select count(*) as n from event_waitlist").get()).toEqual({ n: 0 });
   });

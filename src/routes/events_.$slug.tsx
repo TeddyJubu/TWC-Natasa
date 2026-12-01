@@ -1,6 +1,7 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { NotFound } from "@/app/layout/StatusPages";
 import { absoluteHttps, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
 import {
   AttendanceSummary, AttendeeList, EventDateTime, EventDescription, EventHero, EventLocation, EventsSkeleton, HostCard, ShareButton,
@@ -35,6 +36,8 @@ export const Route = createFileRoute("/events_/$slug")({
       return { event: null, viewer: await viewer }; // Cal is down: the page renders and offers a retry.
     }
   },
+  // This page's HTML can hold an internal event, so no browser may keep it for Back or a reopened tab.
+  headers: ({ loaderData }) => (loaderData?.event?.membersOnly ? { "Cache-Control": "private, no-store" } : undefined),
   head: ({ loaderData, params }) => {
     const e = loaderData?.event;
     if (!e) return { meta: [{ title: `Event — ${SITE}` }, { name: "robots", content: "noindex" }] };
@@ -78,6 +81,8 @@ function GatheringPage() {
   // answer is the first one, so the server's HTML and the first browser render show the same panel.
   const viewer = useQuery({ ...viewerQuery, retry: false, initialData: loaded?.viewer ?? undefined });
   const member = !!(viewer.data?.member || viewer.data?.admin);
+  // The server has the last word, whatever an old copy of this page was loaded with.
+  if (isEventNotFound(query.error)) return <NotFound />;
   return (
     <AppPage>
       <AppNav />

@@ -792,6 +792,7 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     const ip = clientIp(request.headers);
     if (!rsvpLimit(`${ip}:${uid}`)) throw limited();
     const input = await readJson(request);
+    checked(checkRsvp(input)); // before the event is looked up: a bad form gets one answer, whatever the address
     openToVisitors(db, uid);
     const result = await sendRsvp(uid, input, ip, businessOf(input));
     // A seat after all: her waiting place is no longer needed.

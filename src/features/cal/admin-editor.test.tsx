@@ -131,6 +131,19 @@ describe("publishing", () => {
     expect(sent().event.visibility).toBe("members");
   });
 
+  it("reads the event again after a failed save: it may already be closed here", async () => {
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    save.mockRejectedValue(new Error("The calendar isn’t responding."));
+    const { queryClient } = renderWithQueries(<><EventEditorForm event={event} /><PublishBar event={{ ...event, visibility: "link" }} /></>);
+    const again = vi.spyOn(queryClient, "invalidateQueries");
+    for (const name of ["Save changes", "Publish to members only"]) {
+      again.mockClear();
+      fireEvent.click(screen.getByRole("button", { name }));
+      await screen.findAllByRole("alert");
+      await waitFor(() => expect(again, name).toHaveBeenCalledWith({ queryKey: ["cal"] }));
+    }
+  });
+
   it("shows nothing for a published or cancelled event", () => {
     const { container } = renderWithQueries(<><PublishBar event={event} /><PublishBar event={{ ...event, visibility: "link", status: "CANCELLED" }} /></>);
     expect(container.textContent).toBe("");

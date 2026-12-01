@@ -179,6 +179,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved");
       if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid } });
     },
+    onError: () => invalidateCal(queryClient), // it may already be closed here: show who can see it now
   });
   const submit = () => {
     // A copy keeps its title, so its web address gets the new date unless the admin typed one.
@@ -303,7 +304,7 @@ export function PublishBar({ event, business }: { event: AdminCalEvent; business
       if (!checked.ok) throw new Error(Object.values(checked.errors)[0]);
       return saveCalEventFn({ data: { uid: event.uid, event: checked.value, ...(business ? { business } : {}) } });
     },
-    onSuccess: () => invalidateCal(queryClient),
+    onSettled: () => invalidateCal(queryClient),
   });
   if (event.visibility !== "link" || event.status === "CANCELLED") return null;
   return (
