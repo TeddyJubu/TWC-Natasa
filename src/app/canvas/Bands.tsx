@@ -120,7 +120,7 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
       el.scrollIntoView?.({ block: "nearest", behavior: behavior() });
     }
   };
-  const by = lead ?? c.led;
+  const by = lead ?? c.led; // "" (a lead who hasn't agreed to be named) draws no line
   return (
     <details className={`twc-cband ${c.field}`} onToggle={(e) => focus.onToggle(e.currentTarget)}>
       <summary onClick={focus.onTab}>

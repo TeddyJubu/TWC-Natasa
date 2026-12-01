@@ -223,13 +223,23 @@ describe("/leadership", () => {
     fireEvent.click(screen.getByRole("button", { name: "North Brooklyn" }));
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Open seat", "Open seat", "Open seat"]);
   });
+
+  // A seat whose holder hasn't agreed to be named is taken, never offered.
+  it("keeps the founder and a lead unnamed without their consent, and offers no one their seat", () => {
+    show(Leadership, { leads: { NB: "" }, members: [] });
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Name kept private"]);
+    expect(screen.queryByRole("link", { name: "Apply for this seat" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "North Brooklyn" }));
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Name kept private", "Open seat", "Open seat"]);
+    expect(screen.getAllByRole("link", { name: "Apply for this seat" })).toHaveLength(2);
+  });
 });
 
-// The canvas's invented people (its PEOPLE, PF_* fillers and roster) must never be drawn; the repo is public. Only the
-// founder's own public name may appear, as North Brooklyn's lead.
+// The canvas's invented people (its PEOPLE, PF_* fillers and roster) must never be drawn; the repo is public. No
+// lead or founder either: their names depend on their consent (roster.json).
 it("no canvas page source carries a member's or a sample person's name", () => {
   const dir = "src/app/canvas";
   const sources = [...readdirSync(dir).map((f) => join(dir, f)), "src/routes/constellations.tsx", "src/routes/leadership.tsx", "src/routes/membership.tsx"]
     .map((f) => readFileSync(f, "utf8")).join("\n");
-  expect(sources).not.toMatch(/Shauna|Tuso|Okafor|Lindqvist|Maya Ross|PF_FIRST|CHART_MEMBERS/);
+  expect(sources).not.toMatch(/Nataša|Tuohy|Shauna|Tuso|Okafor|Lindqvist|Maya Ross|PF_FIRST|CHART_MEMBERS/);
 });

@@ -190,12 +190,13 @@ gone anyone could sign in as one and read the members-only directory.
 ### Roster (real members on the canvas pages)
 
 The canvas pages' member charts, cards and strips read the club's real members from `${DATA_DIR}/roster/`:
-`roster.json` (`{"leads": {"NB": "…", "WQ": "…"}, "members": [{"name", "hood", "constellation", "file", "role"?,
+`roster.json` (`{"consent": ["Full Name"], "leads": {"NB": "…", "WQ": "…"}, "members": [{"name", "hood", "constellation", "file", "role"?,
 "business"?, "founder"?, "line"?}]}`) and the `.webp` photos it names (lowercase `a-z0-9-` file names). It is
 member data, so it is **never committed** (this repository is public) and never under `public/` or `src/`: on the
 VPS it lives beside the database, and its photos are served only by `/media/roster/<file>`. Only approved
-members and admins see it, PIN or no PIN; past the PIN anyone else gets only the leads' names and the founder, for
-`/leadership` (`src/features/roster/`). Without the folder the pages show open seats. Copy it up (from a machine with the files) and keep it readable by
+members and admins see it, PIN or no PIN; anyone else gets only the names of the founder and leads listed in
+`consent`: add a full name, exactly as in `leads`/`members`, once that person agrees, and remove it if they change their
+mind. Without it their seat says "Name kept private" (`src/features/roster/`). Without the folder the pages show open seats. Copy it up (from a machine with the files) and keep it readable by
 the service:
 
 ```

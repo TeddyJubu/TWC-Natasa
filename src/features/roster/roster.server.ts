@@ -2,8 +2,8 @@
 // (public) repository: the list and the photos live on the server in `${DATA_DIR}/roster/` (roster.json + the photo
 // files it names; README "Roster"), never under public/ or src/, so nothing ships in the open /assets bundle.
 // Who sees it (owner's decision, 2026-12-01): approved members and admins only; the preview's SITE_PIN opens no member.
-// Past the PIN anyone else gets only who leads the club (the leads' names and the founder, for /leadership); without a
-// PIN, nothing. A photo is a 404 for anyone but a member or admin.
+// Anyone else gets only the names of the founder and the leads who agreed to be named (`consent` in roster.json, a list
+// of full names; nobody by default). A photo is a 404 for anyone but a member or admin.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Ctx } from "@/server/context.server";
@@ -24,10 +24,9 @@ export type RosterMember = {
   founder?: boolean;
   line?: string;
 };
-export type Roster = { members: RosterMember[]; /** Who leads each constellation, by name. */ leads: Partial<Record<Constellation, string>> };
+export type Roster = { members: RosterMember[]; /** Who leads each constellation, by name; "" for a taken seat whose holder hasn't agreed to be named to this viewer. */ leads: Partial<Record<Constellation, string>> };
 
-type Stored = { leads?: Roster["leads"]; members?: (Omit<RosterMember, "photo"> & { file: string })[] };
-const EMPTY: Roster = { members: [], leads: {} };
+type Stored = { consent?: unknown; leads?: Roster["leads"]; members?: (Omit<RosterMember, "photo"> & { file: string })[] };
 const FILE = /^[a-z0-9-]+\.webp$/;
 const dir = () => join(dataDir(), "roster");
 
@@ -39,8 +38,7 @@ function stored(): Stored {
   }
 }
 
-export function readRoster(): Roster {
-  const s = stored();
+export function readRoster(s = stored()): Roster {
   const members = (s.members ?? []).filter((m) => FILE.test(m.file)).map(({ file, ...m }) => ({ ...m, photo: `/media/roster/${file}` }));
   return { members, leads: s.leads ?? {} };
 }
@@ -51,10 +49,14 @@ export function canSeeRoster(db: DB, actor: Actor): boolean {
 }
 
 export function roster({ db, actor }: Ctx): Roster {
-  if (canSeeRoster(db, actor)) return readRoster();
-  if (!process.env.SITE_PIN) return EMPTY;
-  const { members, leads } = readRoster();
-  return { members: members.filter((m) => m.founder), leads };
+  const s = stored();
+  const { members, leads } = readRoster(s);
+  if (canSeeRoster(db, actor)) return { members, leads };
+  const agreed = new Set<unknown>(Array.isArray(s.consent) ? s.consent : []);
+  return {
+    members: members.filter((m) => m.founder && agreed.has(m.name)).map(({ name, constellation }) => ({ name, constellation, hood: "", photo: "", founder: true })),
+    leads: Object.fromEntries(Object.entries(leads).map(([con, name]) => [con, agreed.has(name) ? name : ""])),
+  };
 }
 
 /** `/media/roster/<file>`: a photo roster.json names, to a viewer who may see the roster; anything else a 404. */

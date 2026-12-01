@@ -23,21 +23,24 @@ export const Route = createFileRoute("/leadership")({
   component: LeadershipPage,
 });
 
-type Seat = { name?: string; role: string; note?: string };
+/** `held`: taken by someone who hasn't agreed to be named publicly. */
+type Seat = { name?: string; role: string; note?: string; held?: boolean };
 type Group = { title: string; note?: string; people: Seat[] };
 const OPEN = (role: string): Seat => ({ role });
 
-/** The canvas's teams. Every name comes from the roster (its leads and its founder), never from this public repo; a
- *  seat without one is the canvas's open seat. */
+/** The canvas's teams. Every name comes from the roster (its leads and its founder, with their consent), never from
+ *  this public repo; a seat nobody holds is the canvas's open seat. */
 function groups(roster: Roster | undefined): Record<string, Group> {
   const founders = roster?.members.filter((m) => m.founder) ?? [];
   const isFounder = (n: string) => founders.some((f) => f.name === n);
   const lead = (key: keyof Roster["leads"], role: string, fallback?: string): Seat => {
     const name = roster?.leads[key];
+    if (name === "") return { role, held: true };
     return name ? { name, role, note: isFounder(name) ? "Founder" : "Ambassador" } : fallback ? { name: fallback, role } : OPEN(role);
   };
   return {
-    founder: { title: "Founder", people: founders.map((f) => ({ name: f.name, role: "Founder & CEO", note: CONSTELLATIONS.find((c) => c.short === f.constellation)?.name })) },
+    founder: { title: "Founder", people: roster && !founders.length ? [{ role: "Founder & CEO", held: true }]
+      : founders.map((f) => ({ name: f.name, role: "Founder & CEO", note: CONSTELLATIONS.find((c) => c.short === f.constellation)?.name })) },
     council: { title: "Advisory Council", note: "Five to seven experienced women who advise the founder on programs, partners and growth. They give advice; the founder decides. One-year term.",
       people: [OPEN("Council Chair"), OPEN("Council member"), OPEN("Council member"), OPEN("Council member")] },
     nb: { title: "North Brooklyn", people: [lead("NB", "Constellation Lead"), OPEN("Programs Lead"), OPEN("Welcome Lead")] },
@@ -79,12 +82,12 @@ function LeadershipPage() {
               {g.note && <p className="twc-lede mt-2">{g.note}</p>}
               <div className="twc-ports">
                 {g.people.map((p, i) => {
-                  const open = !p.name || p.name.startsWith("Ambassador ");
+                  const open = !p.held && (!p.name || p.name.startsWith("Ambassador "));
                   return (
                     <figure key={`${p.role}-${i}`} className="twc-port">
-                      <div className={cn("twc-port__ph", open ? "bg-sb-cream" : fieldOf(p.name!))} aria-hidden="true">{open ? "+" : initials(p.name!)}</div>
+                      <div className={cn("twc-port__ph", open || !p.name ? "bg-sb-cream" : fieldOf(p.name))} aria-hidden="true">{open ? "+" : p.name ? initials(p.name) : "✦"}</div>
                       <figcaption className="twc-port__cap">{p.role}{p.note && ` · ${p.note}`}</figcaption>
-                      <h3>{p.name ?? "Open seat"}</h3>
+                      <h3>{p.name ?? (p.held ? "Name kept private" : "Open seat")}</h3>
                       {open && <Link to="/contact" className="twc-btn twc-btn--outline twc-btn--sm mt-2.5 self-start">Apply for this seat</Link>}
                     </figure>
                   );

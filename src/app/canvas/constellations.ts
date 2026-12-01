@@ -1,10 +1,10 @@
-// The design canvas's five constellations (docs/design-canvas/, CON): their words, status and colour field. Only the founder
-// is named here; any other lead's name comes from the roster. No member counts: a chart draws only the roster's members.
+// The design canvas's five constellations (docs/design-canvas/, CON): their words, status and colour field. Nobody is
+// named here: a lead's name comes from the roster, with her consent. No member counts: a chart draws only the roster's members.
 type Short = "NB" | "WQ" | "SB" | "UP" | "DT";
 export const CONSTELLATIONS: { short: Short; name: string; status: string; live: boolean; field: string; hoods: string;
   /** Who leads it when the roster names nobody; none where only the roster can say. */ led?: string;
   /** Offer the letter's signup ("Get launch news", `/#letter`) to women who live there before it opens. */ news?: true; body: string }[] = [
-  { short: "NB", name: "North Brooklyn", status: "Live · Founding 50", live: true, field: "twc-c-band-lime", hoods: "Greenpoint — Williamsburg — Bushwick", led: "Nataša Tuohy",
+  { short: "NB", name: "North Brooklyn", status: "Live · Founding 50", live: true, field: "twc-c-band-lime", hoods: "Greenpoint — Williamsburg — Bushwick",
     body: "The first constellation, where the Collective began: women who live and work in Greenpoint, Williamsburg and Bushwick." },
   { short: "WQ", name: "Western Queens", status: "Live", live: true, field: "twc-c-band-purple", hoods: "Astoria — Long Island City — Hunters Point — Sunnyside — Woodside — Jackson Heights",
     body: "Sunday coffees in Astoria, headshot days and a growing table of makers, agents and teachers." },

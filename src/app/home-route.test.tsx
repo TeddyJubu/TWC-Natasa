@@ -64,9 +64,9 @@ describe("/ (home): members come only from the roster", () => {
       expect(subLabels(svg).slice(0, -1).every((t) => t === "Your star here")).toBe(true);
       expect([...d.querySelectorAll(".twc-pf-card")].map((c) => c.classList.contains("is-open"))).toEqual([true, true]);
     }
-    // No lead named for Western Queens: no "Led by" placeholder; North Brooklyn keeps its founder.
+    // No lead named for a live constellation: no "Led by" placeholder.
+    expect(bands[0].querySelector(".twc-cband__facts")).toBeNull();
     expect(bands[1].querySelector(".twc-cband__facts")).toBeNull();
-    expect(bands[0].querySelector(".twc-cband__facts")!.textContent).toBe("Led byNataša Tuohy");
   });
 
   it("while the roster loads: no open-seat cards on a live band and no placeholder lead", () => {
