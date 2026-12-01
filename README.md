@@ -334,6 +334,12 @@ and keeps a copy in `${DATA_DIR}/uploads/covers/` (at most 200 files and 50 MB).
 5 MB and 4096px, on a public host. Anything else shows the date tile. To change a picture, link a new address: a new picture
 at the same address isn't fetched again. An uploaded cover is stored in `${DATA_DIR}/uploads/event-covers/` instead, kept and backed up.
 
+An event takes RSVPs in one place, chosen in its editor under "Where people RSVP": this site, Partiful or Luma. With a Partiful
+or Luma link, the event page has one button that opens it in a new tab, our own RSVP and waitlist are closed, and our counts and
+names are hidden from visitors and members. Paste Luma's embed code too (on the event's Manage page in Luma, under More) and
+its form can open on our page, after a tap. Only the link's address is kept, never the part after `?`, which can carry a guest's
+own key. Nobody who already answered here is moved, deleted or told.
+
 Redeploy Cal: images are built off this VPS by the fork's `twc-vps-images.yml` workflow (branch `deploy/twc-vps`), never here,
 because the disk is small. Load the new images, set `CAL_IMAGE_TAG` in `/opt/cal/.env`, then:
 

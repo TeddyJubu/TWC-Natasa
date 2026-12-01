@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
@@ -325,6 +326,19 @@ describe("an event whose RSVPs are elsewhere", () => {
     send();
     expect(await screen.findByText("RSVPs for this event are on Partiful.", { selector: ".twc-notice p" })).toBeTruthy();
     expect(again).toHaveBeenCalledWith({ queryKey: ["cal"] });
+  });
+
+  it("keeps the reader in the panel when the form under her turns into the button, and takes focus from nobody else", () => {
+    const { rerender, queryClient } = renderWithQueries(<RsvpPanel event={event} />);
+    const show = (e: CalEvent) => rerender(<QueryClientProvider client={queryClient}><RsvpPanel event={e} /><button type="button">Elsewhere</button></QueryClientProvider>);
+    show(event);
+    screen.getByLabelText(/Your name/).focus();
+    show(partiful);
+    expect(document.activeElement).toBe(screen.getByRole("complementary"));
+    show(event);
+    screen.getByRole("button", { name: "Elsewhere" }).focus();
+    show(partiful);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Elsewhere" }));
   });
 
   it("a member's refused tap asks for the event again too", async () => {

@@ -219,9 +219,17 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
   event: CalEvent; business?: string; member?: boolean; checking?: boolean; signedIn?: boolean;
 }) {
   const closed = event.status === "CANCELLED" ? "This event has been cancelled." : isEnded(event) ? "This event has ended." : null;
+  // A form (or a tapped answer) that turns into the outside button takes focus with it: keep the reader in the panel.
+  const panel = React.useRef<HTMLElement>(null);
+  const elsewhere = !!event.rsvp;
+  const was = React.useRef(elsewhere);
+  React.useEffect(() => {
+    if (elsewhere && !was.current && document.activeElement === document.body) panel.current?.focus({ preventScroll: true });
+    was.current = elsewhere;
+  }, [elsewhere]);
   return (
     // tabIndex: the page's early "RSVP" button on small screens moves focus here.
-    <aside id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card flex flex-col gap-5 self-start bg-sb-cream outline-none lg:sticky lg:top-28">
+    <aside ref={panel} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card flex flex-col gap-5 self-start bg-sb-cream outline-none lg:sticky lg:top-28">
       <h2 id="rsvp-title" className="twc-h3">Are you coming?</h2>
       <CapacityBar event={event} />
       {/* Members answer through her account on the club's own calendar; another business's event takes the form. */}
