@@ -34,6 +34,12 @@ const RSVP_HOSTS = new Map<string, RsvpPlace>([
   ["luma.com", "luma"], ["www.luma.com", "luma"], ["lu.ma", "luma"], ["www.lu.ma", "luma"],
 ]);
 
+/** An event's own page. Anything else there (Luma's Manage page, a guest's ticket or join link) is for one person only. */
+const EVENT_PATH: Record<RsvpPlace, RegExp> = {
+  partiful: /^\/e\/[\w-]+\/?$/,
+  luma: /^\/(event\/evt-[A-Za-z0-9]+|(?!(home|create|discover|signin)\/?$)[\w.~-]+)\/?$/,
+};
+
 /**
  * A Partiful or Luma event page, as its address alone: a link copied from someone's own invitation carries their
  * guest key in the query, so the query and hash are dropped. Null for anything else.
@@ -48,7 +54,7 @@ export function outsideLink(value: string): { place: RsvpPlace; url: string } | 
   const { protocol, hostname, port, username, password, origin, pathname } = parsed;
   const place = RSVP_HOSTS.get(hostname);
   const url = origin + pathname;
-  if (!place || protocol !== "https:" || port || username || password || pathname === "/" || url.length > 500) return null;
+  if (!place || protocol !== "https:" || port || username || password || !EVENT_PATH[place].test(pathname) || url.length > 500) return null;
   return { place, url };
 }
 /** `waiting`: how many are on its waitlist (event_waitlist), on the admin list and event page. */
@@ -160,7 +166,7 @@ function checkOutsideRsvp(raw: unknown): CheckResult<OutsideRsvp | null> {
   const place = input.place as RsvpPlace;
   if (!RSVP_PLACES.includes(place)) return fail({ rsvpUrl: "Please choose where people RSVP." });
   const link = outsideLink(text(input.url));
-  if (link?.place !== place) return fail({ rsvpUrl: `Paste the event’s https:// link from ${RSVP_PLACE_NAME[place]}.` });
+  if (link?.place !== place) return fail({ rsvpUrl: `Paste the event’s public https:// link from ${RSVP_PLACE_NAME[place]}, the one guests open.` });
   const embed = place === "luma" ? text(input.lumaId) : "";
   const lumaId = /\bevt-[A-Za-z0-9]+/.exec(embed)?.[0] ?? null;
   if ((embed && !lumaId) || (lumaId && lumaId.length > 64)) return fail({ lumaId: "Paste Luma’s embed code, or its event ID (it starts with evt-)." });

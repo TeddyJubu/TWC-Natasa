@@ -151,6 +151,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
   const queryClient = useQueryClient();
   const { toast, toastNode } = useToast();
   const source = event ?? template;
+  const editing = !!event;
   const zone = source?.timeZone ?? "America/New_York";
   const [d, setD] = React.useState(() => {
     const start = source ? isoToWall(source.startTime, zone) : "";
@@ -175,6 +176,12 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
   // Publish, above this form, changes who can see it: follow it, or the next save here would change it back.
   const current = event?.visibility;
   React.useEffect(() => { if (current) setD((v) => ({ ...v, visibility: current })); }, [current]);
+  // So does Eve or another tab with where people RSVP. By value: a refetch that changes nothing keeps what is being typed.
+  const { place, url: rsvpUrl = "", lumaId } = event?.rsvp ?? {};
+  const kept = { rsvpPlace: place ?? "site" as const, rsvpUrl, lumaId: lumaId ?? "" };
+  React.useEffect(() => {
+    if (editing) setD((v) => ({ ...v, rsvpPlace: place ?? "site", rsvpUrl, lumaId: lumaId ?? "" }));
+  }, [editing, place, rsvpUrl, lumaId]);
   const save = useMutation({
     mutationFn: (body: unknown) => saveCalEventFn({ data: { ...(event ? { uid: event.uid } : {}), event: body, ...(business ? { business } : {}) } }),
     onSuccess: async (saved) => {
@@ -192,7 +199,9 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     const raw = {
       title: d.title, slug, description: d.description, category: matchCategory(d.category, known), coverImageUrl: d.coverImageUrl, location: d.location,
       timeZone: d.timeZone, capacity: d.capacity, visibility: d.visibility, showAttendees: d.showAttendees,
-      rsvp: d.rsvpPlace === "site" ? null : { place: d.rsvpPlace, url: d.rsvpUrl, lumaId: d.lumaId },
+      // Left out when untouched, so an old tab can't undo a choice made since.
+      ...(editing && d.rsvpPlace === kept.rsvpPlace && d.rsvpUrl === kept.rsvpUrl && d.lumaId === kept.lumaId ? {}
+        : { rsvp: d.rsvpPlace === "site" ? null : { place: d.rsvpPlace, url: d.rsvpUrl, lumaId: d.lumaId } }),
       startTime: wallToIso(d.start, d.timeZone) ?? "", endTime: wallToIso(d.end, d.timeZone) ?? "",
     };
     const checked = checkEvent(raw);
@@ -314,11 +323,11 @@ function CoverUpload({ onUploaded }: { onUploaded: (url: string) => void }) {
   );
 }
 
-/** The event as the editor would send it, for one-field changes (publish) that must not touch the rest. */
+/** The event as the editor would send it, for one-field changes (publish) that must not touch the rest; where people RSVP is left out, so it stays. */
 const asInput = (e: AdminCalEvent) => ({
   title: e.title, slug: e.slug, description: e.description ?? "", category: e.category ?? "", coverImageUrl: e.coverImageUrl ?? "",
   location: e.location ?? "", timeZone: e.timeZone, capacity: e.capacity, visibility: e.visibility, showAttendees: e.showAttendees,
-  startTime: e.startTime, endTime: e.endTime, rsvp: e.rsvp ?? null,
+  startTime: e.startTime, endTime: e.endTime,
 });
 
 /** A Link only, scheduled event is a draft: this says so above the editor and publishes it in one press. */

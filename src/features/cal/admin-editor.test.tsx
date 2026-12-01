@@ -163,12 +163,34 @@ describe("where people RSVP", () => {
     waitlist.mockResolvedValue([{ id: 1, name: "Rosa", email: "rosa@x.test", member: false, createdAt: "2026-12-01T00:00:00Z" }]);
   });
 
-  it("is our site unless chosen, and says so on save", async () => {
-    renderWithQueries(<EventEditorForm event={event} />);
+  it.each([["our site", undefined], ["Luma", luma]])("a save that leaves it alone says nothing about it (%s), so an old tab can't undo another admin's choice", async (_name, rsvp) => {
+    renderWithQueries(<EventEditorForm event={{ ...event, rsvp }} />);
+    fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "New title" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent().event).not.toHaveProperty("rsvp");
+  });
+  it("goes back to our site when that is chosen", async () => {
+    renderWithQueries(<EventEditorForm event={{ ...event, rsvp: luma }} />);
+    chooseValue(screen.getByLabelText(/^Where people RSVP/), "site");
     expect(screen.queryByLabelText(/RSVP link/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(sent().event.rsvp).toBeNull();
+  });
+  it("follows a link set elsewhere (Eve, another tab), and a refetch that changes nothing keeps what is being typed", () => {
+    function Reloaded() {
+      const [rsvp, setRsvp] = React.useState<typeof luma | null>(null);
+      return <><button type="button" onClick={() => setRsvp({ ...luma })}>reload</button><EventEditorForm event={{ ...event, rsvp }} /></>;
+    }
+    renderWithQueries(<Reloaded />);
+    const reload = () => fireEvent.click(screen.getByRole("button", { name: "reload" }));
+    reload();
+    const link = screen.getByLabelText<HTMLInputElement>(/^Luma RSVP link/);
+    expect(link.value).toBe(luma.url);
+    fireEvent.change(link, { target: { value: "https://luma.com/new" } });
+    reload();
+    expect(link.value).toBe("https://luma.com/new");
   });
   it("takes Luma's link and embed code, keeping only the id", async () => {
     renderWithQueries(<EventEditorForm event={event} />);
@@ -197,11 +219,11 @@ describe("where people RSVP", () => {
     expect(note).toMatch(/Nothing is moved or deleted/);
     expect(screen.getByText(/Anyone with the Partiful link can open it there/)).toBeTruthy();
   });
-  it("Publish keeps the link; a duplicate starts without one", async () => {
+  it("Publish says nothing about it; a duplicate starts without one", async () => {
     const { unmount } = renderWithQueries(<PublishBar event={{ ...event, visibility: "link", rsvp: luma }} />);
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(sent().event.rsvp).toEqual(luma);
+    expect(sent().event).not.toHaveProperty("rsvp");
     unmount();
     save.mockClear();
     renderWithQueries(<EventEditorForm template={{ ...event, rsvp: luma }} />);

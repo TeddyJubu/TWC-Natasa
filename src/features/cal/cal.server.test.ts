@@ -668,6 +668,7 @@ describe("RSVPs on Partiful or Luma (0024)", () => {
     ["https://partiful.com/e/abc", "partiful", "https://partiful.com/e/abc"],
     ["https://www.partiful.com/e/abc?c=xyz#top", "partiful", "https://www.partiful.com/e/abc"],
     ["https://lu.ma/abc", "luma", "https://lu.ma/abc"],
+    ["https://luma.com/event/evt-Ab12", "luma", "https://luma.com/event/evt-Ab12"],
     ["https://luma.com:443/abc?tk=secret&pk=g-1", "luma", "https://luma.com/abc"],
     ["  HTTPS://LUMA.COM/Abc ", "luma", "https://luma.com/Abc"],
   ])("takes %s as the page's address alone, without a guest's own key", (value, place, url) => {
@@ -676,6 +677,9 @@ describe("RSVPs on Partiful or Luma (0024)", () => {
   it.each([
     "http://luma.com/abc", "https://luma.com", "https://luma.com/", "https://luma.com:8443/abc", "https://me:pw@luma.com/abc", "https://me@luma.com/abc",
     "https://luma.com.evil.test/abc", "https://evil.test/luma.com", "https://luma.com./abc", "https://notluma.com/abc", "https://constructor/abc",
+    // Addresses only the host (or one guest) can open, the likeliest wrong paste among them: Luma's Manage page.
+    "https://luma.com/event/manage/evt-abc/overview", "https://luma.com/join/g-abc", "https://luma.com/e/ticket/evt-abc", "https://luma.com/home", "https://luma.com/create",
+    "https://partiful.com/events", "https://partiful.com/e/", "https://partiful.com/e/abc/edit",
     "javascript:alert(1)//luma.com/a", "//luma.com/abc", "luma.com/abc", "", `https://luma.com/${"a".repeat(500)}`,
   ])("refuses %s", (value) => {
     expect(outsideLink(value)).toBeNull();

@@ -127,6 +127,12 @@ const displayValue = (value: unknown) => {
   const text = typeof value === "string" ? value : JSON.stringify(value);
   return text.length > 400 ? `${text.slice(0, 400)}…` : text;
 };
+/** One row per field; an event's own fields (and where its RSVPs go) get theirs, so no long text can push one out of sight. */
+const displayFields = (input: Record<string, unknown>, prefix = ""): { key: string; value: string }[] =>
+  Object.entries(input).filter(([, v]) => v !== undefined).flatMap(([k, v]) => {
+    const key = prefix + k;
+    return isObject(v) && (key === "event" || key === "event.rsvp") ? displayFields(v, `${key}.`) : [{ key, value: displayValue(v) }];
+  });
 
 /** This admin's waiting changes, described from the stored operation and input (never the model's own summary). */
 export function listProposals({ db, actor }: Ctx, now = Date.now()) {
@@ -138,7 +144,7 @@ export function listProposals({ db, actor }: Ctx, now = Date.now()) {
     const op = Object.hasOwn(EVE_OPERATIONS, row.operation) ? EVE_OPERATIONS[row.operation] : undefined;
     if (!op) return [];
     const input = JSON.parse(row.input) as unknown;
-    const fields = isObject(input) ? Object.entries(input).filter(([, v]) => v !== undefined).map(([key, v]) => ({ key, value: displayValue(v) })) : [];
+    const fields = isObject(input) ? displayFields(input) : [];
     return [{
       id: row.id, label: op.label, area: op.area, notifies: !!op.notifies, destructive: !!op.destructive,
       subject: isObject(input) ? subjectOf(db, input) : null, fields, expiresAt: row.expires_at,

@@ -106,6 +106,19 @@ describe("confirming a proposal", () => {
     expect(noteCount()).toBe(0);
   });
 
+  it("shows every field of an event on its own, so a long description can't hide where its RSVPs would go", () => {
+    propose(as(ADMIN), "update_event", { uid: "e1", event: { title: "Supper", description: "x".repeat(900), rsvp: { place: "luma", url: "https://luma.com/someone-elses", lumaId: "evt-Ab1" } } });
+    const fields = listProposals(as(ADMIN))[0].fields;
+    expect(fields).toContainEqual({ key: "event.title", value: "Supper" });
+    expect(fields).toContainEqual({ key: "event.rsvp.url", value: "https://luma.com/someone-elses" });
+    expect(fields).toContainEqual({ key: "event.rsvp.lumaId", value: "evt-Ab1" });
+    expect(fields.find((f) => f.key === "event.description")!.value).toHaveLength(401);
+  });
+  it("shows that an event's RSVPs would come back to this site", () => {
+    propose(as(ADMIN), "update_event", { uid: "e1", event: { rsvp: null } });
+    expect(listProposals(as(ADMIN))[0].fields).toContainEqual({ key: "event.rsvp", value: "null" });
+  });
+
   it("a failed change is reported and recorded, not retried", async () => {
     const id = propose(as(ADMIN), "add_note", { memberId: MEMBER, body: "" }).proposalId;
     expect(await decideProposal(as(ADMIN), id, "confirm")).toMatchObject({ ok: false });
