@@ -6,7 +6,7 @@ import { coverVersion } from "@/server/covers";
 import type { Ctx } from "@/server/context.server";
 import { openDb, type DB } from "@/server/db";
 import {
-  addAdminRsvp, adminEvent, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
+  addAdminRsvp, adminEvent, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
 } from "./cal.server";
 import { setMembersOnly } from "./event-settings.server";
@@ -140,6 +140,65 @@ describe("members-only events (0023)", () => {
     setMembersOnly(db, "leaky", true);
     setMembersOnly(db, "leaky", false);
     expect((await listPublicEvents(db, { tab: "all" })).events.map((e) => e.uid).sort()).toEqual(["leaky", "shown"]);
+  });
+
+  describe("saving who can see it", () => {
+    const body = (visibility: string) => ({
+      title: "Inner circle", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility, showAttendees: false,
+    });
+    const marked = (uid: string) => ({ ...(db.prepare("select members_only from event_settings where event_uid = ?").get(uid) ?? { members_only: 0 }) });
+    let hiddenInCal: boolean | undefined;
+    let patchStatus = 200;
+    beforeEach(() => {
+      hiddenInCal = undefined;
+      patchStatus = 200;
+      answer = (c) => {
+        if (c.method === "PATCH" && patchStatus !== 200) return new Response("down", { status: patchStatus });
+        if (c.method !== "GET") hiddenInCal = (c.body as { hidden?: boolean }).hidden;
+        const uid = /community-events\/([\w-]+)/.exec(c.url.pathname)?.[1] ?? "fresh";
+        return ok(event(uid, { hidden: hiddenInCal ?? uid !== "shown" }));
+      };
+    });
+
+    it.each([["link", true, 0], ["members", true, 1], ["public", false, 0]] as const)("a new %s event", async (visibility, hidden, members_only) => {
+      const saved = await saveAdminEvent(as(ADMIN), { event: body(visibility) });
+      expect(saved.visibility).toBe(visibility);
+      expect(hiddenInCal).toBe(hidden);
+      expect(marked("fresh")).toEqual({ members_only });
+      expect(calls.every((c) => !c.body || !("visibility" in (c.body as object)))).toBe(true);
+    });
+    it("closes here first when an event becomes members-only, even if Cal then fails", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      patchStatus = 502;
+      await expect(saveAdminEvent(as(ADMIN), { uid: "shown", event: body("members") })).rejects.toMatchObject({ status: 503 });
+      expect(marked("shown")).toEqual({ members_only: 1 });
+    });
+    it("stays members-only when Cal fails on the way to public", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      patchStatus = 502;
+      await expect(saveAdminEvent(as(ADMIN), { uid: "inner", event: body("public") })).rejects.toMatchObject({ status: 503 });
+      expect(marked("inner")).toEqual({ members_only: 1 });
+    });
+    it("opens it once Cal has it public", async () => {
+      expect((await saveAdminEvent(as(ADMIN), { uid: "inner", event: body("public") })).visibility).toBe("public");
+      expect(marked("inner")).toEqual({ members_only: 0 });
+    });
+    it("needs one of the three, so an old form can't open an internal event by leaving it out", async () => {
+      await expect(saveAdminEvent(as(ADMIN), { uid: "inner", event: { ...body("public"), visibility: undefined, hidden: false } })).rejects.toThrow(/who can see it/i);
+      expect(calls).toEqual([]);
+      expect(marked("inner")).toEqual({ members_only: 1 });
+    });
+    it("refuses members-only on another connected business", async () => {
+      vi.stubEnv("CAL_ACCOUNTS", JSON.stringify({ Club: { apiKey: "k1", apiUrl: "http://cal.test" }, Shop: { apiKey: "k2", apiUrl: "http://cal.test" } }));
+      vi.stubEnv("CAL_DEFAULT_ACCOUNT", "Club");
+      await expect(saveAdminEvent(as(ADMIN), { business: "Shop", event: body("members") })).rejects.toThrow(/club.s own calendar/i);
+      expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+    });
+    it("tells the admin which it is", async () => {
+      answer = eventsApi([shown, link, inner, leaky]);
+      const rows = (await adminEvents(as(ADMIN), {})).events;
+      expect(Object.fromEntries(rows.map((e) => [e.uid, e.visibility]))).toEqual({ shown: "public", link: "link", inner: "members", leaky: "members" });
+    });
   });
 });
 
@@ -280,7 +339,7 @@ describe("event covers", () => {
     const ctx = adminCtx();
     const stored = event("e1", { coverImageUrl: COVER });
     answer = (c) => ok(c.method === "PATCH" ? { ...stored, ...(c.body as object) } : stored);
-    await saveAdminEvent(ctx, { uid: "e1", event: { ...stored, coverSrc: "/media/covers/other?v=1" } });
+    await saveAdminEvent(ctx, { uid: "e1", event: { ...stored, visibility: "public", coverSrc: "/media/covers/other?v=1" } });
     expect(calls.find((c) => c.method === "PATCH")!.body).not.toHaveProperty("coverSrc");
   });
 });

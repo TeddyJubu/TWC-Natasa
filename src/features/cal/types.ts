@@ -18,8 +18,11 @@ export type CalEvent = {
 };
 /** A detail page's event; `unlisted` puts `noindex` on the page, `membersOnly` marks an internal event. */
 export type CalEventDetail = CalEvent & { unlisted: boolean; membersOnly: boolean };
+/** Who can see an event: anyone with its link (a draft is this too), approved members and admins, or everyone. */
+export const EVENT_VISIBILITIES = ["link", "members", "public"] as const;
+export type EventVisibility = (typeof EVENT_VISIBILITIES)[number];
 /** `waiting`: how many are on its waitlist (event_waitlist), on the admin list and event page. */
-export type AdminCalEvent = CalEvent & { hidden: boolean; showAttendees: boolean; waiting?: number };
+export type AdminCalEvent = CalEvent & { visibility: EventVisibility; showAttendees: boolean; waiting?: number };
 export type EventList = { events: CalEvent[]; total: number; categories: string[]; host: string | null };
 export type AdminEventList = { events: AdminCalEvent[]; total: number; categories: string[] };
 export type EventTab = "upcoming" | "past";
@@ -124,7 +127,7 @@ export function checkRsvp(raw: unknown): CheckResult<RsvpInput> {
 export type EventInput = {
   title: string; slug?: string; description: string | null; category: string | null; coverImageUrl: string | null;
   startTime: string; endTime: string; timeZone: string; location: string | null; capacity: number | null;
-  hidden: boolean; showAttendees: boolean;
+  visibility: EventVisibility; showAttendees: boolean;
 };
 
 /** The event editor's rules, checked again on the server. Capacity against the Going count is Cal's check (a 400). */
@@ -156,13 +159,15 @@ export function checkEvent(raw: unknown): CheckResult<EventInput> {
   const rawCapacity = input.capacity;
   const capacity = rawCapacity === null || rawCapacity === undefined || rawCapacity === "" ? null : Number(rawCapacity);
   if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1)) errors.capacity = "Use a whole number, or leave it blank for unlimited.";
+  const visibility = input.visibility as EventVisibility;
+  if (!EVENT_VISIBILITIES.includes(visibility)) errors.visibility = "Please choose who can see it.";
   if (Object.keys(errors).length) return fail(errors);
   return {
     ok: true,
     value: {
       title, ...(slug ? { slug } : {}), description: description || null, category: category || null,
       coverImageUrl: coverImageUrl || null, startTime: new Date(start).toISOString(), endTime: new Date(end).toISOString(),
-      timeZone, location: location || null, capacity, hidden: input.hidden === true, showAttendees: input.showAttendees !== false,
+      timeZone, location: location || null, capacity, visibility, showAttendees: input.showAttendees !== false,
     },
   };
 }

@@ -10,7 +10,7 @@ import { notifyAdmins, oneLine } from "@/server/notify";
 import { checkSize, clientIp, HttpError, publicError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { cancelledMail, changedFacts, changedMail, cleanNote, sendAll, uniqueRecipients, type Recipient } from "./event-mail.server";
-import { membersOnlyUids } from "./event-settings.server";
+import { membersOnlyUids, setMembersOnly } from "./event-settings.server";
 import { monthKey } from "./time";
 import {
   checkBooking, checkEvent, checkEventType, checkRsvp, isEmail, isTimeZone, MAX_GUESTS, RSVP_STATUSES,
@@ -160,7 +160,11 @@ export function toPublicEvent(e: RawEvent, business?: string | null): CalEvent {
     attendees: e.showAttendees === false ? [] : (e.attendees ?? []).map((name) => String(name).trim().split(/\s+/)[0]).filter(Boolean),
   };
 }
-const toAdminEvent = (e: RawEvent, business?: string | null): AdminCalEvent => ({ ...toPublicEvent(e, business), hidden: e.hidden === true, showAttendees: e.showAttendees !== false });
+const toAdminEvent = (e: RawEvent, inner: ReadonlySet<string>, business?: string | null): AdminCalEvent => ({
+  ...toPublicEvent(e, business),
+  visibility: inner.has(e.uid) ? "members" : e.hidden === true ? "link" : "public",
+  showAttendees: e.showAttendees !== false,
+});
 
 /** Every event of a period: the API returns at most 100 at a time. */
 async function period(acc: Account, name: EventTab): Promise<RawEvent[]> {
@@ -471,8 +475,9 @@ export async function adminEvents({ db, actor }: Ctx, input: unknown): Promise<A
   const shown = all.filter((e) => (tab === "past") === isPast(e)).sort((a, b) => direction * (Date.parse(a.startTime) - Date.parse(b.startTime)));
   const skip = clamp(isObject(input) ? input.skip : 0, 0, 100_000);
   const take = clamp(isObject(input) ? input.take : 25, 25, PAGE) || 25;
+  const inner = membersOnlyUids(db);
   return {
-    events: shown.slice(skip, skip + take).map((e) => ({ ...toAdminEvent(e, acc.name), waiting: waitingCount(db, e.uid) })),
+    events: shown.slice(skip, skip + take).map((e) => ({ ...toAdminEvent(e, inner, acc.name), waiting: waitingCount(db, e.uid) })),
     total: shown.length, categories: categoriesOf(all),
   };
 }
@@ -481,7 +486,8 @@ export async function adminEvent({ db, actor }: Ctx, input: unknown): Promise<Ad
   requireAdmin(db, actor);
   const uid = uidOf(isObject(input) ? input.uid : undefined);
   const acc = account(businessOf(input));
-  return { ...toAdminEvent(await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }), acc.name), waiting: waitingCount(db, uid) };
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
+  return { ...toAdminEvent(event, membersOnlyUids(db), acc.name), waiting: waitingCount(db, uid) };
 }
 
 /** Everyone with a stake in an event: Going and Maybe from Cal (read fresh), then the waitlist. */
@@ -498,16 +504,22 @@ async function peopleOn(db: DB, acc: Account, uid: string): Promise<Recipient[]>
 export async function saveAdminEvent({ db, actor }: Ctx, input: unknown): Promise<AdminCalEvent & { notified: number }> {
   requireAdmin(db, actor);
   if (!isObject(input)) throw bad("event");
-  const body = checked(checkEvent(input.event));
+  const { visibility, ...fields } = checked(checkEvent(input.event));
   const acc = account(businessOf(input));
+  const members = visibility === "members";
+  if (members && acc.name !== account().name) throw new CalError("Members-only events work only on the club’s own calendar.", 400, "BAD_REQUEST");
+  const body = { ...fields, hidden: visibility !== "public" };
   const uid = input.uid === undefined ? null : uidOf(input.uid);
   const before = uid ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }) : null;
+  // Closing happens here before Cal, opening after it: a failure on the way leaves the event restricted.
+  if (uid && members) setMembersOnly(db, uid, true);
   const saved = uid
     ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body })
     : await call<RawEvent>(acc, "community-events", { body });
+  if (!uid || !members) setMembersOnly(db, saved.uid, members);
   invalidate(acc);
   // Create and update answer without counts, so read the full owner view back.
-  const after = toAdminEvent(await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` }), acc.name);
+  const after = toAdminEvent(await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` }), membersOnlyUids(db), acc.name);
   let notified = 0;
   if (before && before.status === "SCHEDULED" && after.status === "SCHEDULED" && !isPast(before) && changedFacts(before, after)) {
     const people = await peopleOn(db, acc, after.uid).catch(() => []);

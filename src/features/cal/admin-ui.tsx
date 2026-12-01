@@ -14,8 +14,8 @@ import {
 } from "./queries";
 import { formatRange, isoToWall, timeZones, wallToIso } from "./time";
 import {
-  checkEvent, checkEventType, checkRsvp, MAX_PLUS_ONES, RSVP_STATUSES, slugify,
-  type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventTab, type RsvpStatus,
+  checkEvent, checkEventType, checkRsvp, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_STATUSES, slugify,
+  type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventTab, type EventVisibility, type RsvpStatus,
 } from "./types";
 import { ConfirmDialog, FormField, useToast } from "./ui";
 
@@ -48,6 +48,13 @@ export function PublicLinkCopy({ slug }: { slug: string }) {
   return <><button type="button" className={cn(secondaryButton, "whitespace-nowrap")} onClick={() => void copy()}>Copy link</button>{toastNode}</>;
 }
 
+const VISIBILITY_LABEL: Record<EventVisibility, string> = { link: "Link only", members: "Members only", public: "Public" };
+const VISIBILITY_HINT: Record<EventVisibility, string> = {
+  link: "Off the calendar and out of search. Anyone with the link can open it.",
+  members: "Approved members see it when signed in. Nobody else can open it, even with the link.",
+  public: "On the calendar, for everyone.",
+};
+
 const eventChip = (e: AdminCalEvent): [ChipTone, string] =>
   e.status === "CANCELLED" ? ["no", "Cancelled"] : Date.parse(e.endTime) <= Date.now() ? ["muted", "Ended"]
     : e.capacity !== null && (e.spotsLeft ?? 1) <= 0 ? ["pending", "Full"] : ["ok", "Scheduled"];
@@ -74,7 +81,7 @@ export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[];
               <tr key={e.uid} className="border-b border-app-rule align-middle last:border-0">
                 <th scope="row" className="min-w-52 px-4 py-3 font-normal">
                   <Link to="/admin/events/$uid" params={{ uid: e.uid }} className="font-display text-lg text-ink underline-offset-2 hover:underline">{e.title}</Link>
-                  {e.hidden && <span className="ml-2 align-middle"><Chip>Unlisted</Chip></span>}
+                  {e.visibility !== "public" && <span className="ml-2 align-middle"><Chip>{VISIBILITY_LABEL[e.visibility]}</Chip></span>}
                   {e.category && <span className="block text-sm text-app-muted">{e.category}</span>}
                 </th>
                 <td className="px-4 py-3 text-sm">{formatRange(e.startTime, e.endTime, e.timeZone, "en-US")}</td>
@@ -135,7 +142,7 @@ export function GatheringsPanel() {
 }
 
 /**
- * Create, edit or duplicate an event. A new event starts unlisted (a draft: only its link opens it) until an admin
+ * Create, edit or duplicate an event. A new event starts as Link only (a draft) until an admin
  * publishes it; a duplicate (`template`) takes everything but the web address, a week on from the original.
  */
 export function EventEditorForm({ event, template, business }: { event?: AdminCalEvent; template?: AdminCalEvent; business?: string }) {
@@ -153,7 +160,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       coverImageUrl: source?.coverImageUrl ?? "", location: source?.location ?? "", timeZone: zone, ...times,
       capacity: source?.capacity === null || source?.capacity === undefined ? "" : String(source.capacity),
       // A new event (or copy) is a draft until it is published.
-      hidden: event ? event.hidden : true, showAttendees: source?.showAttendees ?? true,
+      visibility: event?.visibility ?? ("link" as EventVisibility), showAttendees: source?.showAttendees ?? true,
     };
   });
   // The categories in use, offered as the field's suggestions; one typed in another case takes the used spelling.
@@ -162,6 +169,9 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const zones = React.useMemo(() => timeZones(d.timeZone), [d.timeZone]);
   const set = <K extends keyof typeof d>(key: K, value: (typeof d)[K]) => setD((v) => ({ ...v, [key]: value }));
+  // Publish, above this form, changes who can see it: follow it, or the next save here would change it back.
+  const current = event?.visibility;
+  React.useEffect(() => { if (current) setD((v) => ({ ...v, visibility: current })); }, [current]);
   const save = useMutation({
     mutationFn: (body: unknown) => saveCalEventFn({ data: { ...(event ? { uid: event.uid } : {}), event: body, ...(business ? { business } : {}) } }),
     onSuccess: async (saved) => {
@@ -175,7 +185,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     const slug = d.slug || (template && !event ? `${d.title} ${d.start.slice(0, 10)}` : "");
     const raw = {
       title: d.title, slug, description: d.description, category: matchCategory(d.category, known), coverImageUrl: d.coverImageUrl, location: d.location,
-      timeZone: d.timeZone, capacity: d.capacity, hidden: d.hidden, showAttendees: d.showAttendees,
+      timeZone: d.timeZone, capacity: d.capacity, visibility: d.visibility, showAttendees: d.showAttendees,
       startTime: wallToIso(d.start, d.timeZone) ?? "", endTime: wallToIso(d.end, d.timeZone) ?? "",
     };
     const checked = checkEvent(raw);
@@ -223,14 +233,16 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       </div>
       {text("coverImageUrl", "Cover image address", "An https:// image link, or upload one below.")}
       <CoverUpload onUploaded={(url) => set("coverImageUrl", url)} />
-      <Toggle
-        label={event ? "Unlisted" : "Draft"}
-        description={event ? "Left out of lists and search; anyone with the link can still open it." : "Stays off the calendar until you publish it; only its link opens it."}
-        checked={d.hidden} onCheckedChange={(on) => set("hidden", on)}
-      />
+      <FormField label="Who can see it" hint={VISIBILITY_HINT[d.visibility]} error={errors.visibility}>
+        {(p) => (
+          <SelectControl {...p} className={fieldClass} value={d.visibility} onValueChange={(v) => set("visibility", v as EventVisibility)}>
+            {EVENT_VISIBILITIES.map((v) => <option key={v} value={v}>{VISIBILITY_LABEL[v]}</option>)}
+          </SelectControl>
+        )}
+      </FormField>
       <Toggle label="Show who’s coming" description="First names on the public page." checked={d.showAttendees} onCheckedChange={(on) => set("showAttendees", on)} />
       {save.isError && <p role="alert" className="twc-error">{messageOf(save.error)}</p>}
-      <button type="submit" className={cn(mainButton, "w-fit")} disabled={save.isPending}>{save.isPending ? "Saving…" : event ? "Save changes" : d.hidden ? "Save draft" : "Create and publish"}</button>
+      <button type="submit" className={cn(mainButton, "w-fit")} disabled={save.isPending}>{save.isPending ? "Saving…" : event ? "Save changes" : d.visibility === "link" ? "Save draft" : "Create and publish"}</button>
       {toastNode}
     </form>
   );
@@ -278,26 +290,29 @@ function CoverUpload({ onUploaded }: { onUploaded: (url: string) => void }) {
 /** The event as the editor would send it, for one-field changes (publish) that must not touch the rest. */
 const asInput = (e: AdminCalEvent) => ({
   title: e.title, slug: e.slug, description: e.description ?? "", category: e.category ?? "", coverImageUrl: e.coverImageUrl ?? "",
-  location: e.location ?? "", timeZone: e.timeZone, capacity: e.capacity, hidden: e.hidden, showAttendees: e.showAttendees,
+  location: e.location ?? "", timeZone: e.timeZone, capacity: e.capacity, visibility: e.visibility, showAttendees: e.showAttendees,
   startTime: e.startTime, endTime: e.endTime,
 });
 
-/** An unlisted, scheduled event is a draft: this says so above the editor and puts it on the calendar in one press. */
+/** A Link only, scheduled event is a draft: this says so above the editor and publishes it in one press. */
 export function PublishBar({ event, business }: { event: AdminCalEvent; business?: string }) {
   const queryClient = useQueryClient();
   const publish = useMutation({
-    mutationFn: () => {
-      const checked = checkEvent({ ...asInput(event), hidden: false });
+    mutationFn: (visibility: EventVisibility) => {
+      const checked = checkEvent({ ...asInput(event), visibility });
       if (!checked.ok) throw new Error(Object.values(checked.errors)[0]);
       return saveCalEventFn({ data: { uid: event.uid, event: checked.value, ...(business ? { business } : {}) } });
     },
     onSuccess: () => invalidateCal(queryClient),
   });
-  if (!event.hidden || event.status === "CANCELLED") return null;
+  if (event.visibility !== "link" || event.status === "CANCELLED") return null;
   return (
     <div role="status" className="flex flex-wrap items-center justify-between gap-3 border border-ink bg-app-pending px-4 py-3 text-ink">
       <p className="text-sm"><strong>Not published.</strong> It isn’t on the calendar or in search; only people with its link can open it.</p>
-      <button type="button" className={mainButton} disabled={publish.isPending} onClick={() => publish.mutate()}>{publish.isPending ? "Publishing…" : "Publish"}</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={secondaryButton} disabled={publish.isPending} onClick={() => publish.mutate("members")}>Publish to members only</button>
+        <button type="button" className={mainButton} disabled={publish.isPending} onClick={() => publish.mutate("public")}>{publish.isPending ? "Publishing…" : "Publish"}</button>
+      </div>
       {publish.isError && <p role="alert" className="w-full text-sm text-danger">{messageOf(publish.error)}</p>}
     </div>
   );

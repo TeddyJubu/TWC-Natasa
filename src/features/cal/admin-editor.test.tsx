@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
+import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { renderWithQueries } from "@/test/dom";
+import { chooseValue, renderWithQueries } from "@/test/dom";
 import { matchCategory, nextWeekly } from "./admin-state";
 import { EventEditorForm, PublishBar } from "./admin-ui";
-import type { AdminCalEvent } from "./types";
+import type { AdminCalEvent, EventVisibility } from "./types";
 
 const { save, list } = vi.hoisted(() => ({ save: vi.fn(), list: vi.fn() }));
 vi.mock("./fns", async (original) => ({ ...(await original<typeof import("./fns")>()), saveCalEventFn: save, adminCalEventsFn: list }));
@@ -15,7 +16,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
 const event: AdminCalEvent = {
   uid: "evt1", slug: "coffee-connection", title: "Coffee Connection", description: "Bring a friend", category: "Coffee", coverImageUrl: null, coverSrc: null,
   startTime: "2020-01-08T14:00:00.000Z", endTime: "2020-01-08T15:30:00.000Z", timeZone: "America/New_York", location: "Café", capacity: 12,
-  status: "SCHEDULED", host: { name: "Host", username: "twc" }, goingCount: 3, maybeCount: 0, spotsLeft: 9, attendees: [], hidden: false, showAttendees: true,
+  status: "SCHEDULED", host: { name: "Host", username: "twc" }, goingCount: 3, maybeCount: 0, spotsLeft: 9, attendees: [], visibility: "public", showAttendees: true,
 };
 const sent = () => save.mock.calls[0][0].data as { uid?: string; event: Record<string, unknown> };
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -49,7 +50,20 @@ describe("the event editor", () => {
     fireEvent.change(screen.getByLabelText(/^Ends/), { target: { value: "2030-03-01T21:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(sent().event.hidden).toBe(true);
+    expect(sent().event.visibility).toBe("link");
+  });
+
+  it("creates an event straight for members when that is chosen", async () => {
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    save.mockResolvedValue(event);
+    renderWithQueries(<EventEditorForm />);
+    fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Supper" } });
+    fireEvent.change(screen.getByLabelText(/^Starts/), { target: { value: "2030-03-01T19:00" } });
+    fireEvent.change(screen.getByLabelText(/^Ends/), { target: { value: "2030-03-01T21:00" } });
+    chooseValue(screen.getByLabelText(/^Who can see it/), "members");
+    fireEvent.click(screen.getByRole("button", { name: "Create and publish" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent().event.visibility).toBe("members");
   });
 
   it("files a typed category under the one in use", async () => {
@@ -74,22 +88,51 @@ describe("the event editor", () => {
     await waitFor(() => expect(save).toHaveBeenCalled());
     const body = sent();
     expect(body.uid).toBeUndefined();
-    expect(body.event).toMatchObject({ title: "Coffee Connection", slug: "coffee-connection-2020-01-15", hidden: true, capacity: 12, location: "Café", category: "Coffee" });
+    expect(body.event).toMatchObject({ title: "Coffee Connection", slug: "coffee-connection-2020-01-15", visibility: "link", capacity: 12, location: "Café", category: "Coffee" });
   });
 });
 
 describe("publishing", () => {
   it("puts a draft on the calendar and changes nothing else", async () => {
     save.mockResolvedValue(event);
-    renderWithQueries(<PublishBar event={{ ...event, hidden: true }} />);
+    renderWithQueries(<PublishBar event={{ ...event, visibility: "link" }} />);
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(sent().uid).toBe("evt1");
-    expect(sent().event).toMatchObject({ hidden: false, title: "Coffee Connection", slug: "coffee-connection", capacity: 12, startTime: event.startTime });
+    expect(sent().event).toMatchObject({ visibility: "public", title: "Coffee Connection", slug: "coffee-connection", capacity: 12, startTime: event.startTime });
+  });
+
+  it("can go to members only, in one press", async () => {
+    save.mockResolvedValue(event);
+    renderWithQueries(<PublishBar event={{ ...event, visibility: "link" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Publish to members only" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent().event).toMatchObject({ visibility: "members", title: "Coffee Connection" });
+  });
+  it("an edit keeps a members-only event members-only", async () => {
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    save.mockResolvedValue(event);
+    renderWithQueries(<EventEditorForm event={{ ...event, visibility: "members" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent().event.visibility).toBe("members");
+  });
+  it("follows a press of Publish, so saving the form below can't reopen a members-only event", async () => {
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    save.mockResolvedValue(event);
+    function Reloaded() {
+      const [visibility, setVisibility] = React.useState<EventVisibility>("link");
+      return <><button type="button" onClick={() => setVisibility("members")}>reload</button><EventEditorForm event={{ ...event, visibility }} /></>;
+    }
+    renderWithQueries(<Reloaded />);
+    fireEvent.click(screen.getByRole("button", { name: "reload" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent().event.visibility).toBe("members");
   });
 
   it("shows nothing for a published or cancelled event", () => {
-    const { container } = renderWithQueries(<><PublishBar event={event} /><PublishBar event={{ ...event, hidden: true, status: "CANCELLED" }} /></>);
+    const { container } = renderWithQueries(<><PublishBar event={event} /><PublishBar event={{ ...event, visibility: "link", status: "CANCELLED" }} /></>);
     expect(container.textContent).toBe("");
   });
 });

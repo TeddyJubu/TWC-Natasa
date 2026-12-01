@@ -48,7 +48,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); clearCalCache(); })
 const settled = () => new Promise((r) => setTimeout(r, 0));
 const recipients = () => send.mock.calls.map((c) => c[0].to).sort();
 const input = (over: Partial<RawEvent>) => {
-  const checked = checkEvent({ ...current, ...over });
+  const checked = checkEvent({ ...current, visibility: "public", ...over });
   if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
   return checked.value;
 };
