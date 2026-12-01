@@ -6,7 +6,7 @@ import {
   AttendanceSummary, AttendeeList, EventDateTime, EventDescription, EventHero, EventLocation, EventsSkeleton, HostCard, ShareButton,
 } from "@/features/cal/events-ui";
 import { isEnded, isFull, spotsLeft } from "@/features/cal/event-state";
-import { calEventQuery } from "@/features/cal/queries";
+import { calEventQuery, isEventNotFound } from "@/features/cal/queries";
 import { RsvpPanel } from "@/features/cal/rsvp";
 import { formatRange } from "@/features/cal/time";
 import type { CalEventDetail } from "@/features/cal/types";
@@ -31,7 +31,7 @@ export const Route = createFileRoute("/events_/$slug")({
     try {
       return { event: await context.queryClient.ensureQueryData(calEventQuery(params.slug, deps.business)), viewer: await viewer };
     } catch (error) {
-      if (/wasn.t found/i.test((error as Error).message ?? "")) throw notFound();
+      if (isEventNotFound(error)) throw notFound();
       return { event: null, viewer: await viewer }; // Cal is down: the page renders and offers a retry.
     }
   },

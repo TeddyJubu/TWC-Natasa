@@ -59,8 +59,13 @@ export function useGridEvents(month: string | undefined, filters: MonthFilters, 
   };
 }
 
+/** The server's words for an event that isn't there, or isn't there for this viewer. */
+export const isEventNotFound = (error: unknown) => /wasn.t found/i.test((error as Error | null)?.message ?? "");
 export const calEventQuery = (slug: string, business?: string) =>
-  queryOptions({ queryKey: ["cal", "event", slug, business ?? null], queryFn: () => calEventFn({ data: { slug, business } }), staleTime: FRESH });
+  queryOptions({
+    queryKey: ["cal", "event", slug, business ?? null], queryFn: () => calEventFn({ data: { slug, business } }), staleTime: FRESH,
+    retry: (failures, error) => failures < 3 && !isEventNotFound(error),
+  });
 export const calEventTypesQuery = (business?: string) =>
   queryOptions({ queryKey: ["cal", "event-types", business ?? null], queryFn: () => calEventTypesFn({ data: { business } }), staleTime: FRESH });
 export const calEventTypeQuery = (slug: string, business?: string) =>

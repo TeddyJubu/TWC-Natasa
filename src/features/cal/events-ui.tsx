@@ -204,7 +204,7 @@ export function EventHero({ event, membersOnly }: { event: CalEvent; membersOnly
           <div className="mb-4 flex flex-wrap items-center gap-2">
             {event.category && <CategoryChip category={event.category} />}
             <EventStatus event={event} />
-            {membersOnly && <span className="twc-tag">Members only</span>}
+            {membersOnly && <span className="twc-chip">Members only</span>}
           </div>
           <h1 className="twc-display break-words">{event.title}</h1>
         </div>

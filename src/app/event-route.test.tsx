@@ -13,6 +13,7 @@ vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), 
 
 import { fake } from "@/test/fake-fns";
 import { Route, type EventPageData } from "@/routes/events_.$slug";
+import { calEventQuery } from "@/features/cal/queries";
 import type { CalEventDetail } from "@/features/cal/types";
 
 const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
@@ -57,11 +58,17 @@ describe("/events/<slug>", () => {
 
   it("never keeps a members-only event as the page's starting data, so signing out can't bring it back", async () => {
     loaderData = { event: detail({ unlisted: true, membersOnly: true }), viewer: { ...signedOut, signedIn: true, member: true } };
-    fake.results = [new Error("That event wasn’t found."), new Error("no"), new Error("no")];
+    fake.results = Array.from({ length: 6 }, () => new Error("That event wasn’t found."));
     const { queryClient } = renderWithQueries(<Page />);
     expect(screen.getByRole("heading", { level: 1, name: "Supper club" })).toBeTruthy(); // the loader's answer still draws at once
     await queryClient.resetQueries({ queryKey: ["cal", "event"] }).catch(() => undefined);
     expect(queryClient.getQueryData(["cal", "event", "supper", null])).toBeUndefined();
+  });
+
+  it("takes \"not found\" at once, so an internal event leaves the screen without waiting for retries; an outage is retried", () => {
+    const retry = calEventQuery("supper").retry as (failures: number, error: Error) => boolean;
+    expect(retry(0, new Error("That event wasn’t found."))).toBe(false);
+    expect([0, 2, 3].map((n) => retry(n, new Error("The calendar isn’t responding.")))).toEqual([true, true, false]);
   });
 
   it("asks who is looking in the loader, and a failed check is the guest form, not a broken page", async () => {

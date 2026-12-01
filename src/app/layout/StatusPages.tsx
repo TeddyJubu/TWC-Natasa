@@ -48,7 +48,7 @@ export function NotFound() {
       intro="The link may be old, or the page may have moved. Head home and find your people from there."
     >
       {/* The same for every address under /events, so it says nothing about any one event. */}
-      {underEvents && <p className="text-sm">If this is a members’ event, <a href="/auth" className="twc-inlink">log in to see it</a>.</p>}
+      {underEvents && <p className="basis-full text-sm">If this is a members’ event, <a href="/auth" className="twc-inlink">log in to see it</a>.</p>}
       <a href="/" className="twc-btn">Back to home <Icon name="arrow" className="twc-arrow" /></a>
       <nav aria-label="Try instead" className="flex flex-wrap gap-x-2 text-sm text-sb-muted">
         {QUICK.map((l, i) => (
