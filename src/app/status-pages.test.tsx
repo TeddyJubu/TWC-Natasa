@@ -29,6 +29,21 @@ describe("NotFound", () => {
     const quick = within(screen.getByRole("navigation", { name: "Try instead" })).getAllByRole("link");
     expect(quick.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Events", "/events"], ["Join", "/join"], ["Sign in", "/account"]]);
   });
+
+  it("under /events says the same line for every address, so it tells nobody which events exist", () => {
+    for (const path of ["/events/inner-circle", "/events/never-existed"]) {
+      window.history.replaceState(null, "", path);
+      try {
+        renderWithQueries(<NotFound />);
+        expect(screen.getByRole("link", { name: "log in to see it" }).getAttribute("href")).toBe("/auth");
+      } finally {
+        window.history.replaceState(null, "", "/");
+        cleanup();
+      }
+    }
+    renderWithQueries(<NotFound />);
+    expect(screen.queryByRole("link", { name: "log in to see it" })).toBeNull();
+  });
 });
 
 describe("on an address that needs no PIN", () => {

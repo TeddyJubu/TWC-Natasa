@@ -3,7 +3,7 @@ import * as React from "react";
 import { queryOptions, useQueries, type QueryClient } from "@tanstack/react-query";
 import {
   adminBusinessesFn, adminCalBookingsFn, adminCalEventFn, adminCalEventsFn, adminCalEventTypesFn, adminCalRsvpsFn, adminCalWaitlistFn, calBookingFn,
-  calEventFn, calEventsFn, calEventTypeFn, calEventTypesFn, calSlotsFn, memberEventRsvpFn,
+  calEventFn, calEventsFn, calEventTypeFn, calEventTypesFn, calSlotsFn, memberCalEventsFn, memberEventRsvpFn,
 } from "./fns";
 import { shiftMonth } from "./time";
 import type { BookingStatusFilter, EventList, EventTab, RsvpInput, RsvpResult, RsvpStatus } from "./types";
@@ -12,14 +12,22 @@ const FRESH = 60_000;
 
 export type EventsParams = { tab?: EventTab | "all"; category?: string; month?: string; q?: string; skip?: number; take?: number; business?: string };
 
-export const calEventsQuery = (params: EventsParams = {}) =>
-  queryOptions({ queryKey: ["cal", "events", params], queryFn: () => calEventsFn({ data: params }), staleTime: FRESH });
+/** One shape for both lists, so a month grid can take either; their keys never meet. */
+const listQuery = (list: "events" | "member-events", params: EventsParams) =>
+  queryOptions({
+    queryKey: ["cal", list, params],
+    queryFn: () => (list === "events" ? calEventsFn : memberCalEventsFn)({ data: params }),
+    staleTime: FRESH,
+  });
+export const calEventsQuery = (params: EventsParams = {}) => listQuery("events", params);
+/** The public list plus members-only events, for approved members and admins. */
+export const memberEventsQuery = (params: EventsParams = {}) => listQuery("member-events", params);
 /** Events in a month, at most, for the month views. */
 export const MONTH_LIMIT = 100;
 export type MonthFilters = { category?: string; q?: string; business?: string };
 /** One month's events (every tab), for the month grids on /events and /calendar. */
-export const calMonthQuery = (month: string, filters: MonthFilters = {}) =>
-  calEventsQuery({ ...filters, tab: "all", month, take: MONTH_LIMIT });
+export const calMonthQuery = (month: string, filters: MonthFilters = {}, list = calEventsQuery) =>
+  list({ ...filters, tab: "all", month, take: MONTH_LIMIT });
 /** The next upcoming event, the first of the upcoming list: where a month view opens, and whether anything is ahead. */
 export const calNextQuery = (business?: string) => calEventsQuery({ tab: "upcoming", take: 1, ...(business ? { business } : {}) });
 /** The month and its neighbours: a month grid's leading and trailing days belong to the months either side. */
@@ -28,11 +36,11 @@ export const gridMonths = (month: string) => [shiftMonth(month, -1), month, shif
 /**
  * A month grid's events: its own month's and its neighbours', so the days before the 1st and after the last carry their
  * events too. `month` undefined (still deciding where to open) fetches nothing. A neighbour that fails is only left blank;
- * the month's own failure is the error. `initial` holds a loader's months, keyed by month.
+ * the month's own failure is the error. `initial` holds a loader's months, keyed by month; `list` is who it is for.
  */
-export function useGridEvents(month: string | undefined, filters: MonthFilters, initial?: Readonly<Record<string, EventList>>) {
+export function useGridEvents(month: string | undefined, filters: MonthFilters, initial?: Readonly<Record<string, EventList>>, list = calEventsQuery) {
   const months = month ? gridMonths(month) : [];
-  const results = useQueries({ queries: months.map((m) => ({ ...calMonthQuery(m, filters), initialData: initial?.[m] })) });
+  const results = useQueries({ queries: months.map((m) => ({ ...calMonthQuery(m, filters, list), initialData: initial?.[m] })) });
   const own = results[1];
   const [before, during, after] = [results[0]?.data, own?.data, results[2]?.data];
   const events = React.useMemo(() => {

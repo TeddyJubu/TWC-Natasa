@@ -46,6 +46,24 @@ describe("/events/<slug>", () => {
     expect(hidden.meta).toContainEqual({ name: "robots", content: "noindex" });
   });
 
+  it("marks a members-only event and keeps it out of search", () => {
+    vi.stubEnv("VITE_SITE_URL", "https://club.test");
+    loaderData = { event: detail({ unlisted: true, membersOnly: true }), viewer: { ...signedOut, signedIn: true, member: true } };
+    expect(head(loaderData).meta).toContainEqual({ name: "robots", content: "noindex" });
+    expect(head(loaderData).scripts).toEqual([]);
+    renderWithQueries(<Page />);
+    expect(screen.getByText("Members only")).toBeTruthy();
+  });
+
+  it("never keeps a members-only event as the page's starting data, so signing out can't bring it back", async () => {
+    loaderData = { event: detail({ unlisted: true, membersOnly: true }), viewer: { ...signedOut, signedIn: true, member: true } };
+    fake.results = [new Error("That event wasn’t found."), new Error("no"), new Error("no")];
+    const { queryClient } = renderWithQueries(<Page />);
+    expect(screen.getByRole("heading", { level: 1, name: "Supper club" })).toBeTruthy(); // the loader's answer still draws at once
+    await queryClient.resetQueries({ queryKey: ["cal", "event"] }).catch(() => undefined);
+    expect(queryClient.getQueryData(["cal", "event", "supper", null])).toBeUndefined();
+  });
+
   it("asks who is looking in the loader, and a failed check is the guest form, not a broken page", async () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(["cal", "event", "supper", null], detail());

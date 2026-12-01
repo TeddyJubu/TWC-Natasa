@@ -29,7 +29,7 @@ const Page = Route.options.component as React.ComponentType;
 const seed: [unknown[], unknown][] = [
   [["viewer"], { signedIn: true, member: true, admin: false }],
   [["profile", "u1"], { profile: { full_name: "Rosa", status: "approved", catalogue_number: 1 }, avatarUrl: undefined }],
-  [["cal", "events", { tab: "all", month: "2026-12", take: 100 }], { events: [event("e1", "Coffee Connections", "2026-12-05T15:00:00.000Z")], total: 1, categories: ["Coffee"], host: "Host" }],
+  [["cal", "member-events", { tab: "all", month: "2026-12", take: 100 }], { events: [event("e1", "Coffee Connections", "2026-12-05T15:00:00.000Z")], total: 1, categories: ["Coffee"], host: "Host" }],
 ];
 
 describe("/calendar", () => {
@@ -54,7 +54,7 @@ describe("/calendar", () => {
 
   it("draws the neighbouring months' events on the grid's leading and trailing days", () => {
     const month = (m: string, events: CalEvent[]): [unknown[], unknown] =>
-      [["cal", "events", { tab: "all", month: m, take: 100 }], { events, total: events.length, categories: ["Coffee"], host: "Host" }];
+      [["cal", "member-events", { tab: "all", month: m, take: 100 }], { events, total: events.length, categories: ["Coffee"], host: "Host" }];
     renderWithQueries(<Page />, [
       ...seed,
       month("2026-11", [event("n1", "November coffee", "2026-11-30T15:00:00.000Z")]),
@@ -72,11 +72,22 @@ describe("/calendar", () => {
     const later = event("l1", "Spring coffee", "2027-03-10T15:00:00.000Z");
     renderWithQueries(<Page />, [
       ...seed,
-      [["cal", "events", { tab: "upcoming", take: 1 }], { events: [later], total: 1, categories: ["Coffee"], host: "Host" }],
-      [["cal", "events", { tab: "all", month: "2027-03", take: 100 }], { events: [later], total: 1, categories: ["Coffee"], host: "Host" }],
+      [["cal", "member-events", { tab: "upcoming", take: 1 }], { events: [later], total: 1, categories: ["Coffee"], host: "Host" }],
+      [["cal", "member-events", { tab: "all", month: "2027-03", take: 100 }], { events: [later], total: 1, categories: ["Coffee"], host: "Host" }],
     ]);
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("March, 2027");
     expect(within(document.querySelector<HTMLElement>('[data-day="2027-03-10"]')!).getByRole("link", { name: /Spring coffee/ })).toBeTruthy();
+  });
+
+  it("anyone not yet a member keeps the public calendar", () => {
+    renderWithQueries(<Page />, [
+      [["viewer"], { signedIn: true, member: false, admin: false }],
+      [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined }],
+      [["cal", "events", { tab: "all", month: "2026-12", take: 100 }], { events: [event("p1", "Public coffee", "2026-12-05T15:00:00.000Z")], total: 1, categories: [], host: "Host" }],
+      [["cal", "member-events", { tab: "all", month: "2026-12", take: 100 }], { events: [event("i1", "Inner circle", "2026-12-06T15:00:00.000Z")], total: 1, categories: [], host: "Host" }],
+    ]);
+    expect(screen.getAllByRole("link", { name: /Public coffee/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: /Inner circle/ })).toBeNull();
   });
 
   it("keeps only a real month from the address", () => {

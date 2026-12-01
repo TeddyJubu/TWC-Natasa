@@ -69,8 +69,11 @@ function GatheringPage() {
   const { slug } = Route.useParams();
   const { business } = Route.useSearch();
   const loaded = Route.useLoaderData();
-  const query = useQuery({ ...calEventQuery(slug, business), initialData: loaded?.event ?? undefined });
-  const event = query.data;
+  // A members-only event is drawn from the loader but never becomes the query's starting data: a reset (signing out)
+  // would put it back, and the loader, run again, would believe it.
+  const first = loaded?.event ?? undefined;
+  const query = useQuery({ ...calEventQuery(slug, business), initialData: first?.membersOnly ? undefined : first });
+  const event = query.data ?? first;
   // Approved members (and admins) answer as themselves; a failed check falls back to the guest form. The loader's
   // answer is the first one, so the server's HTML and the first browser render show the same panel.
   const viewer = useQuery({ ...viewerQuery, retry: false, initialData: loaded?.viewer ?? undefined });
@@ -86,7 +89,7 @@ function GatheringPage() {
           </div>
         ) : (
           <>
-            <EventHero event={event} />
+            <EventHero event={event} membersOnly={first?.membersOnly} />
             <div className="twc-sec grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_420px]">
               <div className="flex min-w-0 flex-col gap-6">
                 <div className="flex flex-col gap-2 text-[17px]">

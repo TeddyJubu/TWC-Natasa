@@ -14,7 +14,7 @@ import { viewer } from "@/features/auth/viewer.server";
 import { bookHeadshot } from "@/features/events/events.server";
 import {
   addAdminRsvp, adminBookings, adminBusinesses, adminEvent, adminEvents, adminEventTypes, adminRsvps, adminWaitlist, cancelAdminEvent, clearCalCache,
-  memberEventRsvp, memberGatherings, memberPlans, memberRsvps, saveAdminEvent, saveEventType, setMemberRsvp, setMemberWaitlist,
+  listMemberEvents, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, saveAdminEvent, saveEventType, setMemberRsvp, setMemberWaitlist,
 } from "@/features/cal/cal.server";
 import { submitApplication } from "@/features/applications/applications.server";
 import { listNeighborhoods } from "@/features/neighborhoods/neighborhoods.server";
@@ -537,6 +537,12 @@ describe("access rules (ported from the RLS checks)", () => {
   ];
   describe.each([["anon", null], ["pending member", C], ["approved member", F]])("%s and Cal's admin functions", (_who, who) => {
     it.each(calAdminCalls)("cannot %s", (_what, call) => refusedBeforeCal(() => call(as(who))));
+  });
+  it("only members and admins read the members' calendar", async () => {
+    await refusedBeforeCal(() => listMemberEvents(anon(), {}));
+    await refusedBeforeCal(() => listMemberEvents(as(C), {}));
+    await reachesCal(() => listMemberEvents(as(F), {}));
+    await reachesCal(() => listMemberEvents(as(A), {}));
   });
   it("anon cannot read the members' gatherings or RSVP as a member", async () => {
     await refusedBeforeCal(() => memberGatherings(anon()));

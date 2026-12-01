@@ -36,6 +36,25 @@ describe("handleAuthEvent", () => {
   });
 });
 
+describe("signing out and members-only events", () => {
+  it("drops every list and event page that could hold one, and keeps the public list", () => {
+    const client = new QueryClient();
+    const keys = [["cal", "member-events", {}], ["cal", "event", "inner", null], ["cal", "admin", "events", {}], ["events"], ["rsvps", "u1"]];
+    for (const key of keys) client.setQueryData(key, { secret: true });
+    client.setQueryData(["cal", "events", {}], { events: [] });
+    handleAuthEvent("SIGNED_OUT", client, () => undefined);
+    for (const key of keys) expect(client.getQueryData(key), key.join("/")).toBeUndefined();
+    expect(client.getQueryData(["cal", "events", {}])).toEqual({ events: [] });
+  });
+  it("reruns the page's loader only after the caches are clear, so it can't read an old answer", () => {
+    const client = new QueryClient();
+    client.setQueryData(["cal", "event", "inner", null], { secret: true });
+    let seen: unknown = "not run";
+    handleAuthEvent("SIGNED_OUT", client, () => { seen = client.getQueryData(["cal", "event", "inner", null]); });
+    expect(seen).toBeUndefined();
+  });
+});
+
 describe("emitAuthEvent / onAuthEvent", () => {
   it("delivers sign-in and sign-out to listeners in this tab until they unsubscribe", async () => {
     const { emitAuthEvent, onAuthEvent } = await import("./auth-events");

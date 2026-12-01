@@ -15,6 +15,15 @@ export const calEventsFn = createServerFn()
     return serve((c) => m.listPublicEvents(c.db, { tab, category, month, q: typeof q === "string" ? q.slice(0, 100) : undefined, skip, take, business }));
   });
 
+/** /calendar for members: public and members-only events (requireMember in cal.server.ts). */
+export const memberCalEventsFn = createServerFn()
+  .validator(pass<ListInput>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await load();
+    const { tab, category, month, q, skip, take } = data ?? {};
+    return serve((c) => m.listMemberEvents(c, { tab, category, month, q: typeof q === "string" ? q.slice(0, 100) : undefined, skip, take }));
+  });
+
 export const calEventFn = createServerFn()
   .validator(pass<{ slug: string } & Business>)
   .handler(async ({ data }) => {

@@ -73,7 +73,10 @@ function RootComponent() {
   useRouteFocus(resolvedPathname);
   // Sign-ins and sign-outs (this tab or another) refresh the router and the caches.
   useEffect(
-    () => onAuthEvent((event) => handleAuthEvent(event, queryClient, () => void router.invalidate())),
+    () => onAuthEvent((event) => handleAuthEvent(event, queryClient, () => {
+      router.clearCache(); // pages kept for Back, with what they loaded for someone else
+      void router.invalidate();
+    })),
     [router, queryClient],
   );
 

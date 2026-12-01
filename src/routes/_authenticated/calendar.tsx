@@ -1,7 +1,8 @@
 // The members' calendar (the canvas's calendar()): its page head naming the month, the ink-ruled month grid with the
 // category legend, then that month's program as colour-field rows. The events are the public calendar's (Cal, through
-// the same server function /events uses), so nothing here is members-only data; the page is just the members' view
-// of it, inside the member frame. The month lives in the URL; without one it opens where the next event is.
+// the same server function /events uses), drawn
+// inside the member frame; approved members and admins also get members-only events (listMemberEvents), and anyone else
+// signed in keeps the public list. The month lives in the URL; without one it opens where the next event is.
 import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -10,7 +11,7 @@ import { AirShell } from "@/features/account/AirShell";
 import { MonthCalendar } from "@/features/cal/calendar";
 import { CategoryFilter, EventList } from "@/features/cal/events-ui";
 import { openingMonth } from "@/features/cal/event-state";
-import { calNextQuery, useGridEvents } from "@/features/cal/queries";
+import { calEventsQuery, memberEventsQuery, useGridEvents } from "@/features/cal/queries";
 import { monthKey } from "@/features/cal/time";
 import { ErrorBanner } from "@/features/cal/ui";
 import { rsvpsQuery } from "@/features/events/queries";
@@ -42,13 +43,16 @@ function CalendarPage() {
   const navigate = Route.useNavigate();
   // With no month in the address it opens on this month (the collective's own zone, as on /events), or on the next
   // event's month when this one has nothing left; it waits for that answer rather than flash an empty month first.
-  const next = useQuery({ ...calNextQuery(), enabled: !search.month });
+  // Nothing loads until we know who is looking, so a member never sees the public list first.
+  const known = !viewer.isPending;
+  const canRsvp = viewer.data?.member === true || viewer.data?.admin === true;
+  const list = canRsvp ? memberEventsQuery : calEventsQuery;
+  const next = useQuery({ ...list({ tab: "upcoming", take: 1 }), enabled: known && !search.month });
   const month = search.month ?? (next.isPending ? undefined : openingMonth(monthKey(new Date().toISOString(), "America/New_York"), next.data?.events[0]));
   const { category } = search;
-  const cal = useGridEvents(month, { category });
+  const cal = useGridEvents(known ? month : undefined, { category }, undefined, list);
   const events = cal.monthEvents;
   // Her own RSVPs (approved members and admins only): the events she is going to get a tick.
-  const canRsvp = viewer.data?.member === true || viewer.data?.admin === true;
   const mine = useQuery({ ...rsvpsQuery(user.id), enabled: canRsvp, retry: false });
   const going = React.useMemo(() => new Set(mine.data ?? []), [mine.data]);
   const [name, year] = React.useMemo(() => {
