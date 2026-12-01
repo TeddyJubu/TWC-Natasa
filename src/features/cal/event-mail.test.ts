@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import { addAdminRsvp, adminEvents, cancelAdminEvent, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
 import { cancelledMail, changedFacts, changedMail, cleanNote, uniqueRecipients } from "./event-mail.server";
+import { setOutsideRsvp } from "./event-settings.server";
 import { checkEvent } from "./types";
 
 const { send } = vi.hoisted(() => ({ send: vi.fn() }));
@@ -83,6 +84,15 @@ describe("moving an event", () => {
     await saveAdminEvent(ctx(), { event: input({ location: "Elsewhere" }) });
     await settled();
     expect(send).not.toHaveBeenCalled();
+  });
+  it("still emails those who answered here, and sends them to the outside place for a change", async () => {
+    setOutsideRsvp(db, "e1", { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null });
+    const result = await saveAdminEvent(ctx(), { uid: "e1", event: input({ startTime: future(3), endTime: future(3.1) }) });
+    await settled();
+    expect(result.notified).toBe(3);
+    const text = send.mock.calls[0][0].text as string;
+    expect(text).toContain("RSVPs for this event are now on Partiful: https://partiful.com/e/abc");
+    expect(text).not.toContain("change it on the event page");
   });
 });
 
@@ -167,5 +177,11 @@ describe("a spot opening on a full event", () => {
     }));
     const list = await adminEvents(ctx(), { tab: "upcoming" });
     expect(list.events[0].waiting).toBe(2);
+  });
+  it("says nothing once people RSVP elsewhere: nobody can be added from our waitlist", async () => {
+    setOutsideRsvp(db, "e1", { place: "luma", url: "https://luma.com/abc", lumaId: null });
+    current = stored({ spotsLeft: 1 });
+    await saveAdminEvent(ctx(), { uid: "e1", event: input({ capacity: 12 }) });
+    expect(alerts()).toHaveLength(0);
   });
 });

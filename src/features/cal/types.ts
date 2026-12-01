@@ -15,12 +15,42 @@ export type CalEvent = {
   coverImageUrl: string | null; coverSrc?: string | null; startTime: string; endTime: string; timeZone: string; location: string | null;
   capacity: number | null; status: "SCHEDULED" | "CANCELLED"; host: { name: string | null; username: string | null };
   goingCount: number; maybeCount: number; spotsLeft: number | null; attendees: string[];
+  /** Set when people RSVP elsewhere; our counts and names are then left out. */
+  rsvp?: OutsideRsvp | null;
 };
 /** A detail page's event; `unlisted` puts `noindex` on the page, `membersOnly` marks an internal event. */
 export type CalEventDetail = CalEvent & { unlisted: boolean; membersOnly: boolean };
 /** Who can see an event: anyone with its link (a draft is this too), approved members and admins, or everyone. */
 export const EVENT_VISIBILITIES = ["link", "members", "public"] as const;
 export type EventVisibility = (typeof EVENT_VISIBILITIES)[number];
+/** Where people RSVP when it isn't on our site. */
+export const RSVP_PLACES = ["partiful", "luma"] as const;
+export type RsvpPlace = (typeof RSVP_PLACES)[number];
+export const RSVP_PLACE_NAME: Record<RsvpPlace, string> = { partiful: "Partiful", luma: "Luma" };
+/** `lumaId` (`evt-…`) is Luma's own event id: with it, its form can open on our page. */
+export type OutsideRsvp = { place: RsvpPlace; url: string; lumaId: string | null };
+const RSVP_HOSTS = new Map<string, RsvpPlace>([
+  ["partiful.com", "partiful"], ["www.partiful.com", "partiful"],
+  ["luma.com", "luma"], ["www.luma.com", "luma"], ["lu.ma", "luma"], ["www.lu.ma", "luma"],
+]);
+
+/**
+ * A Partiful or Luma event page, as its address alone: a link copied from someone's own invitation carries their
+ * guest key in the query, so the query and hash are dropped. Null for anything else.
+ */
+export function outsideLink(value: string): { place: RsvpPlace; url: string } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  const { protocol, hostname, port, username, password, origin, pathname } = parsed;
+  const place = RSVP_HOSTS.get(hostname);
+  const url = origin + pathname;
+  if (!place || protocol !== "https:" || port || username || password || pathname === "/" || url.length > 500) return null;
+  return { place, url };
+}
 /** `waiting`: how many are on its waitlist (event_waitlist), on the admin list and event page. */
 export type AdminCalEvent = CalEvent & { visibility: EventVisibility; showAttendees: boolean; waiting?: number };
 export type EventList = { events: CalEvent[]; total: number; categories: string[]; host: string | null };
@@ -32,7 +62,7 @@ export type OwnerRsvp = {
   createdAt: string; updatedAt: string;
 };
 export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number };
-export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE";
+export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE";
 /** A signed-in member's own answer for one event, and whether she is waiting for a place (event_waitlist, 0021). */
 export type MemberEventRsvp = { status: RsvpStatus | null; plusOnes: number; waitlisted: boolean };
 /** One person waiting for a place at a full event, for the admin only. */
@@ -124,10 +154,25 @@ export function checkRsvp(raw: unknown): CheckResult<RsvpInput> {
   };
 }
 
+function checkOutsideRsvp(raw: unknown): CheckResult<OutsideRsvp | null> {
+  if (raw === null) return { ok: true, value: null };
+  const input = record(raw) ?? {};
+  const place = input.place as RsvpPlace;
+  if (!RSVP_PLACES.includes(place)) return fail({ rsvpUrl: "Please choose where people RSVP." });
+  const link = outsideLink(text(input.url));
+  if (link?.place !== place) return fail({ rsvpUrl: `Paste the event’s https:// link from ${RSVP_PLACE_NAME[place]}.` });
+  const embed = place === "luma" ? text(input.lumaId) : "";
+  const lumaId = /\bevt-[A-Za-z0-9]+/.exec(embed)?.[0] ?? null;
+  if ((embed && !lumaId) || (lumaId && lumaId.length > 64)) return fail({ lumaId: "Paste Luma’s embed code, or its event ID (it starts with evt-)." });
+  return { ok: true, value: { place, url: link.url, lumaId } };
+}
+
 export type EventInput = {
   title: string; slug?: string; description: string | null; category: string | null; coverImageUrl: string | null;
   startTime: string; endTime: string; timeZone: string; location: string | null; capacity: number | null;
   visibility: EventVisibility; showAttendees: boolean;
+  /** Left out keeps what is stored; null is our own RSVP. */
+  rsvp?: OutsideRsvp | null;
 };
 
 /** The event editor's rules, checked again on the server. Capacity against the Going count is Cal's check (a 400). */
@@ -161,6 +206,8 @@ export function checkEvent(raw: unknown): CheckResult<EventInput> {
   if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1)) errors.capacity = "Use a whole number, or leave it blank for unlimited.";
   const visibility = input.visibility as EventVisibility;
   if (!EVENT_VISIBILITIES.includes(visibility)) errors.visibility = "Please choose who can see it.";
+  const rsvp = input.rsvp === undefined ? undefined : checkOutsideRsvp(input.rsvp);
+  if (rsvp && !rsvp.ok) Object.assign(errors, rsvp.errors);
   if (Object.keys(errors).length) return fail(errors);
   return {
     ok: true,
@@ -168,6 +215,7 @@ export function checkEvent(raw: unknown): CheckResult<EventInput> {
       title, ...(slug ? { slug } : {}), description: description || null, category: category || null,
       coverImageUrl: coverImageUrl || null, startTime: new Date(start).toISOString(), endTime: new Date(end).toISOString(),
       timeZone, location: location || null, capacity, visibility, showAttendees: input.showAttendees !== false,
+      ...(rsvp?.ok ? { rsvp: rsvp.value } : {}),
     },
   };
 }

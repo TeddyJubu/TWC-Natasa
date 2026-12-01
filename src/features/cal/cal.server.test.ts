@@ -9,8 +9,8 @@ import {
   addAdminRsvp, adminEvent, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
 } from "./cal.server";
-import { setMembersOnly } from "./event-settings.server";
-import { checkEvent } from "./types";
+import { setMembersOnly, setOutsideRsvp } from "./event-settings.server";
+import { checkEvent, outsideLink, type OutsideRsvp } from "./types";
 
 /** A visitor, on an empty database. */
 const plain: Ctx = { db: openDb(":memory:"), actor: null };
@@ -626,5 +626,161 @@ describe("members on the event page, and waitlists (0021)", () => {
     expect(calls.filter((c) => /\/(quiet|open)\/rsvps$/.test(c.url.pathname))).toEqual([]);
     expect(await memberRsvps(as(BEA))).toEqual(["going"]);
     await expect(memberPlans(as(PIA))).rejects.toThrow(/members only/i);
+  });
+});
+
+describe("RSVPs on Partiful or Luma (0024)", () => {
+  const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
+  const [ADMIN, BEA] = ["a3", "b3"].map(id);
+  const PARTIFUL: OutsideRsvp = { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null };
+  const LUMA: OutsideRsvp = { place: "luma", url: "https://luma.com/abc", lumaId: "evt-Ab12" };
+  const busy = event("busy", { capacity: 5, spotsLeft: 0, goingCount: 5, maybeCount: 2, attendees: ["Rosa Diaz"] });
+  let db: DB;
+  let patchStatus = 200;
+  const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
+  const writes = () => calls.filter((c) => c.method !== "GET");
+  let ip = 0;
+  const post = (path: string, body: unknown) => {
+    const text = JSON.stringify(body);
+    return new Request(`http://app.test/api/gatherings/busy/${path}`, {
+      method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": `203.0.113.${ip}` },
+    });
+  };
+
+  beforeEach(() => {
+    ip++;
+    patchStatus = 200;
+    vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-cal-rsvp-")));
+    db = openDb(":memory:");
+    const now = new Date().toISOString();
+    for (const who of [ADMIN, BEA]) db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'X', ?, 1, ?, ?)`).run(who, `${who}@x.test`, now, now);
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    answer = (c) => {
+      if (c.method === "PATCH" && patchStatus !== 200) return new Response("down", { status: patchStatus });
+      if (c.url.pathname.endsWith("/rsvps")) return ok([{ uid: "r1", name: "Bea", email: `${BEA}@x.test`, status: "GOING", plusOnes: 0, note: null, createdAt: "", updatedAt: "" }]);
+      if (c.url.searchParams.has("period") || c.url.pathname.endsWith("/me")) return eventsApi([busy])(c);
+      return ok({ ...busy, uid: /community-events\/([\w-]+)/.exec(c.url.pathname)?.[1] ?? "fresh" });
+    };
+  });
+
+  it.each([
+    ["https://partiful.com/e/abc", "partiful", "https://partiful.com/e/abc"],
+    ["https://www.partiful.com/e/abc?c=xyz#top", "partiful", "https://www.partiful.com/e/abc"],
+    ["https://lu.ma/abc", "luma", "https://lu.ma/abc"],
+    ["https://luma.com:443/abc?tk=secret&pk=g-1", "luma", "https://luma.com/abc"],
+    ["  HTTPS://LUMA.COM/Abc ", "luma", "https://luma.com/Abc"],
+  ])("takes %s as the page's address alone, without a guest's own key", (value, place, url) => {
+    expect(outsideLink(value)).toEqual({ place, url });
+  });
+  it.each([
+    "http://luma.com/abc", "https://luma.com", "https://luma.com/", "https://luma.com:8443/abc", "https://me:pw@luma.com/abc", "https://me@luma.com/abc",
+    "https://luma.com.evil.test/abc", "https://evil.test/luma.com", "https://luma.com./abc", "https://notluma.com/abc", "https://constructor/abc",
+    "javascript:alert(1)//luma.com/a", "//luma.com/abc", "luma.com/abc", "", `https://luma.com/${"a".repeat(500)}`,
+  ])("refuses %s", (value) => {
+    expect(outsideLink(value)).toBeNull();
+  });
+
+  it("the editor's check: the link must be that place's, and only Luma's id is kept from its embed code", () => {
+    const check = (rsvp: unknown) => checkEvent({ ...busy, visibility: "public", rsvp });
+    const value = (rsvp: unknown) => { const c = check(rsvp); if (!c.ok) throw new Error(JSON.stringify(c.errors)); return c.value; };
+    const errors = (rsvp: unknown) => { const c = check(rsvp); return c.ok ? {} : c.errors; };
+    expect(value(undefined)).not.toHaveProperty("rsvp");
+    expect(value(null).rsvp).toBeNull();
+    expect(value({ place: "partiful", url: PARTIFUL.url, lumaId: "evt-Ab12" }).rsvp).toEqual(PARTIFUL);
+    expect(value({ place: "luma", url: LUMA.url, lumaId: "" }).rsvp).toEqual({ ...LUMA, lumaId: null });
+    for (const lumaId of ["evt-Ab12", `<iframe src="https://luma.com/embed/event/evt-Ab12/simple" width="600"></iframe>`]) {
+      expect(value({ place: "luma", url: LUMA.url, lumaId }).rsvp).toEqual(LUMA);
+    }
+    // What the form sends, checked again on the server, stays the same.
+    expect(value(value(LUMA).rsvp).rsvp).toEqual(LUMA);
+    expect(errors({ place: "partiful", url: LUMA.url, lumaId: null })).toHaveProperty("rsvpUrl");
+    expect(errors({ place: "luma", url: "", lumaId: null })).toHaveProperty("rsvpUrl");
+    expect(errors({ place: "luma", url: LUMA.url, lumaId: "<script>" })).toHaveProperty("lumaId");
+    expect(errors({ place: "luma", url: LUMA.url, lumaId: `evt-${"a".repeat(80)}` })).toHaveProperty("lumaId");
+    expect(errors({ place: "eventbrite", url: "https://eventbrite.com/e/1", lumaId: null })).toHaveProperty("rsvpUrl");
+    expect(errors("partiful")).toHaveProperty("rsvpUrl");
+  });
+
+  it("no read for visitors or members carries our numbers or names; the admin's keeps them", async () => {
+    setOutsideRsvp(db, "busy", PARTIFUL);
+    const empty = { rsvp: PARTIFUL, capacity: null, spotsLeft: null, goingCount: 0, maybeCount: 0, attendees: [] };
+    expect((await listPublicEvents(db)).events[0]).toMatchObject(empty);
+    expect((await listMemberEvents(as(BEA))).events[0]).toMatchObject(empty);
+    expect(await getPublicEvent(as(null), "busy")).toMatchObject(empty);
+    expect((await memberGatherings(as(BEA)))[0]).toMatchObject({ full: false, rsvp: PARTIFUL });
+    expect((await publicGatherings(db, ""))[0]).toMatchObject({ full: false, rsvp: PARTIFUL });
+    const real = { rsvp: PARTIFUL, capacity: 5, goingCount: 5, maybeCount: 2 };
+    expect((await adminEvents(as(ADMIN), {})).events[0]).toMatchObject(real);
+    expect(await adminEvent(as(ADMIN), { uid: "busy" })).toMatchObject(real);
+    expect(await memberPlans(as(BEA))).toEqual([]);
+    expect(await memberRsvps(as(BEA))).toEqual([]);
+  });
+
+  it("an event without a link is as it was", async () => {
+    expect((await listPublicEvents(db)).events[0]).toMatchObject({ rsvp: null, capacity: 5, goingCount: 5, attendees: ["Rosa"] });
+    expect(await memberRsvps(as(BEA))).toEqual(["busy"]);
+  });
+
+  it("every RSVP and waitlist write is refused, naming the place, and Cal hears nothing", async () => {
+    setOutsideRsvp(db, "busy", PARTIFUL);
+    const refusal = { code: "RSVP_ELSEWHERE", status: 409, message: "RSVPs for this event are on Partiful." };
+    const rsvp = { name: "Guest", email: "g@x.test", status: "GOING" };
+    for (const response of [await rsvpRequest(post("rsvp", rsvp), "busy", db), await waitlistRequest(db, post("waitlist", rsvp), "busy")]) {
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: refusal.message, code: refusal.code });
+    }
+    await expect(setMemberRsvp(as(BEA), { eventId: "busy", status: "GOING" })).rejects.toMatchObject(refusal);
+    await expect(setMemberRsvp(as(BEA), { eventId: "busy", going: false })).rejects.toMatchObject(refusal);
+    for (const on of [true, false]) await expect(setMemberWaitlist(as(BEA), { eventId: "busy", on })).rejects.toMatchObject(refusal);
+    await expect(addAdminRsvp(as(ADMIN), { uid: "busy", rsvp })).rejects.toMatchObject(refusal);
+    expect(calls).toEqual([]);
+    setOutsideRsvp(db, "busy", LUMA);
+    await expect(setMemberRsvp(as(BEA), { eventId: "busy", status: "GOING" })).rejects.toThrow("RSVPs for this event are on Luma.");
+  });
+
+  it("a members-only event with a link still answers a visitor like an unknown one", async () => {
+    setOutsideRsvp(db, "busy", PARTIFUL);
+    setMembersOnly(db, "busy", true);
+    const rsvp = { name: "Guest", email: "g@x.test", status: "GOING" };
+    expect((await rsvpRequest(post("rsvp", rsvp), "busy", db)).status).toBe(404);
+    expect((await waitlistRequest(db, post("waitlist", rsvp), "busy")).status).toBe(404);
+    expect(await getPublicEvent(as(BEA), "busy")).toMatchObject({ membersOnly: true, rsvp: PARTIFUL });
+    await expect(setMemberRsvp(as(BEA), { eventId: "busy", status: "GOING" })).rejects.toMatchObject({ code: "RSVP_ELSEWHERE" });
+  });
+
+  describe("saving it", () => {
+    const body = (over: object) => ({ ...busy, visibility: "public", ...over });
+    const stored = async (uid = "busy") => (await adminEvent(as(ADMIN), { uid })).rsvp;
+
+    it("keeps it here, sends Cal the real capacity and nothing else, and goes back when cleared", async () => {
+      const saved = await saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ rsvp: LUMA }) });
+      expect(saved).toMatchObject({ rsvp: LUMA, capacity: 5 });
+      expect(writes()[0].body).toMatchObject({ capacity: 5 });
+      expect(writes()[0].body).not.toHaveProperty("rsvp");
+      await saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ rsvp: null }) });
+      expect(await stored()).toBeNull();
+      expect((await listPublicEvents(db)).events[0]).toMatchObject({ capacity: 5, rsvp: null });
+    });
+    it("a save that says nothing about it changes nothing, and neither does changing who can see it", async () => {
+      setOutsideRsvp(db, "busy", PARTIFUL);
+      await saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ title: "New title", visibility: "members" }) });
+      expect(await stored()).toEqual(PARTIFUL);
+    });
+    it("a new event can start with one", async () => {
+      expect((await saveAdminEvent(as(ADMIN), { event: body({ rsvp: PARTIFUL }) })).rsvp).toEqual(PARTIFUL);
+      expect(await stored("fresh")).toEqual(PARTIFUL);
+    });
+    it("changes nothing when Cal fails, or when the link is refused", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      setOutsideRsvp(db, "busy", PARTIFUL);
+      patchStatus = 502;
+      await expect(saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ rsvp: LUMA }) })).rejects.toMatchObject({ status: 503 });
+      calls = [];
+      await expect(saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ rsvp: { ...LUMA, url: "https://evil.test/a" } }) })).rejects.toThrow(/Luma/);
+      expect(calls).toEqual([]);
+      patchStatus = 200;
+      expect(await stored()).toEqual(PARTIFUL);
+    });
   });
 });

@@ -4,8 +4,9 @@
 import { appUrl, sendEmail } from "@/server/email";
 import { firstName, oneLine } from "@/server/notify";
 import { formatRange } from "./time";
+import { RSVP_PLACE_NAME, type OutsideRsvp } from "./types";
 
-export type EventFacts = { title: string; slug: string; startTime: string; endTime: string; timeZone: string; location: string | null };
+export type EventFacts = { title: string; slug: string; startTime: string; endTime: string; timeZone: string; location: string | null; rsvp?: OutsideRsvp | null };
 export type Recipient = { name: string; email: string };
 
 const when = (e: EventFacts) => formatRange(e.startTime, e.endTime, e.timeZone, "en-US");
@@ -39,7 +40,9 @@ export function changedMail(before: EventFacts, after: EventFacts, to: Recipient
     text: `Hi ${firstName(to.name)},\n\n${oneLine(after.title)} has new details.\n\n`
       + `When: ${when(after)}\n${place ? `Where: ${oneLine(place)}\n` : ""}\n`
       + `It was: ${when(before)}${(before.location ?? "").trim() ? `, ${oneLine(before.location!.trim())}` : ""}\n\n`
-      + `Your answer still stands. If you can't make it now, change it on the event page: ${page(after)}\n`
+      + (after.rsvp
+        ? `RSVPs for this event are now on ${RSVP_PLACE_NAME[after.rsvp.place]}: ${after.rsvp.url}\n`
+        : `Your answer still stands. If you can't make it now, change it on the event page: ${page(after)}\n`)
       + `If you saved it to your calendar, add it again from there so the time is right.\n\n${FOOTER}`,
   };
 }

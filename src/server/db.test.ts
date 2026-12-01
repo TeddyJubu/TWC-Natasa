@@ -8,9 +8,19 @@ import { migrate, openDb, tx } from "./db";
 const one = <T,>(db: ReturnType<typeof openDb>, sql: string, ...args: (string | number | null)[]) => db.prepare(sql).get(...args) as T;
 
 describe("database", () => {
+  it("keeps only an https RSVP link and a plain Luma id, and no id without a link (0024)", () => {
+    const db = openDb(":memory:");
+    const put = (url: string | null, luma: string | null) =>
+      db.prepare("insert into event_settings (event_uid, rsvp_url, luma_id) values ('e', ?, ?) on conflict (event_uid) do update set rsvp_url = excluded.rsvp_url, luma_id = excluded.luma_id").run(url, luma);
+    for (const [url, luma] of [[null, null], ["https://partiful.com/e/a", null], ["https://luma.com/a", "evt-Ab1"]] as const) expect(() => put(url, luma)).not.toThrow();
+    for (const [url, luma] of [["javascript:alert(1)", null], ["http://luma.com/a", null], [null, "evt-Ab1"], ["https://luma.com/a", "evt-"], ["https://luma.com/a", "evt-a/b"]] as const) {
+      expect(() => put(url, luma), `${url} ${luma}`).toThrow(/CHECK/);
+    }
+  });
+
   it("migrates a fresh database to the newest user_version, with foreign keys on", () => {
     const db = openDb(":memory:");
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(23);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(24);
     expect(one<{ foreign_keys: number }>(db, "pragma foreign_keys").foreign_keys).toBe(1);
     expect(one<{ busy_timeout?: number; timeout?: number }>(db, "pragma busy_timeout")).toEqual({ timeout: 5000 });
   });
@@ -52,11 +62,12 @@ describe("database", () => {
     writeFileSync(join(dir, "0021_event_waitlist.sql"), "this would fail if it ran again");
     writeFileSync(join(dir, "0022_event_spot_alerts.sql"), "this would fail if it ran again");
     writeFileSync(join(dir, "0023_event_settings.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0024_bad.sql"), "create table half (id integer); select * from missing_table;");
-    expect(() => migrate(db, dir)).toThrow(/0024_bad\.sql/);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(23);
+    writeFileSync(join(dir, "0024_event_rsvp_place.sql"), "this would fail if it ran again");
+    writeFileSync(join(dir, "0025_bad.sql"), "create table half (id integer); select * from missing_table;");
+    expect(() => migrate(db, dir)).toThrow(/0025_bad\.sql/);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(24);
     expect(one(db, "select name from sqlite_master where name = 'half'")).toBeUndefined();
-    expect(() => migrate(db, dir)).toThrow(/0024/);
+    expect(() => migrate(db, dir)).toThrow(/0025/);
   });
 
   it("0018 adds the North Brooklyn neighborhoods after any others, and leaves a row an admin already made", () => {
