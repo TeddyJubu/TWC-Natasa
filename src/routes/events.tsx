@@ -11,7 +11,7 @@ import { Icon } from "@/app/layout/twc";
 import { openingMonth, parseGatheringsSearch, type GatheringsSearch, type GatheringsView } from "@/features/cal/event-state";
 import { calEventsFn } from "@/features/cal/fns";
 import { calEventsQuery, calMonthQuery, calNextQuery, gridMonths, useGridEvents, type EventsParams, type MonthFilters } from "@/features/cal/queries";
-import { monthKey } from "@/features/cal/time";
+import { CLUB_CALENDAR_GOOGLE, CLUB_CALENDAR_ICAL, monthKey } from "@/features/cal/time";
 import type { EventList as EventPage } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
 import { gatheringsLd } from "@/features/events/structured-data";
@@ -179,6 +179,17 @@ function GatheringsPage() {
               </>
             )}
           {list.isFetchNextPageError && <ErrorBanner message="We couldn’t load more events." onRetry={() => void list.fetchNextPage()} />}
+        </section>
+
+        <section aria-labelledby="subscribe" className="twc-panel twc-panel--wide twc-c-butter border-t border-sb-ink">
+          <h2 id="subscribe">Subscribe to our <i>calendar</i></h2>
+          <p className="copy">Add it once, and new events and changes appear as your calendar refreshes, each with its RSVP link.</p>
+          <div className="twc-panel__acts">
+            <a className="twc-btn" href={CLUB_CALENDAR_GOOGLE} target="_blank" rel="noopener noreferrer">
+              Google Calendar<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+            <a className="twc-btn twc-btn--outline" href={CLUB_CALENDAR_ICAL}>Apple or Outlook</a>
+          </div>
         </section>
 
         <section className="twc-duo" aria-label="Guests and hosts">

@@ -124,3 +124,10 @@ export function googleCalendarUrl(entry: CalendarEntry): string {
   if (entry.location) params.set("location", entry.location);
   return `https://calendar.google.com/calendar/render?${params}`;
 }
+
+/** The club's public Google calendar (an admin keeps it by hand): one id, so both addresses below stay the same. */
+const CLUB_CALENDAR = "f83e83afb7533abc63841dc0ec3a35bec9a7ee8a9518bbb01e7175fe15169788@group.calendar.google.com";
+/** Google's share link carries the id in base64. */
+export const CLUB_CALENDAR_GOOGLE = `https://calendar.google.com/calendar/u/0?cid=${btoa(CLUB_CALENDAR).replace(/=+$/, "")}`;
+/** webcal, not https: the calendar app subscribes and keeps refreshing, where https would download one copy. */
+export const CLUB_CALENDAR_ICAL = `webcal://calendar.google.com/calendar/ical/${encodeURIComponent(CLUB_CALENDAR)}/public/basic.ics`;
