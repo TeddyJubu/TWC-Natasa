@@ -182,7 +182,7 @@ applications) key on `CF-Connecting-IP`, falling back to `X-Forwarded-For`. Some
 While `SITE_PIN` is set in `app.env`, every request — pages, `/api`, `/media`, static files — needs the PIN first
 (`src/server/site-pin.ts`, run first in `server.mjs`). The PIN page posts to `/__pin`, which sets an HttpOnly cookie
 holding a hash of the PIN for 30 days and returns the visitor to the page she asked for (so emailed links still work
-after the PIN). Only the icons, `/healthz` and the forms are open: `/join`, `/review`, `/contact`, `/partnerships`, `/spotlight`, `/f/*`, sign-in, what they post to and the six server functions they call (`src/server/pin-open.ts`). Changing the PIN signs everyone out of the preview; removing
+after the PIN). Only the icons, `/healthz` and the forms are open: `/join`, `/review`, `/contact`, `/partnerships`, `/spotlight`, `/f/*`, sign-in, what they post to and the six server functions they call, plus the members' calendar feed `/api/calendar/*`, which calendar apps fetch without a cookie and whose token is checked on every fetch (`src/server/pin-open.ts`). Changing the PIN signs everyone out of the preview; removing
 it (and restarting `twc-natasa.service`) opens the site. The PIN lives only in `app.env`: this repository is public.
 **Before removing it, remove the demo members** (below): they share one known password, so the moment the PIN is
 gone anyone could sign in as one and read the members-only directory.
@@ -325,6 +325,7 @@ root-only `/opt/cal/.env`, `/opt/cal/.api-key` and `/opt/cal/.owner-login`. The 
 | `/booking/<uid>?seat=` | The attendee's private manage link: reschedule, cancel, add guests. Never server-rendered, always `noindex`. |
 | `/admin/events`, `/new`, `/<uid>` | Create (as a Link only draft until published to everyone or to members), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting; a spot opening on a full event with a waitlist emails the admins. |
 | `/admin/appointments` | Cal bookings and appointment types. Headshot requests stay in `/admin/bookings`. |
+| `/api/calendar/<token>.ics` | A member's private calendar feed (below). |
 
 Posts go through `/api/gatherings/<uid>/rsvp`, `/api/book` and `/api/booking/<uid>`, each CSRF-checked and rate-limited. Cal
 has no API to delete a community event: cancel it, and remove a test one from Cal's database by its exact slug.
@@ -360,6 +361,41 @@ whoever the attendee is. Run it by hand on a staging app connected to a sandbox 
 create a listed test event and event type, then
 `E2E_SANDBOX_CAL=yes E2E_ATTENDEE_EMAIL=… E2E_BASE_URL=… E2E_PIN_COOKIE=… E2E_EVENT_SLUG=… E2E_EVENT_TITLE=… E2E_TYPE_SLUG=… E2E_TYPE_TITLE=… bun run test:e2e`.
 It skips itself for any `thewomenscollective.club` site or attendee. Remove the test data afterward.
+
+### Members' calendar feed
+
+On `/account` (the Members' calendar card) and `/calendar`, an approved member or admin can "Subscribe to the members'
+calendar": the site makes her a private link, `https://<site>/api/calendar/<token>.ics`, shows it once with buttons for Google
+and for Apple or Outlook, and keeps only its SHA-256 (`calendar_feeds`, migration 0025). "Get a new link" replaces it and
+"Turn off" deletes it; deleting her account deletes it too. The feed holds public and members-only events from 30 days
+back, cancelled ones marked cancelled, never a Link only one. Every fetch checks that the link's owner is still an
+approved member or admin, so it stops the moment she isn't; any link that doesn't open gets the same 404. If Cal can't be
+read the feed answers 503, so calendar apps keep their last copy instead of emptying it. Google refreshes a subscribed
+calendar on its own schedule, up to a day; the card says so.
+
+The token is in the path, so it must not reach a log. The app logs no request paths. **Rollout step for the owner**
+(Caddy, on the VPS, not done by the pull request): check whether the TWC site blocks write an access log,
+`grep -n 'log' /opt/nbwc/Caddyfile`. If the `new.thewomenscollective.club` (or apex) block has a `log` directive, back the
+Caddyfile up with a timestamp and add the redaction inside that `log` block, keeping its `output` and wrapping its
+current format (`json` below; use `console` if that is what it had):
+
+```caddyfile
+log {
+	# output … (unchanged)
+	format filter {
+		wrap json
+		fields {
+			request>uri regexp ^/api/calendar/[^/?]+ /api/calendar/REDACTED
+		}
+	}
+}
+```
+
+Then `caddy validate --config /opt/nbwc/Caddyfile`, reload Caddy, fetch a made-up link
+(`curl -s -o /dev/null -w '%{http_code}' https://new.thewomenscollective.club/api/calendar/test.ics` gives `404`) and check
+the newest log line shows `/api/calendar/REDACTED`. With no `log` directive Caddy writes no access log and nothing is
+needed. While launch step 6 hasn't removed Caddy's own `Referrer-Policy` line, it may replace the feed's
+`no-referrer` (`curl -sI` the link to see); calendar apps send no referrer anyway.
 
 ### Eve (admin assistant)
 

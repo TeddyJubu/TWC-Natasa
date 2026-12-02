@@ -249,6 +249,27 @@ export async function listMemberEvents({ db, actor }: Ctx, input: ListInput = {}
   return listFor(db, input, forMembers);
 }
 
+/** How far back the members' feed reaches. */
+export const FEED_DAYS = 30;
+/**
+ * The members' private feed (/api/calendar/<token>.ics, src/features/calendar-feed/): public and members-only events of
+ * the club's calendar that ended at most FEED_DAYS ago, cancelled ones included (the feed marks them), oldest first;
+ * never a link-only one. `actor` is the link's owner, so a link whose owner is no longer approved is refused here too.
+ * Cal down throws its 503: the caller must never answer with an empty calendar, which would wipe members' copies.
+ */
+export async function memberFeedEvents({ db, actor }: Ctx, now = Date.now()): Promise<CalEvent[]> {
+  requireMember(db, actor);
+  const acc = account();
+  const events = await allEvents(acc);
+  const show = forMembers(membersOnlyUids(db));
+  const outside = outsideRsvps(db);
+  const from = now - FEED_DAYS * 86_400_000;
+  return events
+    .filter((e) => show(e) && Date.parse(e.endTime) >= from)
+    .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime))
+    .map((e) => toPublicEvent(e, acc.name, outside.get(e.uid)));
+}
+
 /**
  * One event by slug or uid. A hidden one is reachable this way, marked `unlisted` for `noindex`; a members-only one
  * only by a member or admin, and for anyone else exactly like an event that doesn't exist.

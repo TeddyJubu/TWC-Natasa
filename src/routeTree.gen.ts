@@ -65,6 +65,7 @@ import { Route as NeighborhoodsSlugRouteImport } from './routes/neighborhoods_.$
 import { Route as AuthenticatedAdminAdminRouteImport } from './routes/_authenticated/_admin/admin'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiBookingUidRouteImport } from './routes/api/booking.$uid'
+import { Route as ApiCalendarTokenRouteImport } from './routes/api/calendar.$token'
 import { Route as ApiEveSplatRouteImport } from './routes/api/eve.$'
 import { Route as ApiFormsSlugRouteImport } from './routes/api/forms.$slug'
 import { Route as FSlugThanksRouteImport } from './routes/f.$slug_.thanks'
@@ -355,6 +356,11 @@ const ApiBookingUidRoute = ApiBookingUidRouteImport.update({
   path: '/api/booking/$uid',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCalendarTokenRoute = ApiCalendarTokenRouteImport.update({
+  id: '/api/calendar/$token',
+  path: '/api/calendar/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiEveSplatRoute = ApiEveSplatRouteImport.update({
   id: '/api/eve/$',
   path: '/api/eve/$',
@@ -467,6 +473,7 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
+  '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/f/$slug/thanks': typeof FSlugThanksRoute
@@ -533,6 +540,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
+  '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/f/$slug/thanks': typeof FSlugThanksRoute
@@ -602,6 +610,7 @@ export interface FileRoutesById {
   '/_authenticated/_admin/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
+  '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/f/$slug_/thanks': typeof FSlugThanksRoute
@@ -670,6 +679,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/api/auth/$'
     | '/api/booking/$uid'
+    | '/api/calendar/$token'
     | '/api/eve/$'
     | '/api/forms/$slug'
     | '/f/$slug/thanks'
@@ -736,6 +746,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/api/auth/$'
     | '/api/booking/$uid'
+    | '/api/calendar/$token'
     | '/api/eve/$'
     | '/api/forms/$slug'
     | '/f/$slug/thanks'
@@ -804,6 +815,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_admin/admin'
     | '/api/auth/$'
     | '/api/booking/$uid'
+    | '/api/calendar/$token'
     | '/api/eve/$'
     | '/api/forms/$slug'
     | '/f/$slug_/thanks'
@@ -867,6 +879,7 @@ export interface RootRouteChildren {
   NeighborhoodsSlugRoute: typeof NeighborhoodsSlugRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiBookingUidRoute: typeof ApiBookingUidRoute
+  ApiCalendarTokenRoute: typeof ApiCalendarTokenRoute
   ApiEveSplatRoute: typeof ApiEveSplatRoute
   ApiFormsSlugRoute: typeof ApiFormsSlugRoute
   FSlugThanksRoute: typeof FSlugThanksRoute
@@ -1268,6 +1281,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBookingUidRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/calendar/$token': {
+      id: '/api/calendar/$token'
+      path: '/api/calendar/$token'
+      fullPath: '/api/calendar/$token'
+      preLoaderRoute: typeof ApiCalendarTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/eve/$': {
       id: '/api/eve/$'
       path: '/api/eve/$'
@@ -1439,6 +1459,7 @@ const rootRouteChildren: RootRouteChildren = {
   NeighborhoodsSlugRoute: NeighborhoodsSlugRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiBookingUidRoute: ApiBookingUidRoute,
+  ApiCalendarTokenRoute: ApiCalendarTokenRoute,
   ApiEveSplatRoute: ApiEveSplatRoute,
   ApiFormsSlugRoute: ApiFormsSlugRoute,
   FSlugThanksRoute: FSlugThanksRoute,

@@ -86,7 +86,7 @@ export function timeZones(current?: string): string[] {
 }
 export const browserTimeZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone || "America/New_York";
 
-type CalendarEntry = { uid: string; title: string; description?: string | null; location?: string | null; startTime: string; endTime: string; url?: string };
+type CalendarEntry = { uid: string; title: string; description?: string | null; location?: string | null; startTime: string; endTime: string; url?: string; cancelled?: boolean };
 
 const icsDate = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 const icsText = (value: string) => value.replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
@@ -105,18 +105,30 @@ function fold(line: string) {
   return out.join("\r\n ");
 }
 
-export function buildIcs(entry: CalendarEntry, now = new Date()): string {
+/**
+ * The one ICS writer: the single-event download (buildIcs) and the members' feed (/api/calendar/<token>.ics). A
+ * cancelled event stays in, marked STATUS:CANCELLED with "Cancelled: " before its title, since not every app shows the status.
+ */
+export function buildCalendar(entries: CalendarEntry[], { name, now = new Date() }: { name?: string; now?: Date } = {}): string {
+  const stamp = icsDate(now.toISOString());
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//The Women's Collective//Gatherings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
-    "BEGIN:VEVENT", `UID:${entry.uid}@thewomenscollective.club`, `DTSTAMP:${icsDate(now.toISOString())}`,
-    `DTSTART:${icsDate(entry.startTime)}`, `DTEND:${icsDate(entry.endTime)}`, `SUMMARY:${icsText(entry.title)}`,
-    ...(entry.description ? [`DESCRIPTION:${icsText(entry.description)}`] : []),
-    ...(entry.location ? [`LOCATION:${icsText(entry.location)}`] : []),
-    ...(entry.url ? [`URL:${entry.url}`] : []),
-    "END:VEVENT", "END:VCALENDAR",
+    ...(name ? [`X-WR-CALNAME:${icsText(name)}`, "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"] : []),
+    ...entries.flatMap((entry) => [
+      "BEGIN:VEVENT", `UID:${entry.uid}@thewomenscollective.club`, `DTSTAMP:${stamp}`,
+      `DTSTART:${icsDate(entry.startTime)}`, `DTEND:${icsDate(entry.endTime)}`, `SUMMARY:${icsText(entry.cancelled ? `Cancelled: ${entry.title}` : entry.title)}`,
+      ...(entry.cancelled ? ["STATUS:CANCELLED"] : []),
+      ...(entry.description ? [`DESCRIPTION:${icsText(entry.description)}`] : []),
+      ...(entry.location ? [`LOCATION:${icsText(entry.location)}`] : []),
+      ...(entry.url ? [`URL:${entry.url}`] : []),
+      "END:VEVENT",
+    ]),
+    "END:VCALENDAR",
   ];
   return `${lines.map(fold).join("\r\n")}\r\n`;
 }
+
+export const buildIcs = (entry: CalendarEntry, now = new Date()): string => buildCalendar([entry], { now });
 
 export function googleCalendarUrl(entry: CalendarEntry): string {
   const params = new URLSearchParams({ action: "TEMPLATE", text: entry.title, dates: `${icsDate(entry.startTime)}/${icsDate(entry.endTime)}` });
