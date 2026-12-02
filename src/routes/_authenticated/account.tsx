@@ -3,7 +3,7 @@ import { createFileRoute, useBlocker, type ShouldBlockFn } from "@tanstack/react
 import { useQuery } from "@tanstack/react-query";
 import { Button, MemberDialog, type MemberProfile } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
-import { InlineError } from "@/app/layout/app-ui";
+import { InlineError, Letter } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useNeighborhoods, type Neighborhood } from "@/features/neighborhoods/queries";
@@ -20,6 +20,8 @@ import { WhereCard } from "@/features/account/WhereCard";
 import { SaveActions } from "@/features/account/SaveActions";
 import { PassDialog } from "@/features/account/MemberPass";
 import { YoureIn } from "@/features/account/YoureIn";
+import { Locked } from "@/features/account/shared";
+import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { PROFILE_FORM, changedFields, errorMessage, fieldId, type CardKey, type ProfileEditor } from "@/features/account/helpers";
 
 export const Route = createFileRoute("/_authenticated/account")({
@@ -108,6 +110,8 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   children: React.ReactNode;
 }) {
   const save = useSaveProfile(userId);
+  // Only picks whether the calendar card shows; its server functions check membership themselves.
+  const admin = useQuery(viewerQuery).data?.admin === true;
   const [draft, setDraft] = React.useState<ProfilePatch>({});
   const [editing, setEditing] = React.useState<Partial<Record<CardKey, boolean>>>({});
   const [focus, setFocus] = React.useState<string | null>(null);
@@ -167,7 +171,12 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         {children}
         <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} />
         <div className="air-grid">
-          <AccountSettings email={email} no={1} />
+          {admin && (
+            <Letter id="calendar-feed" no={1} title="Members’ calendar" subtitle="Our events in your own calendar app">
+              <CalendarFeed userId={userId} />
+            </Letter>
+          )}
+          <AccountSettings email={email} no={admin ? 2 : 1} />
         </div>
       </main>
     );
@@ -187,8 +196,11 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <MembershipCard profile={profile} />
         <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
         <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
+        <Letter id="calendar-feed" no={8} title="Members’ calendar" subtitle="Our events in your own calendar app">
+          {approved || admin ? <CalendarFeed userId={userId} /> : <Locked applied={applied} declined={false} />}
+        </Letter>
         <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
-        <AccountSettings email={email} no={9} />
+        <AccountSettings email={email} no={10} />
         <SaveActions
           formId={PROFILE_FORM} dirty={dirty} pending={save.isPending} saved={saved} error={save.isError ? errorMessage(save.error) : null}
           onSubmit={submit} onPreview={preview}

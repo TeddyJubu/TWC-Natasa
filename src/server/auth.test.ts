@@ -269,6 +269,16 @@ describe("delete my account (POST /api/auth/delete-user)", () => {
     expect(db.prepare(`select event_uid, email from event_waitlist`).all().map((r) => ({ ...r }))).toEqual([{ event_uid: "evt1", email: "lena@x.test" }]);
   });
 
+  it("deletes her members' calendar link with her (0025)", async () => {
+    const rosa = await signedIn("rosa@x.test");
+    const lena = await signedIn("lena@x.test");
+    const feed = (user: string, hash: string) => db.prepare(`insert into calendar_feeds (user_id, token_hash) values (?, ?)`).run(user, hash);
+    feed(rosa.id, "a".repeat(64));
+    feed(lena.id, "b".repeat(64));
+    expect((await del(rosa.cookie, { password: "correct horse" })).status).toBe(200);
+    expect(db.prepare(`select user_id from calendar_feeds`).all().map((r) => ({ ...r }))).toEqual([{ user_id: lena.id }]);
+  });
+
   it("a password account needs its password: none or a wrong one deletes nothing", async () => {
     const rosa = await signedIn("rosa@x.test");
     db.prepare(`insert into applications (email, full_name) values ('rosa@x.test', 'Rosa')`).run();

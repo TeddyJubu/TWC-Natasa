@@ -6,6 +6,7 @@ import { renderWithQueries } from "@/test/dom";
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/calendar-feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { fake } from "@/test/fake-fns";
@@ -29,6 +30,7 @@ const Page = Route.options.component as React.ComponentType;
 const seed: [unknown[], unknown][] = [
   [["viewer"], { signedIn: true, member: true, admin: false }],
   [["profile", "u1"], { profile: { full_name: "Rosa", status: "approved", catalogue_number: 1 }, avatarUrl: undefined }],
+  [["calendar-feed", "u1"], { on: false, since: null }],
   [["cal", "member-events", { tab: "all", month: "2026-12", take: 100 }], { events: [event("e1", "Coffee Connections", "2026-12-05T15:00:00.000Z")], total: 1, categories: ["Coffee"], host: "Host" }],
 ];
 

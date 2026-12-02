@@ -20,6 +20,7 @@ vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns
 vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/calendar-feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@tanstack/react-router", async (orig) => ({
@@ -70,6 +71,7 @@ function renderAccount(
     [["rsvps", "u1", "plans"], []],
     [["booking", "u1"], null],
     [["intros", "u1", profile.neighborhood], intros],
+    [["calendar-feed", "u1"], { on: false, since: null }],
     ...extra,
   ]);
 }
@@ -218,13 +220,14 @@ describe("/account", () => {
     const locked = () => screen.getAllByText("Unlocks once you’re welcomed in");
     const joinLinks = () => screen.queryAllByRole("link", { name: /start your application/i });
 
-    it("gatherings, headshot and introductions show the locked panel, pointing at /join when she hasn't applied", () => {
+    it("gatherings, headshot, the members' calendar and introductions show the locked panel, pointing at /join when she hasn't applied", () => {
       renderAccount({ status: "pending", catalogue_number: null });
-      expect(locked()).toHaveLength(3);
-      for (const id of ["events", "headshot", "introductions"]) {
+      expect(locked()).toHaveLength(4);
+      for (const id of ["events", "headshot", "calendar-feed", "introductions"]) {
         expect(within(document.getElementById(id)!).getByText("Unlocks once you’re welcomed in")).toBeTruthy();
       }
-      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join"]);
+      expect(screen.queryByRole("button", { name: /subscribe to the members’ calendar/i })).toBeNull();
+      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join"]);
       expect(screen.queryByRole("button", { name: /request my session/i })).toBeNull();
     });
 
@@ -232,7 +235,58 @@ describe("/account", () => {
       const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
       act(() => queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })));
       await waitFor(() => expect(joinLinks()).toHaveLength(0));
-      expect(locked()).toHaveLength(3);
+      expect(locked()).toHaveLength(4);
+    });
+  });
+
+  describe("members' calendar", () => {
+    const URL_ONCE = "https://club.test/api/calendar/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.ics";
+    const feedCard = () => within(document.getElementById("calendar-feed")!);
+
+    it("says plainly who can see it and how slowly Google updates, then shows a new link once with Google and Apple or Outlook", async () => {
+      renderAccount();
+      expect(feedCard().getByText(/anyone with this link can see members’ events/i)).toBeTruthy();
+      expect(feedCard().getByText(/google may take up to a day to show a change/i)).toBeTruthy();
+      fake.results.push({ url: URL_ONCE }, { on: true, since: "2026-12-02T10:00:00Z" });
+      fireEvent.click(feedCard().getByRole("button", { name: "Subscribe to the members’ calendar" }));
+      await waitFor(() => expect((feedCard().getByLabelText(/shown once/i) as HTMLInputElement).value).toBe(URL_ONCE));
+      expect(fake.calls[0]).toEqual(["mintCalendarFeedFn"]);
+      expect(feedCard().getByRole("link", { name: /google calendar/i }).getAttribute("href"))
+        .toBe(`https://calendar.google.com/calendar/render?cid=${encodeURIComponent(URL_ONCE.replace("https:", "webcal:"))}`);
+      expect(feedCard().getByRole("link", { name: "Apple or Outlook" }).getAttribute("href")).toBe(URL_ONCE.replace("https:", "webcal:"));
+      expect(feedCard().getByRole("button", { name: "Get a new link" })).toBeTruthy();
+    });
+
+    it("a declined admin still gets the card, since admins may use the feed", () => {
+      renderAccount({ status: "declined" }, [], [], true);
+      expect(within(document.getElementById("calendar-feed")!).getByRole("button", { name: "Subscribe to the members’ calendar" })).toBeTruthy();
+    });
+
+    it("an existing link isn't shown again; Get a new link and Turn off each ask first", async () => {
+      renderAccount({}, [], [], false, [[["calendar-feed", "u1"], { on: true, since: "2026-11-30T10:00:00Z" }]]);
+      expect(feedCard().getByText(/your link is on \(since november 30, 2026\)/i)).toBeTruthy();
+      expect(feedCard().queryByRole("textbox")).toBeNull();
+      fireEvent.click(feedCard().getByRole("button", { name: "Get a new link" }));
+      const renew = await screen.findByRole("alertdialog");
+      expect(within(renew).getByText(/get a new link\?/i)).toBeTruthy();
+      expect(within(renew).getByText(/old link stops working at once/i)).toBeTruthy();
+      fake.results.push({ url: URL_ONCE }, { on: true, since: "2026-12-02T10:00:00Z" });
+      fireEvent.click(within(renew).getByRole("button", { name: "Get a new link" }));
+      await waitFor(() => expect((feedCard().getByLabelText(/shown once/i) as HTMLInputElement).value).toBe(URL_ONCE));
+      expect(fake.calls[0]).toEqual(["mintCalendarFeedFn"]);
+      fake.reset();
+      fireEvent.click(feedCard().getByRole("button", { name: "Turn off" }));
+      const dialog = await screen.findByRole("alertdialog");
+      expect(within(dialog).getByText(/turn off your calendar link\?/i)).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(fake.calls).toEqual([]);
+      fireEvent.click(feedCard().getByRole("button", { name: "Turn off" }));
+      fake.results.push(null, { on: false, since: null });
+      fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Turn off" }));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["turnOffCalendarFeedFn"]));
+      fireEvent.click(await feedCard().findByRole("button", { name: "Subscribe to the members’ calendar" }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
     });
   });
 

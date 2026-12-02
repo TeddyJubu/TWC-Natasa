@@ -2,12 +2,15 @@
 // category legend, then that month's program as colour-field rows. The events are the public calendar's (Cal, through
 // the same server function /events uses), drawn
 // inside the member frame; approved members and admins also get members-only events (listMemberEvents), and anyone else
-// signed in keeps the public list. The month lives in the URL; without one it opens where the next event is.
+// signed in keeps the public list. The month lives in the URL; without one it opens where the next event is. Members and
+// admins also get the members' calendar card (src/features/calendar-feed/) under the month.
 import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
+import { Letter } from "@/app/layout/app-ui";
 import { AirShell } from "@/features/account/AirShell";
+import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { MonthCalendar } from "@/features/cal/calendar";
 import { CategoryFilter, EventList } from "@/features/cal/events-ui";
 import { openingMonth } from "@/features/cal/event-state";
@@ -84,6 +87,11 @@ function CalendarPage() {
             {month && <MonthCalendar month={month} events={cal.events} onMonthChange={setMonth} going={going} hideTitle />}
             {cal.isPending ? <p role="status" className="mt-8 text-sm text-app-muted">Loading events…</p>
               : events.length > 0 && <div className="mt-10"><h2 className="sr-only">This month’s events</h2><EventList events={events} going={going} /></div>}
+            {canRsvp && (
+              <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app" className="mt-14 max-w-3xl">
+                <CalendarFeed userId={user.id} />
+              </Letter>
+            )}
           </section>
         </main>
       </AirShell>

@@ -49,6 +49,11 @@ describe("pinGate", () => {
     expect((await get("/f/../admin"))!.status).toBe(401);
   });
 
+  it("leaves the members' calendar feed open, since calendar apps send no cookie (its token is checked on every fetch)", async () => {
+    for (const path of ["/api/calendar/abc.ics", "/api/calendar/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.ics"]) expect(await get(path)).toBeNull();
+    for (const path of ["/api/calendar", "/api/calendarx/a.ics", "/calendar", "/_serverFn/open-calendarFeedFn"]) expect((await get(path))!.status).toBe(401);
+  });
+
   it("gives exactly the public functions a fixed id, and every other one the default", () => {
     expect(publicFnId({ filename: "src/features/forms/fns.ts", functionName: "openFormFn_createServerFn_handler" })).toBe("open-openFormFn");
     expect(publicFnId({ filename: "src/features/forms/fns.ts", functionName: "adminFormResponsesFn_createServerFn_handler" })).toBeUndefined();

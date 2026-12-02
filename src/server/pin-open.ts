@@ -7,7 +7,9 @@ export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/review", "/contact
 /** The body-taking routes those pages post to; `/api/forms/<slug>` and Better Auth's `/api/auth/*` by prefix. */
 // `/api/eve-tools` is the Eve service on this machine, which has no PIN cookie; every call needs its signed admin token.
 export const OPEN_APIS = new Set(["/api/applications", "/api/contact", "/api/partnerships", "/api/review", "/api/spotlight", "/api/eve-tools"]);
-const OPEN_PREFIXES = ["/f/", "/api/forms/", "/api/auth/", "/assets/"];
+// `/api/calendar/<token>.ics` is the members' private calendar feed: calendar apps send no cookie, and the token in the
+// path is the credential, checked on every request (src/features/calendar-feed/).
+const OPEN_PREFIXES = ["/f/", "/api/forms/", "/api/auth/", "/api/calendar/", "/assets/"];
 
 /**
  * The server functions those pages call in the browser (a client-side navigation runs their loaders). In a build each

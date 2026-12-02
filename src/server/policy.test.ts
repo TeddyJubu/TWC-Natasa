@@ -31,6 +31,7 @@ import { adminFormResponses, deleteAdminForm, formResponsesCsv, openForm, saveAd
 import { saveForm } from "@/features/forms/store";
 import { DEMO_FORMS } from "@/features/forms/fixtures";
 import { adminFormsState, publicFormState, setMembershipFormOpen } from "@/features/forms-state/forms-state.server";
+import { calendarFeedResponse, calendarFeedState, mintCalendarFeed, turnOffCalendarFeed } from "@/features/calendar-feed/calendar-feed.server";
 import { adminFormCopy, publicFormCopy, saveFormCopy } from "@/features/form-copy/copy.server";
 import { TINY } from "@/test/images";
 
@@ -544,6 +545,29 @@ describe("access rules (ported from the RLS checks)", () => {
     await reachesCal(() => listMemberEvents(as(F), {}));
     await reachesCal(() => listMemberEvents(as(A), {}));
   });
+  it("only members and admins mint, read or turn off a members' calendar link, and a link opens only while she is one", async () => {
+    for (const who of [anon(), as(C)]) {
+      throwsAccess(() => calendarFeedState(who));
+      throwsAccess(() => mintCalendarFeed(who));
+      throwsAccess(() => turnOffCalendarFeed(who));
+    }
+    for (const who of [F, A]) {
+      const { url } = mintCalendarFeed(as(who));
+      const file = url.slice(url.lastIndexOf("/") + 1);
+      expect(calendarFeedState(as(who)).on).toBe(true);
+      // A fake Cal: the owner's link reaches it and gets the feed; once turned off it is a 404 before Cal is asked.
+      await reachesCal(async () => expect((await calendarFeedResponse(db, file)).status).toBe(200));
+      turnOffCalendarFeed(as(who));
+      const network = vi.fn();
+      vi.stubGlobal("fetch", network);
+      try {
+        expect((await calendarFeedResponse(db, file)).status).toBe(404);
+        expect(network).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  });
   it("anon cannot read the members' gatherings or RSVP as a member", async () => {
     await refusedBeforeCal(() => memberGatherings(anon()));
     await refusedBeforeCal(() => memberRsvps(anon()));
@@ -737,6 +761,7 @@ async function serverFunctionNames(): Promise<string[]> {
     import("@/features/auth/fns"), import("@/features/members/fns"), import("@/features/events/fns"),
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
+    import("@/features/calendar-feed/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }
