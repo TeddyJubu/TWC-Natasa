@@ -100,7 +100,11 @@ ok "uploads-$day.tgz: $listed files"
 
 # The roster (canvas pages' members) is in the archive whenever the server has one; every photo it names must be there.
 if [[ -e $data/roster/roster.json ]]; then
-  photos=$(jq -r '.members // [] | map(.file // empty) | .[]' "$data/roster/roster.json") || fail "roster.json doesn't parse"
+  # The app shows only members whose file matches readRoster's FILE (roster.server.ts), so any other entry is lost.
+  bad=$(jq -r '.members // [] | map(select((.file | type) != "string" or (.file | test("^[a-z0-9-]+\\.webp$") | not)) | .name // "?") | .[]' "$data/roster/roster.json") \
+    || fail "roster.json doesn't parse"
+  [[ -z $bad ]] || fail "roster member(s) without a valid photo file name, so the site would drop them: $(tr '\n' ',' <<< "$bad")"
+  photos=$(jq -r '.members // [] | map(.file) | .[]' "$data/roster/roster.json")
   missing=0
   while IFS= read -r photo; do
     [[ -z $photo || -e $data/roster/$photo ]] || { echo "     missing roster photo $photo" >&2; missing=$((missing + 1)); }

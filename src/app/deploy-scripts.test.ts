@@ -276,6 +276,17 @@ describe("twc-natasa-backup", () => {
     expect(existsSync(join(backups, `cal-${today}.dump.tmp`))).toBe(false);
   });
 
+  it("rebuilds tonight's archive when the old unit made it without the roster", () => {
+    fake("rclone");
+    fakeDocker();
+    const { backups, env } = setup();
+    const tgz = join(backups, `uploads-${today}.tgz`);
+    expect(spawnSync("tar", ["-C", env.TWC_DATA_DIR, "-czf", tgz, "uploads"]).status).toBe(0);
+    expect(run("twc-natasa-backup", [], env).status).toBe(0);
+    expect(spawnSync("tar", ["-tzf", tgz], { encoding: "utf8" }).stdout).toContain("roster/roster.json");
+    expect(existsSync(`${tgz}.before-roster`)).toBe(true);
+  });
+
   it("clears a failed run's leftover .tmp files", () => {
     fake("rclone");
     fakeDocker();
@@ -355,6 +366,13 @@ describe("twc-natasa-restore-drill", () => {
     const empty = drill(copy(today, true, true, { photos: [] }), join(dir, "s4"));
     expect(empty.status, empty.out).toBe(0);
     expect(empty.out).toContain("ok   roster: roster.json parses, 0 photos present");
+
+    const noFile = copy(today, true, true, { photos: ["ada.webp"] });
+    writeFileSync(join(dir, "src/roster/roster.json"), JSON.stringify({ members: [{ name: "Ada", file: "ada.webp" }, { name: "Bea" }] }));
+    expect(spawnSync("tar", ["-C", join(dir, "src"), "-czf", join(noFile, `uploads-${today}.tgz`), "uploads", "roster"]).status).toBe(0);
+    const lostMember = drill(noFile, join(dir, "s5"));
+    expect(lostMember.status).toBe(1);
+    expect(lostMember.out).toContain("without a valid photo file name, so the site would drop them: Bea,");
 
     const none = drill(copy(today, true, true, null), join(dir, "s2"));
     expect(none.status, none.out).toBe(0);

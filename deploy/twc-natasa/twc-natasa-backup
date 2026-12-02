@@ -28,6 +28,10 @@ if [[ ! -e $db ]]; then
   [[ $check == ok ]] || { echo "$db.tmp failed quick_check: $check" >&2; exit 1; }
   mv "$db.tmp" "$db"
 fi
+# An archive from before the roster was backed up (the old unit, same name) was never sent off-site: rebuild it once.
+if [[ -e $uploads && -d $DATA/roster ]] && ! tar -tzf "$uploads" | grep -qx 'roster/roster.json'; then
+  mv "$uploads" "$uploads.before-roster"
+fi
 if [[ ! -e $uploads ]]; then
   # GNU tar exits 1 when a file changed while it was read; the archive still holds it.
   folders=(uploads); [[ -d $DATA/roster ]] && folders+=(roster)
@@ -46,7 +50,7 @@ dump_cal() {
 cal_ok=1
 dump_cal || { cal_ok=; rm -f "$cal.tmp"; echo "Cal database dump FAILED ($CAL_CONTAINER); the app's backup goes on" >&2; }
 
-find "$BACKUPS" -maxdepth 1 \( -name 'nightly-*.db' -o -name 'uploads-*.tgz' -o -name 'cal-*.dump' \) -mtime +30 -delete
+find "$BACKUPS" -maxdepth 1 \( -name 'nightly-*.db' -o -name 'uploads-*.tgz' -o -name 'uploads-*.tgz.before-roster' -o -name 'cal-*.dump' \) -mtime +30 -delete
 echo "local backup: $db, $uploads${cal_ok:+, $cal}"
 
 [[ -r $OFFSITE_ENV ]] || { echo "off-site copy not set up: can't read $OFFSITE_ENV" >&2; exit 1; }
