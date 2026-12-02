@@ -144,7 +144,7 @@ describe("GET /api/calendar/<token>.ics", () => {
     upcoming = Array.from({ length: 999 }, (_, i) => event(`e${i}`));
     const full = await fetchFeed(url);
     expect(full.status).toBe(200);
-    expect((await full.text()).match(/BEGIN:VEVENT/g)).toHaveLength(999);
+    expect((await full.text()).match(/BEGIN:VEVENT/g)).toHaveLength(1000); // and the past fixture's recent event
     clearCalCache();
     upcoming = Array.from({ length: 1001 }, (_, i) => event(`e${i}`));
     expect((await fetchFeed(url)).status).toBe(503);
