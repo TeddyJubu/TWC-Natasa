@@ -240,7 +240,7 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     expect(log("docker")).toContain("ARGS exec cal-postgres pg_dump -U cal -d cal -Fc");
     const call = log("rclone");
     expect(call).toMatch(/^ARGS copy \S+backups twcr2:bucket\/nightly /);
-    for (const flag of ["--immutable", "--checksum", "--max-age 7d", "--include nightly-*.db", "--include uploads-*.tgz", "--include cal-*.dump"]) expect(call).toContain(flag);
+    for (const flag of ["--immutable", "--checksum", "--s3-no-head", "--max-age 7d", "--include nightly-*.db", "--include uploads-*.tgz", "--include cal-*.dump"]) expect(call).toContain(flag);
     expect(call).not.toMatch(/sync|delete|move/);
 
     // A rerun keeps tonight's files as they are and only retries the copy.
