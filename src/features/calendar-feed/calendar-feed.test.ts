@@ -36,7 +36,9 @@ const network = vi.fn(async (input: string | URL) => {
   if (!calUp) return new Response("down", { status: 502 });
   const url = new URL(String(input));
   if (url.pathname.endsWith("/me")) return Response.json({ status: "success", data: { username: "twc", name: "TWC" } });
-  return Response.json({ status: "success", data: url.searchParams.get("period") === "past" ? past : upcoming });
+  const list = url.searchParams.get("period") === "past" ? past : upcoming;
+  const skip = Number(url.searchParams.get("skip") ?? 0);
+  return Response.json({ status: "success", data: list.slice(skip, skip + Number(url.searchParams.get("take") ?? list.length)) });
 });
 
 beforeEach(() => {
@@ -137,9 +139,15 @@ describe("GET /api/calendar/<token>.ics", () => {
     expect(ics).toContain("BEGIN:VTIMEZONE\r\nTZID:UTC\r\n");
   });
 
-  it("answers 503, never a cut-short calendar, when Cal has more than ten pages of a period", async () => {
-    upcoming = Array.from({ length: 100 }, (_, i) => event(`e${i}`));
-    expect((await fetchFeed(mintCalendarFeed(as(BEA)).url)).status).toBe(503);
+  it("pages through Cal, and answers 503, never a cut-short calendar, past ten pages of a period", async () => {
+    const url = mintCalendarFeed(as(BEA)).url;
+    upcoming = Array.from({ length: 999 }, (_, i) => event(`e${i}`));
+    const full = await fetchFeed(url);
+    expect(full.status).toBe(200);
+    expect((await full.text()).match(/BEGIN:VEVENT/g)).toHaveLength(999);
+    clearCalCache();
+    upcoming = Array.from({ length: 1001 }, (_, i) => event(`e${i}`));
+    expect((await fetchFeed(url)).status).toBe(503);
   });
 
   it("gives the 404 when the link is replaced while Cal is answering", async () => {
