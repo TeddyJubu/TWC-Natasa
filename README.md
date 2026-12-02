@@ -529,7 +529,7 @@ cd /opt/twc-natasa
 cp /usr/local/sbin/twc-natasa-deploy /usr/local/sbin/twc-natasa-deploy.before-alert-$(date -u +%Y%m%dT%H%M%SZ)
 install -m 755 deploy/twc-natasa/twc-natasa-alert deploy/twc-natasa/twc-natasa-deploy /usr/local/sbin/
 cp /etc/systemd/system/twc-natasa-deploy.service /etc/systemd/system/twc-natasa-deploy.service.before-timeout-$(date -u +%Y%m%dT%H%M%SZ)
-systemd-analyze verify deploy/twc-natasa/twc-natasa-deploy.service
+systemd-analyze verify deploy/twc-natasa/twc-natasa-deploy.service || exit 1
 install -m 644 deploy/twc-natasa/twc-natasa-alert@.service deploy/twc-natasa/twc-natasa-deploy.service /etc/systemd/system/
 install -D -m 644 deploy/twc-natasa/twc-natasa.service.d/50-alert.conf /etc/systemd/system/twc-natasa.service.d/50-alert.conf
 systemctl daemon-reload
