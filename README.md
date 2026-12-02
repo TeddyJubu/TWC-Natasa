@@ -450,7 +450,7 @@ docker rm -f cal-drill
    `nightly/`, delete objects 31 days after upload).
 3. *Token*: R2 → Manage API tokens → Create API token: Object Read & Write, applied to `twc-natasa-backups` only. Keep
    its Access Key ID and Secret Access Key, and the S3 endpoint `https://ACCOUNT_ID.r2.cloudflarestorage.com`.
-4. *VPS*: `apt-get install -y rclone`, then `install -m 600 -o root -g root deploy/twc-natasa/offsite.env.example
+4. *VPS*: `apt-get install -y rclone jq` (`jq` is there already; the drill reads `roster.json` with it), then `install -m 600 -o root -g root deploy/twc-natasa/offsite.env.example
    /etc/twc-natasa/offsite.env` from `/opt/twc-natasa` and fill in the values with an editor (never `echo`, which keeps
    them in the shell history). Check: `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsf
    "twcr2:$TWC_OFFSITE_BUCKET" --s3-no-check-bucket'` exits 0.

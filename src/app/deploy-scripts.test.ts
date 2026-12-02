@@ -84,6 +84,8 @@ describe("twc-natasa-alert", { timeout: 30_000 }, () => {
   };
   // Logs curl's stdin (its config) too, keeps each JSON payload, and answers like Cloudflare.
   const curlOk = () => `cat >> "$log"\nfor a in "$@"; do case $a in @*) cat "$(printf %s "$a" | cut -c2-)" >> "${dir}/payloads";; esac; done\necho '{"success":true}'`;
+  // As root the script reads the admins through runuser: a pass-through stand-in, so these tests run as any user.
+  beforeEach(() => fake("runuser", `shift 3\nexec "$@"`));
   const payloads = () => readFileSync(join(dir, "payloads"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 
   it("emails each ADMIN_ALERT_TO address, with the token only on curl's stdin", () => {
@@ -121,6 +123,7 @@ describe("twc-natasa-alert", { timeout: 30_000 }, () => {
   it("reads the admins as the app's user when run as root", () => {
     fake("curl", curlOk());
     fake("runuser", `[ "$1" = -u ] && [ "$3" = -- ] || exit 9\nshift 3\nexec "$@"`);
+    rmSync(join(dir, "runuser.log"), { force: true });
     const env = appEnv(`${TOKEN_NAME}=${TOKEN}`);
     fixtureDb(env.TWC_DB);
     const r = run("twc-natasa-alert", ["x", "y"], { ...env, TWC_RUN_AS: "www-data" });
