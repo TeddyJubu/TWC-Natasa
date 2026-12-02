@@ -528,7 +528,9 @@ Install (as root, after this is deployed):
 cd /opt/twc-natasa
 cp /usr/local/sbin/twc-natasa-deploy /usr/local/sbin/twc-natasa-deploy.before-alert-$(date -u +%Y%m%dT%H%M%SZ)
 install -m 755 deploy/twc-natasa/twc-natasa-alert deploy/twc-natasa/twc-natasa-deploy /usr/local/sbin/
-install -m 644 deploy/twc-natasa/twc-natasa-alert@.service /etc/systemd/system/
+cp /etc/systemd/system/twc-natasa-deploy.service /etc/systemd/system/twc-natasa-deploy.service.before-timeout-$(date -u +%Y%m%dT%H%M%SZ)
+systemd-analyze verify deploy/twc-natasa/twc-natasa-deploy.service || exit 1
+install -m 644 deploy/twc-natasa/twc-natasa-alert@.service deploy/twc-natasa/twc-natasa-deploy.service /etc/systemd/system/
 install -D -m 644 deploy/twc-natasa/twc-natasa.service.d/50-alert.conf /etc/systemd/system/twc-natasa.service.d/50-alert.conf
 systemctl daemon-reload
 twc-natasa-alert "Test alert" "Testing the TWC alert email."
@@ -536,8 +538,10 @@ systemctl start twc-natasa-alert@check.service
 ```
 
 Check: the first prints `alert sent to N recipient(s)` and both emails arrive (the second as "check failed on …");
-`systemctl show twc-natasa -p OnFailure` names `twc-natasa-alert@twc-natasa.service.service`; the next deploy's journal
-still ends with `deployed <sha>`.
+`systemctl show twc-natasa -p OnFailure` names `twc-natasa-alert@twc-natasa.service.service`;
+`systemctl show twc-natasa-deploy -p TimeoutStartUSec` gives `40min` (the deploy script's lock wait plus its gate need
+it: under the old 20 minutes systemd could kill a run before its alert); the next deploy's journal still ends with
+`deployed <sha>` (or `already deployed <sha>`).
 
 **Uptime monitor** (the owner's account; nothing on the VPS). UptimeRobot's free plan: it checks every 5 minutes from
 outside, through Cloudflare like a visitor, so it also catches DNS, Cloudflare and Caddy failures. Cloudflare's own
