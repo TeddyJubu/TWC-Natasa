@@ -352,6 +352,10 @@ describe("twc-natasa-restore-drill", () => {
     expect(missing.status).toBe(1);
     expect(missing.out).toContain("missing roster photo bea.webp");
 
+    const empty = drill(copy(today, true, true, { photos: [] }), join(dir, "s4"));
+    expect(empty.status, empty.out).toBe(0);
+    expect(empty.out).toContain("ok   roster: roster.json parses, 0 photos present");
+
     const none = drill(copy(today, true, true, null), join(dir, "s2"));
     expect(none.status, none.out).toBe(0);
     expect(none.out).toContain("roster: none in this backup (the server has none)");
