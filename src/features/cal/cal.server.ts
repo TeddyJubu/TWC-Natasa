@@ -175,20 +175,25 @@ const toAdminEvent = (db: DB, business?: string | null) => {
   });
 };
 
+/** Lists that stopped at MAX_PAGES with more left: fine for a page of results, never for the members' feed. */
+const truncated = new WeakSet<RawEvent[]>();
 /** Every event of a period: the API returns at most 100 at a time. */
 async function period(acc: Account, name: EventTab): Promise<RawEvent[]> {
   const out: RawEvent[] = [];
   for (let page = 0; page < MAX_PAGES; page++) {
     const batch = await call<RawEvent[]>(acc, "community-events", { query: { period: name, take: PAGE, skip: page * PAGE } });
     out.push(...batch);
-    if (batch.length < PAGE) break;
+    if (batch.length < PAGE) return out;
   }
+  truncated.add(out);
   return out;
 }
 const allEvents = (acc: Account) =>
   cached(`${acc.name ?? ""}:events`, async () => {
     const [upcoming, past] = await Promise.all([period(acc, "upcoming"), period(acc, "past")]);
-    return [...new Map([...upcoming, ...past].map((e) => [e.uid, e])).values()];
+    const all = [...new Map([...upcoming, ...past].map((e) => [e.uid, e])).values()];
+    if (truncated.has(upcoming) || truncated.has(past)) truncated.add(all);
+    return all;
   });
 
 export const isPast = (e: Pick<CalEvent, "endTime">, now = Date.now()) => Date.parse(e.endTime) <= now;
@@ -255,12 +260,19 @@ export const FEED_DAYS = 30;
  * The members' private feed (/api/calendar/<token>.ics, src/features/calendar-feed/): public and members-only events of
  * the club's calendar that ended at most FEED_DAYS ago, cancelled ones included (the feed marks them), oldest first;
  * never a link-only one. `actor` is the link's owner, so a link whose owner is no longer approved is refused here too.
- * Cal down throws its 503: the caller must never answer with an empty calendar, which would wipe members' copies.
+ * Calendar apps delete whatever a refresh stops listing, so the feed answers 503 rather than an incomplete calendar:
+ * Cal down (with nothing cached) throws its 503, and so does a list cut short at MAX_PAGES. It does use the same
+ * 60-second list cache as every page: a copy up to a minute old is complete, so at worst a change shows on the next
+ * refresh (Google's own refresh takes hours), whereas a cut-short list would remove members' events from their calendars.
  */
 export async function memberFeedEvents({ db, actor }: Ctx, now = Date.now()): Promise<CalEvent[]> {
   requireMember(db, actor);
   const acc = account();
   const events = await allEvents(acc);
+  if (truncated.has(events)) {
+    console.error("[cal] the members' feed needs every event, and Cal has more than MAX_PAGES pages");
+    throw unavailable();
+  }
   const show = forMembers(membersOnlyUids(db));
   const outside = outsideRsvps(db);
   const from = now - FEED_DAYS * 86_400_000;

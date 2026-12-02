@@ -123,6 +123,8 @@ export function buildCalendar(entries: CalendarEntry[], { name, now = new Date()
       ...(entry.url ? [`URL:${entry.url}`] : []),
       "END:VEVENT",
     ]),
+    // RFC 5545 wants at least one component: with no events (a healthy, empty feed) a UTC time zone stands in.
+    ...(entries.length ? [] : ["BEGIN:VTIMEZONE", "TZID:UTC", "BEGIN:STANDARD", "DTSTART:19700101T000000", "TZOFFSETFROM:+0000", "TZOFFSETTO:+0000", "END:STANDARD", "END:VTIMEZONE"]),
     "END:VCALENDAR",
   ];
   return `${lines.map(fold).join("\r\n")}\r\n`;

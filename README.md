@@ -370,7 +370,8 @@ and for Apple or Outlook, and keeps only its SHA-256 (`calendar_feeds`, migratio
 "Turn off" deletes it; deleting her account deletes it too. The feed holds public and members-only events from 30 days
 back, cancelled ones marked cancelled, never a Link only one. Every fetch checks that the link's owner is still an
 approved member or admin, so it stops the moment she isn't; any link that doesn't open gets the same 404. If Cal can't be
-read the feed answers 503, so calendar apps keep their last copy instead of emptying it. Google refreshes a subscribed
+read, or would list more than 1,000 events in a period, the feed answers 503, so calendar apps keep their last copy
+instead of losing events. It shares the pages' one-minute cache, so a change can take a minute longer to reach it. Google refreshes a subscribed
 calendar on its own schedule, up to a day; the card says so.
 
 The token is in the path, so it must not reach a log. The app logs no request paths. **Rollout step for the owner**

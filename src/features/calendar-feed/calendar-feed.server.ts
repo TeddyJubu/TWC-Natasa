@@ -9,7 +9,7 @@ import { buildCalendar } from "@/features/cal/time";
 import type { Ctx } from "@/server/context.server";
 import { now, type DB } from "@/server/db";
 import { appUrl } from "@/server/email";
-import { AccessError, requireMember } from "@/server/guard";
+import { AccessError, isAdmin, isMember, requireMember } from "@/server/guard";
 
 export type CalendarFeedState = { on: boolean; since: string | null };
 
@@ -49,10 +49,11 @@ const notFound = () => new Response("Not found.\n", { status: 404, headers: { ..
 /** GET /api/calendar/<file>: the feed for a live link whose owner is an approved member or admin; otherwise one 404. */
 export async function calendarFeedResponse(db: DB, file: string, head = false): Promise<Response> {
   const token = TOKEN_FILE.exec(file)?.[1];
-  const owner = token
+  const ownerOf = () => token
     ? (db.prepare(`select u.id, u.email from calendar_feeds f join "user" u on u.id = f.user_id where f.token_hash = ?`).get(hashToken(token)) as
       { id: string; email: string } | undefined)
     : undefined;
+  const owner = ownerOf();
   if (!owner) return notFound();
   let events;
   try {
@@ -65,6 +66,8 @@ export async function calendarFeedResponse(db: DB, file: string, head = false): 
       status: 503, headers: { ...HEADERS, "Content-Type": "text/plain; charset=utf-8", "Retry-After": "600" },
     });
   }
+  // Cal can take seconds: a link replaced or turned off, or a membership ended, meanwhile still gets the 404.
+  if (ownerOf()?.id !== owner.id || !(isMember(db, owner.id) || isAdmin(db, owner.id))) return notFound();
   const base = appUrl();
   const body = buildCalendar(
     events.map((e) => ({

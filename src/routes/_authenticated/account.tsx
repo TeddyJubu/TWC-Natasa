@@ -171,7 +171,12 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         {children}
         <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} />
         <div className="air-grid">
-          <AccountSettings email={email} no={1} />
+          {admin && (
+            <Letter id="calendar-feed" no={1} title="Members’ calendar" subtitle="Our events in your own calendar app">
+              <CalendarFeed userId={userId} />
+            </Letter>
+          )}
+          <AccountSettings email={email} no={admin ? 2 : 1} />
         </div>
       </main>
     );

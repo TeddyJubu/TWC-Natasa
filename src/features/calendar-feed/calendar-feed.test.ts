@@ -128,18 +128,46 @@ describe("GET /api/calendar/<token>.ics", () => {
     expect(ics).not.toContain("Long ago");
   });
 
+  it("with no event to list, is still a valid calendar (one component), not an error", async () => {
+    upcoming = []; past = [];
+    const res = await fetchFeed(mintCalendarFeed(as(BEA)).url);
+    expect(res.status).toBe(200);
+    const ics = await res.text();
+    expect(ics).not.toContain("BEGIN:VEVENT");
+    expect(ics).toContain("BEGIN:VTIMEZONE\r\nTZID:UTC\r\n");
+  });
+
+  it("answers 503, never a cut-short calendar, when Cal has more than ten pages of a period", async () => {
+    upcoming = Array.from({ length: 100 }, (_, i) => event(`e${i}`));
+    expect((await fetchFeed(mintCalendarFeed(as(BEA)).url)).status).toBe(503);
+  });
+
+  it("gives the 404 when the link is replaced while Cal is answering", async () => {
+    const url = mintCalendarFeed(as(BEA)).url;
+    network.mockImplementationOnce(async (input: string | URL) => {
+      mintCalendarFeed(as(BEA));
+      return Response.json({ status: "success", data: new URL(String(input)).searchParams.get("period") === "past" ? past : upcoming });
+    });
+    expect((await fetchFeed(url)).status).toBe(404);
+  });
+
   it("works for an admin too", async () => {
     expect((await fetchFeed(mintCalendarFeed(as(ADMIN)).url)).status).toBe(200);
   });
 
   it("folds long lines at 75 octets without splitting a character, using the single-event download's writer", async () => {
-    const title = `Constellation supper — ${"Astoria’s long table ".repeat(8)}`;
-    upcoming = [event("long", { title, description: "é".repeat(120) })];
+    const title = `Constellation supper 🌙 — ${"Astoria’s long table 🌙 ".repeat(8)}`;
+    upcoming = [event("long", { title, description: "é😀".repeat(60) })];
     const raw = await (await fetchFeed(mintCalendarFeed(as(BEA)).url)).text();
-    for (const line of raw.split("\r\n")) expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
+    for (const line of raw.split("\r\n")) {
+      expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
+      // No line starts or ends inside a surrogate pair (U+FFFD would mean a split character).
+      expect(line).not.toMatch(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/);
+      expect(line).not.toContain("\uFFFD");
+    }
     expect(raw).toMatch(/\r\n /);
     expect(unfold(raw)).toContain(`SUMMARY:${title}`);
-    expect(unfold(raw)).toContain(`DESCRIPTION:${"é".repeat(120)}`);
+    expect(unfold(raw)).toContain(`DESCRIPTION:${"é😀".repeat(60)}`);
     const single = unfold(buildIcs({ uid: "long", title, startTime: at(1), endTime: at(1.1) }));
     expect(single).toContain(`SUMMARY:${title}`);
   });

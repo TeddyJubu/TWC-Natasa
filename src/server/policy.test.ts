@@ -553,11 +553,19 @@ describe("access rules (ported from the RLS checks)", () => {
     }
     for (const who of [F, A]) {
       const { url } = mintCalendarFeed(as(who));
+      const file = url.slice(url.lastIndexOf("/") + 1);
       expect(calendarFeedState(as(who)).on).toBe(true);
-      // Cal isn't set up in this suite: an owner who passes the check reaches it (503); anyone else is a 404 first.
-      expect((await calendarFeedResponse(db, url.slice(url.lastIndexOf("/") + 1))).status).toBe(503);
+      // A fake Cal: the owner's link reaches it and gets the feed; once turned off it is a 404 before Cal is asked.
+      await reachesCal(async () => expect((await calendarFeedResponse(db, file)).status).toBe(200));
       turnOffCalendarFeed(as(who));
-      expect((await calendarFeedResponse(db, url.slice(url.lastIndexOf("/") + 1))).status).toBe(404);
+      const network = vi.fn();
+      vi.stubGlobal("fetch", network);
+      try {
+        expect((await calendarFeedResponse(db, file)).status).toBe(404);
+        expect(network).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
     }
   });
   it("anon cannot read the members' gatherings or RSVP as a member", async () => {

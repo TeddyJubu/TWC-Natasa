@@ -257,10 +257,24 @@ describe("/account", () => {
       expect(feedCard().getByRole("button", { name: "Get a new link" })).toBeTruthy();
     });
 
+    it("a declined admin still gets the card, since admins may use the feed", () => {
+      renderAccount({ status: "declined" }, [], [], true);
+      expect(within(document.getElementById("calendar-feed")!).getByRole("button", { name: "Subscribe to the members’ calendar" })).toBeTruthy();
+    });
+
     it("an existing link isn't shown again; Get a new link and Turn off each ask first", async () => {
       renderAccount({}, [], [], false, [[["calendar-feed", "u1"], { on: true, since: "2026-11-30T10:00:00Z" }]]);
       expect(feedCard().getByText(/your link is on \(since november 30, 2026\)/i)).toBeTruthy();
       expect(feedCard().queryByRole("textbox")).toBeNull();
+      fireEvent.click(feedCard().getByRole("button", { name: "Get a new link" }));
+      const renew = await screen.findByRole("alertdialog");
+      expect(within(renew).getByText(/get a new link\?/i)).toBeTruthy();
+      expect(within(renew).getByText(/old link stops working at once/i)).toBeTruthy();
+      fake.results.push({ url: URL_ONCE }, { on: true, since: "2026-12-02T10:00:00Z" });
+      fireEvent.click(within(renew).getByRole("button", { name: "Get a new link" }));
+      await waitFor(() => expect((feedCard().getByLabelText(/shown once/i) as HTMLInputElement).value).toBe(URL_ONCE));
+      expect(fake.calls[0]).toEqual(["mintCalendarFeedFn"]);
+      fake.reset();
       fireEvent.click(feedCard().getByRole("button", { name: "Turn off" }));
       const dialog = await screen.findByRole("alertdialog");
       expect(within(dialog).getByText(/turn off your calendar link\?/i)).toBeTruthy();
