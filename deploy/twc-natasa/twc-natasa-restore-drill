@@ -111,7 +111,7 @@ if [[ -e $data/roster/roster.json ]]; then
   done <<< "$photos"
   [[ $missing -eq 0 ]] || fail "$missing roster photo(s) that roster.json names are missing"
   ok "roster: roster.json parses, $(grep -c . <<< "$photos" || true) photos present"
-elif [[ -d $LIVE/data/roster ]]; then
+elif [[ -e $LIVE/data/roster/roster.json ]]; then
   fail "the server has a roster but uploads-$day.tgz doesn't hold roster/roster.json"
 else
   ok "roster: none in this backup (the server has none)"

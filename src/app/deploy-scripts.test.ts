@@ -290,6 +290,18 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     expect(spawnSync("sqlite3", [db, "pragma quick_check"], { encoding: "utf8" }).stdout.trim()).toBe("ok");
   });
 
+  it("keeps today's pair when the roster folder has no roster.json", () => {
+    fake("rclone");
+    fakeDocker();
+    const { backups, env } = setup();
+    rmSync(join(env.TWC_DATA_DIR, "roster/roster.json"));
+    expect(run("twc-natasa-backup", [], env).status).toBe(0);
+    const before = statSync(join(backups, `uploads-${today}.tgz`)).mtimeMs;
+    expect(run("twc-natasa-backup", [], env).status).toBe(0);
+    expect(statSync(join(backups, `uploads-${today}.tgz`)).mtimeMs).toBe(before);
+    expect(existsSync(join(backups, `uploads-${today}.tgz.before-roster`))).toBe(false);
+  });
+
   it("clears a failed run's leftover .tmp files", () => {
     fake("rclone");
     fakeDocker();
@@ -382,6 +394,8 @@ describe("twc-natasa-restore-drill", { timeout: 30_000 }, () => {
     expect(none.out).toContain("roster: none in this backup (the server has none)");
 
     mkdirSync(join(dir, "live/data/roster"), { recursive: true });
+    expect(drill(copy(today, true, true, null), join(dir, "s6")).status).toBe(0);
+    writeFileSync(join(dir, "live/data/roster/roster.json"), "{}");
     const lost = drill(copy(today, true, true, null), join(dir, "s3"));
     expect(lost.status).toBe(1);
     expect(lost.out).toContain("the server has a roster but");
