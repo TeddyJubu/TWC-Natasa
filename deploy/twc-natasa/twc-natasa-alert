@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Emails the admins one plain-text alert through the Cloudflare Email Sending API, the same call as src/server/email.ts.
+#   twc-natasa-alert SUBJECT [BODY]   the body from stdin when BODY is left out (the deploy script)
+#   twc-natasa-alert --unit UNIT      "UNIT failed" (twc-natasa-alert@.service, from OnFailure=)
+# CF_EMAIL_ACCOUNT_ID, CF_EMAIL_API_TOKEN, EMAIL_FROM and ADMIN_ALERT_TO come from app.env, read here as data (never
+# sourced); without ADMIN_ALERT_TO, every admin account in the database, like notifyAdmins(). The token reaches curl
+# on stdin, never on a command line, and nothing here prints it.
+set -Eeuo pipefail
+
+readonly APP_ENV=${TWC_APP_ENV:-/etc/twc-natasa/app.env} DB=${TWC_DB:-/var/lib/twc-natasa/data/twc.db}
+readonly API=${TWC_CF_API:-https://api.cloudflare.com/client/v4}
+
+if [[ ${1-} == --unit ]]; then
+  unit=${2:?usage: twc-natasa-alert --unit UNIT}
+  subject="$unit failed on $(hostname)"
+  body="The systemd unit $unit failed on $(hostname) at $(date -u '+%Y-%m-%d %H:%M UTC').
+
+What happened: journalctl -u $unit -n 100
+Its state: systemctl status $unit"
+else
+  subject=${1:?usage: twc-natasa-alert SUBJECT [BODY]}
+  body=${2-$(cat)}
+fi
+# One line: no control character can reach the subject header.
+subject="[TWC] $(printf '%s' "$subject" | tr -s '\000-\037\177' ' ')"
+
+# The last KEY=value line in app.env, without surrounding quotes (systemd EnvironmentFile syntax).
+setting() {
+  local v
+  v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$APP_ENV" | tail -n 1)
+  v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
+  printf '%s' "$v"
+}
+[[ -r $APP_ENV ]] || { echo "alert not sent: can't read $APP_ENV" >&2; exit 1; }
+account=$(setting CF_EMAIL_ACCOUNT_ID) token=$(setting CF_EMAIL_API_TOKEN)
+from=$(setting EMAIL_FROM); from=${from:-info@thewomenscollective.club}
+[[ -n $account && -n $token ]] || { echo "alert not sent: CF_EMAIL_ACCOUNT_ID or CF_EMAIL_API_TOKEN is missing from $APP_ENV" >&2; exit 1; }
+
+recipients=$(setting ADMIN_ALERT_TO | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed '/^$/d')
+if [[ -z $recipients ]]; then
+  # As the app's user, so the WAL is read too and any -wal/-shm file it creates stays the app's (never root's). Not
+  # -readonly: that can't open a WAL database the app has closed (no -shm), which is when a crash-loop alert runs.
+  # TWC_RUN_AS forces it for a test that isn't root.
+  as_app=(); [[ $EUID -eq 0 || -n ${TWC_RUN_AS-} ]] && as_app=(runuser -u "${TWC_RUN_AS:-www-data}" --)
+  recipients=$(${as_app[@]+"${as_app[@]}"} sqlite3 "$DB" "select distinct u.email from \"user\" u join user_roles r on r.user_id = u.id where r.role = 'admin'" || true)
+fi
+[[ -n $recipients ]] || { echo "alert not sent: no ADMIN_ALERT_TO in $APP_ENV and no admin account in $DB" >&2; exit 1; }
+
+umask 077
+payload=$(mktemp)
+trap 'rm -f "$payload"' EXIT
+sent=0
+while IFS= read -r to; do
+  jq -nc --arg from "$from" --arg to "$to" --arg subject "$subject" --arg text "$body" \
+    '{from: $from, to: [$to], subject: $subject, text: $text}' > "$payload"
+  if printf 'header = "Authorization: Bearer %s"\n' "$token" \
+      | curl -sS --max-time 20 -K - -H 'Content-Type: application/json' --data-binary "@$payload" \
+        "$API/accounts/$account/email/sending/send" | jq -e '.success == true' > /dev/null; then
+    sent=$((sent + 1))
+  else
+    echo "alert to $to not sent" >&2
+  fi
+done <<< "$recipients"
+[[ $sent -gt 0 ]] || { echo "alert not sent to anyone" >&2; exit 1; }
+echo "alert sent to $sent recipient(s): $subject"

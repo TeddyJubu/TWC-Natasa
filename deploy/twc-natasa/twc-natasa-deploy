@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Deploys GitHub main to /opt/twc-natasa: runs every 5 min (twc-natasa-deploy.timer).
+# Gate: frozen install -> typecheck -> tests -> build. A failing gate leaves the running site alone.
+# A failed deploy emails the admins the commit and the failing step (twc-natasa-alert), once per commit.
+set -Eeuo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+readonly REPO=/opt/twc-natasa BRANCH=main
+readonly STATE_DIR=/var/lib/twc-natasa-deploy
+readonly DEPLOYED_SHA_FILE="$STATE_DIR/deployed-sha" FAILED_SHA_FILE="$STATE_DIR/failed-sha"
+readonly DB=/var/lib/twc-natasa/data/twc.db BACKUPS=/var/backups/twc-natasa
+readonly HEALTH_URL=http://172.18.0.1:8788/healthz
+
+umask 027
+mkdir -p "$STATE_DIR"
+exec 9>/run/lock/twc-natasa-deploy.lock
+flock -n 9 || { echo "another deployment is running"; exit 0; }
+cd "$REPO"
+
+# A problem that blocks every run (local changes, a failing fetch) emails once per streak, not every 5 minutes: the
+# marker is written only once the email has gone out, and removed when the problem has gone.
+alert_once() {
+  local marker="$STATE_DIR/$1" subject=$2 body=$3
+  [[ -e $marker ]] && return 0
+  if /usr/local/sbin/twc-natasa-alert "$subject" <<< "$body"; then
+    touch "$marker"
+  else
+    echo "the alert email did not go out; trying again next run" >&2
+  fi
+}
+
+if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+  echo "refusing to deploy: $REPO has local changes" >&2; git status --short >&2
+  alert_once local-changes "Deploys stopped: $REPO has local changes" "The deploy on $(hostname) refuses to run while $REPO has local changes, so nothing new will deploy. The running site is untouched.
+
+See them: cd $REPO && git status
+What happened: journalctl -u twc-natasa-deploy -n 50"
+  exit 1
+fi
+rm -f "$STATE_DIR/local-changes"
+
+if ! git fetch --prune origin "$BRANCH" || ! remote_sha="$(git rev-parse "origin/$BRANCH")"; then
+  echo "git fetch failed" >&2
+  alert_once fetch-failed "Deploys stopped: git fetch failed" "The deploy on $(hostname) can't fetch $BRANCH from GitHub (a credential, DNS or GitHub itself), so nothing new will deploy. The running site is untouched.
+
+What happened: journalctl -u twc-natasa-deploy -n 50
+This alert is sent once; the next one comes after a fetch has worked again."
+  exit 1
+fi
+rm -f "$STATE_DIR/fetch-failed"
+deployed_sha="$(sed -n 1p "$DEPLOYED_SHA_FILE" 2>/dev/null || true)"
+[[ "$deployed_sha" == "$remote_sha" ]] && { echo "already deployed $remote_sha"; exit 0; }
+# ponytail: a broken commit is tried once, not every 5 minutes; the next push retries.
+[[ "$(sed -n 1p "$FAILED_SHA_FILE" 2>/dev/null || true)" == "$remote_sha" ]] && { echo "skipping failed $remote_sha"; exit 0; }
+# One heavy job at a time on this small VPS (README: "Adding a project to the VPS").
+exec 8>/run/lock/vps-heavy.lock; flock -w 900 8 || { echo "VPS busy, trying again next run"; exit 0; }
+
+restarted=
+# Marks the commit failed and emails the admins; an email that doesn't go out is logged and never hides the failure.
+fail() {
+  local site="The running site was not touched: it still serves the last good deploy."
+  [[ -n $restarted ]] && site="twc-natasa.service was restarted on this commit, so the site may be down: README \"Rollback\"."
+  echo "$remote_sha" > "$FAILED_SHA_FILE"
+  echo "deploy of $remote_sha FAILED at: $1" >&2
+  /usr/local/sbin/twc-natasa-alert "Deploy of ${remote_sha:0:7} failed: $1" <<EOF || echo "the failure email did not go out" >&2
+The deploy of commit $remote_sha failed on $(hostname).
+https://github.com/teddyjubu/twc-natasa/commit/$remote_sha
+
+Failing step: $1
+
+$site
+
+What happened: journalctl -u twc-natasa-deploy -n 200
+This commit isn't tried again; the next push to main is.
+EOF
+}
+trap 'fail "$BASH_COMMAND"' ERR
+git merge --ff-only "origin/$BRANCH"
+bun install --frozen-lockfile
+bun run typecheck
+bun run test
+bun run build
+# The app runs as www-data: it reads everything, writes nothing here. Two commands, so either failing stops the deploy.
+chgrp -R www-data .
+chmod -R g+rX,o-rwx .
+
+# Migrations run when the server starts, so snapshot the database first (keep the newest 20).
+if [[ -f "$DB" ]]; then
+  sqlite3 "$DB" ".backup '$BACKUPS/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ)-${remote_sha:0:7}.db'"
+  ls -1t "$BACKUPS"/pre-deploy-*.db | tail -n +21 | xargs -r rm --
+fi
+
+restarted=1
+systemctl restart twc-natasa.service
+for _ in $(seq 1 30); do
+  if [[ "$(curl --max-time 5 -s -o /dev/null -w '%{http_code}' "$HEALTH_URL" || true)" == 200 ]]; then
+    echo "$remote_sha" > "$DEPLOYED_SHA_FILE"; echo "deployed $remote_sha"; exit 0
+  fi
+  sleep 1
+done
+trap - ERR
+systemctl --no-pager --full status twc-natasa.service >&2 || true
+fail "health check (GET /healthz did not answer 200 within 30 s)"
+exit 1

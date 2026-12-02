@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Restore drill: puts the newest off-site backup in a new scratch DATA_DIR and checks it. Never touches the live one.
+# Cal's dump of the same night is checked with pg_restore --list (in the cal-postgres container) but not restored:
+# a full Cal restore into a scratch Postgres is the manual step in README "Backup".
+#   twc-natasa-restore-drill [--from DIR] [--max-age-days N] [SCRATCH]
+# Without --from, it downloads the newest nightly-*.db and its uploads-*.tgz from R2 (credentials from
+# /etc/twc-natasa/offsite.env); --from DIR takes them from a folder instead (a local fixture, or a copy fetched by hand).
+# SCRATCH must be new or empty (default: a fresh /var/tmp/twc-restore-drill.*); the restored files are member data, so
+# remove it when you're done. Checks: the copy is at most N days old (default 2; N x 24 hours after 04:15 UTC on its
+# date), integrity_check is ok, user_version is set and not newer than the code's last migration, core row counts with
+# at least one admin, the uploads archive lists and unpacks, its roster.json parses and every photo it names is there
+# (and it has one whenever the server does), and the Cal dump lists. Exits non-zero on the first failed check.
+set -Eeuo pipefail
+
+readonly LIVE=${TWC_LIVE_DATA_DIR:-/var/lib/twc-natasa} OFFSITE_ENV=${TWC_OFFSITE_ENV:-/etc/twc-natasa/offsite.env}
+readonly MIGRATIONS=${TWC_MIGRATIONS:-/opt/twc-natasa/db/migrations} CAL_CONTAINER=${TWC_CAL_CONTAINER:-cal-postgres}
+from= max_age=2 scratch=
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --from) from=${2:?--from needs a folder}; shift 2 ;;
+    --max-age-days) max_age=${2:?--max-age-days needs a number}; shift 2 ;;
+    -*) echo "unknown option $1" >&2; exit 2 ;;
+    *) scratch=$1; shift ;;
+  esac
+done
+umask 077
+fail() { echo "FAIL $*" >&2; exit 1; }
+ok() { echo "ok   $*"; }
+
+if [[ -z $scratch ]]; then scratch=$(mktemp -d "${TMPDIR:-/var/tmp}/twc-restore-drill.XXXXXX"); fi
+mkdir -p "$scratch"
+scratch=$(cd "$scratch" && pwd -P)
+if [[ -d $LIVE ]]; then
+  live=$(cd "$LIVE" && pwd -P)
+  [[ $scratch/ == "$live"/* || $live/ == "$scratch"/* ]] && fail "$scratch overlaps the live data in $live"
+fi
+[[ -z $(ls -A "$scratch") ]] || fail "$scratch is not empty; give the drill a new folder"
+data="$scratch/data" download="$scratch/download"
+mkdir -p "$data" "$download"
+
+if [[ -n $from ]]; then
+  newest=$(cd "$from" && ls -1 nightly-*.db 2>/dev/null | sort | tail -n 1 || true)
+  [[ -n $newest ]] || fail "no nightly-*.db in $from"
+  day=${newest#nightly-}; day=${day%.db}
+  cp "$from/nightly-$day.db" "$download/"
+  for f in "uploads-$day.tgz" "cal-$day.dump"; do [[ -e $from/$f ]] && cp "$from/$f" "$download/"; done
+  echo "drill from $from, $newest"
+else
+  [[ -r $OFFSITE_ENV ]] || fail "can't read $OFFSITE_ENV"
+  set -a; . "$OFFSITE_ENV"; set +a
+  : "${TWC_OFFSITE_BUCKET:?TWC_OFFSITE_BUCKET is missing from $OFFSITE_ENV}"
+  remote="twcr2:$TWC_OFFSITE_BUCKET/nightly"
+  newest=$(rclone lsf "$remote" --include 'nightly-*.db' | sort | tail -n 1)
+  [[ -n $newest ]] || fail "no nightly-*.db in $remote"
+  day=${newest#nightly-}; day=${day%.db}
+  rclone copy "$remote" "$download" --include "nightly-$day.db" --include "uploads-$day.tgz" --include "cal-$day.dump" --s3-no-check-bucket
+  echo "drill from $remote, $newest"
+fi
+
+[[ $day =~ ^[0-9]{8}$ ]] || fail "unexpected backup name $newest"
+[[ $max_age =~ ^[0-9]+$ ]] || fail "--max-age-days must be a whole number of days, not $max_age"
+# Its age in hours from 04:15 UTC on its date, when the timer takes it.
+age=$(sqlite3 :memory: "select cast((julianday('now') - julianday('${day:0:4}-${day:4:2}-${day:6:2} 04:15')) * 24 as integer)")
+[[ $age =~ ^-?[0-9]+$ ]] || fail "couldn't work out the backup's age"
+[[ $age -le $((max_age * 24)) ]] || fail "the newest backup is from $day, $age hours old, more than $max_age days: the off-site copy has stopped"
+ok "newest backup is from $day ($age hours old)"
+
+cp "$download/nightly-$day.db" "$data/twc.db"
+integrity=$(sqlite3 "$data/twc.db" 'pragma integrity_check' 2>&1) || fail "integrity_check can't read it: $integrity"
+[[ $integrity == ok ]] || fail "integrity_check: $integrity"
+ok "integrity_check"
+
+version=$(sqlite3 "$data/twc.db" 'pragma user_version') || fail "can't read user_version"
+latest=$(ls -1 "$MIGRATIONS" 2>/dev/null | sed -n 's/^\([0-9]\{4\}\)_.*\.sql$/\1/p' | sort | tail -n 1 || true)
+[[ $version -gt 0 ]] || fail "user_version is 0: not a migrated TWC database"
+if [[ -n $latest ]]; then
+  [[ $version -le 10#$latest ]] || fail "user_version $version is newer than the last migration $latest in $MIGRATIONS"
+  ok "user_version $version (code is at $((10#$latest)))"
+else
+  ok "user_version $version ($MIGRATIONS not found, not compared)"
+fi
+
+for table in user user_roles profiles applications inbox_messages newsletter_subscribers; do
+  rows=$(sqlite3 "$data/twc.db" "select count(*) from \"$table\"") || fail "can't count $table"
+  ok "$table: $rows rows"
+done
+admins=$(sqlite3 "$data/twc.db" "select count(*) from user_roles where role = 'admin'") || fail "can't count admins"
+[[ $admins -gt 0 ]] || fail "no admin account: the restored site couldn't be administered"
+ok "$admins admin account(s)"
+
+archive="$download/uploads-$day.tgz"
+[[ -e $archive ]] || fail "no uploads-$day.tgz beside nightly-$day.db"
+entries=$(tar -tzf "$archive") || fail "uploads-$day.tgz doesn't list"
+grep -q '^uploads/' <<< "$entries" || fail "uploads-$day.tgz doesn't hold an uploads/ folder"
+listed=$(grep -c -v '/$' <<< "$entries" || true)
+tar -C "$data" -xzf "$archive"
+unpacked=$(find "$data" -type f ! -name 'twc.db*' | wc -l | tr -d ' ')
+[[ $unpacked -eq $listed ]] || fail "uploads-$day.tgz lists $listed files but $unpacked unpacked"
+ok "uploads-$day.tgz: $listed files"
+
+# The roster (canvas pages' members) is in the archive whenever the server has one; every photo it names must be there.
+if [[ -e $data/roster/roster.json ]]; then
+  # The app shows only members whose file matches readRoster's FILE (roster.server.ts), so any other entry is lost.
+  bad=$(jq -r '.members // [] | map(select((.file | type) != "string" or (.file | test("^[a-z0-9-]+\\.webp$") | not)) | .name // "?") | .[]' "$data/roster/roster.json") \
+    || fail "roster.json doesn't parse"
+  [[ -z $bad ]] || fail "roster member(s) without a valid photo file name, so the site would drop them: $(tr '\n' ',' <<< "$bad")"
+  photos=$(jq -r '.members // [] | map(.file) | .[]' "$data/roster/roster.json")
+  missing=0
+  while IFS= read -r photo; do
+    [[ -z $photo || -e $data/roster/$photo ]] || { echo "     missing roster photo $photo" >&2; missing=$((missing + 1)); }
+  done <<< "$photos"
+  [[ $missing -eq 0 ]] || fail "$missing roster photo(s) that roster.json names are missing"
+  ok "roster: roster.json parses, $(grep -c . <<< "$photos" || true) photos present"
+elif [[ -e $LIVE/data/roster/roster.json ]]; then
+  fail "the server has a roster but uploads-$day.tgz doesn't hold roster/roster.json"
+else
+  ok "roster: none in this backup (the server has none)"
+fi
+
+dump="$download/cal-$day.dump"
+[[ -e $dump ]] || fail "no cal-$day.dump beside nightly-$day.db: Cal's database wasn't backed up that night"
+toc=$(docker exec -i "$CAL_CONTAINER" pg_restore --list < "$dump") || fail "pg_restore --list can't read cal-$day.dump"
+tables=$(grep -c ' TABLE DATA ' <<< "$toc" || true)
+[[ $tables -gt 0 ]] || fail "cal-$day.dump holds no table data"
+ok "cal-$day.dump: $tables tables' data"
+
+echo "PASS restore drill: $data holds the $day backup. It is member data: rm -rf $scratch when you're done."
