@@ -359,7 +359,7 @@ Cal's database is backed up every night with the app (Backup: `/var/backups/twc-
 off-site to R2 and checked by the restore drill). By hand:
 
 ```sh
-docker exec cal-postgres pg_dump -U cal -d cal -Fc > /var/backups/twc-natasa/manual-cal-$(date +%F).dump
+(umask 077; docker exec cal-postgres pg_dump -U cal -d cal -Fc > /var/backups/twc-natasa/manual-cal-$(date +%F).dump)
 ```
 
 Restore into a stopped web and API: `docker exec -i cal-postgres pg_restore -U cal -d cal --clean --if-exists < <file>`.
@@ -391,8 +391,8 @@ Every night at 04:15 UTC `twc-natasa-backup.timer` runs `/usr/local/sbin/twc-nat
 (`deploy/twc-natasa/twc-natasa-backup`):
 
 1. **On the VPS**, in `/var/backups/twc-natasa`, kept 30 days: `nightly-YYYYMMDD.db` (SQLite's online backup, named only
-   after `quick_check` passes) and `uploads-YYYYMMDD.tgz` (without `uploads/covers/`, which the app downloads again from
-   each event's cover address), and `cal-YYYYMMDD.dump` (Cal's Postgres: `pg_dump -Fc` run inside `cal-postgres` over
+   after `quick_check` passes), `uploads-YYYYMMDD.tgz` (`uploads/` without `uploads/covers/`, which the app downloads
+   again from each event's cover address, and `roster/`, the canvas pages' members, which exist nowhere else), and `cal-YYYYMMDD.dump` (Cal's Postgres: `pg_dump -Fc` run inside `cal-postgres` over
    its local socket, so no password is read, kept only once `pg_restore --list` reads it). One of each a day: a rerun
    keeps them and only retries what failed. A failed Cal dump still lets the app's files go off-site, then fails the run.
 2. **Off the VPS**: `rclone copy` of the last 7 days of all three to the `nightly/` folder of a Cloudflare R2 bucket. It copies,
@@ -402,7 +402,8 @@ Every night at 04:15 UTC `twc-natasa-backup.timer` runs `/usr/local/sbin/twc-nat
    lifecycle rule deletes it after 31.
 
 Any failure exits non-zero and `OnFailure=` emails the admins (Alerts). The pre-deploy snapshots stay on the VPS only.
-Not in it: Eve's conversations (`eve/.eve/.workflow-data`).
+Not in it: `DATA_DIR/demo-cache/` (demo portraits `scripts/seed-demo.ts` downloads again; gone at launch) and Eve's
+conversations (`eve/.eve/.workflow-data`). A failed run's `.tmp` files are cleared by the next one.
 
 Why R2 and rclone: the club's Cloudflare account already exists, R2 has no egress fees and has bucket locks, and rclone
 is one apt package (Ubuntu 24.04's 1.60 speaks R2) that checks each upload's hash. The key is an R2 token for this one
@@ -411,15 +412,18 @@ bucket, and lives only in root-only `/etc/twc-natasa/offsite.env`, read by the s
 By hand: `sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/manual-$(date +%F).db'"`.
 
 Restore: `systemctl stop twc-natasa`, copy the backup over `twc.db` (delete `twc.db-wal`/`-shm`), put the uploads
-back (`tar -C /var/lib/twc-natasa/data -xzf uploads-YYYYMMDD.tgz`), `chown -R www-data:www-data` the data folder,
+and the roster back (`tar -C /var/lib/twc-natasa/data -xzf uploads-YYYYMMDD.tgz`), `chown -R www-data:www-data` the data folder,
 `systemctl start twc-natasa`. From off-site, take the files from the restore drill's scratch folder. Cal: Cal
 scheduling → restore.
 
 **Restore drill.** `twc-natasa-restore-drill` (as root on the VPS) downloads the newest `nightly-*.db` and its
-`uploads-*.tgz` from R2 into a new `/var/tmp/twc-restore-drill.*/data`, a scratch `DATA_DIR`, and checks it: the copy
-is at most 2 days old (`--max-age-days N`), `integrity_check` is `ok`, `user_version` is set and not past the code's
+`uploads-*.tgz` and `cal-*.dump` from R2 into a new `/var/tmp/twc-restore-drill.*/download`, restores the first two into
+`…/data`, a scratch `DATA_DIR`, and checks them: the copy is at most 2 days old (`--max-age-days N`, counted in hours
+from 04:15 UTC on its date), `integrity_check` is `ok`, `user_version` is set and not past the code's
 last migration, row counts of `user`, `user_roles`, `profiles`, `applications`, `inbox_messages` and
-`newsletter_subscribers` with at least one admin, the uploads archive lists and unpacks every file, and the same night's
+`newsletter_subscribers` with at least one admin, the uploads archive lists and unpacks every file, its
+`roster/roster.json` parses and every photo it names is there (and the archive has a roster whenever the server does),
+and the same night's
 `cal-*.dump` lists with `pg_restore --list` (in `cal-postgres`) with table data in it. It refuses a
 folder inside the live `/var/lib/twc-natasa` or one that isn't empty, and ends with `PASS restore drill` or exits 1 on
 the first `FAIL`. The scratch folder is member data: `rm -rf` it after. Run it after installing, then once a quarter.
@@ -445,7 +449,7 @@ docker rm -f cal-drill
    (`keep-30-days`, prefix `nightly/`, retain 30 days); Object lifecycle rules → Add rule (`expire-31-days`, prefix
    `nightly/`, delete objects 31 days after upload).
 3. *Token*: R2 → Manage API tokens → Create API token: Object Read & Write, applied to `twc-natasa-backups` only. Keep
-   its Access Key ID and Secret Access Key, and the S3 endpoint `https://<account id>.r2.cloudflarestorage.com`.
+   its Access Key ID and Secret Access Key, and the S3 endpoint `https://ACCOUNT_ID.r2.cloudflarestorage.com`.
 4. *VPS*: `apt-get install -y rclone`, then `install -m 600 -o root -g root deploy/twc-natasa/offsite.env.example
    /etc/twc-natasa/offsite.env` from `/opt/twc-natasa` and fill in the values with an editor (never `echo`, which keeps
    them in the shell history). Check: `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsf
@@ -475,11 +479,11 @@ from `app.env` as data. The token reaches `curl` on its stdin, never a command l
 
 - **A failed deploy**: `twc-natasa-deploy` mails the commit, the failing step (`bun run test`, the health check, …) and
   whether the site was restarted, once per commit, like the retry rule; and a `git fetch` that fails (an expired
-  credential, DNS, GitHub), once per streak until a fetch works again. A deploy refused for local changes in
-  `/opt/twc-natasa` only logs, because it repeats every 5 minutes.
+  credential, DNS, GitHub) or a deploy refused for local changes in `/opt/twc-natasa`, once per streak (the next email
+  comes after it has cleared), since both repeat every 5 minutes.
 - **A failed backup or off-site copy**: `OnFailure=twc-natasa-alert@%n.service` on `twc-natasa-backup.service`.
 - **A crash loop**: the same on `twc-natasa.service` (`twc-natasa.service.d/50-alert.conf`). The app restarts itself, so
-  it fails only when systemd gives up on it.
+  it fails only when systemd gives up on it: 5 starts within 5 minutes, set in that drop-in.
 
 Install (as root, after this is deployed):
 
@@ -491,3 +495,36 @@ install -m 644 deploy/twc-natasa/twc-natasa-alert@.service /etc/systemd/system/
 install -D -m 644 deploy/twc-natasa/twc-natasa.service.d/50-alert.conf /etc/systemd/system/twc-natasa.service.d/50-alert.conf
 systemctl daemon-reload
 twc-natasa-alert "Test alert" "Testing the TWC alert email."
+systemctl start twc-natasa-alert@check.service
+```
+
+Check: the first prints `alert sent to N recipient(s)` and both emails arrive (the second as "check failed on …");
+`systemctl show twc-natasa -p OnFailure` names `twc-natasa-alert@twc-natasa.service.service`; the next deploy's journal
+still ends with `deployed <sha>`.
+
+**Uptime monitor** (the owner's account; nothing on the VPS). UptimeRobot's free plan: it checks every 5 minutes from
+outside, through Cloudflare like a visitor, so it also catches DNS, Cloudflare and Caddy failures. Cloudflare's own
+Health Checks need the Pro plan and probe the origin, not the visitor's path.
+
+1. Sign up at uptimerobot.com with the owner's email and confirm it (it becomes the alert contact).
+2. New monitor: type HTTP(s), name `TWC site`, URL `https://new.thewomenscollective.club/healthz`, interval 5 minutes,
+   alert the owner's email. `/healthz` answers `200 ok` only when the app is up and its database opens, and it is
+   open behind the PIN.
+3. Check: the monitor shows Up within 5 minutes; My Settings → the email contact → Test sends a test email.
+4. If it shows Down with 403 or 503 while the site works in a browser, Cloudflare's bot protection is challenging it: a
+   WAF skip rule for `/healthz` is a Cloudflare change for the owner to make.
+
+At launch (step 7), add a second monitor on `https://new.thewomenscollective.club/`.
+
+## First admin
+
+Admins can't be created from the app; the first one is added by hand, once:
+
+1. Sign up on the site and confirm the email.
+2. On the server: `sqlite3 /var/lib/twc-natasa/data/twc.db "insert into user_roles (user_id, role) select id, 'admin' from \"user\" where email = 'you@example.com';"`
+3. Reload `/account`. An **Admin** link to `/admin` now appears in the account nav.
+
+## CI
+
+`.github/workflows/check.yml` runs on pull requests and on pushes to any branch except `main`:
+`bun install --frozen-lockfile`, then typecheck, lint, test and build.

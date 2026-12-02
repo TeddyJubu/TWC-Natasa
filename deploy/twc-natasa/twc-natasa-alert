@@ -38,9 +38,11 @@ from=$(setting EMAIL_FROM); from=${from:-info@thewomenscollective.club}
 
 recipients=$(setting ADMIN_ALERT_TO | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed '/^$/d')
 if [[ -z $recipients ]]; then
-  # Read as the app's user, so the WAL is read too and any -shm file it creates stays the app's (never root's).
-  as_app=(); [[ $EUID -eq 0 ]] && as_app=(runuser -u www-data --)
-  recipients=$(${as_app[@]+"${as_app[@]}"} sqlite3 -readonly "$DB" "select distinct u.email from \"user\" u join user_roles r on r.user_id = u.id where r.role = 'admin'" || true)
+  # As the app's user, so the WAL is read too and any -wal/-shm file it creates stays the app's (never root's). Not
+  # -readonly: that can't open a WAL database the app has closed (no -shm), which is when a crash-loop alert runs.
+  # TWC_RUN_AS forces it for a test that isn't root.
+  as_app=(); [[ $EUID -eq 0 || -n ${TWC_RUN_AS-} ]] && as_app=(runuser -u "${TWC_RUN_AS:-www-data}" --)
+  recipients=$(${as_app[@]+"${as_app[@]}"} sqlite3 "$DB" "select distinct u.email from \"user\" u join user_roles r on r.user_id = u.id where r.role = 'admin'" || true)
 fi
 [[ -n $recipients ]] || { echo "alert not sent: no ADMIN_ALERT_TO in $APP_ENV and no admin account in $DB" >&2; exit 1; }
 

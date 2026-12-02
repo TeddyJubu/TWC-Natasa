@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Nightly backup (twc-natasa-backup.timer, 04:15 UTC). First on the VPS, in /var/backups/twc-natasa, kept 30 days:
-# nightly-YYYYMMDD.db (SQLite online backup, checked with quick_check) and uploads-YYYYMMDD.tgz (without
-# uploads/covers/, which the app downloads again), and cal-YYYYMMDD.dump (pg_dump -Fc of Cal's database, through the
-# cal-postgres container's own local socket, so no password is read here; kept only once pg_restore --list reads it).
-# A failed Cal dump doesn't stop the app's copies or the off-site copy; the script still exits non-zero. Then off the VPS: `rclone copy` of the last 7 days of both to
+# nightly-YYYYMMDD.db (SQLite online backup, checked with quick_check), uploads-YYYYMMDD.tgz (DATA_DIR's uploads/
+# without uploads/covers/, which the app downloads again, and roster/, the canvas pages' members, when it exists), and
+# cal-YYYYMMDD.dump (pg_dump -Fc of Cal's database, through the cal-postgres container's own local socket, so no
+# password is read here; kept only once pg_restore --list reads it). Left out of DATA_DIR: demo-cache/ (seed-demo.ts
+# downloads it again; it goes at launch). A failed Cal dump doesn't stop the app's copies or the off-site copy; the
+# script still exits non-zero. Then off the VPS: `rclone copy` of the last 7 days of all three to
 # R2 (twcr2:<bucket>/nightly/), which never deletes anything here or there; R2's bucket lock keeps each object 30 days
 # and its lifecycle rule removes it after 31 (README "Backup"). Credentials: only /etc/twc-natasa/offsite.env.
 # Any failure exits non-zero, so OnFailure= emails the admins (twc-natasa-alert@.service).
@@ -14,6 +16,8 @@ readonly OFFSITE_ENV=${TWC_OFFSITE_ENV:-/etc/twc-natasa/offsite.env} CAL_CONTAIN
 trap 'echo "backup FAILED at: $BASH_COMMAND" >&2' ERR
 umask 077
 
+# A run that failed half-way leaves a .tmp; nothing else writes here at 04:15, so tonight's run clears them.
+find "$BACKUPS" -maxdepth 1 -name '*.tmp' -delete
 day=$(date -u +%Y%m%d)
 db="$BACKUPS/nightly-$day.db" uploads="$BACKUPS/uploads-$day.tgz"
 
@@ -26,7 +30,8 @@ if [[ ! -e $db ]]; then
 fi
 if [[ ! -e $uploads ]]; then
   # GNU tar exits 1 when a file changed while it was read; the archive still holds it.
-  tar -C "$DATA" -czf "$uploads.tmp" --exclude=uploads/covers uploads || [[ $? -eq 1 ]]
+  folders=(uploads); [[ -d $DATA/roster ]] && folders+=(roster)
+  tar -C "$DATA" -czf "$uploads.tmp" --exclude=uploads/covers "${folders[@]}" || [[ $? -eq 1 ]]
   mv "$uploads.tmp" "$uploads"
 fi
 

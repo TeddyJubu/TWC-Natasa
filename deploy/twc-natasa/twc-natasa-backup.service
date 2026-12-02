@@ -1,5 +1,5 @@
 [Unit]
-Description=Nightly backup of the TWC app database and uploads, and its off-site copy to R2
+Description=Nightly backup of the TWC app database, uploads and Cal's database, and its off-site copy to R2
 Wants=network-online.target
 After=network-online.target
 OnFailure=twc-natasa-alert@%n.service
@@ -12,3 +12,6 @@ ExecStart=/usr/local/sbin/twc-natasa-backup
 TimeoutStartSec=1h
 Nice=10
 IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full

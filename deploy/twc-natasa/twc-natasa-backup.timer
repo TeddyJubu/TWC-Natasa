@@ -2,7 +2,7 @@
 Description=Back up the TWC app every night
 
 [Timer]
-OnCalendar=*-*-* 04:15:00
+OnCalendar=*-*-* 04:15:00 UTC
 Persistent=true
 
 [Install]

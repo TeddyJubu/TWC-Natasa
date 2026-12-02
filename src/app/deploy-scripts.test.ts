@@ -54,10 +54,19 @@ function fixtureDb(path: string, admin = true) {
   db.close();
 }
 
-function uploadsArchive(folder: string, archive: string) {
+/** An uploads archive like the backup's: uploads/, and roster/ naming `photos` (which are written unless `missing`). */
+function uploadsArchive(folder: string, archive: string, roster: { photos: string[]; missing?: string } | null = { photos: ["ada.webp"] }) {
+  rmSync(folder, { recursive: true, force: true });
   mkdirSync(join(folder, "uploads/avatars/u1"), { recursive: true });
   writeFileSync(join(folder, "uploads/avatars/u1/a.webp"), "x");
-  expect(spawnSync("tar", ["-C", folder, "-czf", archive, "uploads"]).status).toBe(0);
+  const parts = ["uploads"];
+  if (roster) {
+    mkdirSync(join(folder, "roster"));
+    writeFileSync(join(folder, "roster/roster.json"), JSON.stringify({ members: roster.photos.map((file) => ({ name: file, file })) }));
+    for (const p of roster.photos) if (p !== roster.missing) writeFileSync(join(folder, "roster", p), "p");
+    parts.push("roster");
+  }
+  expect(spawnSync("tar", ["-C", folder, "-czf", archive, ...parts]).status).toBe(0);
 }
 
 describe("deploy/twc-natasa scripts", () => {
@@ -107,6 +116,17 @@ describe("twc-natasa-alert", () => {
     expect(mail.to).toEqual(["ada@example.com"]);
     expect(mail.subject).toMatch(/^\[TWC\] twc-natasa-backup\.service failed on /);
     expect(mail.text).toContain("journalctl -u twc-natasa-backup.service");
+  });
+
+  it("reads the admins as the app's user when run as root", () => {
+    fake("curl", curlOk());
+    fake("runuser", `[ "$1" = -u ] && [ "$3" = -- ] || exit 9\nshift 3\nexec "$@"`);
+    const env = appEnv(`${TOKEN_NAME}=${TOKEN}`);
+    fixtureDb(env.TWC_DB);
+    const r = run("twc-natasa-alert", ["x", "y"], { ...env, TWC_RUN_AS: "www-data" });
+    expect(r.status, r.out).toBe(0);
+    expect(log("runuser")).toContain(`ARGS -u www-data -- sqlite3 ${env.TWC_DB} `);
+    expect(payloads()[0].to).toEqual(["ada@example.com"]);
   });
 
   it("fails without the email settings, or when Cloudflare refuses", () => {
@@ -164,10 +184,17 @@ describe("twc-natasa-deploy", () => {
     expect(existsSync(join(dir, "state/fetch-failed"))).toBe(false);
   });
 
+  it("emails once while the checkout has local changes", () => {
+    const go = deploy('[ "$1" = status ] && echo " M server.mjs"; exit 0');
+    expect(go().status).toBe(1);
+    expect(go().status).toBe(1);
+    expect(log("alert").match(/^SUBJECT Deploys stopped: .* has local changes$/gm)).toHaveLength(1);
+  });
+
   it("keeps trying the fetch-failure email until one goes out", () => {
     const go = deploy('[ "$1" = fetch ] && exit 128; exit 0');
     fake("alert", `printf 'SUBJECT %s\\n' "$1" >> "$log"; exit 1`);
-    expect(go().out).toContain("the failure email did not go out");
+    expect(go().out).toContain("the alert email did not go out");
     expect(existsSync(join(dir, "state/fetch-failed"))).toBe(false);
     go();
     expect(log("alert").match(/^SUBJECT/gm)).toHaveLength(2);
@@ -182,6 +209,11 @@ describe("twc-natasa-backup", () => {
     mkdirSync(backups);
     writeFileSync(join(data, "uploads/avatars/a.webp"), "a");
     writeFileSync(join(data, "uploads/covers/c.webp"), "c");
+    mkdirSync(join(data, "roster"));
+    writeFileSync(join(data, "roster/roster.json"), '{"members":[{"name":"Ada","file":"ada.webp"}]}');
+    writeFileSync(join(data, "roster/ada.webp"), "r");
+    mkdirSync(join(data, "demo-cache"));
+    writeFileSync(join(data, "demo-cache/d.webp"), "d");
     fixtureDb(join(data, "twc.db"));
     writeFileSync(join(dir, "offsite.env"), "TWC_OFFSITE_BUCKET=bucket\n");
     return { backups, env: { TWC_DATA_DIR: data, TWC_BACKUPS: backups, TWC_OFFSITE_ENV: join(dir, "offsite.env") } };
@@ -198,6 +230,9 @@ describe("twc-natasa-backup", () => {
     const listed = spawnSync("tar", ["-tzf", tgz], { encoding: "utf8" }).stdout;
     expect(listed).toContain("uploads/avatars/a.webp");
     expect(listed).not.toContain("covers");
+    expect(listed).toContain("roster/roster.json");
+    expect(listed).toContain("roster/ada.webp");
+    expect(listed).not.toContain("demo-cache");
     expect(readFileSync(join(backups, `cal-${today}.dump`), "utf8")).toBe("PGDMP fixture");
     expect(log("docker")).toContain("ARGS exec cal-postgres pg_dump -U cal -d cal -Fc");
     const call = log("rclone");
@@ -240,16 +275,25 @@ describe("twc-natasa-backup", () => {
     expect(existsSync(join(backups, `cal-${today}.dump`))).toBe(false);
     expect(existsSync(join(backups, `cal-${today}.dump.tmp`))).toBe(false);
   });
+
+  it("clears a failed run's leftover .tmp files", () => {
+    fake("rclone");
+    fakeDocker();
+    const { backups, env } = setup();
+    writeFileSync(join(backups, "uploads-20200101.tgz.tmp"), "half");
+    expect(run("twc-natasa-backup", [], env).status).toBe(0);
+    expect(existsSync(join(backups, "uploads-20200101.tgz.tmp"))).toBe(false);
+  });
 });
 
 describe("twc-natasa-restore-drill", () => {
   beforeEach(() => fakeDocker());
-  const copy = (day = today, admin = true, cal = true) => {
+  const copy = (day = today, admin = true, cal = true, roster?: Parameters<typeof uploadsArchive>[2]) => {
     const from = join(dir, "offsite");
     rmSync(from, { recursive: true, force: true });
     mkdirSync(from, { recursive: true });
     fixtureDb(join(from, `nightly-${day}.db`), admin);
-    uploadsArchive(join(dir, "src"), join(from, `uploads-${day}.tgz`));
+    uploadsArchive(join(dir, "src"), join(from, `uploads-${day}.tgz`), roster);
     if (cal) writeFileSync(join(from, `cal-${day}.dump`), "PGDMP fixture");
     return from;
   };
@@ -262,7 +306,8 @@ describe("twc-natasa-restore-drill", () => {
     expect(r.out).toContain("ok   integrity_check");
     expect(r.out).toMatch(/ok {3}user_version \d+ \(code is at \d+\)/);
     expect(r.out).toContain("ok   1 admin account(s)");
-    expect(r.out).toContain("ok   uploads: 1 files");
+    expect(r.out).toContain(`ok   uploads-${today}.tgz: 3 files`);
+    expect(r.out).toContain("ok   roster: roster.json parses, 1 photos present");
     expect(r.out).toContain("ok   cal-" + today + ".dump: 1 tables' data");
     expect(r.out).toContain("PASS restore drill");
     expect(existsSync(join(dir, "scratch/data/twc.db"))).toBe(true);
@@ -288,6 +333,11 @@ describe("twc-natasa-restore-drill", () => {
     expect(badAge.status).toBe(1);
     expect(badAge.out).toContain("--max-age-days must be a whole number");
 
+    const threeDaysAgo = new Date(Date.now() - 3 * 86400_000).toISOString().slice(0, 10).replaceAll("-", "");
+    const old = drill(copy(threeDaysAgo), join(dir, "scratch7"));
+    expect(old.status).toBe(1);
+    expect(old.out).toMatch(/hours old, more than 2 days/);
+
     const noCal = drill(copy(today, true, false), join(dir, "scratch4"));
     expect(noCal.status).toBe(1);
     expect(noCal.out).toContain("Cal's database wasn't backed up");
@@ -295,6 +345,21 @@ describe("twc-natasa-restore-drill", () => {
     const badCal = copy();
     writeFileSync(join(badCal, `cal-${today}.dump`), "not a dump");
     expect(drill(badCal, join(dir, "scratch5")).out).toContain("pg_restore --list can't read");
+  });
+
+  it("checks the roster: every photo there, and present whenever the server has one", () => {
+    const missing = drill(copy(today, true, true, { photos: ["ada.webp", "bea.webp"], missing: "bea.webp" }), join(dir, "s1"));
+    expect(missing.status).toBe(1);
+    expect(missing.out).toContain("missing roster photo bea.webp");
+
+    const none = drill(copy(today, true, true, null), join(dir, "s2"));
+    expect(none.status, none.out).toBe(0);
+    expect(none.out).toContain("roster: none in this backup (the server has none)");
+
+    mkdirSync(join(dir, "live/data/roster"), { recursive: true });
+    const lost = drill(copy(today, true, true, null), join(dir, "s3"));
+    expect(lost.status).toBe(1);
+    expect(lost.out).toContain("the server has a roster but");
   });
 
   it("never writes into the live DATA_DIR or a folder that isn't empty", () => {
