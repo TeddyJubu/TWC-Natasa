@@ -21,16 +21,18 @@ find "$BACKUPS" -maxdepth 1 -name '*.tmp' -delete
 day=$(date -u +%Y%m%d)
 db="$BACKUPS/nightly-$day.db" uploads="$BACKUPS/uploads-$day.tgz"
 
+# Today's pair from the unit before this one (no roster, never sent off-site) is set aside, database and archive
+# together, so the pair made now matches. grep reads the whole listing, so tar never dies on a closed pipe.
+if [[ -e $uploads && -d $DATA/roster ]] && ! tar -tzf "$uploads" | grep -x 'roster/roster.json' > /dev/null; then
+  mv "$uploads" "$uploads.before-roster"
+  [[ -e $db ]] && mv "$db" "$db.before-roster"
+fi
 # One of each a day: a rerun (after a failed off-site copy) retries only the copy, so an uploaded file never changes.
 if [[ ! -e $db ]]; then
   sqlite3 "$DATA/twc.db" ".backup '$db.tmp'"
   check=$(sqlite3 "$db.tmp" 'pragma quick_check')
   [[ $check == ok ]] || { echo "$db.tmp failed quick_check: $check" >&2; exit 1; }
   mv "$db.tmp" "$db"
-fi
-# An archive from before the roster was backed up (the old unit, same name) was never sent off-site: rebuild it once.
-if [[ -e $uploads && -d $DATA/roster ]] && ! tar -tzf "$uploads" | grep -qx 'roster/roster.json'; then
-  mv "$uploads" "$uploads.before-roster"
 fi
 if [[ ! -e $uploads ]]; then
   # GNU tar exits 1 when a file changed while it was read; the archive still holds it.
@@ -50,7 +52,7 @@ dump_cal() {
 cal_ok=1
 dump_cal || { cal_ok=; rm -f "$cal.tmp"; echo "Cal database dump FAILED ($CAL_CONTAINER); the app's backup goes on" >&2; }
 
-find "$BACKUPS" -maxdepth 1 \( -name 'nightly-*.db' -o -name 'uploads-*.tgz' -o -name 'uploads-*.tgz.before-roster' -o -name 'cal-*.dump' \) -mtime +30 -delete
+find "$BACKUPS" -maxdepth 1 \( -name 'nightly-*.db' -o -name 'uploads-*.tgz' -o -name '*.before-roster' -o -name 'cal-*.dump' \) -mtime +30 -delete
 echo "local backup: $db, $uploads${cal_ok:+, $cal}"
 
 [[ -r $OFFSITE_ENV ]] || { echo "off-site copy not set up: can't read $OFFSITE_ENV" >&2; exit 1; }

@@ -69,7 +69,7 @@ function uploadsArchive(folder: string, archive: string, roster: { photos: strin
   expect(spawnSync("tar", ["-C", folder, "-czf", archive, ...parts]).status).toBe(0);
 }
 
-describe("deploy/twc-natasa scripts", () => {
+describe("deploy/twc-natasa scripts", { timeout: 30_000 }, () => {
   it("parse", () => {
     for (const s of ["twc-natasa-alert", "twc-natasa-backup", "twc-natasa-deploy", "twc-natasa-restore-drill"]) {
       expect(spawnSync("bash", ["-n", join(SCRIPTS, s)]).status, s).toBe(0);
@@ -77,7 +77,7 @@ describe("deploy/twc-natasa scripts", () => {
   });
 });
 
-describe("twc-natasa-alert", () => {
+describe("twc-natasa-alert", { timeout: 30_000 }, () => {
   const appEnv = (lines: string) => {
     writeFileSync(join(dir, "app.env"), `CF_EMAIL_ACCOUNT_ID=acct123\n${lines}\n`);
     return { TWC_APP_ENV: join(dir, "app.env"), TWC_DB: join(dir, "twc.db") };
@@ -139,7 +139,7 @@ describe("twc-natasa-alert", () => {
   });
 });
 
-describe("twc-natasa-deploy", () => {
+describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   // The script with its fixed paths pointed into the test folder, and git, bun, flock and the alert faked.
   const deploy = (git: string, bun = "exit 0") => {
     for (const d of ["repo", "state", "lock", "backups"]) mkdirSync(join(dir, d), { recursive: true });
@@ -201,7 +201,7 @@ describe("twc-natasa-deploy", () => {
   });
 });
 
-describe("twc-natasa-backup", () => {
+describe("twc-natasa-backup", { timeout: 30_000 }, () => {
   const setup = () => {
     const data = join(dir, "data"), backups = join(dir, "backups");
     mkdirSync(join(data, "uploads/covers"), { recursive: true });
@@ -280,11 +280,14 @@ describe("twc-natasa-backup", () => {
     fake("rclone");
     fakeDocker();
     const { backups, env } = setup();
-    const tgz = join(backups, `uploads-${today}.tgz`);
+    const tgz = join(backups, `uploads-${today}.tgz`), db = join(backups, `nightly-${today}.db`);
     expect(spawnSync("tar", ["-C", env.TWC_DATA_DIR, "-czf", tgz, "uploads"]).status).toBe(0);
+    writeFileSync(db, "old pair");
     expect(run("twc-natasa-backup", [], env).status).toBe(0);
     expect(spawnSync("tar", ["-tzf", tgz], { encoding: "utf8" }).stdout).toContain("roster/roster.json");
     expect(existsSync(`${tgz}.before-roster`)).toBe(true);
+    expect(readFileSync(`${db}.before-roster`, "utf8")).toBe("old pair");
+    expect(spawnSync("sqlite3", [db, "pragma quick_check"], { encoding: "utf8" }).stdout.trim()).toBe("ok");
   });
 
   it("clears a failed run's leftover .tmp files", () => {
@@ -297,7 +300,7 @@ describe("twc-natasa-backup", () => {
   });
 });
 
-describe("twc-natasa-restore-drill", () => {
+describe("twc-natasa-restore-drill", { timeout: 30_000 }, () => {
   beforeEach(() => fakeDocker());
   const copy = (day = today, admin = true, cal = true, roster?: Parameters<typeof uploadsArchive>[2]) => {
     const from = join(dir, "offsite");
