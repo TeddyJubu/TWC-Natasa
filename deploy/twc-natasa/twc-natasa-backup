@@ -62,7 +62,8 @@ set -a; . "$OFFSITE_ENV"; set +a
 # compares content, not times; --max-age 7d catches up missed nights without re-sending what R2 has expired.
 # --s3-no-head: on a locked bucket R2 answers rclone's check after each upload (HEAD ?versionId=) with 501 Not
 # Implemented, which fails the first attempt although the file arrived. The rclone check after it compares every
-# file's size and MD5 with R2's listing instead, whatever rclone version the VPS has.
+# file's size and MD5 with R2's copy instead (the listing's ETag, or for a multipart upload the MD5 rclone stored in
+# its metadata, read by a plain HEAD, which R2 does answer), whatever rclone version the VPS has.
 rclone copy "$BACKUPS" "twcr2:$TWC_OFFSITE_BUCKET/nightly" \
   --include 'nightly-*.db' --include 'uploads-*.tgz' --include 'cal-*.dump' --max-age 7d \
   --checksum --immutable --s3-no-check-bucket --s3-no-head --retries 3 --stats-one-line --stats 0 -v
