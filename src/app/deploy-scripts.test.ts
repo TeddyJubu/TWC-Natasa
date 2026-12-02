@@ -27,6 +27,13 @@ function fake(name: string, body = "") {
   writeFileSync(file, `#!/bin/sh\nlog="${dir}/${name}.log"\nprintf 'ARGS %s\\n' "$*" >> "$log"\n${body}\n`);
   chmodSync(file, 0o755);
 }
+/** A fake docker for cal-postgres: pg_dump writes a dump, pg_restore --list reads one and lists a table's data. */
+const fakeDocker = (dumpFails = false) => fake("docker", [
+  'case "$*" in',
+  `  *pg_dump*) ${dumpFails ? "echo 'pg_dump: connection refused' >&2; exit 1" : "printf 'PGDMP fixture'"} ;;`,
+  '  *"pg_restore --list"*) grep -q PGDMP || exit 1; echo "215; 1259 16390 TABLE DATA public users cal" ;;',
+  "esac",
+].join("\n"));
 const log = (name: string) => (existsSync(join(dir, `${name}.log`)) ? readFileSync(join(dir, `${name}.log`), "utf8") : "");
 
 function run(script: string, args: string[], env: Record<string, string> = {}, input = "") {
@@ -122,6 +129,7 @@ describe("twc-natasa-backup", () => {
 
   it("makes tonight's copies, then copies (never syncs) the last week off-site", () => {
     fake("rclone");
+    fakeDocker();
     const { backups, env } = setup();
     const r = run("twc-natasa-backup", [], env);
     expect(r.status, r.out).toBe(0);
@@ -130,9 +138,11 @@ describe("twc-natasa-backup", () => {
     const listed = spawnSync("tar", ["-tzf", tgz], { encoding: "utf8" }).stdout;
     expect(listed).toContain("uploads/avatars/a.webp");
     expect(listed).not.toContain("covers");
+    expect(readFileSync(join(backups, `cal-${today}.dump`), "utf8")).toBe("PGDMP fixture");
+    expect(log("docker")).toContain("ARGS exec cal-postgres pg_dump -U cal -d cal -Fc");
     const call = log("rclone");
     expect(call).toMatch(/^ARGS copy \S+backups twcr2:bucket\/nightly /);
-    for (const flag of ["--immutable", "--checksum", "--max-age 7d", "--include nightly-*.db", "--include uploads-*.tgz"]) expect(call).toContain(flag);
+    for (const flag of ["--immutable", "--checksum", "--max-age 7d", "--include nightly-*.db", "--include uploads-*.tgz", "--include cal-*.dump"]) expect(call).toContain(flag);
     expect(call).not.toMatch(/sync|delete|move/);
 
     // A rerun keeps tonight's files as they are and only retries the copy.
@@ -144,6 +154,7 @@ describe("twc-natasa-backup", () => {
 
   it("fails loudly, keeping the local copies, when the off-site copy fails or isn't set up", () => {
     fake("rclone", "exit 7");
+    fakeDocker();
     const { backups, env } = setup();
     const failed = run("twc-natasa-backup", [], env);
     expect(failed.status).not.toBe(0);
@@ -155,15 +166,31 @@ describe("twc-natasa-backup", () => {
     expect(missing.status).toBe(1);
     expect(missing.out).toContain("off-site copy not set up");
   });
+
+  it("still copies the app's backup off-site when Cal's dump fails, then exits non-zero", () => {
+    fake("rclone");
+    fakeDocker(true);
+    const { backups, env } = setup();
+    const r = run("twc-natasa-backup", [], env);
+    expect(r.status).toBe(1);
+    expect(r.out).toContain("Cal database dump FAILED");
+    expect(r.out).toContain("backup FAILED: no Cal database dump tonight");
+    expect(log("rclone")).toMatch(/^ARGS copy/m);
+    expect(existsSync(join(backups, `nightly-${today}.db`))).toBe(true);
+    expect(existsSync(join(backups, `cal-${today}.dump`))).toBe(false);
+    expect(existsSync(join(backups, `cal-${today}.dump.tmp`))).toBe(false);
+  });
 });
 
 describe("twc-natasa-restore-drill", () => {
-  const copy = (day = today, admin = true) => {
+  beforeEach(() => fakeDocker());
+  const copy = (day = today, admin = true, cal = true) => {
     const from = join(dir, "offsite");
     rmSync(from, { recursive: true, force: true });
     mkdirSync(from, { recursive: true });
     fixtureDb(join(from, `nightly-${day}.db`), admin);
     uploadsArchive(join(dir, "src"), join(from, `uploads-${day}.tgz`));
+    if (cal) writeFileSync(join(from, `cal-${day}.dump`), "PGDMP fixture");
     return from;
   };
   const drill = (from: string, scratch: string) =>
@@ -176,6 +203,7 @@ describe("twc-natasa-restore-drill", () => {
     expect(r.out).toMatch(/ok {3}user_version \d+ \(code is at \d+\)/);
     expect(r.out).toContain("ok   1 admin account(s)");
     expect(r.out).toContain("ok   uploads: 1 files");
+    expect(r.out).toContain("ok   cal-" + today + ".dump: 1 tables' data");
     expect(r.out).toContain("PASS restore drill");
     expect(existsSync(join(dir, "scratch/data/twc.db"))).toBe(true);
     expect(readFileSync(join(dir, "scratch/data/uploads/avatars/u1/a.webp"), "utf8")).toBe("x");
@@ -184,7 +212,9 @@ describe("twc-natasa-restore-drill", () => {
   it("fails on a corrupt database, a stale copy or a copy without an admin", () => {
     const from = copy();
     writeFileSync(join(from, `nightly-${today}.db`), "SQLite format 3\0 not really a database");
-    expect(drill(from, join(dir, "scratch1")).status).toBe(1);
+    const corrupt = drill(from, join(dir, "scratch1"));
+    expect(corrupt.status).toBe(1);
+    expect(corrupt.out).toContain("FAIL integrity_check");
 
     const stale = drill(copy("20200101"), join(dir, "scratch2"));
     expect(stale.status).toBe(1);
@@ -193,6 +223,14 @@ describe("twc-natasa-restore-drill", () => {
     const noAdmin = drill(copy(today, false), join(dir, "scratch3"));
     expect(noAdmin.status).toBe(1);
     expect(noAdmin.out).toContain("no admin account");
+
+    const noCal = drill(copy(today, true, false), join(dir, "scratch4"));
+    expect(noCal.status).toBe(1);
+    expect(noCal.out).toContain("Cal's database wasn't backed up");
+
+    const badCal = copy();
+    writeFileSync(join(badCal, `cal-${today}.dump`), "not a dump");
+    expect(drill(badCal, join(dir, "scratch5")).out).toContain("pg_restore --list can't read");
   });
 
   it("never writes into the live DATA_DIR or a folder that isn't empty", () => {

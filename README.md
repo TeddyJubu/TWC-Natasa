@@ -277,7 +277,7 @@ In this order; each step is done (and its check passes) before the next. Steps 1
    the apex page's own (compare with `/opt/nbwc/site/index.html` and `404.html`), add it to `STATIC_SCRIPTS`; an
    inline script with `__CF$cv$params` is Cloudflare's JS detections (Security → Bots), which is an edge injection too.
 2. **Off-site backups.** The scripts are in `deploy/twc-natasa/`; install them as Backup → Install says (alerts first,
-   then the R2 bucket, its key and the backup), then run the restore drill on the VPS. Check: the first run's journal
+   then the R2 bucket, its key and the backup, which also dumps Cal's Postgres), then run the restore drill on the VPS. Check: the first run's journal
    ends with `off-site copy: … is up to date`, deleting an off-site object is refused, and
    `twc-natasa-restore-drill` prints `PASS restore drill`.
 3. **Uptime and deploy alerts.** The deploy and backup emails come with step 2's install (Alerts); the uptime monitor
@@ -355,10 +355,11 @@ because the disk is small. Load the new images, set `CAL_IMAGE_TAG` in `/opt/cal
 cd /opt/cal && flock /run/lock/vps-heavy.lock docker compose -p cal up -d
 ```
 
-Back up Cal's database (nothing does this on a timer yet):
+Cal's database is backed up every night with the app (Backup: `/var/backups/twc-natasa/cal-YYYYMMDD.dump`, copied
+off-site to R2 and checked by the restore drill). By hand:
 
 ```sh
-docker exec cal-postgres pg_dump -U cal -Fc cal > /var/backups/cal-$(date +%F).dump && chmod 600 /var/backups/cal-*.dump
+docker exec cal-postgres pg_dump -U cal -d cal -Fc > /var/backups/twc-natasa/manual-cal-$(date +%F).dump
 ```
 
 Restore into a stopped web and API: `docker exec -i cal-postgres pg_restore -U cal -d cal --clean --if-exists < <file>`.
@@ -391,15 +392,17 @@ Every night at 04:15 UTC `twc-natasa-backup.timer` runs `/usr/local/sbin/twc-nat
 
 1. **On the VPS**, in `/var/backups/twc-natasa`, kept 30 days: `nightly-YYYYMMDD.db` (SQLite's online backup, named only
    after `quick_check` passes) and `uploads-YYYYMMDD.tgz` (without `uploads/covers/`, which the app downloads again from
-   each event's cover address). One of each a day: a rerun keeps them and only retries step 2.
-2. **Off the VPS**: `rclone copy` of the last 7 days of both to the `nightly/` folder of a Cloudflare R2 bucket. It copies,
+   each event's cover address), and `cal-YYYYMMDD.dump` (Cal's Postgres: `pg_dump -Fc` run inside `cal-postgres` over
+   its local socket, so no password is read, kept only once `pg_restore --list` reads it). One of each a day: a rerun
+   keeps them and only retries what failed. A failed Cal dump still lets the app's files go off-site, then fails the run.
+2. **Off the VPS**: `rclone copy` of the last 7 days of all three to the `nightly/` folder of a Cloudflare R2 bucket. It copies,
    never syncs, so nothing is deleted here or there; `--immutable` refuses to overwrite a different file, and the 7 days
    let a missed night catch up. Off-site retention is R2's own: a bucket lock keeps every object under `nightly/` for
    30 days, so not even the VPS's key can delete or overwrite one (a compromised server can't wipe the copies), and a
    lifecycle rule deletes it after 31.
 
 Any failure exits non-zero and `OnFailure=` emails the admins (Alerts). The pre-deploy snapshots stay on the VPS only.
-Not in it: Cal's database (Cal scheduling: by hand, no timer) and Eve's conversations (`eve/.eve/.workflow-data`).
+Not in it: Eve's conversations (`eve/.eve/.workflow-data`).
 
 Why R2 and rclone: the club's Cloudflare account already exists, R2 has no egress fees and has bucket locks, and rclone
 is one apt package (Ubuntu 24.04's 1.60 speaks R2) that checks each upload's hash. The key is an R2 token for this one
@@ -409,17 +412,31 @@ By hand: `sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-nat
 
 Restore: `systemctl stop twc-natasa`, copy the backup over `twc.db` (delete `twc.db-wal`/`-shm`), put the uploads
 back (`tar -C /var/lib/twc-natasa/data -xzf uploads-YYYYMMDD.tgz`), `chown -R www-data:www-data` the data folder,
-`systemctl start twc-natasa`. From off-site, take the files from the restore drill's scratch folder.
+`systemctl start twc-natasa`. From off-site, take the files from the restore drill's scratch folder. Cal: Cal
+scheduling → restore.
 
 **Restore drill.** `twc-natasa-restore-drill` (as root on the VPS) downloads the newest `nightly-*.db` and its
 `uploads-*.tgz` from R2 into a new `/var/tmp/twc-restore-drill.*/data`, a scratch `DATA_DIR`, and checks it: the copy
 is at most 2 days old (`--max-age-days N`), `integrity_check` is `ok`, `user_version` is set and not past the code's
 last migration, row counts of `user`, `user_roles`, `profiles`, `applications`, `inbox_messages` and
-`newsletter_subscribers` with at least one admin, and the uploads archive lists and unpacks every file. It refuses a
+`newsletter_subscribers` with at least one admin, the uploads archive lists and unpacks every file, and the same night's
+`cal-*.dump` lists with `pg_restore --list` (in `cal-postgres`) with table data in it. It refuses a
 folder inside the live `/var/lib/twc-natasa` or one that isn't empty, and ends with `PASS restore drill` or exits 1 on
 the first `FAIL`. The scratch folder is member data: `rm -rf` it after. Run it after installing, then once a quarter.
 Locally, against a fixture: `TWC_MIGRATIONS=db/migrations deploy/twc-natasa/twc-natasa-restore-drill --from <folder with
-nightly-YYYYMMDD.db and uploads-YYYYMMDD.tgz> <empty folder>` (the test suite does this).
+nightly-YYYYMMDD.db, uploads-YYYYMMDD.tgz and cal-YYYYMMDD.dump> <empty folder>` (the test suite does this, with a fake
+`docker`).
+
+The drill doesn't restore Cal's dump. To prove it end to end (by hand, a few minutes, on the VPS), into a throwaway
+Postgres that is never on Cal's network:
+
+```sh
+d=/var/tmp/twc-restore-drill.<suffix>/download   # from the drill above
+docker run -d --name cal-drill --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_USER=cal postgres:17-alpine
+sleep 5 && docker exec -i cal-drill pg_restore -U cal -d cal --no-owner < $d/cal-*.dump
+docker exec cal-drill psql -U cal -d cal -c 'select count(*) from "Booking"'
+docker rm -f cal-drill
+```
 
 **Install** (as root, in this order; nothing is installed until then):
 
@@ -446,7 +463,7 @@ nightly-YYYYMMDD.db and uploads-YYYYMMDD.tgz> <empty folder>` (the test suite do
 
    Check: the journal ends with `off-site copy: twcr2:twc-natasa-backups/nightly is up to date` and
    `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsl "twcr2:$TWC_OFFSITE_BUCKET/nightly"'` lists the last
-   week's files. The lock: `rclone deletefile` of one of them must be refused (if it isn't, the lock rule is missing;
+   week's files (`nightly-`, `uploads-` and `cal-`). The lock: `rclone deletefile` of one of them must be refused (if it isn't, the lock rule is missing;
    the next night uploads it again).
 6. *Drill*: `twc-natasa-restore-drill` prints `PASS restore drill`; then `rm -rf /var/tmp/twc-restore-drill.*`.
 
@@ -473,36 +490,3 @@ install -m 644 deploy/twc-natasa/twc-natasa-alert@.service /etc/systemd/system/
 install -D -m 644 deploy/twc-natasa/twc-natasa.service.d/50-alert.conf /etc/systemd/system/twc-natasa.service.d/50-alert.conf
 systemctl daemon-reload
 twc-natasa-alert "Test alert" "Testing the TWC alert email."
-systemctl start twc-natasa-alert@check.service
-```
-
-Check: the first prints `alert sent to N recipient(s)` and both emails arrive (the second as "check failed on …");
-`systemctl show twc-natasa -p OnFailure` names `twc-natasa-alert@twc-natasa.service.service`; the next deploy's journal
-still ends with `deployed <sha>`.
-
-**Uptime monitor** (the owner's account; nothing on the VPS). UptimeRobot's free plan: it checks every 5 minutes from
-outside, through Cloudflare like a visitor, so it also catches DNS, Cloudflare and Caddy failures. Cloudflare's own
-Health Checks need the Pro plan and probe the origin, not the visitor's path.
-
-1. Sign up at uptimerobot.com with the owner's email and confirm it (it becomes the alert contact).
-2. New monitor: type HTTP(s), name `TWC site`, URL `https://new.thewomenscollective.club/healthz`, interval 5 minutes,
-   alert the owner's email. `/healthz` answers `200 ok` only when the app is up and its database opens, and it is
-   open behind the PIN.
-3. Check: the monitor shows Up within 5 minutes; My Settings → the email contact → Test sends a test email.
-4. If it shows Down with 403 or 503 while the site works in a browser, Cloudflare's bot protection is challenging it: a
-   WAF skip rule for `/healthz` is a Cloudflare change for the owner to make.
-
-At launch (step 7), add a second monitor on `https://new.thewomenscollective.club/`.
-
-## First admin
-
-Admins can't be created from the app; the first one is added by hand, once:
-
-1. Sign up on the site and confirm the email.
-2. On the server: `sqlite3 /var/lib/twc-natasa/data/twc.db "insert into user_roles (user_id, role) select id, 'admin' from \"user\" where email = 'you@example.com';"`
-3. Reload `/account`. An **Admin** link to `/admin` now appears in the account nav.
-
-## CI
-
-`.github/workflows/check.yml` runs on pull requests and on pushes to any branch except `main`:
-`bun install --frozen-lockfile`, then typecheck, lint, test and build.
