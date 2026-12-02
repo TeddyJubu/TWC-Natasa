@@ -61,9 +61,13 @@ set -a; . "$OFFSITE_ENV"; set +a
 # copy, never sync: nothing is deleted. --immutable fails on a changed file instead of overwriting it; --checksum
 # compares content, not times; --max-age 7d catches up missed nights without re-sending what R2 has expired.
 # --s3-no-head: on a locked bucket R2 answers rclone's check after each upload (HEAD ?versionId=) with 501 Not
-# Implemented, which fails the first attempt although the file arrived; the upload's own ETag is checked instead.
+# Implemented, which fails the first attempt although the file arrived. The rclone check after it compares every
+# file's size and MD5 with R2's listing instead, whatever rclone version the VPS has.
 rclone copy "$BACKUPS" "twcr2:$TWC_OFFSITE_BUCKET/nightly" \
   --include 'nightly-*.db' --include 'uploads-*.tgz' --include 'cal-*.dump' --max-age 7d \
   --checksum --immutable --s3-no-check-bucket --s3-no-head --retries 3 --stats-one-line --stats 0 -v
+rclone check "$BACKUPS" "twcr2:$TWC_OFFSITE_BUCKET/nightly" \
+  --include 'nightly-*.db' --include 'uploads-*.tgz' --include 'cal-*.dump' --max-age 7d \
+  --one-way --s3-no-check-bucket
 echo "off-site copy: twcr2:$TWC_OFFSITE_BUCKET/nightly is up to date"
 [[ -n $cal_ok ]] || { echo "backup FAILED: no Cal database dump tonight" >&2; exit 1; }

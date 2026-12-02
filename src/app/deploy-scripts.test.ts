@@ -242,6 +242,7 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     expect(call).toMatch(/^ARGS copy \S+backups twcr2:bucket\/nightly /);
     for (const flag of ["--immutable", "--checksum", "--s3-no-head", "--max-age 7d", "--include nightly-*.db", "--include uploads-*.tgz", "--include cal-*.dump"]) expect(call).toContain(flag);
     expect(call).not.toMatch(/sync|delete|move/);
+    expect(call).toMatch(/^ARGS check \S+backups twcr2:bucket\/nightly .*--one-way/m);
 
     // A rerun keeps tonight's files as they are and only retries the copy.
     const before = statSync(db).mtimeMs;
