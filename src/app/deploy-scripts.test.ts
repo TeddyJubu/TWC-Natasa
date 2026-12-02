@@ -92,11 +92,16 @@ describe("twc-natasa-alert", () => {
     expect(sent[0]).toMatchObject({ from: "info@thewomenscollective.club", subject: "[TWC] Deploy failed: bun run test", text: "Failing step: bun run test" });
   });
 
-  it("falls back to the admin accounts, and words --unit alerts itself", () => {
+  it("falls back to the admin accounts, read through the WAL, and words --unit alerts itself", () => {
     fake("curl", curlOk());
     const env = appEnv(`${TOKEN_NAME}=${TOKEN}`);
-    fixtureDb(env.TWC_DB);
+    // Left open and uncheckpointed, like the running app: the admin is only in the WAL.
+    const db = openDb(env.TWC_DB);
+    db.exec("pragma wal_autocheckpoint = 0");
+    db.exec(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('u1', 'Ada', 'ada@example.com', 1, '2026-01-01', '2026-01-01')`);
+    db.exec(`insert into user_roles (user_id, role) values ('u1', 'admin')`);
     const r = run("twc-natasa-alert", ["--unit", "twc-natasa-backup.service"], env);
+    db.close();
     expect(r.status, r.out).toBe(0);
     const [mail] = payloads();
     expect(mail.to).toEqual(["ada@example.com"]);
@@ -111,6 +116,52 @@ describe("twc-natasa-alert", () => {
     const refused = run("twc-natasa-alert", ["x", "y"], appEnv(`${TOKEN_NAME}=${TOKEN}\nADMIN_ALERT_TO=a@example.com`));
     expect(refused.status).toBe(1);
     expect(refused.out).toContain("alert to a@example.com not sent");
+  });
+});
+
+describe("twc-natasa-deploy", () => {
+  // The script with its fixed paths pointed into the test folder, and git, bun, flock and the alert faked.
+  const deploy = (git: string, bun = "exit 0") => {
+    for (const d of ["repo", "state", "lock", "backups"]) mkdirSync(join(dir, d), { recursive: true });
+    fake("git", git);
+    fake("bun", bun);
+    fake("flock");
+    fake("alert", `printf 'SUBJECT %s\\n' "$1" >> "$log"; cat >> "$log"`);
+    const script = readFileSync(join(SCRIPTS, "twc-natasa-deploy"), "utf8")
+      .replaceAll("/usr/local/sbin/twc-natasa-alert", join(dir, "bin/alert"))
+      .replaceAll("/opt/twc-natasa", join(dir, "repo"))
+      .replaceAll("/var/lib/twc-natasa-deploy", join(dir, "state"))
+      .replaceAll("/var/backups/twc-natasa", join(dir, "backups"))
+      .replaceAll("/run/lock", join(dir, "lock"))
+      .replace("export PATH=", `export PATH=${join(dir, "bin")}:`);
+    writeFileSync(join(dir, "deploy.sh"), script);
+    return () => {
+      const r = spawnSync("bash", [join(dir, "deploy.sh")], { encoding: "utf8" });
+      return { status: r.status, out: `${r.stdout}${r.stderr}` };
+    };
+  };
+  const SHA = "0123456789abcdef0123456789abcdef01234567";
+
+  it("emails the commit and the failing step once, then skips that commit", () => {
+    const go = deploy(`[ "$1" = rev-parse ] && echo ${SHA}; exit 0`, '[ "$2" = test ] && exit 1; exit 0');
+    expect(go().status).toBe(1);
+    const mail = log("alert");
+    expect(mail).toContain("SUBJECT Deploy of 0123456 failed: bun run test");
+    expect(mail).toContain(`https://github.com/teddyjubu/twc-natasa/commit/${SHA}`);
+    expect(mail).toContain("The running site was not touched");
+    expect(go().out).toContain(`skipping failed ${SHA}`);
+    expect(log("alert").match(/^SUBJECT/gm)).toHaveLength(1);
+  });
+
+  it("emails once when git fetch keeps failing, and again only after it has worked", () => {
+    let go = deploy('[ "$1" = fetch ] && exit 128; exit 0');
+    expect(go().status).toBe(1);
+    expect(go().status).toBe(1);
+    expect(log("alert").match(/^SUBJECT Deploys stopped: git fetch failed$/gm)).toHaveLength(1);
+    go = deploy(`[ "$1" = rev-parse ] && echo ${SHA}; exit 0`);
+    writeFileSync(join(dir, "state/deployed-sha"), SHA);
+    expect(go().out).toContain("already deployed");
+    expect(existsSync(join(dir, "state/fetch-failed"))).toBe(false);
   });
 });
 
@@ -223,6 +274,10 @@ describe("twc-natasa-restore-drill", () => {
     const noAdmin = drill(copy(today, false), join(dir, "scratch3"));
     expect(noAdmin.status).toBe(1);
     expect(noAdmin.out).toContain("no admin account");
+
+    const badAge = run("twc-natasa-restore-drill", ["--from", copy("20200101"), "--max-age-days", "2d", join(dir, "scratch6")], { TWC_MIGRATIONS: MIGRATIONS, TWC_LIVE_DATA_DIR: join(dir, "live") });
+    expect(badAge.status).toBe(1);
+    expect(badAge.out).toContain("--max-age-days must be a whole number");
 
     const noCal = drill(copy(today, true, false), join(dir, "scratch4"));
     expect(noCal.status).toBe(1);

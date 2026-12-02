@@ -38,8 +38,9 @@ from=$(setting EMAIL_FROM); from=${from:-info@thewomenscollective.club}
 
 recipients=$(setting ADMIN_ALERT_TO | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed '/^$/d')
 if [[ -z $recipients ]]; then
-  # immutable: a read that never creates -wal/-shm files beside the live database (as root, the app couldn't open them).
-  recipients=$(sqlite3 "file:$DB?immutable=1" "select distinct u.email from \"user\" u join user_roles r on r.user_id = u.id where r.role = 'admin'" || true)
+  # Read as the app's user, so the WAL is read too and any -shm file it creates stays the app's (never root's).
+  as_app=(); [[ $EUID -eq 0 ]] && as_app=(runuser -u www-data --)
+  recipients=$(${as_app[@]+"${as_app[@]}"} sqlite3 -readonly "$DB" "select distinct u.email from \"user\" u join user_roles r on r.user_id = u.id where r.role = 'admin'" || true)
 fi
 [[ -n $recipients ]] || { echo "alert not sent: no ADMIN_ALERT_TO in $APP_ENV and no admin account in $DB" >&2; exit 1; }
 

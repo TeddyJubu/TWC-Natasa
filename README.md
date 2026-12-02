@@ -474,7 +474,8 @@ the same call as `sendEmail()`: to `ADMIN_ALERT_TO`, else every admin account, w
 from `app.env` as data. The token reaches `curl` on its stdin, never a command line or a log. It sends:
 
 - **A failed deploy**: `twc-natasa-deploy` mails the commit, the failing step (`bun run test`, the health check, …) and
-  whether the site was restarted, once per commit, like the retry rule. A deploy refused for local changes in
+  whether the site was restarted, once per commit, like the retry rule; and a `git fetch` that fails (an expired
+  credential, DNS, GitHub), once per streak until a fetch works again. A deploy refused for local changes in
   `/opt/twc-natasa` only logs, because it repeats every 5 minutes.
 - **A failed backup or off-site copy**: `OnFailure=twc-natasa-alert@%n.service` on `twc-natasa-backup.service`.
 - **A crash loop**: the same on `twc-natasa.service` (`twc-natasa.service.d/50-alert.conf`). The app restarts itself, so

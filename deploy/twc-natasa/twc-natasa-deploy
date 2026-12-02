@@ -21,7 +21,21 @@ if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
   echo "refusing to deploy: $REPO has local changes" >&2; git status --short >&2; exit 1
 fi
 
-git fetch --prune origin "$BRANCH"
+# A fetch that fails (credential, DNS, GitHub) would stop every deploy silently: alert once per streak, not every 5 min.
+readonly FETCH_FAILED_FILE="$STATE_DIR/fetch-failed"
+if ! git fetch --prune origin "$BRANCH"; then
+  if [[ ! -e $FETCH_FAILED_FILE ]]; then
+    touch "$FETCH_FAILED_FILE"
+    /usr/local/sbin/twc-natasa-alert "Deploys stopped: git fetch failed" <<EOF || echo "the failure email did not go out" >&2
+The deploy on $(hostname) can't fetch $BRANCH from GitHub, so nothing new will deploy. The running site is untouched.
+
+What happened: journalctl -u twc-natasa-deploy -n 50
+This alert is sent once; the next one comes after a fetch has worked again.
+EOF
+  fi
+  echo "git fetch failed" >&2; exit 1
+fi
+rm -f "$FETCH_FAILED_FILE"
 remote_sha="$(git rev-parse "origin/$BRANCH")"
 deployed_sha="$(sed -n 1p "$DEPLOYED_SHA_FILE" 2>/dev/null || true)"
 [[ "$deployed_sha" == "$remote_sha" ]] && { echo "already deployed $remote_sha"; exit 0; }

@@ -57,7 +57,9 @@ else
 fi
 
 [[ $day =~ ^[0-9]{8}$ ]] || fail "unexpected backup name $newest"
+[[ $max_age =~ ^[0-9]+$ ]] || fail "--max-age-days must be a whole number of days, not $max_age"
 oldest=$(sqlite3 :memory: "select strftime('%Y%m%d', 'now', '-$max_age days')")
+[[ $oldest =~ ^[0-9]{8}$ ]] || fail "couldn't work out the cutoff date"
 [[ $day -ge $oldest ]] || fail "the newest backup is from $day, older than $max_age days: the off-site copy has stopped"
 ok "newest backup is from $day"
 
