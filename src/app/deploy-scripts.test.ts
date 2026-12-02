@@ -1,0 +1,211 @@
+// The VPS scripts in deploy/twc-natasa/ (README "Backup" and "Hosting and deploy"), run here against fixtures with fake
+// curl and rclone on PATH: the alert keeps its token off every command line, the backup never deletes and fails loudly,
+// and the restore drill passes on a good copy and fails on a bad one without touching the live data.
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { openDb } from "@/server/db";
+
+const SCRIPTS = resolve("deploy/twc-natasa");
+const MIGRATIONS = resolve("db/migrations");
+// Built at runtime, so this file never assigns a value to a secret's name (src/app/secrets.test.ts scans it).
+const TOKEN_NAME = ["CF", "EMAIL", "API", "TOKEN"].join("_");
+const TOKEN = "fixture-token-4f2a9c";
+const today = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+
+let dir: string;
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "twc-deploy-")); });
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+/** A fake command on PATH: logs its arguments to `<name>.log`, then runs `body`. */
+function fake(name: string, body = "") {
+  const bin = join(dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  const file = join(bin, name);
+  writeFileSync(file, `#!/bin/sh\nlog="${dir}/${name}.log"\nprintf 'ARGS %s\\n' "$*" >> "$log"\n${body}\n`);
+  chmodSync(file, 0o755);
+}
+const log = (name: string) => (existsSync(join(dir, `${name}.log`)) ? readFileSync(join(dir, `${name}.log`), "utf8") : "");
+
+function run(script: string, args: string[], env: Record<string, string> = {}, input = "") {
+  const r = spawnSync("bash", [join(SCRIPTS, script), ...args], {
+    input,
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH}`, ...env },
+  });
+  return { status: r.status, out: `${r.stdout}${r.stderr}` };
+}
+
+/** A migrated database with one admin (or none), checkpointed and closed so the scripts' sqlite3 sees all of it. */
+function fixtureDb(path: string, admin = true) {
+  const db = openDb(path);
+  db.exec(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('u1', 'Ada', 'ada@example.com', 1, '2026-01-01', '2026-01-01')`);
+  if (admin) db.exec(`insert into user_roles (user_id, role) values ('u1', 'admin')`);
+  db.exec("pragma wal_checkpoint(truncate)");
+  db.close();
+}
+
+function uploadsArchive(folder: string, archive: string) {
+  mkdirSync(join(folder, "uploads/avatars/u1"), { recursive: true });
+  writeFileSync(join(folder, "uploads/avatars/u1/a.webp"), "x");
+  expect(spawnSync("tar", ["-C", folder, "-czf", archive, "uploads"]).status).toBe(0);
+}
+
+describe("deploy/twc-natasa scripts", () => {
+  it("parse", () => {
+    for (const s of ["twc-natasa-alert", "twc-natasa-backup", "twc-natasa-deploy", "twc-natasa-restore-drill"]) {
+      expect(spawnSync("bash", ["-n", join(SCRIPTS, s)]).status, s).toBe(0);
+    }
+  });
+});
+
+describe("twc-natasa-alert", () => {
+  const appEnv = (lines: string) => {
+    writeFileSync(join(dir, "app.env"), `CF_EMAIL_ACCOUNT_ID=acct123\n${lines}\n`);
+    return { TWC_APP_ENV: join(dir, "app.env"), TWC_DB: join(dir, "twc.db") };
+  };
+  // Logs curl's stdin (its config) too, keeps each JSON payload, and answers like Cloudflare.
+  const curlOk = () => `cat >> "$log"\nfor a in "$@"; do case $a in @*) cat "$(printf %s "$a" | cut -c2-)" >> "${dir}/payloads";; esac; done\necho '{"success":true}'`;
+  const payloads = () => readFileSync(join(dir, "payloads"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+
+  it("emails each ADMIN_ALERT_TO address, with the token only on curl's stdin", () => {
+    fake("curl", curlOk());
+    const env = appEnv(`${TOKEN_NAME}="${TOKEN}"\nADMIN_ALERT_TO=one@example.com, two@example.com`);
+    const r = run("twc-natasa-alert", ["Deploy failed:\nbun run test"], env, "Failing step: bun run test\n");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toContain(TOKEN);
+    const calls = log("curl");
+    expect(calls.match(/^ARGS .*$/gm)?.join("\n")).not.toContain(TOKEN);
+    expect(calls).toContain(`header = "Authorization: Bearer ${TOKEN}"`);
+    expect(calls).toContain("/accounts/acct123/email/sending/send");
+    const sent = payloads();
+    expect(sent.map((m) => m.to)).toEqual([["one@example.com"], ["two@example.com"]]);
+    expect(sent[0]).toMatchObject({ from: "info@thewomenscollective.club", subject: "[TWC] Deploy failed: bun run test", text: "Failing step: bun run test" });
+  });
+
+  it("falls back to the admin accounts, and words --unit alerts itself", () => {
+    fake("curl", curlOk());
+    const env = appEnv(`${TOKEN_NAME}=${TOKEN}`);
+    fixtureDb(env.TWC_DB);
+    const r = run("twc-natasa-alert", ["--unit", "twc-natasa-backup.service"], env);
+    expect(r.status, r.out).toBe(0);
+    const [mail] = payloads();
+    expect(mail.to).toEqual(["ada@example.com"]);
+    expect(mail.subject).toMatch(/^\[TWC\] twc-natasa-backup\.service failed on /);
+    expect(mail.text).toContain("journalctl -u twc-natasa-backup.service");
+  });
+
+  it("fails without the email settings, or when Cloudflare refuses", () => {
+    fake("curl", `cat > /dev/null\necho '{"success":false}'`);
+    expect(run("twc-natasa-alert", ["x", "y"], appEnv("ADMIN_ALERT_TO=a@example.com")).status).toBe(1);
+    expect(log("curl")).toBe("");
+    const refused = run("twc-natasa-alert", ["x", "y"], appEnv(`${TOKEN_NAME}=${TOKEN}\nADMIN_ALERT_TO=a@example.com`));
+    expect(refused.status).toBe(1);
+    expect(refused.out).toContain("alert to a@example.com not sent");
+  });
+});
+
+describe("twc-natasa-backup", () => {
+  const setup = () => {
+    const data = join(dir, "data"), backups = join(dir, "backups");
+    mkdirSync(join(data, "uploads/covers"), { recursive: true });
+    mkdirSync(join(data, "uploads/avatars"), { recursive: true });
+    mkdirSync(backups);
+    writeFileSync(join(data, "uploads/avatars/a.webp"), "a");
+    writeFileSync(join(data, "uploads/covers/c.webp"), "c");
+    fixtureDb(join(data, "twc.db"));
+    writeFileSync(join(dir, "offsite.env"), "TWC_OFFSITE_BUCKET=bucket\n");
+    return { backups, env: { TWC_DATA_DIR: data, TWC_BACKUPS: backups, TWC_OFFSITE_ENV: join(dir, "offsite.env") } };
+  };
+
+  it("makes tonight's copies, then copies (never syncs) the last week off-site", () => {
+    fake("rclone");
+    const { backups, env } = setup();
+    const r = run("twc-natasa-backup", [], env);
+    expect(r.status, r.out).toBe(0);
+    const db = join(backups, `nightly-${today}.db`), tgz = join(backups, `uploads-${today}.tgz`);
+    expect(spawnSync("sqlite3", [db, 'select email from "user"'], { encoding: "utf8" }).stdout.trim()).toBe("ada@example.com");
+    const listed = spawnSync("tar", ["-tzf", tgz], { encoding: "utf8" }).stdout;
+    expect(listed).toContain("uploads/avatars/a.webp");
+    expect(listed).not.toContain("covers");
+    const call = log("rclone");
+    expect(call).toMatch(/^ARGS copy \S+backups twcr2:bucket\/nightly /);
+    for (const flag of ["--immutable", "--checksum", "--max-age 7d", "--include nightly-*.db", "--include uploads-*.tgz"]) expect(call).toContain(flag);
+    expect(call).not.toMatch(/sync|delete|move/);
+
+    // A rerun keeps tonight's files as they are and only retries the copy.
+    const before = statSync(db).mtimeMs;
+    expect(run("twc-natasa-backup", [], env).status).toBe(0);
+    expect(statSync(db).mtimeMs).toBe(before);
+    expect(log("rclone").match(/^ARGS copy/gm)).toHaveLength(2);
+  });
+
+  it("fails loudly, keeping the local copies, when the off-site copy fails or isn't set up", () => {
+    fake("rclone", "exit 7");
+    const { backups, env } = setup();
+    const failed = run("twc-natasa-backup", [], env);
+    expect(failed.status).not.toBe(0);
+    expect(failed.out).toContain("backup FAILED at: rclone copy");
+    expect(existsSync(join(backups, `nightly-${today}.db`))).toBe(true);
+    expect(existsSync(join(backups, `uploads-${today}.tgz`))).toBe(true);
+
+    const missing = run("twc-natasa-backup", [], { ...env, TWC_OFFSITE_ENV: join(dir, "none.env") });
+    expect(missing.status).toBe(1);
+    expect(missing.out).toContain("off-site copy not set up");
+  });
+});
+
+describe("twc-natasa-restore-drill", () => {
+  const copy = (day = today, admin = true) => {
+    const from = join(dir, "offsite");
+    rmSync(from, { recursive: true, force: true });
+    mkdirSync(from, { recursive: true });
+    fixtureDb(join(from, `nightly-${day}.db`), admin);
+    uploadsArchive(join(dir, "src"), join(from, `uploads-${day}.tgz`));
+    return from;
+  };
+  const drill = (from: string, scratch: string) =>
+    run("twc-natasa-restore-drill", ["--from", from, scratch], { TWC_MIGRATIONS: MIGRATIONS, TWC_LIVE_DATA_DIR: join(dir, "live") });
+
+  it("restores the newest copy into the scratch DATA_DIR and checks it", () => {
+    const r = drill(copy(), join(dir, "scratch"));
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("ok   integrity_check");
+    expect(r.out).toMatch(/ok {3}user_version \d+ \(code is at \d+\)/);
+    expect(r.out).toContain("ok   1 admin account(s)");
+    expect(r.out).toContain("ok   uploads: 1 files");
+    expect(r.out).toContain("PASS restore drill");
+    expect(existsSync(join(dir, "scratch/data/twc.db"))).toBe(true);
+    expect(readFileSync(join(dir, "scratch/data/uploads/avatars/u1/a.webp"), "utf8")).toBe("x");
+  });
+
+  it("fails on a corrupt database, a stale copy or a copy without an admin", () => {
+    const from = copy();
+    writeFileSync(join(from, `nightly-${today}.db`), "SQLite format 3\0 not really a database");
+    expect(drill(from, join(dir, "scratch1")).status).toBe(1);
+
+    const stale = drill(copy("20200101"), join(dir, "scratch2"));
+    expect(stale.status).toBe(1);
+    expect(stale.out).toContain("the off-site copy has stopped");
+
+    const noAdmin = drill(copy(today, false), join(dir, "scratch3"));
+    expect(noAdmin.status).toBe(1);
+    expect(noAdmin.out).toContain("no admin account");
+  });
+
+  it("never writes into the live DATA_DIR or a folder that isn't empty", () => {
+    const from = copy();
+    mkdirSync(join(dir, "live/data"), { recursive: true });
+    const live = drill(from, join(dir, "live/data/drill"));
+    expect(live.status).toBe(1);
+    expect(live.out).toContain("overlaps the live data");
+    expect(existsSync(join(dir, "live/data/drill/data"))).toBe(false);
+
+    mkdirSync(join(dir, "used"));
+    writeFileSync(join(dir, "used/twc.db"), "keep");
+    expect(drill(from, join(dir, "used")).status).toBe(1);
+    expect(readFileSync(join(dir, "used/twc.db"), "utf8")).toBe("keep");
+  });
+});

@@ -140,11 +140,17 @@ The site runs on our VPS (Ubuntu 24.04, Node 22): Caddy terminates TLS and proxi
 
 **Deploying is merging to `main`.** Every 5 minutes `twc-natasa-deploy.timer` runs `/usr/local/sbin/twc-natasa-deploy`:
 it fast-forwards `/opt/twc-natasa` to `origin/main`, then `bun install --frozen-lockfile`, typecheck, tests and build.
-Any failure stops there and the running site is untouched (a failed commit is tried once; the next push retries).
+Any failure stops there and the running site is untouched (a failed commit is tried once; the next push retries), and
+the admins get an email naming the commit and the failing step (Alerts, below).
 On success it snapshots the database to `/var/backups/twc-natasa/pre-deploy-*.db` (newest 20 kept) and restarts
 `twc-natasa.service`, then checks the site answers (`GET /healthz`, which opens the database and is the one page
-open behind the PIN). Migrations apply themselves when the server starts. Logs:
-`journalctl -u twc-natasa-deploy` and `journalctl -u twc-natasa`.
+open behind the PIN); a failed check emails the admins too, saying the site may be down. Migrations apply themselves
+when the server starts. Logs: `journalctl -u twc-natasa-deploy` and `journalctl -u twc-natasa`.
+
+The deploy and backup scripts and their units are tracked in `deploy/twc-natasa/`; the installed copies in
+`/usr/local/sbin` and `/etc/systemd/system` are what runs, and the deploy doesn't update them, so a change goes in
+through the repo and is then installed by hand (Backup → Install). `src/app/deploy-scripts.test.ts` runs them against
+fixtures with a fake `curl` and `rclone`.
 
 Layout on the VPS:
 
@@ -153,6 +159,7 @@ Layout on the VPS:
 /etc/twc-natasa/app.env          server env: APP_URL, DATA_DIR, BETTER_AUTH_SECRET, CF_EMAIL_*, EMAIL_FROM, HOST,
                                  PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, CAL_*, GOOGLE_*, BEEHIIV_* (root:www-data, 640)
 /var/lib/twc-natasa/data/twc.db  the database (+ -wal/-shm while running); uploads/ beside it
+/etc/twc-natasa/offsite.env      the off-site copy's R2 key and bucket (root:root, 600; shape in deploy/twc-natasa/)
 /var/backups/twc-natasa/         pre-deploy snapshots, nightly-*.db and uploads-*.tgz (30 days)
 ```
 
@@ -269,13 +276,14 @@ In this order; each step is done (and its check passes) before the next. Steps 1
    script whose hash isn't in `STATIC_SCRIPTS` or a host outside `KNOWN_HOSTS` and `STATIC_HOSTS`). A FAIL line names the script's SHA-256: if it is one of
    the apex page's own (compare with `/opt/nbwc/site/index.html` and `404.html`), add it to `STATIC_SCRIPTS`; an
    inline script with `__CF$cv$params` is Cloudflare's JS detections (Security → Bots), which is an edge injection too.
-2. **Off-site backups.** Make `twc-natasa-backup` also copy the nightly `nightly-*.db` and `uploads-*.tgz` off the
-   VPS (for example rclone to a Cloudflare R2 bucket with object lock, its key only on the VPS), then do one restore
-   drill from that copy into a scratch `DATA_DIR` (Backup, below).
-3. **Uptime and deploy alerts.** An external monitor (Cloudflare Health Checks or UptimeRobot) on
-   `https://new.thewomenscollective.club/healthz` (open behind the PIN, so it can start now) that emails the owner;
-   and `twc-natasa-deploy` emailing the admins the commit and failing step when a deploy fails (curl the Cloudflare
-   Email API with the `CF_EMAIL_*` values from `app.env`), optionally an `OnFailure=` unit on `twc-natasa.service`.
+2. **Off-site backups.** The scripts are in `deploy/twc-natasa/`; install them as Backup → Install says (alerts first,
+   then the R2 bucket, its key and the backup), then run the restore drill on the VPS. Check: the first run's journal
+   ends with `off-site copy: … is up to date`, deleting an off-site object is refused, and
+   `twc-natasa-restore-drill` prints `PASS restore drill`.
+3. **Uptime and deploy alerts.** The deploy and backup emails come with step 2's install (Alerts); the uptime monitor
+   is UptimeRobot on `https://new.thewomenscollective.club/healthz` (open behind the PIN, so it can start now),
+   emailing the owner (Alerts → Uptime monitor). Check: `twc-natasa-alert "Test alert" "Testing the TWC alert email."`
+   reaches the admins, and the monitor shows Up.
 4. **Legal pages (blocker).** `/privacy`, `/terms` and `/code-of-conduct` were removed on 2026-11-11 and now 404;
    the site collects personal data, so a real privacy policy (plus terms and a code of conduct) must be written,
    reviewed and re-added before the PIN comes off. What they must cover, what the old drafts got wrong, the commit to
@@ -378,20 +386,113 @@ after a change under `eve/`, repeat the build and restart `twc-eve.service`.
 
 ### Backup
 
-`twc-natasa-backup.timer` copies the database with SQLite's online backup and tars the uploads every night at
-04:15 UTC, keeping 30 days. It leaves out `uploads/covers/`, because the app downloads those again from each event's
-cover address. By hand:
+Every night at 04:15 UTC `twc-natasa-backup.timer` runs `/usr/local/sbin/twc-natasa-backup`
+(`deploy/twc-natasa/twc-natasa-backup`):
 
-```sh
-sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/manual-$(date +%F).db'"
-```
+1. **On the VPS**, in `/var/backups/twc-natasa`, kept 30 days: `nightly-YYYYMMDD.db` (SQLite's online backup, named only
+   after `quick_check` passes) and `uploads-YYYYMMDD.tgz` (without `uploads/covers/`, which the app downloads again from
+   each event's cover address). One of each a day: a rerun keeps them and only retries step 2.
+2. **Off the VPS**: `rclone copy` of the last 7 days of both to the `nightly/` folder of a Cloudflare R2 bucket. It copies,
+   never syncs, so nothing is deleted here or there; `--immutable` refuses to overwrite a different file, and the 7 days
+   let a missed night catch up. Off-site retention is R2's own: a bucket lock keeps every object under `nightly/` for
+   30 days, so not even the VPS's key can delete or overwrite one (a compromised server can't wipe the copies), and a
+   lifecycle rule deletes it after 31.
+
+Any failure exits non-zero and `OnFailure=` emails the admins (Alerts). The pre-deploy snapshots stay on the VPS only.
+Not in it: Cal's database (Cal scheduling: by hand, no timer) and Eve's conversations (`eve/.eve/.workflow-data`).
+
+Why R2 and rclone: the club's Cloudflare account already exists, R2 has no egress fees and has bucket locks, and rclone
+is one apt package (Ubuntu 24.04's 1.60 speaks R2) that checks each upload's hash. The key is an R2 token for this one
+bucket, and lives only in root-only `/etc/twc-natasa/offsite.env`, read by the script (never a command line or a log).
+
+By hand: `sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/manual-$(date +%F).db'"`.
 
 Restore: `systemctl stop twc-natasa`, copy the backup over `twc.db` (delete `twc.db-wal`/`-shm`), put the uploads
-back, `systemctl start twc-natasa`.
+back (`tar -C /var/lib/twc-natasa/data -xzf uploads-YYYYMMDD.tgz`), `chown -R www-data:www-data` the data folder,
+`systemctl start twc-natasa`. From off-site, take the files from the restore drill's scratch folder.
 
-These copies are on the same VPS as the database, so they don't survive losing it: an off-site copy and a restore
-drill from it are launch step 2. Nothing alerts on a failed deploy or a down site yet beyond the journal (launch
-step 3).
+**Restore drill.** `twc-natasa-restore-drill` (as root on the VPS) downloads the newest `nightly-*.db` and its
+`uploads-*.tgz` from R2 into a new `/var/tmp/twc-restore-drill.*/data`, a scratch `DATA_DIR`, and checks it: the copy
+is at most 2 days old (`--max-age-days N`), `integrity_check` is `ok`, `user_version` is set and not past the code's
+last migration, row counts of `user`, `user_roles`, `profiles`, `applications`, `inbox_messages` and
+`newsletter_subscribers` with at least one admin, and the uploads archive lists and unpacks every file. It refuses a
+folder inside the live `/var/lib/twc-natasa` or one that isn't empty, and ends with `PASS restore drill` or exits 1 on
+the first `FAIL`. The scratch folder is member data: `rm -rf` it after. Run it after installing, then once a quarter.
+Locally, against a fixture: `TWC_MIGRATIONS=db/migrations deploy/twc-natasa/twc-natasa-restore-drill --from <folder with
+nightly-YYYYMMDD.db and uploads-YYYYMMDD.tgz> <empty folder>` (the test suite does this).
+
+**Install** (as root, in this order; nothing is installed until then):
+
+1. *Alerts*: Alerts → Install, below. The backup's failure email needs it.
+2. *R2 bucket*: Cloudflare → R2 → Create bucket `twc-natasa-backups`. In its Settings: Bucket lock rules → Add rule
+   (`keep-30-days`, prefix `nightly/`, retain 30 days); Object lifecycle rules → Add rule (`expire-31-days`, prefix
+   `nightly/`, delete objects 31 days after upload).
+3. *Token*: R2 → Manage API tokens → Create API token: Object Read & Write, applied to `twc-natasa-backups` only. Keep
+   its Access Key ID and Secret Access Key, and the S3 endpoint `https://<account id>.r2.cloudflarestorage.com`.
+4. *VPS*: `apt-get install -y rclone`, then `install -m 600 -o root -g root deploy/twc-natasa/offsite.env.example
+   /etc/twc-natasa/offsite.env` from `/opt/twc-natasa` and fill in the values with an editor (never `echo`, which keeps
+   them in the shell history). Check: `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsf
+   "twcr2:$TWC_OFFSITE_BUCKET" --s3-no-check-bucket'` exits 0.
+5. *Backup*:
+
+   ```sh
+   cd /opt/twc-natasa
+   cp /etc/systemd/system/twc-natasa-backup.service /etc/systemd/system/twc-natasa-backup.service.before-offsite
+   install -m 755 deploy/twc-natasa/twc-natasa-backup deploy/twc-natasa/twc-natasa-restore-drill /usr/local/sbin/
+   install -m 644 deploy/twc-natasa/twc-natasa-backup.service deploy/twc-natasa/twc-natasa-backup.timer /etc/systemd/system/
+   systemctl daemon-reload && systemctl start twc-natasa-backup.service
+   journalctl -u twc-natasa-backup -n 20
+   ```
+
+   Check: the journal ends with `off-site copy: twcr2:twc-natasa-backups/nightly is up to date` and
+   `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsl "twcr2:$TWC_OFFSITE_BUCKET/nightly"'` lists the last
+   week's files. The lock: `rclone deletefile` of one of them must be refused (if it isn't, the lock rule is missing;
+   the next night uploads it again).
+6. *Drill*: `twc-natasa-restore-drill` prints `PASS restore drill`; then `rm -rf /var/tmp/twc-restore-drill.*`.
+
+### Alerts
+
+`twc-natasa-alert` (`deploy/twc-natasa/`) emails the admins one plain-text message through the Cloudflare Email API,
+the same call as `sendEmail()`: to `ADMIN_ALERT_TO`, else every admin account, with `CF_EMAIL_*` and `EMAIL_FROM` read
+from `app.env` as data. The token reaches `curl` on its stdin, never a command line or a log. It sends:
+
+- **A failed deploy**: `twc-natasa-deploy` mails the commit, the failing step (`bun run test`, the health check, …) and
+  whether the site was restarted, once per commit, like the retry rule. A deploy refused for local changes in
+  `/opt/twc-natasa` only logs, because it repeats every 5 minutes.
+- **A failed backup or off-site copy**: `OnFailure=twc-natasa-alert@%n.service` on `twc-natasa-backup.service`.
+- **A crash loop**: the same on `twc-natasa.service` (`twc-natasa.service.d/50-alert.conf`). The app restarts itself, so
+  it fails only when systemd gives up on it.
+
+Install (as root, after this is deployed):
+
+```sh
+cd /opt/twc-natasa
+cp /usr/local/sbin/twc-natasa-deploy /usr/local/sbin/twc-natasa-deploy.before-alert-$(date -u +%Y%m%dT%H%M%SZ)
+install -m 755 deploy/twc-natasa/twc-natasa-alert deploy/twc-natasa/twc-natasa-deploy /usr/local/sbin/
+install -m 644 deploy/twc-natasa/twc-natasa-alert@.service /etc/systemd/system/
+install -D -m 644 deploy/twc-natasa/twc-natasa.service.d/50-alert.conf /etc/systemd/system/twc-natasa.service.d/50-alert.conf
+systemctl daemon-reload
+twc-natasa-alert "Test alert" "Testing the TWC alert email."
+systemctl start twc-natasa-alert@check.service
+```
+
+Check: the first prints `alert sent to N recipient(s)` and both emails arrive (the second as "check failed on …");
+`systemctl show twc-natasa -p OnFailure` names `twc-natasa-alert@twc-natasa.service.service`; the next deploy's journal
+still ends with `deployed <sha>`.
+
+**Uptime monitor** (the owner's account; nothing on the VPS). UptimeRobot's free plan: it checks every 5 minutes from
+outside, through Cloudflare like a visitor, so it also catches DNS, Cloudflare and Caddy failures. Cloudflare's own
+Health Checks need the Pro plan and probe the origin, not the visitor's path.
+
+1. Sign up at uptimerobot.com with the owner's email and confirm it (it becomes the alert contact).
+2. New monitor: type HTTP(s), name `TWC site`, URL `https://new.thewomenscollective.club/healthz`, interval 5 minutes,
+   alert the owner's email. `/healthz` answers `200 ok` only when the app is up and its database opens, and it is
+   open behind the PIN.
+3. Check: the monitor shows Up within 5 minutes; My Settings → the email contact → Test sends a test email.
+4. If it shows Down with 403 or 503 while the site works in a browser, Cloudflare's bot protection is challenging it: a
+   WAF skip rule for `/healthz` is a Cloudflare change for the owner to make.
+
+At launch (step 7), add a second monitor on `https://new.thewomenscollective.club/`.
 
 ## First admin
 

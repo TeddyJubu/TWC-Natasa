@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Nightly backup (twc-natasa-backup.timer, 04:15 UTC). First on the VPS, in /var/backups/twc-natasa, kept 30 days:
+# nightly-YYYYMMDD.db (SQLite online backup, checked with quick_check) and uploads-YYYYMMDD.tgz (without
+# uploads/covers/, which the app downloads again). Then off the VPS: `rclone copy` of the last 7 days of both to
+# R2 (twcr2:<bucket>/nightly/), which never deletes anything here or there; R2's bucket lock keeps each object 30 days
+# and its lifecycle rule removes it after 31 (README "Backup"). Credentials: only /etc/twc-natasa/offsite.env.
+# Any failure exits non-zero, so OnFailure= emails the admins (twc-natasa-alert@.service).
+set -Eeuo pipefail
+
+readonly DATA=${TWC_DATA_DIR:-/var/lib/twc-natasa/data} BACKUPS=${TWC_BACKUPS:-/var/backups/twc-natasa}
+readonly OFFSITE_ENV=${TWC_OFFSITE_ENV:-/etc/twc-natasa/offsite.env}
+trap 'echo "backup FAILED at: $BASH_COMMAND" >&2' ERR
+umask 077
+
+day=$(date -u +%Y%m%d)
+db="$BACKUPS/nightly-$day.db" uploads="$BACKUPS/uploads-$day.tgz"
+
+# One of each a day: a rerun (after a failed off-site copy) retries only the copy, so an uploaded file never changes.
+if [[ ! -e $db ]]; then
+  sqlite3 "$DATA/twc.db" ".backup '$db.tmp'"
+  check=$(sqlite3 "$db.tmp" 'pragma quick_check')
+  [[ $check == ok ]] || { echo "$db.tmp failed quick_check: $check" >&2; exit 1; }
+  mv "$db.tmp" "$db"
+fi
+if [[ ! -e $uploads ]]; then
+  # GNU tar exits 1 when a file changed while it was read; the archive still holds it.
+  tar -C "$DATA" -czf "$uploads.tmp" --exclude=uploads/covers uploads || [[ $? -eq 1 ]]
+  mv "$uploads.tmp" "$uploads"
+fi
+find "$BACKUPS" -maxdepth 1 \( -name 'nightly-*.db' -o -name 'uploads-*.tgz' \) -mtime +30 -delete
+echo "local backup: $db, $uploads"
+
+[[ -r $OFFSITE_ENV ]] || { echo "off-site copy not set up: can't read $OFFSITE_ENV" >&2; exit 1; }
+set -a; . "$OFFSITE_ENV"; set +a
+: "${TWC_OFFSITE_BUCKET:?TWC_OFFSITE_BUCKET is missing from $OFFSITE_ENV}"
+# copy, never sync: nothing is deleted. --immutable fails on a changed file instead of overwriting it; --checksum
+# compares content, not times; --max-age 7d catches up missed nights without re-sending what R2 has expired.
+rclone copy "$BACKUPS" "twcr2:$TWC_OFFSITE_BUCKET/nightly" \
+  --include 'nightly-*.db' --include 'uploads-*.tgz' --max-age 7d \
+  --checksum --immutable --s3-no-check-bucket --retries 3 --stats-one-line --stats 0 -v
+echo "off-site copy: twcr2:$TWC_OFFSITE_BUCKET/nightly is up to date"

@@ -1,0 +1,12 @@
+# Emails the admins that a unit failed: OnFailure=twc-natasa-alert@%n.service in the unit to watch.
+[Unit]
+Description=Email the admins that %i failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/twc-natasa-alert --unit %i
+TimeoutStartSec=2min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
