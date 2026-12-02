@@ -25,8 +25,7 @@ fi
 readonly FETCH_FAILED_FILE="$STATE_DIR/fetch-failed"
 if ! git fetch --prune origin "$BRANCH"; then
   if [[ ! -e $FETCH_FAILED_FILE ]]; then
-    touch "$FETCH_FAILED_FILE"
-    /usr/local/sbin/twc-natasa-alert "Deploys stopped: git fetch failed" <<EOF || echo "the failure email did not go out" >&2
+    if /usr/local/sbin/twc-natasa-alert "Deploys stopped: git fetch failed" <<EOF; then touch "$FETCH_FAILED_FILE"; else echo "the failure email did not go out; trying again next run" >&2; fi
 The deploy on $(hostname) can't fetch $BRANCH from GitHub, so nothing new will deploy. The running site is untouched.
 
 What happened: journalctl -u twc-natasa-deploy -n 50

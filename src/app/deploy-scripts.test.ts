@@ -163,6 +163,15 @@ describe("twc-natasa-deploy", () => {
     expect(go().out).toContain("already deployed");
     expect(existsSync(join(dir, "state/fetch-failed"))).toBe(false);
   });
+
+  it("keeps trying the fetch-failure email until one goes out", () => {
+    const go = deploy('[ "$1" = fetch ] && exit 128; exit 0');
+    fake("alert", `printf 'SUBJECT %s\\n' "$1" >> "$log"; exit 1`);
+    expect(go().out).toContain("the failure email did not go out");
+    expect(existsSync(join(dir, "state/fetch-failed"))).toBe(false);
+    go();
+    expect(log("alert").match(/^SUBJECT/gm)).toHaveLength(2);
+  });
 });
 
 describe("twc-natasa-backup", () => {
