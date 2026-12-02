@@ -434,7 +434,7 @@ Every night at 04:15 UTC `twc-natasa-backup.timer` runs `/usr/local/sbin/twc-nat
    keeps them and only retries what failed. A failed Cal dump still lets the app's files go off-site, then fails the run.
 2. **Off the VPS**: `rclone copy` of the last 7 days of all three to the `nightly/` folder of a Cloudflare R2 bucket. It copies,
    never syncs, so nothing is deleted here or there; `--immutable` refuses to overwrite a different file, and the 7 days
-   let a missed night catch up. Off-site retention is R2's own: a bucket lock keeps every object under `nightly/` for
+   let a missed night catch up; an `rclone check` then compares each file's size and MD5 with R2's copy (for a file over 200 MiB, the MD5 rclone stored with it). Off-site retention is R2's own: a bucket lock keeps every object under `nightly/` for
    30 days, so not even the VPS's key can delete or overwrite one (a compromised server can't wipe the copies), and a
    lifecycle rule deletes it after 31.
 
