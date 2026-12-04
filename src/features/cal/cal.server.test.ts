@@ -307,6 +307,16 @@ describe("public events", () => {
       expect(await after("2027-04")).toEqual(["edge"]);
       expect(await after("2027-05")).toEqual([]);
     });
+    it("across zones, the nearest later month wins even when another month's event starts first", async () => {
+      // 31 July 7 p.m. in New York (23:00 UTC) is after 1 August 7 a.m. in Tokyo (22:00 UTC on 31 July).
+      answer = eventsApi([
+        event("tokyo-august", { startTime: "2027-07-31T22:00:00.000Z", endTime: "2027-07-31T23:00:00.000Z", timeZone: "Asia/Tokyo" }),
+        event("ny-july", { startTime: "2027-07-31T23:00:00.000Z", endTime: "2027-08-01T00:00:00.000Z" }),
+      ]);
+      clearCalCache();
+      expect(await after("2027-06")).toEqual(["ny-july"]);
+      expect(await after("2027-07")).toEqual(["tokyo-august"]);
+    });
     it("anything that isn't a month finds nothing", async () => {
       for (const bad of ["", "2027", "2027-13", "2027-1", "0", null, 202701, {}]) expect(await after(bad as string), String(bad)).toEqual([]);
     });

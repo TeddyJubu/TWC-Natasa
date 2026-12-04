@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -226,6 +227,13 @@ describe("event kinds", () => {
     expect(within(cell("2026-12-01")).getByRole("link").textContent).not.toContain("Kind 00");
     expect(within(cell("2026-12-14")).getByRole("link").textContent).toContain("· Kind 13");
     expect(within(cell("2026-12-14")).getByRole("link").className).toBe("twc-e twc-kind");
+  });
+
+  it("the day list lets a long category wrap and the link drop under it, so the link never leaves the panel", () => {
+    const css = readFileSync(`${process.cwd()}/src/app/twc-public.css`, "utf8");
+    expect(css).toMatch(/\.twc-daylist li \{[^}]*flex-wrap: wrap;/);
+    expect(css).toMatch(/\.twc-daylist \.twc-e \{[^}]*max-width: 100%;[^}]*overflow-wrap: anywhere;/);
+    expect(css).not.toMatch(/\.twc-daylist \.twc-e \{[^}]*flex: none/);
   });
 
   it("the legend names only what the grid shows: a neighbouring month's event off the grid is left out", () => {

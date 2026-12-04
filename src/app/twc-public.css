@@ -142,10 +142,12 @@
 .twc-legend .twc-e { display: inline-block; width: 18px; height: 12px; margin-right: 6px; padding: 0; vertical-align: middle; }
 /* Stone on the ground would not read as a swatch: the shared neutral is ruled in ink. */
 .twc-legend .twc-e:not([class*="twc-kind--"]) { box-shadow: inset 0 0 0 1px var(--color-sb-ink); }
-.twc-e__kind { font-weight: 600; }
+.twc-e__kind { font-weight: 600; overflow-wrap: anywhere; }
 .twc-daylist { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.twc-daylist li { display: flex; align-items: baseline; gap: 8px; }
-.twc-daylist .twc-e { flex: none; padding: 1px 6px; font-size: 12px; }
+/* A long category (up to 80 characters) wraps inside its tag, and the link drops under it: nothing leaves the panel. */
+.twc-daylist li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.twc-daylist .twc-e { max-width: 100%; padding: 1px 6px; font-size: 12px; overflow-wrap: anywhere; }
+.twc-daylist a { min-width: 0; overflow-wrap: anywhere; }
 .twc-cal-title { margin: 0; font: 400 clamp(2.4rem, 5vw, 4rem)/0.95 var(--font-serif); letter-spacing: -0.02em; }
 
 /* ---- FAQ on hairlines (canvas .twc-qlist rows): the shared accordion, restated for this page only ---- */

@@ -221,7 +221,8 @@ export const isPast = (e: Pick<CalEvent, "endTime">, now = Date.now()) => Date.p
 
 /**
  * `after` (a month, YYYY-MM) is the empty month's question, "what comes next?": only events in a later month, in their
- * own zone, and never a cancelled one, whether or not they have ended. With tab "all" and take 1 it is the first of them.
+ * own zone, and never a cancelled one, whether or not they have ended, ordered by that month first (then by start), so
+ * with tab "all" and take 1 it is the first event of the nearest later month, wherever its zone puts the instant.
  */
 export type EventFilter = { tab?: EventTab | "all"; category?: string; month?: string; after?: string; q?: string; now?: number };
 const MONTH_KEY = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -246,7 +247,8 @@ export function filterListed(events: RawEvent[], { tab = "upcoming", category, m
     .filter((e) => !q?.trim() || matches(e, q.trim(), insider))
     .filter((e) => !month || monthKey(e.startTime, e.timeZone) === month)
     .filter((e) => after === undefined || (MONTH_KEY.test(String(after)) && e.status !== "CANCELLED" && monthKey(e.startTime, e.timeZone) > after))
-    .sort((a, b) => direction * (Date.parse(a.startTime) - Date.parse(b.startTime)));
+    .sort((a, b) => (after === undefined ? 0 : monthKey(a.startTime, a.timeZone).localeCompare(monthKey(b.startTime, b.timeZone)))
+      || direction * (Date.parse(a.startTime) - Date.parse(b.startTime)));
 }
 const categoriesOf = (events: { category: string | null }[]) =>
   [...new Set(events.flatMap((e) => (e.category?.trim() ? [e.category.trim()] : [])))].sort((a, b) => a.localeCompare(b));
