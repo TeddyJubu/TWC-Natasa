@@ -35,6 +35,9 @@ describe("locationKind", () => {
     ["Brooklyn Museum (brooklynmuseum.org)", "place"], // a venue that names its site is still a venue
     ["meet.google.com passcode 4321", "online"], // a call provider's host with a note is still a call
     ["whereby.com, room twc, code 4321", "online"],
+    ["Join on meet.google.com.", "online"],
+    ["The Daily Grind (daily.co.uk), 12 Main St", "place"], // a provider's name inside a longer host is not the provider
+    ["Hall B, see webex.com.au-events for parking", "place"],
   ] as const)("%s is %s", (location, kind) => expect(locationKind(location)).toBe(kind));
 
   it("builds Google's documented map search, encoded", () => {
