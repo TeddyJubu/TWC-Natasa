@@ -53,10 +53,12 @@ export function upcomingSpan(events: readonly Pick<CalEvent, "startTime" | "time
  * What an event's location is: a physical `place` (worth a map search), a `url` (a link of its own), or `online` (a
  * video call or Cal's internal `integrations:*` value), which has no map and no address to open.
  */
+// Call providers' hosts: one of these anywhere in the text is a call, even without a path ("meet.google.com, code 1234").
+const CALL_HOST = /\b(zoom\.us|zoom\.com|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|jit\.si|gotomeeting\.com|gotomeet\.me|bluejeans\.com|daily\.co|discord\.gg|meet\.jit\.si|skype\.com)\b/i;
 export function locationKind(location: string): "place" | "url" | "online" {
   const text = location.trim();
   if (/^https?:\/\/\S+$/i.test(text)) return "url";
-  if (/^integrations:|:\/\/|^www\.|\b[\w-]+(\.[\w-]+)+\/\S|^[\w-]+(\.[\w-]+)*\.(com|org|net|us|io|co|me|app|live|tv|gg|ly|club|video|team)$/i.test(text) || /\b(zoom|online|virtual|google meet|ms teams|microsoft teams|webinar|livestream)\b/i.test(text)) return "online";
+  if (/^integrations:|:\/\/|^www\.|\b[\w-]+(\.[\w-]+)+\/\S|^[\w-]+(\.[\w-]+)*\.(com|org|net|us|io|co|me|app|live|tv|gg|ly|club|video|team)$/i.test(text) || CALL_HOST.test(text) || /\b(zoom|online|virtual|google meet|ms teams|microsoft teams|webinar|livestream)\b/i.test(text)) return "online";
   return "place";
 }
 

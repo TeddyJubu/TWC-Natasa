@@ -33,6 +33,8 @@ describe("locationKind", () => {
     ["St. Mark’s Place, corner of 2nd Ave", "place"],
     ["No.7 Restaurant, Fort Greene", "place"],
     ["Brooklyn Museum (brooklynmuseum.org)", "place"], // a venue that names its site is still a venue
+    ["meet.google.com passcode 4321", "online"], // a call provider's host with a note is still a call
+    ["whereby.com, room twc, code 4321", "online"],
   ] as const)("%s is %s", (location, kind) => expect(locationKind(location)).toBe(kind));
 
   it("builds Google's documented map search, encoded", () => {
@@ -72,6 +74,7 @@ describe("a call's link never leaves for the public", () => {
     ["Online", "Online"],
     ["Online · North Brooklyn members", "Online · North Brooklyn members"],
     ["Online · https://zoom.us/j/1", "Online"],
+    ["meet.google.com passcode 4321", "Online"],
   ])("%s leaves as %s", (location, shown) => {
     expect(publicLocation(location)).toBe(shown);
     expect(publicLocation(shown)).toBe(shown); // and stays so when read again
