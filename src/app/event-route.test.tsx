@@ -117,15 +117,84 @@ describe("/events/<slug>", () => {
   });
 
   it("leaves an online place as text, and a web address is its own link", () => {
-    loaderData = { event: detail({ location: "Zoom" }), viewer: signedOut };
+    loaderData = { event: detail({ location: "Zoom" }), viewer: { ...signedOut, signedIn: true, member: true } };
     const { unmount } = renderWithQueries(<Page />);
     expect(screen.getByText("Zoom").closest("a")).toBeNull();
     unmount();
-    loaderData = { event: detail({ location: "https://example.org/room" }), viewer: signedOut };
+    // A web address reaches the page only for a member or admin (the server sends a visitor "Online").
+    loaderData = { event: detail({ location: "https://example.org/room" }), viewer: { ...signedOut, signedIn: true, member: true } };
     renderWithQueries(<Page />);
     const link = screen.getByRole("link", { name: /example\.org\/room/ });
     expect(link.getAttribute("href")).toBe("https://example.org/room");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("marks an online event as online in its schema.org data, without the call's link, whoever is looking", () => {
+    vi.stubEnv("VITE_SITE_URL", "https://example.com");
+    const member = { ...signedOut, signedIn: true, member: true };
+    for (const [location, viewer] of [["Online", signedOut], ["https://zoom.us/j/5550001111", member]] as const) {
+      const made = head({ event: detail({ location }), viewer });
+      const ld = JSON.parse(made.scripts![0].children)["@graph"][1];
+      expect(ld.eventAttendanceMode).toBe("https://schema.org/OnlineEventAttendanceMode");
+      expect(ld.location).toEqual({ "@type": "VirtualLocation", url: "https://example.com/events/supper" });
+      expect(JSON.stringify(made)).not.toContain("zoom.us");
+    }
+    const inPerson = JSON.parse(head({ event: detail(), viewer: signedOut }).scripts![0].children)["@graph"][1];
+    expect(inPerson.eventAttendanceMode).toBe("https://schema.org/OfflineEventAttendanceMode");
+    expect(inPerson.location).toMatchObject({ "@type": "Place", name: "Sunnyside Bakery, 41-10 Queens Blvd" });
+  });
+
+  it("never keeps a member's copy with a call's link as the page's starting data, so signing out can't bring it back", async () => {
+    const ZOOM = "https://zoom.us/j/5550001111";
+    loaderData = { event: detail({ location: ZOOM }), viewer: { ...signedOut, signedIn: true, member: true } };
+    fake.results = Array.from({ length: 6 }, () => new Error("That event wasn’t found."));
+    const { queryClient } = renderWithQueries(<Page />);
+    expect(screen.getByRole("link", { name: /zoom\.us/ })).toBeTruthy(); // the loader's answer still draws at once, for her
+    await queryClient.resetQueries({ queryKey: ["cal", "event"] }).catch(() => undefined);
+    expect(queryClient.getQueryData(["cal", "event", "supper", null])).toBeUndefined();
+  });
+
+  it("someone who isn't a member or admin is never drawn a link, whatever copy of the event is on hand", () => {
+    loaderData = { event: detail({ location: "https://zoom.us/j/5550001111" }), viewer: signedOut };
+    const { container } = renderWithQueries(<Page />);
+    expect(within(document.querySelector<HTMLElement>(".twc-phd")!).getByText("Online")).toBeTruthy();
+    expect(container.innerHTML).not.toContain("zoom.us");
+  });
+
+  it("tells browsers not to keep a member's copy of an online event's page, which holds the call's link", () => {
+    const headers = Route.options.headers as (c: unknown) => Record<string, string> | undefined;
+    const member = { ...signedOut, signedIn: true, member: true };
+    const admin = { ...signedOut, signedIn: true, admin: true };
+    for (const viewer of [member, admin]) {
+      expect(headers({ loaderData: { event: detail({ location: "https://zoom.us/j/1" }), viewer } })).toEqual({ "Cache-Control": "private, no-store" });
+    }
+    // The check of who is looking failed, but the event still holds the link: not kept either.
+    expect(headers({ loaderData: { event: detail({ location: "https://zoom.us/j/1" }), viewer: null } })).toEqual({ "Cache-Control": "private, no-store" });
+    expect(headers({ loaderData: { event: detail({ location: "Online" }), viewer: signedOut } }) ?? {}).toEqual({});
+    expect(headers({ loaderData: { event: detail(), viewer: member } }) ?? {}).toEqual({});
+  });
+
+  it("puts the date, the place and the early RSVP button in the title band, once each", () => {
+    loaderData = { event: detail(), viewer: signedOut };
+    renderWithQueries(<Page />);
+    const band = within(document.querySelector<HTMLElement>(".twc-phd")!);
+    expect(band.getByRole("heading", { level: 1, name: "Supper club" })).toBeTruthy();
+    expect(document.querySelector(".twc-phd time")!.getAttribute("datetime")).toBe(loaderData.event!.startTime);
+    expect(document.querySelectorAll("main time")).toHaveLength(1);
+    expect(band.getByRole("link", { name: /Sunnyside Bakery/ })).toBeTruthy();
+    expect(band.getByRole("button", { name: "RSVP" })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /Sunnyside Bakery/ })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "RSVP" })).toHaveLength(1);
+  });
+
+  it("a cancelled event doesn't ask who is coming or count who is going", () => {
+    loaderData = { event: detail({ status: "CANCELLED", goingCount: 0 }), viewer: signedOut };
+    renderWithQueries(<Page />);
+    expect(screen.getByRole("complementary", { name: "Cancelled" })).toBeTruthy();
+    expect(screen.queryByText("Are you coming?")).toBeNull();
+    expect(screen.queryByText(/\bgoing\b/)).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByRole("button", { name: "RSVP" })).toBeNull();
   });
 
   it("says nothing about numbers it doesn't have when RSVPs are elsewhere", () => {

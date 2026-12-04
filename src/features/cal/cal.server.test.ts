@@ -279,6 +279,116 @@ describe("public events", () => {
   });
 });
 
+describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
+  const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
+  const [ADMIN, BEA, PIA] = ["a7", "b7", "c7"].map(id);
+  const ZOOM = "https://zoom.us/j/5550001111?pwd=secret";
+  let db: DB;
+  const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
+  const call = event("call", { title: "Money talk", location: ZOOM });
+  const room = event("room", { location: "Astoria Park, Queens" });
+  const post = (uid: string, body: unknown, ip = "198.51.100.77") => {
+    const text = JSON.stringify(body);
+    return new Request(`http://app.test/api/gatherings/${uid}/rsvp`, {
+      method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": ip },
+    });
+  };
+  const cal = (events: RawEvent[]) => (c: Call) => {
+    if (c.url.pathname.endsWith("/rsvp")) return Response.json({ data: { uid: "r1", status: (c.body as { status: string }).status, plusOnes: 0 } });
+    const one = events.find((e) => c.url.pathname.endsWith(`/community-events/${e.uid}`));
+    return one ? ok(one) : eventsApi(events)(c);
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-cal-link-")));
+    db = openDb(":memory:");
+    const now = new Date().toISOString();
+    for (const who of [ADMIN, BEA, PIA]) {
+      db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'X', ?, 1, ?, ?)`).run(who, `${who}@x.test`, now, now);
+    }
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    answer = cal([call, room]);
+  });
+
+  it("toPublicEvent sends Online instead, and leaves a physical place alone", () => {
+    expect(toPublicEvent(call).location).toBe("Online");
+    expect(JSON.stringify(toPublicEvent(call))).not.toContain("zoom.us");
+    expect(toPublicEvent(room).location).toBe("Astoria Park, Queens");
+    expect(toPublicEvent(event("x", { location: "meet.google.com/abc-defg-hij" })).location).toBe("Online");
+    expect(toPublicEvent(call, null, null, true).location).toBe(ZOOM);
+  });
+
+  it("no public read carries it: the list, a search for it, the event's page and the public cards", async () => {
+    const reads = [
+      await listPublicEvents(db, { tab: "all" }), await listPublicEvents(db, { q: "zoom" }),
+      await getPublicEvent(as(null), "call"), await getPublicEvent(as(PIA), "call"), await publicGatherings(db, new Date().toISOString()),
+    ];
+    for (const read of reads) expect(JSON.stringify(read)).not.toContain("zoom.us");
+    expect((await getPublicEvent(as(null), "call")).location).toBe("Online");
+    expect((await publicGatherings(db, new Date().toISOString())).find((g) => g.id === "call")?.location).toBe("Online");
+  });
+
+  it("approved members and admins get it on the event's page and in their own lists; the admin's view is unchanged", async () => {
+    for (const who of [BEA, ADMIN]) expect((await getPublicEvent(as(who), "call")).location).toBe(ZOOM);
+    expect((await listMemberEvents(as(BEA), { tab: "all" })).events.find((e) => e.uid === "call")?.location).toBe(ZOOM);
+    expect((await memberGatherings(as(BEA))).find((g) => g.id === "call")?.location).toBe(ZOOM);
+    expect((await adminEvents(as(ADMIN), { tab: "upcoming" })).events.find((e) => e.uid === "call")?.location).toBe(ZOOM);
+  });
+
+  it("a guest gets it in the answer to her Going or Maybe, and not with a Can't go or for a physical place", async () => {
+    const answerTo = async (uid: string, status: string, ip: string) =>
+      (await (await rsvpRequest(post(uid, { name: "Vi", email: "vi@x.test", status }, ip), uid, db)).json()) as { status: string; location?: string };
+    const key = (await getPublicEvent(as(null), "call")).joinKey;
+    expect(key).toMatch(/^[0-9a-f]{16}$/);
+    expect(await answerTo("call", "GOING", "198.51.100.71")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0, location: ZOOM, joinKey: key });
+    expect((await answerTo("call", "MAYBE", "198.51.100.72")).location).toBe(ZOOM);
+    expect(await answerTo("call", "NOT_GOING", "198.51.100.73")).toEqual({ uid: "r1", status: "NOT_GOING", plusOnes: 0 });
+    expect(await answerTo("room", "GOING", "198.51.100.74")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0 });
+  });
+
+  it("names the link with a key that changes when the place does, and that a place or a link-free Online doesn't have", async () => {
+    const keyOf = (location: string) => toPublicEvent(event("call", { location })).joinKey;
+    expect(keyOf(ZOOM)).toBe(keyOf(ZOOM));
+    expect(keyOf(ZOOM)).not.toBe(keyOf("https://zoom.us/j/9990001111"));
+    expect(keyOf(ZOOM)).not.toBe(toPublicEvent(event("other", { location: ZOOM })).joinKey);
+    expect(keyOf(ZOOM)).not.toContain("5550001111");
+    expect(keyOf("Astoria Park, Queens")).toBeUndefined();
+    expect(keyOf("Online")).toBeUndefined();
+    expect(keyOf("integrations:daily")).toBeUndefined();
+  });
+
+  it("never hands a guest Cal's internal integrations value as if it were a link, and reads one event for it, not the lists", async () => {
+    answer = cal([event("daily", { location: "integrations:daily" }), call]);
+    const send = async (uid: string, ip: string) => (await rsvpRequest(post(uid, { name: "Vi", email: "vi@x.test", status: "GOING" }, ip), uid, db)).json();
+    expect(await send("daily", "198.51.100.78")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0 });
+    calls = [];
+    expect(((await send("call", "198.51.100.79")) as { location?: string }).location).toBe(ZOOM);
+    expect(calls.filter((c) => c.url.searchParams.has("period"))).toEqual([]);
+  });
+
+  it("a visitor's search reads what she is shown, so it can't probe the link; a member's search still finds it", async () => {
+    expect((await listPublicEvents(db, { q: "5550001111" })).events).toEqual([]);
+    expect((await listPublicEvents(db, { q: "zoom" })).events).toEqual([]);
+    expect((await listPublicEvents(db, { q: "online" })).events.map((e) => e.uid)).toEqual(["call"]);
+    expect((await listMemberEvents(as(BEA), { q: "5550001111" })).events.map((e) => e.uid)).toEqual(["call"]);
+  });
+
+  it("the RSVP still stands when the event can't be read again for its link", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    answer = (c) => (c.url.pathname.endsWith("/rsvp") ? Response.json({ data: { uid: "r1", status: "GOING", plusOnes: 0 } }) : new Response("down", { status: 502 }));
+    const response = await rsvpRequest(post("call", { name: "Vi", email: "vi@x.test", status: "GOING" }, "198.51.100.75"), "call", db);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ uid: "r1", status: "GOING", plusOnes: 0 });
+  });
+
+  it("the members' card marks a members-only event, and the public cards never say so", async () => {
+    setMembersOnly(db, "room", true);
+    expect((await memberGatherings(as(BEA))).map((g) => [g.id, g.membersOnly ?? false])).toEqual([["call", false], ["room", true]]);
+    expect(JSON.stringify(await publicGatherings(db, new Date().toISOString()))).not.toContain("membersOnly");
+  });
+});
+
 describe("event covers", () => {
   const COVER = "https://images.example/supper.jpg?w=1200";
   const ADMIN = "00000000-0000-4000-8000-0000000000ad";

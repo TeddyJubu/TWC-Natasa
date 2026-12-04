@@ -143,6 +143,20 @@ describe("RsvpPanel", () => {
     expect(screen.queryByRole("link", { name: "Log in" })).toBeNull();
   });
 
+  it("a cancelled or ended event's panel is headed by what happened, not by the question", () => {
+    const { unmount } = renderWithQueries(<RsvpPanel event={{ ...event, status: "CANCELLED" }} />);
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Cancelled");
+    expect(screen.queryByText("Are you coming?")).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    unmount();
+    const ended = renderWithQueries(<RsvpPanel event={{ ...event, startTime: future(-3), endTime: future(-2) }} />);
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Ended");
+    expect(screen.queryByRole("progressbar")).toBeNull(); // no "9 of 10 spots left" on an event that is over
+    ended.unmount();
+    renderWithQueries(<RsvpPanel event={event} />);
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Are you coming?");
+  });
+
   it("offers no form on a cancelled or ended event", () => {
     const { unmount } = renderWithQueries(<RsvpPanel event={{ ...event, status: "CANCELLED" }} />);
     expect(screen.getByText("This event has been cancelled.")).toBeTruthy();
@@ -150,6 +164,117 @@ describe("RsvpPanel", () => {
     unmount();
     renderWithQueries(<RsvpPanel event={{ ...event, startTime: future(-3), endTime: future(-2) }} />);
     expect(screen.getByText("This event has ended.")).toBeTruthy();
+  });
+});
+
+describe("an online event's call link, for a guest", () => {
+  const ZOOM = "https://zoom.us/j/5550001111";
+  const online: CalEvent = { ...event, location: "Online", joinKey: "k1" };
+  const withLink = (status: string) => Response.json({ uid: "r1", status, plusOnes: 0, location: ZOOM, joinKey: "k1" });
+  const joinLink = () => screen.queryByRole("link", { name: /zoom\.us\/j\/5550001111/ });
+
+  it("is not on the panel before she answers", () => {
+    const { container } = renderWithQueries(<RsvpPanel event={online} />);
+    expect(container.innerHTML).not.toContain("zoom.us");
+  });
+
+  it("shows after Going, in the confirmation and its calendar links, and is there again on return", async () => {
+    replies = [withLink("GOING")];
+    const first = renderWithQueries(<RsvpPanel event={online} />);
+    fill();
+    send();
+    await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
+    expect(screen.getByText("Where to join")).toBeTruthy();
+    expect(joinLink()!.getAttribute("href")).toBe(ZOOM);
+    expect(joinLink()!.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(first.container.innerHTML).toContain(encodeURIComponent(ZOOM)); // the Google Calendar link's location
+    first.unmount();
+    renderWithQueries(<RsvpPanel event={online} />);
+    await waitFor(() => expect(joinLink()).toBeTruthy());
+  });
+
+  it("shows after Maybe too, and a change to Can't go takes it away and forgets it", async () => {
+    replies = [withLink("MAYBE"), saved("NOT_GOING")];
+    renderWithQueries(<RsvpPanel event={online} />);
+    fill();
+    fireEvent.click(screen.getByRole("radio", { name: "Maybe" }));
+    send();
+    await screen.findByText("You’re down as a maybe.", { selector: "p.font-display" });
+    expect(joinLink()).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Can’t go" }));
+    send();
+    await screen.findByText("Thanks for letting us know.", { selector: "p.font-display" });
+    expect(joinLink()).toBeNull();
+    expect(window.localStorage.getItem("twc-rsvp-link:evt1")).toBeNull();
+  });
+
+  it("drops the link she kept once the event's place has changed, to another call or to a room", async () => {
+    replies = [withLink("GOING")];
+    const first = renderWithQueries(<RsvpPanel event={online} />);
+    fill();
+    send();
+    await screen.findByText("Where to join");
+    first.unmount();
+    for (const moved of [{ ...online, joinKey: "k2" }, { ...event, location: "Astoria Park, Queens" }]) {
+      const again = renderWithQueries(<RsvpPanel event={moved} />);
+      await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
+      expect(joinLink()).toBeNull();
+      expect(again.container.innerHTML).not.toContain("5550001111");
+      again.unmount();
+    }
+    expect(window.localStorage.getItem("twc-rsvp-link:evt1")).toBeNull();
+  });
+
+  it("drops it while the page is still open too, once the event on screen carries another link's key", async () => {
+    replies = [withLink("GOING")];
+    const view = renderWithQueries(<RsvpPanel event={online} />);
+    fill();
+    send();
+    await screen.findByText("Where to join");
+    view.rerender(<QueryClientProvider client={view.queryClient}><RsvpPanel event={{ ...online, joinKey: "k2" }} /></QueryClientProvider>);
+    await waitFor(() => expect(joinLink()).toBeNull());
+    expect(view.container.innerHTML).not.toContain("5550001111");
+  });
+
+  it("keeps the link just given when the page's copy of the event was behind the server's, even with storage blocked", async () => {
+    const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+    try {
+      replies = [Response.json({ uid: "r1", status: "GOING", plusOnes: 0, location: ZOOM, joinKey: "k2" })];
+      const view = renderWithQueries(<RsvpPanel event={online} />);
+      fill();
+      send();
+      await waitFor(() => expect(joinLink()).toBeTruthy());
+      view.rerender(<QueryClientProvider client={view.queryClient}><RsvpPanel event={{ ...online, joinKey: "k2" }} /></QueryClientProvider>);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(joinLink()).toBeTruthy();
+    } finally {
+      blocked.mockRestore();
+    }
+  });
+
+  it("a guest on the waitlist who is also a maybe still sees where to join, now and on return", async () => {
+    window.localStorage.setItem("twc-waitlist:evt1", "rosa@x.test");
+    const full: CalEvent = { ...online, capacity: 10, spotsLeft: 0 };
+    replies = [withLink("MAYBE")];
+    const first = renderWithQueries(<RsvpPanel event={full} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change my RSVP" }));
+    fill();
+    send();
+    await waitFor(() => expect(joinLink()).toBeTruthy());
+    expect(screen.getByText("You’re on the waitlist.", { selector: "p.font-display" })).toBeTruthy();
+    first.unmount();
+    renderWithQueries(<RsvpPanel event={full} />);
+    await waitFor(() => expect(joinLink()).toBeTruthy());
+  });
+
+  it("an in-person event's answer shows none", async () => {
+    replies = [saved("GOING")];
+    renderWithQueries(<RsvpPanel event={event} />);
+    fill();
+    send();
+    await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
+    expect(screen.queryByText("Where to join")).toBeNull();
   });
 });
 

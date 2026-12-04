@@ -227,6 +227,10 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     const kinds = [...pub.matchAll(/\.twc-kind--\d \{ background: var\(--color-sb-([\w-]+)\); \}/g)].map((m) => m[1]);
     expect(kinds).toHaveLength(8);
     for (const k of kinds) expect(fields).toContain(k);
+    // The canvas's own accent per kind, in CANVAS_KINDS' order (zoom, coffee, panel, market, meetup, workshop, incubator,
+    // happy hour); incubator's cobalt fails AA under ink, so it is the canvas's ink-safe event-kind violet.
+    expect(kinds).toEqual(["tomato", "khaki", "lime", "blush", "butter", "lilac", "ev-violet", "sky"]);
+    expect(contrast(sb.ink, sb.cobalt)).toBeLessThan(AA);
     expect(pub).toMatch(/\.twc-kind \{ background: var\(--color-sb-cream\); color: var\(--color-sb-ink\); \}/);
   });
 
