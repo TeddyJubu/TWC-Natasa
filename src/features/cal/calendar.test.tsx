@@ -127,10 +127,12 @@ describe("an empty month", () => {
     expect(screen.getByRole("grid", { name: "January 2027" })).toBeTruthy();
   });
 
-  it("only says so when nothing is ahead, or the next event is in the month on screen", () => {
-    const { unmount } = renderWithQueries(<Harness events={[]} next={null} />);
-    expect(screen.getByRole("status").textContent).toBe("No events in December 2026.");
-    unmount();
+  it("only says so when nothing is ahead, the next event is cancelled, or it is in the month on screen", () => {
+    for (const next of [null, { ...january, status: "CANCELLED" as const }]) {
+      const { unmount } = renderWithQueries(<Harness events={[]} next={next} />);
+      expect(screen.getByRole("status").textContent).toBe("No events in December 2026.");
+      unmount();
+    }
     renderWithQueries(<Harness events={[]} start="2027-01" next={january} />);
     expect(screen.getByRole("status").textContent).toBe("No events in January 2027.");
   });

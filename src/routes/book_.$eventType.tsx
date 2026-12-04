@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon } from "@/app/layout/twc";
 import { BookingFlow } from "@/features/cal/booking-ui";
-import { calEventTypeQuery, calFailed } from "@/features/cal/queries";
+import { calEventTypeQuery } from "@/features/cal/queries";
 import type { PublicEventType } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
 
@@ -47,7 +47,7 @@ function BookTypePage() {
         </section>
         <div className="twc-sec">
           {type ? <BookingFlow type={type} business={business} />
-            : calFailed(query) ? <ErrorBanner message="We couldn’t load this appointment right now." onRetry={() => void query.refetch()} />
+            : query.isError ? <ErrorBanner message="We couldn’t load this appointment right now." onRetry={() => void query.refetch()} />
             : <p role="status" className="text-sb-muted">Loading…</p>}
         </div>
       </main>

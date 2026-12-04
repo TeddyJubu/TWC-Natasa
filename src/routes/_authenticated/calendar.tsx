@@ -5,7 +5,7 @@
 // signed in keeps the public list. The month lives in the URL; without one it opens where the next event is. Members and
 // admins also get the members' calendar card (src/features/calendar-feed/) under the month. While it waits, the head, the
 // filter and the grid keep their places (a quiet placeholder each), so nothing moves when the month arrives; a month
-// with no events says so and points at the next event's month; and a failed read says so from its first try.
+// with no events says so and points at the next event's month; a failed read says so at once (Cal reads are tried once).
 import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -62,7 +62,7 @@ function CalendarPage() {
   const loaded = !cal.isPending && !cal.isError;
   // What an empty month points at: the next event, in the chosen category when there is one (the same read as `next`
   // without one). Until it answers, or if it fails, the month only says it is empty.
-  const ahead = useQuery({ ...list({ tab: "upcoming", take: 1, ...(category ? { category } : {}) }), retry: false, enabled: known });
+  const ahead = useQuery({ ...list({ tab: "upcoming", take: 1, ...(category ? { category } : {}) }), enabled: known });
   // The filter keeps the last categories it had while another month loads, so it never leaves and comes back.
   const [categories, setCategories] = React.useState<string[]>();
   if (cal.data && cal.data.categories !== categories) setCategories(cal.data.categories);

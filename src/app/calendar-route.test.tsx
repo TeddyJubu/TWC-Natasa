@@ -132,10 +132,10 @@ describe("/calendar", () => {
     expect(screen.queryByText(/No events in/)).toBeNull();
   });
 
-  it("when the calendar isn't answering, says so after the first failed try, while the retries carry on", async () => {
+  it("when the calendar isn't answering, says so at the first failed try, with no silent retries", async () => {
     installDomStubs();
-    // The app's own client: three retries, here with a wait no test outlasts.
-    const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retryDelay: 600_000 } } });
+    // The app's own client, with its default of three retries.
+    const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
     for (const [key, data] of seed.slice(0, 3)) queryClient.setQueryData(key, data);
     fake.results = Array.from({ length: 8 }, () => new Error("The calendar isn’t responding."));
     render(<QueryClientProvider client={queryClient}><Page /></QueryClientProvider>);
@@ -143,8 +143,7 @@ describe("/calendar", () => {
     expect(alert.textContent).toContain("We couldn’t load the calendar right now.");
     expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
     const own = queryClient.getQueryState(["cal", "member-events", { tab: "all", month: "2026-12", take: 100 }])!;
-    expect([own.status, own.fetchFailureCount]).toEqual(["pending", 1]);
-    expect(own.fetchStatus).not.toBe("idle"); // still trying behind the banner
+    expect([own.status, own.fetchStatus, own.fetchFailureCount]).toEqual(["error", "idle", 1]);
     expect(screen.queryByText("Loading events…")).toBeNull();
     expect(screen.queryByText(/No events in/)).toBeNull();
     queryClient.clear();

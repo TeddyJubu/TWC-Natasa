@@ -7,77 +7,66 @@ import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-quer
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 
 import { fake } from "@/test/fake-fns";
-import { calEventQuery, calEventsQuery, calEventTypesQuery, calFailed, calNextQuery, memberEventsQuery, useGridEvents } from "./queries";
+import {
+  calEventQuery, calEventsQuery, calEventTypeQuery, calEventTypesQuery, calNextQuery, calSlotsQuery, memberEventsQuery, useGridEvents,
+} from "./queries";
 
 const clients: QueryClient[] = [];
 afterEach(() => { cleanup(); fake.reset(); clients.splice(0).forEach((c) => c.clear()); });
-// The app's own client (three retries), with a wait between tries that no test outlasts.
+// The app's own client, with its default of three retries: only the queries' own options stop them here.
 function wrapper() {
-  const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 600_000 } } });
+  const client = new QueryClient();
   clients.push(client);
   return ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 const down = () => Array.from({ length: 8 }, () => new Error("The calendar isn’t responding."));
 
-describe("calFailed", () => {
-  it("is true from the first failed try with nothing to show, and never over data already on screen", () => {
-    expect(calFailed({ isError: false, failureCount: 0 })).toBe(false);
-    expect(calFailed({ isError: false, failureCount: 1 })).toBe(true);
-    expect(calFailed({ isError: true, failureCount: 4 })).toBe(true);
-    expect(calFailed({ isError: false, failureCount: 1, data: { events: [] } })).toBe(false);
-    expect(calFailed({ isError: true, failureCount: 4, data: { events: [] } })).toBe(true);
-  });
-
+describe("a page's Cal reads, when Cal isn't answering", () => {
   it.each([
     ["the events list (/events calendar, /embed/events)", () => calEventsQuery({ tab: "upcoming" })],
+    ["the members' list (/calendar)", () => memberEventsQuery({ tab: "upcoming" })],
+    ["the next event (where a month view opens)", () => calNextQuery()],
     ["an event page", () => calEventQuery("supper")],
     ["the appointments (/book)", () => calEventTypesQuery()],
-  ])("%s: the first failure shows while the query is still retrying", async (_name, options) => {
+    ["one appointment (/book/<type>)", () => calEventTypeQuery("intro")],
+    ["its open times", () => calSlotsQuery({ eventTypeId: 1, start: "2026-12-01", end: "2026-12-31", timeZone: "America/New_York" })],
+  ])("%s: the first failure is the error, with no silent retry behind a skeleton", async (_name, options) => {
     fake.results = down();
     const { result } = renderHook(() => useQuery(options() as ReturnType<typeof calEventTypesQuery>), { wrapper: wrapper() });
-    await waitFor(() => expect(calFailed(result.current)).toBe(true));
-    expect([result.current.isError, result.current.isPending, result.current.failureCount]).toEqual([false, true, 1]);
-    expect(result.current.fetchStatus).not.toBe("idle");
-  });
-
-  it("a later try that gets through replaces the failure", async () => {
-    fake.results = [new Error("The calendar isn’t responding."), []];
-    const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 300 } } });
-    clients.push(client);
-    const { result } = renderHook(() => useQuery(calEventTypesQuery()), {
-      wrapper: ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
-    });
-    await waitFor(() => expect(calFailed(result.current)).toBe(true));
-    await waitFor(() => expect(result.current.data).toEqual([]));
-    expect(calFailed(result.current)).toBe(false);
-  });
-
-  it("an event that isn't there is an error at once, with no retry behind it", async () => {
-    fake.results = [new Error("That event wasn’t found.")];
-    const { result } = renderHook(() => useQuery(calEventQuery("gone")), { wrapper: wrapper() });
     await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(result.current.fetchStatus).toBe("idle");
+    expect([result.current.fetchStatus, result.current.failureCount, fake.calls.length]).toEqual(["idle", 1, 1]);
+  });
+
+  it("a route loader's read fails at once too, instead of holding the page through retries", async () => {
+    fake.results = down();
+    const client = new QueryClient();
+    clients.push(client);
+    await expect(client.ensureQueryData(calEventQuery("supper"))).rejects.toThrow("isn’t responding");
     expect(fake.calls).toHaveLength(1);
+  });
+
+  it("\"Try again\" asks afresh at once", async () => {
+    fake.results = [new Error("The calendar isn’t responding."), []];
+    const { result } = renderHook(() => useQuery(calEventTypesQuery()), { wrapper: wrapper() });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    void result.current.refetch();
+    await waitFor(() => expect(result.current.data).toEqual([]));
+    expect(fake.calls).toHaveLength(2);
   });
 });
 
 describe("useGridEvents", () => {
-  it("reports the month's own failure from its first failed try", async () => {
+  it("reports the month's own failure at its first failed try", async () => {
     fake.results = down();
     const { result } = renderHook(() => useGridEvents("2026-12", {}), { wrapper: wrapper() });
-    expect(result.current.isError).toBe(false);
     await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(result.current.isPending).toBe(true); // still trying
+    expect(fake.calls).toHaveLength(3); // the month and its two neighbours, once each
   });
 });
 
 describe("calNextQuery", () => {
-  it("tries once: a month view waiting on it opens on this month instead of sitting through retries", async () => {
-    expect(calNextQuery().retry).toBe(false);
+  it("is the first of the upcoming list, for whoever is looking", () => {
+    expect(calNextQuery().queryKey).toEqual(["cal", "events", { tab: "upcoming", take: 1 }]);
     expect(calNextQuery("biz", memberEventsQuery).queryKey).toEqual(["cal", "member-events", { tab: "upcoming", take: 1, business: "biz" }]);
-    fake.results = down();
-    const { result } = renderHook(() => useQuery(calNextQuery()), { wrapper: wrapper() });
-    await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(fake.calls).toHaveLength(1);
   });
 });

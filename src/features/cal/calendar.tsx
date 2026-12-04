@@ -70,10 +70,11 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
   month: string; events: CalEvent[]; onMonthChange: (month: string) => void; locale?: string; business?: string;
   /**
    * Given once the month's events have loaded: the next upcoming event, or null when nothing is ahead. A month with no
-   * event of its own then says so and offers the way to that event's month. Left out (still loading, or the read
-   * failed), an empty grid says nothing.
+   * event of its own then says so and offers the way to that event's month (never to a cancelled one: the list's
+   * first may be cancelled, and then there is no offer). Left out (still loading, or the read failed), an empty grid
+   * says nothing.
    */
-  next?: Pick<CalEvent, "startTime" | "timeZone"> | null;
+  next?: Pick<CalEvent, "startTime" | "timeZone" | "status"> | null;
   /** Uids of the events the signed-in member is going to, marked with a tick. */
   going?: ReadonlySet<string>;
   /** The page's own heading already names the month: the grid's title is then only announced, not shown again. */
@@ -135,7 +136,7 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
 
   const title = monthTitle(month, locale);
   const empty = next !== undefined && ![...days.keys()].some((day) => day.startsWith(month));
-  const nextMonth = next ? monthKey(next.startTime, next.timeZone) : undefined;
+  const nextMonth = next && next.status !== "CANCELLED" ? monthKey(next.startTime, next.timeZone) : undefined;
   const heads = cells.slice(0, 7).map((d) => ({
     short: new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "short" }).format(utc(d)),
     long: new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "long" }).format(utc(d)),

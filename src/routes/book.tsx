@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { EventTypeList } from "@/features/cal/booking-ui";
-import { calEventTypesQuery, calFailed } from "@/features/cal/queries";
+import { calEventTypesQuery } from "@/features/cal/queries";
 import type { PublicEventType } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
 
@@ -35,7 +35,7 @@ function BookPage() {
         </section>
         <section aria-label="What you can book" className="twc-sec">
           {query.data ? <EventTypeList types={query.data} business={business} />
-            : calFailed(query) ? <ErrorBanner message="We couldn’t load the appointments right now." onRetry={() => void query.refetch()} />
+            : query.isError ? <ErrorBanner message="We couldn’t load the appointments right now." onRetry={() => void query.refetch()} />
             : <p role="status" className="text-sb-muted">Loading…</p>}
         </section>
       </main>

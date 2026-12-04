@@ -10,7 +10,7 @@ import { Experiences } from "@/app/canvas/Experiences";
 import { Icon } from "@/app/layout/twc";
 import { openingMonth, parseGatheringsSearch, type GatheringsSearch, type GatheringsView } from "@/features/cal/event-state";
 import { calEventsFn } from "@/features/cal/fns";
-import { calEventsQuery, calFailed, calMonthQuery, calNextQuery, gridMonths, useGridEvents, type EventsParams, type MonthFilters } from "@/features/cal/queries";
+import { calEventsQuery, calMonthQuery, calNextQuery, gridMonths, useGridEvents, type EventsParams, type MonthFilters } from "@/features/cal/queries";
 import { CLUB_CALENDAR_GOOGLE, CLUB_CALENDAR_ICAL, monthKey } from "@/features/cal/time";
 import type { EventList as EventPage } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
@@ -99,12 +99,13 @@ function GatheringsPage() {
     },
     initialData: !calendarView && loaded?.page ? { pages: [loaded.page], pageParams: [0] } : undefined,
     staleTime: 60_000,
+    retry: false,
   });
 
   const events = calendarView ? grid.events : list.data?.pages.flatMap((p) => p.events) ?? [];
   const first = calendarView ? grid.data : list.data?.pages[0];
   const pending = calendarView ? grid.isPending : list.isPending;
-  const error = calendarView ? grid.isError : calFailed(list);
+  const error = calendarView ? grid.isError : list.isError;
   const retry = () => void (calendarView ? grid.refetch() : list.refetch());
   const searching = !!(search.category || search.q);
   // Nothing at all lies ahead (the live calendar's usual state today): there is nothing to search, filter or lay out

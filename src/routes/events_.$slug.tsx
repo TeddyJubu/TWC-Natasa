@@ -7,7 +7,7 @@ import {
   AttendanceSummary, AttendeeList, EventDateTime, EventDescription, EventHero, EventLocation, EventsSkeleton, HostCard, ShareButton,
 } from "@/features/cal/events-ui";
 import { isEnded, isFull, spotsLeft } from "@/features/cal/event-state";
-import { calEventQuery, calFailed, isEventNotFound } from "@/features/cal/queries";
+import { calEventQuery, isEventNotFound } from "@/features/cal/queries";
 import { RsvpPanel } from "@/features/cal/rsvp";
 import { formatRange } from "@/features/cal/time";
 import type { CalEventDetail } from "@/features/cal/types";
@@ -90,7 +90,7 @@ function GatheringPage() {
         {!event ? (
           <div className="twc-phd flex flex-col items-stretch gap-6">
             <h1 className="twc-display">Event</h1>
-            {calFailed(query) ? <ErrorBanner message="We couldn’t load this event right now." onRetry={() => void query.refetch()} /> : <EventsSkeleton />}
+            {query.isError ? <ErrorBanner message="We couldn’t load this event right now." onRetry={() => void query.refetch()} /> : <EventsSkeleton />}
           </div>
         ) : (
           <>
