@@ -1,5 +1,6 @@
 // Absolute-URL SEO tags (canonical, og:url, og:image) from an optional site URL.
 // Pure: every function returns nothing rather than a relative or guessed absolute URL.
+import { LEGAL_LIVE, LEGAL_PAGES } from "@/features/legal/facts";
 
 /**
  * The site's origin (absolute http(s), no path), or undefined if missing or invalid. Assets are served
@@ -29,9 +30,11 @@ export function currentPathname(matches: readonly HeadMatch[]): string | undefin
 
 // ponytail: allow-list, so a new public page only lacks a canonical until it's added here — never gets a
 // wrong one. noindex (showcase, /admin), members-only (/account, /directory, /members/*), one-off and preview pages
-// stay out. /sitemap.xml (src/server/sitemap.ts) lists these plus active neighborhoods and public event pages.
+// stay out. /sitemap.xml (src/server/sitemap.ts) lists these plus active neighborhoods and public event pages. The legal
+// pages join only once every legal fact is answered (LEGAL_LIVE, src/features/legal/facts.ts).
 export const INDEXED = new Set([
   "/", "/constellations", "/events", "/leadership", "/membership", "/partnerships", "/about", "/faq", "/fellowship", "/contact", "/join", "/auth",
+  ...(LEGAL_LIVE ? LEGAL_PAGES.map((p) => p.to) : []),
 ]);
 
 const absolute = (site: string, path: string) => site + (path.startsWith("/") ? path : `/${path}`);

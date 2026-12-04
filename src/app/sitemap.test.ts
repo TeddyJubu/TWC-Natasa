@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { INDEXED } from "./seo";
+import { LEGAL_LIVE } from "@/features/legal/facts";
 import { openDb } from "@/server/db";
 import { sitemapPaths, sitemapXml } from "@/server/sitemap";
 
@@ -30,6 +31,8 @@ describe("/sitemap.xml", () => {
   it("lists the fixed pages and active neighborhoods, and no member at all (the directory is members-only)", () => {
     const paths = sitemapPaths(seeded());
     expect(paths.slice(0, INDEXED.size)).toEqual([...INDEXED]);
+    // The legal pages only once every legal fact is answered (src/features/legal/facts.ts).
+    for (const path of ["/privacy", "/terms", "/code-of-conduct"]) expect(paths.includes(path)).toBe(LEGAL_LIVE);
     expect(paths).toContain("/neighborhoods/astoria");
     expect(paths).not.toContain("/neighborhoods/rego-park");
     expect(paths.filter((p) => /^\/(members|directory)(\/|$)/.test(p))).toEqual([]);

@@ -1,81 +1,135 @@
-# Legal pages: removed for now, required before launch
+# Legal pages: drafted, waiting on the owner's facts and an attorney
 
-**Decision (user, 2026-11-11):** `/privacy`, `/terms` and `/code-of-conduct` are removed until they are written for
-real. The routes are gone (all three 404), and nothing on the site links them: not the footer, the nav, the FAQ, the
-contact and partnership consent sentences, `/fellowship`, `/contact`, `llms.txt`, `llms-full.txt`, `INDEXED` or the
-sitemap.
+**Status (2026-12-04):** `/privacy`, `/terms` and `/code-of-conduct` are back as **drafts**. They were removed on
+2026-11-11 (user decision) because the old drafts had template brackets and false claims about the system. They now
+render on today's canvas frame, every statement about the system was checked against the code, and everything only
+the owner or an attorney can say waits in one typed module. They are `noindex` and nothing links them until every
+fact is answered.
 
-**They are required before the public launch** (README "Launch checklist", step 4). The PIN does not come off
+**They are still required before the public launch** (README "Launch checklist", step 4). The PIN does not come off
 without them.
 
-## Why they are required
+## How the draft works
 
-- **Privacy policy (legally required).** The site collects personal data from applicants, members and anyone who
-  writes in: names, email addresses, phone numbers, neighborhoods, businesses, portraits, application answers,
-  contact and partnership messages, custom-form answers, Spotlight and review answers, newsfeed posts and photos,
-  and the client IP (used in memory for rate limits). It shares data with, or exposes visitors to:
-  - **Beehiiv** — newsletter subscriptions, only on an explicit opt-in (`subscribeIfConsented()`).
-  - **Cloudflare** — all traffic passes through it (it sees IP addresses), and **Cloudflare Email Sending** sends
-    every email (verification, password reset, thank-yous, welcome, admin alerts).
-  - **Google sign-in** — when `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` are set.
-  - **OpenFreeMap** — the `/account` map loads tiles from `tiles.openfreemap.org`, which sees the member's IP.
-  - The VPS host (the database and uploads live on it) and the Better Auth session cookie.
-  The policy must name the operator (legal entity), a privacy contact, retention periods, members' rights and how
-  to use them, and every processor above.
-- **Terms of membership** — what members agree to: membership, the account, the directory, what they post (the
-  newsfeed), events, leaving, liability and governing law (an attorney should write liability and venue).
-- **Code of conduct** — what members expect of each other, the directory rule (not a mailing list), and how to
-  report something and what happens next. `/contact` used to point its "Something happened" box at the code of
-  conduct's "Reporting something" section; it now points at the contact form's "Reporting conduct" topic.
+- `src/features/legal/facts.ts`: `FACTS`, one field per fact, each `null` until answered. Owner prose is plain text:
+  a string renders as a paragraph, a list of strings as a bulleted list. `LEGAL_LIVE` is true only when no field is
+  `null`.
+- `src/features/legal/content.ts`: `buildPrivacy`, `buildTerms`, `buildConduct` make each page from the facts. A
+  section that needs a null fact is left out (and listed in the page's draft note); a sentence inside an
+  always-shown section that needs one is dropped. Nothing is guessed and no page carries a bracket.
+- `src/features/legal/LegalPage.tsx`: the canvas page frame (`AppPage`/`AppNav`/`AppFooter`, one
+  `<main id="main">`, `twc-phd` head, `twc-toc` "On this page", numbered sections), the document tabs, and while
+  `LEGAL_LIVE` is false a "Draft, not in effect" note naming the sections still to come.
+- `src/app/legal-route.test.tsx`: the pages' structure; no bracket or template text; with a complete set of facts
+  no section is left out and every fact appears; with none, no fact text appears; the privacy page names every
+  service below and none of the old false claims; and the **publish guard**: INDEXED, the sitemap, the footer (full
+  and bare), the consent sentences and `llms.txt` carry the pages exactly when `LEGAL_LIVE` is true, no other file
+  names a legal path, and the gates all switch on together when it is.
 
-## What the removed drafts got wrong
+## Facts still needed
 
-Do not republish them as they were. They had:
+Answer each by replacing its `null` in `facts.ts` with the owner's or the attorney's own words.
 
-- A yellow **TEMPLATE — NOT YET LEGAL ADVICE** box on every page, and open **[BRACKETS]** throughout: legal entity,
-  privacy and reporting emails, retention periods, response period, reapplication period, county, review-group
-  names, appeal deadline, `[IF GDPR APPLIES]`, `[JURISDICTION CHECK]`, `[ATTORNEY REQUIRED]`, `[DECISION NEEDED]`.
-- **False claims about the system:** "There's no contact or partnership form on this site" (there are: `/contact`
-  and `/partnerships`, stored in `inbox_messages`); "No newsletter platform is connected to this site" (Beehiiv is);
-  third-party tools that left out Beehiiv, Google sign-in and OpenFreeMap; and nothing on the newsfeed, custom
-  forms, Spotlight or review links.
-- **Unsettled facts stated as settled:** "Membership is free. There are no dues, no tiers" (the fee is not decided;
-  the FAQ leaves the question out for that reason), "We aim to answer within two weeks", and "in the Facebook group"
-  (no such group is part of this site).
+| Fact (`facts.ts`) | Who | What it unlocks |
+|---|---|---|
+| `entityName`, `entityType`, `entityState` (legal name; e.g. "a not-for-profit corporation"; state formed in) | Owner | Privacy "Who we are"; Terms "Who these terms are with" |
+| `noticeAddress` (postal address for notices) | Owner | the same two sections |
+| `privacyEmail` | Owner | Privacy "Who we are" and the data-request paragraph in "Your choices" |
+| `conductEmail` | Owner | Code of conduct "Reporting something" (an email besides the contact form) |
+| `serverHost` (the company renting the VPS; added here, not on the earlier list) | Owner | the "Our server" sentence in Privacy "Outside services" |
+| `memberGeography` (who may join) | Owner | Terms "Membership": "Who can join" |
+| `minimumAge` | Owner | Privacy "Age"; the age line in Terms "Membership" |
+| `retentionDeclined`, `retentionFormerMembers`, `retentionMessages`, `retentionFormAnswers`, `retentionEvents` | Owner | Privacy "How long we keep it" (all five needed) |
+| `responseTime` (for data requests) | Owner | the data-request paragraph in Privacy "Your choices" |
+| `internalAccess` (who inside the club sees what, by role) | Owner | "Inside the club" in Privacy "Who can see it" |
+| `otherSharing` (any sharing beyond the listed services, or a statement that there is none) | Owner | the end of Privacy "Outside services" |
+| `photoPolicy` (event photos: use, opt-out, take-down) | Owner | "Photos" in Terms "Events" |
+| `feeAndRefunds` | Owner | "Cost" in Terms "Membership" |
+| `headshotCost` (AGENTS.md: no page may price it until decided) | Owner | "Directory headshots" in Terms "Membership" |
+| `membershipEnding` (how it ends, by her or the club; reapplying) | Owner | Terms "Ending membership" |
+| `postsOwnership` (who owns posts and photos, what the club may do with them) | Owner | Terms "What you post" |
+| `eventRules` (rules and any waiver) | Owner, attorney for a waiver | "At events" in Terms "Events" |
+| `governingLaw` (law and venue) | Owner + attorney | Terms "Governing law and disputes" (with `disputes`) |
+| `conductRules` (what isn't tolerated) | Owner | Code of conduct "What isn't tolerated" |
+| `reportHandlers` (who receives reports; who handles one about them) | Owner | Code of conduct "Reporting something" |
+| `conductOutcomes` | Owner | Code of conduct "What happens next" |
+| `appeal` (how, by when, who decides) | Owner | Code of conduct "Appeals" |
+| `liability`, `indemnity`, `disputes` | Attorney writes | Terms "Liability", "Indemnity", "Governing law and disputes" |
+| `privacyLaw` (the state privacy-law check: which laws apply, what rights they add, breach notice) | Attorney writes | Privacy "Your rights under the law" |
+| `attorneyReview` (`{ name, date }`) | Attorney | nothing shown; the pages can't go live without it |
+| `effectiveDate` | Owner, last | "In effect since" on all three; Privacy "Changes"; the end of Terms |
 
-## Recovering the drafts
+## What the attorney must do
 
-The drafts, the `LegalPage` layout (document tabs, "On this page" list, numbered sections) and their tests are in
-commit `3f84d4aac9e6f864f24b8b99ccd5f0fa39201749` (`3f84d4a`, the parent of the removal commit):
+Write `liability`, `indemnity`, `disputes` (any arbitration or class-action terms, or none) and `privacyLaw`;
+confirm `governingLaw` and any event waiver in `eventRules`; then read all three pages as they render with the
+owner's answers in place (every always-shown section included: they are plain statements of what the system does,
+not legal drafting) and record `attorneyReview`.
 
-```sh
-git show 3f84d4a:src/features/legal/content.ts     # the three documents' text
-git show 3f84d4a:src/features/legal/LegalPage.tsx  # the page layout
-git show 3f84d4a:src/features/legal/heads.ts       # titles and descriptions (kept out of the entry chunk)
-git show 3f84d4a:src/routes/privacy.tsx            # and terms.tsx, code-of-conduct.tsx
-git show 3f84d4a:src/app/legal-route.test.tsx      # their tests
-```
+## What the pages say about the system, and where it comes from
 
-## Where to re-add the links
+Change these with the code they describe.
 
-When the pages come back, restore each of these (all removed in the same commit):
+- **Collected:** applications (`src/features/applications/schema.ts`; the browser draft, 30 days, never the signature,
+  consents or newsletter answer: `form-state.ts`); accounts and sessions with IP and user agent (Better Auth,
+  `db/migrations/0001_init.sql`; Google gives name, email, picture address); profiles, portraits and logos (stripped:
+  `src/server/image-meta.ts`); headshot requests; newsfeed posts, photos, loves, replies; RSVPs, waitlist places and
+  bookings in Cal (visitor IP passed to Cal); the calendar link as a SHA-256 only; contact and partnership messages
+  (`inbox_messages`, emailed to the club, a confirmation to the sender); custom-form answers; Spotlight and review
+  answers; newsletter opt-ins (`src/server/beehiiv.ts`); records imported from the old CRM and Beehiiv list; the IP in
+  memory for rate limits (`src/server/request.ts`), with no request logging in the app.
+- **Who sees it:** admins; the members-only directory and portraits; the feed; the roster on the constellation pages;
+  Eve when switched on (an admin confirms every change).
+- **Outside services:** Cloudflare (traffic, Email Sending, R2 backups), Beehiiv, Google (sign-in when on, Calendar
+  when a member subscribes, the club's public Google Calendar), OpenFreeMap (`/account` map), Luma and Partiful (when
+  an event's RSVPs are there; Luma's frame only after a tap), Anthropic (Eve, when switched on), Better Stack (uptime
+  check of `/healthz`). Fonts, photos and event covers are served by the app.
+- **Cookies:** `__Secure-better-auth.session_token` (7 days, renewed daily while used), `__Secure-better-auth.state`
+  (5 minutes during Google sign-in), `twc_pin` (30 days, preview only); local storage for the application draft,
+  RSVP and waitlist memory and the "You're in" note.
+- **Account deletion** (`src/server/account-delete.ts` and the cascades) removes account, sessions, profile,
+  uploads, feed content, calendar link, member links and their answers, headshot request, waitlist places, every
+  application from her account or email, and her imported record. It leaves inbox messages, custom-form answers, Cal
+  RSVPs and bookings, and the newsletter subscription and claim.
+- **Backups:** nightly copies on the VPS for 30 days; off-site in R2, locked 30 days and deleted after 31; pre-deploy
+  database snapshots until 20 newer ones replace them (README "Backup").
 
-- `src/app/seo.ts` `INDEXED` (that also puts them in `/sitemap.xml`), and `public/llms.txt` ("Policies" section).
-- `AppFooter` in `src/app/layout/AppLayout.tsx`: the `Legal` nav in `.twc-footer__legal`, and the footer tests in
-  `src/app/app-layout.test.tsx` (now they assert the opposite) and `src/app/status-pages.test.tsx`.
-- Consent sentences in `src/features/contact/ContactForm.tsx` and `PartnershipForm.tsx`: the sentence "See the
-  privacy policy." (with the link) was dropped from the end; the consent statement itself is unchanged. Consent
-  wording is locked (AGENTS.md form-copy rule), so re-adding the sentence is a code change, not an admin edit.
-- `/faq` (`src/routes/faq.tsx`): "What do you do with my information?" lost its closing "The full story is in our
-  privacy policy." (restore the `link` and the `/privacy` target type); `public/llms-full.txt` mirrors it word for
-  word (`src/app/llms-txt.test.ts`).
-- `/contact` (`src/routes/contact.tsx`): the reporting box's "See Reporting something in our code of conduct."
-  (`/code-of-conduct#report`), and its test in `src/app/contact-route.test.tsx`.
-- `/fellowship` (`src/routes/fellowship.tsx`): the "Read the code of conduct" button under "Community principles",
-  and its test in `src/app/fellowship-partnerships-route.test.tsx`.
+**To verify on the VPS before the attorney reads it** (not visible from the repo): which mail service Cal sends its
+booking emails through (`/opt/cal/.env`), whether Eve is switched on, and whether Caddy writes an access log (README
+"Members' calendar feed"). If any of these changes what a page says, change the page.
+
+## What the old drafts got wrong (fixed)
+
+The yellow TEMPLATE box and every [BRACKET]; "There's no contact or partnership form on this site" (there are);
+"No newsletter platform is connected" (Beehiiv is); a third-party list without Beehiiv, Google sign-in or
+OpenFreeMap; nothing on the newsfeed, custom forms, Spotlight or review links; a "public card" and public directory
+(the directory is members-only); "Membership is free", "within two weeks" and "the Facebook group" stated as settled;
+"Hostinger" named without confirmation (now the `serverHost` fact).
+
+## Going live
+
+The re-linking is prepared to switch on from `facts.ts` alone, because every place that links the pages is app code
+that can read `LEGAL_LIVE`: one commit filling the last fact turns on INDEXED (so the sitemap and canonical tags),
+drops `noindex` and the draft note, adds the footer's Legal links (full and bare chrome), the consent sentence "See
+the privacy policy." on `/contact` and `/partnerships` (the consent statement itself is unchanged), the FAQ's "The
+full story is in our privacy policy.", `/contact`'s "See Reporting something in our code of conduct." and
+`/fellowship`'s "Read the code of conduct" button.
+
+Three things are static files, so the tests fail that commit until they are edited in it:
+
+1. `public/llms.txt`: add back the "Policies" section linking all three.
+2. `public/llms-full.txt`: the FAQ answer "What do you do with my information?" gains "The full story is in our
+   [privacy policy](https://new.thewomenscollective.club/privacy)." (`src/app/llms-txt.test.ts`).
+3. `scripts/migration-check.ts`: take the three pages out of `KEEP_ON_APEX` and map them in `OLD_TO_NEW`
+   (`src/app/migration-check.test.ts`); then the owner puts the three apex redirects back in
+   `migration/caddy-twc-redirects.caddy` and `migration/redirects.md` and on the VPS's Caddyfile.
+
+Then, by hand:
+
+- Custom forms imported from the CRM whose consent label says "See the privacy policy." as plain text: check them in
+  `/admin/forms`.
 - `/join`: consider linking the privacy policy and code of conduct from the "Privacy and membership" notice and the
-  community guidelines (it never linked them).
-- Not touched: custom forms imported from the CRM (`/f/<slug>`, `scripts/import-forms.ts`) whose consent label says
-  "See the privacy policy." as plain text (form rows, editable in `/admin/forms`; check them when the policy returns), and the apex: its old legal pages stay served there (the three
-  redirects were taken out of `migration/caddy-twc-redirects.caddy`, the rows in `migration/redirects.md` say "stays on
-  apex", and the pages are in `KEEP_ON_APEX` in `scripts/migration-check.ts`). When the pages return, put all three back.
+  community guidelines.
+- While the PIN is still on, `/privacy` isn't PIN-open, so the consent link on the PIN-open forms shows the PIN page;
+  if the pages go live before the PIN lifts, add them to `src/server/pin-open.ts` and give them bare chrome.
+- Run `bun run check`, deploy, and check `/sitemap.xml` lists all three.
