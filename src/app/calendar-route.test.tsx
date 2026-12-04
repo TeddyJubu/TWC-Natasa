@@ -82,13 +82,14 @@ describe("/calendar", () => {
     expect(within(document.querySelector<HTMLElement>('[data-day="2027-03-10"]')!).getByRole("link", { name: /Spring coffee/ })).toBeTruthy();
   });
 
-  it("an empty month says so and offers the next event's month", async () => {
+  const empty = (month: string, filters: object = {}): [unknown[], unknown] =>
+    [["cal", "member-events", { ...filters, tab: "all", month, take: 100 }], { events: [], total: 0, categories: ["Coffee"], host: "Host" }];
+  const after = (month: string, events: CalEvent[], filters: object = {}): [unknown[], unknown] =>
+    [["cal", "member-events", { ...filters, tab: "all", after: month, take: 1 }], { events, total: events.length, categories: ["Coffee"], host: "Host" }];
+
+  it("an empty month says so and offers the month of the next event after it", async () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({ month: "2027-02" } as never);
-    renderWithQueries(<Page />, [
-      ...seed,
-      [["cal", "member-events", { tab: "all", month: "2027-02", take: 100 }], { events: [], total: 0, categories: ["Coffee"], host: "Host" }],
-      [["cal", "member-events", { tab: "upcoming", take: 1 }], { events: [event("l1", "Spring coffee", "2027-03-10T15:00:00.000Z")], total: 1, categories: ["Coffee"], host: "Host" }],
-    ]);
+    renderWithQueries(<Page />, [...seed, empty("2027-02"), after("2027-02", [event("l1", "Spring coffee", "2027-03-10T15:00:00.000Z")])]);
     const note = screen.getByText("No events in February 2027.").parentElement!;
     fireEvent.click(within(note).getByRole("button", { name: "Next event: March 2027" }));
     const update = navigate.mock.calls[0][0] as { search: (prev: object) => object };
@@ -98,12 +99,34 @@ describe("/calendar", () => {
 
   it("under a category, an empty month points at the next event of that category", () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({ month: "2027-02", category: "Coffee" } as never);
-    renderWithQueries(<Page />, [
-      ...seed,
-      [["cal", "member-events", { category: "Coffee", tab: "all", month: "2027-02", take: 100 }], { events: [], total: 0, categories: ["Coffee"], host: "Host" }],
-      [["cal", "member-events", { tab: "upcoming", take: 1, category: "Coffee" }], { events: [event("l2", "April coffee", "2027-04-02T15:00:00.000Z")], total: 1, categories: ["Coffee"], host: "Host" }],
-    ]);
+    renderWithQueries(<Page />, [...seed, empty("2027-02", { category: "Coffee" }), after("2027-02", [event("l2", "April coffee", "2027-04-02T15:00:00.000Z")], { category: "Coffee" })]);
     expect(screen.getByRole("button", { name: "Next event: April 2027" })).toBeTruthy();
+  });
+
+  it("an empty month after the last event says nothing is announced after it, and never points back at an upcoming one", () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({ month: "2027-06" } as never);
+    renderWithQueries(<Page />, [
+      ...seed, empty("2027-06"), after("2027-06", []),
+      // The next upcoming event is months before the one shown: the old link's target.
+      [["cal", "member-events", { tab: "upcoming", take: 1 }], { events: [event("e1", "Coffee Connections", "2026-12-05T15:00:00.000Z")], total: 1, categories: ["Coffee"], host: "Host" }],
+    ]);
+    const note = screen.getByRole("status");
+    expect(note.textContent).toBe("No events in June 2027, and none announced after it yet.");
+    expect(within(note).queryByRole("button")).toBeNull();
+  });
+
+  it("asks what comes after a month as the member list (members-only events included), and only for an empty month", async () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({ month: "2027-02" } as never);
+    renderWithQueries(<Page />, [...seed, empty("2027-02")]);
+    await new Promise((r) => setTimeout(r, 20));
+    const asked = fake.calls.filter((c) => (c[1] as { after?: string } | undefined)?.after);
+    expect(asked).toEqual([["memberCalEventsFn", { tab: "all", after: "2027-02", take: 1 }]]);
+    expect(screen.queryByRole("status")).toBeNull(); // no answer yet (the fake's null): the month says nothing
+    cleanup(); fake.reset();
+    vi.spyOn(Route, "useSearch").mockReturnValue({ month: "2026-12" } as never);
+    renderWithQueries(<Page />, seed);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fake.calls.filter((c) => (c[1] as { after?: string } | undefined)?.after)).toEqual([]);
   });
 
   it("a month with events says nothing about being empty", () => {

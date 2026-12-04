@@ -219,7 +219,12 @@ const allEvents = (acc: Account) =>
 
 export const isPast = (e: Pick<CalEvent, "endTime">, now = Date.now()) => Date.parse(e.endTime) <= now;
 
-export type EventFilter = { tab?: EventTab | "all"; category?: string; month?: string; q?: string; now?: number };
+/**
+ * `after` (a month, YYYY-MM) is the empty month's question, "what comes next?": only events in a later month, in their
+ * own zone, and never a cancelled one, whether or not they have ended. With tab "all" and take 1 it is the first of them.
+ */
+export type EventFilter = { tab?: EventTab | "all"; category?: string; month?: string; after?: string; q?: string; now?: number };
+const MONTH_KEY = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 const fold = (value: string) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 /** A visitor's search reads only what she is shown: "Online", never the call's link, so no search can probe it. */
@@ -232,7 +237,7 @@ const publicly: Listed = (inner) => (e) => e.hidden !== true && !inner.has(e.uid
 const forMembers: Listed = (inner) => (e) => e.hidden !== true || inner.has(e.uid);
 const isInsider = ({ db, actor }: Ctx) => isMember(db, actor?.id) || isAdmin(db, actor?.id);
 
-export function filterListed(events: RawEvent[], { tab = "upcoming", category, month, q, now = Date.now() }: EventFilter, show: (e: RawEvent) => boolean, insider = false): RawEvent[] {
+export function filterListed(events: RawEvent[], { tab = "upcoming", category, month, after, q, now = Date.now() }: EventFilter, show: (e: RawEvent) => boolean, insider = false): RawEvent[] {
   const direction = tab === "past" ? -1 : 1;
   return events
     .filter(show)
@@ -240,6 +245,7 @@ export function filterListed(events: RawEvent[], { tab = "upcoming", category, m
     .filter((e) => !category || e.category === category)
     .filter((e) => !q?.trim() || matches(e, q.trim(), insider))
     .filter((e) => !month || monthKey(e.startTime, e.timeZone) === month)
+    .filter((e) => after === undefined || (MONTH_KEY.test(String(after)) && e.status !== "CANCELLED" && monthKey(e.startTime, e.timeZone) > after))
     .sort((a, b) => direction * (Date.parse(a.startTime) - Date.parse(b.startTime)));
 }
 const categoriesOf = (events: { category: string | null }[]) =>

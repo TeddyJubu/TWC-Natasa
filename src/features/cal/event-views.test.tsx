@@ -8,7 +8,7 @@ vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), 
 
 import { eventField, programRow } from "@/app/canvas/program";
 import { EventHero, EventList, EventsSkeleton, EventsWidget, KindLegend, LONG_TITLE } from "./events-ui";
-import { kindClass } from "./event-state";
+import { kindClasses } from "./event-state";
 import type { CalEvent } from "./types";
 
 afterEach(cleanup);
@@ -47,9 +47,10 @@ describe("colour means one thing in each place", () => {
     render(<EventList events={[event()]} />);
     expect(within(screen.getByRole("listitem")).getByText("Coffee").className).toContain("twc-chip");
     cleanup();
-    render(<KindLegend events={[event(), call]} />);
+    const kinds = kindClasses(["Coffee", "Panel"]);
+    render(<KindLegend events={[event(), call]} kinds={kinds} />);
     const swatches = [...screen.getByRole("list", { name: "Categories" }).querySelectorAll(".twc-e")].map((s) => s.className);
-    expect(swatches).toEqual([`twc-e ${kindClass("Coffee")}`, `twc-e ${kindClass("Panel")}`]);
+    expect(swatches).toEqual(["twc-e twc-kind twc-kind--1", "twc-e twc-kind twc-kind--2"]);
     expect(swatches[0]).not.toBe(swatches[1]);
   });
 });

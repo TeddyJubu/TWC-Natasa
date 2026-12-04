@@ -15,7 +15,7 @@ const FRESH = 60_000;
  */
 const ONCE = false;
 
-export type EventsParams = { tab?: EventTab | "all"; category?: string; month?: string; q?: string; skip?: number; take?: number; business?: string };
+export type EventsParams = { tab?: EventTab | "all"; category?: string; month?: string; after?: string; q?: string; skip?: number; take?: number; business?: string };
 
 /** One shape for both lists, so a month grid can take either; their keys never meet. */
 const listQuery = (list: "events" | "member-events", params: EventsParams) =>
@@ -41,6 +41,13 @@ export const calMonthQuery = (month: string, filters: MonthFilters = {}, list = 
   list({ ...filters, tab: "all", month, take: MONTH_LIMIT });
 /** The next upcoming event, the first of the upcoming list: where a month view opens, and whether anything is ahead. */
 export const calNextQuery = (business?: string, list = calEventsQuery) => list({ tab: "upcoming", take: 1, ...(business ? { business } : {}) });
+/**
+ * What an empty month points at: the first event in a later month that isn't cancelled, under the page's filters and
+ * within the list's reach (public, or with members-only events), whether or not it has ended. So the offer never
+ * goes back, and from a past month it is the next event after that month, not the next upcoming one.
+ */
+export const calAfterQuery = (month: string, filters: MonthFilters = {}, list = calEventsQuery) =>
+  list({ ...filters, tab: "all", after: month, take: 1 });
 /** The month and its neighbours: a month grid's leading and trailing days belong to the months either side. */
 export const gridMonths = (month: string) => [shiftMonth(month, -1), month, shiftMonth(month, 1)];
 

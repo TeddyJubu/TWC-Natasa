@@ -15,13 +15,16 @@ export function EventStatus({ event }: { event: CalEvent }) {
   return null;
 }
 
-/** The categories on screen, each once, with its kind colour, for the calendar's legend. */
-export function KindLegend({ events }: { events: Pick<CalEvent, "category">[] }) {
-  const categories = [...new Set(events.map((e) => e.category).filter((c): c is string => !!c))].sort();
+/**
+ * The categories on screen, each once, with its colour from `kinds` (`kindClasses` over the page's whole category
+ * list, the chips' own source), for the calendar's legend. The ones that share stone are still each named.
+ */
+export function KindLegend({ events, kinds }: { events: Pick<CalEvent, "category">[]; kinds: ReadonlyMap<string, string> }) {
+  const categories = [...new Set(events.flatMap((e) => (e.category?.trim() ? [e.category.trim()] : [])))].sort();
   if (!categories.length) return null;
   return (
     <ul aria-label="Categories" className="twc-legend">
-      {categories.map((c) => <li key={c}><span aria-hidden className={cn("twc-e", kindClass(c))} />{c}</li>)}
+      {categories.map((c) => <li key={c}><span aria-hidden className={cn("twc-e", kindClass(c, kinds))} />{c}</li>)}
     </ul>
   );
 }

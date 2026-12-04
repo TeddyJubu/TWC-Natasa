@@ -2,7 +2,7 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
-import { byEventDay, kindClass } from "./event-state";
+import { byEventDay, kindClass, kindClasses, sharesNeutral } from "./event-state";
 import { KindLegend } from "./events-ui";
 import { browserTimeZone, dayKey, firstWeekday, formatTime, monthCells, monthKey, shiftMonth } from "./time";
 import type { CalEvent } from "./types";
@@ -14,21 +14,26 @@ const addDays = (day: string, by: number) => new Date(utc(day) + by * 86_400_000
 const monthTitle = (month: string, locale: string) => new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "long", year: "numeric" }).format(utc(`${month}-15`));
 const BAR_BUTTON = "twc-btn twc-btn--outline twc-btn--sm";
 
-export function CalendarEventPill({ event, locale, tabbable, business, going }: { event: CalEvent; locale: string; tabbable: boolean; business?: string; going?: boolean }) {
+/** A day's event on the grid, in its category's colour (`kinds`, from `kindClasses`); a category that shares stone is named on the chip. */
+export function CalendarEventPill({ event, locale, tabbable, business, going, kinds }: {
+  event: CalEvent; locale: string; tabbable: boolean; business?: string; going?: boolean; kinds: ReadonlyMap<string, string>;
+}) {
   const time = formatTime({ iso: event.startTime, timeZone: event.timeZone, locale });
   return (
     <Link
       to="/events/$slug" params={{ slug: event.slug }} {...(business ? { search: { business } } : {})} tabIndex={tabbable ? 0 : -1}
-      className={cn("twc-e", kindClass(event.category), event.status === "CANCELLED" && "line-through")}
+      className={cn("twc-e", kindClass(event.category, kinds), event.status === "CANCELLED" && "line-through")}
     >
       <span className="sr-only">{event.status === "CANCELLED" ? "Cancelled: " : ""}{going ? "You’re going: " : ""}</span>{going && <span aria-hidden>✓ </span>}{time} {event.title}
+      {sharesNeutral(event.category, kinds) && <span className="twc-e__kind"> · {event.category!.trim()}</span>}
     </Link>
   );
 }
 
-export function CalendarDayCell({ day, month, events, locale, today, active, onFocusDay, onMore, business, going }: {
+export function CalendarDayCell({ day, month, events, locale, today, active, onFocusDay, onMore, business, going, kinds }: {
   day: string; month: string; events: CalEvent[]; locale: string; today: boolean; active: boolean;
   onFocusDay: (day: string) => void; onMore: (day: string) => void; business?: string; going?: ReadonlySet<string>;
+  kinds: ReadonlyMap<string, string>;
 }) {
   const outside = day.slice(0, 7) !== month;
   const label = new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(utc(day));
@@ -44,7 +49,7 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
         {Number(day.slice(8))}
       </span>
       <div className="hidden flex-col gap-1 sm:flex">
-        {events.slice(0, MAX_PILLS).map((e) => <CalendarEventPill key={e.uid} event={e} locale={locale} tabbable={active} business={business} going={going?.has(e.uid)} />)}
+        {events.slice(0, MAX_PILLS).map((e) => <CalendarEventPill key={e.uid} event={e} locale={locale} tabbable={active} business={business} going={going?.has(e.uid)} kinds={kinds} />)}
       </div>
       {/* Phones have no room for titles: any day with events opens its list, and the whole cell is the tap target. */}
       {events.length > 0 && (
@@ -66,15 +71,21 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
  * month. Tab then reaches the focused day's events. `events` should cover the whole grid, the neighbouring months'
  * leading and trailing days too (`useGridEvents`), or those days look empty.
  */
-export function MonthCalendar({ month, events, onMonthChange, locale: localeProp, business, going, hideTitle = false, next }: {
+export function MonthCalendar({ month, events, onMonthChange, locale: localeProp, business, going, hideTitle = false, next, categories }: {
   month: string; events: CalEvent[]; onMonthChange: (month: string) => void; locale?: string; business?: string;
   /**
-   * Given once the month's events have loaded: the next upcoming event, or null when nothing is ahead. A month with no
-   * event of its own then says so and offers the way to that event's month (never to a cancelled one: the list's
-   * first may be cancelled, and then there is no offer). Left out (still loading, or the read failed), an empty grid
+   * For a month with no event of its own, given once that is known: the first event that isn't cancelled in a later
+   * month (`calAfterQuery`), or null when there is none. The month then says it is empty and either offers the way to
+   * that event's month or says nothing is announced after it. The offer only ever goes forward: an event in this month
+   * or an earlier one, or a cancelled one, is no offer. Left out (still loading, or the read failed), an empty grid
    * says nothing.
    */
   next?: Pick<CalEvent, "startTime" | "timeZone" | "status"> | null;
+  /**
+   * The page's whole category list (the server's, for the filter): each category's colour comes from it, so it is the
+   * same in every month. Left out, the colours come from the categories of the events given.
+   */
+  categories?: readonly string[];
   /** Uids of the events the signed-in member is going to, marked with a tick. */
   going?: ReadonlySet<string>;
   /** The page's own heading already names the month: the grid's title is then only announced, not shown again. */
@@ -136,7 +147,11 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
 
   const title = monthTitle(month, locale);
   const empty = next !== undefined && ![...days.keys()].some((day) => day.startsWith(month));
-  const nextMonth = next && next.status !== "CANCELLED" ? monthKey(next.startTime, next.timeZone) : undefined;
+  const ahead = next && next.status !== "CANCELLED" ? monthKey(next.startTime, next.timeZone) : undefined;
+  const nextMonth = ahead && ahead > month ? ahead : undefined;
+  const kinds = React.useMemo(() => kindClasses(categories ?? events.map((e) => e.category)), [categories, events]);
+  // The legend names what the grid shows: the neighbouring months' events only on the days drawn here.
+  const shown = cells.flatMap((day) => days.get(day) ?? []);
   const heads = cells.slice(0, 7).map((d) => ({
     short: new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "short" }).format(utc(d)),
     long: new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "long" }).format(utc(d)),
@@ -166,7 +181,7 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
               {week.map((day) => (
                 <CalendarDayCell
                   key={day} day={day} month={month} events={days.get(day) ?? []} locale={locale} today={day === today} active={day === active}
-                  onFocusDay={setCursor} onMore={setOpenDay} business={business} going={going}
+                  onFocusDay={setCursor} onMore={setOpenDay} business={business} going={going} kinds={kinds}
                 />
               ))}
             </tr>
@@ -175,15 +190,15 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
       </table>
       {empty && (
         <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sb-ink">
-          <p>No events in {title}.</p>
-          {nextMonth && nextMonth !== month && (
+          <p>{next === null ? `No events in ${title}, and none announced after it yet.` : `No events in ${title}.`}</p>
+          {nextMonth && (
             <button type="button" className={BAR_BUTTON} onClick={() => { setOpenDay(null); onMonthChange(nextMonth); }}>
               Next event: {monthTitle(nextMonth, locale)}
             </button>
           )}
         </div>
       )}
-      <KindLegend events={events} />
+      <KindLegend events={shown} kinds={kinds} />
       {openDay && (
         <section aria-labelledby="calendar-day" className="flex flex-col gap-2 border border-sb-ink bg-sb-cream p-4">
           <div className="flex items-center justify-between gap-3">
@@ -195,9 +210,10 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
               onClick={() => { const day = openDay; setOpenDay(null); grid.current?.querySelector<HTMLElement>(`[data-day="${day}"]`)?.focus(); }}
             >Close</button>
           </div>
-          <ul className="flex flex-col gap-1">
+          <ul className="twc-daylist">
             {openEvents.map((e) => (
               <li key={e.uid}>
+                {e.category?.trim() && <span className={cn("twc-e", kindClass(e.category, kinds))}>{e.category.trim()}</span>}
                 <Link to="/events/$slug" params={{ slug: e.slug }} {...(business ? { search: { business } } : {})} className="twc-link">
                   {going?.has(e.uid) && <span aria-hidden>✓ </span>}{formatTime({ iso: e.startTime, timeZone: e.timeZone, locale })} · {e.title}{e.status === "CANCELLED" ? " (cancelled)" : ""}{going?.has(e.uid) ? " (you’re going)" : ""}
                 </Link>

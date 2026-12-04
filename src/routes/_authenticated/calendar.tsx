@@ -5,7 +5,7 @@
 // signed in keeps the public list. The month lives in the URL; without one it opens where the next event is. Members and
 // admins also get the members' calendar card (src/features/calendar-feed/) under the month. While it waits, the head, the
 // filter and the grid keep their places (a quiet placeholder each), so nothing moves when the month arrives; a month
-// with no events says so and points at the next event's month; a failed read says so at once (Cal reads are tried once).
+// with no events says so and points at the month of the next event after it; a failed read says so at once (Cal reads are tried once).
 import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -17,7 +17,7 @@ import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { MonthCalendar, MonthCalendarPlaceholder } from "@/features/cal/calendar";
 import { CategoryFilter, EventList } from "@/features/cal/events-ui";
 import { openingMonth } from "@/features/cal/event-state";
-import { calEventsQuery, calNextQuery, memberEventsQuery, useGridEvents } from "@/features/cal/queries";
+import { calAfterQuery, calEventsQuery, calNextQuery, memberEventsQuery, useGridEvents } from "@/features/cal/queries";
 import { monthKey } from "@/features/cal/time";
 import { ErrorBanner } from "@/features/cal/ui";
 import { rsvpsQuery } from "@/features/events/queries";
@@ -60,9 +60,10 @@ function CalendarPage() {
   const cal = useGridEvents(known ? month : undefined, { category }, undefined, list);
   const events = cal.monthEvents;
   const loaded = !cal.isPending && !cal.isError;
-  // What an empty month points at: the next event, in the chosen category when there is one (the same read as `next`
-  // without one). Until it answers, or if it fails, the month only says it is empty.
-  const ahead = useQuery({ ...list({ tab: "upcoming", take: 1, ...(category ? { category } : {}) }), enabled: known });
+  // What an empty month points at: the first event after it that isn't cancelled, in the chosen category when there
+  // is one and within this viewer's reach. Asked only once the month is known to be empty; until it answers, or if it
+  // fails, the month says nothing.
+  const ahead = useQuery({ ...calAfterQuery(month ?? "", { category }, list), enabled: known && !!month && loaded && events.length === 0 });
   // The filter keeps the last categories it had while another month loads, so it never leaves and comes back.
   const [categories, setCategories] = React.useState<string[]>();
   if (cal.data && cal.data.categories !== categories) setCategories(cal.data.categories);
@@ -99,7 +100,7 @@ function CalendarPage() {
             {cal.isError && <ErrorBanner message="We couldn’t load the calendar right now." onRetry={() => void cal.refetch()} className="mb-6" />}
             <div className={cn("mb-6", !categories && !cal.isError && "min-h-18")}><CategoryFilter categories={categories ?? []} value={category} onChange={setCategory} /></div>
             {month
-              ? <MonthCalendar month={month} events={cal.events} onMonthChange={setMonth} going={going} hideTitle next={loaded && !ahead.isPending ? ahead.data?.events[0] ?? null : undefined} />
+              ? <MonthCalendar month={month} events={cal.events} onMonthChange={setMonth} going={going} hideTitle categories={categories} next={loaded && ahead.data ? ahead.data.events[0] ?? null : undefined} />
               : <MonthCalendarPlaceholder month={thisMonth} />}
             {cal.isPending ? <p role="status" className="mt-8 text-sm text-app-muted">Loading events…</p>
               : events.length > 0 && <div className="mt-10"><h2 className="sr-only">This month’s events</h2><EventList events={events} going={going} /></div>}
