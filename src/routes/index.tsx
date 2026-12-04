@@ -1,6 +1,6 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { calEventsQuery } from "@/features/cal/queries";
+import { calProgramQuery } from "@/features/cal/queries";
 import type { CalEvent } from "@/features/cal/types";
 import { rosterQuery } from "@/features/roster/queries";
 import { stripMembers } from "@/app/canvas/strip";
@@ -137,7 +137,7 @@ function ProgramEvent({ event, under }: { event: CalEvent; under: string }) {
 
 function Program() {
   // The public calendar the events page reads, in the browser only: the home page has no loader.
-  const { data, isPending } = useQuery(calEventsQuery({ tab: "upcoming", take: 5 }));
+  const { data, isPending } = useQuery(calProgramQuery());
   const events = data?.events ?? [];
   // Nothing while it loads; with no dates, one line under the tiles instead of an empty section.
   if (isPending) return null;

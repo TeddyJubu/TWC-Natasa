@@ -9,6 +9,11 @@ import { shiftMonth } from "./time";
 import type { BookingStatusFilter, EventList, EventTab, RsvpInput, RsvpResult, RsvpStatus } from "./types";
 
 const FRESH = 60_000;
+/**
+ * A page's Cal read is tried once: when Cal isn't answering, the page says so with its "Try again" at the first failure,
+ * instead of a skeleton through silent retries (a route loader would wait through them too).
+ */
+const ONCE = false;
 
 export type EventsParams = { tab?: EventTab | "all"; category?: string; month?: string; q?: string; skip?: number; take?: number; business?: string };
 
@@ -18,10 +23,16 @@ const listQuery = (list: "events" | "member-events", params: EventsParams) =>
     queryKey: ["cal", list, params],
     queryFn: () => (list === "events" ? calEventsFn : memberCalEventsFn)({ data: params }),
     staleTime: FRESH,
+    retry: ONCE,
   });
 export const calEventsQuery = (params: EventsParams = {}) => listQuery("events", params);
 /** The public list plus members-only events, for approved members and admins. */
 export const memberEventsQuery = (params: EventsParams = {}) => listQuery("member-events", params);
+/**
+ * The home page's program: the next few events. It has no banner to say a read failed (it falls back to its no-dates
+ * line), so this one read keeps the client's retries and a passing failure mends itself.
+ */
+export const calProgramQuery = () => ({ ...calEventsQuery({ tab: "upcoming", take: 5 }), retry: 3 });
 /** Events in a month, at most, for the month views. */
 export const MONTH_LIMIT = 100;
 export type MonthFilters = { category?: string; q?: string; business?: string };
@@ -29,7 +40,7 @@ export type MonthFilters = { category?: string; q?: string; business?: string };
 export const calMonthQuery = (month: string, filters: MonthFilters = {}, list = calEventsQuery) =>
   list({ ...filters, tab: "all", month, take: MONTH_LIMIT });
 /** The next upcoming event, the first of the upcoming list: where a month view opens, and whether anything is ahead. */
-export const calNextQuery = (business?: string) => calEventsQuery({ tab: "upcoming", take: 1, ...(business ? { business } : {}) });
+export const calNextQuery = (business?: string, list = calEventsQuery) => list({ tab: "upcoming", take: 1, ...(business ? { business } : {}) });
 /** The month and its neighbours: a month grid's leading and trailing days belong to the months either side. */
 export const gridMonths = (month: string) => [shiftMonth(month, -1), month, shiftMonth(month, 1)];
 
@@ -64,15 +75,15 @@ export const isEventNotFound = (error: unknown) => /wasn.t found/i.test((error a
 export const calEventQuery = (slug: string, business?: string) =>
   queryOptions({
     queryKey: ["cal", "event", slug, business ?? null], queryFn: () => calEventFn({ data: { slug, business } }), staleTime: FRESH,
-    retry: (failures, error) => failures < 3 && !isEventNotFound(error),
+    retry: ONCE,
   });
 export const calEventTypesQuery = (business?: string) =>
-  queryOptions({ queryKey: ["cal", "event-types", business ?? null], queryFn: () => calEventTypesFn({ data: { business } }), staleTime: FRESH });
+  queryOptions({ queryKey: ["cal", "event-types", business ?? null], queryFn: () => calEventTypesFn({ data: { business } }), staleTime: FRESH, retry: ONCE });
 export const calEventTypeQuery = (slug: string, business?: string) =>
-  queryOptions({ queryKey: ["cal", "event-type", slug, business ?? null], queryFn: () => calEventTypeFn({ data: { slug, business } }), staleTime: FRESH });
+  queryOptions({ queryKey: ["cal", "event-type", slug, business ?? null], queryFn: () => calEventTypeFn({ data: { slug, business } }), staleTime: FRESH, retry: ONCE });
 /** Open times change as people book, so these are never served from cache without a refetch. */
 export const calSlotsQuery = (input: { eventTypeId: number; start: string; end: string; timeZone: string; bookingUid?: string; business?: string }) =>
-  queryOptions({ queryKey: ["cal", "slots", input], queryFn: () => calSlotsFn({ data: input }), staleTime: 0 });
+  queryOptions({ queryKey: ["cal", "slots", input], queryFn: () => calSlotsFn({ data: input }), staleTime: 0, retry: ONCE });
 export const calBookingQuery = (uid: string, seat?: string | null, business?: string) =>
   queryOptions({ queryKey: ["cal", "booking", uid, seat ?? null, business ?? null], queryFn: () => calBookingFn({ data: { uid, seat, business } }), retry: false });
 
@@ -87,7 +98,7 @@ export const adminCalWaitlistQuery = (uid: string) =>
   queryOptions({ queryKey: ["cal", "admin", "waitlist", uid], queryFn: () => adminCalWaitlistFn({ data: { uid } }) });
 /** A signed-in member's own answer on the event page. Under ["rsvps"], so every RSVP change refreshes it. */
 export const memberEventRsvpQuery = (eventUid: string) =>
-  queryOptions({ queryKey: ["rsvps", "event", eventUid], queryFn: () => memberEventRsvpFn({ data: { eventId: eventUid } }) });
+  queryOptions({ queryKey: ["rsvps", "event", eventUid], queryFn: () => memberEventRsvpFn({ data: { eventId: eventUid } }), retry: ONCE });
 export const adminCalBookingsQuery = (params: { status: BookingStatusFilter; skip: number; business?: string }) =>
   queryOptions({ queryKey: ["cal", "admin", "bookings", params], queryFn: () => adminCalBookingsFn({ data: params }) });
 export const adminCalEventTypesQuery = (business?: string) =>

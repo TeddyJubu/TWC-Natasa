@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, within } from "@testing-library/react";
-import { renderWithQueries } from "@/test/dom";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { installDomStubs, renderWithQueries } from "@/test/dom";
 
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
@@ -79,6 +80,85 @@ describe("/calendar", () => {
     ]);
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("March, 2027");
     expect(within(document.querySelector<HTMLElement>('[data-day="2027-03-10"]')!).getByRole("link", { name: /Spring coffee/ })).toBeTruthy();
+  });
+
+  it("an empty month says so and offers the next event's month", async () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({ month: "2027-02" } as never);
+    renderWithQueries(<Page />, [
+      ...seed,
+      [["cal", "member-events", { tab: "all", month: "2027-02", take: 100 }], { events: [], total: 0, categories: ["Coffee"], host: "Host" }],
+      [["cal", "member-events", { tab: "upcoming", take: 1 }], { events: [event("l1", "Spring coffee", "2027-03-10T15:00:00.000Z")], total: 1, categories: ["Coffee"], host: "Host" }],
+    ]);
+    const note = screen.getByText("No events in February 2027.").parentElement!;
+    fireEvent.click(within(note).getByRole("button", { name: "Next event: March 2027" }));
+    const update = navigate.mock.calls[0][0] as { search: (prev: object) => object };
+    expect(update.search({ category: "Coffee" })).toEqual({ category: "Coffee", month: "2027-03" });
+    expect(screen.queryByText("Loading events…")).toBeNull();
+  });
+
+  it("under a category, an empty month points at the next event of that category", () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({ month: "2027-02", category: "Coffee" } as never);
+    renderWithQueries(<Page />, [
+      ...seed,
+      [["cal", "member-events", { category: "Coffee", tab: "all", month: "2027-02", take: 100 }], { events: [], total: 0, categories: ["Coffee"], host: "Host" }],
+      [["cal", "member-events", { tab: "upcoming", take: 1, category: "Coffee" }], { events: [event("l2", "April coffee", "2027-04-02T15:00:00.000Z")], total: 1, categories: ["Coffee"], host: "Host" }],
+    ]);
+    expect(screen.getByRole("button", { name: "Next event: April 2027" })).toBeTruthy();
+  });
+
+  it("a month with events says nothing about being empty", () => {
+    renderWithQueries(<Page />, seed);
+    expect(screen.queryByText(/No events in/)).toBeNull();
+  });
+
+  it("while it decides which month to open, keeps the head and the grid's place: one h1, no second visible \"Calendar\"", () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({} as never);
+    fake.results = [new Promise(() => {})];
+    const { container } = renderWithQueries(<Page />, seed.slice(0, 3));
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(h1.textContent).toBe("Calendar"); // a name for screen readers and the route's focus
+    expect(h1.querySelector(".sr-only")?.textContent).toBe("Calendar");
+    expect(h1.querySelector("[aria-hidden]")).toBeTruthy();
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(container.querySelector("[aria-hidden] > table.twc-cal")).toBeTruthy();
+    expect(screen.getByText("Loading events…")).toBeTruthy();
+  });
+
+  it("with a month in the address, names it and draws its grid before the events arrive", () => {
+    fake.results = Array.from({ length: 6 }, () => new Promise(() => {}));
+    renderWithQueries(<Page />, seed.slice(0, 3));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("December, 2026");
+    expect(screen.getByRole("grid", { name: "December 2026" })).toBeTruthy();
+    expect(screen.queryByText(/No events in/)).toBeNull();
+  });
+
+  it("when the calendar isn't answering, says so at the first failed try, with no silent retries", async () => {
+    installDomStubs();
+    // The app's own client, with its default of three retries.
+    const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    for (const [key, data] of seed.slice(0, 3)) queryClient.setQueryData(key, data);
+    fake.results = Array.from({ length: 8 }, () => new Error("The calendar isn’t responding."));
+    render(<QueryClientProvider client={queryClient}><Page /></QueryClientProvider>);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("We couldn’t load the calendar right now.");
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
+    const own = queryClient.getQueryState(["cal", "member-events", { tab: "all", month: "2026-12", take: 100 }])!;
+    expect([own.status, own.fetchStatus, own.fetchFailureCount]).toEqual(["error", "idle", 1]);
+    expect(screen.queryByText("Loading events…")).toBeNull();
+    expect(screen.queryByText(/No events in/)).toBeNull();
+    queryClient.clear();
+  });
+
+  it("a refresh that fails keeps the month's events on screen under the banner", async () => {
+    installDomStubs();
+    const queryClient = new QueryClient();
+    for (const [key, data] of seed) queryClient.setQueryData(key, data, { updatedAt: 1 }); // old enough to refetch on mount
+    fake.results = Array.from({ length: 12 }, () => new Error("The calendar isn’t responding."));
+    render(<QueryClientProvider client={queryClient}><Page /></QueryClientProvider>);
+    await screen.findByText("We couldn’t load the calendar right now.");
+    expect(screen.getAllByRole("link", { name: /Coffee Connections/ }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/No events in/)).toBeNull();
+    queryClient.clear();
   });
 
   it("anyone not yet a member keeps the public calendar", () => {

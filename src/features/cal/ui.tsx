@@ -62,6 +62,7 @@ export function DateTimeText({ iso, end, timeZone, mode = "range", className }: 
   return <time dateTime={iso} className={className}>{text}</time>;
 }
 
+/** A read that failed, with the one retry wording every page uses ("Try again", as `InlineError` in the signed-in kit). */
 export function ErrorBanner({ message, onRetry, className }: { message: string; onRetry?: () => void; className?: string }) {
   return (
     <div role="alert" className={cn("flex flex-wrap items-center gap-4 border-t border-sb-ink bg-sb-cream px-4 py-3 text-sb-ink", className)}>
