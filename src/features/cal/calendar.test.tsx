@@ -227,6 +227,11 @@ describe("event kinds", () => {
     expect(within(cell("2026-12-01")).getByRole("link").textContent).not.toContain("Kind 00");
     expect(within(cell("2026-12-14")).getByRole("link").textContent).toContain("· Kind 13");
     expect(within(cell("2026-12-14")).getByRole("link").className).toBe("twc-e twc-kind");
+    // The day's list tags each of them by name on stone, and a coloured one in its colour.
+    for (const [day, name, cls] of [["2026-12-14", "Kind 13", "twc-kind"], ["2026-12-15", "Kind 14", "twc-kind"], ["2026-12-16", "Kind 15", "twc-kind"], ["2026-12-01", "Kind 00", "twc-kind twc-kind--8"]]) {
+      fireEvent.click(within(cell(day)).getByRole("button"));
+      expect(within(screen.getByRole("region")).getByText(name).className, name).toBe(`twc-e ${cls}`);
+    }
   });
 
   it("the day list lets a long category wrap and the link drop under it, so the link never leaves the panel", () => {

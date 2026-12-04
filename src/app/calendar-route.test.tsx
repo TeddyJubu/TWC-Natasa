@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { installDomStubs, renderWithQueries } from "@/test/dom";
 
@@ -118,15 +118,16 @@ describe("/calendar", () => {
   it("asks what comes after a month as the member list (members-only events included), and only for an empty month", async () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({ month: "2027-02" } as never);
     renderWithQueries(<Page />, [...seed, empty("2027-02")]);
-    await new Promise((r) => setTimeout(r, 20));
-    const asked = fake.calls.filter((c) => (c[1] as { after?: string } | undefined)?.after);
-    expect(asked).toEqual([["memberCalEventsFn", { tab: "all", after: "2027-02", take: 1 }]]);
+    const asked = () => fake.calls.filter((c) => (c[1] as { after?: string } | undefined)?.after);
+    await waitFor(() => expect(asked()).toEqual([["memberCalEventsFn", { tab: "all", after: "2027-02", take: 1 }]]));
     expect(screen.queryByRole("status")).toBeNull(); // no answer yet (the fake's null): the month says nothing
     cleanup(); fake.reset();
     vi.spyOn(Route, "useSearch").mockReturnValue({ month: "2026-12" } as never);
     renderWithQueries(<Page />, seed);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(fake.calls.filter((c) => (c[1] as { after?: string } | undefined)?.after)).toEqual([]);
+    // Every other read of the page has gone out (her RSVPs last) and the question still hasn't.
+    await waitFor(() => expect(fake.calls.length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(asked()).toEqual([]);
   });
 
   it("a month with events says nothing about being empty", () => {

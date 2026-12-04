@@ -150,3 +150,55 @@ describe("kindClasses (the month grid's chips, legend and day list)", () => {
     expect(sharesNeutral("Never listed", classes)).toBe(true);
   });
 });
+
+describe("a call's link never leaves for the public", () => {
+  it.each([
+    ["Sunnyside Bakery, 41-10 Queens Blvd", "Sunnyside Bakery, 41-10 Queens Blvd"],
+    ["https://zoom.us/j/0000000000?pwd=abc", "Online"],
+    ["Join at https://zoom.us/j/1", "Online"],
+    ["Zoom 123 456 7890", "Online"],
+    ["meet.google.com/abc-defg-hij", "Online"],
+    ["https://example.org/room", "Online"],
+    ["integrations:daily", "Online"],
+    ["Online", "Online"],
+    ["Online · North Brooklyn members", "Online · North Brooklyn members"],
+    ["Online · https://zoom.us/j/1", "Online"],
+    ["meet.google.com passcode 4321", "Online"],
+  ])("%s leaves as %s", (location, shown) => {
+    expect(publicLocation(location)).toBe(shown);
+    expect(publicLocation(shown)).toBe(shown); // and stays so when read again
+  });
+
+  it("keeps nothing as nothing, and a list shows no bare link at all", () => {
+    expect(publicLocation(null)).toBeNull();
+    expect(publicLocation("  ")).toBeNull();
+    expect(whereOf("https://example.org/room")).toBeNull();
+    expect(whereOf("https://zoom.us/j/1")).toBe("Online");
+  });
+
+  it("knows an online event from a place", () => {
+    expect(isOnline("Online")).toBe(true);
+    expect(isOnline("https://zoom.us/j/1")).toBe(true);
+    expect(isOnline("Astoria Park")).toBe(false);
+    expect(isOnline(null)).toBe(false);
+  });
+});
+
+describe("upcomingSpan (the upcoming list's heading)", () => {
+  const at = (startTime: string) => ({ startTime, timeZone: "America/New_York" });
+  const dec = [at("2026-12-09T14:00:00.000Z"), at("2026-12-22T23:00:00.000Z")];
+
+  it("names a month only when every upcoming event is listed and all are in it", () => {
+    expect(upcomingSpan(dec, 2)).toEqual({ month: "2026-12", from: "2026-12", to: "2026-12", complete: true });
+  });
+  it("names none when the list runs into another month", () => {
+    expect(upcomingSpan([...dec, at("2027-01-08T23:00:00.000Z")], 3)).toEqual({ from: "2026-12", to: "2027-01", complete: true });
+  });
+  it("names none while more are still to load, since they may be in a later month", () => {
+    expect(upcomingSpan(dec, 14)).toEqual({ from: "2026-12", to: "2026-12", complete: false });
+  });
+  it("is nothing without events, and reads the month in the event's own zone", () => {
+    expect(upcomingSpan([], 0)).toBeUndefined();
+    expect(upcomingSpan([at("2027-01-01T03:00:00.000Z")], 1)?.month).toBe("2026-12");
+  });
+});
