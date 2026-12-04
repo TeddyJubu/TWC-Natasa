@@ -29,6 +29,9 @@ describe("locationKind", () => {
     ["www.zoom.us/j/123", "online"],
     ["Join at https://zoom.us/j/1", "online"],
     ["meet.google.com/abc-defg-hij", "online"],
+    ["meet.google.com", "online"],
+    ["St. Mark’s Place, corner of 2nd Ave", "place"],
+    ["No.7 Restaurant, Fort Greene", "place"],
   ] as const)("%s is %s", (location, kind) => expect(locationKind(location)).toBe(kind));
 
   it("builds Google's documented map search, encoded", () => {
@@ -50,7 +53,7 @@ describe("kindClass (the month grid's chips and legend)", () => {
   it("only a category the canvas doesn't know falls back to the hash, always the same field; none is stone", () => {
     expect(kindClass("Supper club")).toMatch(/^twc-kind twc-kind--[0-7]$/);
     expect(kindClass("Supper club")).toBe(kindClass("Supper club"));
-    expect(kindClass("Marketing")).toBe(kindClass("Marketing")); // a word that only starts like a kind isn't one
+    expect(kindClass("Marketing")).toBe("twc-kind twc-kind--6"); // its own hash: a word that only starts like a kind (market, 3) isn't one
     expect(kindClass(null)).toBe("twc-kind");
     expect(kindClass("")).toBe("twc-kind");
   });

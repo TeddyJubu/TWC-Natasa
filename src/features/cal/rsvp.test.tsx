@@ -151,6 +151,7 @@ describe("RsvpPanel", () => {
     unmount();
     const ended = renderWithQueries(<RsvpPanel event={{ ...event, startTime: future(-3), endTime: future(-2) }} />);
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Ended");
+    expect(screen.queryByRole("progressbar")).toBeNull(); // no "9 of 10 spots left" on an event that is over
     ended.unmount();
     renderWithQueries(<RsvpPanel event={event} />);
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Are you coming?");
@@ -223,6 +224,27 @@ describe("an online event's call link, for a guest", () => {
       again.unmount();
     }
     expect(window.localStorage.getItem("twc-rsvp-link:evt1")).toBeNull();
+  });
+
+  it("drops it while the page is still open too, once the event on screen carries another link's key", async () => {
+    replies = [withLink("GOING")];
+    const view = renderWithQueries(<RsvpPanel event={online} />);
+    fill();
+    send();
+    await screen.findByText("Where to join");
+    view.rerender(<QueryClientProvider client={view.queryClient}><RsvpPanel event={{ ...online, joinKey: "k2" }} /></QueryClientProvider>);
+    await waitFor(() => expect(joinLink()).toBeNull());
+    expect(view.container.innerHTML).not.toContain("5550001111");
+  });
+
+  it("keeps the link just given when the page's copy of the event was behind the server's", async () => {
+    replies = [Response.json({ uid: "r1", status: "GOING", plusOnes: 0, location: ZOOM, joinKey: "k2" })];
+    const view = renderWithQueries(<RsvpPanel event={online} />);
+    fill();
+    send();
+    await waitFor(() => expect(joinLink()).toBeTruthy());
+    view.rerender(<QueryClientProvider client={view.queryClient}><RsvpPanel event={{ ...online, joinKey: "k2" }} /></QueryClientProvider>);
+    await waitFor(() => expect(joinLink()).toBeTruthy());
   });
 
   it("a guest on the waitlist who is also a maybe still sees where to join, now and on return", async () => {

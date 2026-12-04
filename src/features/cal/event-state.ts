@@ -56,7 +56,7 @@ export function upcomingSpan(events: readonly Pick<CalEvent, "startTime" | "time
 export function locationKind(location: string): "place" | "url" | "online" {
   const text = location.trim();
   if (/^https?:\/\/\S+$/i.test(text)) return "url";
-  if (/^integrations:|:\/\/|^www\.|\b[\w-]+(\.[\w-]+)+\/\S/i.test(text) || /\b(zoom|online|virtual|google meet|ms teams|microsoft teams|webinar|livestream)\b/i.test(text)) return "online";
+  if (/^integrations:|:\/\/|^www\.|\b[\w-]+(\.[\w-]+)+\/\S|\b[\w-]+\.(com|org|net|us|io|co|me|app|live|tv|gg|ly|club|video|team)\b/i.test(text) || /\b(zoom|online|virtual|google meet|ms teams|microsoft teams|webinar|livestream)\b/i.test(text)) return "online";
   return "place";
 }
 

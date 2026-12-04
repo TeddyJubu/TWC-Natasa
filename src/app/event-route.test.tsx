@@ -170,6 +170,8 @@ describe("/events/<slug>", () => {
     for (const viewer of [member, admin]) {
       expect(headers({ loaderData: { event: detail({ location: "https://zoom.us/j/1" }), viewer } })).toEqual({ "Cache-Control": "private, no-store" });
     }
+    // The check of who is looking failed, but the event still holds the link: not kept either.
+    expect(headers({ loaderData: { event: detail({ location: "https://zoom.us/j/1" }), viewer: null } })).toEqual({ "Cache-Control": "private, no-store" });
     expect(headers({ loaderData: { event: detail({ location: "Online" }), viewer: signedOut } }) ?? {}).toEqual({});
     expect(headers({ loaderData: { event: detail(), viewer: member } }) ?? {}).toEqual({});
   });
@@ -179,6 +181,8 @@ describe("/events/<slug>", () => {
     renderWithQueries(<Page />);
     const band = within(document.querySelector<HTMLElement>(".twc-phd")!);
     expect(band.getByRole("heading", { level: 1, name: "Supper club" })).toBeTruthy();
+    expect(document.querySelector(".twc-phd time")!.getAttribute("datetime")).toBe(loaderData.event!.startTime);
+    expect(document.querySelectorAll("main time")).toHaveLength(1);
     expect(band.getByRole("link", { name: /Sunnyside Bakery/ })).toBeTruthy();
     expect(band.getByRole("button", { name: "RSVP" })).toBeTruthy();
     expect(screen.getAllByRole("link", { name: /Sunnyside Bakery/ })).toHaveLength(1);

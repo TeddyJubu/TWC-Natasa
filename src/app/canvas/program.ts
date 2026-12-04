@@ -1,7 +1,7 @@
 // The canvas program's facts for a real event (docs/design-canvas/, EVENTS + EV_FIELD). Cal stores no
 // constellation, so it is read from what the admin wrote, and an event that doesn't say gets no tag.
 import { queensOptions } from "@/features/applications/schema";
-import { byEventDay, isFull, whereOf } from "@/features/cal/event-state";
+import { byEventDay, isFull, publicLocation, whereOf } from "@/features/cal/event-state";
 import type { CalEvent } from "@/features/cal/types";
 import { CONSTELLATIONS } from "./constellations";
 
@@ -18,7 +18,9 @@ const ALL = /\ball[- ]constellations?\b/i;
 /** The one constellation an event's title names, else its place's; "all" for one for everyone (online, or it says so). */
 function constellationOf(e: Pick<CalEvent, "title" | "location">) {
   if (ALL.test(e.title)) return "all" as const;
-  return named(e.title) ?? named(e.location ?? "") ?? (/^online\b/i.test(whereOf(e.location) ?? "") ? ("all" as const) : undefined);
+  // Read from the place as a visitor is sent it (`publicLocation`), so a member, who is sent the call's link, sees the same colour.
+  const place = publicLocation(e.location);
+  return named(e.title) ?? named(place ?? "") ?? (/^online\b/i.test(whereOf(place) ?? "") ? ("all" as const) : undefined);
 }
 
 // Canvas EV_FIELD; it has no event in the two constellations not yet led, so those take the plain fields left over.

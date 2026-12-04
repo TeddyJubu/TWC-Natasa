@@ -180,7 +180,8 @@ const processKey = randomBytes(32);
  */
 function joinKeyOf(uid: string, location: string | null | undefined): string | null {
   const place = location?.trim();
-  if (!place || publicLocation(place) === place) return null;
+  // Cal's internal `integrations:*` value is no link anyone can use, so it is never handed out either.
+  if (!place || /^integrations:/i.test(place) || publicLocation(place) === place) return null;
   return createHmac("sha256", process.env.BETTER_AUTH_SECRET || processKey).update(`${uid}\n${place}`).digest("hex").slice(0, 16);
 }
 /** The admin's view keeps the real numbers, whoever takes the RSVPs: the form saves the capacity back to Cal. */
@@ -900,7 +901,7 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
  */
 async function callLink(acc: Account, uid: string, status: RsvpStatus): Promise<{ location?: string; joinKey?: string }> {
   if (status === "NOT_GOING") return {};
-  const event = await allEvents(acc).then((all) => all.find((e) => e.uid === uid), () => undefined);
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
   const location = event?.status === "SCHEDULED" ? event.location?.trim() : undefined;
   const joinKey = joinKeyOf(uid, location);
   return location && joinKey && isOnline(location) ? { location, joinKey } : {};

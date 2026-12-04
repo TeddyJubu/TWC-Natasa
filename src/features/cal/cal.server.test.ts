@@ -293,8 +293,11 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
       method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": ip },
     });
   };
-  const cal = (events: RawEvent[]) => (c: Call) =>
-    c.url.pathname.endsWith("/rsvp") ? Response.json({ data: { uid: "r1", status: (c.body as { status: string }).status, plusOnes: 0 } }) : eventsApi(events)(c);
+  const cal = (events: RawEvent[]) => (c: Call) => {
+    if (c.url.pathname.endsWith("/rsvp")) return Response.json({ data: { uid: "r1", status: (c.body as { status: string }).status, plusOnes: 0 } });
+    const one = events.find((e) => c.url.pathname.endsWith(`/community-events/${e.uid}`));
+    return one ? ok(one) : eventsApi(events)(c);
+  };
 
   beforeEach(() => {
     vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-cal-link-")));
@@ -352,6 +355,16 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
     expect(keyOf(ZOOM)).not.toContain("5550001111");
     expect(keyOf("Astoria Park, Queens")).toBeUndefined();
     expect(keyOf("Online")).toBeUndefined();
+    expect(keyOf("integrations:daily")).toBeUndefined();
+  });
+
+  it("never hands a guest Cal's internal integrations value as if it were a link, and reads one event for it, not the lists", async () => {
+    answer = cal([event("daily", { location: "integrations:daily" }), call]);
+    const send = async (uid: string, ip: string) => (await rsvpRequest(post(uid, { name: "Vi", email: "vi@x.test", status: "GOING" }, ip), uid, db)).json();
+    expect(await send("daily", "198.51.100.78")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0 });
+    calls = [];
+    expect(((await send("call", "198.51.100.79")) as { location?: string }).location).toBe(ZOOM);
+    expect(calls.filter((c) => c.url.searchParams.has("period"))).toEqual([]);
   });
 
   it("a visitor's search reads what she is shown, so it can't probe the link; a member's search still finds it", async () => {

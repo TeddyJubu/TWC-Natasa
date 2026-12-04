@@ -271,7 +271,7 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
     // tabIndex: the page's early "RSVP" button on small screens moves focus here.
     <aside ref={panel} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card flex flex-col gap-5 self-start bg-sb-cream outline-none lg:sticky lg:top-28">
       <h2 id="rsvp-title" className="twc-h3">{event.status === "CANCELLED" ? "Cancelled" : isEnded(event) ? "Ended" : "Are you coming?"}</h2>
-      {event.status !== "CANCELLED" && <CapacityBar event={event} />}
+      {event.status !== "CANCELLED" && !isEnded(event) && <CapacityBar event={event} />}
       {/* Members answer through her account on the club's own calendar; another business's event takes the form. */}
       {closed ? <p>{closed}</p> : event.rsvp ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />
         : checking ? <p role="status" className="text-sm">Loading…</p> : member && !business ? <MemberRsvp event={event} />
@@ -308,8 +308,9 @@ function OutsideRsvpPanel({ title, rsvp }: { title: string; rsvp: OutsideRsvp })
 function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; business?: string; memberHint?: boolean }) {
   const [saved, setSaved] = React.useState<LastRsvp | undefined>(undefined);
   const [waiting, setWaiting] = React.useState<string | undefined>(undefined);
-  // `fresh`: just given with her answer, so it is right even before the page's own copy of the event has caught up.
-  const [join, setJoin] = React.useState<(JoinLink & { fresh?: boolean }) | undefined>(undefined);
+  // `at`: the page's own key when the link was given with her answer. Until the page's copy of the event changes, the
+  // link just given is right even if that copy was already behind; once it changes, only a matching key keeps it.
+  const [join, setJoin] = React.useState<(JoinLink & { at?: string | null }) | undefined>(undefined);
   const [editing, setEditing] = React.useState(false);
   const [announce, setAnnounce] = React.useState("");
   // After a send the form gives way to a short outcome; focus (and, on a phone, the screen) follows it there.
@@ -320,8 +321,10 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
     setSaved(lastRsvp(event.uid));
     setWaiting(waitlistedHere(event.uid));
   }, [event.uid]);
-  React.useEffect(() => { setJoin((now) => (now?.fresh ? now : storedLink({ uid: event.uid, joinKey: event.joinKey }))); }, [event.uid, event.joinKey]);
-  const link = join && (join.fresh || join.key === event.joinKey) ? join.link : undefined;
+  React.useEffect(() => {
+    setJoin((now) => (now && "at" in now && now.at === (event.joinKey ?? null) ? now : storedLink({ uid: event.uid, joinKey: event.joinKey })));
+  }, [event.uid, event.joinKey]);
+  const link = join && (join.key === event.joinKey || ("at" in join && join.at === (event.joinKey ?? null))) ? join.link : undefined;
   const full = isFull(event);
   return (
     <>
@@ -344,7 +347,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
           {full && !saved && <p className="text-sm">This event is full. Join the waitlist, or say maybe.</p>}
           <RsvpForm
             key={saved ? `${saved.email}-${saved.status}` : "new"} event={event} initial={saved} business={business}
-            onSaved={(rsvp, message, given) => { setSaved(rsvp); setJoin(given && { ...given, fresh: true }); setEditing(false); setAnnounce(message); setSent((n) => n + 1); }}
+            onSaved={(rsvp, message, given) => { setSaved(rsvp); setJoin(given && { ...given, at: event.joinKey ?? null }); setEditing(false); setAnnounce(message); setSent((n) => n + 1); }}
             onWaitlisted={(email) => { setWaiting(email); setEditing(false); setAnnounce(WAITLISTED); setSent((n) => n + 1); }}
           />
         </>

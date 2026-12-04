@@ -37,6 +37,12 @@ describe("colour means one thing in each place", () => {
     expect(container.querySelector(".twc-phd")!.className).not.toContain("twc-kind");
   });
 
+  it("is the same for a member, who is sent the call's link, as for a visitor, who is sent Online", () => {
+    for (const location of ["https://zoom.us/j/1 (Western Queens room)", "Join at meet.google.com/abc Astoria"]) {
+      expect(eventField(event({ title: "Money talk", location }))).toBe(eventField(event({ title: "Money talk", location: "Online" })));
+    }
+  });
+
   it("the category stays on the row as its chip, and the legend keeps the kind's colour", () => {
     render(<EventList events={[event()]} />);
     expect(within(screen.getByRole("listitem")).getByText("Coffee").className).toContain("twc-chip");
@@ -84,7 +90,7 @@ describe("the event page's head", () => {
     const { container } = render(<EventHero event={event({ coverSrc: "/media/covers/e1?v=1" })}><button type="button">RSVP</button></EventHero>);
     const band = container.querySelector<HTMLElement>(".twc-phd")!;
     expect(within(band).getByRole("heading", { level: 1 }).textContent).toBe("North Brooklyn coffee introductions");
-    expect(band.querySelector("time, [datetime]") ?? within(band).getByText(/\d{1,2}:\d{2}/)).toBeTruthy();
+    expect(band.querySelector("time")!.getAttribute("datetime")).toBeTruthy();
     expect(within(band).getByRole("link", { name: /Cafe Riviera, 830 Manhattan Ave, Brooklyn/ }).getAttribute("href")).toContain("google.com/maps");
     expect(within(band).getByRole("button", { name: "RSVP" })).toBeTruthy();
     const cover = container.querySelector("img")!;
@@ -108,7 +114,7 @@ describe("the event page's head", () => {
   it("a visitor's online event reads Online, with nothing to open", () => {
     const { container } = render(<EventHero event={event({ location: "Online" })} />);
     expect(within(container.querySelector<HTMLElement>(".twc-phd")!).getByText("Online")).toBeTruthy();
-    expect(container.querySelector(".twc-phd a[target='_blank']")).toBeNull();
+    expect(container.querySelector(".twc-phd a")).toBeNull();
   });
 });
 

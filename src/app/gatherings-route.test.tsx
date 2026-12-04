@@ -103,7 +103,7 @@ describe("/events", () => {
     expect(headMeta()).toContain("January 2099 to March 2099");
     expect(headMeta()).not.toContain("Month");
     many.unmount();
-    // Twelve of fourteen loaded, all in January: the other two may not be, so no month is claimed.
+    // Two of fourteen loaded, both in January: the other twelve may not be, so no month is claimed.
     loaderData = listLoad([at("a", jan), at("b", jan)], 14);
     renderPage();
     expect(h1().textContent).toBe("Upcoming events");

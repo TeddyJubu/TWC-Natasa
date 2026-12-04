@@ -6,7 +6,7 @@ import { absoluteHttps, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/
 import {
   AttendanceSummary, AttendeeList, EventDescription, EventHero, EventsSkeleton, HostCard, ShareButton,
 } from "@/features/cal/events-ui";
-import { isEnded, isFull, isOnline, publicLocation, spotsLeft, whereOf } from "@/features/cal/event-state";
+import { isEnded, isFull, publicLocation, spotsLeft, whereOf } from "@/features/cal/event-state";
 import { calEventQuery, isEventNotFound } from "@/features/cal/queries";
 import { RsvpPanel } from "@/features/cal/rsvp";
 import { formatRange } from "@/features/cal/time";
@@ -39,8 +39,10 @@ export const Route = createFileRoute("/events_/$slug")({
   // This page's HTML can hold an internal event, or a call's link only a member or admin is sent, so no browser may
   // keep it for Back or a reopened tab.
   headers: ({ loaderData }) => {
-    const insider = !!(loaderData?.viewer?.member || loaderData?.viewer?.admin);
-    return loaderData?.event?.membersOnly || (insider && isOnline(loaderData?.event?.location)) ? { "Cache-Control": "private, no-store" } : undefined;
+    const e = loaderData?.event;
+    // Read from the event itself, not from who was looking: that check can fail while the event still holds the link.
+    const link = !!e && publicLocation(e.location) !== (e.location?.trim() || null);
+    return e?.membersOnly || link ? { "Cache-Control": "private, no-store" } : undefined;
   },
   head: ({ loaderData, params }) => {
     const e = loaderData?.event;
