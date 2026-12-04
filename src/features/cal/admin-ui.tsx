@@ -22,8 +22,9 @@ import { ConfirmDialog, FormField, useToast } from "./ui";
 
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
 
-// Below lg a table has no room for its columns: its rows are drawn as a list of stacked rows instead (one or the other, never both).
-const NARROW = "not all and (min-width: 64rem)";
+// Below 78rem (the sidebar, the room kept for Eve and the events table at its natural width, about 1220px) a table has no room for its columns:
+// its rows are drawn as a list of stacked rows instead (one or the other, never both).
+const NARROW = "not all and (min-width: 78rem)";
 const watchNarrow = (changed: () => void) => {
   const query = window.matchMedia?.(NARROW);
   query?.addEventListener?.("change", changed);
@@ -32,7 +33,8 @@ const watchNarrow = (changed: () => void) => {
 const useNarrow = () => React.useSyncExternalStore(watchNarrow, () => window.matchMedia?.(NARROW).matches ?? false, () => false);
 
 const region = "overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent";
-const stackedRow = "flex flex-col items-start gap-2.5 border-b border-app-rule px-4 py-4 last:border-0";
+// Long words (a link in a note, an address) break instead of pushing the row past the page, which would clip them.
+const stackedRow = "flex flex-col items-start gap-2.5 border-b border-app-rule px-4 py-4 wrap-anywhere last:border-0 *:max-w-full";
 
 /** A date on two lines that never break inside: the day over its times, or the start over the end when it runs past midnight. */
 function When({ start, end, timeZone }: { start: string; end: string; timeZone: string }) {
@@ -85,7 +87,7 @@ const spotForWaitlist = (e: AdminCalEvent) =>
   !e.rsvp && (e.waiting ?? 0) > 0 && e.status === "SCHEDULED" && Date.parse(e.endTime) > Date.now() && e.capacity !== null && (e.spotsLeft ?? 0) > 0;
 
 /**
- * A table from lg (a date takes two lines); below it each event is a stacked row of a list, its controls at the row's
+ * A table from 78rem (a date takes two lines); below it each event is a stacked row of a list, its controls at the row's
  * start, where the floating Eve button never is.
  */
 export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[]; caption: string }) {
@@ -120,7 +122,7 @@ export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[];
   };
   if (narrow) {
     return (
-      <ul aria-label={caption}>
+      <ul role="list" aria-label={caption}>
         {events.map((e) => {
           const c = cells(e);
           return (
@@ -528,7 +530,7 @@ export function RsvpTable({ event, business }: { event: AdminCalEvent; business?
         : rsvps.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading RSVPs…</p>
         : !shown.length ? <div className="p-4"><EmptySlot>No RSVPs here yet.</EmptySlot></div>
         : narrow ? (
-          <ul aria-label="RSVP list">
+          <ul role="list" aria-label="RSVP list">
             {shown.map((r) => (
               <li key={r.uid} className={cn(stackedRow, "gap-1.5 py-3")}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5"><span className="font-medium">{r.name}</span><Chip tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Chip></div>
@@ -586,10 +588,10 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
         : list.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading the waitlist…</p>
         : !rows.length ? <div className="p-4"><EmptySlot>When the event is full, people can join the waitlist from its page.</EmptySlot></div>
         : (
-          <ol className="flex flex-col">
+          <ol role="list" className="flex flex-col">
             {rows.map((r, i) => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-2.5 last:border-0 max-lg:flex-col max-lg:items-start">
-                <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-2.5 wrap-anywhere last:border-0 max-lg:flex-col max-lg:items-start">
+                <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
                   <span className="tabular-nums text-app-muted">{i + 1}.</span>
                   <span className="font-medium">{r.name}</span>
                   <a className={linkClass} href={`mailto:${encodeURIComponent(r.email)}`}>{r.email}</a>
@@ -637,7 +639,7 @@ export function AdminBookingsTable({ business }: { business?: string }) {
       {bookings.isError ? <div className="p-4"><InlineError message={messageOf(bookings.error)} onRetry={() => void bookings.refetch()} /></div>
         : bookings.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading bookings…</p>
         : !bookings.data.bookings.length ? <div className="p-4"><EmptySlot icon="calendar">Nothing here.</EmptySlot></div>
-        : narrow ? <ul aria-label="Bookings">{bookings.data.bookings.map((b) => { const c = cells(b); return <li key={b.uid} className={stackedRow}><div className="min-w-0">{c.name}</div><p className="text-sm">{c.when}</p><div className="min-w-0 text-sm">{c.who}</div><div>{c.status}</div></li>; })}</ul>
+        : narrow ? <ul role="list" aria-label="Bookings">{bookings.data.bookings.map((b) => { const c = cells(b); return <li key={b.uid} className={stackedRow}><div className="min-w-0">{c.name}</div><p className="text-sm">{c.when}</p><div className="min-w-0 text-sm">{c.who}</div><div>{c.status}</div></li>; })}</ul>
         : (
           <div role="region" aria-label="Bookings" tabIndex={0} className={region}>
             <table className="w-full min-w-[38rem] text-left text-[15px]">

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The admin calendar's lists at both widths (a table from lg, stacked rows below it), and the small wordings beside them.
+// The admin calendar's lists at both widths (a table from 78rem, stacked rows below it), and the small wordings beside them.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
@@ -34,7 +34,7 @@ const booking: AdminBooking = {
 };
 
 const realMatchMedia = window.matchMedia;
-/** A phone: every min-width query fails, so "not all and (min-width: 64rem)" matches. */
+/** A phone: every min-width query fails, so "not all and (min-width: 78rem)" matches. */
 const phone = () => {
   window.matchMedia = ((query: string) => ({
     matches: query.startsWith("not all"), media: query, onchange: null,
@@ -45,7 +45,7 @@ beforeEach(() => { list.mockResolvedValue({ events: [], total: 0, categories: []
 afterEach(() => { cleanup(); vi.clearAllMocks(); window.matchMedia = realMatchMedia; });
 
 describe("the events list", () => {
-  it("is a table from lg: a date is two lines that never break inside, and each action names its event", () => {
+  it("is a table on a wide screen: a date is two lines that never break inside, and each action names its event", () => {
     renderWithQueries(<AdminEventsTable events={[event, late]} caption="Upcoming events" />);
     const table = within(screen.getByRole("region", { name: "Upcoming events" })).getByRole("table");
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Event", "When", "Status", "RSVPs", "Actions"]);
@@ -61,7 +61,7 @@ describe("the events list", () => {
     expect(table.className).not.toMatch(/min-w-\[46rem\]/);
   });
 
-  it("is a list of stacked rows below lg, with the title, date, status, counts and both actions in every row", () => {
+  it("is a list of stacked rows below 78rem, with the title, date, status, counts and both actions in every row", () => {
     phone();
     renderWithQueries(<AdminEventsTable events={[event, late]} caption="Upcoming events" />);
     expect(screen.queryByRole("table")).toBeNull();
@@ -78,6 +78,10 @@ describe("the events list", () => {
     expect(row.getByRole("button", { name: "Copy link to Coffee Connection" })).toBeTruthy();
     // Nothing forces a width, and the controls sit at the row's start (the Eve button floats at the end).
     expect(rows[0].className).toMatch(/flex-col items-start/);
+    // A long word breaks inside the row, and Safari keeps the list's role without its markers.
+    expect(rows[0].className).toMatch(/wrap-anywhere .*\*:max-w-full/);
+    expect(screen.getByRole("list", { name: "Upcoming events" }).getAttribute("role")).toBe("list");
+    expect(readFileSync("src/features/cal/admin-ui.tsx", "utf8")).toContain('const NARROW = "not all and (min-width: 78rem)";');
     expect(rows[0].innerHTML).not.toMatch(/min-w-\[/);
   });
 
@@ -101,7 +105,7 @@ describe("the RSVP list", () => {
     expect(within(screen.getByRole("region", { name: "RSVP list" })).getByRole("table")).toBeTruthy();
   });
 
-  it("is a list below lg: name, answer, email, guests and note", async () => {
+  it("is a list below 78rem: name, answer, email, guests and note", async () => {
     phone();
     rsvps.mockResolvedValue([rsvp(1, 1, "Running late"), rsvp(2, 0)]);
     renderWithQueries(<RsvpTable event={event} />);
@@ -114,7 +118,7 @@ describe("the RSVP list", () => {
 });
 
 describe("the bookings list", () => {
-  it("is a table from lg and a list below it", async () => {
+  it("is a table on a wide screen and a list below 78rem", async () => {
     bookings.mockResolvedValue({ bookings: [booking], hasMore: false });
     renderWithQueries(<AdminBookingsTable />);
     const table = await screen.findByRole("table", { name: "Bookings" });
