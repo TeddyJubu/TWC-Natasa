@@ -99,6 +99,7 @@ function GatheringsPage() {
     },
     initialData: !calendarView && loaded?.page ? { pages: [loaded.page], pageParams: [0] } : undefined,
     staleTime: 60_000,
+    retry: false,
   });
 
   const events = calendarView ? grid.events : list.data?.pages.flatMap((p) => p.events) ?? [];
@@ -164,7 +165,7 @@ function GatheringsPage() {
             )
             : pending ? <EventsSkeleton />
             : calendarView ? (
-              <MonthCalendar month={month!} events={events} business={search.business} onMonthChange={(m) => update({ month: m })} hideTitle />
+              <MonthCalendar month={month!} events={events} business={search.business} onMonthChange={(m) => update({ month: m })} hideTitle next={searching ? null : next.data?.events[0] ?? null} />
             ) : events.length === 0 ? (
               searching || search.month ? (
                 <EmptyState title="Nothing matches that.">

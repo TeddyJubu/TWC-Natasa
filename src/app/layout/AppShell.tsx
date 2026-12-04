@@ -119,7 +119,7 @@ export function AppShell({ page, children }: { page: ShellPage; children: React.
           <Brand />
           <ShellNav page={page} onSignOut={signOut} />
         </aside>
-        <div className="min-w-0 flex-1">
+        <div className="air-eve-clear min-w-0 flex-1">
           {error && <p role="alert" className="mx-4 mt-4 px-4 py-3 text-sm text-danger shadow-[inset_0_0_0_1.5px_currentColor] sm:mx-8">{error}</p>}
           {children}
         </div>

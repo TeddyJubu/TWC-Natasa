@@ -145,7 +145,7 @@ export function InlineError({ message, onRetry }: { message: string; onRetry: ()
   return (
     <div role="alert" className="flex flex-wrap items-center gap-4 px-4 py-4 text-sm text-app-muted sm:px-5.5">
       <p>{message}</p>
-      <button type="button" onClick={onRetry} className={secondaryButton}>Retry</button>
+      <button type="button" onClick={onRetry} className={secondaryButton}>Try again</button>
     </div>
   );
 }

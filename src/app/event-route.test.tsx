@@ -80,10 +80,8 @@ describe("/events/<slug>", () => {
     expect(container.textContent).not.toContain("Supper club");
   });
 
-  it("takes \"not found\" at once, so an internal event leaves the screen without waiting for retries; an outage is retried", () => {
-    const retry = calEventQuery("supper").retry as (failures: number, error: Error) => boolean;
-    expect(retry(0, new Error("That event wasn’t found."))).toBe(false);
-    expect([0, 2, 3].map((n) => retry(n, new Error("The calendar isn’t responding.")))).toEqual([true, true, false]);
+  it("takes \"not found\" at once, so an internal event leaves the screen without waiting for retries; an outage says so at once too", () => {
+    expect(calEventQuery("supper").retry).toBe(false);
   });
 
   it("asks who is looking in the loader, and a failed check is the guest form, not a broken page", async () => {
