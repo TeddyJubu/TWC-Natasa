@@ -237,14 +237,17 @@ describe("an online event's call link, for a guest", () => {
     expect(view.container.innerHTML).not.toContain("5550001111");
   });
 
-  it("keeps the link just given when the page's copy of the event was behind the server's", async () => {
+  it("keeps the link just given when the page's copy of the event was behind the server's, even with storage blocked", async () => {
+    const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
     replies = [Response.json({ uid: "r1", status: "GOING", plusOnes: 0, location: ZOOM, joinKey: "k2" })];
     const view = renderWithQueries(<RsvpPanel event={online} />);
     fill();
     send();
     await waitFor(() => expect(joinLink()).toBeTruthy());
     view.rerender(<QueryClientProvider client={view.queryClient}><RsvpPanel event={{ ...online, joinKey: "k2" }} /></QueryClientProvider>);
-    await waitFor(() => expect(joinLink()).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(joinLink()).toBeTruthy();
+    blocked.mockRestore();
   });
 
   it("a guest on the waitlist who is also a maybe still sees where to join, now and on return", async () => {

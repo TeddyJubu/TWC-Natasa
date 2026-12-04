@@ -322,7 +322,8 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
     setWaiting(waitlistedHere(event.uid));
   }, [event.uid]);
   React.useEffect(() => {
-    setJoin((now) => (now && "at" in now && now.at === (event.joinKey ?? null) ? now : storedLink({ uid: event.uid, joinKey: event.joinKey })));
+    // The one in hand stays while it is still right (also where storage is blocked and nothing could be kept).
+    setJoin((now) => (now && (now.key === event.joinKey || ("at" in now && now.at === (event.joinKey ?? null))) ? now : storedLink({ uid: event.uid, joinKey: event.joinKey })));
   }, [event.uid, event.joinKey]);
   const link = join && (join.key === event.joinKey || ("at" in join && join.at === (event.joinKey ?? null))) ? join.link : undefined;
   const full = isFull(event);

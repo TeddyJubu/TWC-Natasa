@@ -32,6 +32,7 @@ describe("locationKind", () => {
     ["meet.google.com", "online"],
     ["St. Mark’s Place, corner of 2nd Ave", "place"],
     ["No.7 Restaurant, Fort Greene", "place"],
+    ["Brooklyn Museum (brooklynmuseum.org)", "place"], // a venue that names its site is still a venue
   ] as const)("%s is %s", (location, kind) => expect(locationKind(location)).toBe(kind));
 
   it("builds Google's documented map search, encoded", () => {
