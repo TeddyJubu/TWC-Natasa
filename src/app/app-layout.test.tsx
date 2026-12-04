@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { JOIN_CLASS } from "@/app/layout/twc";
+import { LEGAL_LIVE } from "@/features/legal/facts";
 import type { Profile } from "@/features/members/queries";
 import { renderWithQueries } from "@/test/dom";
 
@@ -138,7 +139,6 @@ describe("root route", () => {
   });
 });
 
-// The legal pages are gone until they're written for real (docs/LEGAL-PAGES-REQUIRED.md): nothing may link them.
 describe("AppNav", () => {
   const signedOut: [unknown[], unknown][] = [[["viewer"], { signedIn: false, member: false, admin: false }]];
   const NAV = [["Constellations", "/constellations"], ["Events", "/events"], ["Leadership", "/leadership"],
@@ -254,12 +254,13 @@ describe("bare chrome", () => {
   });
 });
 
+// The legal pages are drafts until every fact in src/features/legal/facts.ts is answered (docs/LEGAL-PAGES-REQUIRED.md):
+// until then nothing may link them. src/app/legal-route.test.tsx checks the switch itself.
 describe("AppFooter", () => {
-  const REMOVED = ["/privacy", "/terms", "/code-of-conduct"];
-  it("the router has no legal routes, so they 404", () => {
+  const LEGAL = ["/privacy", "/terms", "/code-of-conduct"];
+  it("the router has the legal routes", () => {
     const tree = readFileSync(resolve(process.cwd(), "src/routeTree.gen.ts"), "utf8");
-    expect(tree).toMatch(/path: '\/about'/);
-    for (const path of REMOVED) expect(tree).not.toContain(`path: '${path}'`);
+    for (const path of LEGAL) expect(tree).toContain(`path: '${path}'`);
   });
 
   it("links the constellations line and gives the club's email", () => {
@@ -268,18 +269,18 @@ describe("AppFooter", () => {
     expect(screen.getByRole("link", { name: "info@thewomenscollective.club" }).getAttribute("href")).toBe("mailto:info@thewomenscollective.club");
   });
 
-  it("carries no legal links while the legal pages are removed", () => {
+  it("links the legal pages only once they are live", () => {
     render(<AppFooter />);
-    expect(screen.queryByRole("navigation", { name: "Legal" })).toBeNull();
-    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href")).filter((h) => REMOVED.includes(h ?? ""))).toEqual([]);
+    expect(!!screen.queryByRole("navigation", { name: "Legal" })).toBe(LEGAL_LIVE);
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href")).filter((h) => LEGAL.includes(h ?? ""))).toEqual(LEGAL_LIVE ? LEGAL : []);
   });
 
   for (const [path, route] of Object.entries(live)) {
-    it(`${path} links none of the removed legal pages`, () => {
+    it(`${path} links the legal pages only once they are live`, () => {
       const Page = component(route);
       const { container } = renderWithQueries(<Page />, seed);
       const hrefs = [...container.querySelectorAll("a")].map((a) => (a.getAttribute("href") ?? "").split("#")[0]);
-      expect(hrefs.filter((h) => REMOVED.includes(h))).toEqual([]);
+      if (!LEGAL_LIVE) expect(hrefs.filter((h) => LEGAL.includes(h))).toEqual([]);
     });
   }
 });

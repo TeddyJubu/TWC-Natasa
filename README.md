@@ -284,12 +284,11 @@ In this order; each step is done (and its check passes) before the next. Steps 1
    is UptimeRobot on `https://new.thewomenscollective.club/healthz` (open behind the PIN, so it can start now),
    emailing the owner (Alerts → Uptime monitor). Check: `twc-natasa-alert "Test alert" "Testing the TWC alert email."`
    reaches the admins, and the monitor shows Up.
-4. **Legal pages (blocker).** `/privacy`, `/terms` and `/code-of-conduct` were removed on 2026-11-11 and now 404;
-   the site collects personal data, so a real privacy policy (plus terms and a code of conduct) must be written,
-   reviewed and re-added before the PIN comes off. What they must cover, what the old drafts got wrong, the commit to
-   recover the drafts from and every place to re-link them: `docs/LEGAL-PAGES-REQUIRED.md`. Check:
-   `curl -s -o /dev/null -w '%{http_code}' https://new.thewomenscollective.club/privacy` gives `200` (with the PIN
-   cookie) and the footer links all three.
+4. **Legal pages (blocker).** `/privacy`, `/terms` and `/code-of-conduct` are drafted on the system as it is
+   (`src/features/legal/`), `noindex` and unlinked until every fact in `src/features/legal/facts.ts` is answered by the
+   owner and an attorney. The facts still needed, what the attorney writes and the go-live steps:
+   `docs/LEGAL-PAGES-REQUIRED.md`. Check: the page has no "Draft, not in effect" note, and
+   `curl -s https://new.thewomenscollective.club/sitemap.xml` (with the PIN cookie) lists all three.
 5. **Remove the demo members** (commands above) and check the `sqlite3` count is `0`.
 6. **Caddy headers** (`/opt/nbwc/Caddyfile`, TWC blocks only: back it up with a timestamp, `caddy validate`, then
    reload). In the `new.thewomenscollective.club` block, remove the `Permissions-Policy`, `Referrer-Policy` and
