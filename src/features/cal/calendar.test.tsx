@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -7,7 +8,7 @@ import { renderWithQueries } from "@/test/dom";
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { MonthCalendar, MonthCalendarPlaceholder } from "./calendar";
-import { kindClass } from "./event-state";
+import { kindClasses } from "./event-state";
 import type { CalEvent } from "./types";
 
 afterEach(cleanup);
@@ -127,14 +128,35 @@ describe("an empty month", () => {
     expect(screen.getByRole("grid", { name: "January 2027" })).toBeTruthy();
   });
 
-  it("only says so when nothing is ahead, the next event is cancelled, or it is in the month on screen", () => {
-    for (const next of [null, { ...january, status: "CANCELLED" as const }]) {
-      const { unmount } = renderWithQueries(<Harness events={[]} next={next} />);
-      expect(screen.getByRole("status").textContent).toBe("No events in December 2026.");
+  it("with nothing after it, says so and offers no way on", () => {
+    renderWithQueries(<Harness events={[]} next={null} />);
+    const note = screen.getByRole("status");
+    expect(note.textContent).toBe("No events in December 2026, and none announced after it yet.");
+    expect(within(note).queryByRole("button")).toBeNull();
+  });
+
+  // The last event is in January 2027: the month before it, its own month, and the month after it.
+  it.each([
+    ["the month before the last event", "2026-12", [], january, "No events in December 2026.", "Next event: January 2027"],
+    ["the month of the last event", "2027-01", [january], null, null, null],
+    ["the month after the last event", "2027-02", [], null, "No events in February 2027, and none announced after it yet.", null],
+  ] as const)("%s", (_name, start, events, next, words, offer) => {
+    renderWithQueries(<Harness events={[...events]} start={start} next={next} />);
+    if (!words) return expect(screen.queryByRole("status")).toBeNull();
+    const note = screen.getByRole("status");
+    expect(note.querySelector("p")!.textContent).toBe(words);
+    expect(within(note).queryAllByRole("button").map((b) => b.textContent)).toEqual(offer ? [offer] : []);
+  });
+
+  it("never points back or at a cancelled event, whatever it is handed: an earlier month, its own, a cancelled one", () => {
+    const cases: [string, CalEvent][] = [["2027-02", january], ["2027-06", january], ["2027-01", january], ["2026-12", { ...january, status: "CANCELLED" }]];
+    for (const [start, next] of cases) {
+      const { unmount } = renderWithQueries(<Harness events={[]} start={start} next={next} />);
+      const note = screen.getByRole("status");
+      expect(within(note).queryByRole("button"), start).toBeNull();
+      expect(note.textContent, start).toMatch(/^No events in \w+ \d{4}\.$/);
       unmount();
     }
-    renderWithQueries(<Harness events={[]} start="2027-01" next={january} />);
-    expect(screen.getByRole("status").textContent).toBe("No events in January 2027.");
   });
 
   it("counts only the month's own days: a neighbour's event on a leading day leaves it empty", () => {
@@ -166,17 +188,62 @@ describe("MonthCalendarPlaceholder", () => {
 });
 
 describe("event kinds", () => {
-  it("gives a category the same one of eight fields every time, and none stone", () => {
-    expect(kindClass("Coffee")).toBe(kindClass("Coffee"));
-    expect(kindClass(null)).toBe("twc-kind");
-    for (const c of ["Coffee", "Supper club", "Headshots", "Workshop", "Panel", "Zoom"]) expect(kindClass(c)).toMatch(/^twc-kind twc-kind--[0-7]$/);
-  });
+  const at = "2026-12-10T15:00:00.000Z";
+  const withCategory = (uid: string, category: string, start = at) => ({ ...event(uid, start, "UTC"), category });
+  const legend = () => [...screen.getByRole("list", { name: "Categories" }).querySelectorAll("li")].map((li) => [li.textContent, li.querySelector(".twc-e")!.className.replace("twc-e ", "")]);
 
   it("colours each chip by its category and lists every category on screen once in the legend", () => {
-    const at = "2026-12-10T15:00:00.000Z";
-    const withCategory = (uid: string, category: string) => ({ ...event(uid, at, "UTC"), category });
     renderWithQueries(<Harness events={[withCategory("a", "Coffee"), withCategory("b", "Coffee"), withCategory("c", "Panel")]} />);
-    expect(within(cell("2026-12-10")).getAllByRole("link")[0].className).toContain(kindClass("Coffee"));
-    expect(within(screen.getByRole("list", { name: "Categories" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Coffee", "Panel"]);
+    expect(within(cell("2026-12-10")).getAllByRole("link")[0].className).toContain("twc-kind twc-kind--1");
+    expect(legend()).toEqual([["Coffee", "twc-kind twc-kind--1"], ["Panel", "twc-kind twc-kind--2"]]);
+  });
+
+  it("takes each colour from the page's whole category list, the same on the chip, in the legend and in the day's list", () => {
+    const categories = ["Book club", "Coffee", "Happy hour", "Headshots", "Supper club", "Walk"];
+    const classes = kindClasses(categories);
+    const events = [withCategory("a", "Supper club"), withCategory("b", "Walk", "2026-12-11T15:00:00.000Z")];
+    renderWithQueries(<MonthCalendar month="2026-12" events={events} onMonthChange={() => {}} locale="en-US" categories={categories} />);
+    // Supper club is the third unknown of the whole list, not the first of this month's two.
+    expect(classes.get("Supper club")).toBe("twc-kind twc-kind--10");
+    expect(within(cell("2026-12-10")).getByRole("link").className).toContain(classes.get("Supper club")!);
+    expect(within(cell("2026-12-11")).getByRole("link").className).toContain(classes.get("Walk")!);
+    expect(legend()).toEqual([["Supper club", classes.get("Supper club")], ["Walk", classes.get("Walk")]]);
+    fireEvent.click(within(cell("2026-12-10")).getByRole("button"));
+    const tag = within(screen.getByRole("region", { name: /December 10/ })).getByText("Supper club");
+    expect(tag.className).toBe(`twc-e ${classes.get("Supper club")}`);
+  });
+
+  it("past the last colour, categories share stone and are named on each chip and in the legend", () => {
+    const categories = Array.from({ length: 16 }, (_, i) => `Kind ${String(i).padStart(2, "0")}`);
+    const events = categories.map((c, i) => withCategory(`e${i}`, c, `2026-12-${String(i + 1).padStart(2, "0")}T15:00:00.000Z`));
+    renderWithQueries(<MonthCalendar month="2026-12" events={events} onMonthChange={() => {}} locale="en-US" categories={categories} />);
+    const classes = legend();
+    expect(classes.map(([name]) => name)).toEqual(categories);
+    const coloured = classes.filter(([, c]) => c !== "twc-kind");
+    expect(coloured).toHaveLength(13);
+    expect(new Set(coloured.map(([, c]) => c)).size).toBe(13);
+    expect(classes.slice(13).map(([, c]) => c)).toEqual(["twc-kind", "twc-kind", "twc-kind"]);
+    // A coloured chip is its title; a stone one also says which category it is.
+    expect(within(cell("2026-12-01")).getByRole("link").textContent).not.toContain("Kind 00");
+    expect(within(cell("2026-12-14")).getByRole("link").textContent).toContain("· Kind 13");
+    expect(within(cell("2026-12-14")).getByRole("link").className).toBe("twc-e twc-kind");
+    // The day's list tags each of them by name on stone, and a coloured one in its colour.
+    for (const [day, name, cls] of [["2026-12-14", "Kind 13", "twc-kind"], ["2026-12-15", "Kind 14", "twc-kind"], ["2026-12-16", "Kind 15", "twc-kind"], ["2026-12-01", "Kind 00", "twc-kind twc-kind--8"]]) {
+      fireEvent.click(within(cell(day)).getByRole("button"));
+      expect(within(screen.getByRole("region")).getByText(name).className, name).toBe(`twc-e ${cls}`);
+    }
+  });
+
+  it("the day list lets a long category wrap and the link drop under it, so the link never leaves the panel", () => {
+    const css = readFileSync(`${process.cwd()}/src/app/twc-public.css`, "utf8");
+    expect(css).toMatch(/\.twc-daylist li \{[^}]*flex-wrap: wrap;/);
+    expect(css).toMatch(/\.twc-daylist \.twc-e \{[^}]*max-width: 100%;[^}]*overflow-wrap: anywhere;/);
+    expect(css).not.toMatch(/\.twc-daylist \.twc-e \{[^}]*flex: none/);
+  });
+
+  it("the legend names only what the grid shows: a neighbouring month's event off the grid is left out", () => {
+    const events = [withCategory("a", "Coffee"), withCategory("lead", "Panel", "2026-11-30T15:00:00.000Z"), withCategory("off", "Workshop", "2026-11-10T15:00:00.000Z")];
+    renderWithQueries(<Harness events={events} />);
+    expect(legend().map(([name]) => name)).toEqual(["Coffee", "Panel"]);
   });
 });

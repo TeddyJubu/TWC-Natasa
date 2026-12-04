@@ -10,7 +10,7 @@ import { Experiences } from "@/app/canvas/Experiences";
 import { Icon } from "@/app/layout/twc";
 import { openingMonth, parseGatheringsSearch, upcomingSpan, type GatheringsSearch, type GatheringsView } from "@/features/cal/event-state";
 import { calEventsFn } from "@/features/cal/fns";
-import { calEventsQuery, calMonthQuery, calNextQuery, gridMonths, useGridEvents, type EventsParams, type MonthFilters } from "@/features/cal/queries";
+import { calAfterQuery, calEventsQuery, calMonthQuery, calNextQuery, gridMonths, useGridEvents, type EventsParams, type MonthFilters } from "@/features/cal/queries";
 import { CLUB_CALENDAR_GOOGLE, CLUB_CALENDAR_ICAL, monthKey } from "@/features/cal/time";
 import type { EventList as EventPage } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
@@ -30,9 +30,10 @@ const listParams = (search: GatheringsSearch): EventsParams =>
 
 /**
  * What the server's HTML is built from: the next upcoming event (does anything lie ahead, and where the calendar opens),
- * then either the list's first page or the calendar's month with its neighbours (the grid's outside days).
+ * then either the list's first page or the calendar's month with its neighbours (the grid's outside days) and, for a
+ * month with no event of its own, what comes after it (`after`: the answer for `month` under the address's filters).
  */
-export type EventsLoad = { next?: EventPage; page?: EventPage; month?: string; months?: Record<string, EventPage> };
+export type EventsLoad = { next?: EventPage; page?: EventPage; month?: string; months?: Record<string, EventPage>; after?: EventPage };
 
 const monthName = (month: string, withYear = false) =>
   new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1, 15))
@@ -52,7 +53,9 @@ export const Route = createFileRoute("/events")({
     const next = await soft(q.ensureQueryData(calNextQuery(deps.business)));
     const month = deps.month ?? openingMonth(currentMonth(), next?.events[0]);
     const loaded = await Promise.all(gridMonths(month).map(async (m) => [m, await soft(q.ensureQueryData(calMonthQuery(m, filtersOf(deps))))] as const));
-    return { next, month, months: Object.fromEntries(loaded.filter((entry): entry is readonly [string, EventPage] => !!entry[1])) };
+    const months = Object.fromEntries(loaded.filter((entry): entry is readonly [string, EventPage] => !!entry[1]));
+    const after = months[month]?.events.length === 0 ? await soft(q.ensureQueryData(calAfterQuery(month, filtersOf(deps)))) : undefined;
+    return { next, month, months, after };
   },
   head: ({ loaderData }) => {
     const site = parseSiteUrl(import.meta.env.VITE_SITE_URL as string | undefined);
@@ -88,6 +91,12 @@ function GatheringsPage() {
   const next = useQuery({ ...calNextQuery(search.business), initialData: loaded?.next });
   const month = calendarView ? search.month ?? (next.isPending ? undefined : openingMonth(currentMonth(), next.data?.events[0])) : undefined;
   const grid = useGridEvents(month, filtersOf(search), loaded?.months);
+  // What an empty month points at: the first event after it that isn't cancelled, under the same search and category.
+  // Asked only once the month is known to be empty; until it answers, or if it fails, the month says nothing.
+  const after = useQuery({
+    ...calAfterQuery(month ?? "", filtersOf(search)), enabled: !!month && grid.data?.events.length === 0,
+    initialData: month && loaded?.month === month ? loaded.after : undefined,
+  });
   const list = useInfiniteQuery({
     queryKey: ["cal", "events", "pages", params],
     enabled: !calendarView,
@@ -165,7 +174,7 @@ function GatheringsPage() {
             )
             : pending ? <EventsSkeleton />
             : calendarView ? (
-              <MonthCalendar month={month!} events={events} business={search.business} onMonthChange={(m) => update({ month: m })} hideTitle next={searching ? null : next.data?.events[0] ?? null} />
+              <MonthCalendar month={month!} events={events} business={search.business} onMonthChange={(m) => update({ month: m })} hideTitle categories={first?.categories} next={after.data ? after.data.events[0] ?? null : undefined} />
             ) : events.length === 0 ? (
               searching || search.month ? (
                 <EmptyState title="Nothing matches that.">

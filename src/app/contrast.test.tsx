@@ -6,6 +6,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { Input, MemberCard, Navbar, Statement, Tabs, buttonVariants, type MemberProfile } from "@/index";
 import { blend, contrast, tokens } from "@/test/contrast";
 import { installDomStubs } from "@/test/dom";
+import { KIND_COLOURS } from "@/features/cal/event-state";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
@@ -222,16 +223,65 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     expect(twc).toMatch(/\.twc-faq\[open\] \.twc-index \{ color: var\(--color-sb-ink\); \}/);
   });
 
+  const pub = readFileSync(`${process.cwd()}/src/app/twc-public.css`, "utf8");
+  const kinds = [...pub.matchAll(/\.twc-kind--(\d+) \{ background: var\(--color-sb-([\w-]+)\); \}/g)].map((m) => [Number(m[1]), m[2]] as const);
+
   it("every event kind field is one of the ink-checked fields above", () => {
-    const pub = readFileSync(`${process.cwd()}/src/app/twc-public.css`, "utf8");
-    const kinds = [...pub.matchAll(/\.twc-kind--\d \{ background: var\(--color-sb-([\w-]+)\); \}/g)].map((m) => m[1]);
-    expect(kinds).toHaveLength(8);
-    for (const k of kinds) expect(fields).toContain(k);
+    // Thirteen: the canvas's eight kinds, then the five left for categories outside them (KIND_EXTRAS in event-state.ts).
+    expect(kinds.map(([n]) => n)).toEqual(Array.from({ length: KIND_COLOURS }, (_, i) => i));
+    expect(kinds).toHaveLength(13);
+    for (const [, k] of kinds) {
+      expect(fields).toContain(k);
+      expect(contrast(sb.ink, sb[k]), k).toBeGreaterThanOrEqual(AA);
+    }
     // The canvas's own accent per kind, in CANVAS_KINDS' order (zoom, coffee, panel, market, meetup, workshop, incubator,
     // happy hour); incubator's cobalt fails AA under ink, so it is the canvas's ink-safe event-kind violet.
-    expect(kinds).toEqual(["tomato", "khaki", "lime", "blush", "butter", "lilac", "ev-violet", "sky"]);
+    expect(kinds.slice(0, 8).map(([, k]) => k)).toEqual(["tomato", "khaki", "lime", "blush", "butter", "lilac", "ev-violet", "sky"]);
+    // The extras: only accents and event-kind tokens, ink text on each.
+    expect(kinds.slice(8).map(([, k]) => k)).toEqual(["ev-green", "sage", "ev-mint", "slate", "ev-peri"]);
     expect(contrast(sb.ink, sb.cobalt)).toBeLessThan(AA);
     expect(pub).toMatch(/\.twc-kind \{ background: var\(--color-sb-cream\); color: var\(--color-sb-ink\); \}/);
+  });
+
+  it("no two kind colours, nor any and the shared stone, are closer than the canvas's own closest pair of kinds", () => {
+    // CIEDE2000 between two sRGB hex colours.
+    const lab = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+      const [x, y, z] = [(0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, 0.2126 * r + 0.7152 * g + 0.0722 * b, (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883].map(f);
+      return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+    };
+    const deltaE = (one: string, two: string) => {
+      const [[L1, a1, b1], [L2, a2, b2]] = [lab(one), lab(two)];
+      const rad = Math.PI / 180;
+      const cBar = (Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2;
+      const g = 0.5 * (1 - Math.sqrt(cBar ** 7 / (cBar ** 7 + 25 ** 7)));
+      const [p1, p2] = [(1 + g) * a1, (1 + g) * a2];
+      const [C1, C2] = [Math.hypot(p1, b1), Math.hypot(p2, b2)];
+      const hue = (b: number, a: number) => ((Math.atan2(b, a) / rad) + 360) % 360;
+      const [h1, h2] = [hue(b1, p1), hue(b2, p2)];
+      let dh = h2 - h1;
+      if (C1 * C2 === 0) dh = 0; else if (dh > 180) dh -= 360; else if (dh < -180) dh += 360;
+      const dH = 2 * Math.sqrt(C1 * C2) * Math.sin((dh / 2) * rad);
+      const [lBar, cp] = [(L1 + L2) / 2, (C1 + C2) / 2];
+      const hBar = C1 * C2 === 0 ? h1 + h2 : Math.abs(h1 - h2) <= 180 ? (h1 + h2) / 2 : h1 + h2 < 360 ? (h1 + h2 + 360) / 2 : (h1 + h2 - 360) / 2;
+      const t = 1 - 0.17 * Math.cos((hBar - 30) * rad) + 0.24 * Math.cos(2 * hBar * rad) + 0.32 * Math.cos((3 * hBar + 6) * rad) - 0.2 * Math.cos((4 * hBar - 63) * rad);
+      const sl = 1 + (0.015 * (lBar - 50) ** 2) / Math.sqrt(20 + (lBar - 50) ** 2);
+      const [sc, sh] = [1 + 0.045 * cp, 1 + 0.015 * cp * t];
+      const rt = -Math.sin(2 * 30 * Math.exp(-(((hBar - 275) / 25) ** 2)) * rad) * 2 * Math.sqrt(cp ** 7 / (cp ** 7 + 25 ** 7));
+      return Math.sqrt(((L2 - L1) / sl) ** 2 + ((C2 - C1) / sc) ** 2 + (dH / sh) ** 2 + rt * ((C2 - C1) / sc) * (dH / sh));
+    };
+    expect(deltaE("#ffffff", "#000000")).toBeCloseTo(100, 0);
+    expect(deltaE(sb.blush, sb.blush)).toBe(0);
+    const names = [...kinds.map(([, k]) => k), "cream"];
+    const pairsOf = (list: string[]) => list.flatMap((one, i) => list.slice(i + 1).map((two) => [one, two, deltaE(sb[one], sb[two])] as const));
+    // The canvas's eight set the bar: blush and lilac are its closest two.
+    const canvas = pairsOf(names.slice(0, 8)).sort((x, y) => x[2] - y[2])[0];
+    expect([canvas[0], canvas[1]]).toEqual(["blush", "lilac"]);
+    for (const [one, two, d] of pairsOf(names)) expect(d, `${one} and ${two}`).toBeGreaterThanOrEqual(canvas[2]);
+    // The two event-kind tokens left out are too close to stone or to another kind colour to mean a category of their own.
+    expect(deltaE(sb["ev-sky"], sb.cream)).toBeLessThan(canvas[2]);
+    expect(deltaE(sb["ev-sea"], sb["ev-mint"])).toBeLessThan(canvas[2]);
   });
 
   it("the home page's colour fields carry ink, and their labels are ink rather than muted", () => {

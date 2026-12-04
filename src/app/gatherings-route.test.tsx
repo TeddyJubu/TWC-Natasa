@@ -210,4 +210,64 @@ describe("/events?view=calendar", () => {
     expect(fake.calls).toEqual([]);
     expectNoSkippedHeadings();
   });
+
+  const load = Route.options.loader as (c: unknown) => Promise<EventsLoad>;
+  const emptyMonths = (month: string) => Object.fromEntries([-1, 0, 1].map((by) => {
+    const d = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1 + by, 1));
+    return [d.toISOString().slice(0, 7), page([])];
+  }));
+
+  it("the loader asks what comes after an empty month, under the address's filters, and not after a month with events", async () => {
+    fake.results = [page([march]), page([]), page([]), page([]), page([april])];
+    const data = await load({ context: { queryClient: new QueryClient() }, deps: { view: "calendar", month: "2027-01", category: "Coffee" } });
+    expect(fake.calls.at(-1)).toEqual(["calEventsFn", { category: "Coffee", q: undefined, business: undefined, tab: "all", after: "2027-01", take: 1 }]);
+    expect(data.after?.events.map((e) => e.uid)).toEqual(["a1"]);
+    fake.reset();
+    fake.results = [page([march]), page([]), page([march]), page([])];
+    const busy = await load({ context: { queryClient: new QueryClient() }, deps: { view: "calendar", month: "2027-03" } });
+    expect(fake.calls).toHaveLength(4);
+    expect(busy.after).toBeUndefined();
+  });
+
+  it("an empty month offers the month of the next event after it, from the server's HTML", () => {
+    search = { view: "calendar", month: "2027-01" };
+    loaderData = { next: page([march]), month: "2027-01", months: emptyMonths("2027-01"), after: page([march]) };
+    renderPage();
+    const note = screen.getByRole("status");
+    expect(note.querySelector("p")!.textContent).toBe("No events in January 2027.");
+    fireEvent.click(within(note).getByRole("button", { name: "Next event: March 2027" }));
+    expect(lastSearch()).toEqual({ view: "calendar", month: "2027-03" });
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("an empty month after the last event says so with no link, never back to the next upcoming event", () => {
+    search = { view: "calendar", month: "2027-06" };
+    loaderData = { next: page([march]), month: "2027-06", months: emptyMonths("2027-06"), after: page([]) };
+    renderPage();
+    const note = screen.getByRole("status");
+    expect(note.textContent).toBe("No events in June 2027, and none announced after it yet.");
+    expect(within(note).queryByRole("button")).toBeNull();
+  });
+
+  it("under a search or category the question keeps them; without the loader's answer the page asks once", async () => {
+    search = { view: "calendar", month: "2027-01", category: "Coffee", q: "walk" };
+    loaderData = { next: page([march]), month: "2027-01", months: {} };
+    fake.results = [page([]), page([]), page([])];
+    renderPage();
+    await settle();
+    fake.results = [page([april])];
+    await settle();
+    expect(fake.calls.filter((c) => (c[1] as { after?: string }).after)).toEqual([["calEventsFn", { category: "Coffee", q: "walk", business: undefined, tab: "all", after: "2027-01", take: 1 }]]);
+  });
+
+  it("colours the chips and the legend from the page's whole category list", () => {
+    search = { view: "calendar" };
+    const all = { ...page([march]), categories: ["Book club", "Coffee", "Supper", "Walk"] };
+    loaderData = { next: page([march]), month: "2027-03", months: { "2027-02": page([]), "2027-03": all, "2027-04": page([april]) } };
+    renderPage();
+    // Supper is the second unknown of the four (Book club, Supper, Walk), whatever this month shows.
+    expect(within(document.querySelector<HTMLElement>('[data-day="2027-03-10"]')!).getByRole("link").className).toContain("twc-kind--9");
+    const legend = screen.getByRole("list", { name: "Categories" });
+    expect([...legend.querySelectorAll("li")].map((li) => [li.textContent, li.querySelector(".twc-e")!.className])).toEqual([["Supper", "twc-e twc-kind twc-kind--9"]]);
+  });
 });

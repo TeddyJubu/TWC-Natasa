@@ -102,18 +102,42 @@ export function byEventDay<T extends Pick<CalEvent, "startTime" | "timeZone">>(e
 }
 
 /**
- * An event's kind colour, for the month grid's chips and its legend only (rows and title bands wear the event's
- * constellation, `eventField` in app/canvas/program.ts). The canvas calendar's eight kinds each take the canvas's own
- * accent, matched by their word in the category, whatever its case ("Coffee Connection" is a coffee); only a category
- * the canvas doesn't know falls back to a hash of its name onto the same eight, so a new category in Cal needs no
- * code. An event with none gets stone. The index is the class: `.twc-kind--N` in twc-public.css.
+ * Kind colours, for the month grid's chips, its legend and the phone's day list only (rows and title bands wear the
+ * event's constellation, `eventField` in app/canvas/program.ts). The index is the class: `.twc-kind--N` in
+ * twc-public.css. 0 to 7 are the canvas calendar's eight kinds in the canvas's own accents, matched by their word in
+ * the category, whatever its case ("Coffee Connection" is a coffee). 8 to 12 are the canvas colours left for a
+ * category the canvas doesn't know (`KIND_EXTRAS`: event-kind green, sage, event-kind mint, slate, event-kind
+ * periwinkle), so there are KIND_COLOURS = 13 distinct colours; stone, plain `.twc-kind`, is the shared neutral.
  */
 export const CANVAS_KINDS = [/\bzoom\b/i, /\bcoffee\b/i, /\bpanel\b/i, /\bmarket\b/i, /\bmeet-?up\b/i, /\bworkshop\b/i, /\bincubator\b/i, /\bhappy[- ]hour\b/i] as const;
-export function kindClass(category: string | null | undefined) {
-  if (!category) return "twc-kind";
-  const known = CANVAS_KINDS.findIndex((word) => word.test(category));
-  if (known >= 0) return `twc-kind twc-kind--${known}`;
-  let hash = 0;
-  for (const ch of category) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return `twc-kind twc-kind--${hash % CANVAS_KINDS.length}`;
+export const KIND_EXTRAS = 5;
+export const KIND_COLOURS = CANVAS_KINDS.length + KIND_EXTRAS;
+const NEUTRAL = "twc-kind";
+
+/**
+ * Each category's kind class, from the page's whole category list (the one the server sends for the filter), so a
+ * colour means exactly one category and is the same in every month, on the chips and in the legend. In sorted order:
+ * a category that names a canvas kind takes that kind's colour (the first to name it; a second one is treated as
+ * unknown); then every other category takes the next colour nobody in the list has, the extras first and then the
+ * colours of canvas kinds the list doesn't use. Categories past the last colour all share stone, the only field
+ * that may mean more than one category, so the legend and each such chip name them. A new category in Cal needs no code.
+ */
+export function kindClasses(categories: readonly (string | null | undefined)[]): Map<string, string> {
+  const names = [...new Set(categories.flatMap((c) => (c?.trim() ? [c.trim()] : [])))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const taken = new Map<number, string>();
+  const unknown: string[] = [];
+  for (const name of names) {
+    const kind = CANVAS_KINDS.findIndex((word) => word.test(name));
+    if (kind >= 0 && !taken.has(kind)) taken.set(kind, name);
+    else unknown.push(name);
+  }
+  const free = [...Array.from({ length: KIND_EXTRAS }, (_, i) => CANVAS_KINDS.length + i), ...CANVAS_KINDS.map((_, i) => i)].filter((n) => !taken.has(n));
+  const out = new Map<string, string>([...taken].map(([n, name]) => [name, `${NEUTRAL} ${NEUTRAL}--${n}`]));
+  unknown.forEach((name, i) => out.set(name, i < free.length ? `${NEUTRAL} ${NEUTRAL}--${free[i]}` : NEUTRAL));
+  return out;
 }
+
+/** One category's class from `kindClasses`' answer: stone for no category, or one the list doesn't hold. */
+export const kindClass = (category: string | null | undefined, classes: ReadonlyMap<string, string>) => classes.get(category?.trim() ?? "") ?? NEUTRAL;
+/** True when the category has no colour of its own (it shares stone), so its chip has to name it. */
+export const sharesNeutral = (category: string | null | undefined, classes: ReadonlyMap<string, string>) => !!category?.trim() && kindClass(category, classes) === NEUTRAL;

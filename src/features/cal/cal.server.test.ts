@@ -115,6 +115,19 @@ describe("members-only events (0023)", () => {
     for (const [who, c] of outsiders()) await expect(listMemberEvents(c, {}), who).rejects.toThrow(/sign in|members only/i);
   });
 
+  it("what comes after a month is within the viewer's reach: a members-only event only for members and admins", async () => {
+    const at = (day: string) => ({ startTime: `${day}T23:00:00.000Z`, endTime: `${day}T23:30:00.000Z` });
+    answer = eventsApi([event("shown", at("2027-05-12")), event("inner", { hidden: true, ...at("2027-07-14") }), event("link", { hidden: true, ...at("2027-08-02") })]);
+    clearCalCache();
+    const next = { tab: "all" as const, take: 1 };
+    expect((await listPublicEvents(db, { ...next, after: "2027-04" })).events.map((e) => e.uid)).toEqual(["shown"]);
+    expect((await listPublicEvents(db, { ...next, after: "2027-05" })).events).toEqual([]);
+    for (const [who, c] of insiders()) {
+      expect((await listMemberEvents(c, { ...next, after: "2027-05" })).events.map((e) => e.uid), who).toEqual(["inner"]);
+      expect((await listMemberEvents(c, { ...next, after: "2027-07" })).events, who).toEqual([]); // a link-only event is on no list
+    }
+  });
+
   it("a withdrawn approval closes it on the next read", async () => {
     expect((await getPublicEvent(as(BEA), "inner")).uid).toBe("inner");
     db.prepare("update profiles set status = 'declined' where id = ?").run(BEA);
@@ -253,6 +266,62 @@ describe("public events", () => {
     expect((await listPublicEvents(plain.db, { tab: "all", q: "secret" })).events).toEqual([]);
     expect(filterListed([event("x", { hidden: true })], { tab: "all" }, (e) => e.hidden !== true)).toEqual([]);
   });
+  describe("what comes after a month (`after`, the empty month's link)", () => {
+    const at = (day: string, hour = 23) => ({ startTime: `${day}T${hour}:00:00.000Z`, endTime: `${day}T${hour}:30:00.000Z` });
+    // Past and future alike: September 2026 and March 2027 are empty, April 2027 holds only a cancelled event, May 2027 the last one.
+    const events = [
+      event("oct", { ...at("2026-10-06"), category: "Panel" }), event("jan", { ...at("2027-01-08"), category: "Coffee" }),
+      event("feb", { ...at("2027-02-10"), category: "Panel" }), event("april-off", { ...at("2027-04-15"), category: "Coffee", status: "CANCELLED" }),
+      event("may-late", { ...at("2027-05-20"), category: "Coffee" }), event("may", { ...at("2027-05-12"), category: "Coffee" }),
+    ];
+    const after = async (month: string, over: object = {}) => (await listPublicEvents(plain.db, { tab: "all", take: 1, after: month, ...over })).events.map((e) => e.uid);
+    beforeEach(() => { answer = eventsApi(events); });
+
+    it("is the first event in a later month, never one in the month itself or before it", async () => {
+      expect(await after("2027-01")).toEqual(["feb"]);
+      expect(await after("2027-02")).toEqual(["may"]);
+      for (const e of filterListed(events, { tab: "all", after: "2027-01" }, () => true)) expect(e.startTime > "2027-02").toBe(true);
+    });
+    it("the month before the last event points at it; its own month and the month after it have nothing after", async () => {
+      expect(await after("2027-04")).toEqual(["may"]);
+      expect(await after("2027-05")).toEqual([]);
+      expect(await after("2027-06")).toEqual([]);
+    });
+    it("skips a cancelled next event", async () => {
+      expect(await after("2027-03")).toEqual(["may"]);
+      expect(filterListed([event("off", { ...at("2027-04-15"), status: "CANCELLED" })], { tab: "all", after: "2027-03" }, () => true)).toEqual([]);
+    });
+    it("from a past month it is the next event after that month, ended or not, not the next upcoming one", async () => {
+      expect(await after("2026-09")).toEqual(["oct"]);
+      expect(await after("2026-10")).toEqual(["jan"]);
+    });
+    it("keeps to the category and the search", async () => {
+      expect(await after("2027-01", { category: "Coffee" })).toEqual(["may"]);
+      expect(await after("2026-09", { category: "Coffee" })).toEqual(["jan"]);
+      expect(await after("2027-02", { category: "Panel" })).toEqual([]);
+      expect(await after("2027-01", { q: "may-late" })).toEqual(["may-late"]);
+    });
+    it("reads the month in the event's own zone: 1 June in UTC is still May in New York", async () => {
+      answer = eventsApi([event("edge", { startTime: "2027-06-01T02:00:00.000Z", endTime: "2027-06-01T03:00:00.000Z" })]);
+      clearCalCache();
+      expect(await after("2027-04")).toEqual(["edge"]);
+      expect(await after("2027-05")).toEqual([]);
+    });
+    it("across zones, the nearest later month wins even when another month's event starts first", async () => {
+      // 31 July 7 p.m. in New York (23:00 UTC) is after 1 August 7 a.m. in Tokyo (22:00 UTC on 31 July).
+      answer = eventsApi([
+        event("tokyo-august", { startTime: "2027-07-31T22:00:00.000Z", endTime: "2027-07-31T23:00:00.000Z", timeZone: "Asia/Tokyo" }),
+        event("ny-july", { startTime: "2027-07-31T23:00:00.000Z", endTime: "2027-08-01T00:00:00.000Z" }),
+      ]);
+      clearCalCache();
+      expect(await after("2027-06")).toEqual(["ny-july"]);
+      expect(await after("2027-07")).toEqual(["tokyo-august"]);
+    });
+    it("anything that isn't a month finds nothing", async () => {
+      for (const bad of ["", "2027", "2027-13", "2027-1", "0", null, 202701, {}]) expect(await after(bad as string), String(bad)).toEqual([]);
+    });
+  });
+
   it("reaches a hidden event only by direct link, marked unlisted", async () => {
     answer = eventsApi([event("secret", { hidden: true })]);
     expect(await getPublicEvent(plain, "secret")).toMatchObject({ uid: "secret", unlisted: true });
