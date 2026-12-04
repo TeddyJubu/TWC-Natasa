@@ -122,7 +122,7 @@ export function buildPrivacy(facts: LegalFacts): LegalDoc {
       { h3: "Records from before this site" },
       { ul: ["Members and newsletter subscribers from the club’s earlier membership system and newsletter list were carried over, so the club can recognise you when you create an account with the same email address."] },
       { h3: "Every visit" },
-      { ul: ["The IP address a request comes from is used in memory to limit how many sign-ins, applications and messages one address can send in a few minutes. It isn’t stored with what you send, and our server doesn’t log the pages you visit."] },
+      { ul: ["The IP address a request comes from is used in memory to limit how many sign-ins, applications and messages one address can send in a few minutes. It isn’t stored with what you send, and neither the site nor the web server in front of it keeps a log of the pages you visit."] },
     ]),
     always({ id: "use", toc: "How we use it", title: "How we use it" }, [
       { ul: [

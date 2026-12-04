@@ -95,8 +95,10 @@ Change these with the code they describe.
   database snapshots until 20 newer ones replace them (README "Backup").
 
 **To verify on the VPS before the attorney reads it** (not visible from the repo): which mail service Cal sends its
-booking emails through (`/opt/cal/.env`), whether Eve is switched on, and whether Caddy writes an access log (README
-"Members' calendar feed"). If any of these changes what a page says, change the page.
+booking emails through (`/opt/cal/.env`) and whether Eve is switched on. If either changes what a page says, change
+the page. (Checked 2026-12-04: no TWC site block in the Caddyfile or the running config writes an access log, which
+is what "neither the site nor the web server in front of it keeps a log" rests on; if a `log` directive is ever added,
+change that sentence.)
 
 ## What the old drafts got wrong (fixed)
 
