@@ -91,7 +91,7 @@ function CalendarPage() {
               {/* The month is named here once; the grid only announces it as it changes. */}
               <h1>
                 {name ? <>{name}, <i>{year}</i></>
-                  : <><span className="sr-only">Calendar</span><span aria-hidden className="inline-block h-[0.5em] w-[5em] max-w-full bg-sb-cream motion-safe:animate-pulse" /></>}
+                  : <><span className="sr-only">Calendar</span><span aria-hidden className="inline-block h-[0.5em] w-[5em] max-w-full bg-sb-cream" /></>}
               </h1>
             </div>
           </section>
