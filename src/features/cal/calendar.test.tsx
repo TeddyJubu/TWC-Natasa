@@ -6,7 +6,7 @@ import { renderWithQueries } from "@/test/dom";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
-import { MonthCalendar } from "./calendar";
+import { MonthCalendar, MonthCalendarPlaceholder } from "./calendar";
 import { kindClass } from "./event-state";
 import type { CalEvent } from "./types";
 
@@ -18,9 +18,9 @@ const event = (uid: string, startTime: string, timeZone: string, title = uid): C
 });
 const cell = (day: string) => document.querySelector<HTMLElement>(`[data-day="${day}"]`)!;
 
-function Harness({ events, locale = "en-US", start = "2026-12" }: { events: CalEvent[]; locale?: string; start?: string }) {
+function Harness({ events, locale = "en-US", start = "2026-12", next }: { events: CalEvent[]; locale?: string; start?: string; next?: CalEvent | null }) {
   const [month, setMonth] = React.useState(start);
-  return <MonthCalendar month={month} events={events} locale={locale} onMonthChange={setMonth} />;
+  return <MonthCalendar month={month} events={events} locale={locale} onMonthChange={setMonth} next={next} />;
 }
 
 describe("MonthCalendar", () => {
@@ -113,6 +113,53 @@ describe("MonthCalendar", () => {
     cell("2026-12-01").focus();
     fireEvent.keyDown(cell("2026-12-01"), { key: "Enter" });
     expect(screen.getByRole("region", { name: /December 1/ })).toBeTruthy();
+  });
+});
+
+describe("an empty month", () => {
+  const january = event("j1", "2027-01-08T23:00:00.000Z", "America/New_York");
+
+  it("says there are no events that month and offers the next event's month", () => {
+    renderWithQueries(<Harness events={[]} next={january} />);
+    const note = screen.getByRole("status");
+    expect(note.textContent).toContain("No events in December 2026.");
+    fireEvent.click(within(note).getByRole("button", { name: "Next event: January 2027" }));
+    expect(screen.getByRole("grid", { name: "January 2027" })).toBeTruthy();
+  });
+
+  it("only says so when nothing is ahead, or the next event is in the month on screen", () => {
+    const { unmount } = renderWithQueries(<Harness events={[]} next={null} />);
+    expect(screen.getByRole("status").textContent).toBe("No events in December 2026.");
+    unmount();
+    renderWithQueries(<Harness events={[]} start="2027-01" next={january} />);
+    expect(screen.getByRole("status").textContent).toBe("No events in January 2027.");
+  });
+
+  it("counts only the month's own days: a neighbour's event on a leading day leaves it empty", () => {
+    renderWithQueries(<Harness events={[event("n1", "2026-11-30T15:00:00.000Z", "America/New_York")]} next={january} />);
+    expect(cell("2026-11-30").querySelector("a")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("No events in December 2026.");
+  });
+
+  it("says nothing while the month is still loading (no `next`), or when it has an event", () => {
+    const { unmount } = renderWithQueries(<Harness events={[]} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    unmount();
+    renderWithQueries(<Harness events={[event("d1", "2026-12-05T15:00:00.000Z", "America/New_York")]} next={january} />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("MonthCalendarPlaceholder", () => {
+  it("reserves the grid's bar and weeks, hidden from assistive technology and the keyboard", () => {
+    const { container } = renderWithQueries(<><Harness events={[]} /><MonthCalendarPlaceholder month="2026-12" /></>);
+    const [real, placeholder] = [...container.querySelectorAll("table")];
+    expect(placeholder.closest("[aria-hidden=true]")).toBeTruthy();
+    expect(placeholder.className).toBe(real.className);
+    expect(placeholder.querySelectorAll("tbody tr")).toHaveLength(real.querySelectorAll("tbody tr").length);
+    expect(screen.getAllByRole("grid")).toHaveLength(1);
+    const bar = placeholder.parentElement!.querySelectorAll("button");
+    expect([...bar].map((b) => b.disabled)).toEqual([true, true, true]);
   });
 });
 

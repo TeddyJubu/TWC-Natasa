@@ -4,13 +4,15 @@ import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { byEventDay, kindClass } from "./event-state";
 import { KindLegend } from "./events-ui";
-import { browserTimeZone, dayKey, firstWeekday, formatTime, monthCells, shiftMonth } from "./time";
+import { browserTimeZone, dayKey, firstWeekday, formatTime, monthCells, monthKey, shiftMonth } from "./time";
 import type { CalEvent } from "./types";
 import { useVisitorLocale } from "./ui";
 
 const MAX_PILLS = 2;
 const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
 const addDays = (day: string, by: number) => new Date(utc(day) + by * 86_400_000).toISOString().slice(0, 10);
+const monthTitle = (month: string, locale: string) => new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "long", year: "numeric" }).format(utc(`${month}-15`));
+const BAR_BUTTON = "twc-btn twc-btn--outline twc-btn--sm";
 
 export function CalendarEventPill({ event, locale, tabbable, business, going }: { event: CalEvent; locale: string; tabbable: boolean; business?: string; going?: boolean }) {
   const time = formatTime({ iso: event.startTime, timeZone: event.timeZone, locale });
@@ -64,8 +66,14 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
  * month. Tab then reaches the focused day's events. `events` should cover the whole grid, the neighbouring months'
  * leading and trailing days too (`useGridEvents`), or those days look empty.
  */
-export function MonthCalendar({ month, events, onMonthChange, locale: localeProp, business, going, hideTitle = false }: {
+export function MonthCalendar({ month, events, onMonthChange, locale: localeProp, business, going, hideTitle = false, next }: {
   month: string; events: CalEvent[]; onMonthChange: (month: string) => void; locale?: string; business?: string;
+  /**
+   * Given once the month's events have loaded: the next upcoming event, or null when nothing is ahead. A month with no
+   * event of its own then says so and offers the way to that event's month. Left out (still loading, or the read
+   * failed), an empty grid says nothing.
+   */
+  next?: Pick<CalEvent, "startTime" | "timeZone"> | null;
   /** Uids of the events the signed-in member is going to, marked with a tick. */
   going?: ReadonlySet<string>;
   /** The page's own heading already names the month: the grid's title is then only announced, not shown again. */
@@ -125,7 +133,9 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
     setCursor(now);
   };
 
-  const title = new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "long", year: "numeric" }).format(utc(`${month}-15`));
+  const title = monthTitle(month, locale);
+  const empty = next !== undefined && ![...days.keys()].some((day) => day.startsWith(month));
+  const nextMonth = next ? monthKey(next.startTime, next.timeZone) : undefined;
   const heads = cells.slice(0, 7).map((d) => ({
     short: new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "short" }).format(utc(d)),
     long: new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "long" }).format(utc(d)),
@@ -162,6 +172,16 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
           ))}
         </tbody>
       </table>
+      {empty && (
+        <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sb-ink">
+          <p>No events in {title}.</p>
+          {nextMonth && nextMonth !== month && (
+            <button type="button" className={BAR_BUTTON} onClick={() => { setOpenDay(null); onMonthChange(nextMonth); }}>
+              Next event: {monthTitle(nextMonth, locale)}
+            </button>
+          )}
+        </div>
+      )}
       <KindLegend events={events} />
       {openDay && (
         <section aria-labelledby="calendar-day" className="flex flex-col gap-2 border border-sb-ink bg-sb-cream p-4">
@@ -185,6 +205,29 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
           </ul>
         </section>
       )}
+    </div>
+  );
+}
+
+/**
+ * The grid's own shape while the month to open on is still being decided: the same bar and table with nothing in them,
+ * so nothing below moves when the month arrives. `month` only sets how many weeks it reserves.
+ */
+export function MonthCalendarPlaceholder({ month }: { month: string }) {
+  const weeks = monthCells(month, firstWeekday(useVisitorLocale())).length / 7;
+  return (
+    <div aria-hidden className="flex flex-col gap-4">
+      <div className="ml-auto flex gap-2">
+        <button type="button" disabled className={BAR_BUTTON}>‹</button>
+        <button type="button" disabled className={BAR_BUTTON}>Today</button>
+        <button type="button" disabled className={BAR_BUTTON}>›</button>
+      </div>
+      <table className="twc-cal">
+        <thead><tr>{Array.from({ length: 7 }, (_, i) => <th key={i}>&nbsp;</th>)}</tr></thead>
+        <tbody>
+          {Array.from({ length: weeks }, (_, w) => <tr key={w}>{Array.from({ length: 7 }, (_, i) => <td key={i} />)}</tr>)}
+        </tbody>
+      </table>
     </div>
   );
 }

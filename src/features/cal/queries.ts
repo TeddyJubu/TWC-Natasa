@@ -28,15 +28,26 @@ export type MonthFilters = { category?: string; q?: string; business?: string };
 /** One month's events (every tab), for the month grids on /events and /calendar. */
 export const calMonthQuery = (month: string, filters: MonthFilters = {}, list = calEventsQuery) =>
   list({ ...filters, tab: "all", month, take: MONTH_LIMIT });
-/** The next upcoming event, the first of the upcoming list: where a month view opens, and whether anything is ahead. */
-export const calNextQuery = (business?: string) => calEventsQuery({ tab: "upcoming", take: 1, ...(business ? { business } : {}) });
+/**
+ * The next upcoming event, the first of the upcoming list: where a month view opens, and whether anything is ahead.
+ * One try only: a month view waits for this answer, and without it it opens on this month, whose own read says what failed.
+ */
+export const calNextQuery = (business?: string, list = calEventsQuery) =>
+  ({ ...list({ tab: "upcoming", take: 1, ...(business ? { business } : {}) }), retry: false as const });
+/**
+ * A read with nothing to show that has failed, even once: the page says so then, with its "Try again", while the
+ * query's own retries carry on behind the banner and replace it if one gets through.
+ */
+export const calFailed = (query: { isError: boolean; failureCount: number; data?: unknown }) =>
+  query.isError || (query.failureCount > 0 && query.data === undefined);
 /** The month and its neighbours: a month grid's leading and trailing days belong to the months either side. */
 export const gridMonths = (month: string) => [shiftMonth(month, -1), month, shiftMonth(month, 1)];
 
 /**
  * A month grid's events: its own month's and its neighbours', so the days before the 1st and after the last carry their
  * events too. `month` undefined (still deciding where to open) fetches nothing. A neighbour that fails is only left blank;
- * the month's own failure is the error. `initial` holds a loader's months, keyed by month; `list` is who it is for.
+ * the month's own failure is the error, from its first failed try (`calFailed`). `initial` holds a loader's months, keyed
+ * by month; `list` is who it is for.
  */
 export function useGridEvents(month: string | undefined, filters: MonthFilters, initial?: Readonly<Record<string, EventList>>, list = calEventsQuery) {
   const months = month ? gridMonths(month) : [];
@@ -54,7 +65,7 @@ export function useGridEvents(month: string | undefined, filters: MonthFilters, 
     monthEvents: own?.data?.events ?? [],
     data: own?.data,
     isPending: !own || own.isPending,
-    isError: !!own?.isError,
+    isError: !!own && calFailed(own),
     refetch: () => results.forEach((r) => void r.refetch()),
   };
 }

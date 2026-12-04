@@ -155,7 +155,7 @@ function Members({ hood, onOpen }: { hood: Neighborhood; onOpen: (m: MemberProfi
       ) : profiles.isError ? (
         <div role="alert" className="flex flex-wrap items-center gap-4 text-sm text-sb-muted">
           <p>We couldn’t load members right now.</p>
-          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => void profiles.refetch()}>Retry</button>
+          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => void profiles.refetch()}>Try again</button>
         </div>
       ) : members.length === 0 ? (
         <p className="text-[15px] text-sb-muted">No one from {hood.name} is listed in the directory yet.</p>

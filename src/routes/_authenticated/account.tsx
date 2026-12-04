@@ -66,7 +66,7 @@ function AccountPage() {
               : "We couldn’t find a member profile for this account. Sign out and try again, or contact us if this keeps happening."}
           </p>
           <div className="flex gap-3">
-            {profileState.isError && <Button variant="ink" size="sm" onClick={() => void profileState.refetch()}>Retry</Button>}
+            {profileState.isError && <Button variant="ink" size="sm" onClick={() => void profileState.refetch()}>Try again</Button>}
             <Button variant="outline" size="sm" onClick={signOut}>Sign out</Button>
           </div>
           {signOutError && <p role="alert" className="rounded-2xl bg-app px-4 py-3 text-sm text-danger">{signOutError}</p>}

@@ -723,7 +723,7 @@ describe("/admin", () => {
       const alert = await within(card("Applications")).findByRole("alert");
       expect(alert.textContent).toMatch(/member names/i);
       fake.results = [members];
-      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
       await waitFor(() => expect(within(card("Applications")).getByRole("article").textContent).toMatch(/by Natasa Admin/));
       expect(screen.queryByRole("alert")).toBeNull();
     });
@@ -733,7 +733,7 @@ describe("/admin", () => {
       renderAdmin({ applications: FETCH });
       const alert = await within(card("Applications")).findByRole("alert");
       fake.results = [[application("a1", "Pia Pending")]];
-      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
       expect(await within(card("Applications")).findByRole("article")).toBeTruthy();
     });
   });
@@ -760,7 +760,7 @@ describe("/admin", () => {
     expect(alert.textContent).toMatch(/member names/i);
     expect(screen.queryByText(/unknown member/i)).toBeNull();
     fake.results = [members];
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(within(card("Headshot bookings")).getByRole("article").textContent).toMatch(/Rosa Diaz/));
   });
 
