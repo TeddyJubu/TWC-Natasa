@@ -199,6 +199,11 @@
 .air-mrow .air-lbl { margin: 0; }
 .air-chip { display: inline-flex; align-items: center; height: 22px; margin-left: 6px; padding: 0 9px; border-radius: var(--twc-radius-pill); background: var(--bl-air-navy); color: var(--bl-air-paper); font: 500 10.5px var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; vertical-align: 2px; }
 
+/* The admin column stays clear of the floating Eve button (eve-dock.css: fixed at the right edge, 1rem in): from lg it
+   gives up the button's width, so no row control passes under it while the page scrolls. On a wide screen the column's
+   own max-width already ends before the button and nothing moves; below lg, rows keep their controls at the start. */
+@media (min-width: 64rem) { .air-eve-clear { padding-right: 5.5rem; } }
+
 /* Dated rows (headshot session, events): a stone date block and the details, under a hairline each */
 .air-tickets { display: grid; border-top: 1px solid var(--bl-air-navy); }
 .air-ticket { display: grid; grid-template-columns: 72px 1fr; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--bl-air-line); }
