@@ -36,6 +36,8 @@ describe("locationKind", () => {
     ["meet.google.com passcode 4321", "online"], // a call provider's host with a note is still a call
     ["whereby.com, room twc, code 4321", "online"],
     ["Join on meet.google.com.", "online"],
+    ["Studio-meet.google.com passcode 1234", "online"], // a wrong "online" is harmless, a wrong "place" would publish the code
+    ["twc.zoom.us, code 4321", "online"],
     ["The Daily Grind (daily.co.uk), 12 Main St", "place"], // a provider's name inside a longer host is not the provider
     ["Hall B, see webex.com.au-events for parking", "place"],
   ] as const)("%s is %s", (location, kind) => expect(locationKind(location)).toBe(kind));

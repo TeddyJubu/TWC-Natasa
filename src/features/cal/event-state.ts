@@ -55,7 +55,7 @@ export function upcomingSpan(events: readonly Pick<CalEvent, "startTime" | "time
  */
 // Call providers' hosts: one of these anywhere in the text is a call, even without a path ("meet.google.com, code 1234").
 // The host must end there: "daily.co.uk" or "webex.com.au" is somebody's own site, not the provider.
-const CALL_HOST = /(?:^|[^a-z0-9_-])(zoom\.us|zoom\.com|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|jit\.si|gotomeeting\.com|gotomeet\.me|bluejeans\.com|daily\.co|discord\.gg|skype\.com)(?![a-z0-9-]|\.[a-z0-9])/i;
+const CALL_HOST = /(?:^|[^a-z0-9])(zoom\.us|zoom\.com|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|jit\.si|gotomeeting\.com|gotomeet\.me|bluejeans\.com|daily\.co|discord\.gg|skype\.com)(?![a-z0-9-]|\.[a-z0-9])/i;
 export function locationKind(location: string): "place" | "url" | "online" {
   const text = location.trim();
   if (/^https?:\/\/\S+$/i.test(text)) return "url";
