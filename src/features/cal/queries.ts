@@ -28,6 +28,11 @@ const listQuery = (list: "events" | "member-events", params: EventsParams) =>
 export const calEventsQuery = (params: EventsParams = {}) => listQuery("events", params);
 /** The public list plus members-only events, for approved members and admins. */
 export const memberEventsQuery = (params: EventsParams = {}) => listQuery("member-events", params);
+/**
+ * The home page's program: the next few events. It has no banner to say a read failed (it falls back to its no-dates
+ * line), so this one read keeps the client's retries and a passing failure mends itself.
+ */
+export const calProgramQuery = () => ({ ...calEventsQuery({ tab: "upcoming", take: 5 }), retry: 3 });
 /** Events in a month, at most, for the month views. */
 export const MONTH_LIMIT = 100;
 export type MonthFilters = { category?: string; q?: string; business?: string };

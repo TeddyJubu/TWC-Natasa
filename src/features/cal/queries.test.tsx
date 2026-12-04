@@ -8,7 +8,7 @@ vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).
 
 import { fake } from "@/test/fake-fns";
 import {
-  calEventQuery, calEventsQuery, calEventTypeQuery, calEventTypesQuery, calNextQuery, calSlotsQuery, memberEventsQuery, useGridEvents,
+  calEventQuery, calEventsQuery, calEventTypeQuery, calEventTypesQuery, calNextQuery, calProgramQuery, calSlotsQuery, memberEventsQuery, useGridEvents,
 } from "./queries";
 
 const clients: QueryClient[] = [];
@@ -51,6 +51,21 @@ describe("a page's Cal reads, when Cal isn't answering", () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     void result.current.refetch();
     await waitFor(() => expect(result.current.data).toEqual([]));
+    expect(fake.calls).toHaveLength(2);
+  });
+});
+
+describe("calProgramQuery", () => {
+  it("the home page's program, which has no banner, still retries: a passing failure mends itself", async () => {
+    expect(calProgramQuery().queryKey).toEqual(["cal", "events", { tab: "upcoming", take: 5 }]);
+    const list = { events: [], total: 0, categories: [], host: null };
+    fake.results = [new Error("The calendar isn’t responding."), list];
+    const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 10 } } });
+    clients.push(client);
+    const { result } = renderHook(() => useQuery(calProgramQuery()), {
+      wrapper: ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    await waitFor(() => expect(result.current.data).toEqual(list));
     expect(fake.calls).toHaveLength(2);
   });
 });
