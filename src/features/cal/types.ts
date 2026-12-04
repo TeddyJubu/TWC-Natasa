@@ -17,6 +17,8 @@ export type CalEvent = {
   goingCount: number; maybeCount: number; spotsLeft: number | null; attendees: string[];
   /** Set when people RSVP elsewhere; our counts and names are then left out. */
   rsvp?: OutsideRsvp | null;
+  /** Names the call link a visitor isn't shown, without revealing it: the link a guest kept from her RSVP is shown only while this still matches. */
+  joinKey?: string;
 };
 /** A detail page's event; `unlisted` puts `noindex` on the page, `membersOnly` marks an internal event. */
 export type CalEventDetail = CalEvent & { unlisted: boolean; membersOnly: boolean };
@@ -67,8 +69,8 @@ export type OwnerRsvp = {
   uid: string; name: string; email: string; status: RsvpStatus; plusOnes: number; note: string | null;
   createdAt: string; updatedAt: string;
 };
-/** `location` is an online event's call link, sent only with a guest's own Going or Maybe; the page itself says "Online". */
-export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; location?: string };
+/** `location` is an online event's call link (with its `joinKey`), sent only with a guest's own Going or Maybe; the page itself says "Online". */
+export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; location?: string; joinKey?: string };
 export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE";
 /** A signed-in member's own answer for one event, and whether she is waiting for a place (event_waitlist, 0021). */
 export type MemberEventRsvp = { status: RsvpStatus | null; plusOnes: number; waitlisted: boolean };

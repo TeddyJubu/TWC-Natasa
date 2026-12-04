@@ -119,11 +119,12 @@ describe("/events/<slug>", () => {
   });
 
   it("leaves an online place as text, and a web address is its own link", () => {
-    loaderData = { event: detail({ location: "Zoom" }), viewer: signedOut };
+    loaderData = { event: detail({ location: "Zoom" }), viewer: { ...signedOut, signedIn: true, member: true } };
     const { unmount } = renderWithQueries(<Page />);
     expect(screen.getByText("Zoom").closest("a")).toBeNull();
     unmount();
-    loaderData = { event: detail({ location: "https://example.org/room" }), viewer: signedOut };
+    // A web address reaches the page only for a member or admin (the server sends a visitor "Online").
+    loaderData = { event: detail({ location: "https://example.org/room" }), viewer: { ...signedOut, signedIn: true, member: true } };
     renderWithQueries(<Page />);
     const link = screen.getByRole("link", { name: /example\.org\/room/ });
     expect(link.getAttribute("href")).toBe("https://example.org/room");
@@ -143,6 +144,23 @@ describe("/events/<slug>", () => {
     const inPerson = JSON.parse(head({ event: detail(), viewer: signedOut }).scripts![0].children)["@graph"][1];
     expect(inPerson.eventAttendanceMode).toBe("https://schema.org/OfflineEventAttendanceMode");
     expect(inPerson.location).toMatchObject({ "@type": "Place", name: "Sunnyside Bakery, 41-10 Queens Blvd" });
+  });
+
+  it("never keeps a member's copy with a call's link as the page's starting data, so signing out can't bring it back", async () => {
+    const ZOOM = "https://zoom.us/j/5550001111";
+    loaderData = { event: detail({ location: ZOOM }), viewer: { ...signedOut, signedIn: true, member: true } };
+    fake.results = Array.from({ length: 6 }, () => new Error("That event wasn’t found."));
+    const { queryClient } = renderWithQueries(<Page />);
+    expect(screen.getByRole("link", { name: /zoom\.us/ })).toBeTruthy(); // the loader's answer still draws at once, for her
+    await queryClient.resetQueries({ queryKey: ["cal", "event"] }).catch(() => undefined);
+    expect(queryClient.getQueryData(["cal", "event", "supper", null])).toBeUndefined();
+  });
+
+  it("someone who isn't a member or admin is never drawn a link, whatever copy of the event is on hand", () => {
+    loaderData = { event: detail({ location: "https://zoom.us/j/5550001111" }), viewer: signedOut };
+    const { container } = renderWithQueries(<Page />);
+    expect(within(document.querySelector<HTMLElement>(".twc-phd")!).getByText("Online")).toBeTruthy();
+    expect(container.innerHTML).not.toContain("zoom.us");
   });
 
   it("tells browsers not to keep a member's copy of an online event's page, which holds the call's link", () => {

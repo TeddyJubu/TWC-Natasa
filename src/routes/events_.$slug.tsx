@@ -6,7 +6,7 @@ import { absoluteHttps, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/
 import {
   AttendanceSummary, AttendeeList, EventDescription, EventHero, EventsSkeleton, HostCard, ShareButton,
 } from "@/features/cal/events-ui";
-import { isEnded, isFull, isOnline, spotsLeft, whereOf } from "@/features/cal/event-state";
+import { isEnded, isFull, isOnline, publicLocation, spotsLeft, whereOf } from "@/features/cal/event-state";
 import { calEventQuery, isEventNotFound } from "@/features/cal/queries";
 import { RsvpPanel } from "@/features/cal/rsvp";
 import { formatRange } from "@/features/cal/time";
@@ -77,15 +77,18 @@ function GatheringPage() {
   const { slug } = Route.useParams();
   const { business } = Route.useSearch();
   const loaded = Route.useLoaderData();
-  // A members-only event is drawn from the loader but never becomes the query's starting data: a reset (signing out)
-  // would put it back, and the loader, run again, would believe it.
+  // A members-only event, or a member's copy that holds a call's link, is drawn from the loader but never becomes the
+  // query's starting data: a reset (signing out) would put it back, and the loader, run again, would believe it.
   const first = loaded?.event ?? undefined;
-  const query = useQuery({ ...calEventQuery(slug, business), initialData: first?.membersOnly ? undefined : first });
-  const event = query.data ?? first;
+  const held = !!first && (first.membersOnly || publicLocation(first.location) !== (first.location?.trim() || null));
+  const query = useQuery({ ...calEventQuery(slug, business), initialData: held ? undefined : first });
+  const latest = query.data ?? first;
   // Approved members (and admins) answer as themselves; a failed check falls back to the guest form. The loader's
   // answer is the first one, so the server's HTML and the first browser render show the same panel.
   const viewer = useQuery({ ...viewerQuery, retry: false, initialData: loaded?.viewer ?? undefined });
   const member = !!(viewer.data?.member || viewer.data?.admin);
+  // Whatever copy is on hand, someone who isn't a member or admin is never drawn a call's link.
+  const event = latest && !member ? { ...latest, location: publicLocation(latest.location) } : latest;
   // The server has the last word, whatever an old copy of this page was loaded with.
   if (isEventNotFound(query.error)) return <NotFound />;
   return (

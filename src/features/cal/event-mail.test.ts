@@ -69,6 +69,19 @@ describe("moving an event", () => {
     expect(send.mock.calls[0][0].text).toContain("Where: The garden");
   });
 
+  it("sends a call's link only to Going and Maybe; someone only on the waitlist reads Online", async () => {
+    current = stored({ location: "https://zoom.us/j/1110002222" });
+    await saveAdminEvent(ctx(), { uid: "e1", event: input({ location: "https://zoom.us/j/5550001111" }) });
+    await settled();
+    const textTo = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    for (const answered of ["ana@x.test", "bea@x.test"]) {
+      expect(textTo(answered)).toContain("Where: https://zoom.us/j/5550001111");
+      expect(textTo(answered)).toContain("https://zoom.us/j/1110002222");
+    }
+    expect(textTo("dee@x.test")).toContain("Where: Online");
+    expect(textTo("dee@x.test")).not.toContain("zoom.us");
+  });
+
   it("emails nobody for a new title or description", async () => {
     const result = await saveAdminEvent(ctx(), { uid: "e1", event: input({ title: "Supper club II", description: "More" }) });
     await settled();

@@ -336,10 +336,29 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
   it("a guest gets it in the answer to her Going or Maybe, and not with a Can't go or for a physical place", async () => {
     const answerTo = async (uid: string, status: string, ip: string) =>
       (await (await rsvpRequest(post(uid, { name: "Vi", email: "vi@x.test", status }, ip), uid, db)).json()) as { status: string; location?: string };
-    expect(await answerTo("call", "GOING", "198.51.100.71")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0, location: ZOOM });
+    const key = (await getPublicEvent(as(null), "call")).joinKey;
+    expect(key).toMatch(/^[0-9a-f]{16}$/);
+    expect(await answerTo("call", "GOING", "198.51.100.71")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0, location: ZOOM, joinKey: key });
     expect((await answerTo("call", "MAYBE", "198.51.100.72")).location).toBe(ZOOM);
     expect(await answerTo("call", "NOT_GOING", "198.51.100.73")).toEqual({ uid: "r1", status: "NOT_GOING", plusOnes: 0 });
     expect(await answerTo("room", "GOING", "198.51.100.74")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0 });
+  });
+
+  it("names the link with a key that changes when the place does, and that a place or a link-free Online doesn't have", async () => {
+    const keyOf = (location: string) => toPublicEvent(event("call", { location })).joinKey;
+    expect(keyOf(ZOOM)).toBe(keyOf(ZOOM));
+    expect(keyOf(ZOOM)).not.toBe(keyOf("https://zoom.us/j/9990001111"));
+    expect(keyOf(ZOOM)).not.toBe(toPublicEvent(event("other", { location: ZOOM })).joinKey);
+    expect(keyOf(ZOOM)).not.toContain("5550001111");
+    expect(keyOf("Astoria Park, Queens")).toBeUndefined();
+    expect(keyOf("Online")).toBeUndefined();
+  });
+
+  it("a visitor's search reads what she is shown, so it can't probe the link; a member's search still finds it", async () => {
+    expect((await listPublicEvents(db, { q: "5550001111" })).events).toEqual([]);
+    expect((await listPublicEvents(db, { q: "zoom" })).events).toEqual([]);
+    expect((await listPublicEvents(db, { q: "online" })).events.map((e) => e.uid)).toEqual(["call"]);
+    expect((await listMemberEvents(as(BEA), { q: "5550001111" })).events.map((e) => e.uid)).toEqual(["call"]);
   });
 
   it("the RSVP still stands when the event can't be read again for its link", async () => {

@@ -56,23 +56,37 @@ function reveal(el: HTMLElement | null) {
 }
 /**
  * A guest's call link, as the server gave it with her Going or Maybe (the page only says "Online"), kept on this
- * device beside her answer so a reload still has it; a Can't go forgets it.
+ * device beside her answer so a reload still has it; a Can't go forgets it. It is kept with the event's `joinKey` and
+ * shown again only while the event still carries that key: once an admin changes the place, the old link is dropped.
  */
+type JoinLink = { link: string; key: string };
 const linkKey = (eventUid: string) => `twc-rsvp-link:${eventUid}`;
-function storedLink(eventUid: string): string | undefined {
+function storedLink(event: Pick<CalEvent, "uid" | "joinKey">): JoinLink | undefined {
   try {
-    return window.localStorage.getItem(linkKey(eventUid)) ?? undefined;
+    const raw = window.localStorage.getItem(linkKey(event.uid));
+    const kept = raw ? (JSON.parse(raw) as Partial<JoinLink>) : null;
+    if (kept?.link && kept.key && kept.key === event.joinKey) return { link: kept.link, key: kept.key };
+    if (raw) window.localStorage.removeItem(linkKey(event.uid));
+    return undefined;
   } catch {
     return undefined;
   }
 }
-function storeLink(eventUid: string, link: string | undefined) {
+function storeLink(eventUid: string, join: JoinLink | undefined) {
   try {
-    if (link) window.localStorage.setItem(linkKey(eventUid), link);
+    if (join) window.localStorage.setItem(linkKey(eventUid), JSON.stringify(join));
     else window.localStorage.removeItem(linkKey(eventUid));
   } catch {
     // Private windows can refuse; the answer on screen still shows it.
   }
+}
+function WhereToJoin({ link }: { link: string }) {
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-sb-ink pt-3">
+      <span className="twc-eyebrow text-sb-ink">Where to join</span>
+      <EventLocation location={link} map />
+    </div>
+  );
 }
 
 const calendarEntry = (event: CalEvent, link?: string) => ({
@@ -91,12 +105,7 @@ export function RsvpConfirmation({ event, rsvp, link, onChange }: { event: CalEv
         {rsvp.name ? `${rsvp.name} · ` : ""}{rsvp.email}
         {rsvp.status === "GOING" && rsvp.plusOnes > 0 ? ` · bringing ${rsvp.plusOnes}` : ""}
       </p>
-      {join && (
-        <div className="flex flex-col gap-1.5 border-t border-sb-ink pt-3">
-          <span className="twc-eyebrow text-sb-ink">Where to join</span>
-          <EventLocation location={join} map />
-        </div>
-      )}
+      {join && <WhereToJoin link={join} />}
       {rsvp.status !== "NOT_GOING" && <AddToCalendar entry={calendarEntry(event, join)} />}
       <button type="button" className="twc-btn twc-btn--outline twc-btn--sm w-fit" onClick={onChange}>Change my RSVP</button>
     </div>
@@ -106,7 +115,7 @@ export function RsvpConfirmation({ event, rsvp, link, onChange }: { event: CalEv
 type Problem = { code: string; message: string };
 
 export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
-  event: CalEvent; initial?: LastRsvp; business?: string; onSaved: (rsvp: LastRsvp, message: string, link?: string) => void;
+  event: CalEvent; initial?: LastRsvp; business?: string; onSaved: (rsvp: LastRsvp, message: string, link?: JoinLink) => void;
   onWaitlisted?: (email: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -147,7 +156,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       const saved = await sendRsvp(event.uid, { ...checked.value, ...(rsvpUid ? { rsvpUid } : {}), ...(business ? { business } : {}) });
       const rsvp: LastRsvp = { email: checked.value.email, name: checked.value.name, status: saved.status, plusOnes: saved.plusOnes ?? 0 };
       storeRsvp(event.uid, rsvp, saved.uid);
-      const link = saved.status === "NOT_GOING" ? undefined : saved.location;
+      const link = saved.status !== "NOT_GOING" && saved.location && saved.joinKey ? { link: saved.location, key: saved.joinKey } : undefined;
       storeLink(event.uid, link);
       void invalidateCal(queryClient);
       onSaved(rsvp, CONFIRMED[saved.status], link);
@@ -299,7 +308,8 @@ function OutsideRsvpPanel({ title, rsvp }: { title: string; rsvp: OutsideRsvp })
 function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; business?: string; memberHint?: boolean }) {
   const [saved, setSaved] = React.useState<LastRsvp | undefined>(undefined);
   const [waiting, setWaiting] = React.useState<string | undefined>(undefined);
-  const [link, setLink] = React.useState<string | undefined>(undefined);
+  // `fresh`: just given with her answer, so it is right even before the page's own copy of the event has caught up.
+  const [join, setJoin] = React.useState<(JoinLink & { fresh?: boolean }) | undefined>(undefined);
   const [editing, setEditing] = React.useState(false);
   const [announce, setAnnounce] = React.useState("");
   // After a send the form gives way to a short outcome; focus (and, on a phone, the screen) follows it there.
@@ -308,9 +318,10 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
   React.useEffect(() => { if (sent) reveal(outcome.current); }, [sent]);
   React.useEffect(() => {
     setSaved(lastRsvp(event.uid));
-    setLink(storedLink(event.uid));
     setWaiting(waitlistedHere(event.uid));
   }, [event.uid]);
+  React.useEffect(() => { setJoin((now) => (now?.fresh ? now : storedLink({ uid: event.uid, joinKey: event.joinKey }))); }, [event.uid, event.joinKey]);
+  const link = join && (join.fresh || join.key === event.joinKey) ? join.link : undefined;
   const full = isFull(event);
   return (
     <>
@@ -319,6 +330,8 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
           <p className="font-display text-[32px] font-extrabold leading-none [font-stretch:75%]">{WAITLISTED}</p>
           <p className="text-sm">{waiting}</p>
           <p className="text-sm">{WAITLIST_NEXT}</p>
+          {/* Waiting for a seat and down as a maybe: she was given the link with that answer. */}
+          {saved?.status === "MAYBE" && link && <WhereToJoin link={link} />}
           <button type="button" className="twc-btn twc-btn--outline twc-btn--sm w-fit" onClick={() => { setEditing(true); setAnnounce(""); }}>Change my RSVP</button>
         </div>
       ) : saved && !editing ? (
@@ -331,7 +344,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
           {full && !saved && <p className="text-sm">This event is full. Join the waitlist, or say maybe.</p>}
           <RsvpForm
             key={saved ? `${saved.email}-${saved.status}` : "new"} event={event} initial={saved} business={business}
-            onSaved={(rsvp, message, joinLink) => { setSaved(rsvp); setLink(joinLink); setEditing(false); setAnnounce(message); setSent((n) => n + 1); }}
+            onSaved={(rsvp, message, given) => { setSaved(rsvp); setJoin(given && { ...given, fresh: true }); setEditing(false); setAnnounce(message); setSent((n) => n + 1); }}
             onWaitlisted={(email) => { setWaiting(email); setEditing(false); setAnnounce(WAITLISTED); setSent((n) => n + 1); }}
           />
         </>
