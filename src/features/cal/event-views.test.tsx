@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+// The public event pieces after the 2026-12-04 UI review: one colour per event wherever it is a row or a band, no
+// call link in any list, the embed's Cancelled chip, the title band holding the date and place, and row-shaped loading.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
+
+import { eventField, programRow } from "@/app/canvas/program";
+import { EventHero, EventList, EventsSkeleton, EventsWidget, KindLegend, LONG_TITLE } from "./events-ui";
+import { kindClass } from "./event-state";
+import type { CalEvent } from "./types";
+
+afterEach(cleanup);
+
+const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+const event = (over: Partial<CalEvent> = {}): CalEvent => ({
+  uid: "e1", slug: "coffee", title: "North Brooklyn coffee introductions", description: null, category: "Coffee", coverImageUrl: null,
+  startTime: future(3), endTime: future(4), timeZone: "America/New_York", location: "Cafe Riviera, 830 Manhattan Ave, Brooklyn", capacity: null,
+  status: "SCHEDULED", host: { name: "Host", username: "twc" }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [], ...over,
+});
+const call = event({ uid: "e2", slug: "panel", title: "All constellations panel: money talk", category: "Panel", location: "https://zoom.us/j/0000000000" });
+
+describe("colour means one thing in each place", () => {
+  it("a row and the title band wear the event's constellation field, the same one as the home program", () => {
+    const coffee = event();
+    expect(eventField(coffee)).toBe("twc-c-ev-mint");
+    expect(programRow(coffee).field).toBe(eventField(coffee));
+    const list = render(<EventList events={[coffee, call]} />);
+    const rows = screen.getAllByRole("listitem");
+    expect(rows[0].className).toContain(eventField(coffee));
+    expect(rows[1].className).toContain("twc-c-ev-peri");
+    for (const row of rows) expect(row.className).not.toContain("twc-kind");
+    list.unmount();
+    const { container } = render(<EventHero event={coffee} />);
+    expect(container.querySelector(".twc-phd")!.className).toContain(eventField(coffee));
+    expect(container.querySelector(".twc-phd")!.className).not.toContain("twc-kind");
+  });
+
+  it("the category stays on the row as its chip, and the legend keeps the kind's colour", () => {
+    render(<EventList events={[event()]} />);
+    expect(within(screen.getByRole("listitem")).getByText("Coffee").className).toContain("twc-chip");
+    cleanup();
+    render(<KindLegend events={[event(), call]} />);
+    const swatches = [...screen.getByRole("list", { name: "Categories" }).querySelectorAll(".twc-e")].map((s) => s.className);
+    expect(swatches).toEqual([`twc-e ${kindClass("Coffee")}`, `twc-e ${kindClass("Panel")}`]);
+    expect(swatches[0]).not.toBe(swatches[1]);
+  });
+});
+
+describe("no list prints a call's link", () => {
+  it("the programme rows show the place's name, a call as Online", () => {
+    const { container } = render(<EventList events={[event(), call]} />);
+    const rows = screen.getAllByRole("listitem");
+    expect(within(rows[0]).getByText("Cafe Riviera")).toBeTruthy();
+    expect(within(rows[1]).getByText("Online")).toBeTruthy();
+    expect(container.innerHTML).not.toContain("zoom.us");
+    expect(container.innerHTML).not.toContain("830 Manhattan");
+  });
+
+  it("the embed widget does the same", () => {
+    const { container } = render(<EventsWidget events={[call]} />);
+    expect(screen.getByText("Online")).toBeTruthy();
+    expect(container.innerHTML).not.toContain("zoom.us");
+  });
+});
+
+describe("the embed widget", () => {
+  it("marks a cancelled event with the Cancelled chip, like every other list, and only that one", () => {
+    render(<EventsWidget events={[event(), event({ uid: "gone", slug: "toast", title: "Holiday toast", status: "CANCELLED" })]} />);
+    const [open, gone] = screen.getAllByRole("listitem");
+    expect(within(gone).getByText("Cancelled").className).toContain("twc-chip");
+    expect(within(open).queryByText("Cancelled")).toBeNull();
+  });
+
+  it("wears each event's constellation field", () => {
+    render(<EventsWidget events={[event()]} />);
+    expect(screen.getByRole("listitem").className).toContain("twc-c-ev-mint");
+  });
+});
+
+describe("the event page's head", () => {
+  it("holds the date and the place in the title band, above a cover no taller than 40vh shown whole", () => {
+    const { container } = render(<EventHero event={event({ coverSrc: "/media/covers/e1?v=1" })}><button type="button">RSVP</button></EventHero>);
+    const band = container.querySelector<HTMLElement>(".twc-phd")!;
+    expect(within(band).getByRole("heading", { level: 1 }).textContent).toBe("North Brooklyn coffee introductions");
+    expect(band.querySelector("time, [datetime]") ?? within(band).getByText(/\d{1,2}:\d{2}/)).toBeTruthy();
+    expect(within(band).getByRole("link", { name: /Cafe Riviera, 830 Manhattan Ave, Brooklyn/ }).getAttribute("href")).toContain("google.com/maps");
+    expect(within(band).getByRole("button", { name: "RSVP" })).toBeTruthy();
+    const cover = container.querySelector("img")!;
+    expect(cover.className).toContain("max-h-[40vh]");
+    expect(cover.className).toContain("object-contain");
+    // The band comes before the poster.
+    expect(band.compareDocumentPosition(cover) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("a long title steps down the canvas scale; a short one keeps the display size", () => {
+    const long = "Headshot day with a neighbourhood photographer: bring two outfits and a friend who needs one too";
+    expect(long.length).toBeGreaterThan(LONG_TITLE);
+    const first = render(<EventHero event={event({ title: long })} />);
+    expect(screen.getByRole("heading", { level: 1 }).className).toMatch(/\btwc-h2\b/);
+    expect(screen.getByRole("heading", { level: 1 }).className).not.toContain("twc-display");
+    first.unmount();
+    render(<EventHero event={event({ title: "x".repeat(LONG_TITLE) })} />);
+    expect(screen.getByRole("heading", { level: 1 }).className).toMatch(/\btwc-display\b/);
+  });
+
+  it("a visitor's online event reads Online, with nothing to open", () => {
+    const { container } = render(<EventHero event={event({ location: "Online" })} />);
+    expect(within(container.querySelector<HTMLElement>(".twc-phd")!).getByText("Online")).toBeTruthy();
+    expect(container.querySelector(".twc-phd a[target='_blank']")).toBeNull();
+  });
+});
+
+describe("loading", () => {
+  it("is rows, like the list that arrives, not a grid of cards", () => {
+    render(<EventsSkeleton />);
+    const skeleton = screen.getByRole("status", { name: "Loading events" });
+    expect(skeleton.className).toContain("flex-col");
+    expect(skeleton.className).not.toContain("grid");
+    expect(skeleton.children).toHaveLength(3);
+  });
+});

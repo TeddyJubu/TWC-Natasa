@@ -130,6 +130,53 @@ describe("/events/<slug>", () => {
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
+  it("marks an online event as online in its schema.org data, without the call's link, whoever is looking", () => {
+    vi.stubEnv("VITE_SITE_URL", "https://example.com");
+    const member = { ...signedOut, signedIn: true, member: true };
+    for (const [location, viewer] of [["Online", signedOut], ["https://zoom.us/j/5550001111", member]] as const) {
+      const made = head({ event: detail({ location }), viewer });
+      const ld = JSON.parse(made.scripts![0].children)["@graph"][1];
+      expect(ld.eventAttendanceMode).toBe("https://schema.org/OnlineEventAttendanceMode");
+      expect(ld.location).toEqual({ "@type": "VirtualLocation", url: "https://example.com/events/supper" });
+      expect(JSON.stringify(made)).not.toContain("zoom.us");
+    }
+    const inPerson = JSON.parse(head({ event: detail(), viewer: signedOut }).scripts![0].children)["@graph"][1];
+    expect(inPerson.eventAttendanceMode).toBe("https://schema.org/OfflineEventAttendanceMode");
+    expect(inPerson.location).toMatchObject({ "@type": "Place", name: "Sunnyside Bakery, 41-10 Queens Blvd" });
+  });
+
+  it("tells browsers not to keep a member's copy of an online event's page, which holds the call's link", () => {
+    const headers = Route.options.headers as (c: unknown) => Record<string, string> | undefined;
+    const member = { ...signedOut, signedIn: true, member: true };
+    const admin = { ...signedOut, signedIn: true, admin: true };
+    for (const viewer of [member, admin]) {
+      expect(headers({ loaderData: { event: detail({ location: "https://zoom.us/j/1" }), viewer } })).toEqual({ "Cache-Control": "private, no-store" });
+    }
+    expect(headers({ loaderData: { event: detail({ location: "Online" }), viewer: signedOut } }) ?? {}).toEqual({});
+    expect(headers({ loaderData: { event: detail(), viewer: member } }) ?? {}).toEqual({});
+  });
+
+  it("puts the date, the place and the early RSVP button in the title band, once each", () => {
+    loaderData = { event: detail(), viewer: signedOut };
+    renderWithQueries(<Page />);
+    const band = within(document.querySelector<HTMLElement>(".twc-phd")!);
+    expect(band.getByRole("heading", { level: 1, name: "Supper club" })).toBeTruthy();
+    expect(band.getByRole("link", { name: /Sunnyside Bakery/ })).toBeTruthy();
+    expect(band.getByRole("button", { name: "RSVP" })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /Sunnyside Bakery/ })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "RSVP" })).toHaveLength(1);
+  });
+
+  it("a cancelled event doesn't ask who is coming or count who is going", () => {
+    loaderData = { event: detail({ status: "CANCELLED", goingCount: 0 }), viewer: signedOut };
+    renderWithQueries(<Page />);
+    expect(screen.getByRole("complementary", { name: "Cancelled" })).toBeTruthy();
+    expect(screen.queryByText("Are you coming?")).toBeNull();
+    expect(screen.queryByText(/\bgoing\b/)).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByRole("button", { name: "RSVP" })).toBeNull();
+  });
+
   it("says nothing about numbers it doesn't have when RSVPs are elsewhere", () => {
     loaderData = { event: detail({ capacity: null, spotsLeft: null, goingCount: 0, rsvp: { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null } }), viewer: signedOut };
     renderWithQueries(<Page />);

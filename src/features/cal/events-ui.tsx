@@ -2,6 +2,7 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
+import { eventField, placeName } from "@/app/canvas/program";
 import { Icon } from "@/app/layout/twc";
 import { isEnded, isFull, kindClass, locationKind, mapSearchUrl, spotsLeft, type GatheringsView } from "./event-state";
 import { RSVP_PLACE_NAME, type CalEvent } from "./types";
@@ -14,7 +15,7 @@ export function EventStatus({ event }: { event: CalEvent }) {
   return null;
 }
 
-/** The categories on screen, each once, with the field it wears, for the calendar's legend. */
+/** The categories on screen, each once, with its kind colour, for the calendar's legend. */
 export function KindLegend({ events }: { events: Pick<CalEvent, "category">[] }) {
   const categories = [...new Set(events.map((e) => e.category).filter((c): c is string => !!c))].sort();
   if (!categories.length) return null;
@@ -116,16 +117,19 @@ export function SpotsLeft({ event }: { event: CalEvent }) {
 }
 
 /**
- * The canvas programme: one lifted, gently tilted colour strip per event, its field from its category. The title is the
- * row's one link, stretched over the whole strip (`twc-ev__link`), so the strip is the tap target and wears the focus ring.
+ * The canvas programme: one lifted, gently tilted colour strip per event, its field its constellation's (`eventField`,
+ * the colour it wears on the home program and its own page); its category is a chip. The title is the row's one link,
+ * stretched over the whole strip (`twc-ev__link`), so the strip is the tap target and wears the focus ring. The place
+ * is its name only, a call "Online": a list never prints a link.
  */
 export function EventList({ events, business, going }: { events: CalEvent[]; business?: string; going?: ReadonlySet<string> }) {
   return (
     <ol className="twc-evs twc-evs--list twc-bleed">
       {events.map((e) => {
         const elsewhere = e.rsvp && e.status === "SCHEDULED" && !isEnded(e) ? e.rsvp : null;
+        const where = placeName(e.location);
         return (
-        <li key={e.uid} className={cn("twc-ev", kindClass(e.category))}>
+        <li key={e.uid} className={cn("twc-ev", eventField(e))}>
           <div className="min-w-0">
             <h3>
               <Link {...eventLink(e, business)} className="twc-ev__link">
@@ -143,7 +147,7 @@ export function EventList({ events, business, going }: { events: CalEvent[]; bus
             )}
           </div>
           <p className="twc-meta"><EventDateTime event={e} /></p>
-          <p className="twc-meta">{e.location && <EventLocation location={e.location} />}</p>
+          <p className="twc-meta">{where && <EventLocation location={where} />}</p>
         </li>
         );
       })}
@@ -160,10 +164,11 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
   );
 }
 
+/** Rows, like the list that arrives: three stone strips the height of a programme row. */
 export function EventsSkeleton() {
   return (
-    <div role="status" aria-label="Loading events" className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-      {[0, 1, 2].map((i) => <div key={i} className="h-72 rounded-(--twc-radius-card) bg-sb-cream motion-safe:animate-pulse" />)}
+    <div role="status" aria-label="Loading events" className="flex flex-col gap-3">
+      {[0, 1, 2].map((i) => <div key={i} className="h-28 bg-sb-cream motion-safe:animate-pulse" />)}
     </div>
   );
 }
@@ -178,24 +183,40 @@ export function LoadMore({ onClick, busy, shown, total }: { onClick: () => void;
   );
 }
 
-/** The next few gatherings, for /embed/events. Links open the site in a new tab, out of the frame. */
+/**
+ * The next few gatherings, for /embed/events: each a row in its constellation's field, marked like every other list
+ * (Cancelled, Ended, Full). Links open the site in a new tab, out of the frame.
+ */
 export function EventsWidget({ events }: { events: CalEvent[] }) {
   if (!events.length) return <p className="text-sb-muted">No events on the calendar yet.</p>;
   return (
     <ul className="flex flex-col">
-      {events.map((e) => (
-        <li key={e.uid} className="flex flex-col gap-1.5 border-t border-sb-ink py-3">
-          <a href={`/events/${encodeURIComponent(e.slug)}`} target="_blank" rel="noopener" className="twc-link font-display text-2xl font-extrabold leading-none [font-stretch:75%]">
-            {e.title}<span className="sr-only"> (opens in a new tab)</span>
-          </a>
-          <EventDateTime event={e} />
-        </li>
-      ))}
+      {events.map((e) => {
+        const where = placeName(e.location);
+        return (
+          <li key={e.uid} className={cn("flex flex-col items-start gap-1.5 border-t border-sb-ink px-3 py-3", eventField(e))}>
+            <a href={`/events/${encodeURIComponent(e.slug)}`} target="_blank" rel="noopener" className="twc-link font-display text-2xl font-extrabold leading-none [font-stretch:75%]">
+              {e.title}<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+            <EventStatus event={e} />
+            <EventDateTime event={e} />
+            {where && <EventLocation location={where} />}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-export function EventHero({ event, membersOnly }: { event: CalEvent; membersOnly?: boolean }) {
+/** A title longer than this steps down the canvas scale (`twc-h2` for `twc-display`), so a three-line title's lines never touch. */
+export const LONG_TITLE = 40;
+
+/**
+ * The event page's head: the title band in the event's constellation field (the colour of its row everywhere), with
+ * the date and the place under the title so both are in the first screen, then the whole poster, never taller than
+ * 40vh. `children` sit under the place: the page's early RSVP button on small screens.
+ */
+export function EventHero({ event, membersOnly, children }: { event: CalEvent; membersOnly?: boolean; children?: React.ReactNode }) {
   return (
     <header>
       <div className="px-(--twc-gut) py-5">
@@ -203,17 +224,22 @@ export function EventHero({ event, membersOnly }: { event: CalEvent; membersOnly
           <Icon name="arrowLeft" className="size-3.5" /> All events
         </Link>
       </div>
-      <div className={cn("twc-phd", kindClass(event.category))}>
+      <div className={cn("twc-phd", eventField(event))}>
         <div className="min-w-0">
           <div className="mb-4 flex flex-wrap items-center gap-2">
             {event.category && <CategoryChip category={event.category} />}
             <EventStatus event={event} />
             {membersOnly && <span className="twc-chip">Members only</span>}
           </div>
-          <h1 className="twc-display break-words">{event.title}</h1>
+          <h1 className={cn(event.title.length > LONG_TITLE ? "twc-h2" : "twc-display", "break-words")}>{event.title}</h1>
+          <div className="mt-5 flex flex-col gap-2 text-[17px]">
+            <EventDateTime event={event} className="text-base" />
+            {event.location && <EventLocation location={event.location} map />}
+          </div>
+          {children}
         </div>
       </div>
-      <CoverImage event={event} className="block max-h-[min(640px,80vh)] w-full border-t border-sb-ink bg-sb-cream object-contain" />
+      <CoverImage event={event} className="block max-h-[40vh] w-full border-t border-sb-ink bg-sb-cream object-contain" />
     </header>
   );
 }
@@ -229,7 +255,9 @@ export function EventDateTime({ event, className }: { event: Pick<CalEvent, "sta
 
 /**
  * Where it is. With `map`, a physical place links to a map search and a web address is a link of its own, both in a new
- * tab; an online or Zoom location stays text. The programme rows leave it plain: their one link is the title.
+ * tab; an online or Zoom location stays text. A visitor's event never holds a call's link (the server sends "Online",
+ * `publicLocation`), so the link here is one a member, an admin or a guest who answered was given. The programme rows
+ * leave it plain: their one link is the title.
  */
 export function EventLocation({ location, map = false }: { location: string; map?: boolean }) {
   const kind = map ? locationKind(location) : "online";

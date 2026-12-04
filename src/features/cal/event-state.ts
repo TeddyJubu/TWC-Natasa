@@ -36,15 +36,54 @@ export function openingMonth(current: string, next?: Pick<CalEvent, "startTime" 
 }
 
 /**
+ * What the upcoming list covers: `month` only when every upcoming event is listed and all are in that one month;
+ * otherwise the first and last listed months (`complete` false while more are still to load, so the last isn't known).
+ */
+export function upcomingSpan(events: readonly Pick<CalEvent, "startTime" | "timeZone">[], total: number):
+  { month?: string; from: string; to: string; complete: boolean } | undefined {
+  if (!events.length) return undefined;
+  const months = events.map((e) => monthKey(e.startTime, e.timeZone)).sort();
+  const from = months[0];
+  const to = months[months.length - 1];
+  const complete = events.length >= total;
+  return { ...(complete && from === to ? { month: from } : {}), from, to, complete };
+}
+
+/**
  * What an event's location is: a physical `place` (worth a map search), a `url` (a link of its own), or `online` (a
  * video call or Cal's internal `integrations:*` value), which has no map and no address to open.
  */
 export function locationKind(location: string): "place" | "url" | "online" {
   const text = location.trim();
   if (/^https?:\/\/\S+$/i.test(text)) return "url";
-  if (/^integrations:|:\/\/|^www\./i.test(text) || /\b(zoom|online|virtual|google meet|ms teams|microsoft teams|webinar|livestream)\b/i.test(text)) return "online";
+  if (/^integrations:|:\/\/|^www\.|\b[\w-]+(\.[\w-]+)+\/\S/i.test(text) || /\b(zoom|online|virtual|google meet|ms teams|microsoft teams|webinar|livestream)\b/i.test(text)) return "online";
   return "place";
 }
+
+/**
+ * Where it is, as a visitor may read it: a place's name, a call as "Online" or the admin's own "Online · …" words
+ * (never a link or a meeting number), nothing for any other link. Every list shows this.
+ */
+export function whereOf(location: string | null | undefined): string | null {
+  const place = location?.trim();
+  if (!place) return null;
+  const kind = locationKind(place);
+  if (kind === "place" || (/^online\b/i.test(place) && !/:|www\.|@|\.\w+\/|\d{3}/i.test(place))) return place;
+  return kind === "online" || /zoom|meet\.google|teams/i.test(place) ? "Online" : null;
+}
+
+/**
+ * The location that may leave the server for someone who isn't an approved member or admin: a physical place as it
+ * is, anything else (a call's link, a meeting number, any web address) as "Online" or the admin's own link-free
+ * "Online · …" words. The link itself reaches a guest only in the answer to her Going or Maybe.
+ */
+export function publicLocation(location: string | null | undefined): string | null {
+  const place = location?.trim();
+  if (!place) return null;
+  return whereOf(place) ?? "Online";
+}
+/** True when there is no room to walk into: a call, a link, or the word "Online". */
+export const isOnline = (location: string | null | undefined) => !!location?.trim() && locationKind(location) !== "place";
 
 /** A map search for a physical place: Google's documented search URL, opened in a new tab. */
 export const mapSearchUrl = (place: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.trim())}`;
@@ -60,13 +99,18 @@ export function byEventDay<T extends Pick<CalEvent, "startTime" | "timeZone">>(e
 }
 
 /**
- * An event's colour field, the canvas calendar's kind chips: each category always gets the same one of eight ink-safe
- * fields (a hash of its name, so a new category in Cal needs no code), and an event with none gets stone.
+ * An event's kind colour, for the month grid's chips and its legend only (rows and title bands wear the event's
+ * constellation, `eventField` in app/canvas/program.ts). The canvas calendar's eight kinds each take the canvas's own
+ * accent, matched by their word in the category, whatever its case ("Coffee Connection" is a coffee); only a category
+ * the canvas doesn't know falls back to a hash of its name onto the same eight, so a new category in Cal needs no
+ * code. An event with none gets stone. The index is the class: `.twc-kind--N` in twc-public.css.
  */
-const KINDS = 8;
+export const CANVAS_KINDS = [/\bzoom\b/i, /\bcoffee\b/i, /\bpanel\b/i, /\bmarket\b/i, /\bmeet-?up\b/i, /\bworkshop\b/i, /\bincubator\b/i, /\bhappy[- ]hour\b/i] as const;
 export function kindClass(category: string | null | undefined) {
   if (!category) return "twc-kind";
+  const known = CANVAS_KINDS.findIndex((word) => word.test(category));
+  if (known >= 0) return `twc-kind twc-kind--${known}`;
   let hash = 0;
   for (const ch of category) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return `twc-kind twc-kind--${hash % KINDS}`;
+  return `twc-kind twc-kind--${hash % CANVAS_KINDS.length}`;
 }

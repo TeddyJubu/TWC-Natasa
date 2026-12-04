@@ -11,6 +11,7 @@ import { checkSize, clientIp, HttpError, publicError, rateLimit } from "@/server
 import { bad, isObject, str } from "@/server/validate";
 import { cancelledMail, changedFacts, changedMail, cleanNote, sendAll, uniqueRecipients, type Recipient } from "./event-mail.server";
 import { membersOnlyUids, outsideRsvps, setMembersOnly, setOutsideRsvp } from "./event-settings.server";
+import { isOnline, publicLocation } from "./event-state";
 import { monthKey } from "./time";
 import {
   checkBooking, checkEvent, checkEventType, checkRsvp, isEmail, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
@@ -151,12 +152,16 @@ export type RawEvent = CalEvent & { hidden?: boolean; showAttendees?: boolean; [
  * The public view of an event, field by field. Attendees are first names, and only when the owner shows them.
  * `coverImageUrl` stays the real address (the admin form saves it back to Cal); pages show `coverSrc`, our own copy.
  * With `rsvp` (people answer on Partiful or Luma) our counts, places and names would be wrong, so none of them leave.
+ * A video call's link is never public (owner's decision, 2026-12-04): unless `insider` (an approved member or admin
+ * asked), a location that isn't a physical place leaves as "Online" (`publicLocation`); a guest gets the link only in
+ * the answer to her Going or Maybe (`rsvpRequest`).
  */
-export function toPublicEvent(e: RawEvent, business?: string | null, rsvp: OutsideRsvp | null = null): CalEvent {
+export function toPublicEvent(e: RawEvent, business?: string | null, rsvp: OutsideRsvp | null = null, insider = false): CalEvent {
   const ours = rsvp === null;
   return {
     uid: e.uid, slug: e.slug, title: e.title, description: e.description ?? null, category: e.category ?? null,
-    coverImageUrl: e.coverImageUrl ?? null, coverSrc: coverPath(e.uid, e.coverImageUrl, business), startTime: e.startTime, endTime: e.endTime, timeZone: e.timeZone, location: e.location ?? null,
+    coverImageUrl: e.coverImageUrl ?? null, coverSrc: coverPath(e.uid, e.coverImageUrl, business), startTime: e.startTime, endTime: e.endTime, timeZone: e.timeZone,
+    location: insider ? e.location ?? null : publicLocation(e.location),
     capacity: ours ? e.capacity ?? null : null, status: e.status, host: { name: e.host?.name ?? null, username: e.host?.username ?? null },
     goingCount: ours ? e.goingCount ?? 0 : 0, maybeCount: ours ? e.maybeCount ?? 0 : 0, spotsLeft: ours ? e.spotsLeft ?? null : null,
     attendees: !ours || e.showAttendees === false ? [] : (e.attendees ?? []).map((name) => String(name).trim().split(/\s+/)[0]).filter(Boolean),
@@ -168,7 +173,7 @@ const toAdminEvent = (db: DB, business?: string | null) => {
   const inner = membersOnlyUids(db);
   const outside = outsideRsvps(db);
   return (e: RawEvent): AdminCalEvent => ({
-    ...toPublicEvent(e, business),
+    ...toPublicEvent(e, business, null, true),
     rsvp: outside.get(e.uid) ?? null,
     visibility: inner.has(e.uid) ? "members" : e.hidden === true ? "link" : "public",
     showAttendees: e.showAttendees !== false,
@@ -230,7 +235,7 @@ const me = (acc: Account) => cached(`${acc.name ?? ""}:me`, () => call<{ usernam
 
 export type ListInput = EventFilter & { business?: string; skip?: number; take?: number };
 
-async function listFor(db: DB, input: ListInput, listed: Listed): Promise<EventList> {
+async function listFor(db: DB, input: ListInput, listed: Listed, insider = false): Promise<EventList> {
   const acc = account(input.business);
   const [events, host] = await Promise.all([allEvents(acc), me(acc).catch(() => null)]);
   const show = listed(membersOnlyUids(db)); // read after Cal answered, so an event closed meanwhile stays out
@@ -240,7 +245,7 @@ async function listFor(db: DB, input: ListInput, listed: Listed): Promise<EventL
   const skip = clamp(input.skip, 0, 100_000);
   const take = clamp(input.take, 24, PAGE) || 24;
   return {
-    events: shown.slice(skip, skip + take).map((e) => toPublicEvent(e, acc.name, outside.get(e.uid))),
+    events: shown.slice(skip, skip + take).map((e) => toPublicEvent(e, acc.name, outside.get(e.uid), insider)),
     total: shown.length,
     categories: categoriesOf(events.filter(show)),
     host: host?.name ?? events.find(show)?.host?.name ?? null,
@@ -251,7 +256,7 @@ export const listPublicEvents = (db: DB, input: ListInput = {}): Promise<EventLi
 /** Public and members-only events, for /calendar. */
 export async function listMemberEvents({ db, actor }: Ctx, input: ListInput = {}): Promise<EventList> {
   requireMember(db, actor);
-  return listFor(db, input, forMembers);
+  return listFor(db, input, forMembers, true);
 }
 
 /** How far back the members' feed reaches. */
@@ -279,7 +284,7 @@ export async function memberFeedEvents({ db, actor }: Ctx, now = Date.now()): Pr
   return events
     .filter((e) => show(e) && Date.parse(e.endTime) >= from)
     .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime))
-    .map((e) => toPublicEvent(e, acc.name, outside.get(e.uid)));
+    .map((e) => toPublicEvent(e, acc.name, outside.get(e.uid), true));
 }
 
 /**
@@ -291,7 +296,7 @@ export async function getPublicEvent(c: Ctx, slugOrUid: string, business?: strin
   const event = (await allEvents(acc)).find((e) => e.slug === slugOrUid || e.uid === slugOrUid);
   const membersOnly = !!event && membersOnlyUids(c.db).has(event.uid);
   if (!event || (membersOnly && !isInsider(c))) throw notFound("That event");
-  return { ...toPublicEvent(event, acc.name, outsideRsvps(c.db).get(event.uid)), unlisted: membersOnly || event.hidden === true, membersOnly };
+  return { ...toPublicEvent(event, acc.name, outsideRsvps(c.db).get(event.uid), isInsider(c)), unlisted: membersOnly || event.hidden === true, membersOnly };
 }
 
 /** The cover behind `/media/covers/<uid>`: the same reach as the event page, by uid only. */
@@ -314,14 +319,17 @@ export async function sitemapEvents(db: DB): Promise<{ slug: string; updated: st
 
 // ---- The gatherings cards on /account, /feed and the neighborhood pages ----
 
-export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; neighborhood: string; starts_at: string; kind: string; rsvp?: OutsideRsvp | null };
+export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; neighborhood: string; starts_at: string; kind: string; rsvp?: OutsideRsvp | null; membersOnly?: boolean };
 
-const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>) => (e: RawEvent): GatheringRow => {
+/** `inner` (the members-only uids) is passed only for members: it keeps a call's link and marks the members-only ones. */
+const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, inner?: ReadonlySet<string>) => (e: RawEvent): GatheringRow => {
   const rsvp = outside.get(e.uid) ?? null;
   return {
-    id: e.uid, slug: e.slug, full: !rsvp && e.capacity != null && e.spotsLeft != null && e.spotsLeft <= 0, title: e.title, description: e.description ?? "", location: e.location ?? "",
+    id: e.uid, slug: e.slug, full: !rsvp && e.capacity != null && e.spotsLeft != null && e.spotsLeft <= 0, title: e.title, description: e.description ?? "",
+    location: (inner ? e.location : publicLocation(e.location)) ?? "",
     // ponytail: a Cal event's category doubles as its neighborhood; add a real field if the two ever need to differ.
     neighborhood: e.category ?? "", starts_at: e.startTime, kind: "gathering", rsvp,
+    ...(inner?.has(e.uid) ? { membersOnly: true } : {}),
   };
 };
 async function upcomingFor(db: DB, acc: Account, from: string, listed: Listed): Promise<RawEvent[]> {
@@ -337,7 +345,7 @@ export async function publicGatherings(db: DB, from: string): Promise<GatheringR
 export async function memberGatherings({ db, actor }: Ctx, from?: string): Promise<GatheringRow[]> {
   requireMember(db, actor);
   const events = await upcomingFor(db, account(), from ?? new Date().toISOString(), forMembers);
-  return events.map(toGathering(outsideRsvps(db)));
+  return events.map(toGathering(outsideRsvps(db), membersOnlyUids(db)));
 }
 
 const rsvpsOf = (acc: Account, uid: string) =>
@@ -860,8 +868,19 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     // A seat after all: her waiting place is no longer needed.
     if (result.status === "GOING" && isObject(input) && typeof input.email === "string") leaveWaitlist(db, uidOf(uid), input.email);
     await alertOpenSpot(db, account(businessOf(input)), uidOf(uid));
-    return result;
+    return { ...result, ...(await callLink(account(businessOf(input)), uidOf(uid), result.status)) };
   });
+}
+
+/**
+ * The call's link for a guest who has just answered Going or Maybe: the one place a visitor is given it (the page
+ * itself says "Online"). Nothing for Can't go or a physical place; a failed read only leaves it out, the RSVP stands.
+ */
+async function callLink(acc: Account, uid: string, status: RsvpStatus): Promise<{ location?: string }> {
+  if (status === "NOT_GOING") return {};
+  const event = await allEvents(acc).then((all) => all.find((e) => e.uid === uid), () => undefined);
+  const location = event?.status === "SCHEDULED" ? event.location?.trim() : undefined;
+  return location && isOnline(location) && publicLocation(location) !== location ? { location } : {};
 }
 
 /** A visitor joins a full event's waitlist: the RSVP route's limit and size check, then name and email only. */

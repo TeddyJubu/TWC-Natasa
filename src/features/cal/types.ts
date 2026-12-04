@@ -67,7 +67,8 @@ export type OwnerRsvp = {
   uid: string; name: string; email: string; status: RsvpStatus; plusOnes: number; note: string | null;
   createdAt: string; updatedAt: string;
 };
-export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number };
+/** `location` is an online event's call link, sent only with a guest's own Going or Maybe; the page itself says "Online". */
+export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; location?: string };
 export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE";
 /** A signed-in member's own answer for one event, and whether she is waiting for a place (event_waitlist, 0021). */
 export type MemberEventRsvp = { status: RsvpStatus | null; plusOnes: number; waitlisted: boolean };

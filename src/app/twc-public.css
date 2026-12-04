@@ -84,13 +84,16 @@
 .twc-person:hover .twc-person__ph { translate: -3px -3px; box-shadow: var(--twc-shadow-hard); }
 .twc-person__name { font: 800 condensed 28px/1 var(--font-display); letter-spacing: -0.01em; }
 
-/* ---- Event kinds (canvas .e.<kind>): a category's colour field, on the chips, rows, tiles, heads and the legend.
-   Eight ink-safe fields (kindClass in features/cal/events-ui.tsx hashes a category onto one); no category is stone. */
+/* ---- Event kinds (canvas .e.<kind>): an event's kind colour, on the month grid's chips and its legend only (rows and
+   title bands wear the constellation's field). The canvas's eight kinds in the canvas's own accents, in the order of
+   CANVAS_KINDS (features/cal/event-state.ts): 0 zoom tomato, 1 coffee khaki, 2 panel lime, 3 market blush, 4 meetup
+   butter, 5 workshop lilac, 6 incubator, 7 happy hour sky. Incubator is cobalt on the canvas, where ink fails AA
+   (1.9:1), so it takes the canvas's ink-safe event-kind violet (5.4:1). An unknown category hashes onto these; none is stone. */
 .twc-kind { background: var(--color-sb-cream); color: var(--color-sb-ink); }
-.twc-kind--0 { background: var(--color-sb-lime); } .twc-kind--1 { background: var(--color-sb-butter); }
-.twc-kind--2 { background: var(--color-sb-blush); } .twc-kind--3 { background: var(--color-sb-lilac); }
-.twc-kind--4 { background: var(--color-sb-ev-sky); } .twc-kind--5 { background: var(--color-sb-khaki); }
-.twc-kind--6 { background: var(--color-sb-ev-sea); } .twc-kind--7 { background: var(--color-sb-ev-peri); }
+.twc-kind--0 { background: var(--color-sb-tomato); } .twc-kind--1 { background: var(--color-sb-khaki); }
+.twc-kind--2 { background: var(--color-sb-lime); } .twc-kind--3 { background: var(--color-sb-blush); }
+.twc-kind--4 { background: var(--color-sb-butter); } .twc-kind--5 { background: var(--color-sb-lilac); }
+.twc-kind--6 { background: var(--color-sb-ev-violet); } .twc-kind--7 { background: var(--color-sb-sky); }
 
 /* Filter pills (canvas .filters .twc-pill): tracked capitals, filled ink when pressed; still 44px targets */
 .twc-choice--filter { padding: 6px 16px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }

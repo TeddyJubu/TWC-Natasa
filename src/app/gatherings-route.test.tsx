@@ -89,6 +89,27 @@ describe("/events", () => {
     expectNoSkippedHeadings();
   });
 
+  it("names a month only when every upcoming event is in it; a list that runs on is Upcoming events, with its span", () => {
+    const [jan, feb, mar] = ["2099-01-10T17:00:00.000Z", "2099-02-10T17:00:00.000Z", "2099-03-10T17:00:00.000Z"];
+    const at = (uid: string, startTime: string) => event(uid, uid, { startTime, endTime: startTime });
+    loaderData = listLoad([at("a", jan), at("b", jan)]);
+    const one = renderPage();
+    expect(h1().textContent).toBe("Program, January");
+    expect(headMeta()).toContain("January 2099");
+    one.unmount();
+    loaderData = listLoad([at("a", jan), at("b", feb), at("c", mar)]);
+    const many = renderPage();
+    expect(h1().textContent).toBe("Upcoming events");
+    expect(headMeta()).toContain("January 2099 to March 2099");
+    expect(headMeta()).not.toContain("Month");
+    many.unmount();
+    // Twelve of fourteen loaded, all in January: the other two may not be, so no month is claimed.
+    loaderData = listLoad([at("a", jan), at("b", jan)], 14);
+    renderPage();
+    expect(h1().textContent).toBe("Upcoming events");
+    expect(headMeta()).toContain("From January 2099");
+  });
+
   it("keeps the filters in the URL and drops defaults; the view toggle reads List / Calendar", () => {
     expect(parseGatheringsSearch({ tab: "upcoming", view: "grid", month: "2026-13", q: "  ", category: "Coffee" })).toEqual({ category: "Coffee" });
     expect(parseGatheringsSearch({ tab: "past", view: "calendar", month: "2026-12", q: "brunch", business: "cafe" }))

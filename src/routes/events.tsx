@@ -8,7 +8,7 @@ import {
 } from "@/features/cal/events-ui";
 import { Experiences } from "@/app/canvas/Experiences";
 import { Icon } from "@/app/layout/twc";
-import { openingMonth, parseGatheringsSearch, type GatheringsSearch, type GatheringsView } from "@/features/cal/event-state";
+import { openingMonth, parseGatheringsSearch, upcomingSpan, type GatheringsSearch, type GatheringsView } from "@/features/cal/event-state";
 import { calEventsFn } from "@/features/cal/fns";
 import { calEventsQuery, calMonthQuery, calNextQuery, gridMonths, useGridEvents, type EventsParams, type MonthFilters } from "@/features/cal/queries";
 import { CLUB_CALENDAR_GOOGLE, CLUB_CALENDAR_ICAL, monthKey } from "@/features/cal/time";
@@ -111,9 +111,11 @@ function GatheringsPage() {
   // on a calendar, so the upcoming list is only its tabs and the letter that brings the next date.
   const bare = !calendarView && tab === "upcoming" && next.data?.total === 0;
 
-  // The head says what is on screen: the calendar's month, the past, a search's count, or the program's first month.
-  const firstEvent = !calendarView && tab === "upcoming" && !searching ? events[0] : undefined;
-  const programMonth = firstEvent ? monthKey(firstEvent.startTime, firstEvent.timeZone) : undefined;
+  // The head says what is on screen: the calendar's month, the past, a search's count, or the program. The program
+  // names a month only when every upcoming event is in it (all of them loaded, all in one month); a list that runs
+  // on is "Upcoming events", with the months it spans.
+  const span = upcomingSpan(!calendarView && tab === "upcoming" && !searching ? events : [], first?.total ?? 0);
+  const programMonth = span?.month;
   const title = calendarView ? (month ? <>Program, <i>{monthName(month)}</i></> : "Program")
     : tab === "past" ? <>Past <i>events</i></>
     : programMonth ? <>Program, <i>{monthName(programMonth)}</i></>
@@ -122,7 +124,9 @@ function GatheringsPage() {
   const meta: [string, string] | null = calendarView ? (month ? ["Month", monthName(month, true)] : null)
     : searching ? (first ? ["Found", first.total === 1 ? "1 event" : `${first.total} events`] : null)
     : tab === "past" ? ["Order", "Most recent first"]
-    : ["Month", programMonth ? monthName(programMonth, true) : "New dates posted as they’re announced"];
+    : programMonth ? ["Month", monthName(programMonth, true)]
+    : span ? ["Dates", span.complete ? `${monthName(span.from, true)} to ${monthName(span.to, true)}` : `From ${monthName(span.from, true)}`]
+    : ["Month", "New dates posted as they’re announced"];
   const clearSearch = () => update({ q: undefined, category: undefined, month: undefined });
 
   return (

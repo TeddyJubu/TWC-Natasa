@@ -10,6 +10,7 @@ import { eventWhen } from "@/features/events/format";
 import { ring, secondaryButton } from "@/app/layout/app-classes";
 import { Chip, EmptySlot, InlineError, Letter, TicketDate } from "@/app/layout/app-ui";
 import { Icon } from "@/app/layout/icons";
+import { placeName } from "@/app/canvas/program";
 import { OutsideRsvpLink } from "@/features/cal/ui";
 import { errorMessage, hoodStyle } from "./helpers";
 import { Locked } from "./shared";
@@ -80,6 +81,8 @@ function Ticket({ ev, plan, color, ready, busy, onChange }: {
   const going = plan?.status === "GOING";
   const maybe = plan?.status === "MAYBE";
   const waiting = !!plan?.waitlisted && !going;
+  // The place's name, a call as "Online": a list never prints a link (the event's page has it for members).
+  const where = placeName(ev.location);
   const named = (verb: string, prep: string) => <>{verb}<span className="sr-only"> {prep} {ev.title}</span></>;
   const seat = (label: string) => (
     <button type="button" disabled={busy || !ready} onClick={() => onChange({ eventId: ev.id, going: true })} className={cn(secondaryButton, "shrink-0")}>
@@ -107,10 +110,11 @@ function Ticket({ ev, plan, color, ready, busy, onChange }: {
         </h4>
         <p className="air-meta">
           <Icon name="map-pin" />
-          <span><span className="sr-only">{when.weekday}, {when.month} {when.day} · </span>{ev.location} · <span className="inline-flex items-center gap-1.5">{color && <span aria-hidden className="size-2 rounded-full bg-(--hood)" style={hoodStyle(color)} />}{ev.neighborhood}</span> · {when.time}</span>
+          <span><span className="sr-only">{when.weekday}, {when.month} {when.day} · </span>{where && `${where} · `}<span className="inline-flex items-center gap-1.5">{color && <span aria-hidden className="size-2 rounded-full bg-(--hood)" style={hoodStyle(color)} />}{ev.neighborhood}</span> · {when.time}</span>
         </p>
+        {ev.membersOnly && <p><Chip>Members only</Chip></p>}
         <div className="air-t-row">
-          {ev.description && <p>{ev.description}</p>}
+          {ev.description && <p className="whitespace-pre-line">{ev.description}</p>}
           {/* Her answer is a state with a quiet way out; an invitation is the only button with a border. */}
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
             {ev.rsvp ? (
@@ -130,13 +134,13 @@ function Ticket({ ev, plan, color, ready, busy, onChange }: {
             ) : maybe ? (
               <>
                 <Chip>Maybe</Chip>
-                {ev.full ? joinWaitlist("Join the waitlist") : seat("I’m going")}
+                {ev.full ? joinWaitlist("Join the waitlist") : seat("Going")}
                 {cantMake}
               </>
             ) : ev.full ? (
               joinWaitlist("Full · Join the waitlist")
             ) : (
-              seat("Save my seat")
+              seat("Going")
             )}
           </div>
         </div>
