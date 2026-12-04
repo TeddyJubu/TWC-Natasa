@@ -149,6 +149,18 @@ describe("/calendar", () => {
     queryClient.clear();
   });
 
+  it("a refresh that fails keeps the month's events on screen under the banner", async () => {
+    installDomStubs();
+    const queryClient = new QueryClient();
+    for (const [key, data] of seed) queryClient.setQueryData(key, data, { updatedAt: 1 }); // old enough to refetch on mount
+    fake.results = Array.from({ length: 12 }, () => new Error("The calendar isn’t responding."));
+    render(<QueryClientProvider client={queryClient}><Page /></QueryClientProvider>);
+    await screen.findByText("We couldn’t load the calendar right now.");
+    expect(screen.getAllByRole("link", { name: /Coffee Connections/ }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/No events in/)).toBeNull();
+    queryClient.clear();
+  });
+
   it("anyone not yet a member keeps the public calendar", () => {
     renderWithQueries(<Page />, [
       [["viewer"], { signedIn: true, member: false, admin: false }],

@@ -101,7 +101,7 @@ function CalendarPage() {
             {month
               ? <MonthCalendar month={month} events={cal.events} onMonthChange={setMonth} going={going} hideTitle next={loaded && !ahead.isPending ? ahead.data?.events[0] ?? null : undefined} />
               : <MonthCalendarPlaceholder month={thisMonth} />}
-            {cal.isError ? null : cal.isPending ? <p role="status" className="mt-8 text-sm text-app-muted">Loading events…</p>
+            {cal.isPending ? <p role="status" className="mt-8 text-sm text-app-muted">Loading events…</p>
               : events.length > 0 && <div className="mt-10"><h2 className="sr-only">This month’s events</h2><EventList events={events} going={going} /></div>}
             {canRsvp && (
               <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app" className="mt-14 max-w-3xl">

@@ -98,7 +98,7 @@ export const adminCalWaitlistQuery = (uid: string) =>
   queryOptions({ queryKey: ["cal", "admin", "waitlist", uid], queryFn: () => adminCalWaitlistFn({ data: { uid } }) });
 /** A signed-in member's own answer on the event page. Under ["rsvps"], so every RSVP change refreshes it. */
 export const memberEventRsvpQuery = (eventUid: string) =>
-  queryOptions({ queryKey: ["rsvps", "event", eventUid], queryFn: () => memberEventRsvpFn({ data: { eventId: eventUid } }) });
+  queryOptions({ queryKey: ["rsvps", "event", eventUid], queryFn: () => memberEventRsvpFn({ data: { eventId: eventUid } }), retry: ONCE });
 export const adminCalBookingsQuery = (params: { status: BookingStatusFilter; skip: number; business?: string }) =>
   queryOptions({ queryKey: ["cal", "admin", "bookings", params], queryFn: () => adminCalBookingsFn({ data: params }) });
 export const adminCalEventTypesQuery = (business?: string) =>

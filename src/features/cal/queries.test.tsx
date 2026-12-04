@@ -8,7 +8,7 @@ vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).
 
 import { fake } from "@/test/fake-fns";
 import {
-  calEventQuery, calEventsQuery, calEventTypeQuery, calEventTypesQuery, calNextQuery, calProgramQuery, calSlotsQuery, memberEventsQuery, useGridEvents,
+  calEventQuery, calEventsQuery, calEventTypeQuery, calEventTypesQuery, calNextQuery, calProgramQuery, calSlotsQuery, memberEventRsvpQuery, memberEventsQuery, useGridEvents,
 } from "./queries";
 
 const clients: QueryClient[] = [];
@@ -30,6 +30,7 @@ describe("a page's Cal reads, when Cal isn't answering", () => {
     ["the appointments (/book)", () => calEventTypesQuery()],
     ["one appointment (/book/<type>)", () => calEventTypeQuery("intro")],
     ["its open times", () => calSlotsQuery({ eventTypeId: 1, start: "2026-12-01", end: "2026-12-31", timeZone: "America/New_York" })],
+    ["a member's own RSVP on an event page", () => memberEventRsvpQuery("e1")],
   ])("%s: the first failure is the error, with no silent retry behind a skeleton", async (_name, options) => {
     fake.results = down();
     const { result } = renderHook(() => useQuery(options() as ReturnType<typeof calEventTypesQuery>), { wrapper: wrapper() });
