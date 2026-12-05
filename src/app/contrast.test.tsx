@@ -328,6 +328,18 @@ describe("focus rings", () => {
   const styles = read("styles.css"), pub = read("app/twc-public.css"), sections = read("app/twc-sections.css"), app = read("app/twc-app.css");
   const sb: Record<string, string> = Object.fromEntries([...styles.matchAll(/--color-sb-([\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map((m) => [m[1], m[2].toLowerCase()]));
   const RING = 3;
+  /** Splits a stylesheet into what is inside its `@layer <name> { … }` blocks (matched brace for brace) and the rest. */
+  const layered = (css: string, name: string): [string, string] => {
+    let inside = "", outside = "", at = 0;
+    for (let open = css.indexOf(`@layer ${name} {`); open !== -1; open = css.indexOf(`@layer ${name} {`, at)) {
+      outside += css.slice(at, open);
+      let depth = 0, i = css.indexOf("{", open);
+      for (; i < css.length; i++) { if (css[i] === "{") depth++; else if (css[i] === "}" && --depth === 0) break; }
+      inside += css.slice(css.indexOf("{", open) + 1, i);
+      at = i + 1;
+    }
+    return [inside, outside + css.slice(at)];
+  };
 
   it("the chosen booking day (an ink fill) takes a paper ring, inset on the ink", () => {
     expect(pub).toMatch(/\.twc-daypick button\[aria-pressed="true"\] \{[^}]*background: var\(--color-sb-ink\);/);
@@ -356,9 +368,13 @@ describe("focus rings", () => {
   it("the rule that hides the ring on focus targets is layered with the kit's rings, so a target's own ring (the feed post) wins", () => {
     // Components, not base: in base the public kit's `:where(.twc-page) :focus-visible` ring would come back on the
     // h1 that route focus lands on; in components its id outranks that ring, and the utilities layer outranks it.
-    expect(styles).toMatch(/@layer components \{\s*#main \[tabindex="-1"\]:focus \{ outline: none; \}\s*\}/);
-    expect(styles.replace(/@layer components \{[^}]*\}\s*\}/g, "")).not.toMatch(/#main \[tabindex="-1"\]:focus/);
-    expect(read("app/twc.css")).toMatch(/@layer components \{[\s\S]*:where\(\.twc-page\) :focus-visible \{ outline:/);
+    const hide = /#main \[tabindex="-1"\]:focus \{ outline: none; \}/, kit = /:where\(\.twc-page\) :focus-visible \{ outline:/;
+    const [inside, outside] = layered(styles, "components");
+    expect(inside).toMatch(hide);
+    expect(outside).not.toMatch(/#main \[tabindex="-1"\]:focus/);
+    const [kitInside, kitOutside] = layered(read("app/twc.css"), "components");
+    expect(kitInside).toMatch(kit);
+    expect(kitOutside).not.toMatch(kit);
     expect(read("features/feed/FeedPost.tsx")).toMatch(/<article ref=\{self\} tabIndex=\{-1\} className=\{cn\("air-entry", ring\)\}/);
   });
 });
