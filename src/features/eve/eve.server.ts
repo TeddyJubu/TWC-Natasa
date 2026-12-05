@@ -100,7 +100,7 @@ export const eveCatalog = () => Object.entries(EVE_OPERATIONS).map(([name, { kin
 
 export function propose({ db, actor }: Ctx, name: unknown, input: unknown, now = Date.now()): { proposalId: string; status: "waiting_for_admin" } {
   const me = requireAdmin(db, actor);
-  operation(name, "write");
+  operation(name, "write").check?.(input);
   const text = JSON.stringify(input ?? {});
   if (text.length > MAX_INPUT) throw new AccessError("That change is too large.", 400);
   const id = randomUUID();

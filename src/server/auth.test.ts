@@ -55,6 +55,12 @@ describe("email + password", () => {
     expect(linkIn(sent[0].text).startsWith(`${APP}/api/auth/verify-email?token=`)).toBe(true);
   });
 
+  it("cuts a name longer than the profile holds instead of failing the sign-up", async () => {
+    const id = await signUp("rosa@x.test", `${"R".repeat(119)}🌹 Diaz`);
+    expect(row<{ full_name: string }>(`select full_name from profiles where id = ?`, id).full_name).toBe(`${"R".repeat(119)}🌹`);
+    expect(row<{ name: string }>(`select name from "user" where id = ?`, id).name).toBe(`${"R".repeat(119)}🌹`);
+  });
+
   it("requires the email to be verified before signing in, then sets an httpOnly session cookie", async () => {
     await signUp("rosa@x.test");
     expect((await signIn("rosa@x.test", "correct horse")).status).toBe(403);
@@ -130,6 +136,50 @@ describe("email + password", () => {
     expect(statuses.slice(0, 10)).toEqual(Array(10).fill(200));
     expect(statuses[10]).toBe(429);
   }, 30_000); // every refused attempt still hashes a password
+});
+
+// A-01: Better Auth shares the app's one connection. With adapter transactions on, a sign-up held one open across
+// the password hash, another request's write joined it, and a failed sign-up rolled both back.
+describe("one connection, two requests", () => {
+  const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const message = (n: number) =>
+    db.prepare("insert into inbox_messages (kind, name, email, topic, message) values ('contact', 'Ada', 'ada@x.test', 'Membership', ?)").run(`message ${n}`);
+
+  /** Stores a message on every turn of the event loop until the sign-up settles, as other requests would. */
+  async function writeDuring(signUp: Promise<unknown>) {
+    let settled = false;
+    const outcome = signUp.then(() => "ok", () => "failed").finally(() => { settled = true; });
+    let written = 0;
+    let sawTransaction = false;
+    while (!settled) {
+      sawTransaction ||= db.isTransaction;
+      message(written++);
+      await tick();
+    }
+    return { outcome: await outcome, written, sawTransaction };
+  }
+  const stored = () => row<{ n: number }>("select count(*) as n from inbox_messages").n;
+
+  it("a sign-up that fails after hashing the password takes no other request's write with it", async () => {
+    db.exec(`create trigger test_no_account before insert on account begin select raise(abort, 'no account today'); end`);
+    const { outcome, written, sawTransaction } = await writeDuring(
+      auth.api.signUpEmail({ body: { email: "rosa@x.test", password: "correct horse", name: "Rosa Diaz" } }),
+    );
+    expect(outcome).toBe("failed");
+    expect(written).toBeGreaterThan(1); // the hash takes several turns, so some writes fell inside the sign-up
+    expect(stored()).toBe(written);
+    expect(sawTransaction).toBe(false);
+  });
+
+  it("a sign-up that succeeds never holds a transaction another request could join", async () => {
+    const { outcome, written, sawTransaction } = await writeDuring(
+      auth.api.signUpEmail({ body: { email: "rosa@x.test", password: "correct horse", name: "Rosa Diaz" } }),
+    );
+    expect(outcome).toBe("ok");
+    expect(sawTransaction).toBe(false);
+    expect(stored()).toBe(written);
+    expect(row(`select count(*) as n from "user" where email = 'rosa@x.test'`)).toEqual({ n: 1 });
+  });
 });
 
 describe("rate-limit buckets behind Cloudflare → Caddy", () => {

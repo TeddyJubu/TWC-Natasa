@@ -2,11 +2,13 @@
 // server), and the public POST.
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { postApi } from "@/app/api";
-import { adminFormResponsesFn, deleteAdminFormFn, formResponsesCsvFn, saveAdminFormFn, setFormOpenFn, type SaveAdminFormInput } from "./fns";
+import { adminFormResponsesFn, deleteAdminFormFn, formResponsesCsvFn, saveAdminFormFn, setFormOpenFn } from "./fns";
+import type { AdminForm } from "./forms.server";
+import { isFormChanged, untouched, type CreateFormInput, type FormFields, type FormPatch } from "./patch";
 import type { Answers } from "./schema";
 
 export type { AdminForm, AdminFormResponse, PublicForm } from "./forms.server";
-export type { SaveAdminFormInput };
+export type { CreateFormInput, FormPatch };
 
 /** Every form with its answer count and newest answers. */
 export const adminFormResponsesQuery = queryOptions({ queryKey: ["admin", "form-responses"], queryFn: () => adminFormResponsesFn() });
@@ -21,10 +23,39 @@ export function useSetFormOpen() {
   });
 }
 
+export function useCreateAdminForm() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: CreateFormInput) => saveAdminFormFn({ data }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "form-responses"] }),
+  });
+}
+
+export type FormChange = { base: AdminForm; patch: FormPatch };
+
+/**
+ * Saves `patch` over a form as this admin last saw it (`base`), sending only those fields and that version. If the
+ * form has moved on since (another tab, another admin, the assistant), the server refuses the version; then the
+ * latest form is read, and the save goes again only if none of the fields in `patch` changed in between, so it can
+ * undo nobody's work. If one did, the refusal stands (FORM_CHANGED) and the list holds the latest form.
+ */
 export function useSaveAdminForm() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: SaveAdminFormInput) => saveAdminFormFn({ data }),
+    mutationFn: async ({ base, patch }: FormChange) => {
+      const fields = Object.keys(patch) as (keyof FormFields)[];
+      let version = base.version;
+      for (let again = 0; ; again++) {
+        try {
+          return await saveAdminFormFn({ data: { ...patch, id: base.id, expected_version: version } });
+        } catch (error) {
+          if (!isFormChanged(error) || again === 2) throw error;
+          const latest = (await qc.fetchQuery({ ...adminFormResponsesQuery, staleTime: 0 })).find((f) => f.id === base.id);
+          if (!latest || !untouched(base, latest, fields)) throw error;
+          version = latest.version;
+        }
+      }
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "form-responses"] }),
   });
 }

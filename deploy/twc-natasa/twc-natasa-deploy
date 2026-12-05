@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
 # Deploys GitHub main to /opt/twc-natasa: runs every 5 min (twc-natasa-deploy.timer).
 # Gate: frozen install -> typecheck -> tests -> build. A failing gate leaves the running site alone.
+# Install and build get a second try after a pause (a registry hiccup or a killed worker is not the commit's fault).
 # A failed deploy emails the admins the commit and the failing step (twc-natasa-alert), once per commit.
+#
+# The TWC_* settings exist for the tests (src/app/deploy-scripts.test.ts), which point every path into a scratch
+# folder and put fake git, bun, systemctl and curl on TWC_PATH. The timer's unit sets none of them.
 set -Eeuo pipefail
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH=${TWC_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
 
-readonly REPO=/opt/twc-natasa BRANCH=main
-readonly STATE_DIR=/var/lib/twc-natasa-deploy
+readonly REPO=${TWC_REPO:-/opt/twc-natasa} BRANCH=main
+readonly STATE_DIR=${TWC_STATE_DIR:-/var/lib/twc-natasa-deploy}
 readonly DEPLOYED_SHA_FILE="$STATE_DIR/deployed-sha" FAILED_SHA_FILE="$STATE_DIR/failed-sha"
-readonly DB=/var/lib/twc-natasa/data/twc.db BACKUPS=/var/backups/twc-natasa
-readonly HEALTH_URL=http://172.18.0.1:8788/healthz
+readonly DB=${TWC_DB:-/var/lib/twc-natasa/data/twc.db} BACKUPS=${TWC_BACKUPS:-/var/backups/twc-natasa}
+readonly HEALTH_URL=${TWC_HEALTH_URL:-http://172.18.0.1:8788/healthz}
+readonly LOCK_DIR=${TWC_LOCK_DIR:-/run/lock} ALERT=${TWC_ALERT:-/usr/local/sbin/twc-natasa-alert}
+readonly RETRY_PAUSE=${TWC_RETRY_PAUSE:-30}
 
 umask 027
 mkdir -p "$STATE_DIR"
-exec 9>/run/lock/twc-natasa-deploy.lock
+exec 9>"$LOCK_DIR/twc-natasa-deploy.lock"
 flock -n 9 || { echo "another deployment is running"; exit 0; }
 cd "$REPO"
 
@@ -22,7 +28,7 @@ cd "$REPO"
 alert_once() {
   local marker="$STATE_DIR/$1" subject=$2 body=$3
   [[ -e $marker ]] && return 0
-  if /usr/local/sbin/twc-natasa-alert "$subject" <<< "$body"; then
+  if "$ALERT" "$subject" <<< "$body"; then
     touch "$marker"
   else
     echo "the alert email did not go out; trying again next run" >&2
@@ -53,7 +59,7 @@ deployed_sha="$(sed -n 1p "$DEPLOYED_SHA_FILE" 2>/dev/null || true)"
 # ponytail: a broken commit is tried once, not every 5 minutes; the next push retries.
 [[ "$(sed -n 1p "$FAILED_SHA_FILE" 2>/dev/null || true)" == "$remote_sha" ]] && { echo "skipping failed $remote_sha"; exit 0; }
 # One heavy job at a time on this small VPS (README: "Adding a project to the VPS").
-exec 8>/run/lock/vps-heavy.lock; flock -w 900 8 || { echo "VPS busy, trying again next run"; exit 0; }
+exec 8>"$LOCK_DIR/vps-heavy.lock"; flock -w 900 8 || { echo "VPS busy, trying again next run"; exit 0; }
 
 restarted=
 # Marks the commit failed and emails the admins; an email that doesn't go out is logged and never hides the failure.
@@ -62,7 +68,7 @@ fail() {
   [[ -n $restarted ]] && site="twc-natasa.service was restarted on this commit, so the site may be down: README \"Rollback\"."
   echo "$remote_sha" > "$FAILED_SHA_FILE"
   echo "deploy of $remote_sha FAILED at: $1" >&2
-  /usr/local/sbin/twc-natasa-alert "Deploy of ${remote_sha:0:7} failed: $1" <<EOF || echo "the failure email did not go out" >&2
+  "$ALERT" "Deploy of ${remote_sha:0:7} failed: $1" <<EOF || echo "the failure email did not go out" >&2
 The deploy of commit $remote_sha failed on $(hostname).
 https://github.com/teddyjubu/twc-natasa/commit/$remote_sha
 
@@ -74,12 +80,24 @@ What happened: journalctl -u twc-natasa-deploy -n 200
 This commit isn't tried again; the next push to main is.
 EOF
 }
-trap 'fail "$BASH_COMMAND"' ERR
+# The failing step is the command that failed, or the step a function names for itself.
+step=
+trap 'fail "${step:-$BASH_COMMAND}"' ERR
+# Runs a step, and once more after a pause if it fails. Typecheck and tests are not run through this: their answer
+# is about the commit, and a second run would only hide a flaky test.
+twice() {
+  "$@" && return 0
+  echo "'$*' failed; trying once more in ${RETRY_PAUSE}s" >&2
+  sleep "$RETRY_PAUSE"
+  step="$* (tried twice)"
+  "$@" || return 1
+  step=
+}
 git merge --ff-only "origin/$BRANCH"
-bun install --frozen-lockfile
+twice bun install --frozen-lockfile
 bun run typecheck
 bun run test
-bun run build
+twice bun run build
 # The app runs as www-data: it reads everything, writes nothing here. Two commands, so either failing stops the deploy.
 chgrp -R www-data .
 chmod -R g+rX,o-rwx .
