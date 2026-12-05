@@ -2,16 +2,44 @@
 
 type Zoned = { iso: string; timeZone: string; locale?: string };
 
+// None of these helpers throws (audit A-43): a date that isn't one gives "" (or [] for a grid), a locale Intl refuses
+// is read as the browser's, and a zone it refuses as UTC, so a bad value from an address or Cal never ends a page.
+/** Intl's formatter: the default locale where it refuses the locale, then UTC where it refuses the zone. */
+function formatter(locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  for (const [l, o] of [[locale, options], [undefined, options], [undefined, { ...options, timeZone: "UTC" }]] as const) {
+    try {
+      return new Intl.DateTimeFormat(l, o);
+    } catch {
+      continue;
+    }
+  }
+  return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" });
+}
+const realDate = (y: number, m: number, d: number) => {
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+};
+/** An instant, or null: a date Date.parse would roll over (Feb 30 into March) isn't one. */
+const instant = (iso: string): number | null => {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const day = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  return day && !realDate(+day[1], +day[2], +day[3]) ? null : ms;
+};
+
+// Machine-readable parts: Gregorian with Latin digits, whatever locale a fallback lands on.
 const parts = (ms: number, timeZone: string) => {
-  const out = new Intl.DateTimeFormat("en-US", {
-    timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  const out = formatter("en-US", {
+    calendar: "gregory", numberingSystem: "latn", timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
   }).formatToParts(ms);
   return Object.fromEntries(out.map((p) => [p.type, p.value])) as Record<"year" | "month" | "day" | "hour" | "minute" | "second", string>;
 };
 
-/** The calendar day an instant falls on in `timeZone`, as YYYY-MM-DD. */
+/** The calendar day an instant falls on in `timeZone`, as YYYY-MM-DD ("" for a date that isn't one). */
 export function dayKey(iso: string, timeZone: string): string {
-  const p = parts(Date.parse(iso), timeZone);
+  const ms = instant(iso);
+  if (ms === null) return "";
+  const p = parts(ms, timeZone);
   return `${p.year}-${p.month}-${p.day}`;
 }
 export const monthKey = (iso: string, timeZone: string) => dayKey(iso, timeZone).slice(0, 7);
@@ -23,23 +51,32 @@ const wallMs = (ms: number, timeZone: string) => {
 
 /** A `datetime-local` value read in `timeZone`, as a UTC ISO string; null if malformed. */
 export function wallToIso(local: string, timeZone: string): string | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2})?$/.exec(local);
-  if (!m) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(local);
+  if (!m || !realDate(+m[1], +m[2], +m[3]) || +m[4] > 23 || +m[5] > 59 || +(m[6] ?? 0) > 59) return null;
   const target = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
   let t = target - (wallMs(target, timeZone) - target);
   t += target - wallMs(t, timeZone); // a second pass settles a guess that landed across a DST change
-  return new Date(t).toISOString();
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
 }
-/** The inverse, for a `datetime-local` default. */
-export const isoToWall = (iso: string, timeZone: string) => new Date(wallMs(Date.parse(iso), timeZone)).toISOString().slice(0, 16);
+/** The inverse, for a `datetime-local` default ("" for a date that isn't one). */
+export const isoToWall = (iso: string, timeZone: string) => {
+  const ms = instant(iso);
+  return ms === null ? "" : new Date(wallMs(ms, timeZone)).toISOString().slice(0, 16);
+};
 
-export const formatDay = ({ iso, timeZone, locale }: Zoned) =>
-  new Intl.DateTimeFormat(locale, { timeZone, weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(Date.parse(iso));
-export const formatTime = ({ iso, timeZone, locale }: Zoned) =>
-  new Intl.DateTimeFormat(locale, { timeZone, hour: "numeric", minute: "2-digit" }).format(Date.parse(iso));
+export const formatDay = ({ iso, timeZone, locale }: Zoned) => {
+  const ms = instant(iso);
+  return ms === null ? "" : formatter(locale, { timeZone, weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(ms);
+};
+export const formatTime = ({ iso, timeZone, locale }: Zoned) => {
+  const ms = instant(iso);
+  return ms === null ? "" : formatter(locale, { timeZone, hour: "numeric", minute: "2-digit" }).format(ms);
+};
 /** "EST", "GMT+1": the short label for this zone at this instant. */
 export function zoneLabel({ iso, timeZone, locale }: Zoned) {
-  const part = new Intl.DateTimeFormat(locale, { timeZone, timeZoneName: "short" }).formatToParts(Date.parse(iso)).find((p) => p.type === "timeZoneName");
+  const ms = instant(iso);
+  if (ms === null) return timeZone;
+  const part = formatter(locale, { timeZone, timeZoneName: "short" }).formatToParts(ms).find((p) => p.type === "timeZoneName");
   return part?.value ?? timeZone;
 }
 
@@ -66,6 +103,7 @@ export function firstWeekday(locale?: string): number {
 
 /** The YYYY-MM-DD cells of a month grid (whole weeks), starting on `weekStart`. */
 export function monthCells(month: string, weekStart: number): string[] {
+  if (!isMonth(month)) return [];
   const [y, m] = month.split("-").map(Number);
   const first = new Date(Date.UTC(y, m - 1, 1));
   const lead = (first.getUTCDay() - weekStart + 7) % 7;
@@ -73,7 +111,9 @@ export function monthCells(month: string, weekStart: number): string[] {
   const count = Math.ceil((lead + days) / 7) * 7;
   return Array.from({ length: count }, (_, i) => new Date(Date.UTC(y, m - 1, 1 - lead + i)).toISOString().slice(0, 10));
 }
+/** The month `by` months on; a value that isn't a month comes back as it was. */
 export function shiftMonth(month: string, by: number): string {
+  if (!isMonth(month) || !Number.isInteger(by)) return month;
   const [y, m] = month.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7);
 }
@@ -88,7 +128,10 @@ export const browserTimeZone = () => new Intl.DateTimeFormat().resolvedOptions()
 
 type CalendarEntry = { uid: string; title: string; description?: string | null; location?: string | null; startTime: string; endTime: string; url?: string; cancelled?: boolean };
 
-const icsDate = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+const icsDate = (iso: string) => {
+  const ms = instant(iso);
+  return ms === null ? "" : new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+};
 const icsText = (value: string) => value.replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
 /** RFC 5545 folds lines at 75 octets; a code point is never split. */
 function fold(line: string) {
@@ -108,13 +151,15 @@ function fold(line: string) {
 /**
  * The one ICS writer: the single-event download (buildIcs) and the members' feed (/api/calendar/<token>.ics). A
  * cancelled event stays in, marked STATUS:CANCELLED with "Cancelled: " before its title, since not every app shows the status.
+ * An entry whose start or end isn't a date is left out, never written with an empty DTSTART.
  */
 export function buildCalendar(entries: CalendarEntry[], { name, now = new Date() }: { name?: string; now?: Date } = {}): string {
   const stamp = icsDate(now.toISOString());
+  const valid = entries.filter((entry) => instant(entry.startTime) !== null && instant(entry.endTime) !== null);
   const lines = [
     "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//The Women's Collective//Gatherings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
     ...(name ? [`X-WR-CALNAME:${icsText(name)}`, "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"] : []),
-    ...entries.flatMap((entry) => [
+    ...valid.flatMap((entry) => [
       "BEGIN:VEVENT", `UID:${entry.uid}@thewomenscollective.club`, `DTSTAMP:${stamp}`,
       `DTSTART:${icsDate(entry.startTime)}`, `DTEND:${icsDate(entry.endTime)}`, `SUMMARY:${icsText(entry.cancelled ? `Cancelled: ${entry.title}` : entry.title)}`,
       ...(entry.cancelled ? ["STATUS:CANCELLED"] : []),
@@ -124,7 +169,7 @@ export function buildCalendar(entries: CalendarEntry[], { name, now = new Date()
       "END:VEVENT",
     ]),
     // RFC 5545 wants at least one component: with no events (a healthy, empty feed) a UTC time zone stands in.
-    ...(entries.length ? [] : ["BEGIN:VTIMEZONE", "TZID:UTC", "BEGIN:STANDARD", "DTSTART:19700101T000000", "TZOFFSETFROM:+0000", "TZOFFSETTO:+0000", "END:STANDARD", "END:VTIMEZONE"]),
+    ...(valid.length ? [] : ["BEGIN:VTIMEZONE", "TZID:UTC", "BEGIN:STANDARD", "DTSTART:19700101T000000", "TZOFFSETFROM:+0000", "TZOFFSETTO:+0000", "END:STANDARD", "END:VTIMEZONE"]),
     "END:VCALENDAR",
   ];
   return `${lines.map(fold).join("\r\n")}\r\n`;
@@ -133,7 +178,9 @@ export function buildCalendar(entries: CalendarEntry[], { name, now = new Date()
 export const buildIcs = (entry: CalendarEntry, now = new Date()): string => buildCalendar([entry], { now });
 
 export function googleCalendarUrl(entry: CalendarEntry): string {
-  const params = new URLSearchParams({ action: "TEMPLATE", text: entry.title, dates: `${icsDate(entry.startTime)}/${icsDate(entry.endTime)}` });
+  const params = new URLSearchParams({ action: "TEMPLATE", text: entry.title });
+  const [start, end] = [icsDate(entry.startTime), icsDate(entry.endTime)];
+  if (start && end) params.set("dates", `${start}/${end}`);
   if (entry.description) params.set("details", entry.description.slice(0, 1200));
   if (entry.location) params.set("location", entry.location);
   return `https://calendar.google.com/calendar/render?${params}`;

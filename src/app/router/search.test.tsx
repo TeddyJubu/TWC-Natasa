@@ -16,12 +16,9 @@ const BAD = { not: "a value" };
 
 /**
  * Routes whose validateSearch still leaves a bad value in place. The fix returns every known key, undefined when
- * the value is bad, and takes the route off this list (C-4 did the sign-in, form and admin-form routes; E-16 does these).
+ * the value is bad, and takes the route off this list (C-4 did the sign-in, form and admin-form routes; E-16 the event routes).
  */
-const STILL_KEEP_BAD_VALUES = new Set([
-  "/events", "/events_/$slug", "/embed/events", "/book", "/book_/$eventType", "/booking/$uid", "/_authenticated/calendar",
-  "/_authenticated/_admin/admin_/events/new",
-]);
+const STILL_KEEP_BAD_VALUES = new Set<string>([]);
 
 const router = getRouter();
 type Route = { id: string; fullPath: string; options: { validateSearch?: (raw: Record<string, unknown>) => Record<string, unknown> } };
