@@ -99,7 +99,9 @@ export function adminReviews({ db, actor }: Ctx): AdminReview[] {
 export function markReviewDone({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
   if (!isObject(input)) throw bad("review");
-  db.prepare("update member_reviews set status = 'done' where id = ?").run(str(input.id, "review", 64));
+  if (db.prepare("update member_reviews set status = 'done' where id = ?").run(str(input.id, "review", 64)).changes === 0) {
+    throw new AccessError("We couldn’t find that review. It may have been removed; reload the page.", 404);
+  }
 }
 
 // ---------- The token holder ----------

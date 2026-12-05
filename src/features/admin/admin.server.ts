@@ -35,6 +35,9 @@ export type AdminBooking = Booking;
 /** Someone who saved a seat: admin-only (the email especially). */
 const STATUSES = ["pending", "approved", "declined"] as const;
 
+/** The 404 for a write whose id matches no row: without it the write would report success and change nothing. */
+const noSuch = (what: string) => new AccessError(`We couldn’t find that ${what}. It may have been removed; reload the page.`, 404);
+
 export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   requireAdmin(db, actor);
   const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate"> & { answers: string })[];
@@ -168,7 +171,7 @@ export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
   if (!isObject(input)) throw bad("booking");
   const status = oneOf(input.status, ["requested", "confirmed", "declined"] as const, "status");
-  db.prepare("update headshot_bookings set status = ? where id = ?").run(status, str(input.id, "booking", 64));
+  if (db.prepare("update headshot_bookings set status = ? where id = ?").run(status, str(input.id, "booking", 64)).changes === 0) throw noSuch("headshot request");
 }
 
 function neighborhoodFields(input: unknown, withSlug: boolean) {
@@ -196,7 +199,8 @@ export function updateNeighborhood({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
   const n = neighborhoodFields(input, false);
   const slug = str((input as Record<string, unknown>).slug, "slug", 100);
-  db.prepare("update neighborhoods set name = ?, color = ?, sort_order = ?, active = ? where slug = ?").run(n.name, n.color, n.sort_order, n.active ? 1 : 0, slug);
+  const saved = db.prepare("update neighborhoods set name = ?, color = ?, sort_order = ?, active = ? where slug = ?").run(n.name, n.color, n.sort_order, n.active ? 1 : 0, slug);
+  if (saved.changes === 0) throw noSuch("neighborhood");
 }
 
 /**
@@ -241,7 +245,7 @@ export function adminInbox({ db, actor }: Ctx): InboxMessage[] {
 export function archiveMessage({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
   if (!isObject(input)) throw bad("message");
-  db.prepare("update inbox_messages set status = 'archived' where id = ?").run(str(input.id, "message", 64));
+  if (db.prepare("update inbox_messages set status = 'archived' where id = ?").run(str(input.id, "message", 64)).changes === 0) throw noSuch("message");
 }
 
 // ---------- Notes (migration 0006, CRM-055) ----------
