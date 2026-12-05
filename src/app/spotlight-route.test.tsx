@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { expectTied } from "@/test/field-errors";
 import { isNotFound } from "@tanstack/react-router";
 import { renderWithQueries } from "@/test/dom";
