@@ -1,18 +1,22 @@
 name: check
 
-# Pull requests, pushes to any branch, and main itself: the server pulls and builds main, so main gets its own verdict.
+# Pull requests, and pushes to main: the server pulls and builds main, so main gets its own verdict. A branch with a
+# pull request is checked by its pull_request event only: a push run beside it would be a second run of the required
+# check, and a cancelled duplicate blocks the merge.
 on:
   pull_request:
   push:
+    branches: [main]
 
 permissions:
   contents: read
 
-# One run per branch: a push and its pull_request event share the group, so the older one is cancelled. A push to
-# main gets a group of its own (its run id) instead: a shared group holds one running and one waiting run, so a
-# third merge would drop the second's check, and every merged commit keeps its own result.
+# One run per pull request, keyed by its number (two forks can share a branch name): a newer push to it cancels the
+# run of the older head. A push to main gets a group of its
+# own (its run id): a shared group holds one running and one waiting run, so a third merge would drop the second's
+# check, and every merged commit keeps its own result.
 concurrency:
-  group: check-${{ github.ref == 'refs/heads/main' && github.run_id || github.head_ref || github.ref_name }}
+  group: check-${{ github.event_name == 'push' && github.run_id || format('pr-{0}', github.event.pull_request.number) }}
   cancel-in-progress: true
 
 jobs:
