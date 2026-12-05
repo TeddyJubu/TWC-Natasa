@@ -232,14 +232,16 @@ sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
 ```
 
 It prints a random password for the demo accounts once, on your terminal. To choose the password yourself, hand it over
-in the environment, never as an argument: written after `env` or as `--password`, it would sit in the server's process
-list, readable by every user there, for as long as the script runs.
+in the environment, never on the command line. Written there after `env`, it is one of `sudo`'s own arguments, and
+`sudo` stays in the server's process list, readable by every user there, for as long as the script runs; `--password`
+puts it in `node`'s arguments the same way. In bash (`read -s` is not in plain `sh`):
 
-```sh
-read -rs DEMO_PASSWORD && export DEMO_PASSWORD        # type it; nothing is echoed, nothing reaches an argument list
-sudo --preserve-env=DEMO_PASSWORD -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
-  node --experimental-strip-types scripts/seed-demo.ts --confirm
-unset DEMO_PASSWORD
+```bash
+# Type it; nothing is echoed and nothing reaches an argument list. The parentheses keep it out of your own shell
+# afterwards, also when you interrupt the run.
+( read -rs DEMO_PASSWORD && export DEMO_PASSWORD &&
+  sudo --preserve-env=DEMO_PASSWORD -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
+    node --experimental-strip-types scripts/seed-demo.ts --confirm )
 ```
 
 `--confirm` is required whenever the database holds a real account. It refuses to seed twice: `--remove` deletes every
