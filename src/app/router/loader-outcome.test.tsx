@@ -33,8 +33,11 @@ describe("loaded()", () => {
 
   it("on the server, lets a failed read throw, so the page answers 500 as the deploy's smoke expects", async () => {
     vi.stubEnv("SSR", true);
-    await expect(loaded(async () => { throw new Error("server down"); })).rejects.toThrow("server down");
-    vi.unstubAllEnvs();
+    try {
+      await expect(loaded(async () => { throw new Error("server down"); })).rejects.toThrow("server down");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("lets a not-found and a redirect through", async () => {

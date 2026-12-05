@@ -14,8 +14,9 @@ export async function loaded<T>(read: () => Promise<T>): Promise<T | LoadFailed>
   try {
     return await read();
   } catch (error) {
-    if (isNotFound(error) || isRedirect(error) || import.meta.env.SSR) throw error;
+    if (isNotFound(error) || isRedirect(error)) throw error;
     console.warn("[loader] read failed:", error instanceof Error ? error.message : String(error));
+    if (import.meta.env.SSR) throw error;
     return { failed: true };
   }
 }
