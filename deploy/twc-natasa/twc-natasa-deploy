@@ -324,7 +324,12 @@ step=
 # commit without a pin (a revert of the pins) is built with what the server has, and the line says so.
 pinned() { git -C "$REPO" show "$remote_sha:$1" 2>/dev/null || true; }
 want_node="$(pinned .node-version | tr -d '[:space:]')"
-want_bun="$(pinned package.json | sed -n 's/.*"packageManager": *"bun@\([^"]*\)".*/\1/p')"
+# packageManager's value, read with the file's line breaks taken out (JSON lets the value start on the next line); a
+# key whose value can't be read, or a manager other than bun, is a pin that differs.
+manifest="$(pinned package.json | tr -d '\n')"
+manager="$(printf '%s' "$manifest" | sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+want_bun="${manager#bun@}"
+if [[ -z $manager && $manifest == *'"packageManager"'* ]]; then want_bun="(unreadable)"; fi
 have_node="$(node --version || true)" have_bun="$(bun --version || true)"
 echo "toolchain: node $have_node (pinned ${want_node:+v}${want_node:-nothing}), bun $have_bun (pinned ${want_bun:-nothing})"
 step="node $have_node, but the commit pins v$want_node (.node-version)"

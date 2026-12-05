@@ -539,6 +539,25 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(r.out).toContain(`deployed ${SHA}`);
   });
 
+  it("reads a packageManager whose value starts on the next line, and refuses a bun that differs from it", () => {
+    const multiline = ['case "$*" in', `  *"show ${SHA}:package.json") printf '{\\n  "packageManager":\\n    "bun@1.3.4"\\n}\\n'; exit 0 ;;`, "esac", GIT].join("\n");
+    const r = deploy({ git: multiline, bunVersion: "1.4.5" })();
+    expect(r.status).toBe(1);
+    expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: bun 1.4.5, but the commit pins 1.3.4 (package.json packageManager)");
+    expect(calls("bun")).toEqual([]);
+  });
+
+  it("refuses a packageManager it can't read, or one that isn't bun, as a pin that differs", () => {
+    for (const value of ['["bun@1.3.4"]', '"npm@10.0.0"']) {
+      rmSync(join(dir, "alert.log"), { force: true });
+      rmSync(join(dir, "state"), { recursive: true, force: true });
+      const git = ['case "$*" in', `  *"show ${SHA}:package.json") echo '{ "packageManager": ${value} }'; exit 0 ;;`, "esac", GIT].join("\n");
+      const r = deploy({ git })();
+      expect(r.status, value).toBe(1);
+      expect(log("alert"), value).toContain("SUBJECT Deploy of 0123456 failed: bun 1.3.4, but the commit pins ");
+    }
+  });
+
   it("prints the toolchain it builds with, the one the commit pins", () => {
     const r = deploy()();
     expect(r.status, r.out).toBe(0);
