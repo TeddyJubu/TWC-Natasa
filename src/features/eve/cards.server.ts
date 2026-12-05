@@ -188,6 +188,11 @@ const FORM_ROWS: { key: (typeof FORM_FIELDS)[number]; label: string; value: (f: 
   { key: "max_responses", label: "Answer limit", value: (f) => (f.max_responses === null ? "No limit" : String(f.max_responses)) },
   { key: "confirm", label: "Emails a confirmation", value: (f) => yesNo(f.confirm === 1) },
 ];
+/** A question with what its answers are stored under: its key, and each choice's value. A change to either shows. */
+const storedQuestionLine = (q: Question) => {
+  const choices = choicesOf(q).map((choice) => (q.type === "yesno" ? choice.label : `${choice.label} [${choice.value}]`));
+  return `${q.label} (${q.type}, ${q.required ? "required" : "optional"}; key ${q.key})${choices.length ? `: ${choices.join(" / ")}` : ""}`;
+};
 const questionLine = (q: Question) => {
   const choices = choicesOf(q).map((choice) => choice.label);
   return `${q.label} (${q.type}, ${q.required ? "required" : "optional"})${choices.length ? `: ${choices.join(" / ")}` : ""}`;
@@ -600,7 +605,7 @@ export const CARDS = {
       return card(formLabel(before), [
         ...FORM_ROWS.filter((r) => i[r.key] !== undefined).map((r) => row(r.label, r.value(before), r.value(after))),
         ...(i.questions === undefined ? [] : Array.from({ length: Math.max(was.length, now.length) }, (_, n): CardRow[] => [
-          row(`Question ${n + 1}`, was[n] ? questionLine(was[n]) : "None", now[n] ? questionLine(now[n]) : "Removed"),
+          row(`Question ${n + 1}`, was[n] ? storedQuestionLine(was[n]) : "None", now[n] ? storedQuestionLine(now[n]) : "Removed"),
           ...(was[n]?.help || now[n]?.help ? [row(`Question ${n + 1}, help`, was[n]?.help || "None", now[n]?.help || "None")] : []),
         ]).flat()),
       ], {
@@ -608,7 +613,18 @@ export const CARDS = {
         notes: [
           ONLY_LISTED,
           after.slug !== before.slug && `Its old web address, /f/${before.slug}, forwards to the new one.`,
-          i.questions !== undefined && before.answers > 0 && `The ${plural(before.answers, "answer")} already given ${before.answers === 1 ? "is" : "are"} kept: one to a question removed here shows under that question’s key.`,
+          ...(i.questions === undefined || before.answers === 0 ? [] : (() => {
+            // Answers are stored by question key and choice value: one that no longer exists leaves its answers unlabelled.
+            const keys = new Set(now.map((q) => q.key));
+            const gone = was.filter((q) => !keys.has(q.key)).map((q) => `“${q.label}” (key ${q.key})`);
+            const values = new Map(now.map((q) => [q.key, new Set(choicesOf(q).map((choice) => choice.value))]));
+            const lost = was.flatMap((q) => (values.has(q.key) ? choicesOf(q).filter((choice) => !values.get(q.key)!.has(choice.value)).map((choice) => `“${choice.label}” [${choice.value}] of “${q.label}”`) : []));
+            return [
+              `The ${plural(before.answers, "answer")} already given ${before.answers === 1 ? "is" : "are"} kept as stored.`,
+              gone.length > 0 && `No question keeps ${gone.join(", ")}: answers to ${gone.length === 1 ? "it" : "them"} show only under the old key, outside the form’s columns.`,
+              lost.length > 0 && `No choice keeps ${lost.join(", ")}: answers that picked ${lost.length === 1 ? "it" : "them"} show the stored value, not a label.`,
+            ];
+          })()),
           confirm?.note,
         ],
       });

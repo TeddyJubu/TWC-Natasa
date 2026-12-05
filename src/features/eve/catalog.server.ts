@@ -37,7 +37,7 @@ export type EveOperation = {
    * `agreed` is passed at Confirm to a write that reads again what it is about to do after its first `await`: it
    * hands over the card for that, before writing anything, and the call throws if it isn't the card the admin saw.
    */
-  run: (c: Ctx, input: unknown, agreed?: (card: EveCard) => void) => unknown;
+  run: (c: Ctx, input: unknown, agreed?: (card: () => EveCard) => void) => unknown;
 };
 
 const read = (area: string, label: string, input: string, run: EveOperation["run"]): EveOperation => ({ kind: "read", area, label, input, run });
@@ -113,14 +113,22 @@ const OPERATIONS: Record<string, EveOperation> = {
   // (only the fields sent change, a field left out stays as stored) made on the version it names (audit A-03).
   create_event: write("events", "Create an event", `{ event: ${EVENT}, ${BUSINESS} } (new events only: update_event changes an existing one)`, (c, i) => { newEventOnly(i); return cal.saveAdminEvent(c, isObject(i) ? { ...i, uid: undefined } : i); }, { check: newEventOnly }),
   update_event: write("events", "Change an event", `{ uid, version, event: { only the fields that change, from: ${EVENT_FIELDS} }, ${BUSINESS} } (version: the event's version as get_event or list_events gave it; a field left out stays as it is, and null clears description, category, coverImageUrl, location or capacity; a new time or place emails everyone on the event)`,
-    (c, i, agreed) => cal.saveAdminEvent(c, i, agreed && ((about) => agreed(changeCard(isObject(i) ? i : {}, about)))), { notifies: true }),
-  cancel_event: write("events", "Cancel an event", `{ uid, ${BUSINESS} }`, (c, i, agreed) => cal.cancelAdminEvent(c, i, agreed && ((about) => agreed(cancelCard(isObject(i) ? i : {}, about)))), { notifies: true, destructive: true }),
+    (c, i, agreed) => cal.saveAdminEvent(c, i, agreed && ((about) => agreed(() => changeCard(isObject(i) ? i : {}, about)))), { notifies: true }),
+  cancel_event: write("events", "Cancel an event", `{ uid, ${BUSINESS} }`, (c, i, agreed) => cal.cancelAdminEvent(c, i, agreed && ((about) => agreed(() => cancelCard(isObject(i) ? i : {}, about)))), { notifies: true, destructive: true }),
   add_event_rsvp: write("events", "Add or change someone's RSVP", `{ uid, rsvp: { name, email, status: "GOING" | "MAYBE" | "NOT_GOING", plusOnes?, note? }, ${BUSINESS} }`, (c, i) => cal.addAdminRsvp(c, i), { notifies: true }),
   save_appointment_type: write("events", "Create or update an appointment type", `{ eventType: { id?, title, slug, description, lengthInMinutes, seatsPerSlot, showAttendeeInfo, showAvailabilityCount }, ${BUSINESS} }`, (c, i) => cal.saveEventType(c, i)),
   set_headshot_request: write("events", "Confirm or decline a headshot request", `{ id, status: "confirmed" | "declined" }`, (c, i) => admin.setBookingStatus(c, i)),
 
   // Forms
   list_forms: read("forms", "List custom forms with their answers", "{}", (c) => adminFormResponses(c)),
+  // A form's definition without its answers: what update_form needs, however many answers the form has.
+  get_form: read("forms", "Get one custom form's settings, questions and version", "{ id }", (c, i) => {
+    const id = isObject(i) ? i.id : undefined;
+    const form = adminFormResponses(c).find((f) => f.id === id);
+    if (!form) throw new AccessError("That form wasn’t found.", 404);
+    const { responses: _answers, ...definition } = form;
+    return definition;
+  }),
   list_membership_form_state: read("forms", "Show whether Join and Review are open", "{}", (c) => adminFormsState(c)),
   get_form_wording: read("forms", "Read a built-in form's wording", `{ form: "application" | "review" | "contact" | "partnership" }`, (c, i) => adminFormCopy(c, i)),
   // Two operations for the same reason: save_form never takes an id (a new form's missing fields take defaults), and
@@ -128,7 +136,7 @@ const OPERATIONS: Record<string, EveOperation> = {
   // closed form or clear its schedule (audit A-03). Opening and closing stay with set_form_open.
   save_form: write("forms", "Create a custom form", `{ name, slug, intro?, thanks?, closed_message?, open?, one_per_email?, opens_at?, closes_at?, max_responses?, confirm?, questions: [${QUESTION}] } (new forms only: update_form changes an existing one; set_form_open opens or closes one)`,
     (c, i) => { newFormOnly(i); return saveAdminForm(c, isObject(i) ? { ...i, id: undefined } : i); }, { check: newFormOnly }),
-  update_form: write("forms", "Change a custom form", `{ id, expected_version, name?, slug?, intro?, thanks?, closed_message?, one_per_email?, opens_at?, closes_at?, max_responses?, confirm?, questions?: [${QUESTION}] } (expected_version: the form's version as list_forms gave it; send only the fields that change, a field left out stays as it is; questions, when sent, replace the whole list, so send every question that should remain with its key unchanged; null clears opens_at, closes_at or max_responses; set_form_open opens or closes it)`,
+  update_form: write("forms", "Change a custom form", `{ id, expected_version, name?, slug?, intro?, thanks?, closed_message?, one_per_email?, opens_at?, closes_at?, max_responses?, confirm?, questions?: [${QUESTION}] } (expected_version: the form's version as get_form gave it; send only the fields that change, a field left out stays as it is; questions, when sent, replace the whole list, so send every question that should remain with its key and its choices' values unchanged (answers are stored under them); null clears opens_at, closes_at or max_responses; set_form_open opens or closes it)`,
     (c, i) => saveAdminForm(c, i)),
   set_form_open: write("forms", "Open or close a custom form", `{ id, open: boolean, message? }`, (c, i) => setFormOpen(c, i)),
   delete_form: write("forms", "Delete a custom form and all its answers", `{ id }`, (c, i) => deleteAdminForm(c, i), { destructive: true }),

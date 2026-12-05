@@ -657,6 +657,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   const members = visibility === "members";
   if (members && acc.name !== account().name) throw new CalError(OWN_CALENDAR_ONLY, 400, "BAD_REQUEST");
   const body = { ...fields, hidden: visibility !== "public" };
+  // Eve's Confirm: the people counted for the card the admin agreed to are the most this save emails.
   let counted: Awaited<ReturnType<typeof peopleOn>> | undefined;
   if (agreed && uid && before && stored) {
     counted = moves(before, change) ? await peopleOn(db, acc, uid) : nobody;
@@ -684,8 +685,14 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   // With the version this save took, not one read back: a later save's number must not sit on these fields.
   const after = { ...(overtaken ? view({ ...readBack, ...body }) : current), version };
   let notified = 0;
-  if (before && before.status === "SCHEDULED" && current.status === "SCHEDULED" && !isPast(before) && changedFacts(before, current)) {
-    const { people, answered } = counted ?? await peopleOn(db, acc, current.uid).catch(() => nobody);
+  // With a confirmed card, the move it was confirmed on decides, so the save emails no one the card left out.
+  const moved = counted ? counted.people.length > 0 : changedFacts(before ?? readBack, current);
+  if (before && before.status === "SCHEDULED" && current.status === "SCHEDULED" && !isPast(before) && moved) {
+    const fresh = await peopleOn(db, acc, current.uid).catch(() => counted ?? nobody);
+    // Read again after the write, so nobody who withdrew meanwhile gets the call link; never anyone the card didn't count.
+    const agreedTo = counted && new Set(counted.people.map((p) => p.email.trim().toLowerCase()));
+    const people = agreedTo ? fresh.people.filter((p) => agreedTo.has(p.email.trim().toLowerCase())) : fresh.people;
+    const { answered } = fresh;
     const forWaiting = <T extends { location: string | null }>(facts: T): T => ({ ...facts, location: publicLocation(facts.location) });
     sendAll(people.map((p) => (answered.has(p.email) ? changedMail(before, current, p) : changedMail(forWaiting(before), forWaiting(current), p))), "event change");
     notified = people.length;
