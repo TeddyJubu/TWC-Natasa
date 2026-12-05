@@ -119,7 +119,8 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 | `bun run test` | Vitest: unit, route, server-function and access-rule tests (in-memory SQLite) |
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
 | `bun run start` | Production server (`node server.mjs`) on `HOST:PORT` |
-| `bun run check` | typecheck + lint + test + build (CI runs the same) |
+| `bun run test:built` | The built-server suite (`test-built/`): starts `node server.mjs` over `dist/` on a scratch `DATA_DIR` and checks it over HTTP. Needs `bun run build` first |
+| `bun run check` | typecheck + lint + test + build + test:built (CI runs the same) |
 
 ## Database
 
@@ -233,15 +234,28 @@ On the VPS (as the service user, so uploads and cache belong to it; the live ser
 ```sh
 sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-demo-$(date +%F).db'"
 cd /opt/twc-natasa
-sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data DEMO_PASSWORD='…' \
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
   node --experimental-strip-types scripts/seed-demo.ts --confirm            # add --dry-run to see the plan first
+```
+
+It prints a random password for the demo accounts once, on your terminal. To choose the password yourself, hand it over
+in the environment, never on the command line. Written there after `env`, it is one of `sudo`'s own arguments, and
+`sudo` stays in the server's process list, readable by every user there, for as long as the script runs; `--password`
+puts it in `node`'s arguments the same way. Instead, let the service user's own shell ask for it (bash: `read -s` is
+not in plain `sh`):
+
+```bash
+# Type it at the blank prompt; nothing is echoed. It exists only inside this one command: never in an argument
+# list, never in your own shell, and it needs nothing from the sudo policy.
+sudo -u www-data bash -c 'read -rs DEMO_PASSWORD && export DEMO_PASSWORD &&
+  DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/seed-demo.ts --confirm'
 ```
 
 `--confirm` is required whenever the database holds a real account. It refuses to seed twice: `--remove` deletes every
 demo account, application, post, love, reply, session and upload folder (including anything a tester posted as a
 demo) and rewinds the catalogue numbers if no real member was numbered after them; `--reseed` does both in one go;
 `--check` prints the counts and exits 1 while any demo row is left. Admin activity rows testers created stay
-(append-only). Without `--password`/`DEMO_PASSWORD` it prints a random password once; never commit it or the cache.
+(append-only). Never commit the password or the cache. `--password` is for a local run only.
 
 Locally: `DATA_DIR=./.dev-data node --experimental-strip-types scripts/seed-demo.ts`.
 
@@ -424,6 +438,13 @@ still shows on admin pages and says Eve isn't set up; nothing else changes. To t
 3. `mkdir -p /opt/twc-natasa/eve/.eve && chown -R www-data /opt/twc-natasa/eve/.eve`, install `deploy/eve/twc-eve.service`,
    enable it, and restart `twc-natasa.service`.
 
+The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself (Eve calls
+`http://172.18.0.1:8788` from the host, so it arrives from that same address); Caddy's container, and so everyone on
+the internet, gets a 404. To check after a deploy, on the server:
+`curl -s -o /dev/null -w '%{http_code}\n' -X POST http://172.18.0.1:8788/api/eve-tools` prints `401` (the route
+answered: no token), and the same against `https://new.thewomenscollective.club/api/eve-tools` from anywhere prints
+`404`. If Eve reports "The app answered 404", the first command tells whether this is why.
+
 Conversations are stored in `eve/.eve/.workflow-data`, so include that folder in the retention and backup decisions.
 Messages and the records Eve reads go to Anthropic to generate answers. The deploy script doesn't rebuild this service:
 after a change under `eve/`, repeat the build and restart `twc-eve.service`.
@@ -573,5 +594,13 @@ Admins can't be created from the app; the first one is added by hand, once:
 
 ## CI
 
-`.github/workflows/check.yml` runs on pull requests and on pushes to any branch except `main`:
-`bun install --frozen-lockfile`, then typecheck, lint, test and build.
+`.github/workflows/check.yml` runs on pull requests and on every push, `main` included (each commit on `main` keeps its
+own result): `bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
+
+The built-server suite (`bun run test:built`, `test-built/`) starts the build the way production runs it
+(`node server.mjs`, `NODE_ENV=production`, a scratch `DATA_DIR`, random secrets) and checks over HTTP what the unit tests
+cannot see: the middleware order, the security headers on pages, static files and refusals, the nonce on every inline
+script, the PIN gate open and closed, the CSRF check, a public server function at its fixed id, a sign-up into a
+freshly migrated database, and `/media`. It runs after the build, so it is not part of `bun run test` and the server's
+deploy does not run it. A defect the audit found and a later task fixes is written as an expected failure (`it.fails`);
+the fix turns it into a plain test.
