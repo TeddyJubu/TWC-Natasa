@@ -277,12 +277,18 @@ describe("/auth", () => {
       auth.sendVerificationEmail.mockResolvedValue(result);
       renderWithQueries(<Page />);
       await signUp();
-      await screen.findByRole("status");
-      (document.activeElement as HTMLElement).blur();
+      // The notice takes focus in an effect that runs after the commit that shows it (`sentCount` in auth.tsx), so
+      // focus is awaited, never read on the same tick as the text: under load the poll can land between the two.
+      const note = await screen.findByRole("status");
+      await vi.waitFor(() => expect(document.activeElement).toBe(note)); // the sign-up's own focus, before the blur
+      note.blur();
+      expect(document.activeElement).not.toBe(note);
       fireEvent.click(screen.getByRole("button", { name: "Send the link again" }));
-      await vi.waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/sent again: if this email is waiting to be confirmed, a fresh link is on its way/i));
+      await vi.waitFor(() => {
+        expect(screen.getByRole("status").textContent).toMatch(/sent again: if this email is waiting to be confirmed, a fresh link is on its way/i);
+        expect(document.activeElement).toBe(screen.getByRole("status"));
+      });
       expect(auth.sendVerificationEmail).toHaveBeenCalledWith({ email: "rosa@x.test", callbackURL: "/verified" });
-      expect(document.activeElement).toBe(screen.getByRole("status"));
       expect(screen.queryByRole("alert")).toBeNull();
     });
 
