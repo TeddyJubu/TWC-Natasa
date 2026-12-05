@@ -16,14 +16,16 @@ export function parseGatheringsSearch(raw: Record<string, unknown>): GatheringsS
   return {
     tab: raw.tab === "past" ? "past" : undefined,
     view: raw.view === "list" || raw.view === "calendar" ? raw.view : undefined,
-    category: short(raw.category, 80),
+    category: categoryParam(raw.category),
     month: isMonth(raw.month) ? raw.month : undefined,
     q: short(raw.q, 100),
-    business: short(raw.business, 80),
+    business: businessParam(raw.business),
   };
 }
 /** A business slug from the address, or undefined: every event route reads it the same way. */
 export const businessParam = (value: unknown) => short(value, 80);
+/** A category from the address, trimmed, or undefined when blank. */
+export const categoryParam = (value: unknown) => short(value, 80);
 
 export const isEnded = (e: Pick<CalEvent, "endTime">) => Date.parse(e.endTime) <= Date.now();
 export const isFull = (e: Pick<CalEvent, "spotsLeft" | "capacity">) => e.capacity !== null && e.spotsLeft !== null && e.spotsLeft <= 0;
