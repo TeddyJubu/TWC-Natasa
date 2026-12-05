@@ -29,15 +29,17 @@ export const confirmFooter = (form: string) =>
 export function adminAddresses(db: DB): string[] {
   const inbox = (process.env.ADMIN_ALERT_TO ?? "").split(",").map((a) => a.trim()).filter(Boolean);
   if (inbox.length) return inbox;
-  return (db.prepare(`select distinct u.email from "user" u join user_roles r on r.user_id = u.id where r.role = 'admin'`).all() as { email: string }[]).map((a) => a.email);
+  return (db.prepare(`select distinct u.email from "user" u join user_roles r on r.user_id = u.id where r.role = 'admin' order by u.email`).all() as { email: string }[]).map((a) => a.email);
 }
 
 /** Emails each recipient separately; true when at least one went out. Callers store first, so false is a warning, not an error. */
 export async function notifyAdmins(db: DB, { subject, text }: Pick<Email, "subject" | "text">): Promise<boolean> {
   const to = adminAddresses(db);
   const results = await Promise.all(to.map((address) => sendEmail({ to: address, subject, text })));
-  // The server log is the only place a lost alert shows up.
-  results.forEach((r, i) => { if (!r.sent) console.warn(`[notify] admin alert to ${to[i]} not sent (${r.reason})`); });
+  // The server log is the only place a lost alert shows up. It says which of the recipients (in adminAddresses()'
+  // order: ADMIN_ALERT_TO as written, else the admins by address) and the reason code, never the address: the journal
+  // is not where an admin's address is kept.
+  results.forEach((r, i) => { if (!r.sent) console.warn(`[notify] admin alert not sent (${r.reason}): recipient ${i + 1} of ${to.length}`); });
   return results.some((r) => r.sent);
 }
 

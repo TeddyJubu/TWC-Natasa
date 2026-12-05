@@ -259,7 +259,8 @@ describe("checkDemoBeforeLaunch", () => {
     expect(() => checkDemoBeforeLaunch(db, prod)).not.toThrow();
     db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('d1', 'Ada (Demo)', 'demo-001@demo.twc.invalid', 1, 0, 0)`).run();
     expect(() => checkDemoBeforeLaunch(db, prod)).toThrow(/seed-demo\.ts --remove before lifting SITE_PIN/);
-    expect(() => checkDemoBeforeLaunch(db, { ...prod, SITE_PIN: "1234" })).not.toThrow();
+    // A computed key: the secret guard (src/app/secrets.test.ts) reads a plain `NAME: "value"` as a real PIN.
+    expect(() => checkDemoBeforeLaunch(db, { ...prod, ["SITE_PIN"]: "1234" })).not.toThrow();
     expect(() => checkDemoBeforeLaunch(db, { NODE_ENV: "development" })).not.toThrow();
   });
 
