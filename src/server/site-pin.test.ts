@@ -2,17 +2,21 @@
 // the PIN cookie, the PIN page returns her to where she was going, and the cookie never holds the PIN itself.
 import { describe, expect, it } from "vitest";
 import { pinCookie } from "../../scripts/smoke-cutover";
+import { atCeiling, CEILINGS, recordFailure } from "./ceilings";
+import { openDb } from "./db";
 import { publicFnId } from "./pin-open";
 import { GATE_HEADER, PIN_COOKIE, PIN_PATH, PIN_REQUIRED, gatePath, pinGate } from "./site-pin";
 
 const PIN = "test-pin";
+const db = openDb(":memory:");
+const inDb = (store: typeof db) => ({ atCeiling: (t: string) => atCeiling(store, "pin", t), recordFailure: (t: string) => recordFailure(store, "pin", t) });
 const get = (path: string, headers: Record<string, string> = {}) => pinGate(new Request(`http://club.test${path}`, { headers }), PIN);
-function submit(pin: string, next: string, headers: Record<string, string> = {}) {
+function submit(pin: string, next: string, headers: Record<string, string> = {}, store = db) {
   const body = new URLSearchParams({ pin, next }).toString();
   return pinGate(new Request(`http://club.test${PIN_PATH}`, {
     method: "POST", body,
     headers: { "Content-Type": "application/x-www-form-urlencoded", "Content-Length": String(body.length), "cf-connecting-ip": "203.0.113.9", ...headers },
-  }), PIN);
+  }), PIN, inDb(store));
 }
 async function signedCookie() {
   const res = (await submit(PIN, "/", { "cf-connecting-ip": "203.0.113.1" }))!;
@@ -132,6 +136,21 @@ describe("pinGate", () => {
     for (let i = 0; i < 11; i++) statuses.push((await submit("guess", "/", ip))!.status);
     expect(statuses.slice(0, 10).every((s) => s === 401)).toBe(true);
     expect(statuses[10]).toBe(429);
+  });
+
+  it("refuses every PIN once 50 wrong ones came in an hour, from any addresses, and a new PIN starts afresh (audit A-05)", async () => {
+    const store = openDb(":memory:");
+    const { max, windowMs } = CEILINGS.pin;
+    for (let i = 0; i < max; i++) expect((await submit("guess", "/", { "cf-connecting-ip": `192.0.2.${i + 1}` }, store))!.status).toBe(401);
+    expect((await submit("guess", "/", { "cf-connecting-ip": "198.51.100.200" }, store))!.status).toBe(429);
+    expect((await submit(PIN, "/", { "cf-connecting-ip": "198.51.100.201" }, store))!.status).toBe(429);
+    const other = new URLSearchParams({ pin: "new-pin", next: "/" }).toString();
+    const fresh = await pinGate(new Request(`http://club.test${PIN_PATH}`, {
+      method: "POST", body: other,
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "Content-Length": String(other.length), "cf-connecting-ip": "198.51.100.202" },
+    }), "new-pin", inDb(store));
+    expect(fresh!.status).toBe(303);
+    expect(store.prepare("select count(*) as n from failed_attempts where at > ?").get(Date.now() - windowMs)).toEqual({ n: max });
   });
 
   it("opens for the cookie scripts/smoke-cutover.ts sends with SMOKE_PIN, the same one the PIN form sets", async () => {

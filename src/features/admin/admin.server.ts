@@ -250,14 +250,17 @@ export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
   if (db.prepare("update headshot_bookings set status = ? where id = ?").run(status, str(input.id, "booking", 64)).changes === 0) throw noSuch("headshot request");
 }
 
+/** The one check a created or updated neighborhood passes: a value that is sent must be one; only one left out is defaulted. */
 function neighborhoodFields(input: unknown, withSlug: boolean) {
   if (!isObject(input)) throw bad("neighborhood");
+  if (input.sort_order !== undefined && !Number.isInteger(input.sort_order)) throw bad("sort_order");
+  if (input.active !== undefined && typeof input.active !== "boolean") throw bad("active");
   const fields = {
     name: str(input.name, "name", 200).trim(),
     color: str(input.color, "color", 7),
     slug: withSlug ? str(input.slug, "slug", 100) : undefined,
-    sort_order: Number.isInteger(input.sort_order) ? (input.sort_order as number) : 0,
-    active: input.active === undefined ? true : input.active === true,
+    sort_order: (input.sort_order as number | undefined) ?? 0,
+    active: (input.active as boolean | undefined) ?? true,
   };
   const problem = validateNeighborhood(fields);
   if (problem) throw bad(`neighborhood: ${problem}`);
@@ -267,7 +270,7 @@ function neighborhoodFields(input: unknown, withSlug: boolean) {
 export function createNeighborhood({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
   const n = neighborhoodFields(input, true);
-  db.prepare("insert into neighborhoods (slug, name, color, sort_order) values (?, ?, ?, ?)").run(n.slug!, n.name, n.color, n.sort_order);
+  db.prepare("insert into neighborhoods (slug, name, color, sort_order, active) values (?, ?, ?, ?, ?)").run(n.slug!, n.name, n.color, n.sort_order, n.active ? 1 : 0);
 }
 
 /**
@@ -282,9 +285,6 @@ export function updateNeighborhood({ db, actor }: Ctx, input: unknown): void {
     | { name: string; color: string; sort_order: number; active: number } | undefined;
   if (!stored) throw noSuch("neighborhood");
   const sent = Object.fromEntries(Object.entries(input).filter(([key, value]) => key !== "slug" && value !== undefined));
-  // A value that is sent must be one: only a field left out keeps what is stored, never one sent as the wrong type.
-  if ("sort_order" in sent && !Number.isInteger(sent.sort_order)) throw bad("sort_order");
-  if ("active" in sent && typeof sent.active !== "boolean") throw bad("active");
   const n = neighborhoodFields({ name: stored.name, color: stored.color, sort_order: stored.sort_order, active: stored.active === 1, ...sent }, false);
   const saved = db.prepare("update neighborhoods set name = ?, color = ?, sort_order = ?, active = ? where slug = ?").run(n.name, n.color, n.sort_order, n.active ? 1 : 0, slug);
   if (saved.changes === 0) throw noSuch("neighborhood");

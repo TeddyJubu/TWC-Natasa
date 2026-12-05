@@ -92,6 +92,17 @@ describe("a write to an id that matches no row says so (404) and changes nothing
     expect(refusal(() => updateNeighborhood(admin(), { slug: "test-hood", sort_order: "3" }))).toEqual({ message: "Invalid sort_order.", status: 400 });
     expect(refusal(() => updateNeighborhood(admin(), { slug: "test-hood", active: null }))).toEqual({ message: "Invalid active.", status: 400 });
     expect(db.prepare("select sort_order, active from neighborhoods where slug = 'test-hood'").get()).toEqual({ sort_order: 90, active: 0 });
+    // Creating takes the same check: a non-integer order is refused, never stored as 0.
+    for (const sort_order of [1.5, "3", null]) {
+      expect(refusal(() => createNeighborhood(admin(), { slug: "bad-order", name: "Bad Order", color: "#123456", sort_order }))).toEqual({ message: "Invalid sort_order.", status: 400 });
+    }
+    expect(db.prepare("select count(*) as n from neighborhoods where slug = 'bad-order'").get()).toEqual({ n: 0 });
+    // A create that says inactive is stored inactive; one that says nothing is active.
+    createNeighborhood(admin(), { slug: "quiet-hood", name: "Quiet Hood", color: "#123456", sort_order: 91, active: false });
+    createNeighborhood(admin(), { slug: "loud-hood", name: "Loud Hood", color: "#123456", sort_order: 92 });
+    expect(db.prepare("select slug, active from neighborhoods where slug in ('quiet-hood', 'loud-hood') order by slug").all())
+      .toEqual([{ slug: "loud-hood", active: 1 }, { slug: "quiet-hood", active: 0 }]);
+    db.prepare("delete from neighborhoods where slug in ('quiet-hood', 'loud-hood')").run();
     db.prepare("delete from neighborhoods where slug = 'test-hood'").run();
   });
 });

@@ -175,6 +175,7 @@
 .twc-daypick button:disabled { background: var(--color-sb-cream); color: var(--color-sb-muted); cursor: default; font-weight: 500; }
 .twc-daypick button[aria-pressed="true"] { background: var(--color-sb-ink); color: var(--color-sb-paper); }
 .twc-daypick button:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: -4px; }
+.twc-daypick button[aria-pressed="true"]:focus-visible { outline-color: var(--color-sb-paper); } /* the chosen day is ink */
 .twc-daypick button:not(:disabled):not([aria-pressed="true"]) { background: var(--color-sb-ev-sky); }
 
 /* ---- Status pages: the page head centred in the canvas frame ---- */
