@@ -97,6 +97,9 @@ the decline dialog, which shows the exact message; **Decline without email** and
 failed send keeps the decline and tells the admin the person hasn’t been told. Without the two `CF_EMAIL_*` values
 nothing is sent and `/admin` says so ("Approved — email not sent (email isn’t set up)"). Every admin also gets an email when a contact message, a
 partnership inquiry or a member review arrives (the review alert names the member and their choice, never the answers).
+A send gets 10 seconds; one that fails or runs out of time leaves one line in the server's log,
+`[email] send failed (status 403, code 10001)` (the HTTP status and the error code, or `timeout`; never an address):
+`journalctl -u twc-natasa | grep 'email\] send failed'`.
 
 Newsletter: `subscribeIfConsented()` (`src/server/beehiiv.ts`) is the only way to Beehiiv. It needs an explicit `true`,
 skips any address already in `newsletter_subscribers` (the imported list has `consent` null and is never re-sent) and
@@ -140,7 +143,9 @@ The site runs on our VPS (Ubuntu 24.04, Node 22): Caddy terminates TLS and proxi
 
 **Deploying is merging to `main`.** Every 5 minutes `twc-natasa-deploy.timer` runs `/usr/local/sbin/twc-natasa-deploy`:
 it fast-forwards `/opt/twc-natasa` to `origin/main`, then `bun install --frozen-lockfile`, typecheck, tests and build.
-Any failure stops there and the running site is untouched (a failed commit is tried once; the next push retries), and
+The install and the build get a second try after 30 seconds, since a registry hiccup or a killed worker is not the
+commit's fault; typecheck and tests run once. Any failure stops there and the running site is untouched (a failed
+commit is tried once; the next push retries, and so does `rm /var/lib/twc-natasa-deploy/failed-sha`), and
 the admins get an email naming the commit and the failing step (Alerts, below).
 On success it snapshots the database to `/var/backups/twc-natasa/pre-deploy-*.db` (newest 20 kept) and restarts
 `twc-natasa.service`, then checks the site answers (`GET /healthz`, which opens the database and is the one page
@@ -150,7 +155,8 @@ when the server starts. Logs: `journalctl -u twc-natasa-deploy` and `journalctl 
 The deploy and backup scripts and their units are tracked in `deploy/twc-natasa/`; the installed copies in
 `/usr/local/sbin` and `/etc/systemd/system` are what runs, and the deploy doesn't update them, so a change goes in
 through the repo and is then installed by hand (Backup → Install). `src/app/deploy-scripts.test.ts` runs them against
-fixtures with a fake `curl` and `rclone`.
+fixtures with a fake `curl` and `rclone`, and the deploy's whole run (gate, retry, snapshot, restart, health check)
+with a fake `git`, `bun` and `systemctl` and every path pointed into a scratch folder by its `TWC_*` settings.
 
 Layout on the VPS:
 

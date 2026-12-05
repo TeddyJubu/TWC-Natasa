@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sendEmail } from "./email";
+import { SEND_TIMEOUT_MS, sendEmail } from "./email";
 
 const fetchMock = vi.fn();
 const mail = { to: "rosa@x.test", subject: "Hello", text: "Open https://example.test/link" };
@@ -56,11 +56,88 @@ describe("sendEmail", () => {
   });
 
   it("reports a Cloudflare or network failure as send-failed, never echoing secrets", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: false, errors: [{ message: "cf-secret-token bad" }] }), { status: 400 }));
     const result = await sendEmail(mail);
     expect(result).toEqual({ sent: false, reason: "send-failed" });
     expect(JSON.stringify(result)).not.toContain("cf-secret-token");
     fetchMock.mockRejectedValue(new Error("offline"));
     expect(await sendEmail(mail)).toEqual({ sent: false, reason: "send-failed" });
+  });
+
+  describe("a send that fails or hangs", () => {
+    const lines = () => vi.mocked(console.error).mock.calls.map((call) => call.join(" "));
+    // What fetch does with a server that never answers: nothing, until its signal aborts.
+    const hang = (_url: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason as Error)));
+    const timeout = () => {
+      const stop = new AbortController();
+      const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(stop.signal);
+      return { spy, fire: () => stop.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")) };
+    };
+
+    beforeEach(() => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+    });
+
+    it("gives up on a hanging send after 10 seconds, with one log line", async () => {
+      const { spy, fire } = timeout();
+      fetchMock.mockImplementation(hang);
+      let settled = false;
+      const pending = sendEmail(mail).finally(() => { settled = true; });
+      await new Promise((done) => setTimeout(done, 10));
+      expect(settled).toBe(false);
+      fire();
+      expect(await pending).toEqual({ sent: false, reason: "send-failed" });
+      expect(SEND_TIMEOUT_MS).toBe(10_000);
+      expect(spy).toHaveBeenCalledExactlyOnceWith(10_000);
+      expect((fetchMock.mock.calls[0][1] as RequestInit).signal).toBe(spy.mock.results[0].value);
+      expect(lines()).toEqual(["[email] send failed (status none, code timeout)"]);
+    });
+
+    it("gives up the same way when the answer starts and its body never ends", async () => {
+      const { fire } = timeout();
+      fetchMock.mockImplementation((_url: string, init: RequestInit) => {
+        const body = new ReadableStream({ start: (stream) => init.signal!.addEventListener("abort", () => stream.error(init.signal!.reason)) });
+        return Promise.resolve(new Response(body, { status: 200 }));
+      });
+      const pending = sendEmail(mail);
+      await new Promise((done) => setTimeout(done, 10));
+      fire();
+      expect(await pending).toEqual({ sent: false, reason: "send-failed" });
+      expect(lines()).toEqual(["[email] send failed (status 200, code timeout)"]);
+    });
+
+    it("logs a refused send as one line of status and code: no address, subject, token or provider message", async () => {
+      fetchMock.mockResolvedValue(new Response(
+        JSON.stringify({ success: false, errors: [{ code: 10001, message: "rosa@x.test rejected for cf-secret-token" }, { code: 7 }] }),
+        { status: 403 },
+      ));
+      expect(await sendEmail(mail)).toEqual({ sent: false, reason: "send-failed" });
+      expect(lines()).toEqual(["[email] send failed (status 403, code 10001)"]);
+    });
+
+    it("logs an answer that isn't the API's JSON by its status alone", async () => {
+      fetchMock.mockResolvedValue(new Response("<html>rosa@x.test Bad gateway</html>", { status: 502 }));
+      expect(await sendEmail(mail)).toEqual({ sent: false, reason: "send-failed" });
+      fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: false, errors: [{ code: "rosa@x.test said no" }] }), { status: 400 }));
+      expect(await sendEmail(mail)).toEqual({ sent: false, reason: "send-failed" });
+      expect(lines()).toEqual(["[email] send failed (status 502, code none)", "[email] send failed (status 400, code none)"]);
+    });
+
+    it("logs a send that never reached Cloudflare by Node's error code, or as network", async () => {
+      fetchMock.mockRejectedValue(new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND api.cloudflare.com"), { code: "ENOTFOUND" }) }));
+      expect(await sendEmail(mail)).toEqual({ sent: false, reason: "send-failed" });
+      fetchMock.mockRejectedValue(new Error("offline, sending to rosa@x.test"));
+      expect(await sendEmail(mail)).toEqual({ sent: false, reason: "send-failed" });
+      expect(lines()).toEqual(["[email] send failed (status none, code ENOTFOUND)", "[email] send failed (status none, code network)"]);
+      for (const line of lines()) expect(line).not.toMatch(/rosa|x\.test|Hello|cf-secret-token|acct-123/);
+    });
+
+    it("logs nothing for a send that worked", async () => {
+      fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));
+      expect(await sendEmail(mail)).toEqual({ sent: true });
+      expect(lines()).toEqual([]);
+    });
   });
 });

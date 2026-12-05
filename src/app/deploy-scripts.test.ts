@@ -2,7 +2,7 @@
 // curl and rclone on PATH: the alert keeps its token off every command line, the backup never deletes and fails loudly,
 // and the restore drill passes on a good copy and fails on a bad one without touching the live data.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -143,30 +143,156 @@ describe("twc-natasa-alert", { timeout: 30_000 }, () => {
 });
 
 describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
-  // The script with its fixed paths pointed into the test folder, and git, bun, flock and the alert faked.
-  const deploy = (git: string, bun = "exit 0") => {
-    for (const d of ["repo", "state", "lock", "backups"]) mkdirSync(join(dir, d), { recursive: true });
+  const SHA = "0123456789abcdef0123456789abcdef01234567";
+  const HEALTH = "http://health.test/healthz";
+  /** The body of a fake that fails the first `times` calls whose arguments match `pattern`, then works. */
+  const failsFirst = (pattern: string, times: number) =>
+    ['case "$*" in', `  ${pattern})`, '    n=$(cat "$0.count" 2>/dev/null || echo 0); echo $((n + 1)) > "$0.count"', `    [ "$n" -lt ${times} ] && exit 1 ;;`, "esac", "exit 0"].join("\n");
+  // The script itself, with every path pointed into the test folder through its TWC_* settings and every command
+  // that would change the machine faked: git, bun, flock, the alert, chgrp, chmod, systemctl, curl and sleep. Its
+  // PATH is those fakes, then the system's read-only tools (sed, date, ls, sqlite3). This suite also runs as root on
+  // the server, in the deploy's own gate, so nothing here may reach the real service.
+  const FAKES = ["git", "bun", "flock", "alert", "chgrp", "chmod", "systemctl", "curl", "sleep"];
+  const deploy = ({ git = `[ "$1" = rev-parse ] && echo ${SHA}; exit 0`, bun = "exit 0", curl = "printf 200", database = false } = {}) => {
+    for (const d of ["repo", "state", "lock", "backups", "data"]) mkdirSync(join(dir, d), { recursive: true });
+    for (const name of FAKES) fake(name);
     fake("git", git);
     fake("bun", bun);
-    fake("flock");
+    fake("curl", curl);
     fake("alert", `printf 'SUBJECT %s\\n' "$1" >> "$log"; cat >> "$log"`);
-    const script = readFileSync(join(SCRIPTS, "twc-natasa-deploy"), "utf8")
-      .replaceAll("/usr/local/sbin/twc-natasa-alert", join(dir, "bin/alert"))
-      .replaceAll("/opt/twc-natasa", join(dir, "repo"))
-      .replaceAll("/var/lib/twc-natasa-deploy", join(dir, "state"))
-      .replaceAll("/var/backups/twc-natasa", join(dir, "backups"))
-      .replaceAll("/run/lock", join(dir, "lock"))
-      .replace("export PATH=", `export PATH=${join(dir, "bin")}:`);
-    writeFileSync(join(dir, "deploy.sh"), script);
-    return () => {
-      const r = spawnSync("bash", [join(dir, "deploy.sh")], { encoding: "utf8" });
-      return { status: r.status, out: `${r.stdout}${r.stderr}` };
+    if (database) fixtureDb(join(dir, "data/twc.db"));
+    const env = {
+      TWC_PATH: `${join(dir, "bin")}:/usr/bin:/bin`,
+      TWC_REPO: join(dir, "repo"),
+      TWC_STATE_DIR: join(dir, "state"),
+      TWC_DB: join(dir, "data/twc.db"),
+      TWC_BACKUPS: join(dir, "backups"),
+      TWC_LOCK_DIR: join(dir, "lock"),
+      TWC_ALERT: join(dir, "bin/alert"),
+      TWC_HEALTH_URL: HEALTH,
     };
+    return () => run("twc-natasa-deploy", [], env);
   };
-  const SHA = "0123456789abcdef0123456789abcdef01234567";
+  const state = (name: string) => (existsSync(join(dir, "state", name)) ? readFileSync(join(dir, "state", name), "utf8").trim() : null);
+  const calls = (name: string) => log(name).split("\n").filter(Boolean).map((line) => line.replace(/^ARGS /, ""));
+  const snapshots = () => readdirSync(join(dir, "backups")).filter((f) => f.startsWith("pre-deploy-")).sort();
+
+  it("runs with every command that could change the machine faked", () => {
+    const go = deploy();
+    for (const name of FAKES) expect(existsSync(join(dir, "bin", name)), name).toBe(true);
+    expect(go().status).toBe(0);
+    // Every fixed place the script names (a path on the server, the health address) is only the default of a
+    // TWC_* setting, so the settings above replace all of them.
+    const fixed = readFileSync(join(SCRIPTS, "twc-natasa-deploy"), "utf8")
+      .split("\n")
+      .filter((line) => !line.startsWith("#") && /(^|[\s"'=:-])\/(opt|var|run|usr|etc)\/|http:\/\//.test(line));
+    expect(fixed.length).toBeGreaterThan(4);
+    expect(fixed.filter((line) => !/\$\{TWC_[A-Z_]+:-/.test(line))).toEqual([]);
+  });
+
+  it("deploys: the gate in order, the permissions, a snapshot, one restart, then the health check", () => {
+    const go = deploy({ database: true });
+    const r = go();
+    expect(r.out).toContain(`deployed ${SHA}`);
+    expect(r.status).toBe(0);
+    expect(calls("git").at(-1)).toBe("merge --ff-only origin/main");
+    expect(calls("bun")).toEqual(["install --frozen-lockfile", "run typecheck", "run test", "run build"]);
+    expect(calls("chgrp")).toEqual(["-R www-data ."]);
+    expect(calls("chmod")).toEqual(["-R g+rX,o-rwx ."]);
+    expect(snapshots()).toHaveLength(1);
+    expect(snapshots()[0]).toMatch(/^pre-deploy-\d{8}T\d{6}Z-0123456\.db$/);
+    expect(spawnSync("sqlite3", [join(dir, "backups", snapshots()[0]), 'select email from "user"'], { encoding: "utf8" }).stdout.trim()).toBe("ada@example.com");
+    expect(calls("systemctl")).toEqual(["restart twc-natasa.service"]);
+    expect(calls("curl")).toEqual([`--max-time 5 -s -o /dev/null -w %{http_code} ${HEALTH}`]);
+    expect(state("deployed-sha")).toBe(SHA);
+    expect(state("failed-sha")).toBeNull();
+    expect(log("alert")).toBe("");
+    expect(log("sleep")).toBe("");
+    expect(go().out).toContain(`already deployed ${SHA}`);
+    expect(calls("systemctl")).toHaveLength(1);
+  });
+
+  it("deploys without a snapshot when there is no database yet", () => {
+    expect(deploy()().status).toBe(0);
+    expect(snapshots()).toEqual([]);
+    expect(state("deployed-sha")).toBe(SHA);
+  });
+
+  it("keeps the newest 20 snapshots", () => {
+    const go = deploy({ database: true });
+    for (let i = 0; i < 22; i++) {
+      const old = join(dir, "backups", `pre-deploy-202601${String(i + 1).padStart(2, "0")}T000000Z-aaaaaaa.db`);
+      writeFileSync(old, "old");
+      utimesSync(old, new Date(2026, 0, i + 1), new Date(2026, 0, i + 1));
+    }
+    expect(go().status).toBe(0);
+    expect(snapshots()).toHaveLength(20);
+    expect(snapshots().some((f) => f.endsWith("-0123456.db"))).toBe(true);
+    expect(snapshots()).not.toContain("pre-deploy-20260101T000000Z-aaaaaaa.db");
+    expect(snapshots()).toContain("pre-deploy-20260122T000000Z-aaaaaaa.db");
+  });
+
+  it("waits for the health check: a site that answers on the fourth try is deployed", () => {
+    const go = deploy({ curl: 'n=$(cat "$0.count" 2>/dev/null || echo 0); echo $((n + 1)) > "$0.count"; [ "$n" -lt 3 ] && { printf 000; exit 7; }; printf 200' });
+    expect(go().status).toBe(0);
+    expect(calls("curl")).toHaveLength(4);
+    expect(calls("sleep")).toEqual(["1", "1", "1"]);
+    expect(state("deployed-sha")).toBe(SHA);
+    expect(log("alert")).toBe("");
+  });
+
+  it("a failed health check: 30 tries, then an email saying the site was restarted and may be down", () => {
+    const go = deploy({ curl: "printf 503" });
+    const r = go();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(`deploy of ${SHA} FAILED at: health check`);
+    expect(calls("curl")).toHaveLength(30);
+    expect(calls("systemctl")).toEqual(["restart twc-natasa.service", "--no-pager --full status twc-natasa.service"]);
+    expect(state("deployed-sha")).toBeNull();
+    expect(state("failed-sha")).toBe(SHA);
+    const mail = log("alert");
+    expect(mail.match(/^SUBJECT/gm)).toHaveLength(1);
+    expect(mail).toContain("SUBJECT Deploy of 0123456 failed: health check (GET /healthz did not answer 200 within 30 s)");
+    expect(mail).toContain("twc-natasa.service was restarted on this commit, so the site may be down");
+    expect(mail).not.toContain("The running site was not touched");
+    expect(go().out).toContain(`skipping failed ${SHA}`);
+    expect(calls("systemctl")).toHaveLength(2);
+  });
+
+  it.each([
+    ["the install", "install*", ["install --frozen-lockfile", "install --frozen-lockfile", "run typecheck", "run test", "run build"]],
+    ["the build", "*build", ["install --frozen-lockfile", "run typecheck", "run test", "run build", "run build"]],
+  ])("tries %s once more after a pause, and deploys when the second try works", (_, pattern, steps) => {
+    const r = deploy({ bun: failsFirst(pattern, 1) })();
+    expect(r.out).toContain("failed; trying once more in 30s");
+    expect(r.status).toBe(0);
+    expect(calls("bun")).toEqual(steps);
+    expect(calls("sleep")).toEqual(["30"]);
+    expect(state("deployed-sha")).toBe(SHA);
+    expect(state("failed-sha")).toBeNull();
+    expect(log("alert")).toBe("");
+  });
+
+  it("marks the commit failed when the install fails twice, naming the step and both tries", () => {
+    const go = deploy({ bun: failsFirst("install*", 2) });
+    expect(go().status).toBe(1);
+    expect(calls("bun")).toEqual(["install --frozen-lockfile", "install --frozen-lockfile"]);
+    expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: bun install --frozen-lockfile (tried twice)");
+    expect(log("alert")).toContain("The running site was not touched");
+    expect(log("systemctl")).toBe("");
+    expect(state("failed-sha")).toBe(SHA);
+    expect(go().out).toContain(`skipping failed ${SHA}`);
+  });
+
+  it("does not run a failing typecheck or test a second time", () => {
+    expect(deploy({ bun: '[ "$2" = typecheck ] && exit 1; exit 0' })().status).toBe(1);
+    expect(calls("bun")).toEqual(["install --frozen-lockfile", "run typecheck"]);
+    expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: bun run typecheck\n");
+    expect(log("sleep")).toBe("");
+  });
 
   it("emails the commit and the failing step once, then skips that commit", () => {
-    const go = deploy(`[ "$1" = rev-parse ] && echo ${SHA}; exit 0`, '[ "$2" = test ] && exit 1; exit 0');
+    const go = deploy({ bun: '[ "$2" = test ] && exit 1; exit 0' });
     expect(go().status).toBe(1);
     const mail = log("alert");
     expect(mail).toContain("SUBJECT Deploy of 0123456 failed: bun run test");
@@ -174,28 +300,29 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(mail).toContain("The running site was not touched");
     expect(go().out).toContain(`skipping failed ${SHA}`);
     expect(log("alert").match(/^SUBJECT/gm)).toHaveLength(1);
+    expect(log("systemctl")).toBe("");
   });
 
   it("emails once when git fetch keeps failing, and again only after it has worked", () => {
-    let go = deploy('[ "$1" = fetch ] && exit 128; exit 0');
+    let go = deploy({ git: '[ "$1" = fetch ] && exit 128; exit 0' });
     expect(go().status).toBe(1);
     expect(go().status).toBe(1);
     expect(log("alert").match(/^SUBJECT Deploys stopped: git fetch failed$/gm)).toHaveLength(1);
-    go = deploy(`[ "$1" = rev-parse ] && echo ${SHA}; exit 0`);
+    go = deploy();
     writeFileSync(join(dir, "state/deployed-sha"), SHA);
     expect(go().out).toContain("already deployed");
     expect(existsSync(join(dir, "state/fetch-failed"))).toBe(false);
   });
 
   it("emails once while the checkout has local changes", () => {
-    const go = deploy('[ "$1" = status ] && echo " M server.mjs"; exit 0');
+    const go = deploy({ git: '[ "$1" = status ] && echo " M server.mjs"; exit 0' });
     expect(go().status).toBe(1);
     expect(go().status).toBe(1);
     expect(log("alert").match(/^SUBJECT Deploys stopped: .* has local changes$/gm)).toHaveLength(1);
   });
 
   it("keeps trying the fetch-failure email until one goes out", () => {
-    const go = deploy('[ "$1" = fetch ] && exit 128; exit 0');
+    const go = deploy({ git: '[ "$1" = fetch ] && exit 128; exit 0' });
     fake("alert", `printf 'SUBJECT %s\\n' "$1" >> "$log"; exit 1`);
     expect(go().out).toContain("the alert email did not go out");
     expect(existsSync(join(dir, "state/fetch-failed"))).toBe(false);
