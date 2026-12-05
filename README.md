@@ -217,6 +217,11 @@ While `SITE_PIN` is set in `app.env`, every request — pages, `/api`, `/media`,
 holding a hash of the PIN for 30 days and returns the visitor to the page she asked for (so emailed links still work
 after the PIN). Only the icons, `/healthz` and the forms are open: `/join`, `/review`, `/contact`, `/partnerships`, `/spotlight`, `/f/*`, sign-in, what they post to and the six server functions they call, plus the members' calendar feed `/api/calendar/*`, which calendar apps fetch without a cookie and whose token is checked on every fetch (`src/server/pin-open.ts`). Changing the PIN signs everyone out of the preview; removing
 it (and restarting `twc-natasa.service`) opens the site. The PIN lives only in `app.env`: this repository is public.
+
+Before the PIN, or anything else, reads a path, `server.mjs` refuses one that is not written the way the router reads
+it (`src/server/canonical.ts`): a doubled slash, a `..`, an encoded dot or slash, or a trailing encoded space, as in
+`/f/..%20`, gets a plain `400 Bad request.` A browser never sends such a path for a link on this site; a hand-typed
+`/join//` now gets the 400 where it used to be forwarded to `/join` (a single trailing slash still is).
 **Before removing it, remove the demo members** (below): they share one known password, so the moment the PIN is
 gone anyone could sign in as one and read the members-only directory.
 
@@ -290,6 +295,48 @@ sqlite3 /var/lib/twc-natasa/data/twc.db "select count(*) from \"user\" where ema
 
 The `sqlite3` count is the authoritative cross-check.
 
+### Import and backfill scripts
+
+Three one-off scripts in `scripts/` bring old data into the app's database or finish something a missing setting left
+undone. Each runs on Node (bun has no `node:sqlite`), on the VPS as the service user from `/opt/twc-natasa`, with the
+live server running; each prints counts and never a row's contents, and running one again only does what is still
+left, except that `import-forms` also brings the forms it imported before back to the CRM's definition. Back the database up first:
+
+```sh
+sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-import-$(date +%F).db'"
+cd /opt/twc-natasa
+```
+
+- **`scripts/import-legacy.ts`**: the old site's applications, members, newsletter subscribers, Spotlight answers and
+  form submissions, from the old data folder. `--dry-run` prints the report and changes nothing; `--inbox-new` leaves
+  imported contact messages as new instead of archived; a file missing from `--dir` is skipped with a note.
+
+  ```sh
+  sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
+    node --experimental-strip-types scripts/import-legacy.ts --dir /opt/nbwc/data --dry-run
+  ```
+
+- **`scripts/import-forms.ts`**: the CRM's custom forms and their old answers, so the old `/f/*` links keep working.
+  `--crm-db` is a copy of the CRM's SQLite database; `--published-dir`, `--submissions` and `--held` are optional
+  (the script's header says what each is). `--dry-run` as above; it prints ids, slugs and types, never an answer.
+
+  ```sh
+  sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
+    node --experimental-strip-types scripts/import-forms.ts --crm-db <crm.db> --dry-run
+  ```
+
+- **`scripts/newsletter-backfill.ts`**: sends on to Beehiiv the applicants who opted in to the newsletter while the
+  Beehiiv settings were missing, through the same consent and already-known checks as a new application, with no
+  confirmation or welcome email. Without `--confirm` it only prints how many there are. It needs the Beehiiv key, so
+  Node reads the settings (`DATA_DIR` too) from `app.env` itself (`--env-file`, as data): never put the key on the
+  command line, where `ps` shows it to every user of the server. Node's env-file reader ends a value at an unquoted
+  `#`, so a value holding one must be quoted in `app.env`. `tsx` (a devDependency) resolves the script's `@/` imports.
+
+  ```sh
+  sudo -u www-data node --env-file=/etc/twc-natasa/app.env --import tsx scripts/newsletter-backfill.ts
+  sudo -u www-data node --env-file=/etc/twc-natasa/app.env --import tsx scripts/newsletter-backfill.ts --confirm
+  ```
+
 ### Launch checklist (lifting the preview)
 
 In this order; each step is done (and its check passes) before the next. Steps 1–4 can be done now, behind the PIN.
@@ -342,6 +389,8 @@ In this order; each step is done (and its check passes) before the next. Steps 1
      `permissions-policy`, `referrer-policy`, `x-content-type-options`, `strict-transport-security: max-age=31536000`,
      and no `x-robots-tag`; the same for `/about`. `/members` redirects to `/directory` with `x-robots-tag: noindex`.
    - `curl -sI https://thewomenscollective.club/` has no `x-robots-tag`.
+   - `curl -sI 'https://new.thewomenscollective.club/review?t=x'` (and `/spotlight?t=x`) gives `cache-control: private, no-store`
+     and `x-robots-tag: noindex`; `/robots.txt` no longer disallows either, so crawlers can read that header.
    - A hashed file from the page (`curl -sI https://new.thewomenscollective.club/assets/<name>.js`) has
      `cache-control: public, max-age=31536000, immutable`.
    - `curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip, br' https://new.thewomenscollective.club/ | grep -i content-encoding`
@@ -457,9 +506,9 @@ still shows on admin pages and says Eve isn't set up; nothing else changes. To t
 3. `mkdir -p /opt/twc-natasa/eve/.eve && chown -R www-data /opt/twc-natasa/eve/.eve`, install `deploy/eve/twc-eve.service`,
    enable it, and restart `twc-natasa.service`.
 
-The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself (Eve calls
-`http://172.18.0.1:8788` from the host, so it arrives from that same address); Caddy's container, and so everyone on
-the internet, gets a 404. To check after a deploy, on the server:
+The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself: a peer whose address is on
+one of the server's own interfaces (Eve calls `http://172.18.0.1:8788` from the host and arrives from the host's public
+address, which is the server's own); Caddy's container, any other container, and so everyone on the internet, gets a 404. To check after a deploy, on the server:
 `curl -s -o /dev/null -w '%{http_code}\n' -X POST http://172.18.0.1:8788/api/eve-tools` prints `401` (the route
 answered: no token), and the same against `https://new.thewomenscollective.club/api/eve-tools` from anywhere prints
 `404`. If Eve reports "The app answered 404", the first command tells whether this is why.
@@ -613,13 +662,14 @@ Admins can't be created from the app; the first one is added by hand, once:
 
 ## CI
 
-`.github/workflows/check.yml` runs on pull requests and on every push, `main` included (each commit on `main` keeps its
-own result): `bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
+`.github/workflows/check.yml` runs on pull requests and on every push to `main` (each commit on `main` keeps its own
+result); a branch is checked through its pull request only, so the required check "typecheck, lint, test, build" runs
+once per head and no cancelled duplicate blocks the merge: `bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
 
 The built-server suite (`bun run test:built`, `test-built/`) starts the build the way production runs it
 (`node server.mjs`, `NODE_ENV=production`, a scratch `DATA_DIR`, random secrets) and checks over HTTP what the unit tests
 cannot see: the middleware order, the security headers on pages, static files and refusals, the nonce on every inline
-script, the PIN gate open and closed, the CSRF check, a public server function at its fixed id, a sign-up into a
+script, the refusal of a path the router would read differently, the PIN gate open and closed, the CSRF check, a public server function at its fixed id, a sign-up into a
 freshly migrated database, and `/media`. It runs after the build, so it is not part of `bun run test` and the server's
 deploy does not run it. A defect the audit found and a later task fixes is written as an expected failure (`it.fails`);
 the fix turns it into a plain test.

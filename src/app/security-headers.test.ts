@@ -30,7 +30,7 @@ describe("a server-function request that fails outside its function", () => {
     expect(res.status).toBe(status);
     expect(await res.text()).toBe(text);
     expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect(res.headers.has("x-tss-serialized")).toBe(false);
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(res.headers.get(name)).toBe(value);
   };
@@ -235,6 +235,31 @@ describe("security headers", () => {
     }
   });
 
+  it("mark the personal links' pages noindex in a header, since robots.txt no longer hides them", async () => {
+    for (const path of ["/review", "/spotlight", "/Review", "/spotlight/"]) {
+      const res = responseOf(await run(securityHeadersMiddleware, new Request(`https://example.com${path}?t=abc`), "router"));
+      expect(res.headers.get("X-Robots-Tag"), path).toBe("noindex");
+    }
+    for (const path of ["/reviews", "/spotlights", "/about"]) {
+      expect(responseOf(await run(securityHeadersMiddleware, new Request(`https://example.com${path}`), "router")).headers.get("X-Robots-Tag"), path).toBeNull();
+    }
+  });
+
+  it("let nothing keep a server-function answer, a token page or a member's page, whatever the response said", async () => {
+    const cacheable = () => new Response("{}", { headers: { "Cache-Control": "public, max-age=600" } });
+    const fn = responseOf(await run(securityHeadersMiddleware, new Request("https://example.com/_serverFn/abc"), "serverFn", cacheable()));
+    expect(fn.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(responseOf(await run(securityHeadersMiddleware, new Request("https://example.com/_serverFn/abc"), "serverFn")).headers.get("Cache-Control")).toBe("private, no-store");
+    for (const path of ["/review?t=abc", "/spotlight?t=abc", "/members/rosa-diaz-12", "/Members/rosa-diaz-12", "/booking/abc123"]) {
+      const res = responseOf(await run(securityHeadersMiddleware, new Request(`https://example.com${path}`), "router", cacheable()));
+      expect(res.headers.get("Cache-Control"), path).toBe("private, no-store");
+    }
+    // An ordinary page keeps whatever its route said.
+    const page = responseOf(await run(securityHeadersMiddleware, new Request("https://example.com/events"), "router", cacheable()));
+    expect(page.headers.get("Cache-Control")).toBe("public, max-age=600");
+    expect(responseOf(await run(securityHeadersMiddleware, new Request("https://example.com/about"), "router")).headers.get("Cache-Control")).toBeNull();
+  });
+
   it("keep a header a route already set", () => {
     const res = withSecurityHeaders(new Response("", { headers: { "Referrer-Policy": "no-referrer" } }));
     expect(res.headers.get("Referrer-Policy")).toBe("no-referrer");
@@ -255,14 +280,31 @@ describe("start instance", () => {
     expect(requestMiddleware).toEqual([securityHeadersMiddleware, csrfMiddleware]);
   });
 
-  it("CSRF middleware rejects a cross-site server-function call and ignores page requests", async () => {
-    const crossSite = () =>
-      new Request("https://example.com/_serverFn/abc", {
-        method: "POST",
-        headers: { "Sec-Fetch-Site": "cross-site", Origin: "https://evil.example" },
-      });
-    expect(responseOf(await run(csrfMiddleware, crossSite(), "serverFn")).status).toBe(403);
-    expect(responseOf(await run(csrfMiddleware, crossSite(), "router")).status).toBe(200);
+  it("CSRF middleware rejects a cross-site server-function call, by GET too, and ignores a page being read", async () => {
+    const headers = { "Sec-Fetch-Site": "cross-site", Origin: "https://evil.example" };
+    const crossSite = (method: string, path = "/_serverFn/abc") => new Request(`https://example.com${path}`, { method, headers });
+    expect(responseOf(await run(csrfMiddleware, crossSite("POST"), "serverFn")).status).toBe(403);
+    expect(responseOf(await run(csrfMiddleware, crossSite("GET"), "serverFn")).status).toBe(403);
+    for (const method of ["GET", "HEAD", "OPTIONS"]) expect(responseOf(await run(csrfMiddleware, crossSite(method, "/about"), "router")).status, method).toBe(200);
+  });
+
+  it("CSRF middleware rejects a cross-site write to any path, listed or not, and one that names no origin at all", async () => {
+    const headers = { "Sec-Fetch-Site": "cross-site", Origin: "https://evil.example" };
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      for (const path of ["/about", "/api/not-written-yet", "/api/feed", "/media/avatars/x/y.webp"]) {
+        expect(responseOf(await run(csrfMiddleware, new Request(`https://example.com${path}`, { method, headers }), "router")).status, `${method} ${path}`).toBe(403);
+      }
+    }
+    expect(responseOf(await run(csrfMiddleware, new Request("https://example.com/api/not-written-yet", { method: "POST" }), "router")).status).toBe(403);
+    const sameOrigin = new Request("https://example.com/api/not-written-yet", { method: "POST", headers: { "Sec-Fetch-Site": "same-origin" } });
+    expect(responseOf(await run(csrfMiddleware, sameOrigin, "router")).status).toBe(200);
+  });
+
+  it("CSRF middleware leaves Better Auth's routes and the Eve service's route to their own checks", async () => {
+    // Better Auth compares the origin with its trusted ones; the Eve service is no browser and sends none.
+    for (const path of ["/api/auth/sign-in/email", "/api/auth/sign-up/email", "/api/eve-tools"]) {
+      expect(responseOf(await run(csrfMiddleware, new Request(`https://example.com${path}`, { method: "POST" }), "router")).status, path).toBe(200);
+    }
   });
 
   it.each(["/api/images", "/api/feed", "/api/neighborhood-logos", "/api/applications", "/api/contact", "/api/partnerships", "/api/newsletter", "/api/review", "/api/spotlight", "/api/forms/salon-rsvp", "/api/book", "/api/booking/abc123", "/api/gatherings/abc123/rsvp", "/api/gatherings/abc123/waitlist", "/api/Feed", "/API/CONTACT", "/api/Newsletter/", "/Api/Forms/salon-rsvp/"])("CSRF middleware also guards the POST route %s", async (path) => {

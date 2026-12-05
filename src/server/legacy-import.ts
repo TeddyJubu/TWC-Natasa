@@ -290,16 +290,15 @@ export function importLegacy(db: DB, src: Sources, options: Options = {}): Repor
     const subscriberRows = [...(src.subscribers ?? [])];
     const members = importMembers(db, src.members ?? [], subscriberRows);
     const submissions = src.submissions ?? [];
-    const report: Report = {
+    const report = {
       applications: importApplications(db, src.applications ?? []),
       members,
       subscribers: importSubscribers(db, subscriberRows, submissions.filter((r) => text(r.form) === "newsletter" && r.deleted !== true)),
       inbox: importInbox(db, submissions, options.inboxStatus ?? "archived"),
-      spotlight: importSpotlight(db, src.spotlight ?? []),
     };
     // A member who made her account before this import is given her record now (audit A-08): the sign-up triggers
-    // link an imported row only to an account made or verified after it.
+    // link an imported row only to an account made or verified after it. Before Spotlight, which finds her through it.
     claimAll(db);
-    return report;
+    return { ...report, spotlight: importSpotlight(db, src.spotlight ?? []) } satisfies Report;
   }, options.dryRun ? "rollback" : "commit");
 }

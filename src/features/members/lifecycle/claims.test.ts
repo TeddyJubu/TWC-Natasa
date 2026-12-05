@@ -5,6 +5,7 @@
 // after an import.
 import { beforeEach, describe, expect, it } from "vitest";
 import { ALREADY_A_MEMBER, DECLINE_THE_MEMBER, adminImportedMembers } from "@/features/admin/admin.server";
+import { importLegacy } from "@/server/legacy-import";
 import { world } from "./world";
 
 let w: ReturnType<typeof world>;
@@ -181,6 +182,29 @@ describe("an import after she signed up", () => {
     w.importMember("olga@lifecycle.test", { dryRun: true });
     expect(w.member(olga)).toBe("pending");
     expect(w.db.prepare("select count(*) as n from legacy_members").get()).toEqual({ n: 0 });
+  });
+
+  it("her Spotlight answers in the same import are hers too", () => {
+    const olga = w.signUp("olga@lifecycle.test");
+    importLegacy(w.db, {
+      members: [{ member_id: "m-olga", email: "olga@lifecycle.test", full_name: "Old Member", approved_at: "2025-01-01T00:00:00Z" }],
+      spotlight: [{ record_id: "s-olga", member_id: "m-olga", full_name: "Old Member", answers: { "What do you do?": "Shop" } }],
+    });
+    expect(w.db.prepare("select member_id from spotlight_answers where legacy_id = 's-olga'").get()).toEqual({ member_id: olga });
+  });
+});
+
+describe("two verified accounts whose addresses differ only by case", () => {
+  it("neither is given what that address is owed", () => {
+    const upper = w.signUp("Kim@lifecycle.test");
+    const lower = w.signUp("kim@lifecycle.test");
+    const application = w.apply("kim@lifecycle.test");
+    decidedBefore(application, "approved");
+    importedBefore("kim@lifecycle.test");
+
+    expect([w.signIn(upper), w.signIn(lower)]).toEqual([NOTHING, NOTHING]);
+    expect(w.repair({ apply: true })).toMatchObject({ applications: 0, imported: 0, approved: 0 });
+    expect([w.member(upper), w.member(lower), w.application(application).user_id, w.importedOwner("kim@lifecycle.test")]).toEqual(["pending", "pending", null, null]);
   });
 });
 

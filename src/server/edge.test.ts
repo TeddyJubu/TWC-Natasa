@@ -31,7 +31,11 @@ describe("bodyLimit", () => {
     for (const [path, max] of Object.entries(UPLOAD_LIMITS)) {
       expect(post(path, { "content-length": String(max) }), path).toBeNull();
       expect(post(path, { "content-length": String(max + 1) })?.status, path).toBe(413);
-      expect(post(`${path}/`, { "content-length": String(max) })?.status, path).toBe(413);
+      // The router serves the path with a trailing slash as the same route, so it gets the same limit.
+      expect(post(`${path}/`, { "content-length": String(max) }), path).toBeNull();
+      expect(post(`${path}/`, { "content-length": String(max + 1) })?.status, path).toBe(413);
+      expect(post(`${path.toUpperCase()}/`, { "content-length": String(max) }), path).toBeNull();
+      expect(post(`${path}/x`, { "content-length": String(max) })?.status, path).toBe(413);
       expect(post(`${path}?x=1`, { "content-length": String(max) }), path).toBeNull();
       expect(post(path.toUpperCase(), { "content-length": String(max) }), path).toBeNull();
       expect(post(path.toUpperCase(), { "content-length": String(max + 1) })?.status, path).toBe(413);
@@ -128,6 +132,14 @@ describe("trailingSlashRedirect", () => {
     expect(res?.headers.get("Location")).toBe("/about?x=1");
     expect(trailingSlashRedirect(req("/members/ada-1//"))?.headers.get("Location")).toBe("/members/ada-1");
     expect(trailingSlashRedirect(req("/faq/", { method: "HEAD" }))?.status).toBe(308);
+  });
+
+  it("lets no one keep a redirect whose query may hold a personal link's token", () => {
+    const token = trailingSlashRedirect(req("/review/?t=secret-token"))!;
+    expect(token.headers.get("Location")).toBe("/review?t=secret-token");
+    expect(token.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(trailingSlashRedirect(req("/about/?x=1"))?.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(trailingSlashRedirect(req("/about/"))?.headers.get("Cache-Control")).toBe("public, max-age=3600");
   });
 
   it("leaves the root, slash-less paths, other methods, /api, /media and protocol-relative paths alone", () => {
