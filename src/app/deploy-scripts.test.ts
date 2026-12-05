@@ -466,7 +466,11 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: the gate left a link in the release");
       expect(readdirSync(outside)).toEqual(["secret"]);
       expect(releases()).toEqual([]);
+      // Root took the tree back and then touched nothing in it: no asset list, no group, no modes.
+      const release = join(dir, "releases", SHA);
+      expect(calls("chown")).toEqual([`-R twc-build:twc-build ${release}`, `-R root:root ${release}`]);
       expect(calls("chgrp").some((c) => c.includes("releases/"))).toBe(false);
+      expect(calls("chmod").some((c) => c.includes("releases/"))).toBe(false);
       expect(calls("systemctl")).toEqual([]);
     });
   }
