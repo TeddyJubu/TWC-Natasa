@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Badge, Heading, SectionHeader, Stat, Statement, Text } from "@/index";
 import { Shell } from "@/showcase/Shell";
+import { previewOnly } from "@/showcase/preview-only";
 
 export const Route = createFileRoute("/typography")({
+  beforeLoad: () => previewOnly(),
   head: () => ({
     meta: [
       { title: "Typography — The Women’s Collective Design System" },

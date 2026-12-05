@@ -317,8 +317,8 @@ describe("robots.txt", () => {
   const rules = () => robots().split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean);
   const values = (field: string) => rules().filter((l) => l.startsWith(`${field}:`)).map((l) => l.slice(field.length + 1).trim());
 
-  it("disallows the showcase, the API, server functions and the private media buckets", () => {
-    expect(values("Disallow").sort()).toEqual(["/_serverFn/", "/api/", "/colors", "/components", "/media/avatars/", "/media/feed/", "/typography"]);
+  it("disallows the API, server functions and the private media buckets; the showcase 404s in production instead", () => {
+    expect(values("Disallow").sort()).toEqual(["/_serverFn/", "/api/", "/media/avatars/", "/media/feed/"]);
     expect(values("Allow")).toEqual(["/"]);
   });
 

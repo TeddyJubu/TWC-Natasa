@@ -36,7 +36,7 @@ src/server/          server-only core: db.ts, auth.server.ts, guard.ts (who may 
 src/app/             app wiring: auth client and events, layout, SEO, security headers, route tests
 src/routes/          pages (`_authenticated/` needs a session, `_authenticated/_admin/` an admin),
                      plus /api/auth/* (Better Auth) and /media/* (uploads)
-src/showcase/        preview-only specimens and demo members (/colors, /typography, /components)
+src/showcase/        preview-only specimens and demo members (/colors, /typography, /components; 404 in production)
 db/migrations/       SQLite migrations, applied in order at startup
 server.mjs           the production server
 ```
