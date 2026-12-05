@@ -149,6 +149,15 @@ describe("admin reviews", () => {
     markReviewDone(as(ADMIN), { id: review!.id });
     expect(adminReviews(as(ADMIN))).toEqual([]);
   });
+
+  it("Mark handled on an id that matches no review says so (404) and changes nothing", () => {
+    const token = tokenOf(mintReviewLink(as(ADMIN), { member_id: BEA }).url);
+    submitReview(as(null), { token, ...answers() });
+    let refusal: { message: string; status?: number } | undefined;
+    try { markReviewDone(as(ADMIN), { id: "no-such-review" }); } catch (error) { refusal = { message: (error as Error).message, status: (error as { status?: number }).status }; }
+    expect(refusal).toEqual({ message: "We couldn’t find that review. It may have been removed; reload the page.", status: 404 });
+    expect(adminReviews(as(ADMIN))).toHaveLength(1);
+  });
 });
 
 describe("checkReview", () => {
