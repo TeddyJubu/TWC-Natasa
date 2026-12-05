@@ -16,17 +16,47 @@ export const CEILINGS: Readonly<Record<CeilingKind, { max: number; windowMs: num
 
 const hashed = (kind: CeilingKind, target: string) => createHash("sha256").update(`${kind}:${target.trim().toLowerCase()}`).digest("hex");
 
-/** Whether the target has used up its failures for now. */
+const prune = (db: DB, kind: CeilingKind, now: number) =>
+  db.prepare("delete from failed_attempts where kind = ? and at <= ?").run(kind, now - CEILINGS[kind].windowMs);
+
+const count = (db: DB, kind: CeilingKind, target: string, now: number) =>
+  (db.prepare("select count(*) as n from failed_attempts where kind = ? and target = ? and at > ?").get(kind, hashed(kind, target), now - CEILINGS[kind].windowMs) as { n: number }).n;
+
+/** Whether the target has used up its failures for now. Drops this kind's rows that have left the window. */
 export function atCeiling(db: DB, kind: CeilingKind, target: string, now = Date.now()): boolean {
-  const { max, windowMs } = CEILINGS[kind];
-  const row = db.prepare("select count(*) as n from failed_attempts where kind = ? and target = ? and at > ?").get(kind, hashed(kind, target), now - windowMs) as { n: number };
-  return row.n >= max;
+  return tx(db, () => {
+    prune(db, kind, now);
+    return count(db, kind, target, now) >= CEILINGS[kind].max;
+  });
 }
 
 /** Counts one failure, and drops this kind's rows that have left the window, so the table holds one window at most. */
 export function recordFailure(db: DB, kind: CeilingKind, target: string, now = Date.now()): void {
   tx(db, () => {
-    db.prepare("delete from failed_attempts where kind = ? and at <= ?").run(kind, now - CEILINGS[kind].windowMs);
+    prune(db, kind, now);
     db.prepare("insert into failed_attempts (kind, target, at) values (?, ?, ?)").run(kind, hashed(kind, target), now);
   });
+}
+
+/**
+ * Checks and counts in one synchronous step, before the attempt is judged: false when the target is at its ceiling,
+ * otherwise one failure is counted up front. Concurrent attempts can't all pass the check before any is counted.
+ * An attempt that turns out not to be a failure gives its count back with `release`.
+ */
+export function reserve(db: DB, kind: CeilingKind, target: string, now = Date.now()): boolean {
+  return tx(db, () => {
+    if (atCeiling(db, kind, target, now)) return false;
+    recordFailure(db, kind, target, now);
+    return true;
+  });
+}
+
+/** Gives back one count reserved for the target (the newest). */
+export function release(db: DB, kind: CeilingKind, target: string): void {
+  db.prepare("delete from failed_attempts where rowid = (select rowid from failed_attempts where kind = ? and target = ? order by at desc limit 1)").run(kind, hashed(kind, target));
+}
+
+/** Forgets the target's failures: a password reset ends a lockout. */
+export function clearFailures(db: DB, kind: CeilingKind, target: string): void {
+  db.prepare("delete from failed_attempts where kind = ? and target = ?").run(kind, hashed(kind, target));
 }

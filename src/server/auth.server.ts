@@ -6,7 +6,7 @@ import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-diale
 import { afterAccountDelete, beforeAccountDelete, hasPassword } from "./account-delete";
 import { getDb, type DB } from "./db";
 import { appUrl, sendEmail } from "./email";
-import { atCeiling, recordFailure } from "./ceilings";
+import { clearFailures, release, reserve } from "./ceilings";
 import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { claimForAccount } from "@/features/members/claim";
@@ -91,6 +91,8 @@ export function createAuth(db: DB) {
       requireEmailVerification: true,
       minPasswordLength: 8,
       revokeSessionsOnPasswordReset: true,
+      // A new password ends a lockout (ceilings.ts): she has just proved the address is hers.
+      onPasswordReset: async ({ user }) => clearFailures(db, "sign-in", user.email),
       sendResetPassword: async ({ user, url }) => {
         void sendEmail({ to: user.email, subject: "Reset your password", text: resetText(url) });
       },
@@ -128,7 +130,9 @@ export function createAuth(db: DB) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        if (ctx.path === "/sign-in/email" && atCeiling(db, "sign-in", signInEmail(ctx.body))) {
+        // Counted before the password is checked, in one synchronous step, so concurrent tries can't all slip under
+        // the ceiling; the after-hook gives the count back unless the answer was a wrong password.
+        if (ctx.path === "/sign-in/email" && !reserve(db, "sign-in", signInEmail(ctx.body))) {
           throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many wrong passwords for this account. Please wait 15 minutes, or reset your password." });
         }
         if (ctx.path !== "/delete-user") return;
@@ -140,10 +144,11 @@ export function createAuth(db: DB) {
           throw new APIError("BAD_REQUEST", { code: "PASSWORD_REQUIRED", message: "Enter your password to delete your account." });
         }
       }),
-      // A wrong password (or no such account: the same 401) counts against the address typed, from any client.
+      // A wrong password (or no such account: the same 401) keeps its count against the address typed, from any
+      // client; any other answer gives it back.
       after: createAuthMiddleware(async (ctx) => {
         const returned = ctx.context.returned;
-        if (ctx.path === "/sign-in/email" && returned instanceof APIError && returned.statusCode === 401) recordFailure(db, "sign-in", signInEmail(ctx.body));
+        if (ctx.path === "/sign-in/email" && !(returned instanceof APIError && returned.statusCode === 401)) release(db, "sign-in", signInEmail(ctx.body));
       }),
     },
   });

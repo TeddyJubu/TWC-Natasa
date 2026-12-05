@@ -141,7 +141,8 @@ export function formRequest(c: Ctx, request: Request, slug: string): Promise<Res
   return respond(async () => {
     if (!SLUG.test(slug)) throw new HttpError("We couldn’t find that form.", 404);
     checkSize(request, 64 * 1024);
-    if (!limit(clientIp(request.headers), slug)) throw new HttpError("We’ve had several answers from your connection in the last few minutes, so we didn’t save this one. Please wait a few minutes and send it again.", 429);
+    // Counted per form, not per address: an old slug that still reaches the form shares its count.
+    if (!limit(clientIp(request.headers), formBySlug(c.db, slug)?.row.id ?? `unknown ${slug}`)) throw new HttpError("We’ve had several answers from your connection in the last few minutes, so we didn’t save this one. Please wait a few minutes and send it again.", 429);
     let input: unknown;
     try {
       input = await request.json();

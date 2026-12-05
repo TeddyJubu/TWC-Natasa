@@ -3,7 +3,9 @@
 -- SHA-256, never the address typed: a sign-in failure for an address nobody has must not store that address.
 create table failed_attempts (
   kind text not null check (kind in ('pin', 'sign-in')),
-  target text not null check (length(target) = 64),
+  target text not null check (length(target) = 64 and target not glob '*[^0-9a-f]*'),
   at integer not null
 );
 create index failed_attempts_target on failed_attempts (kind, target, at);
+-- The pruning of rows that have left their window reads by time alone.
+create index failed_attempts_at on failed_attempts (kind, at);

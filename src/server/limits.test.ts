@@ -1,10 +1,12 @@
 // The one rate limit and the per-target ceilings (audit A-05 and A-13, task S-11).
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
-import { atCeiling, CEILINGS, recordFailure } from "./ceilings";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { atCeiling, CEILINGS, clearFailures, recordFailure, release, reserve } from "./ceilings";
 import { clientIpHeader } from "./config";
 import { migrate, type DB } from "./db";
 import { clientIp, rateLimit } from "./request";
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("rateLimit", () => {
   it("allows `limit` per client per window, then refuses until the window has passed", () => {
@@ -53,6 +55,13 @@ describe("rateLimit", () => {
     const allow = rateLimit(1, 1000);
     expect(allow("x".repeat(10_000), undefined, 0)).toBe(true);
     expect(allow("x".repeat(200) + "different tail", undefined, 0)).toBe(false);
+    const perResource = rateLimit(5, 1000, { perResource: 1 });
+    expect(perResource("client", "y".repeat(10_000), 0)).toBe(true);
+    expect(perResource("client", "y".repeat(200) + "different tail", 0)).toBe(false);
+  });
+
+  it("refuses a map too small to hold a client and a resource together", () => {
+    expect(() => rateLimit(1, 1000, { maxKeys: 1 })).toThrow(/at least 2/);
   });
 });
 
@@ -60,6 +69,7 @@ describe("clientIp", () => {
   const headers = (h: Record<string, string>) => new Headers(h);
 
   it("reads only the configured header: a sender's own x-forwarded-for is never an address", () => {
+    vi.stubEnv("CLIENT_IP_HEADER", "");
     expect(clientIp(headers({ "cf-connecting-ip": " 203.0.113.9 ", "x-forwarded-for": "198.51.100.1" }))).toBe("203.0.113.9");
     expect(clientIp(headers({ "x-forwarded-for": "198.51.100.1" }))).toBe("unknown");
     expect(clientIp(headers({}))).toBe("unknown");
@@ -68,14 +78,9 @@ describe("clientIp", () => {
   it("names the header from CLIENT_IP_HEADER, cf-connecting-ip unless set", () => {
     expect(clientIpHeader({})).toBe("cf-connecting-ip");
     expect(clientIpHeader({ CLIENT_IP_HEADER: " X-Real-IP " })).toBe("x-real-ip");
-    const before = process.env.CLIENT_IP_HEADER;
-    process.env.CLIENT_IP_HEADER = "x-real-ip";
-    try {
-      expect(clientIp(headers({ "x-real-ip": "192.0.2.4", "cf-connecting-ip": "203.0.113.9" }))).toBe("192.0.2.4");
-    } finally {
-      if (before === undefined) delete process.env.CLIENT_IP_HEADER;
-      else process.env.CLIENT_IP_HEADER = before;
-    }
+    expect(clientIpHeader({ CLIENT_IP_HEADER: "   " })).toBe("cf-connecting-ip");
+    vi.stubEnv("CLIENT_IP_HEADER", "x-real-ip");
+    expect(clientIp(headers({ "x-real-ip": "192.0.2.4", "cf-connecting-ip": "203.0.113.9" }))).toBe("192.0.2.4");
   });
 });
 
@@ -107,5 +112,31 @@ describe("ceilings (migration 0029)", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].target).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(rows)).not.toContain("nobody");
+  });
+
+  it("drops rows that have left the window on a check too, so a burst that stops leaves nothing behind", () => {
+    const d = db();
+    for (let i = 0; i < 5; i++) recordFailure(d, "sign-in", `n${i}@example.test`, 0);
+    atCeiling(d, "sign-in", "someone@example.test", CEILINGS["sign-in"].windowMs + 1);
+    expect(d.prepare("select count(*) as n from failed_attempts").get()).toEqual({ n: 0 });
+  });
+
+  it("reserves a count before the attempt is judged, gives it back with release, and forgets a target on clear", () => {
+    const d = db();
+    const { max } = CEILINGS["sign-in"];
+    const taken = Array.from({ length: max + 5 }, () => reserve(d, "sign-in", "rosa@example.test", 1));
+    expect(taken.filter(Boolean)).toHaveLength(max);
+    release(d, "sign-in", "rosa@example.test");
+    expect(reserve(d, "sign-in", "rosa@example.test", 2)).toBe(true);
+    clearFailures(d, "sign-in", "Rosa@example.test");
+    expect(atCeiling(d, "sign-in", "rosa@example.test", 3)).toBe(false);
+  });
+
+  it("the table takes only a lower-case SHA-256 as its target", () => {
+    const d = db();
+    const insert = (target: string) => d.prepare("insert into failed_attempts (kind, target, at) values ('pin', ?, 0)").run(target);
+    expect(() => insert("rosa@example.test".padEnd(64, "x"))).toThrow(/CHECK/);
+    expect(() => insert("A".repeat(64))).toThrow(/CHECK/);
+    expect(() => insert("a".repeat(64))).not.toThrow();
   });
 });

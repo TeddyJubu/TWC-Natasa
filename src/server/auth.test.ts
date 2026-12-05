@@ -274,6 +274,24 @@ describe("failed sign-ins per account (audit A-05, migration 0029)", () => {
     expect(db.prepare("select count(*) as n from failed_attempts where target like '%nobody%'").get()).toEqual({ n: 0 });
   });
 
+  it("holds concurrent wrong passwords to the ceiling: they can't all pass the check before one is counted", async () => {
+    await signUp("rosa@x.test");
+    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    const statuses = await Promise.all(Array.from({ length: 15 }, (_, i) => signIn("rosa@x.test", "wrong password", `192.0.2.${100 + i}`).then((r) => r.status)));
+    expect(statuses.filter((s) => s === 401)).toHaveLength(10);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(5);
+  }, 60_000); // every attempt hashes a password
+
+  it("a password reset ends the lockout: the new password signs her in at once", async () => {
+    await signUp("rosa@x.test");
+    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    for (let i = 0; i < 10; i++) await signIn("rosa@x.test", "wrong password", `192.0.2.${150 + i}`);
+    expect((await signIn("rosa@x.test", "correct horse", "192.0.2.170")).status).toBe(429);
+    await auth.api.requestPasswordReset({ body: { email: "rosa@x.test", redirectTo: "/reset-password" } });
+    await auth.api.resetPassword({ body: { newPassword: "a new password", token: tokenIn(linkIn(sent.at(-1)!.text)) } });
+    expect((await signIn("rosa@x.test", "a new password", "192.0.2.171")).status).toBe(200);
+  }, 60_000); // every attempt hashes a password
+
   it("counts neither a right password nor an unverified account's refusal", async () => {
     await signUp("rosa@x.test");
     expect((await signIn("rosa@x.test", "correct horse", "192.0.2.70")).status).toBe(403);

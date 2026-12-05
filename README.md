@@ -229,7 +229,7 @@ only and srvx's `trustProxy` is never set (it would let any of them name the req
 redirects to `new.*`, not the app. Moving the site to another host means changing
 `APP_URL` and the tracked `.env`'s `VITE_SITE_URL` to the same origin in one release. Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and every per-IP limit) key on
 `CF-Connecting-IP` alone, or the header `CLIENT_IP_HEADER` names; a sender's `X-Forwarded-For` is never read, and a
-request without the header (the deploy's smoke, Eve) shares one `unknown` bucket. Wrong PINs (50 an hour from everyone)
+request without the header (Eve, which reaches the app on the bridge) shares one `unknown` bucket. Wrong PINs (50 an hour from everyone)
 and failed sign-ins per account (10 in 15 minutes) are also counted in the database (`failed_attempts`,
 `src/server/ceilings.ts`), so neither a new address nor a restart earns more guesses. The `new.thewomenscollective.club` block starts
 with the rule in `deploy/caddy/app-cloudflare-only.caddy`: a request from outside Cloudflare's ranges gets a 403, so nobody

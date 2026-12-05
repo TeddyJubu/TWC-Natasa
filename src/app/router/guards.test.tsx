@@ -68,7 +68,9 @@ async function gatedFetch(input: RequestInfo | URL, init?: RequestInit): Promise
 /** Enters the PIN at the gate itself and keeps the cookie it sets. */
 async function enterPin() {
   const body = new URLSearchParams({ pin: PIN, next: "/" }).toString();
-  const answer = await pinGate(new Request("http://localhost:3000/__pin", { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length) } }), PIN);
+  // Wrong PINs are counted in SQLite on the server; this browser environment counts none (S-11).
+  const noCeiling = { atCeiling: () => false, recordFailure: () => undefined };
+  const answer = await pinGate(new Request("http://localhost:3000/__pin", { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length) } }), PIN, noCeiling);
   world.pinCookie = answer!.headers.get("set-cookie")!.split(";")[0]!;
 }
 

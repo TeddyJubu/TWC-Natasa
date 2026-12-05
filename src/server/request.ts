@@ -40,6 +40,8 @@ export function rateLimit(limit: number, windowMs: number, options: LimitOptions
   // ponytail: in-memory, per process — the server is one process. Restarting it resets the counts; the ceilings that
   // must outlive a restart (wrong PINs, failed sign-ins) are in SQLite (ceilings.ts).
   const { perResource = limit, maxKeys = 10_000, whenFull = "evict" } = options;
+  // A request with a resource holds two keys at once; fewer would let one evict the other in the same call.
+  if (maxKeys < 2) throw new Error("rateLimit: maxKeys must be at least 2");
   // Insertion order is last-heard order: a key is deleted and set again on every request.
   const recent = new Map<string, number[]>();
   // The next size that triggers a sweep: at least maxKeys, and twice what a sweep kept, so a full window of live
