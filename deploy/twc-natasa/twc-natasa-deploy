@@ -235,11 +235,16 @@ What happened: journalctl -u twc-natasa-deploy -n 200
 By hand: README "Eve", the build, then systemctl restart twc-eve.service. The next commit tries again.
 EOF
 }
-# Both commands must work: in an && chain, readable's own `;` would hide a failed chgrp.
+# Every command must work: in an && chain, readable's own `;` would hide a failed chgrp. eve/.eve is the one folder
+# Eve writes (its unit's ReadWritePaths: conversations and the build's records); the build, run as root, adds to it, so
+# it goes back to Eve's own user when there is one, as README "Eve" step 5 leaves it.
 eve_readable() {
   local group=www-data
   if getent group twc-eve > /dev/null; then group=twc-eve; fi
-  chgrp -R "$group" "$REPO/eve" && chmod -R g+rX,o-rwx "$REPO/eve"
+  chgrp -R "$group" "$REPO/eve" && chmod -R g+rX,o-rwx "$REPO/eve" || return 1
+  if getent passwd twc-eve > /dev/null; then
+    mkdir -p "$REPO/eve/.eve" && chown -R twc-eve:twc-eve "$REPO/eve/.eve" || return 1
+  fi
 }
 # Any HTTP answer within 30 s means Eve is listening (systemd calls a Type=simple unit active as soon as it starts).
 eve_answers() {

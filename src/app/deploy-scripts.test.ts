@@ -177,7 +177,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   // getent, which says whether Eve's group exists). Its PATH is those fakes, then the system's tools (sed, date, ls, sqlite3, ln, mv, cp, find), which touch only
   // the test folder. This suite also runs as root on the server, in the deploy's own gate, so nothing here may reach
   // the real service.
-  const FAKES = ["git", "bun", "node", "flock", "alert", "chgrp", "chmod", "systemctl", "curl", "sleep", "getent"];
+  const FAKES = ["git", "bun", "node", "flock", "alert", "chgrp", "chmod", "chown", "systemctl", "curl", "sleep", "getent"];
   const deploy = ({ git = GIT, bun = "exit 0", node = "exit 0", curl = SITE, database = false, eveGroup = false, systemctl = "exit 0", node24 = "exit 0" } = {}) => {
     for (const d of ["repo", "state", "lock", "backups", "data", "releases"]) mkdirSync(join(dir, d), { recursive: true });
     for (const name of FAKES) fake(name);
@@ -187,7 +187,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     fake("node24", node24);
     fake("node", `printf 'COPY %s\\n' "$(ls "$3" 2>/dev/null)" >> "$log"; ${node}`);
     fake("curl", curl);
-    fake("getent", eveGroup ? "echo twc-eve:x:998:" : "exit 2");
+    fake("getent", eveGroup ? 'case "$1" in group) echo twc-eve:x:998: ;; passwd) echo twc-eve:x:998:998::/nonexistent:/usr/sbin/nologin ;; esac' : "exit 2");
     fake("alert", `printf 'SUBJECT %s\\n' "$1" >> "$log"; cat >> "$log"`);
     if (database) fixtureDb(join(dir, "data/twc.db"));
     const env = {
@@ -263,7 +263,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       writeFileSync(join(dir, "state/eve-built-tree"), `${tree}\n`);
     };
     /** The deploy's git, which also names the commit's eve/ tree; Eve's unit installed and enabled unless told otherwise. */
-    const eveDeploy = ({ unit = true, enabled = true, node24 = "exit 0", active = true, answers = true } = {}) => {
+    const eveDeploy = ({ unit = true, enabled = true, node24 = "exit 0", active = true, answers = true, eveGroup = false } = {}) => {
       mkdirSync(join(dir, "repo/eve"), { recursive: true });
       if (unit) writeFileSync(join(dir, "twc-eve.service"), "[Service]\n");
       return deploy({
@@ -271,6 +271,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
         systemctl: ['case "$*" in', `  *is-enabled*) ${enabled ? "exit 0" : "exit 1"} ;;`, `  *is-active*) ${active ? "exit 0" : "exit 3"} ;;`, "esac"].join("\n"),
         curl: answers ? SITE : ['case "$*" in', "  *eve.test*) printf 000; exit 7 ;;", "esac", SITE].join("\n"),
         node24,
+        eveGroup,
       });
     };
 
@@ -286,6 +287,23 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(calls("curl").filter((c) => c.includes("eve.test"))).toEqual(["--max-time 2 -s -o /dev/null -w %{http_code} http://eve.test/"]);
       expect(state("eve-built-tree")).toBe(TREE);
       expect(calls("chgrp")).toContain(`-R www-data ${join(dir, "repo/eve")}`);
+      // No Eve user yet: nothing is chowned.
+      expect(calls("chown")).toEqual([]);
+    });
+
+    it("gives eve/.eve back to Eve's own user after the rebuild, which ran as root", () => {
+      built(OLD_TREE);
+      const r = eveDeploy({ eveGroup: true })();
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain("Eve rebuilt and restarted");
+      const eve = join(dir, "repo/eve");
+      expect(calls("chgrp")).toContain(`-R twc-eve ${eve}`);
+      expect(calls("chown")).toEqual([`-R twc-eve:twc-eve ${eve}/.eve`]);
+      // Before the restart, so Eve starts able to write its own folder.
+      const sys = calls("systemctl");
+      expect(sys.indexOf("restart twc-eve.service")).toBeGreaterThan(-1);
+      const order = readFileSync(join(SCRIPTS, "twc-natasa-deploy"), "utf8");
+      expect(order.indexOf('eve_step="eve/ permissions" && eve_readable')).toBeLessThan(order.indexOf('eve_step="restart twc-eve.service"'));
     });
 
     it("rebuilds once on the first deploy, with no tree recorded yet", () => {
