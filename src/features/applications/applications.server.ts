@@ -26,6 +26,10 @@ export function idempotencyKey(headers: Headers): string | undefined {
   return key;
 }
 
+/** Has a send with this key been stored? */
+const replayed = (db: DB, key: string | undefined) =>
+  key !== undefined && db.prepare("select 1 from applications where idempotency_key = ?").get(key) !== undefined;
+
 /**
  * Stores the application; returns what was stored so the caller can act on it (the newsletter opt-in and admin alert),
  * or null for a filled honeypot, which is thanked like anyone and stores nothing, and for a replay: a send whose
@@ -34,7 +38,7 @@ export function idempotencyKey(headers: Headers): string | undefined {
  * (checkApplication) decides what is stored: its first problem is the 400's message.
  */
 export function submitApplication({ db, actor }: Ctx, input: unknown, key?: string): Stored | null {
-  if (key !== undefined && db.prepare("select 1 from applications where idempotency_key = ?").get(key)) return null;
+  if (replayed(db, key)) return null;
   assertFormOpen(db, "application");
   // Before the check: a bot that fills the hidden field learns nothing from a refusal either.
   if (isObject(input) && typeof input.honeypot === "string" && input.honeypot !== "") return null;
@@ -140,13 +144,15 @@ const allow = rateLimit(5, 10 * 60 * 1000);
 
 /**
  * POST /api/applications (JSON, ≤ 64 KB): size and the per-IP limit are checked before the body is read. The
- * Idempotency-Key header makes a repeat of one send a replay (`submitApplication`).
+ * Idempotency-Key header makes a repeat of one send a replay (`submitApplication`), answered before the limit counts
+ * it, so a retry of a stored send never meets a 429 that says it failed.
  */
 export function submitApplicationRequest(c: Ctx, request: Request): Promise<Response> {
   return respond(async () => {
     checkSize(request, 64 * 1024);
-    if (!allow(clientIp(request.headers))) throw new HttpError("Too many applications from here. Please try again later.", 429);
     const key = idempotencyKey(request.headers);
+    if (replayed(c.db, key)) return;
+    if (!allow(clientIp(request.headers))) throw new HttpError("Too many applications from here. Please try again later.", 429);
     let input: unknown;
     try {
       input = await request.json();

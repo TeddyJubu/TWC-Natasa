@@ -192,6 +192,8 @@ describe("one application per send (audit A-26)", () => {
     const [a, b] = await Promise.all([keyed(apply(), KEY), keyed(apply(), KEY)]);
     expect([a.status, b.status]).toEqual([204, 204]);
     expect(count()).toBe(1);
+    // One send's mail: each admin alerted once, and one confirmation.
+    expect(sent.mails.map((m) => m.to).sort()).toEqual(["admin2@x.test", "admin@x.test", "bea@x.test"]);
   });
 
   it("a replay is answered even after the form has closed, since its send was stored while it was open", async () => {
@@ -200,6 +202,15 @@ describe("one application per send (audit A-26)", () => {
     expect((await keyed(apply(), KEY)).status).toBe(204);
     expect((await keyed(apply(), "4c3a2d1f-7b5e-4a1f-8d2c-3e8f9a0b1c2d")).status).toBe(410);
     expect(count()).toBe(1);
+  });
+
+  it("a replay is answered before the per-IP limit counts it, so a stored send never comes back as a 429", async () => {
+    const ip = "198.51.100.210";
+    expect((await keyed(apply(), KEY, ip)).status).toBe(204);
+    for (let i = 0; i < 4; i++) expect((await post(apply({ email: `n${i}@x.test` }), ip)).status).toBe(204);
+    expect((await keyed(apply(), KEY, ip)).status).toBe(204);
+    expect((await keyed(apply(), "4c3a2d1f-7b5e-4a1f-8d2c-3e8f9a0b1c2d", ip)).status).toBe(429);
+    expect(count()).toBe(5);
   });
 
   it("another key, or no key at all (a page from before the key), is another application", async () => {

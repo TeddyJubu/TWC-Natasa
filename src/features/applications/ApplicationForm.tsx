@@ -52,8 +52,15 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
   // A ref, not state: a second submit can arrive before the "sending" render lands. It reopens only after a failed
   // send or "Review another application", never after a stored one (audit A-41: the page may stay mounted).
   const inFlight = React.useRef(false);
-  // One key per draft (audit A-26): minted on the first send, kept for every retry, renewed with a new draft.
-  const key = React.useRef<string | null>(null);
+  // One key per draft and address (audit A-26): minted on the first send, kept for every retry, renewed with a new
+  // draft or a changed email. A replay keeps the first send's answers, so a retry under another address is another
+  // application, and the address handed to /join/thanks is always the one stored.
+  const key = React.useRef<{ email: string; value: string } | null>(null);
+  const keyFor = (email: string) => {
+    const address = email.trim().toLowerCase();
+    if (key.current?.email !== address) key.current = { email: address, value: newKey() };
+    return key.current.value;
+  };
   const sent = (email: string) => (onSent ? onSent(email) : setStatus("sent"));
 
   // Submit and Retry both land here, so every attempt re-reads the current answers and re-runs validation.
@@ -79,7 +86,7 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
     // Keep a send failure (and its Retry button, which may hold focus) on screen while retrying.
     setFailure((current) => (current?.kind === "send" ? current : null));
     try {
-      await submit(application, (key.current ??= newKey()));
+      await submit(application, keyFor(application.email));
     } catch {
       setFailure({ kind: "send", message: "We couldn’t send your application. Your answers are still here, so please try again." });
       setStatus("idle");
@@ -103,6 +110,8 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
   };
 
   const onClear = () => {
+    // While a send is out, or after one was stored, the answers on screen are the ones it sent: keep them.
+    if (inFlight.current) return;
     clearDrafts();
     key.current = null;
     setFailure(null);

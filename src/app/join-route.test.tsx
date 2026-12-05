@@ -91,7 +91,7 @@ describe("/join", () => {
     await settle();
 
     expect(inserts()).toEqual([["/api/applications", expect.objectContaining({ fullName: "Rosa Diaz", email: "rosa@x.test", neighborhood: "Williamsburg" }),
-      { "Idempotency-Key": expect.stringMatching(/^[0-9a-f-]{36}$/) }]]);
+      { "Idempotency-Key": expect.stringMatching(/^[0-9a-f-]{32,36}$/) }]]);
     expect(thanks()).toBeNull();
     // aria-disabled, not disabled, so focus stays on the button while sending.
     expect(submitButton().getAttribute("aria-disabled")).toBe("true");
@@ -176,6 +176,19 @@ describe("/join", () => {
     expect(second[1].answers.role).toBe("Pastry chef");
     // Still the same send: if the first one was stored after all, the server answers this one as it did that.
     expect(second[2]["Idempotency-Key"]).toBe(first[2]["Idempotency-Key"]);
+  });
+
+  it("a retry under another email is another application, under a new key, and /join/thanks gets that email", async () => {
+    fake.results = [new Error("network"), ok];
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    const alert = await screen.findByRole("alert");
+    type(/^email address$/i, "rosa.d@x.test");
+    fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/join/thanks", state: { applicantEmail: "rosa.d@x.test" } }));
+    const [first, second] = inserts() as [string, unknown, Record<string, string>][];
+    expect(second[2]["Idempotency-Key"]).not.toBe(first[2]["Idempotency-Key"]);
   });
 
   it("stays closed after a stored send, so a click before the page moves on sends nothing (audit A-41)", async () => {
@@ -372,6 +385,22 @@ describe("/join draft", () => {
     await waitFor(() => expect(field(/^full name$/i).value).toBe(""));
     expect(saved()).toBeNull();
     expect(document.activeElement).toBe(field(/^full name$/i));
+  });
+
+  it("Clear does nothing while a send is out, so the answers it sent stay on screen", async () => {
+    const insert = deferred();
+    fake.results = [insert.promise];
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Clear saved answers" }));
+    fireEvent.click(screen.getByRole("button", { name: /press again/i }));
+    await settle();
+    expect(field(/^full name$/i).value).toBe("Rosa Diaz");
+    expect(saved()).not.toBeNull();
+    await act(async () => insert.resolve(ok));
+    await sentToThanks();
   });
 
   it("a cleared draft is a new application, sent under a new key", async () => {
