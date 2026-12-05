@@ -6,12 +6,14 @@ import { closeApp, openApp, quietConsole, server, settle } from "@/test/app-rout
 vi.mock("@/features/forms-state/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 vi.mock("@/features/form-copy/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 vi.mock("@/features/applications/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
+vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 
 beforeEach(() => {
   quietConsole();
   server.handle("publicFormStateFn", () => ({ closed: false }));
   server.handle("publicFormCopyFn", () => ({}));
   server.handle("applicantFn", () => null);
+  server.handle("viewerFn", () => ({ signedIn: false, member: false, admin: false, declined: false }));
 });
 afterEach(async () => {
   await closeApp();

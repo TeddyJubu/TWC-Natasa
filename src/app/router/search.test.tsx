@@ -36,7 +36,22 @@ const knownKeys = (route: Route) => Object.keys(SAMPLES).filter((key) => sampleF
 const searchAt = (route: Route, raw: Record<string, unknown>) =>
   (router.matchRoutes(pathOf(route), raw).find((m) => m.routeId === route.id)?.search ?? {}) as Record<string, unknown>;
 
+/** Every key a route's validateSearch reads from the raw search, recorded through a proxy. */
+const readKeys = (route: Route) => {
+  const read = new Set<string>();
+  const raw = new Proxy({} as Record<string, unknown>, {
+    get: (_, key) => (typeof key === "string" && read.add(key), undefined),
+    has: (_, key) => (typeof key === "string" && read.add(key), false),
+  });
+  route.options.validateSearch!(raw);
+  return [...read];
+};
+
 describe("every validateSearch", () => {
+  it("reads only keys this suite has samples for, so a new key cannot skip the bad-value tests", () => {
+    for (const route of routes) for (const key of readKeys(route)) expect(knownKeys(route), `${route.id} reads ${key}`).toContain(key);
+  });
+
   it("is on a route this suite knows, and the list above names only real routes", () => {
     expect(routes.length).toBeGreaterThan(10);
     for (const id of STILL_KEEP_BAD_VALUES) expect(routes.map((r) => r.id)).toContain(id);

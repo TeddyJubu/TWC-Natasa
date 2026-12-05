@@ -6,7 +6,7 @@
 // In a test file, answer a feature's functions by name:
 //   vi.mock("@/features/forms-state/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 //   server.handle("publicFormStateFn", () => ({ closed: false }));
-import { act, cleanup, configure, render } from "@testing-library/react";
+import { act, cleanup, configure, render, waitFor } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { vi } from "vitest";
 import { getRouter } from "@/router";
@@ -66,7 +66,7 @@ export function held<T>() {
 export type App = { router: ReturnType<typeof getRouter>; /** Every address the router set out for, in order. */ visits: string[] };
 let current: App | undefined;
 
-/** Opens the app at \`path\` and waits for the first page to settle. */
+/** Opens the app at \`path\` and waits for the first page to load and settle. */
 export async function openApp(path: string): Promise<App> {
   installDomStubs();
   window.scrollTo = () => undefined; // the router restores scroll; jsdom does not implement it
@@ -78,6 +78,9 @@ export async function openApp(path: string): Promise<App> {
   router.subscribe("onBeforeNavigate", ({ toLocation }) => visits.push(toLocation.pathname));
   render(<RouterProvider router={router} />);
   current = { router, visits };
+  await waitFor(() => {
+    if (router.state.status !== "idle" || router.state.isLoading) throw new Error(`${path} is still loading`);
+  });
   await settle();
   return current;
 }
