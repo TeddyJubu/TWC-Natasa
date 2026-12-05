@@ -4,8 +4,8 @@
 -- update, which the triggers refuse, and a cascade would erase history, so a deleted account leaves its rows behind.
 -- `detail` is JSON of ids and short facts, never a note's text, a message or an address. No text column holds a NUL.
 create table audit_log (
-  id integer primary key,
-  at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  id integer primary key check (id > 0),
+  at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) check (instr(at, char(0)) = 0),
   actor_id text check (actor_id is null or (length(actor_id) <= 64 and instr(actor_id, char(0)) = 0)),
   kind text not null check (length(kind) between 1 and 64 and kind not glob '*[^a-z0-9_.-]*' and substr(kind, 1, 1) glob '[a-z]' and instr(kind, char(0)) = 0),
   subject_type text check (subject_type is null or (length(subject_type) between 1 and 32 and subject_type not glob '*[^a-z_]*' and instr(subject_type, char(0)) = 0)),
@@ -27,7 +27,8 @@ begin
 end;
 
 -- REPLACE (and an upsert's conflict) deletes the old row without firing the delete trigger unless recursive_triggers is
--- on: a row whose id is taken is refused before any conflict resolution runs.
+-- on: a row whose id is taken is refused before any conflict resolution runs. Ids are positive, so the -1 a BEFORE
+-- INSERT trigger sees for an id still to be assigned never matches a row.
 create trigger audit_log_no_replace before insert on audit_log when exists (select 1 from audit_log where id = new.id)
 begin
   select raise(abort, 'audit_log is append-only');

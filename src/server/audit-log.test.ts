@@ -66,6 +66,11 @@ describe("audit_log", () => {
     expect(insert("insert into audit_log (kind, detail) values ('x', '[1]')")).toThrow(/CHECK/);
     expect(insert("insert into audit_log (kind, subject_type) values ('x', 'member')")).toThrow(/CHECK/);
     expect(insert("insert into audit_log (kind) values ('x' || char(0) || ' BAD')")).toThrow(/CHECK/);
+    expect(insert("insert into audit_log (kind, at) values ('x', 'a' || char(0) || 'b')")).toThrow(/CHECK/);
+    expect(insert("insert into audit_log (id, kind) values (-1, 'x')")).toThrow(/CHECK/);
+    expect(rows(db)).toEqual([]);
+    logAudit(db, { actor: null, kind: "x" });
+    logAudit(db, { actor: null, kind: "x" });
     expect(insert("insert into audit_log (kind, actor_id) values ('x', 'a' || char(0))")).toThrow(/CHECK/);
     expect(insert("insert into audit_log (kind, subject_type, subject_id) values ('x', 'member', 'm' || char(0))")).toThrow(/CHECK/);
   });
