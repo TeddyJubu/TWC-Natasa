@@ -1,16 +1,18 @@
 name: check
 
+# Pull requests, pushes to any branch, and main itself: the server pulls and builds main, so main gets its own verdict.
 on:
   pull_request:
   push:
-    branches-ignore: [main] # The server pulls and rebuilds main; PRs into it are checked above.
 
 permissions:
   contents: read
 
-# One run per branch: a push and its pull_request event share the group, so the older one is cancelled.
+# One run per branch: a push and its pull_request event share the group, so the older one is cancelled. A push to
+# main gets a group of its own (its run id) instead: a shared group holds one running and one waiting run, so a
+# third merge would drop the second's check, and every merged commit keeps its own result.
 concurrency:
-  group: check-${{ github.head_ref || github.ref_name }}
+  group: check-${{ github.ref == 'refs/heads/main' && github.run_id || github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -28,4 +30,6 @@ jobs:
       - run: bun run lint
       - run: bun run test
       - run: bun run build
+      # After the build: starts the built server on a scratch folder and checks it over HTTP (test-built/).
+      - run: bun run test:built
 

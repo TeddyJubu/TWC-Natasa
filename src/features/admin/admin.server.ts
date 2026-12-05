@@ -106,8 +106,8 @@ export const ALREADY_A_MEMBER = "She is already an approved member, so this appl
 export const DECLINE_THE_MEMBER = "She is an approved member, and declining an application never ends a membership. No decision was recorded. To end her membership, decline her in All members.";
 
 /**
- * Reviews an application: its status, this admin as reviewed_by (only a real change writes it), and the linked
- * profile. A decision never moves an approved profile (audit A-07): the profile takes it only while pending or
+ * Reviews an application (404 for an id that matches none): its status, this admin as reviewed_by (only a real
+ * change writes it), and the linked profile. A decision never moves an approved profile (audit A-07): the profile takes it only while pending or
  * declined, and the two decisions that used to reach a member are refused and change nothing — declining an
  * application linked to an approved member (it ended her membership), and approving one that comes from an approved
  * member, by its account or its email (it sent a second welcome). Undo-decline (back to pending) of such an
@@ -131,7 +131,7 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
   if (owner) claimForAccount(db, owner);
   tx(db, () => {
     const app = db.prepare("select user_id, email from applications where id = ?").get(id) as { user_id: string | null; email: string } | undefined;
-    if (!app) return;
+    if (!app) throw noSuch("application");
     const approved = (where: string, value: string) =>
       !!db.prepare(`select 1 from profiles p join "user" u on u.id = p.id where p.status = 'approved' and ${where}`).get(value);
     const linkedMember = !!app.user_id && approved("p.id = ?", app.user_id);
