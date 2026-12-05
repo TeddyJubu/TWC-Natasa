@@ -1,10 +1,71 @@
-// server.mjs's edge helpers (edge.ts): the permanent trailing-slash redirect, immutable caching for hashed assets only,
+// server.mjs's edge helpers (edge.ts): the body limit, the permanent trailing-slash redirect, immutable caching for hashed assets only,
 // and gzip for the app's own HTML/JSON/XML when the client takes it.
 import { gunzipSync } from "node:zlib";
+import { serve } from "srvx";
 import { describe, expect, it } from "vitest";
-import { IMMUTABLE, acceptsGzip, compressResponse, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withTextCharset } from "./edge";
+import { MAX_FEED_REQUEST } from "@/features/feed/feed.server";
+import { MAX_UPLOAD_REQUEST } from "@/features/members/members.server";
+import { BODY_LIMIT, IMMUTABLE, MAX_BODY, UPLOAD_LIMITS, acceptsGzip, bodyLimit, compressResponse, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withTextCharset } from "./edge";
 
 const req = (path: string, init: RequestInit = {}) => new Request(`http://club.test${path}`, init);
+
+describe("bodyLimit", () => {
+  const post = (path: string, headers: Record<string, string>) => bodyLimit(req(path, { method: "POST", headers }));
+  const MB = 1024 * 1024;
+
+  it("refuses a body longer than a megabyte from its Content-Length alone, on server functions and sign-in too", async () => {
+    for (const path of ["/_serverFn/abc", "/api/auth/sign-in/email", "/api/applications", "/__pin", "/"]) {
+      const res = post(path, { "content-length": String(60 * MB) })!;
+      expect(res.status, path).toBe(413);
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+      expect(post(path, { "content-length": String(BODY_LIMIT + 1) })?.status, path).toBe(413);
+      expect(post(path, { "content-length": String(BODY_LIMIT) }), path).toBeNull();
+    }
+    expect(BODY_LIMIT).toBe(MB);
+  });
+
+  it("gives each upload route its own limit, never less than the route itself allows, and only on its exact path", () => {
+    expect(UPLOAD_LIMITS["/api/images"]).toBeGreaterThanOrEqual(MAX_UPLOAD_REQUEST);
+    expect(UPLOAD_LIMITS["/api/neighborhood-logos"]).toBeGreaterThanOrEqual(6 * MB); // neighborhoodLogoRequest in admin.server.ts
+    expect(UPLOAD_LIMITS["/api/feed"]).toBeGreaterThanOrEqual(MAX_FEED_REQUEST);
+    for (const [path, max] of Object.entries(UPLOAD_LIMITS)) {
+      expect(post(path, { "content-length": String(max) }), path).toBeNull();
+      expect(post(path, { "content-length": String(max + 1) })?.status, path).toBe(413);
+      expect(post(`${path}/`, { "content-length": String(max) })?.status, path).toBe(413);
+      expect(post(`${path}?x=1`, { "content-length": String(max) }), path).toBeNull();
+    }
+    expect(MAX_BODY).toBe(Math.max(...Object.values(UPLOAD_LIMITS)));
+  });
+
+  it("refuses a body of undeclared length, and lets a request without a body through", () => {
+    expect(post("/_serverFn/abc", { "transfer-encoding": "chunked" })?.status).toBe(411);
+    expect(post("/api/feed", { "transfer-encoding": "chunked", "content-length": "10" })?.status).toBe(411);
+    expect(post("/_serverFn/abc", { "content-length": "ten" })?.status).toBe(413);
+    expect(bodyLimit(req("/events"))).toBeNull();
+    expect(post("/api/auth/sign-out", {})).toBeNull();
+    expect(post("/api/auth/sign-out", { "content-length": "0" })).toBeNull();
+  });
+
+  it("answers over real HTTP before the handler runs, so an oversized body is never read", async () => {
+    let handled = 0;
+    const server = serve({
+      hostname: "127.0.0.1", port: 0, silent: true, maxRequestBodySize: MAX_BODY,
+      middleware: [(request, next) => bodyLimit(request) ?? next()],
+      fetch: async (request) => (handled++, new Response(String((await request.text()).length))),
+    });
+    await server.ready();
+    try {
+      const send = (bytes: number) => fetch(new URL("/_serverFn/abc", server.url), { method: "POST", body: "x".repeat(bytes) });
+      const ok = await send(1000);
+      expect([ok.status, await ok.text()]).toEqual([200, "1000"]);
+      const big = await send(2 * MB);
+      expect(big.status).toBe(413);
+      expect(handled).toBe(1);
+    } finally {
+      await server.close(true);
+    }
+  });
+});
 
 describe("renamedPageRedirect", () => {
   it("sends every old gatherings page to its events address with a 301, query kept", () => {
