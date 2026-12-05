@@ -24,8 +24,7 @@ export function useFormErrors() {
   const byField = React.useMemo(() => new Map(errors.map((error) => [error.key, error.message])), [errors]);
   /** True when there is nothing to fix. */
   const report = (form: HTMLFormElement, checked: Record<string, string> = {}) => {
-    const native = collectErrors(form);
-    const found = native.length ? native : fieldErrorsFrom(form, checked);
+    const found = fieldErrorsFrom(form, checked, collectErrors(form));
     setErrors(found);
     if (found.length) setAttempt((n) => n + 1);
     return found.length === 0;

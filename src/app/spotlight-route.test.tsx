@@ -62,10 +62,12 @@ describe("/spotlight", () => {
     const summary = await screen.findByRole("alert");
     expect(summary.textContent).toMatch(/Please fix 4 answers before sending/);
     expect(document.activeElement).toBe(summary);
-    const inspired = screen.getByLabelText(/What inspired you/);
-    expectTied(inspired, /Please answer this question/);
-    fireEvent.click(within(summary).getByRole("link", { name: /What inspired you/ }));
-    expect(document.activeElement).toBe(inspired);
+    for (const question of [/What inspired you/, /working on right now/, /most proud of/, /might not know/]) {
+      const field = screen.getByLabelText(question);
+      expectTied(field, /Please answer this question/);
+      fireEvent.click(within(summary).getByRole("link", { name: question }));
+      expect(document.activeElement).toBe(field);
+    }
     answer(/What inspired you/, "Bread.");
     answer(/working on right now/, "A bakery.");
     answer(/most proud of/, "The starter.");
