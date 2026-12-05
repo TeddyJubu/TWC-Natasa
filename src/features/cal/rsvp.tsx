@@ -10,8 +10,8 @@ import { isEnded, isFull } from "./event-state";
 import { CapacityBar, EventLocation } from "./events-ui";
 import { setMemberWaitlistFn } from "./fns";
 import {
-  CalRequestError, invalidateCal, joinWaitlist, lastRsvp, memberEventRsvpQuery, rememberWaitlist, sendRsvp, storedRsvp, storeRsvp,
-  waitlistedHere, type LastRsvp,
+  CalRequestError, forgetEndedRsvps, forgetRsvp, invalidateCal, joinWaitlist, keepUntil, lastRsvp, memberEventRsvpQuery, rememberWaitlist,
+  sendRsvp, storedRsvp, storeRsvp, waitlistedHere, type LastRsvp,
 } from "./queries";
 import { checkRsvp, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
 import { AddToCalendar, FormField, OutsideRsvpLink } from "./ui";
@@ -156,6 +156,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       const saved = await sendRsvp(event.uid, { ...checked.value, ...(rsvpUid ? { rsvpUid } : {}), ...(business ? { business } : {}) });
       const rsvp: LastRsvp = { email: checked.value.email, name: checked.value.name, status: saved.status, plusOnes: saved.plusOnes ?? 0 };
       storeRsvp(event.uid, rsvp, saved.uid);
+      keepUntil(event.uid, event.endTime);
       const link = saved.status !== "NOT_GOING" && saved.location && saved.joinKey ? { link: saved.location, key: saved.joinKey } : undefined;
       storeLink(event.uid, link);
       void invalidateCal(queryClient);
@@ -187,6 +188,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
     try {
       await joinWaitlist(event.uid, { name: checked.value.name, email: checked.value.email, ...(business ? { business } : {}) });
       rememberWaitlist(event.uid, checked.value.email);
+      keepUntil(event.uid, event.endTime);
       void invalidateCal(queryClient);
       onWaitlisted?.(checked.value.email);
     } catch (error) {
@@ -208,8 +210,14 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       <FormField label="Your name" required error={errors.name}>
         {(p) => <input {...p} className="twc-input" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />}
       </FormField>
-      <FormField label="Email" required error={errors.email} hint="Only the host sees this.">
-        {(p) => <input {...p} type="email" className="twc-input" autoComplete="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />}
+      {/* A changed address would be a second guest, not this answer changed (audit A-34): it stays as it was sent. */}
+      <FormField label="Email" required error={errors.email} hint={initial ? "Your answer stays with this address. Not you? Forget this device below." : "Only the host sees this."}>
+        {(p) => (
+          <input
+            {...p} type="email" className="twc-input" autoComplete="email" maxLength={254} value={email} readOnly={!!initial}
+            onChange={(e) => { if (!initial) setEmail(e.target.value); }}
+          />
+        )}
       </FormField>
       {status === "GOING" && (
         <FormField label="Guests you’re bringing" error={errors.plusOnes}>
@@ -262,6 +270,12 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
   // A form (or a tapped answer) that turns into the outside button takes focus with it: keep the reader in the panel.
   const panel = React.useRef<HTMLElement>(null);
   const elsewhere = !!event.rsvp;
+  // What a guest's device kept for an event goes once the event is over, this one and any other (audit A-34).
+  const ended = isEnded(event);
+  React.useEffect(() => {
+    if (ended) forgetRsvp(event.uid);
+    forgetEndedRsvps();
+  }, [event.uid, ended]);
   const was = React.useRef(elsewhere);
   React.useEffect(() => {
     if (elsewhere && !was.current && document.activeElement === document.body) panel.current?.focus({ preventScroll: true });
@@ -325,6 +339,19 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
     // The one in hand stays while it is still right (also where storage is blocked and nothing could be kept).
     setJoin((now) => (now && (now.key === event.joinKey || ("at" in now && now.at === (event.joinKey ?? null))) ? now : storedLink({ uid: event.uid, joinKey: event.joinKey })));
   }, [event.uid, event.joinKey]);
+  const forget = () => {
+    forgetRsvp(event.uid);
+    setSaved(undefined);
+    setWaiting(undefined);
+    setJoin(undefined);
+    setEditing(false);
+    setAnnounce("This device no longer keeps your RSVP.");
+    setForgot((n) => n + 1);
+  };
+  // The button goes with what it forgot: focus moves to the empty form's name field.
+  const fresh = React.useRef<HTMLDivElement>(null);
+  const [forgot, setForgot] = React.useState(0);
+  React.useEffect(() => { if (forgot) fresh.current?.querySelector<HTMLElement>("input:not([type='radio'])")?.focus(); }, [forgot]);
   const link = join && (join.key === event.joinKey || ("at" in join && join.at === (event.joinKey ?? null))) ? join.link : undefined;
   const full = isFull(event);
   return (
@@ -343,7 +370,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
           <RsvpConfirmation event={event} rsvp={saved} link={link} onChange={() => { setEditing(true); setAnnounce(""); }} />
         </div>
       ) : (
-        <>
+        <div ref={fresh} className="contents">
           {memberHint && <p className="text-sm">Member? <Link to="/auth" className="twc-link">Log in</Link> to answer in one tap.</p>}
           {full && !saved && <p className="text-sm">This event is full. Join the waitlist, or say maybe.</p>}
           <RsvpForm
@@ -351,7 +378,10 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
             onSaved={(rsvp, message, given) => { setSaved(rsvp); setJoin(given && { ...given, at: event.joinKey ?? null }); setEditing(false); setAnnounce(message); setSent((n) => n + 1); }}
             onWaitlisted={(email) => { setWaiting(email); setEditing(false); setAnnounce(WAITLISTED); setSent((n) => n + 1); }}
           />
-        </>
+        </div>
+      )}
+      {(saved || waiting) && (
+        <button type="button" className="twc-link w-fit text-sm" onClick={forget}>Not you? Forget this device</button>
       )}
       <p role="status" aria-live="polite" className="sr-only">{announce}</p>
     </>

@@ -182,6 +182,44 @@ export function lastRsvp(eventUid: string): LastRsvp | undefined {
   }
 }
 
+/**
+ * What this device keeps for an event (her RSVP's uid, her last answer, her call link, her waitlist address) lasts
+ * until the event ends: `keepUntil` records the end, `forgetEndedRsvps` drops every event past it, and `forgetRsvp`
+ * drops one event's at once ("Not you? Forget this device", or an event seen ended), so a shared device doesn't keep
+ * showing the last guest's name, address and link.
+ */
+const endsKey = (eventUid: string) => `twc-rsvp-ends:${eventUid}`;
+export function keepUntil(eventUid: string, endTime: string) {
+  try {
+    window.localStorage.setItem(endsKey(eventUid), endTime);
+  } catch {
+    // Private windows can refuse; nothing was kept then either.
+  }
+}
+export function forgetRsvp(eventUid: string) {
+  try {
+    const storage = window.localStorage;
+    const mine = [`twc-rsvp:${eventUid}:`];
+    const exact = new Set([`twc-rsvp-last:${eventUid}`, `twc-rsvp-link:${eventUid}`, `twc-waitlist:${eventUid}`, endsKey(eventUid)]);
+    const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k): k is string => k !== null);
+    for (const key of keys) if (exact.has(key) || mine.some((prefix) => key.startsWith(prefix))) storage.removeItem(key);
+  } catch {
+    // Storage that can't be read kept nothing to forget.
+  }
+}
+export function forgetEndedRsvps(now = Date.now()) {
+  try {
+    const storage = window.localStorage;
+    const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k): k is string => k?.startsWith("twc-rsvp-ends:") ?? false);
+    for (const key of keys) {
+      const ends = Date.parse(storage.getItem(key) ?? "");
+      if (!Number.isFinite(ends) || ends <= now) forgetRsvp(key.slice("twc-rsvp-ends:".length));
+    }
+  } catch {
+    // As above.
+  }
+}
+
 /** The email this device put on an event's waitlist, to say so again on the next visit. */
 export function waitlistedHere(eventUid: string): string | undefined {
   try {
