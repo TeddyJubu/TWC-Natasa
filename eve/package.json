@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "description": "Eve, the admin assistant: a separate Node 24 service on 127.0.0.1. The app proxies to it and checks every call.",
-  "engines": { "node": ">=24" },
+  "engines": { "node": "24.22.3" },
   "scripts": {
     "dev": "eve dev",
     "build": "eve build",
