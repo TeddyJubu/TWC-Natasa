@@ -111,6 +111,15 @@ describe("the built server", () => {
     expectSecurityHeaders(response);
   });
 
+  it("answers 404 on the showcase pages, which are a preview and not part of the site (A-54)", async () => {
+    for (const path of ["/colors", "/typography", "/components"]) {
+      const response = await request(server, path);
+      expect(response.status, path).toBe(404);
+      expectSecurityHeaders(response);
+      expect(await response.text(), path).not.toContain("Application form specimen");
+    }
+  });
+
   it("redirects a page path with a trailing slash once, keeping the query", async () => {
     const response = await request(server, "/join/?from=test");
     expect(response.status).toBe(308);

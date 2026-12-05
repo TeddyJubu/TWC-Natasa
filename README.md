@@ -36,7 +36,7 @@ src/server/          server-only core: db.ts, auth.server.ts, guard.ts (who may 
 src/app/             app wiring: auth client and events, layout, SEO, security headers, route tests
 src/routes/          pages (`_authenticated/` needs a session, `_authenticated/_admin/` an admin),
                      plus /api/auth/* (Better Auth) and /media/* (uploads)
-src/showcase/        preview-only specimens and demo members (/colors, /typography, /components)
+src/showcase/        preview-only specimens and demo members (/colors, /typography, /components; 404 in production)
 db/migrations/       SQLite migrations, applied in order at startup
 server.mjs           the production server
 ```
@@ -172,15 +172,19 @@ The site runs on our VPS (Ubuntu 24.04, Node 22): Caddy terminates TLS and proxi
 
 **Deploying is merging to `main`.** Every 5 minutes `twc-natasa-deploy.timer` runs `/usr/local/sbin/twc-natasa-deploy`.
 It fast-forwards the checkout `/opt/twc-natasa` to `origin/main` (the hand-run scripts' installs and Eve use it),
-then checks the commit out as a worktree in its own release folder, `/opt/twc-natasa-releases/<sha>`, and runs the
-gate there: `bun install --frozen-lockfile`, typecheck, tests and build. The install and the build get a second try
+then clones the commit into its own release folder, `/opt/twc-natasa-releases/<sha>`, and runs the gate there as the
+build user `twc-build` (below), which can read neither `app.env` nor the data and isn't root: `bun install
+--frozen-lockfile --backend=copyfile`, typecheck, tests and build. The release is the build user's only while the gate
+runs, then root's again, before anything reads it, and a release it left holding a symbolic link outside
+`node_modules` or a second hard link to any file is refused there. The install and the build get a second try
 after 30 seconds, since a registry hiccup or a killed worker is not the commit's fault; typecheck and tests run once.
 Any failure stops there, removes that release and leaves the running site untouched (a failed commit is tried once;
 the next push retries, and so does `rm /var/lib/twc-natasa-deploy/failed-sha`), and the admins get an email naming
 the commit and the failing step (Alerts, below).
 
 On a good gate it snapshots the database to `/var/backups/twc-natasa/pre-deploy-*.db` (newest 20 kept) and runs the
-new release's migrations on a copy of that snapshot (`scripts/migrate-rehearsal.ts`): a migration that fails, or one
+new release's migrations on a copy of that snapshot (`scripts/migrate-rehearsal.ts`, run as the app's own user
+`www-data` in `/var/lib/twc-natasa-deploy/rehearsal`, never as root): a migration that fails, or one
 the runner refuses (an applied file changed or gone), stops the deploy there, with the site untouched. It copies the
 previous release's built assets into the new one (and the older ones it carried, while they are less than a day old),
 so a tab opened before the deploy still loads its chunks. Then it switches the link `/opt/twc-natasa-releases/current`
@@ -209,6 +213,7 @@ Layout on the VPS:
 ```
 /opt/twc-natasa                  checkout of main: the hand-run scripts' installs, Eve (eve/), the restore drill's migrations
                                  (root:www-data 751; eve/ is root:twc-eve, 750, once Eve has its own user)
+/opt/twc-natasa-releases         the releases (root:www-data 751: the build user reaches its own by name, lists none)
 /opt/twc-natasa-releases/<sha>   a release: the commit's files, installed and built (the newest two are kept)
 /opt/twc-natasa-releases/current the running release (a link; the service's working directory)
 /etc/twc-natasa/app.env          server env: APP_URL, DATA_DIR, BETTER_AUTH_SECRET, CF_EMAIL_*, EMAIL_FROM, HOST,
@@ -250,7 +255,7 @@ The deploy that builds releases (`twc-natasa-deploy`) and the app's unit that st
 pull request that brings them has been deployed by the old deploy (so `/opt/twc-natasa` holds these files):
 
 1. **Room on the disk.** `df -h /opt /var/cache` shows at least 2 GB free on `/opt`. A release holds its own
-   `node_modules` (about 650 MB, less where bun hard-links from its cache on the same disk) and two are kept, plus
+   `node_modules` (about 650 MB, copied, not linked from a cache, since the build user's gate) and two are kept, plus
    one while it builds. *Undo:* nothing changed.
 2. **Stop deploys.** `systemctl stop twc-natasa-deploy.timer`, then wait until
    `systemctl is-active twc-natasa-deploy.service` prints `inactive`. *Undo:* `systemctl start twc-natasa-deploy.timer`.
@@ -307,6 +312,50 @@ After step 6 the checkout's `node_modules` and `dist/` are no longer rebuilt; ru
 stop the timer, put all three `.before-releases-$TS` copies back, `systemctl daemon-reload`,
 `rm /var/lib/twc-natasa-deploy/deployed-sha` and `systemctl start twc-natasa-deploy.service`, which rebuilds the
 checkout before it restarts the app from there; then start the timer again.
+
+### The build user (once, by hand)
+
+The gate runs the code a commit brings (its packages' install scripts, its tests, its build), so it runs as
+`twc-build`: a system user in no group of the app's, with its own home `/var/lib/twc-natasa-build` for bun's cache.
+The deploy clones the release (the build user can't read the checkout's `.git`), gives it to `twc-build` for the gate
+(`runuser -u twc-build -- env -i PATH=… HOME=… XDG_CACHE_HOME=…`, so nothing of root's environment comes along), and
+hands it back to `root` before it writes the asset list, sets the group and switches. The releases folder is 751 so
+`twc-build` can reach its own release by name; every release is `o-rwx`, so it reads no other. Root then refuses the
+release if the gate left a symbolic link outside `node_modules` or a second hard link to any file (root writes into the
+release and gives it the app's group; `chown`, `chgrp` and `chmod -R` never follow a link). Packages are installed as copies
+(`--backend=copyfile`), so giving the folder back changes nothing in the build user's cache. Without the user the
+deploy refuses to build and emails "the build user twc-build"; so it does when `twc-build` is in any group but its own.
+The migration rehearsal runs the release's code too, so it runs as the app's own user `www-data` (which runs that code
+anyway and may read the database), on a copy in `/var/lib/twc-natasa-deploy/rehearsal` that it owns. Still run as
+root: Eve's rebuild in the checkout.
+
+To install, as root, after the pull request that brings this has been deployed (so `/opt/twc-natasa` holds these
+files). Each step says how to undo it:
+
+1. **Room.** `df -h /opt` shows at least 3 GB free: each kept release now holds its own copy of its packages (about
+   650 MB) and its own clone of the repository. *Undo:* nothing changed.
+2. **Stop deploys.** `systemctl stop twc-natasa-deploy.timer`, then wait until `systemctl is-active
+   twc-natasa-deploy.service` prints `inactive`. *Undo:* `systemctl start twc-natasa-deploy.timer`.
+3. **The user.** `useradd --system --user-group --create-home --home-dir /var/lib/twc-natasa-build --shell /usr/sbin/nologin twc-build`;
+   `id twc-build` lists only the group `twc-build`. Each of these must fail with "Permission denied":
+   `sudo -u twc-build cat /etc/twc-natasa/app.env`, `sudo -u twc-build ls /var/lib/twc-natasa/data`,
+   `sudo -u twc-build cat /etc/twc-natasa/offsite.env`. `sysctl fs.protected_hardlinks` prints `= 1` (Ubuntu's
+default: no user may hard-link a file it doesn't own), and `stat -c %A /var/lib/twc-natasa-deploy` ends in `x` (the
+rehearsal, as `www-data`, passes through it). *Undo:* `userdel -r twc-build`.
+4. **The deploy.**
+
+   ```sh
+   TS=$(date -u +%Y%m%dT%H%M%SZ)
+   cp -p /usr/local/sbin/twc-natasa-deploy /usr/local/sbin/twc-natasa-deploy.before-build-user-$TS
+   install -m 755 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-deploy /usr/local/sbin/
+   ```
+
+   *Undo:* `install -m 755 /usr/local/sbin/twc-natasa-deploy.before-build-user-$TS /usr/local/sbin/twc-natasa-deploy`.
+5. **Deploys back on.** `systemctl start twc-natasa-deploy.timer`. *Undo:* step 2.
+6. **Check on the next merge.** `journalctl -u twc-natasa-deploy -n 80` ends with `deployed <sha>`;
+   `stat -c '%U:%G' /opt/twc-natasa-releases/current/package.json` prints `root:www-data`; and
+   `ls -ld /var/lib/twc-natasa-build/.cache` shows `twc-build` as its owner (the gate's cache). If the gate fails
+   there for a reason the commit doesn't explain, undo step 4 and send the journal.
 
 ### Rollback
 

@@ -6,7 +6,7 @@ import { coverVersion } from "@/server/covers";
 import type { Ctx } from "@/server/context.server";
 import { openDb, type DB } from "@/server/db";
 import {
-  addAdminRsvp, adminEvent, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
+  addAdminRsvp, adminEvent, memberFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
 } from "./cal.server";
 import { setMembersOnly, setOutsideRsvp } from "./event-settings.server";
@@ -47,6 +47,11 @@ afterEach(() => {
 });
 const eventsApi = (events: RawEvent[]) => (c: Call) => {
   if (c.url.pathname.endsWith("/me")) return ok({ username: "twc", name: "TWC" });
+  const one = /\/community-events\/([^/]+)$/.exec(c.url.pathname);
+  if (one) {
+    const found = events.find((e) => e.uid === decodeURIComponent(one[1]));
+    return found ? ok(found) : Response.json({ status: "error", error: { message: "Not found" } }, { status: 404 });
+  }
   return ok(c.url.searchParams.get("period") === "upcoming" ? events : []);
 };
 
@@ -350,6 +355,74 @@ describe("public events", () => {
   it("searches accents-insensitively, before paging", async () => {
     answer = eventsApi([event("a", { title: "Café social" }), event("b", { title: "Book club" })]);
     expect((await listPublicEvents(plain.db, { q: "cafe" })).events.map((e) => e.uid)).toEqual(["a"]);
+  });
+});
+
+/** Cal stops answering: every request from now on waits forever (the 10 s timeout ends it). */
+const hang = () => vi.stubGlobal("fetch", vi.fn((input: string | URL) => {
+  calls.push({ url: new URL(String(input)), method: "GET", body: undefined, headers: new Headers() });
+  return new Promise<Response>(() => undefined);
+}));
+/** The clock moved past the list's minute, with Cal hung; returns the request a hung read takes 10 s to give up. */
+async function hungRefresh<T>(read: () => Promise<T>, after = 61_000) {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.setSystemTime(Date.now() + after);
+  hang();
+  const pending = read();
+  pending.catch(() => undefined);
+  await vi.advanceTimersByTimeAsync(10_000);
+  return pending;
+}
+
+describe("Cal hung (audit A-32)", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("serves the last good list while Cal hangs, and asks it again only after a pause", async () => {
+    answer = eventsApi([event("supper")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 61_000);
+    hang();
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const list = listPublicEvents(plain.db, {});
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await list).events.map((e) => e.uid)).toEqual(["supper"]);
+    expect(error).toHaveBeenCalledWith("[cal] refresh failed; serving the last good copy");
+    expect(error.mock.calls.filter(([line]) => line === "[cal] refresh failed; serving the last good copy")).toHaveLength(1);
+    const asked = calls.length;
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    expect(calls.length).toBe(asked);
+    // After the pause, Cal is asked again.
+    vi.setSystemTime(Date.now() + 10_001);
+    const again = listPublicEvents(plain.db, {});
+    expect(calls.length).toBeGreaterThan(asked);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await again).events.map((e) => e.uid)).toEqual(["supper"]);
+    error.mockRestore();
+  });
+
+  it("with no good copy yet, one hung read fails the requests behind it at once", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    hang();
+    const first = listPublicEvents(plain.db, {});
+    first.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(first).rejects.toMatchObject({ status: 503, code: "UNAVAILABLE" });
+    const asked = calls.length;
+    await expect(listPublicEvents(plain.db, {})).rejects.toMatchObject({ status: 503, code: "UNAVAILABLE" });
+    expect(calls.length).toBe(asked);
+  });
+
+  it("a good copy older than six hours is not served", async () => {
+    answer = eventsApi([event("supper")]);
+    await listPublicEvents(plain.db, {});
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 6 * 60 * 60_000 + 61_000);
+    hang();
+    const list = listPublicEvents(plain.db, {});
+    list.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(list).rejects.toMatchObject({ status: 503, code: "UNAVAILABLE" });
   });
 });
 
@@ -750,6 +823,82 @@ describe("members on the event page, and waitlists (0021)", () => {
     answer = calWith([full, open]);
   });
 
+  const quiet = () => vi.spyOn(console, "error").mockImplementation(() => undefined);
+  afterEach(() => { vi.useRealTimers(); });
+  describe("with Cal hung (audit A-32)", () => {
+
+    it("the members' feed answers 503 rather than a stale copy, so calendar apps keep theirs", async () => {
+      expect((await memberFeedEvents(as(BEA))).map((e) => e.uid)).toContain("full");
+      const error = quiet();
+      await expect(hungRefresh(() => memberFeedEvents(as(BEA)))).rejects.toMatchObject({ status: 503 });
+      expect(error).toHaveBeenCalledWith("[cal] refresh failed; serving the last good copy");
+      error.mockRestore();
+    });
+
+    it("a copy from before a write is never served", async () => {
+      expect((await listPublicEvents(db, {})).events.map((e) => e.uid)).toContain("full");
+      await setMemberRsvp(as(BEA), { eventId: "open", status: "GOING" });
+      const error = quiet();
+      await expect(hungRefresh(() => listPublicEvents(db, {}))).rejects.toMatchObject({ status: 503 });
+      error.mockRestore();
+    });
+  });
+
+  it("a list read that a write overtook is never kept as the last good copy", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const before = calWith([full, open, event("gone")]);
+    const after = answer;
+    let held = true;
+    answer = ((c: Call) => (held && c.url.searchParams.has("period") ? gate.then(() => before(c)) : after(c))) as unknown as typeof answer;
+    const reading = listPublicEvents(db, {});
+    await vi.waitFor(() => expect(calls.filter((c) => c.url.searchParams.has("period"))).toHaveLength(2));
+    held = false;
+    await setMemberRsvp(as(BEA), { eventId: "open", status: "GOING" });
+    release();
+    await reading;
+    const error = quiet();
+    const later = await hungRefresh(() => listPublicEvents(db, {})).then((list) => list.events.map((e) => e.uid), () => []);
+    expect(later).not.toContain("gone");
+    error.mockRestore();
+  });
+
+  it("a waitlist join that Cal fails leaves the pages' list where it was", async () => {
+    await listPublicEvents(db, {});
+    const lists = () => calls.filter((c) => c.url.searchParams.has("period")).length;
+    const read = lists();
+    const before = answer;
+    answer = (c) => (c.url.pathname.endsWith("/community-events/full") ? Response.json({ status: "error" }, { status: 500 }) : before(c));
+    const error = quiet();
+    await expect(setMemberWaitlist(as(BEA), { eventId: "full", on: true })).rejects.toMatchObject({ status: 503 });
+    error.mockRestore();
+    await listPublicEvents(db, {});
+    expect(lists()).toBe(read);
+  });
+
+  it("a cancelled appointment keeps the event list's last good copy: it changed no event", async () => {
+    expect((await listPublicEvents(db, {})).events.map((e) => e.uid)).toContain("full");
+    const before = answer;
+    answer = (c) => {
+      if (c.url.pathname.endsWith("/bookings/b9")) return ok({ uid: "b9", start: future(3), end: future(3), status: "accepted", attendees: [{ name: "Solo", email: "solo@x.test", timeZone: "UTC" }] });
+      if (c.url.pathname.endsWith("/bookings/b9/cancel")) return ok({});
+      return before(c);
+    };
+    await manageBooking("b9", { action: "cancel" });
+    const error = quiet();
+    expect((await hungRefresh(() => listPublicEvents(db, {}))).events.map((e) => e.uid)).toContain("full");
+    error.mockRestore();
+  });
+
+  it("an unknown event's waitlist is Cal's 404, said as before, and the pages stop offering it", async () => {
+    await listPublicEvents(db, {});
+    const lists = () => calls.filter((c) => c.url.searchParams.has("period")).length;
+    const read = lists();
+    await expect(setMemberWaitlist(as(BEA), { eventId: "nope", on: true })).rejects.toMatchObject({ status: 404, message: "That event wasn’t found." });
+    await listPublicEvents(db, {});
+    expect(lists()).toBeGreaterThan(read);
+  });
+
   it("reads only her own answer, matched by her account's email", async () => {
     expect(await memberEventRsvp(as(BEA), { eventId: "full" })).toEqual({ status: "GOING", plusOnes: 2, waitlisted: false });
     owner = [];
@@ -769,7 +918,11 @@ describe("members on the event page, and waitlists (0021)", () => {
 
   it("joins only a full, scheduled, upcoming event, once, and leaves it", async () => {
     await expect(setMemberWaitlist(as(BEA), { eventId: "open", on: true })).rejects.toMatchObject({ code: "SPOTS_OPEN" });
+    calls = [];
     await setMemberWaitlist(as(BEA), { eventId: "full", on: true });
+    // One event read fresh, not the whole list again.
+    expect(calls.some((c) => c.url.pathname.endsWith("/community-events/full"))).toBe(true);
+    expect(calls.some((c) => c.url.searchParams.has("period"))).toBe(false);
     await setMemberWaitlist(as(BEA), { eventId: "full", on: true });
     expect(waiting()).toEqual([{ email: `${BEA}@x.test`, name: "Bea Baker", user_id: BEA }]);
     expect((await memberEventRsvp(as(BEA), { eventId: "full" })).waitlisted).toBe(true);
