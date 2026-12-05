@@ -169,7 +169,13 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   const failsFirst = (pattern: string, times: number) =>
     ['case "$*" in', `  ${pattern})`, '    n=$(cat "$0.count" 2>/dev/null || echo 0); echo $((n + 1)) > "$0.count"', `    [ "$n" -lt ${times} ] && exit 1 ;;`, "esac", "exit 0"].join("\n");
   /** A fake git: the remote's sha, and `clone -q --no-hardlinks --no-checkout <repo> <dir>` leaves the release's files with a built asset. */
-  const GIT = ['case "$1 $2" in', `  "rev-parse "*) echo ${SHA} ;;`, '  "clone -q") mkdir -p "$6/dist/client/assets" "$6/scripts"; echo built > "$6/dist/client/assets/app-$(basename "$6").js" ;;', "esac", "exit 0"].join("\n");
+  const GIT = [
+    'case "$*" in',
+    `  *"show ${SHA}:.node-version") echo 22.23.3; exit 0 ;;`,
+    `  *"show ${SHA}:package.json") echo '  "packageManager": "bun@1.3.4",'; exit 0 ;;`,
+    `  *"show ${SHA}:eve/.node-version") echo 24.22.3; exit 0 ;;`,
+    "esac",
+    'case "$1 $2" in', `  "rev-parse "*) echo ${SHA} ;;`, '  "clone -q") mkdir -p "$6/dist/client/assets" "$6/scripts"; echo built > "$6/dist/client/assets/app-$(basename "$6").js" ;;', "esac", "exit 0"].join("\n");
   /** A site that works: health and the asset answer 200, /join is a page with a nonce and an asset, the post 204. */
   const SITE = ['case "$*" in', "  *api/contact*) printf 204 ;;", "  *-w*) printf 200 ;;", `  *) printf '<script nonce="n0" src="/assets/app-x.js"></script>' ;;`, "esac"].join("\n");
   // The script itself, with every path pointed into the test folder through its TWC_* settings and every command
@@ -178,17 +184,19 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   // the test folder. This suite also runs as root on the server, in the deploy's own gate, so nothing here may reach
   // the real service.
   const FAKES = ["git", "bun", "node", "flock", "alert", "chgrp", "chmod", "chown", "systemctl", "curl", "sleep", "getent", "id", "runuser"];
-  const deploy = ({ git = GIT, bun = "exit 0", node = "exit 0", curl = SITE, database = false, eveGroup = false, systemctl = "exit 0", node24 = "exit 0", buildUser = true } = {}) => {
+  /** A fake that answers `--version` with the server's version, the one the fake commit pins unless told otherwise. */
+  const versioned = (version: string, body: string) => `[ "$1" = --version ] && { echo ${version}; exit 0; }\n${body}`;
+  const deploy = ({ git = GIT, bun = "exit 0", node = "exit 0", curl = SITE, database = false, eveGroup = false, systemctl = "exit 0", node24 = "exit 0", buildUser = true, nodeVersion = "v22.23.3", bunVersion = "1.3.4", eveNodeVersion = "v24.22.3" } = {}) => {
     for (const d of ["repo", "state", "lock", "backups", "data", "releases"]) mkdirSync(join(dir, d), { recursive: true });
     for (const name of FAKES) fake(name);
     fake("git", git);
-    fake("bun", bun);
+    fake("bun", versioned(bunVersion, bun));
     fake("systemctl", systemctl);
     // runuser -u <user> -- <command...>: runs the command, here as whoever runs the tests.
     fake("runuser", 'shift 3\nexec "$@"');
     fake("id", buildUser ? 'case "$1" in -nG) echo twc-build ;; *) echo 998 ;; esac' : "echo 'id: twc-build: no such user' >&2; exit 1");
-    fake("node24", node24);
-    fake("node", `printf 'COPY %s\\n' "$(ls "$3" 2>/dev/null)" >> "$log"; ${node}`);
+    fake("node24", versioned(eveNodeVersion, node24));
+    fake("node", versioned(nodeVersion, `printf 'COPY %s\\n' "$(ls "$3" 2>/dev/null)" >> "$log"; ${node}`));
     fake("curl", curl);
     fake("getent", eveGroup ? 'case "$1" in group) echo twc-eve:x:998: ;; passwd) echo twc-eve:x:998:998::/nonexistent:/usr/sbin/nologin ;; esac' : "exit 2");
     fake("alert", `printf 'SUBJECT %s\\n' "$1" >> "$log"; cat >> "$log"`);
@@ -211,7 +219,8 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     return () => run("twc-natasa-deploy", [], env);
   };
   const state = (name: string) => (existsSync(join(dir, "state", name)) ? readFileSync(join(dir, "state", name), "utf8").trim() : null);
-  const calls = (name: string) => log(name).split("\n").filter(Boolean).map((line) => line.replace(/^ARGS /, ""));
+  // The deploy asks node, bun and Eve's node for --version before it uses them; the tests read the rest.
+  const calls = (name: string) => log(name).split("\n").filter(Boolean).map((line) => line.replace(/^ARGS /, "")).filter((line) => line !== "--version");
   const snapshots = () => readdirSync(join(dir, "backups")).filter((f) => f.startsWith("pre-deploy-")).sort();
   const releases = () => readdirSync(join(dir, "releases")).sort();
   const current = () => readlinkSync(join(dir, "releases/current"));
@@ -266,7 +275,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       writeFileSync(join(dir, "state/eve-built-tree"), `${tree}\n`);
     };
     /** The deploy's git, which also names the commit's eve/ tree; Eve's unit installed and enabled unless told otherwise. */
-    const eveDeploy = ({ unit = true, enabled = true, node24 = "exit 0", active = true, answers = true, eveGroup = false } = {}) => {
+    const eveDeploy = ({ unit = true, enabled = true, node24 = "exit 0", active = true, answers = true, eveGroup = false, eveNodeVersion = "v24.22.3" } = {}) => {
       mkdirSync(join(dir, "repo/eve"), { recursive: true });
       if (unit) writeFileSync(join(dir, "twc-eve.service"), "[Service]\n");
       return deploy({
@@ -275,6 +284,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
         curl: answers ? SITE : ['case "$*" in', "  *eve.test*) printf 000; exit 7 ;;", "esac", SITE].join("\n"),
         node24,
         eveGroup,
+        eveNodeVersion,
       });
     };
 
@@ -324,6 +334,19 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(calls("node24")).toEqual([]);
       expect(calls("systemctl")).not.toContain("restart twc-eve.service");
       expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]);
+    });
+
+    it("refuses to build Eve with a node other than eve/.node-version's, and keeps the app's deploy", () => {
+      built(OLD_TREE);
+      const r = eveDeploy({ eveNodeVersion: "v24.22.2" })();
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain(`deployed ${SHA}`);
+      expect(r.out).toContain("Eve's node: v24.22.2 (pinned v24.22.3)");
+      expect(log("alert")).toContain("SUBJECT Eve not updated with 0123456: Eve's node v24.22.2, not eve/.node-version's v24.22.3 failed");
+      expect(calls("node24")).toEqual([]);
+      expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]);
+      expect(calls("systemctl")).not.toContain("restart twc-eve.service");
+      expect(state("eve-built-tree")).toBeNull();
     });
 
     it("leaves a server without Eve's unit, or with Eve turned off, alone", () => {
@@ -485,6 +508,27 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(calls("bun")).toEqual([]);
   });
 
+  for (const [what, options, subject] of [
+    ["node", { nodeVersion: "v22.23.4" }, "node v22.23.4, but the commit pins v22.23.3 (.node-version)"],
+    ["bun", { bunVersion: "1.4.5" }, "bun 1.4.5, but the commit pins 1.3.4 (package.json packageManager)"],
+  ] as const) {
+    it(`refuses a server whose ${what} is not the one the commit pins, before cloning anything`, () => {
+      const r = deploy(options)();
+      expect(r.status).toBe(1);
+      expect(r.out).toContain("toolchain: node ");
+      expect(log("alert")).toContain(`SUBJECT Deploy of 0123456 failed: ${subject}`);
+      expect(calls("git").some((c) => c.startsWith("clone"))).toBe(false);
+      expect(calls("bun")).toEqual([]);
+      expect(calls("systemctl")).toEqual([]);
+    });
+  }
+
+  it("prints the toolchain it builds with, the one the commit pins", () => {
+    const r = deploy()();
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("toolchain: node v22.23.3 (pinned v22.23.3), bun 1.3.4 (pinned 1.3.4)");
+  });
+
   it("refuses to build without the build user, before cloning anything", () => {
     const r = deploy({ buildUser: false })();
     expect(r.status).toBe(1);
@@ -496,7 +540,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   it("deploys without a snapshot or a rehearsal when there is no database yet", () => {
     expect(deploy()().status).toBe(0);
     expect(snapshots()).toEqual([]);
-    expect(log("node")).toBe("");
+    expect(calls("node")).toEqual([]);
     expect(state("deployed-sha")).toBe(SHA);
   });
 

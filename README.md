@@ -41,6 +41,23 @@ db/migrations/       SQLite migrations, applied in order at startup
 server.mjs           the production server
 ```
 
+## Toolchain
+
+Pinned in the repository, the versions the server runs:
+
+- **Node 22.23.3** for the app: `.node-version` (fnm, nvm and nodenv read it) and `engines` in `package.json`.
+- **bun 1.3.4**: `packageManager` in `package.json`.
+- **Node 24.22.3** for Eve: `eve/.node-version` and `engines` in `eve/package.json`.
+
+CI installs Node from `.node-version` and the same bun. `src/app/toolchain.test.ts` checks that the pins agree with each
+other and with the workflow.
+
+Before every build the deploy prints the server's `node` and `bun` next to the commit's pins and refuses a commit whose
+pins differ, emailing "node v…, but the commit pins v…". Eve's rebuild refuses an `/opt/node-24/bin/node` that is not
+`eve/.node-version`'s. So a toolchain upgrade is one pull request that changes the pin, and the server gets the same
+version installed before that pull request merges (until then the deploy refuses it and the site stays as it is).
+Locally any Node 22.13 or newer runs the app and the tests.
+
 ## Run locally
 
 ```sh
@@ -979,7 +996,8 @@ Admins can't be created from the app; the first one is added by hand, once:
 
 `.github/workflows/check.yml` runs on pull requests and on every push to `main` (each commit on `main` keeps its own
 result); a branch is checked through its pull request only, so the required check "typecheck, lint, test, build" runs
-once per head and no cancelled duplicate blocks the merge: `bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
+once per head and no cancelled duplicate blocks the merge: Node from `.node-version` and bun 1.3.4 (Toolchain, above),
+`bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
 
 The built-server suite (`bun run test:built`, `test-built/`) starts the build the way production runs it
 (`node server.mjs`, `NODE_ENV=production`, a scratch `DATA_DIR`, random secrets) and checks over HTTP what the unit tests
