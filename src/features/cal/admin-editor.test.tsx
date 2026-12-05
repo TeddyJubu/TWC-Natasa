@@ -200,6 +200,19 @@ describe("an event that changed since it was opened", () => {
     expect(sent()).toMatchObject({ version: 4, event: { title: "Renamed in another tab", location: "The garden" } });
   });
 
+  it("another tab's new web address is a change like any other, and the form's own is shown as it was saved", async () => {
+    save.mockResolvedValue({ ...event, slug: "coffee-morning", version: 4, notified: 0 });
+    renderWithQueries(<Reloaded next={{ ...event, slug: "moved-elsewhere", version: 5 }} />);
+    fireEvent.change(screen.getByLabelText(/^Web address/), { target: { value: "Coffee Morning!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("Saved");
+    expect(value(/^Web address/)).toBe("coffee-morning");
+    fireEvent.change(screen.getByLabelText(/^Description/), { target: { value: "My draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "reload" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("This event changed since you opened it.");
+    expect(value(/^Description/)).toBe("My draft");
+  });
+
   it("moves on without a word for a change it follows by itself: Publish above it, or where people RSVP", async () => {
     save.mockResolvedValue({ ...event, version: 5 });
     renderWithQueries(<Reloaded next={{ ...event, visibility: "members", rsvp: { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null }, version: 4 }} />);

@@ -255,8 +255,8 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       // First, so the list that comes back next is the copy these fields are now from.
       if (event) setBase(saved);
       await invalidateCal(queryClient);
-      // What was kept: a pasted link loses its query.
-      if (event) setD((v) => ({ ...v, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
+      // What was kept: a pasted link loses its query, and a web address is tidied (or stays, when left blank).
+      if (event) setD((v) => ({ ...v, slug: saved.slug, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
       toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved");
       if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid } });
     },

@@ -172,6 +172,24 @@ describe("a change names the version it was loaded at", () => {
     expect((await saveAdminEvent(ctx(), { uid: "e1", version: read.version, event: { title: "Renamed" } })).version).toBe(2);
   });
 
+  it("a save that was overtaken before it read the event back answers with what it wrote, under its own version", async () => {
+    // Another admin, who loaded the event after this save's change reached Cal, saves hers before this save reads it back.
+    const real = globalThis.fetch;
+    let overtake = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (overtake && (init?.method ?? "GET") === "GET") {
+        overtake = false;
+        await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { description: "Hers", capacity: 40 } });
+      }
+      const response = await real(input, init);
+      if (init?.method === "PATCH" && patches.length === 1) overtake = true;
+      return response;
+    }));
+    const mine = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { description: "Mine" } });
+    expect(mine).toMatchObject({ version: 1, description: "Mine", capacity: 10 });
+    expect(await adminEvent(ctx(), { uid: "e1" })).toMatchObject({ version: 2, description: "Hers", capacity: 40 });
+  });
+
   it("the admin's list and the event's page both carry it", async () => {
     expect((await adminEvents(ctx(), { tab: "upcoming" })).events[0].version).toBe(0);
     await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Renamed" } });

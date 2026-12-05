@@ -17,6 +17,10 @@ export function setMembersOnly(db: DB, uid: string, on: boolean): void {
 export const eventVersions = (db: DB): ReadonlyMap<string, number> =>
   new Map((db.prepare("select event_uid, version from event_settings where version > 0").all() as { event_uid: string; version: number }[]).map((r) => [r.event_uid, r.version]));
 
+/** One event's version, read now. */
+export const eventVersion = (db: DB, uid: string): number =>
+  (db.prepare("select version from event_settings where event_uid = ?").get(uid) as { version: number } | undefined)?.version ?? 0;
+
 /**
  * Takes an event's next version for one save, only while `loaded` is still its version: of two saves made from the
  * same copy, one gets it. Null when the event has moved on. The number only goes up, also when the save then fails.

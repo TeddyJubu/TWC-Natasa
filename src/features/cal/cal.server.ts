@@ -11,7 +11,7 @@ import { notifyAdmins, oneLine } from "@/server/notify";
 import { checkSize, clientIp, HttpError, publicError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { cancelledMail, changedFacts, changedMail, cleanNote, sendAll, uniqueRecipients, type Recipient } from "./event-mail.server";
-import { claimVersion, eventVersions, membersOnlyUids, outsideRsvps, setMembersOnly, setOutsideRsvp } from "./event-settings.server";
+import { claimVersion, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setMembersOnly, setOutsideRsvp } from "./event-settings.server";
 import { isOnline, publicLocation } from "./event-state";
 import { monthKey } from "./time";
 import {
@@ -636,8 +636,12 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown): Promis
   if (rsvp !== undefined) setOutsideRsvp(db, saved.uid, rsvp);
   invalidate(acc);
   // Create and update answer without counts, so read the full owner view back.
+  const readBack = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` });
+  // If someone saved after this one (the version has moved on again), what was read back may already be theirs: this
+  // save then answers with what it wrote, so its editor meets their change as a change instead of taking it for its own.
+  const overtaken = uid !== null && eventVersion(db, uid) !== version;
   // With the version this save took, not one read back: a later save's number must not sit on these fields.
-  const after = { ...toAdminEvent(db, acc.name)(await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` })), version };
+  const after = { ...toAdminEvent(db, acc.name)(overtaken ? { ...readBack, ...body } : readBack), version };
   let notified = 0;
   if (before && before.status === "SCHEDULED" && after.status === "SCHEDULED" && !isPast(before) && changedFacts(before, after)) {
     const { people, answered } = await peopleOn(db, acc, after.uid).catch(() => nobody);
