@@ -23,6 +23,32 @@ const PAGE = 25;
 const MAX_PAGE = 50;
 
 const messages = rateLimit(40, 10 * 60_000);
+/** Messages one admin may send Eve in a UTC day, unless EVE_DAILY_MESSAGES says otherwise (audit A-37). */
+export const DAILY_MESSAGES = 100;
+/** A conversation older than this is not continued: a new one starts, so none is kept past 30 days (Eve deletes a
+ * conversation's run data when it ends, a day after its last message). */
+export const SESSION_MAX_AGE_MS = 30 * 86_400_000;
+const USAGE_DAYS = 30;
+
+export function dailyMessageCap(env: Record<string, string | undefined> = process.env): number {
+  const n = Number(env.EVE_DAILY_MESSAGES);
+  return Number.isInteger(n) && n > 0 ? n : DAILY_MESSAGES;
+}
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** Counts one message for today, unless the admin has reached the cap; false then. */
+export function countMessage(db: DB, actorId: string, cap = dailyMessageCap(), now = Date.now()): boolean {
+  return tx(db, () => {
+    db.prepare("delete from eve_usage where day < ?").run(dayOf(now - USAGE_DAYS * 86_400_000));
+    const used = (db.prepare("select messages from eve_usage where actor_id = ? and day = ?").get(actorId, dayOf(now)) as { messages: number } | undefined)?.messages ?? 0;
+    if (used >= cap) return false;
+    db.prepare("insert into eve_usage (actor_id, day, messages) values (?, ?, 1) on conflict (actor_id, day) do update set messages = messages + 1").run(actorId, dayOf(now));
+    return true;
+  });
+}
+/** Gives back the message counted for today: Eve didn't take it. */
+export function uncountMessage(db: DB, actorId: string, now = Date.now()): void {
+  db.prepare("update eve_usage set messages = messages - 1 where actor_id = ? and day = ? and messages > 0").run(actorId, dayOf(now));
+}
 const toolCalls = rateLimit(240, 10 * 60_000);
 
 /** The shared secret, or null while Eve isn't set up (the assistant then says so and nothing else changes). */
@@ -284,13 +310,23 @@ export async function proxyEve(c: Ctx, request: Request, path: string): Promise<
     const method = request.method;
     if (method !== (action === "stream" ? "GET" : "POST")) throw new AccessError("Not found.", 404);
     if (sessionId) {
-      const owner = c.db.prepare("select actor_id from eve_sessions where session_id = ?").get(sessionId) as { actor_id: string } | undefined;
+      const owner = c.db.prepare("select actor_id, created_at from eve_sessions where session_id = ?").get(sessionId) as { actor_id: string; created_at: string } | undefined;
       if (owner?.actor_id !== me.id) throw new AccessError("Not found.", 404);
+      // A message to a conversation past its 30 days is refused; the chat then starts a new one (eve-llm.ts).
+      if (method === "POST" && !action && Date.now() - Date.parse(owner.created_at) > SESSION_MAX_AGE_MS) {
+        throw new HttpError("This conversation is 30 days old, so Eve starts a new one.", 410);
+      }
     }
     let body: string | undefined;
+    let counted = false;
     if (method === "POST") {
       checkSize(request, MAX_MESSAGE_BYTES);
       if (!action && !messages(me.id)) throw new HttpError("That’s a lot of messages. Try again in a few minutes.", 429);
+      if (!action) {
+        const cap = dailyMessageCap();
+        if (!countMessage(c.db, me.id, cap)) throw new HttpError(`That’s today’s ${cap} messages to Eve. She’s back at midnight UTC.`, 429);
+        counted = true;
+      }
       body = await request.text();
     }
     const search = new URL(request.url).search;
@@ -298,6 +334,7 @@ export async function proxyEve(c: Ctx, request: Request, path: string): Promise<
       method, body, signal: request.signal,
       headers: { authorization: `Bearer ${signEveToken(me.id, SESSION_AUDIENCE, secret)}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     }).catch(() => null);
+    if (counted && !upstream?.ok) uncountMessage(c.db, me.id);
     if (!upstream) return refusal(new HttpError("Eve isn’t answering right now.", 502));
     const started = upstream.headers.get("x-eve-session-id")?.trim();
     let text: string | null = null;

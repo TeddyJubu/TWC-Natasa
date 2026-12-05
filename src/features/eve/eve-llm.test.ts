@@ -192,4 +192,23 @@ describe("Eve's chat client", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(cancels).toEqual([]);
   });
+
+  it("a conversation 30 days old is closed: the message starts a new one (audit A-37)", async () => {
+    lines = [consumed("d1", "turn_1"), text("turn_1", "Hello."), settled("turn_1")];
+    const llm = createEveLLM();
+    await ask(llm, "Hello");
+    const base = fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      if (new URL(input, "https://club.test").pathname === "/api/eve/v1/session/s1" && init?.method === "POST") {
+        sentTo.push("/api/eve/v1/session/s1");
+        return Response.json({ error: "This conversation is 30 days old, so Eve starts a new one." }, { status: 410 });
+      }
+      return base(input, init);
+    }));
+    lines = [consumed("d2", "turn_9"), text("turn_9", "Fresh start."), settled("turn_9")];
+    const { events } = await ask(llm, "And now?");
+    expect(sentTo).toEqual(["/api/eve/v1/session", "/api/eve/v1/session/s1", "/api/eve/v1/session"]);
+    expect(reads.at(-1)).toBe(0);
+    expect(deltas(events)).toEqual(["Fresh start."]);
+  });
 });

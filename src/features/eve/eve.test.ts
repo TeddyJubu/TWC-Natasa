@@ -327,6 +327,35 @@ describe("the browser's proxy to Eve", () => {
     expect((await proxyEve(as(ADMIN), post("v1/session/session-1"), "v1/session/session-1")).status).toBe(200);
   });
 
+  it("caps each admin's messages a day at EVE_DAILY_MESSAGES, counting only what Eve took (audit A-37)", async () => {
+    vi.stubEnv("EVE_DAILY_MESSAGES", "2");
+    const answers = [new Response("{}", { status: 502 }), ...Array.from({ length: 5 }, () => Response.json({ sessionId: "session-cap" }))];
+    const network = vi.fn(async () => answers.shift()!);
+    vi.stubGlobal("fetch", network);
+    expect((await proxyEve(as(ADMIN), post("v1/session"), "v1/session")).status).toBe(502); // not taken: not counted
+    expect((await proxyEve(as(ADMIN), post("v1/session"), "v1/session")).status).toBe(200);
+    expect((await proxyEve(as(ADMIN), post("v1/session/session-cap"), "v1/session/session-cap")).status).toBe(200);
+    const refused = await proxyEve(as(ADMIN), post("v1/session/session-cap"), "v1/session/session-cap");
+    expect(refused.status).toBe(429);
+    expect(((await refused.json()) as { error: string }).error).toMatch(/today’s 2 messages/);
+    expect(network).toHaveBeenCalledTimes(3);
+    // Stop still reaches her conversation, and another admin has her own day.
+    expect((await proxyEve(as(ADMIN), post("v1/session/session-cap/cancel"), "v1/session/session-cap/cancel")).status).toBe(200);
+    expect((await proxyEve(as(OTHER_ADMIN), post("v1/session"), "v1/session")).status).toBe(200);
+    // Yesterday's count is not today's.
+    db.prepare("update eve_usage set day = '2000-01-01'").run();
+    expect((await proxyEve(as(ADMIN), post("v1/session/session-cap"), "v1/session/session-cap")).status).toBe(200);
+    expect((db.prepare("select count(*) as n from eve_usage where day = '2000-01-01'").get() as { n: number }).n).toBe(0);
+  });
+
+  it("a conversation 30 days old takes no more messages, so none is kept longer (audit A-37)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ sessionId: "session-old" })));
+    await proxyEve(as(ADMIN), post("v1/session"), "v1/session");
+    db.prepare("update eve_sessions set created_at = ? where session_id = 'session-old'").run(new Date(Date.now() - 31 * 86_400_000).toISOString());
+    expect((await proxyEve(as(ADMIN), post("v1/session/session-old"), "v1/session/session-old")).status).toBe(410);
+    expect((await proxyEve(as(ADMIN), post("v1/session/session-old/cancel"), "v1/session/session-old/cancel")).status).toBe(200);
+  });
+
   it("says so when Eve isn't set up", async () => {
     vi.stubEnv("EVE_SHARED_SECRET", "");
     expect((await proxyEve(as(ADMIN), post("v1/session"), "v1/session")).status).toBe(503);

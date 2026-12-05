@@ -20,6 +20,10 @@ without them.
   - **Google sign-in** — when `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` are set.
   - **OpenFreeMap** — the `/account` map loads tiles from `tiles.openfreemap.org`, which sees the member's IP.
   - The VPS host (the database and uploads live on it) and the Better Auth session cookie.
+  - **Anthropic** — the model behind Eve, the admin assistant: what an admin asks and the club records Eve reads to
+    answer (members' names, addresses, applications and the like) go to Anthropic's API (owner's answer, 2026-12-05:
+    acceptable, and the policy says so). Eve's own copy of a conversation is deleted a day after its last message, and
+    no conversation runs past 30 days (audit A-37); Anthropic's own retention is Anthropic's.
   The policy must name the operator (legal entity), a privacy contact, retention periods, members' rights and how
   to use them, and every processor above.
 - **Terms of membership** — what members agree to: membership, the account, the directory, what they post (the

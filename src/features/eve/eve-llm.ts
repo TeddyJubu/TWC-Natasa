@@ -87,15 +87,21 @@ export function createEveLLM(): ChatLLM {
       stopping = null;
       // Stopped while it waited: nothing was sent, so there is nothing to cancel.
       if (signal.aborted) throw new DOMException("Stopped.", "AbortError");
-      const cursor = cursors.get(threadId) ?? { line: 0 };
+      let cursor = cursors.get(threadId) ?? { line: 0 };
       const latest = [...messages].reverse().find((m) => m.role === "user");
-      const path = cursor.sessionId ? `${PREFIX}/session/${encodeURIComponent(cursor.sessionId)}` : `${PREFIX}/session`;
-      const delivered = await fetch(path, {
+      const post = (to: Cursor) => fetch(to.sessionId ? `${PREFIX}/session/${encodeURIComponent(to.sessionId)}` : `${PREFIX}/session`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ message: latest ? textOf(latest).trim() : "" }),
         // Not aborted by Stop: once Eve has the message, its session and delivery are what the cancel needs.
       });
+      let delivered = await post(cursor);
+      // A conversation 30 days old is closed (audit A-37): the message starts a new one instead.
+      if (delivered.status === 410 && cursor.sessionId) {
+        cursor = { line: 0 };
+        cursors.delete(threadId);
+        delivered = await post(cursor);
+      }
       if (!delivered.ok) throw await failure(delivered, "Eve couldn’t take that message.");
       const meta = await delivered.json().catch(() => ({})) as { sessionId?: string; deliveryId?: string };
       const sessionId = meta.sessionId ?? delivered.headers.get(SESSION_HEADER)?.trim() ?? cursor.sessionId;
