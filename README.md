@@ -745,7 +745,7 @@ By hand: `sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-nat
 Restore: `systemctl stop twc-natasa`, copy the backup over `twc.db` (delete `twc.db-wal`/`-shm`), put the uploads
 and the roster back (`tar -C /var/lib/twc-natasa/data -xzf uploads-YYYYMMDD.tgz`), `chown -R www-data:www-data` the data folder,
 `systemctl start twc-natasa`. From off-site, take the files from the restore drill's scratch folder, which it has
-already decrypted (by hand: `age -d -i /etc/twc-natasa/backup.key -o nightly-YYYYMMDD.db nightly-YYYYMMDD.db.age`). Cal: Cal
+already decrypted (keep that folder until the restore is done, then `rm -rf` it; by hand: `age -d -i /etc/twc-natasa/backup.key -o nightly-YYYYMMDD.db nightly-YYYYMMDD.db.age`). Cal: Cal
 scheduling → restore.
 
 **Restore drill.** `twc-natasa-restore-drill` (as root on the VPS) downloads the newest `nightly-*.db.age` and its
@@ -818,7 +818,8 @@ undo it:
    and replacing it would make what it encrypted unreadable). Then
    `(umask 077; age-keygen -o /etc/twc-natasa/backup.key) && chown root:root /etc/twc-natasa/backup.key`;
    `stat -c '%a %U:%G' /etc/twc-natasa/backup.key` prints `600 root:root`. *Undo:* `rm /etc/twc-natasa/backup.key`,
-   only while step 5 hasn't run; after that, keep it, or what went off-site can't be read.
+   only before step 4: from then on the nightly timer runs the new script, which encrypts with it, so keep it, or what
+   went off-site can't be read.
 3. **A copy off the server.** `twc-natasa-backup --key` (after step 4) names the file; copy it somewhere that isn't this
    server and check it with `age-keygen -y <copy>`, which prints the same `age1…` line. *Undo:* nothing changes here.
 4. **The scripts.** Keep the installed copies, then install this commit's:
@@ -835,7 +836,8 @@ undo it:
 5. **A run.** `systemctl start twc-natasa-backup.service; journalctl -u twc-natasa-backup -n 20 --no-pager` ends with
    `off-site copy: twcr2:twc-natasa-backups/nightly is up to date`; `ls /var/backups/twc-natasa/*.age` lists the last
    7 days' files, and `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsl "twcr2:$TWC_OFFSITE_BUCKET/nightly"' | grep '\.age$'`
-   lists them in R2. *Undo:* step 4's undo; the `.age` files already in R2 stay until they expire (the lock), which is harmless.
+   lists them in R2. *Undo:* step 4's undo, then `find /var/backups/twc-natasa -maxdepth 1 -name '*.age*' -delete` (the
+   old script's 30-day cleanup doesn't know them); the `.age` files already in R2 stay until they expire (the lock), which is harmless.
 6. **The drill.** `twc-natasa-restore-drill` prints `ok   nightly-YYYYMMDD.db.age decrypts` (and the same for the other
    two) and ends with `PASS restore drill`; then `rm -rf /var/tmp/twc-restore-drill.*`. *Undo:* nothing changes here.
 
