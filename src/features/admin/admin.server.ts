@@ -99,10 +99,21 @@ function logAction(db: Ctx["db"], actorId: string, action: ActionKind, subject: 
     .run(actorId, action, "application_id" in subject ? subject.application_id : null, "member_id" in subject ? subject.member_id : null, detail);
 }
 
+/** The 409 for approving an application that comes from someone who is already an approved member. */
+export const ALREADY_A_MEMBER = "She is already an approved member, so this application can’t be approved: it would send her a second welcome email. Nothing was changed.";
+/** The 409 for declining an application whose account is an approved member's. */
+export const DECLINE_THE_MEMBER = "She is an approved member, and declining an application never ends a membership. Nothing was changed. To end her membership, decline her in All members.";
+
 /**
- * Reviews an application. The applications_review trigger timestamps it and gives a linked profile the same status;
- * reviewed_by records this admin, and only a real status change writes it. Approving also prefills blank profile
- * fields from that application (private draft; visibility stays off). Undo-decline (back to pending) does not.
+ * Reviews an application (404 for an id that matches none): its status, this admin as reviewed_by (only a real
+ * change writes it), and the linked profile. A decision never moves an approved profile (audit A-07): the profile takes it only while pending or
+ * declined, and the two decisions that used to reach a member are refused and change nothing — declining an
+ * application linked to an approved member (it ended her membership), and approving one that comes from an approved
+ * member, by its account or its email (it sent a second welcome). Undo-decline (back to pending) of such an
+ * application is allowed and leaves her approved. Ending a membership is setMemberStatus.
+ * Approving also prefills blank profile fields from that application (private draft; visibility stays off).
+ * The applications_review trigger (0027) still timestamps the row and applies the same profile rule, for code from
+ * before it; the profile is set here so the trigger can go.
  */
 export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
   const me = requireAdmin(db, actor);
@@ -110,12 +121,20 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
   const id = str(input.id, "application", 64);
   const status = oneOf(input.status, STATUSES, "status");
   tx(db, () => {
-    const before = db.prepare("select user_id from applications where id = ?").get(id) as { user_id: string | null } | undefined;
+    const app = db.prepare("select user_id, email from applications where id = ?").get(id) as { user_id: string | null; email: string } | undefined;
+    if (!app) throw noSuch("application");
+    const approved = (where: string, value: string) =>
+      !!db.prepare(`select 1 from profiles p join "user" u on u.id = p.id where p.status = 'approved' and ${where}`).get(value);
+    const linkedMember = !!app.user_id && approved("p.id = ?", app.user_id);
+    if (status === "declined" && linkedMember) throw new AccessError(DECLINE_THE_MEMBER, 409);
+    if (status === "approved" && (linkedMember || approved("lower(u.email) = lower(?)", app.email))) throw new AccessError(ALREADY_A_MEMBER, 409);
+
     const changed = db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, id, status).changes > 0;
-    if (changed) logAction(db, me.id, status, { application_id: id });
-    if (changed && status === "approved" && before?.user_id) {
-      prefillProfileFromApplication(db, before.user_id, { fromApproval: true });
-    }
+    if (!changed) return;
+    logAction(db, me.id, status, { application_id: id });
+    if (!app.user_id) return;
+    db.prepare("update profiles set status = ? where id = ? and status is not ? and status is not 'approved'").run(status, app.user_id, status);
+    if (status === "approved") prefillProfileFromApplication(db, app.user_id, { fromApproval: true });
   });
 }
 
