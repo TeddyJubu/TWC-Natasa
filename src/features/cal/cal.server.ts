@@ -11,11 +11,11 @@ import { notifyAdmins, oneLine } from "@/server/notify";
 import { checkSize, clientIp, HttpError, publicError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { cancelledMail, changedFacts, changedMail, cleanNote, sendAll, uniqueRecipients, type Recipient } from "./event-mail.server";
-import { membersOnlyUids, outsideRsvps, setMembersOnly, setOutsideRsvp } from "./event-settings.server";
+import { claimVersion, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setMembersOnly, setOutsideRsvp } from "./event-settings.server";
 import { isOnline, publicLocation } from "./event-state";
 import { monthKey } from "./time";
 import {
-  checkBooking, checkEvent, checkEventType, checkRsvp, isEmail, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
+  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, isEmail, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
   type CalEventDetail, type CalSlot, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
   type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
@@ -29,7 +29,7 @@ const MAX_PAGES = 10;
 
 /** A refusal the visitor can act on; `code` drives the RSVP form's states. */
 export class CalError extends HttpError {
-  readonly code: RsvpCode | "FORBIDDEN" | "SLOT_TAKEN";
+  readonly code: RsvpCode | "FORBIDDEN" | "SLOT_TAKEN" | "EVENT_CHANGED";
   constructor(message: string, status: number, code: CalError["code"]) {
     super(message, status);
     this.code = code;
@@ -188,13 +188,21 @@ function joinKeyOf(uid: string, location: string | null | undefined): string | n
 const toAdminEvent = (db: DB, business?: string | null) => {
   const inner = membersOnlyUids(db);
   const outside = outsideRsvps(db);
+  const versions = eventVersions(db);
   return (e: RawEvent): AdminCalEvent => ({
     ...toPublicEvent(e, business, null, true),
     rsvp: outside.get(e.uid) ?? null,
     visibility: inner.has(e.uid) ? "members" : e.hidden === true ? "link" : "public",
     showAttendees: e.showAttendees !== false,
+    version: versions.get(e.uid) ?? 0,
   });
 };
+/** The stored event as the fields a save carries: what an update is laid over, so a field that wasn't sent stays as it is. */
+const storedFields = (e: AdminCalEvent) => ({
+  title: e.title, slug: e.slug, description: e.description, category: e.category, coverImageUrl: e.coverImageUrl,
+  startTime: e.startTime, endTime: e.endTime, timeZone: e.timeZone, location: e.location, capacity: e.capacity,
+  visibility: e.visibility, showAttendees: e.showAttendees,
+});
 
 /** Lists that stopped at MAX_PAGES with more left: fine for a page of results, never for the members' feed. */
 const truncated = new WeakSet<RawEvent[]>();
@@ -564,23 +572,41 @@ export async function adminEvents({ db, actor }: Ctx, input: unknown): Promise<A
   const acc = account(businessOf(input));
   const tab: EventTab = isObject(input) && input.tab === "past" ? "past" : "upcoming";
   const direction = tab === "past" ? -1 : 1;
+  // Our own facts are read before Cal's, here and in adminEvent: a save in between then shows as an older version
+  // (refused, and loaded again), never as a newer one over fields it doesn't describe.
+  const view = toAdminEvent(db, acc.name);
   const all = await allEvents(acc);
   const shown = all.filter((e) => (tab === "past") === isPast(e)).sort((a, b) => direction * (Date.parse(a.startTime) - Date.parse(b.startTime)));
   const skip = clamp(isObject(input) ? input.skip : 0, 0, 100_000);
   const take = clamp(isObject(input) ? input.take : 25, 25, PAGE) || 25;
-  const view = toAdminEvent(db, acc.name);
   return {
     events: shown.slice(skip, skip + take).map((e) => ({ ...view(e), waiting: waitingCount(db, e.uid) })),
     total: shown.length, categories: categoriesOf(all),
   };
 }
 
+/**
+ * Changes on their way to Cal, by event. Between a save taking its version and Cal having its fields, a read would
+ * pair the new version with the old fields, and a save from that copy would pass as current; so the event's own page
+ * waits for the change to land (or fail) first. In memory: the app is one process.
+ */
+const landing = new Map<string, Promise<void>>();
+const landingKey = (acc: Account, uid: string) => `${acc.name ?? ""}:${uid}`;
+function underWay<T>(acc: Account, uid: string, change: Promise<T>): Promise<T> {
+  const key = landingKey(acc, uid);
+  const done = change.then(() => undefined, () => undefined).finally(() => { if (landing.get(key) === done) landing.delete(key); });
+  landing.set(key, done);
+  return change;
+}
+
 export async function adminEvent({ db, actor }: Ctx, input: unknown): Promise<AdminCalEvent> {
   requireAdmin(db, actor);
   const uid = uidOf(isObject(input) ? input.uid : undefined);
   const acc = account(businessOf(input));
+  await landing.get(landingKey(acc, uid));
+  const view = toAdminEvent(db, acc.name);
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-  return { ...toAdminEvent(db, acc.name)(event), waiting: waitingCount(db, uid) };
+  return { ...view(event), waiting: waitingCount(db, uid) };
 }
 
 /**
@@ -597,32 +623,50 @@ const nobody = { people: [] as Recipient[], answered: new Set<string>() };
 /**
  * Saves an event. When an upcoming, scheduled event moves (time or place), everyone on it is emailed the new details;
  * `notified` says how many, for the admin's toast.
+ *
+ * A change (`uid`) is laid over the event as Cal has it now: only the fields that were sent change, and Cal still gets
+ * the whole record. It names the `version` it was loaded at and is refused with EVENT_CHANGED once the event has moved
+ * on; one that names none is refused the same way, since nothing says what it was based on.
  */
 export async function saveAdminEvent({ db, actor }: Ctx, input: unknown): Promise<AdminCalEvent & { notified: number }> {
   requireAdmin(db, actor);
   if (!isObject(input)) throw bad("event");
-  const { visibility, rsvp, ...fields } = checked(checkEvent(input.event));
   const acc = account(businessOf(input));
+  const uid = input.uid === undefined ? null : uidOf(input.uid);
+  // A change must say what changes: anything but an object is refused before Cal is asked or a version taken.
+  if (uid && !isObject(input.event)) throw bad("event");
+  const before = uid ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }) : null;
+  const sent = isObject(input.event) ? Object.fromEntries(Object.entries(input.event).filter(([, value]) => value !== undefined)) : {};
+  const { visibility, rsvp, ...fields } = checked(checkEvent(before ? { ...storedFields(toAdminEvent(db, acc.name)(before)), ...sent } : sent));
   const members = visibility === "members";
   if (members && acc.name !== account().name) throw new CalError("Members-only events work only on the club’s own calendar.", 400, "BAD_REQUEST");
   const body = { ...fields, hidden: visibility !== "public" };
-  const uid = input.uid === undefined ? null : uidOf(input.uid);
-  const before = uid ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }) : null;
+  // Taken before anything is written, here or in Cal: of two saves made from the same copy, the second stops here.
+  const version = uid ? claimVersion(db, uid, Number.isInteger(input.version) ? (input.version as number) : -1) : 0;
+  if (version === null) throw new CalError(EVENT_CHANGED, 409, "EVENT_CHANGED");
   // Closing happens here before Cal, opening after it: a failure on the way leaves the event restricted.
   if (uid && members) setMembersOnly(db, uid, true);
   const saved = uid
-    ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body })
+    ? await underWay(acc, uid, call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body }))
     : await call<RawEvent>(acc, "community-events", { body });
   if (!uid || !members) setMembersOnly(db, saved.uid, members);
   if (rsvp !== undefined) setOutsideRsvp(db, saved.uid, rsvp);
   invalidate(acc);
   // Create and update answer without counts, so read the full owner view back.
-  const after = toAdminEvent(db, acc.name)(await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` }));
+  const readBack = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` });
+  // If someone saved after this one (the version has moved on again), what was read back may already be theirs: this
+  // save then answers with what it wrote, so its editor meets their change as a change instead of taking it for its own.
+  const overtaken = uid !== null && eventVersion(db, uid) !== version;
+  const view = toAdminEvent(db, acc.name);
+  // Guests are told about the event as it is now, also when a later save has already moved it on again.
+  const current = view(readBack);
+  // With the version this save took, not one read back: a later save's number must not sit on these fields.
+  const after = { ...(overtaken ? view({ ...readBack, ...body }) : current), version };
   let notified = 0;
-  if (before && before.status === "SCHEDULED" && after.status === "SCHEDULED" && !isPast(before) && changedFacts(before, after)) {
-    const { people, answered } = await peopleOn(db, acc, after.uid).catch(() => nobody);
+  if (before && before.status === "SCHEDULED" && current.status === "SCHEDULED" && !isPast(before) && changedFacts(before, current)) {
+    const { people, answered } = await peopleOn(db, acc, current.uid).catch(() => nobody);
     const forWaiting = <T extends { location: string | null }>(facts: T): T => ({ ...facts, location: publicLocation(facts.location) });
-    sendAll(people.map((p) => (answered.has(p.email) ? changedMail(before, after, p) : changedMail(forWaiting(before), forWaiting(after), p))), "event change");
+    sendAll(people.map((p) => (answered.has(p.email) ? changedMail(before, current, p) : changedMail(forWaiting(before), forWaiting(current), p))), "event change");
     notified = people.length;
   }
   if (uid) await alertOpenSpot(db, acc, uid);
