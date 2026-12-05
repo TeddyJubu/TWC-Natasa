@@ -5,7 +5,7 @@ import { serve } from "srvx";
 import { describe, expect, it } from "vitest";
 import { MAX_FEED_REQUEST } from "@/features/feed/feed.server";
 import { MAX_UPLOAD_REQUEST } from "@/features/members/members.server";
-import { BODY_LIMIT, IMMUTABLE, MAX_BODY, UPLOAD_LIMITS, acceptsGzip, bodyLimit, compressResponse, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withTextCharset } from "./edge";
+import { BODY_LIMIT, IMMUTABLE, MAX_BODY, UPLOAD_LIMITS, acceptsGzip, bodyLimit, compressResponse, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withBodyLimit, withTextCharset } from "./edge";
 
 const req = (path: string, init: RequestInit = {}) => new Request(`http://club.test${path}`, init);
 
@@ -225,5 +225,77 @@ describe("withTextCharset", () => {
     expect(withTextCharset(new Response("x", { headers: { "Content-Type": "text/plain; charset=iso-8859-1" } })).headers.get("Content-Type")).toBe("text/plain; charset=iso-8859-1");
     expect(withTextCharset(new Response("x", { headers: { "Content-Type": "text/html" } })).headers.get("Content-Type")).toBe("text/html");
     expect(withTextCharset(Response.redirect("http://club.test/", 302)).headers.get("Content-Type")).toBeNull();
+  });
+});
+
+describe("withBodyLimit", () => {
+  const MB = 1024 * 1024;
+  const stream = (size: number) =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let sent = 0; sent < size; sent += 64 * 1024) controller.enqueue(new Uint8Array(Math.min(64 * 1024, size - sent)));
+        controller.close();
+      },
+    });
+  const chunkedPost = (path: string, size: number, headers: Record<string, string> = {}) =>
+    new Request(`https://club.test${path}`, { method: "POST", body: stream(size), headers, duplex: "half" } as RequestInit);
+
+  it("hands a request without a body on as it is", () => {
+    const request = new Request("https://club.test/about");
+    const limited = withBodyLimit(request);
+    expect(limited.request).toBe(request);
+    expect(limited.tooLarge()).toBe(false);
+  });
+
+  it("reads a body that states no length up to its path's limit", async () => {
+    const limited = withBodyLimit(chunkedPost("/api/auth/sign-in/email", BODY_LIMIT));
+    expect((await limited.request.arrayBuffer()).byteLength).toBe(BODY_LIMIT);
+    expect(limited.tooLarge()).toBe(false);
+  });
+
+  it("cuts it off one byte past, and says so, however it is read", async () => {
+    for (const read of ["arrayBuffer", "text", "json", "bytes", "blob"] as const) {
+      const limited = withBodyLimit(chunkedPost("/_serverFn/abc", BODY_LIMIT + 1));
+      await expect((limited.request[read] as () => Promise<unknown>)()).rejects.toMatchObject({ status: 413 });
+      expect(limited.tooLarge(), read).toBe(true);
+    }
+    const viaStream = withBodyLimit(chunkedPost("/api/auth/sign-in/email", 2 * MB));
+    await expect(new Response(viaStream.request.body).arrayBuffer()).rejects.toMatchObject({ status: 413 });
+    expect(viaStream.tooLarge()).toBe(true);
+  });
+
+  it("gives each upload route its own limit, in any case and with a trailing slash", async () => {
+    for (const path of ["/api/images", "/API/Images/"]) {
+      const limited = withBodyLimit(chunkedPost(path, UPLOAD_LIMITS["/api/images"]));
+      expect((await limited.request.arrayBuffer()).byteLength, path).toBe(UPLOAD_LIMITS["/api/images"]);
+    }
+    const over = withBodyLimit(chunkedPost("/api/images", UPLOAD_LIMITS["/api/images"] + 1));
+    await expect(over.request.arrayBuffer()).rejects.toMatchObject({ status: 413 });
+  });
+
+  it("keeps the multipart boundary, so an upload's form still reads", async () => {
+    const form = new FormData();
+    form.set("kind", "avatar");
+    form.set("file", new Blob([new Uint8Array(10)], { type: "image/png" }), "a.png");
+    const original = new Request("https://club.test/api/images", { method: "POST", body: form });
+    const read = await withBodyLimit(original).request.formData();
+    expect(read.get("kind")).toBe("avatar");
+    expect((read.get("file") as Blob).size).toBe(10);
+  });
+
+  it("holds a clone to the same limit, and a clone's overrun counts", async () => {
+    const limited = withBodyLimit(chunkedPost("/api/auth/sign-in/email", 2 * MB));
+    await expect(limited.request.clone().text()).rejects.toMatchObject({ status: 413 });
+    expect(limited.tooLarge()).toBe(true);
+  });
+
+  it("leaves everything else on the request as it was", () => {
+    const original = chunkedPost("/api/feed?x=1", 10, { cookie: "a=b" });
+    const { request } = withBodyLimit(original);
+    expect(request.url).toBe(original.url);
+    expect(request.method).toBe("POST");
+    expect(request.headers.get("cookie")).toBe("a=b");
+    expect(request.signal).toBe(original.signal);
+    expect(request.bodyUsed).toBe(false);
   });
 });

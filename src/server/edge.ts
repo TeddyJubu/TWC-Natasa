@@ -3,6 +3,8 @@
 // text files, and gzip for the app's own HTML, JSON and XML (srvx's static middleware already compresses static
 // files). Web APIs only, no secrets.
 
+import { createBodyTooLargeError, limitBodyStream } from "srvx/body-limit";
+
 const KB = 1024;
 const MB = 1024 * KB;
 /** The most a request may send: server functions, sign-in and every route without a line below. */
@@ -17,6 +19,55 @@ export const UPLOAD_LIMITS: Record<string, number> = {
 /** The largest of them: srvx's own ceiling on any body stream, whatever its headers said (`maxRequestBodySize`), and
  * the only limit on a body that states no length. */
 export const MAX_BODY = Math.max(BODY_LIMIT, ...Object.values(UPLOAD_LIMITS));
+/** The most this request's path may send. The router serves `/API/Feed/` as `/api/feed`, so both get its limit. */
+export function limitFor(request: Request): number {
+  return UPLOAD_LIMITS[new URL(request.url).pathname.toLowerCase().replace(/(.)\/+$/, "$1")] ?? BODY_LIMIT;
+}
+
+const BODY_READS = new Set(["arrayBuffer", "blob", "bytes", "formData", "json", "text"]);
+
+/**
+ * The request handed to the app (server.mjs), its body held to its path's limit as it is read, with srvx's own
+ * `limitBodyStream`: a body that states no length (chunked) is cut off at the limit instead of at `MAX_BODY`, the read
+ * past it fails, and `tooLarge()` says so, so server.mjs answers 413 whatever the reader made of the failure. A request
+ * without a body is handed on as it is.
+ *
+ * Not srvx's `limitRequestBody`, which this follows: it reads the limited stream through a `Response` made without the
+ * request's headers, so `formData()` loses the multipart boundary and every upload fails as "Invalid upload."
+ * (measured on the built server). Here that `Response` carries the request's Content-Type.
+ */
+export function withBodyLimit(request: Request): { request: Request; tooLarge: () => boolean } {
+  if (!request.body) return { request, tooLarge: () => false };
+  const state = { exceeded: false };
+  return { request: limited(request, limitFor(request), state), tooLarge: () => state.exceeded };
+}
+
+/** The Proxy itself; a clone (Better Auth reads one) shares its original's `exceeded`. */
+function limited(request: Request, max: number, state: { exceeded: boolean }): Request {
+  const createError = (limit: number) => {
+    state.exceeded = true;
+    return createBodyTooLargeError(limit);
+  };
+  let reader: Response | undefined;
+  const body = () => {
+    const type = request.headers.get("content-type");
+    return (reader ??= new Response(limitBodyStream(request.body!, max, { createError }), type ? { headers: { "content-type": type } } : undefined));
+  };
+  const initiallyUsed = request.bodyUsed;
+  return new Proxy(request, {
+    get(target, prop) {
+      if (prop === "body") return body().body;
+      if (prop === "bodyUsed") return initiallyUsed || (reader?.bodyUsed ?? false);
+      if (typeof prop === "string" && BODY_READS.has(prop)) return () => (body() as unknown as Record<string, () => unknown>)[prop]();
+      if (prop === "clone") return () => limited(target.clone(), max, state);
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+/** What a body over its limit gets, from Content-Length here or from the stream in server.mjs. */
+export const tooLargeResponse = () => refusal(413, "That’s too large to send.");
 const refusal = (status: number, text: string) =>
   new Response(text, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 
@@ -24,15 +75,14 @@ const refusal = (status: number, text: string) =>
  * A 413 for a body longer than its path allows, decided from Content-Length alone, so nothing is read or buffered; or
  * null. Server functions and Better Auth's routes have no limit of their own. A body that states no length (chunked) is
  * let through: what the proxies in front send for a member's upload hasn't been measured, and refusing one would be
- * the worse failure. Only `MAX_BODY` holds it, so on those two it can be read up to that ceiling, past this function's
- * megabyte; the body-taking routes refuse it themselves (`checkSize`).
+ * the worse failure. `withBodyLimit` holds it to the same limit as it is read; the body-taking routes refuse it
+ * themselves (`checkSize`).
  */
 export function bodyLimit(request: Request): Response | null {
   const stated = request.headers.get("content-length");
   if (stated === null) return null;
-  // The router serves `/API/Feed/` as `/api/feed`, so both get its limit.
-  const max = UPLOAD_LIMITS[new URL(request.url).pathname.toLowerCase().replace(/(.)\/+$/, "$1")] ?? BODY_LIMIT;
-  return /^\d+$/.test(stated) && Number(stated) <= max ? null : refusal(413, "That’s too large to send.");
+  const max = limitFor(request);
+  return /^\d+$/.test(stated) && Number(stated) <= max ? null : tooLargeResponse();
 }
 
 /** A 308 from `/about/?x=1` to `/about?x=1` for GET/HEAD page paths, or null. Never for /api or /media, and never a
