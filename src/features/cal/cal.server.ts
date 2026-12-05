@@ -527,10 +527,12 @@ function leaveWaitlist(db: DB, uid: string, email: string) {
 async function joinWaitlist(db: DB, acc: Account, uid: string, person: { name: string; email: string; userId: string | null }) {
   // One event, read fresh: whether it is full now decides the place, and the whole list is never fetched for it. Once
   // Cal has answered, the pages' copy of the list is dropped, so they don't go on offering an RSVP Cal now calls full;
-  // a read that fails leaves it, since nothing was learnt.
+  // a read that fails leaves it, since nothing was learnt (a 404 was: the event is gone).
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch((error: unknown) => {
     const failure = toCalError(error);
-    throw failure.status === 404 ? notFound("That event") : failure;
+    if (failure.status !== 404) throw failure;
+    invalidate(acc, true); // Cal says it is gone: the pages stop offering it
+    throw notFound("That event");
   });
   invalidate(acc, true);
   if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
