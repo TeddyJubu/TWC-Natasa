@@ -102,7 +102,7 @@ describe("migrate", () => {
   it("refuses a ledger row with no file when the database is not newer than the folder", () => {
     const db = openDb(":memory:");
     db.prepare("insert into schema_migrations (version, name, sha256, applied_at) values (?, ?, ?, ?)").run(LAST + 1, `${next()}_gone.sql`, "0".repeat(64), "2026-12-05");
-    expect(() => migrate(db)).toThrow(`${next()}_gone.sql is in the database's ledger but not in the folder`);
+    expect(() => migrate(db)).toThrow(`${next()}_gone.sql is in the database's ledger above its user_version ${LAST}`);
   });
 
   it("baseline with an empty folder: records nothing, logs the rollback and returns", () => {
@@ -155,6 +155,30 @@ alter table parent_new rename to parent;`);
     expect(db.prepare("select count(*) as n from child").get()).toEqual({ n: 1 });
     expect(db.prepare("pragma foreign_keys").get()).toEqual({ foreign_keys: 1 });
     expect(version(db)).toBe(LAST + 1);
+  });
+
+  it("refuses a ledger row above user_version before running anything", () => {
+    const db = openDb(":memory:");
+    const dir = folder();
+    writeFileSync(join(dir, `${next()}_one.sql`), "create table one (id integer primary key);");
+    writeFileSync(join(dir, `${next(2)}_two.sql`), "create table two (id integer primary key);");
+    db.prepare("insert into schema_migrations (version, name, sha256, applied_at) values (?, ?, ?, ?)").run(LAST + 2, `${next(2)}_two.sql`, sha256("create table two (id integer primary key);"), "2026-12-05");
+    expect(() => migrate(db, dir)).toThrow(`${next(2)}_two.sql is in the database's ledger above its user_version ${LAST}`);
+    expect(version(db)).toBe(LAST);
+    expect(tables(db)).not.toContain("one");
+  });
+
+  it("reads the foreign-keys-off line after blank lines too", () => {
+    const db = openDb(":memory:");
+    const dir = folder();
+    db.exec("create table parent (id integer primary key); create table child (parent_id integer not null references parent (id) on delete cascade); insert into parent values (1); insert into child values (1);");
+    writeFileSync(join(dir, `${next()}_rebuild.sql`), `\n  ${FOREIGN_KEYS_OFF}
+create table parent_new (id integer primary key);
+insert into parent_new (id) select id from parent;
+drop table parent;
+alter table parent_new rename to parent;`);
+    migrate(db, dir);
+    expect(db.prepare("select count(*) as n from child").get()).toEqual({ n: 1 });
   });
 
   it("reads the foreign-keys-off line after a byte-order mark too", () => {

@@ -71,6 +71,8 @@ export function migrate(db: DB, dir = MIGRATIONS_DIR): void {
 
   const newest = migrations.at(-1)?.version ?? 0;
 
+  const ahead = ledger.find((row) => row.version > current);
+  if (ahead) throw new Error(`migrations: ${ahead.name} is in the database's ledger above its user_version ${current}`);
   const byVersion = new Map(migrations.map((m) => [m.version, m]));
   for (const row of ledger) {
     const file = byVersion.get(row.version);
@@ -93,7 +95,7 @@ export function migrate(db: DB, dir = MIGRATIONS_DIR): void {
 }
 
 function apply(db: DB, m: Migration): void {
-  const keysOff = m.sql.replace(/^\uFEFF/, "").startsWith(FOREIGN_KEYS_OFF);
+  const keysOff = m.sql.trimStart().startsWith(FOREIGN_KEYS_OFF);
   const keysWereOn = (db.prepare("pragma foreign_keys").get() as { foreign_keys: number }).foreign_keys === 1;
   if (keysOff) db.exec("pragma foreign_keys = off");
   try {
