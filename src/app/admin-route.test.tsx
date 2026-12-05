@@ -72,8 +72,12 @@ const members = [member("admin-1", "Natasa Admin"), member("u1", "Rosa Diaz", { 
 
 const application = (id: string, full_name: string, over: Record<string, unknown> = {}) => ({
   id, full_name, email: `${id}@x.test`, neighborhood: "Astoria", status: "pending", user_id: null,
-  created_at: "2026-11-01T15:00:00Z", reviewed_at: null, reviewed_by: null, answers: { industry: ["Food"] }, duplicate: null, ...over,
+  created_at: "2026-11-01T15:00:00Z", reviewed_at: null, reviewed_by: null, closed_as: null, closed_at: null, closed_by: null,
+  answers: { industry: ["Food"] }, duplicate: null, ...over,
 });
+
+/** An application closed as a duplicate (0028): still pending on file. */
+const CLOSED = { closed_as: "duplicate", closed_at: "2026-12-05T12:00:00Z", closed_by: "admin-1" };
 
 const { confirm } = vi.hoisted(() => ({ confirm: vi.fn() }));
 vi.mock("@/app/layout/confirm", async (orig) => ({
@@ -163,6 +167,12 @@ describe("/admin", () => {
       expect(screen.getByRole("link", { name: "Admin activity" }).getAttribute("href")).toBe("/admin/activity");
       expect(screen.getByRole("link", { name: /your account/ }).getAttribute("href")).toBe("/account");
       expect(screen.getByRole("button", { name: /sign out/i })).toBeTruthy();
+    });
+
+    it("an application closed as a duplicate waits on nobody: it is not in the badge or on Home's count", () => {
+      renderAdmin({ applications: [application("a1", "Pia Baker"), application("a2", "Lu Smith", CLOSED)] }, [], Page);
+      const nav = screen.getAllByRole("navigation", { name: "Main" })[0];
+      expect(within(nav).getByRole("link", { name: /People/ }).textContent).toBe("People1, 1 waiting");
     });
 
     it.each([
@@ -497,6 +507,56 @@ describe("/admin", () => {
       expect(within(apps).getByRole("article", { name: "Lu Smith" }).textContent).not.toContain("Possible duplicate");
       chooseValue(within(apps).getByLabelText("Status"), "duplicate");
       expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Pia Baker"]);
+    });
+
+    it("a flagged duplicate can be closed: asked first, one call, and the card says what happened", async () => {
+      fake.results = [[application("a1", "Pia Baker", { duplicate: "member" }), application("a2", "Lu Smith")]];
+      renderAdmin({ applications: FETCH });
+      const apps = card("Applications");
+      const pia = await within(apps).findByRole("article", { name: "Pia Baker" });
+      // Only a flagged application offers it.
+      expect(within(within(apps).getByRole("article", { name: "Lu Smith" })).queryByRole("button", { name: /duplicate/i })).toBeNull();
+      fake.results = [undefined, [application("a1", "Pia Baker", CLOSED), application("a2", "Lu Smith")], members];
+      fireEvent.click(within(pia).getByRole("button", { name: "Close Pia Baker’s application as a duplicate" }));
+      expect(confirm).toHaveBeenCalledWith("Close Pia Baker’s application as a duplicate? It stays on file and leaves the pending list. No email is sent.");
+      await waitFor(() => expect(fake.calls).toContainEqual(["closeAsDuplicateFn", { id: "a1", closed: true }]));
+      expect((await within(apps).findByRole("status")).textContent).toBe("Closed Pia Baker’s application as a duplicate. It stays on file; no email was sent.");
+      await waitFor(() => expect(within(within(apps).getByRole("article", { name: "Pia Baker" })).getByText("Closed as duplicate")).toBeTruthy());
+      expect(fake.calls.some((c) => c[0] === "reviewApplicationFn" || c[0] === "declineAndEmailFn" || c[0] === "approveAndWelcomeFn")).toBe(false);
+      expect(emailApproval).not.toHaveBeenCalled();
+    });
+
+    it("says no when she declines to close it, and shows the server's refusal when it isn't a duplicate after all", async () => {
+      fake.results = [[application("a1", "Pia Baker", { duplicate: "applications" })]];
+      renderAdmin({ applications: FETCH });
+      const apps = card("Applications");
+      const close = within(await within(apps).findByRole("article", { name: "Pia Baker" })).getByRole("button", { name: /Close Pia Baker/ });
+      confirm.mockReturnValueOnce(false);
+      fireEvent.click(close);
+      await settle();
+      expect(fake.calls.some((c) => c[0] === "closeAsDuplicateFn")).toBe(false);
+      fake.results = [new Error("No other application and no member has this email, so this application isn’t a duplicate. Nothing was changed.")];
+      fireEvent.click(close);
+      expect((await within(apps).findByRole("alert")).textContent).toBe("Pia Baker: No other application and no member has this email, so this application isn’t a duplicate. Nothing was changed.");
+    });
+
+    it("a closed duplicate reads as closed, waits on nobody, takes no decision and offers only Reopen", async () => {
+      renderAdmin({ applications: [application("a1", "Pia Baker", CLOSED), application("a2", "Lu Smith")] });
+      const apps = card("Applications");
+      const names = () => within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent);
+      expect(within(apps).getByText(/1 pending · 2 in total/)).toBeTruthy();
+      const pia = () => within(apps).getByRole("article", { name: "Pia Baker" });
+      expect(within(pia()).getByText("Closed as duplicate")).toBeTruthy();
+      expect(pia().textContent).toMatch(/Closed as a duplicate Dec 5, 2026 by Natasa Admin\. It takes no decision while it is closed\./);
+      expect(within(pia()).queryByRole("button", { name: /^(approve|decline|close)/i })).toBeNull();
+      chooseValue(within(apps).getByLabelText("Status"), "pending");
+      expect(names()).toEqual(["Lu Smith"]);
+      chooseValue(within(apps).getByLabelText("Status"), "closed");
+      expect(names()).toEqual(["Pia Baker"]);
+      fake.results = [undefined];
+      fireEvent.click(within(pia()).getByRole("button", { name: "Reopen Pia Baker’s application" }));
+      await waitFor(() => expect(fake.calls).toContainEqual(["closeAsDuplicateFn", { id: "a1", closed: false }]));
+      expect((await within(apps).findByRole("status")).textContent).toBe("Reopened Pia Baker’s application. It is pending again.");
     });
 
     it("a member's Details open on her newsletter state, application count and member-since", () => {

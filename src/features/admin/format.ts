@@ -5,9 +5,12 @@ import type { ApplicationAnswers } from "@/features/applications/schema";
 type Status = "pending" | "approved" | "declined";
 
 /** Pending first, then newest first. */
-export function sortApplications<T extends { status: Status; created_at: string }>(apps: T[]): T[] {
+/** Waiting on an admin's decision: pending, and not closed as a duplicate (0028). */
+export const isWaiting = (app: { status: Status; closed_as?: string | null }) => app.status === "pending" && !app.closed_as;
+
+export function sortApplications<T extends { status: Status; created_at: string; closed_as?: string | null }>(apps: T[]): T[] {
   return [...apps].sort(
-    (a, b) => Number(b.status === "pending") - Number(a.status === "pending") || b.created_at.localeCompare(a.created_at),
+    (a, b) => Number(isWaiting(b)) - Number(isWaiting(a)) || b.created_at.localeCompare(a.created_at),
   );
 }
 
@@ -172,10 +175,11 @@ export type Duplicate = "member" | "applications";
  * member is "member" (case a); otherwise one of two or more pending applications from the same email is
  * "applications" (case b). Same name / phone across emails (cases c, d) isn't flagged.
  */
-export function duplicatesOf<A extends { id: string; email: string; user_id: string | null; status: Status }>(
+export function duplicatesOf<A extends { id: string; email: string; user_id: string | null; status: Status; closed_as?: string | null }>(
   apps: A[], memberEmails: Set<string>, memberIds: Set<string>,
 ): Map<string, Duplicate> {
-  const pending = apps.filter((a) => a.status === "pending");
+  // A closed duplicate is dealt with: it is not flagged, and it no longer flags the application it duplicated.
+  const pending = apps.filter(isWaiting);
   const perEmail = new Map<string, number>();
   for (const a of pending) perEmail.set(a.email.toLowerCase(), (perEmail.get(a.email.toLowerCase()) ?? 0) + 1);
   const out = new Map<string, Duplicate>();

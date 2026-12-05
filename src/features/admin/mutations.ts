@@ -8,14 +8,17 @@ import type { Decision } from "./decision";
 import { postApi } from "@/app/api";
 import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
-  addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
+  addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
   editLoggedActionFn, removeLoggedActionFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
   setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn,
 } from "./fns";
 import type { LoggedActionKind } from "./format";
 
 /** `sendDeclineEmail` is the admin's explicit choice in the decline dialog; nothing else sends it. */
-export type Review = { id: string; status: MembershipStatus; sendDeclineEmail?: boolean };
+export type Review =
+  | { id: string; status: MembershipStatus; sendDeclineEmail?: boolean }
+  /** An application only: "Close as duplicate", or Reopen. Not a decision; nothing is sent. */
+  | { id: string; closed: boolean };
 export type BookingReview = { id: string; status: "confirmed" | "declined" };
 const invalidate = (qc: QueryClient, keys: QueryKey[]) =>
   Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
@@ -25,7 +28,12 @@ const invalidate = (qc: QueryClient, keys: QueryKey[]) =>
  * declining sends the email only on the admin's explicit choice; undo-decline (back to pending) sends nothing.
  * Each answers with what it did, for the card's outcome line.
  */
-async function decide(kind: "application" | "member", { id, status, sendDeclineEmail }: Review): Promise<Decision> {
+async function decide(kind: "application" | "member", review: Review): Promise<Decision> {
+  if ("closed" in review) {
+    await closeAsDuplicateFn({ data: review });
+    return { did: review.closed ? "closed" : "reopened" };
+  }
+  const { id, status, sendDeclineEmail } = review;
   if (status === "approved") return { did: "approved", ...(await approveAndWelcomeFn({ data: { kind, id } })) };
   if (status === "declined" && sendDeclineEmail) {
     const result = await declineAndEmailFn({ data: { kind, id } });

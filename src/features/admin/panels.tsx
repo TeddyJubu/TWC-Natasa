@@ -30,7 +30,7 @@ import { AREAS } from "@/features/applications/schema";
 import {
   applicationOrigin, checkLogo, describeAction, DUPLICATE_TEXT, formatAnswers, formatDate, formatDay, humanizeKey,
   LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, matchesSearch, newestByUser, newsletterLabel, subscriberConsentLabel,
-  reviewerName, answerTitle, FORM_TABS, NO_NAME, type AnswerEntry, type FormTab, type LoggedActionKind,
+  isWaiting, reviewerName, answerTitle, FORM_TABS, NO_NAME, type AnswerEntry, type FormTab, type LoggedActionKind,
 } from "./format";
 import {
   adminReviewsQuery, adminSpotlightsQuery, reviewLinkStatesQuery, spotlightLinkStatesQuery, useMarkReviewDone, useMintReviewLink, useRevokeReviewLink,
@@ -131,6 +131,8 @@ function DecisionOutcome({ name, decision, error, onDismiss }: { name: string; d
 }
 
 /** Waiting on an admin (pending, requested) in sun; approved/confirmed in mint; an open form in blue gel, an always-on one in green gel; declined in danger. */
+/** Not a status on file (it stays `pending`): the chip an application closed as a duplicate wears instead. */
+const CLOSED_AS_DUPLICATE = "closed_as_duplicate";
 const STATUS_TONE: Record<string, ChipTone> = { pending: "pending", requested: "pending", approved: "ok", confirmed: "ok", open: "gel", always_on: "gel-green", declined: "no" };
 function StatusChip({ status }: { status: string }) {
   return <Chip tone={STATUS_TONE[status] ?? "muted"}>{humanizeKey(status)}</Chip>;
@@ -150,9 +152,11 @@ function decisionConfirm(label: string, status: string, subject: string): string
  * Buttons for every outcome except the current one; confirm first (CRM-071); disabled while a change is in flight.
  * With `declineTo` (a person, not a booking), Decline opens the dialog that shows the email and makes sending it a choice.
  */
-function Decisions<S extends string>({ current, options, subject, pending, onDecide, declineTo }: {
+function Decisions<S extends string>({ current, options, subject, pending, onDecide, declineTo, children }: {
   current: string; options: { status: S; label: string }[]; subject: string; pending: boolean;
   onDecide: (status: S, sendDeclineEmail?: boolean) => void; declineTo?: { name: string; email: string | null };
+  /** More buttons for the same row, after the decisions. */
+  children?: React.ReactNode;
 }) {
   const [declining, setDeclining] = React.useState<S | null>(null);
   return (
@@ -173,6 +177,7 @@ function Decisions<S extends string>({ current, options, subject, pending, onDec
           {o.label}
         </button>
       ))}
+      {children}
       {declining && declineTo && (
         <DeclineDialog
           subject={subject} name={declineTo.name} email={declineTo.email} onClose={() => setDeclining(null)}
@@ -219,7 +224,11 @@ const STATUS_FILTER: Option[] = [
   { value: "", label: "Any status" }, { value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "declined", label: "Declined" },
 ];
 const DUPLICATES = "duplicate";
-const APPLICATION_FILTER: Option[] = [...STATUS_FILTER, { value: DUPLICATES, label: "Possible duplicates" }];
+const CLOSED = "closed";
+/** Pending means waiting on a decision: an application closed as a duplicate is listed under its own choice. */
+const APPLICATION_FILTER: Option[] = [...STATUS_FILTER, { value: DUPLICATES, label: "Possible duplicates" }, { value: CLOSED, label: "Closed as duplicate" }];
+const applicationMatches = (a: AdminApplication, filter: string) =>
+  !filter || (filter === DUPLICATES ? a.duplicate !== null : filter === CLOSED ? !!a.closed_as : a.status === filter && !a.closed_as);
 /** Inbox triage (CRM-063): Needs attention = status new; Archived lists what archive already wrote. No Spam view. */
 const INBOX_FILTER: Option[] = [
   { value: "new", label: "Needs attention" },
@@ -508,9 +517,9 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const logged = useQuery(adminLoggedActionsQuery);
   const [status, setStatus] = React.useState("");
   const all = apps.data ?? [];
-  const list = all.filter((a) => (!status || (status === DUPLICATES ? a.duplicate !== null : a.status === status))
+  const list = all.filter((a) => applicationMatches(a, status)
     && matchesSearch(query, [a.full_name, a.email, typeof a.answers.business === "string" ? a.answers.business : null]));
-  const pending = all.filter((a) => a.status === "pending").length;
+  const pending = all.filter(isWaiting).length;
   const duplicates = all.filter((a) => a.duplicate).length;
   const page = usePage(list);
   const decisions = useDecisions(useReviewApplication());
@@ -541,10 +550,11 @@ function ApplicationRow({ app, members, notes, actions, decisions }: {
   app: AdminApplication; members: AdminMember[]; notes: AdminNote[]; actions: LoggedAction[]; decisions: Decide;
 }) {
   const by = reviewerName(app.reviewed_by, members);
+  const closedBy = reviewerName(app.closed_by, members);
   const answers = formatAnswers(app.answers);
   return (
     <Item
-      headingId={`application-${app.id}`} title={app.full_name} status={app.status}
+      headingId={`application-${app.id}`} title={app.full_name} status={app.closed_as ? CLOSED_AS_DUPLICATE : app.status}
       details={<>
         <p className={cn(meta, "break-words")}>{app.email} · {app.neighborhood || "No neighborhood given"} · Submitted {formatDate(app.created_at)}</p>
         <p className={meta}>{applicationOrigin(app.answers)} · {app.user_id ? "Linked to an account" : "No account yet"}</p>
@@ -559,6 +569,9 @@ function ApplicationRow({ app, members, notes, actions, decisions }: {
       {app.status !== "pending" && (
         <p className={meta}>{humanizeKey(app.status)} {formatDate(app.reviewed_at)}{by && ` by ${by}`}</p>
       )}
+      {app.closed_as && (
+        <p className={meta}>Closed as a duplicate {formatDate(app.closed_at)}{closedBy && ` by ${closedBy}`}. It takes no decision while it is closed.</p>
+      )}
       {answers.length > 0 && (
         <Disclosure label={`Answers (${answers.length})`}>
           <AnswerList entries={answers} />
@@ -566,14 +579,32 @@ function ApplicationRow({ app, members, notes, actions, decisions }: {
       )}
       <Notes subject={{ applicationId: app.id }} name={app.full_name} notes={notes} />
       <LoggedActions subject={{ applicationId: app.id }} name={app.full_name} actions={actions} />
-      <Decisions
-        current={app.status}
-        options={reviewOptions(app.status)}
-        subject={app.full_name}
-        pending={decisions.pending}
-        declineTo={{ name: app.full_name, email: app.email }}
-        onDecide={(status, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, sendDeclineEmail })}
-      />
+      {app.closed_as ? (
+        <div>
+          <button type="button" className={secondaryButton} aria-label={`Reopen ${app.full_name}’s application`} disabled={decisions.pending}
+            onClick={() => decisions.decide(app.full_name, { id: app.id, closed: false })}>
+            Reopen
+          </button>
+        </div>
+      ) : (
+        <Decisions
+          current={app.status}
+          options={reviewOptions(app.status)}
+          subject={app.full_name}
+          pending={decisions.pending}
+          declineTo={{ name: app.full_name, email: app.email }}
+          onDecide={(status, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, sendDeclineEmail })}
+        >
+          {/* Only where the server would agree it is one: the flag and closeAsDuplicate read the same facts. */}
+          {app.duplicate && (
+            <button type="button" className={secondaryButton} aria-label={`Close ${app.full_name}’s application as a duplicate`} disabled={decisions.pending}
+              onClick={() => void askConfirm(`Close ${app.full_name}’s application as a duplicate? It stays on file and leaves the pending list. No email is sent.`, "Close as duplicate")
+                .then((yes) => { if (yes) decisions.decide(app.full_name, { id: app.id, closed: true }); })}>
+              Close as duplicate
+            </button>
+          )}
+        </Decisions>
+      )}
     </Item>
   );
 }

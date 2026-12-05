@@ -6,7 +6,7 @@ const declined = (email: Extract<Decision, { did: "declined" }>["email"]): Decis
 
 describe("the words for a decision's outcome", () => {
   it("say she was told only when the email went, or when nothing was owed", () => {
-    for (const decision of [approved({ sent: true }), approved({ sent: false, reason: "already-approved" }), declined("sent"), declined("not-asked"), declined("already-declined"), { did: "pending" } as const]) {
+    for (const decision of [approved({ sent: true }), approved({ sent: false, reason: "already-approved" }), declined("sent"), declined("not-asked"), declined("already-declined"), { did: "pending" } as const, { did: "closed" } as const, { did: "reopened" } as const]) {
       expect(decisionText("Rosa Diaz", decision), JSON.stringify(decision)).toMatchObject({ ok: true, resend: null });
     }
   });

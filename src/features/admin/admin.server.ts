@@ -21,7 +21,9 @@ import { accountFor, claimForAccount } from "@/features/members/claim";
 export type AdminApplication = {
   id: string; user_id: string | null; email: string; full_name: string; neighborhood: string; answers: { [key: string]: Json };
   status: MembershipStatus; created_at: string; reviewed_at: string | null; reviewed_by: string | null;
-  /** CRM-072/073: set on a pending application only (see duplicatesOf). */
+  /** Closed as a duplicate (0028): still `pending`, out of the list that waits on a decision, and takes none. */
+  closed_as: "duplicate" | null; closed_at: string | null; closed_by: string | null;
+  /** CRM-072/073: set on a pending application that isn't closed (see duplicatesOf). */
   duplicate: Duplicate | null;
 };
 /**
@@ -103,6 +105,11 @@ function logAction(db: Ctx["db"], actorId: string, action: ActionKind, subject: 
 /** The 409 for approving an application that comes from someone who is already an approved member. */
 export const ALREADY_A_MEMBER = "She is already an approved member, so this application can’t be approved: it would send her a second welcome email. No decision was recorded.";
 /** The 409 for declining an application whose account is an approved member's. */
+/** The 409 for any decision on an application that is closed as a duplicate. */
+export const CLOSED_APPLICATION = "This application is closed as a duplicate, so it takes no decision. Reopen it first. No decision was recorded.";
+/** The 409s for closing an application that isn't pending, or that nothing else on file duplicates. */
+export const ONLY_PENDING_CLOSES = "Only a pending application can be closed as a duplicate. Nothing was changed.";
+export const NOT_A_DUPLICATE = "No other application and no member has this email, so this application isn’t a duplicate. Nothing was changed.";
 export const DECLINE_THE_MEMBER = "She is an approved member, and declining an application never ends a membership. No decision was recorded. To end her membership, decline her in All members.";
 
 /**
@@ -130,8 +137,9 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
   const owner = unlinked && accountFor(db, unlinked.email);
   if (owner) claimForAccount(db, owner);
   tx(db, () => {
-    const app = db.prepare("select user_id, email from applications where id = ?").get(id) as { user_id: string | null; email: string } | undefined;
+    const app = db.prepare("select user_id, email, closed_as from applications where id = ?").get(id) as { user_id: string | null; email: string; closed_as: string | null } | undefined;
     if (!app) throw noSuch("application");
+    if (app.closed_as) throw new AccessError(CLOSED_APPLICATION, 409);
     const approved = (where: string, value: string) =>
       !!db.prepare(`select 1 from profiles p join "user" u on u.id = p.id where p.status = 'approved' and ${where}`).get(value);
     const linkedMember = !!app.user_id && approved("p.id = ?", app.user_id);
@@ -144,6 +152,40 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
     if (!app.user_id) return;
     db.prepare("update profiles set status = ? where id = ? and status is not ? and status is not 'approved'").run(status, app.user_id, status);
     if (status === "approved") prefillProfileFromApplication(db, app.user_id, { fromApproval: true });
+  });
+}
+
+/**
+ * Closes a pending application as a duplicate, or reopens it (`closed: false`). Closing is not a decision: the status
+ * stays pending, her profile is untouched and no email follows; the application leaves the list that waits on a
+ * decision and from then on takes none (reviewApplication refuses it, setMemberStatus passes it by). Only a real
+ * duplicate closes: another application that is not itself closed, or an approved or imported member, has its
+ * address or its account. Who closed it and when are kept on the row. Closing a closed one, or reopening an open one,
+ * is the same end state and succeeds.
+ */
+export function closeAsDuplicate({ db, actor }: Ctx, input: unknown): void {
+  const me = requireAdmin(db, actor);
+  if (!isObject(input) || typeof input.closed !== "boolean") throw bad("application");
+  const id = str(input.id, "application", 64);
+  const { closed } = input;
+  tx(db, () => {
+    const app = db.prepare("select user_id, email, status, closed_as from applications where id = ?").get(id) as
+      | { user_id: string | null; email: string; status: string; closed_as: string | null } | undefined;
+    if (!app) throw noSuch("application");
+    if (!closed) {
+      db.prepare("update applications set closed_as = null, closed_at = null, closed_by = null where id = ?").run(id);
+      return;
+    }
+    if (app.closed_as) return;
+    if (app.status !== "pending") throw new AccessError(ONLY_PENDING_CLOSES, 409);
+    const duplicated = db.prepare(
+      `select 1 from applications where id is not :id and closed_as is null and (lower(email) = lower(:email) or user_id = :user)
+       union all select 1 from profiles p join "user" u on u.id = p.id where p.status = 'approved' and (p.id = :user or lower(u.email) = lower(:email))
+       union all select 1 from legacy_members where user_id is null and email = lower(:email)
+       limit 1`,
+    ).get({ id, email: app.email, user: app.user_id });
+    if (!duplicated) throw new AccessError(NOT_A_DUPLICATE, 409);
+    db.prepare("update applications set closed_as = 'duplicate', closed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_by = ? where id = ?").run(me.id, id);
   });
 }
 
@@ -169,7 +211,8 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown): string | nu
       db.prepare("update profiles set status = ? where id = ?").run(status, id);
       logAction(db, me.id, status, { member_id: id });
     }
-    const app = db.prepare("select id from applications where user_id = ? order by created_at desc, id desc limit 1").get(id) as { id: string } | undefined;
+    // Her newest application that is not closed as a duplicate: a closed one takes no decision (0028).
+    const app = db.prepare("select id from applications where user_id = ? and closed_as is null order by created_at desc, id desc limit 1").get(id) as { id: string } | undefined;
     if (changed && app) {
       db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, app.id, status);
     }
@@ -359,7 +402,7 @@ export function adminCsv(c: Ctx, input: unknown): CsvExport {
   if (kind === "applications") {
     const rows = adminApplications(c).map((a) => [
       a.created_at, a.full_name, a.email, a.neighborhood, typeof a.answers.business === "string" ? a.answers.business : "",
-      a.status, a.reviewed_at, yesNo(a.user_id !== null), JSON.stringify(a.answers),
+      a.closed_as ? "closed as duplicate" : a.status, a.reviewed_at, yesNo(a.user_id !== null), JSON.stringify(a.answers),
     ]);
     return { filename, csv: toCsv(["Submitted (UTC)", "Name", "Email", "Neighborhood", "Business", "Status", "Reviewed (UTC)", "Account", "Answers (JSON)"], rows) };
   }

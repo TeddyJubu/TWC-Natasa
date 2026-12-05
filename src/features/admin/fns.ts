@@ -44,6 +44,14 @@ export const setMemberStatusFn = createServerFn({ method: "POST" })
   });
 
 /** Declines and sends the kind email, only when the admin chose to send it. */
+/** "Close as duplicate" on a pending application, and Reopen (`closed: false`). */
+export const closeAsDuplicateFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; closed: boolean }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
+    return serve((c) => m.closeAsDuplicate(c, data));
+  });
+
 /** Approve and send the welcome, as one command (audit A-12). */
 export const approveAndWelcomeFn = createServerFn({ method: "POST" })
   .validator(pass<{ kind: "application" | "member"; id: string }>)
