@@ -1,25 +1,11 @@
 // Custom form server functions (see src/features/members/fns.ts for the pattern). openFormFn needs no session (forms
 // are public); admin reads/writes start with requireAdmin. Answers are sent to POST /api/forms/<slug>.
 import { createServerFn } from "@tanstack/react-start";
-import type { Question } from "./schema";
+import type { SaveAdminFormInput } from "./patch";
 
 const pass = <T,>(input: unknown) => input as T;
 
-export type SaveAdminFormInput = {
-  id?: string;
-  name: string;
-  slug: string;
-  intro?: string;
-  thanks?: string;
-  closed_message?: string;
-  open?: boolean;
-  one_per_email?: boolean;
-  opens_at?: string | null;
-  closes_at?: string | null;
-  max_responses?: number | null;
-  confirm?: boolean;
-  questions: Question[];
-};
+export type { SaveAdminFormInput };
 
 export const openFormFn = createServerFn()
   .validator(pass<{ slug: string }>)
@@ -41,7 +27,7 @@ export const setFormOpenFn = createServerFn({ method: "POST" })
     return serve((c) => m.setFormOpen(c, data));
   });
 
-/** Create or update a form definition (saveForm + checkQuestions). Admins only. */
+/** Create a form, or patch one at the version it was read (saveForm + checkQuestions; 409 when it has moved on). Admins only. */
 export const saveAdminFormFn = createServerFn({ method: "POST" })
   .validator(pass<SaveAdminFormInput>)
   .handler(async ({ data }) => {

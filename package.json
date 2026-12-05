@@ -18,6 +18,7 @@
     "migration:seed": "bun run scripts/seed-manifest.ts"
   },
   "dependencies": {
+    "@better-auth/kysely-adapter": "1.7.18",
     "@openuidev/lang-core": "1.1.1",
     "@openuidev/react-headless": "0.18.7",
     "@openuidev/react-lang": "1.1.1",
