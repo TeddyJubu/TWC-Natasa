@@ -126,11 +126,19 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 
 SQLite through Node's built-in `node:sqlite` (Node 22.13 or newer). `src/server/db.ts` opens
 `${DATA_DIR:-./data}/twc.db` (WAL, foreign keys on, 5 s busy timeout) and, at startup, applies every
-`db/migrations/NNNN_name.sql` newer than `PRAGMA user_version`, each in its own transaction.
+`db/migrations/NNNN_name.sql` newer than `PRAGMA user_version`, each in its own transaction with its row in the
+`schema_migrations` ledger (number, file name, SHA-256, when). It refuses to start on two files with one number, a
+gap in the numbers, a file changed after the database ran it, or a file at or below the version the database never
+ran; a database newer than the code (a rollback) is logged loudly and left alone. The first start on a database
+with no ledger records every file up to its `user_version` as it is and runs only what is newer.
 
-To change the schema: add `db/migrations/NNNN_short_name.sql` (next number, plain SQLite), never edit an applied
-one, and cover what it changes with a test (access rules go in `src/server/policy.test.ts`). Tests run every
-migration against an in-memory database.
+To change the schema: add `db/migrations/NNNN_short_name.sql` (next number, plain SQLite) and its line in
+`db/migrations.sha256` (`shasum -a 256 NNNN_short_name.sql >> ../migrations.sha256`, run in `db/migrations`), never
+edit an applied one, and cover what it changes with a test (access rules go in `src/server/policy.test.ts`). A
+migration that rebuilds a table starts with the line `-- migrate: foreign_keys off`: it runs with foreign keys off
+(so dropping the old table deletes no child rows) and must pass `pragma foreign_key_check` before it commits.
+`src/server/migrate.test.ts` checks the folder against that list with no database, so the deploy gate stops a bad
+set before a restart; tests run every migration against an in-memory database.
 
 Who may read or write what is **not** in the database: it is the server functions' domain code (the
 `*.server.ts` modules), each starting with `requireSession`, `requireMember` or `requireAdmin` from
