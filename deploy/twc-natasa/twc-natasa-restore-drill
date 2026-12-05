@@ -3,8 +3,10 @@
 # Cal's dump of the same night is checked with pg_restore --list (in the cal-postgres container) but not restored:
 # a full Cal restore into a scratch Postgres is the manual step in README "Backup".
 #   twc-natasa-restore-drill [--from DIR] [--max-age-days N] [SCRATCH]
-# Without --from, it downloads the newest nightly-*.db and its uploads-*.tgz from R2 (credentials from
-# /etc/twc-natasa/offsite.env); --from DIR takes them from a folder instead (a local fixture, or a copy fetched by hand).
+# Without --from, it downloads the newest nightly-*.db.age and its uploads-*.tgz.age and cal-*.dump.age from R2
+# (credentials from /etc/twc-natasa/offsite.env) and decrypts them with the backup key, /etc/twc-natasa/backup.key;
+# --from DIR takes them from a folder instead (a local fixture, or a copy fetched by hand), encrypted (.age, decrypted
+# the same way) or not.
 # SCRATCH must be new or empty (default: a fresh /var/tmp/twc-restore-drill.*); the restored files are member data, so
 # remove it when you're done. Checks: the copy is at most N days old (default 2; N x 24 hours after 04:15 UTC on its
 # date), integrity_check is ok, user_version is set and not newer than the code's last migration, core row counts with
@@ -14,6 +16,7 @@ set -Eeuo pipefail
 
 readonly LIVE=${TWC_LIVE_DATA_DIR:-/var/lib/twc-natasa} OFFSITE_ENV=${TWC_OFFSITE_ENV:-/etc/twc-natasa/offsite.env}
 readonly MIGRATIONS=${TWC_MIGRATIONS:-/opt/twc-natasa/db/migrations} CAL_CONTAINER=${TWC_CAL_CONTAINER:-cal-postgres}
+readonly KEY=${TWC_BACKUP_KEY:-/etc/twc-natasa/backup.key}
 from= max_age=2 scratch=
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -39,25 +42,35 @@ data="$scratch/data" download="$scratch/download"
 mkdir -p "$data" "$download"
 
 if [[ -n $from ]]; then
-  newest=$(cd "$from" && ls -1 nightly-*.db 2>/dev/null | sort | tail -n 1 || true)
+  newest=$(cd "$from" && ls -1 nightly-*.db nightly-*.db.age 2>/dev/null | sed 's/\.age$//' | sort | tail -n 1 || true)
   [[ -n $newest ]] || fail "no nightly-*.db in $from"
   day=${newest#nightly-}; day=${day%.db}
-  cp "$from/nightly-$day.db" "$download/"
-  for f in "uploads-$day.tgz" "cal-$day.dump"; do [[ -e $from/$f ]] && cp "$from/$f" "$download/"; done
+  # The encrypted file when there is one: that is what the off-site copy holds.
+  for f in "nightly-$day.db" "uploads-$day.tgz" "cal-$day.dump"; do
+    if [[ -e $from/$f.age ]]; then cp "$from/$f.age" "$download/"; elif [[ -e $from/$f ]]; then cp "$from/$f" "$download/"; fi
+  done
   echo "drill from $from, $newest"
 else
   [[ -r $OFFSITE_ENV ]] || fail "can't read $OFFSITE_ENV"
   set -a; . "$OFFSITE_ENV"; set +a
   : "${TWC_OFFSITE_BUCKET:?TWC_OFFSITE_BUCKET is missing from $OFFSITE_ENV}"
   remote="twcr2:$TWC_OFFSITE_BUCKET/nightly"
-  newest=$(rclone lsf "$remote" --include 'nightly-*.db' | sort | tail -n 1)
-  [[ -n $newest ]] || fail "no nightly-*.db in $remote"
+  newest=$(rclone lsf "$remote" --include 'nightly-*.db.age' | sort | tail -n 1)
+  [[ -n $newest ]] || fail "no nightly-*.db.age in $remote"
+  newest=${newest%.age}
   day=${newest#nightly-}; day=${day%.db}
-  rclone copy "$remote" "$download" --include "nightly-$day.db" --include "uploads-$day.tgz" --include "cal-$day.dump" --s3-no-check-bucket
+  rclone copy "$remote" "$download" --include "nightly-$day.db.age" --include "uploads-$day.tgz.age" --include "cal-$day.dump.age" --s3-no-check-bucket
   echo "drill from $remote, $newest"
 fi
 
 [[ $day =~ ^[0-9]{8}$ ]] || fail "unexpected backup name $newest"
+for encrypted in "$download"/*.age; do
+  [[ -e $encrypted ]] || continue
+  [[ -r $KEY ]] || fail "can't read the backup key $KEY, so the off-site copy can't be decrypted"
+  age -d -i "$KEY" -o "${encrypted%.age}" "$encrypted" || fail "$(basename "$encrypted") doesn't decrypt with $KEY"
+  rm "$encrypted"
+  ok "$(basename "$encrypted") decrypts"
+done
 [[ $max_age =~ ^[0-9]+$ ]] || fail "--max-age-days must be a whole number of days, not $max_age"
 # Its age in hours from 04:15 UTC on its date, when the timer takes it.
 age=$(sqlite3 :memory: "select cast((julianday('now') - julianday('${day:0:4}-${day:4:2}-${day:6:2} 04:15')) * 24 as integer)")
