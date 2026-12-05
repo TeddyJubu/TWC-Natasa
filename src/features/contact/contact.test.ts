@@ -13,7 +13,7 @@ vi.mock("@/server/email", () => ({
   },
 }));
 
-import { checkContact, checkPartnership, LIMITS, TOPICS } from "./schema";
+import { checkContact, checkPartnership, LIMITS, NOT_FROM_THE_FORM, TOPICS } from "./schema";
 import { contactEmail, inboxRequest, partnershipEmail, type InboxKind } from "./contact.server";
 
 const good = { name: "Rosa Diaz", email: "rosa@x.test", topic: TOPICS[2], message: "Coffee next week?", consent: true as const };
@@ -96,15 +96,20 @@ describe("checkContact", () => {
 });
 
 describe("checkPartnership", () => {
-  it("trims a good inquiry; business is optional", () => {
+  it("trims a good inquiry; business is required, as the form asks", () => {
     const { kind: _k, honeypot: _h, ...value } = partner;
     expect(checkPartnership({ ...partner, business: " Ruiz Bakery " })).toEqual({ value });
-    expect(checkPartnership({ ...partner, business: undefined })).toEqual({ value: { ...value, business: "" } });
+    for (const business of [undefined, "", "  "]) expect(checkPartnership({ ...partner, business })).toEqual({ errors: { business: "Please tell us the name of your business." } });
+  });
+
+  it("refuses a key the form never sends, or another kind", () => {
+    expect(checkPartnership({ ...partner, status: "archived" })).toEqual({ errors: { form: NOT_FROM_THE_FORM } });
+    expect(checkPartnership({ ...partner, kind: "contact" })).toEqual({ errors: { form: NOT_FROM_THE_FORM } });
   });
 
   it("names every problem in form order, including the five collaboration types", () => {
     const checked = checkPartnership({ name: "", email: "", collaboration_type: "invest", business: "x".repeat(121), message: "" });
-    expect("errors" in checked && Object.keys(checked.errors)).toEqual(["name", "business", "email", "collaboration_type", "message", "consent"]);
+    expect("errors" in checked && Object.keys(checked.errors)).toEqual(["name", "email", "business", "collaboration_type", "message", "consent"]);
     for (const t of ["host", "teach", "supply", "support", "other"]) expect(checkPartnership({ ...partner, collaboration_type: t })).toHaveProperty("value");
   });
 });
@@ -228,9 +233,12 @@ describe("POST /api/partnerships", () => {
     expect(confirm.text).not.toContain("/admin");
   });
 
-  it("stores no business as null, and refuses an unknown collaboration type", async () => {
-    expect((await send("192.0.2.31", { ...partner, business: "" }, "partnership")).status).toBe(204);
-    expect(stored()).toMatchObject([{ business: null }]);
+  it("refuses a missing business, a forged key and an unknown collaboration type, and stores none of them", async () => {
+    const none = await send("192.0.2.31", { ...partner, business: "" }, "partnership");
+    expect([none.status, (await none.json()).error]).toEqual([400, "Please tell us the name of your business."]);
+    const forged = await send("192.0.2.31", { ...partner, status: "archived" }, "partnership");
+    expect([forged.status, (await forged.json()).error]).toEqual([400, NOT_FROM_THE_FORM]);
+    expect(stored()).toEqual([]);
     const res = await send("192.0.2.31", { ...partner, collaboration_type: "invest" }, "partnership");
     expect([res.status, (await res.json()).error]).toEqual([400, "Please choose how you’d like to work with us."]);
   });

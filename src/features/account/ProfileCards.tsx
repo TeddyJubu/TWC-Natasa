@@ -3,6 +3,7 @@ import { cn, formatCatalogueNumber, SelectControl } from "@/index";
 import type { Neighborhood } from "@/features/neighborhoods/queries";
 import { pickerNames } from "@/features/neighborhoods/options";
 import type { Profile } from "@/features/members/queries";
+import { NAME_MAX } from "@/features/members/profile-name";
 import { useRemoveLogo, useUploadLogo } from "@/features/members/mutations";
 import { fieldClass, ring } from "@/app/layout/app-classes";
 import type { IconName } from "@/app/layout/icons";
@@ -16,7 +17,7 @@ type TextRow = {
 };
 const WEBSITE: TextRow = { key: "website", label: "Website", icon: "globe", empty: "Optional", max: 200, placeholder: "https://", type: "url" };
 const CARD_ROWS: TextRow[] = [
-  { key: "full_name", label: "Full name", empty: "Add your name", max: 80, required: true },
+  { key: "full_name", label: "Full name", empty: "Add your name", max: NAME_MAX, required: true },
   { key: "role_title", label: "Role", empty: "No role added", max: 80, placeholder: "Founder & Designer" },
   { key: "business", label: "Business", icon: "briefcase", empty: "No business added", max: 80 },
   { key: "specialty", label: "Specialty", icon: "utensils", empty: "No specialty added", max: 60, placeholder: "Food & hospitality" },

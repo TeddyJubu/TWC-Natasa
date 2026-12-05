@@ -9,6 +9,7 @@ import { clientIp } from "./request";
 import { uploadImage, uploadImageRequest } from "@/features/members/members.server";
 import { neighborhoodLogoRequest } from "@/features/admin/admin.server";
 import { submitApplicationRequest } from "@/features/applications/applications.server";
+import { sampleApplication } from "@/features/applications/fixtures";
 import { TINY } from "@/test/images";
 
 const MEMBER = "00000000-0000-4000-8000-0000000000b1";
@@ -127,7 +128,7 @@ describe("POST /api/neighborhood-logos", () => {
 });
 
 describe("POST /api/applications", () => {
-  const application = (email: string) => JSON.stringify({ email, fullName: "Rosa", neighborhood: "", answers: {} });
+  const application = (email: string) => JSON.stringify(sampleApplication(email));
   const send = (email: string, ip: string, actor: string | null = null) => {
     const body = application(email);
     return submitApplicationRequest(as(actor), post(body, {

@@ -9,9 +9,9 @@ import { appUrl, sendEmail } from "./email";
 import { trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { claimForAccount } from "@/features/members/claim";
+import { NAME_MAX } from "@/features/members/profile-name";
 
 const env = (name: string) => process.env[name] || undefined;
-const NAME_MAX = 120;
 
 const verificationText = (url: string) => `Welcome to The Women’s Collective!
 

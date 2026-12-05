@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { submitApplication } from "@/features/applications/applications.server";
+import { sampleApplication } from "@/features/applications/fixtures";
 import { openDb, type DB } from "./db";
 import { importLegacy, readRows, type Row, type Sources } from "./legacy-import";
 
@@ -221,7 +222,7 @@ describe("link on sign-up", () => {
 
   it("a new /join application cannot ride an imported member's email to approval", () => {
     const { db } = imported();
-    submitApplication({ db, actor: null }, { email: "jo.doublet@example.com", fullName: "Not Jo", answers: {} });
+    submitApplication({ db, actor: null }, sampleApplication("jo.doublet@example.com", { fullName: "Not Jo" }));
     expect(get<{ status: string }>(db, "select status from applications where full_name = 'Not Jo'").status).toBe("pending");
     expect(count(db, `profiles`)).toBe(0);
     const unverified = addUser(db, "jo.doublet@example.com", false);
