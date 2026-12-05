@@ -30,7 +30,8 @@ const refusal = (status: number, text: string) =>
 export function bodyLimit(request: Request): Response | null {
   const stated = request.headers.get("content-length");
   if (stated === null) return null;
-  const max = UPLOAD_LIMITS[new URL(request.url).pathname.toLowerCase()] ?? BODY_LIMIT;
+  // The router serves `/API/Feed/` as `/api/feed`, so both get its limit.
+  const max = UPLOAD_LIMITS[new URL(request.url).pathname.toLowerCase().replace(/(.)\/+$/, "$1")] ?? BODY_LIMIT;
   return /^\d+$/.test(stated) && Number(stated) <= max ? null : refusal(413, "That’s too large to send.");
 }
 

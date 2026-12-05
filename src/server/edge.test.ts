@@ -31,7 +31,11 @@ describe("bodyLimit", () => {
     for (const [path, max] of Object.entries(UPLOAD_LIMITS)) {
       expect(post(path, { "content-length": String(max) }), path).toBeNull();
       expect(post(path, { "content-length": String(max + 1) })?.status, path).toBe(413);
-      expect(post(`${path}/`, { "content-length": String(max) })?.status, path).toBe(413);
+      // The router serves the path with a trailing slash as the same route, so it gets the same limit.
+      expect(post(`${path}/`, { "content-length": String(max) }), path).toBeNull();
+      expect(post(`${path}/`, { "content-length": String(max + 1) })?.status, path).toBe(413);
+      expect(post(`${path.toUpperCase()}/`, { "content-length": String(max) }), path).toBeNull();
+      expect(post(`${path}/x`, { "content-length": String(max) })?.status, path).toBe(413);
       expect(post(`${path}?x=1`, { "content-length": String(max) }), path).toBeNull();
       expect(post(path.toUpperCase(), { "content-length": String(max) }), path).toBeNull();
       expect(post(path.toUpperCase(), { "content-length": String(max + 1) })?.status, path).toBe(413);

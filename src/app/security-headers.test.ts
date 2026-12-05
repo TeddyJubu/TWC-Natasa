@@ -280,14 +280,31 @@ describe("start instance", () => {
     expect(requestMiddleware).toEqual([securityHeadersMiddleware, csrfMiddleware]);
   });
 
-  it("CSRF middleware rejects a cross-site server-function call and ignores page requests", async () => {
-    const crossSite = () =>
-      new Request("https://example.com/_serverFn/abc", {
-        method: "POST",
-        headers: { "Sec-Fetch-Site": "cross-site", Origin: "https://evil.example" },
-      });
-    expect(responseOf(await run(csrfMiddleware, crossSite(), "serverFn")).status).toBe(403);
-    expect(responseOf(await run(csrfMiddleware, crossSite(), "router")).status).toBe(200);
+  it("CSRF middleware rejects a cross-site server-function call, by GET too, and ignores a page being read", async () => {
+    const headers = { "Sec-Fetch-Site": "cross-site", Origin: "https://evil.example" };
+    const crossSite = (method: string, path = "/_serverFn/abc") => new Request(`https://example.com${path}`, { method, headers });
+    expect(responseOf(await run(csrfMiddleware, crossSite("POST"), "serverFn")).status).toBe(403);
+    expect(responseOf(await run(csrfMiddleware, crossSite("GET"), "serverFn")).status).toBe(403);
+    for (const method of ["GET", "HEAD", "OPTIONS"]) expect(responseOf(await run(csrfMiddleware, crossSite(method, "/about"), "router")).status, method).toBe(200);
+  });
+
+  it("CSRF middleware rejects a cross-site write to any path, listed or not, and one that names no origin at all", async () => {
+    const headers = { "Sec-Fetch-Site": "cross-site", Origin: "https://evil.example" };
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      for (const path of ["/about", "/api/not-written-yet", "/api/feed", "/media/avatars/x/y.webp"]) {
+        expect(responseOf(await run(csrfMiddleware, new Request(`https://example.com${path}`, { method, headers }), "router")).status, `${method} ${path}`).toBe(403);
+      }
+    }
+    expect(responseOf(await run(csrfMiddleware, new Request("https://example.com/api/not-written-yet", { method: "POST" }), "router")).status).toBe(403);
+    const sameOrigin = new Request("https://example.com/api/not-written-yet", { method: "POST", headers: { "Sec-Fetch-Site": "same-origin" } });
+    expect(responseOf(await run(csrfMiddleware, sameOrigin, "router")).status).toBe(200);
+  });
+
+  it("CSRF middleware leaves Better Auth's routes and the Eve service's route to their own checks", async () => {
+    // Better Auth compares the origin with its trusted ones; the Eve service is no browser and sends none.
+    for (const path of ["/api/auth/sign-in/email", "/api/auth/sign-up/email", "/api/eve-tools"]) {
+      expect(responseOf(await run(csrfMiddleware, new Request(`https://example.com${path}`, { method: "POST" }), "router")).status, path).toBe(200);
+    }
   });
 
   it.each(["/api/images", "/api/feed", "/api/neighborhood-logos", "/api/applications", "/api/contact", "/api/partnerships", "/api/newsletter", "/api/review", "/api/spotlight", "/api/forms/salon-rsvp", "/api/book", "/api/booking/abc123", "/api/gatherings/abc123/rsvp", "/api/gatherings/abc123/waitlist", "/api/Feed", "/API/CONTACT", "/api/Newsletter/", "/Api/Forms/salon-rsvp/"])("CSRF middleware also guards the POST route %s", async (path) => {
