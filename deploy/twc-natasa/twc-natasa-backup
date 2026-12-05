@@ -20,7 +20,8 @@ readonly OFFSITE_ENV=${TWC_OFFSITE_ENV:-/etc/twc-natasa/offsite.env} CAL_CONTAIN
 readonly KEY=${TWC_BACKUP_KEY:-/etc/twc-natasa/backup.key}
 if [[ ${1:-} == --key ]]; then
   echo "backup key: $KEY (root-only; without a copy elsewhere, a lost server loses every off-site backup)"
-  echo "public key: $(age-keygen -y "$KEY")"
+  recipient=$(age-keygen -y "$KEY") || { echo "can't read the backup key $KEY" >&2; exit 1; }
+  echo "public key: $recipient"
   exit 0
 fi
 trap 'echo "backup FAILED at: $BASH_COMMAND" >&2' ERR
@@ -32,10 +33,11 @@ day=$(date -u +%Y%m%d)
 db="$BACKUPS/nightly-$day.db" uploads="$BACKUPS/uploads-$day.tgz"
 
 # Today's pair from the unit before this one (no roster, never sent off-site) is set aside, database and archive
-# together, so the pair made now matches. grep reads the whole listing, so tar never dies on a closed pipe.
+# together and their encrypted copies with them, so the pair made now matches and is encrypted afresh. grep reads the whole listing, so tar never dies on a closed pipe.
 if [[ -e $uploads && -e $DATA/roster/roster.json ]] && ! tar -tzf "$uploads" | grep -x 'roster/roster.json' > /dev/null; then
   mv "$uploads" "$uploads.before-roster"
   [[ -e $db ]] && mv "$db" "$db.before-roster"
+  for f in "$uploads" "$db"; do if [[ -e $f.age ]]; then mv "$f.age" "$f.age.before-roster"; fi; done
 fi
 # One of each a day: a rerun (after a failed off-site copy) retries only the copy, so an uploaded file never changes.
 if [[ ! -e $db ]]; then

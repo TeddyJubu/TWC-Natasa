@@ -702,6 +702,16 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     expect(log("rclone") + log("docker") + log("age")).toBe("");
   });
 
+  it("--key fails, and says so, when the key can't be read", () => {
+    fake("rclone");
+    fakeDocker();
+    const { env } = setup();
+    const r = run("twc-natasa-backup", ["--key"], { ...env, TWC_BACKUP_KEY: join(dir, "none.key") });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(`can't read the backup key ${join(dir, "none.key")}`);
+    expect(r.out).not.toContain("public key:");
+  });
+
   it("still copies the app's backup off-site when Cal's dump fails, then exits non-zero", () => {
     fake("rclone");
     fakeDocker(true);
@@ -723,10 +733,16 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     const tgz = join(backups, `uploads-${today}.tgz`), db = join(backups, `nightly-${today}.db`);
     expect(spawnSync("tar", ["-C", env.TWC_DATA_DIR, "-czf", tgz, "uploads"]).status).toBe(0);
     writeFileSync(db, "old pair");
+    writeFileSync(`${tgz}.age`, "old sealed archive");
+    writeFileSync(`${db}.age`, "old sealed pair");
     expect(run("twc-natasa-backup", [], env).status).toBe(0);
     expect(spawnSync("tar", ["-tzf", tgz], { encoding: "utf8" }).stdout).toContain("roster/roster.json");
     expect(existsSync(`${tgz}.before-roster`)).toBe(true);
     expect(readFileSync(`${db}.before-roster`, "utf8")).toBe("old pair");
+    // The old encrypted pair goes aside with it, and the new pair is encrypted afresh: what goes off-site has the roster.
+    expect(readFileSync(`${tgz}.age.before-roster`, "utf8")).toBe("old sealed archive");
+    expect(readFileSync(`${db}.age.before-roster`, "utf8")).toBe("old sealed pair");
+    expect(readFileSync(`${tgz}.age`).subarray(AGE_HEADER.length + 1).equals(readFileSync(tgz))).toBe(true);
     expect(spawnSync("sqlite3", [db, "pragma quick_check"], { encoding: "utf8" }).stdout.trim()).toBe("ok");
   });
 
