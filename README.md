@@ -235,6 +235,11 @@ holding a hash of the PIN for 30 days and returns the visitor to the page she as
 after the PIN). Only the icons, `/healthz` and the forms are open: `/join`, `/review`, `/contact`, `/partnerships`, `/spotlight`, `/f/*`, sign-in, what they post to and the six server functions they call, plus the members' calendar feed `/api/calendar/*`, which calendar apps fetch without a cookie and whose token is checked on every fetch (`src/server/pin-open.ts`). Changing the PIN signs everyone out of the preview; removing
 it (and restarting `twc-natasa.service`) opens the site. The PIN lives only in `app.env`: this repository is public.
 
+Without the PIN cookie, a page read gets the PIN page; a server-function or `/api` call, or any other request that is not a
+`GET` or `HEAD`, gets a plain-text `401` with the body
+`PIN_REQUIRED` and the header `X-TWC-Gate: pin`, so the app's own calls fail as errors rather than reading the PIN page as
+data.
+
 Before the PIN, or anything else, reads a path, `server.mjs` refuses one that is not written the way the router reads
 it (`src/server/canonical.ts`): a doubled slash, a `..`, an encoded dot or slash, or a trailing encoded space, as in
 `/f/..%20`, gets a plain `400 Bad request.` A browser never sends such a path for a link on this site; a hand-typed
