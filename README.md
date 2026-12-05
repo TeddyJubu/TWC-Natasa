@@ -706,8 +706,9 @@ address, which is the server's own); Caddy's container, any other container, and
 answered: no token), and the same against `https://new.thewomenscollective.club/api/eve-tools` from anywhere prints
 `404`. If Eve reports "The app answered 404", the first command tells whether this is why.
 
-Eve may write one folder only, `/opt/twc-natasa/eve/.eve` (its unit's `ReadWritePaths`; the rest of the system is
-read-only to it), owned `twc-eve:twc-eve` as step 5 leaves it; everything else under `eve/` it only reads, through its
+Eve keeps its data in one folder only, `/opt/twc-natasa/eve/.eve`, the one path its unit's `ReadWritePaths` opens
+(besides the private `/tmp` and `/var/tmp` of `PrivateTmp`, gone when it stops; the rest of the system is read-only to
+it), owned `twc-eve:twc-eve` as step 5 leaves it; everything else under `eve/` it only reads, through its
 group. Conversations are stored in `eve/.eve/.workflow-data`, so include that folder in the retention and backup decisions.
 Messages and the records Eve reads go to Anthropic to generate answers.
 
