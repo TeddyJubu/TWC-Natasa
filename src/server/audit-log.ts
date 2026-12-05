@@ -21,9 +21,13 @@ const MAX_DETAIL = 2000;
 export function logAudit(db: DB, entry: AuditEntry): number {
   if (!KIND.test(entry.kind)) throw new Error(`audit log: a kind is lower-case letters, digits, "_", "." or "-": ${JSON.stringify(entry.kind)}`);
   const { subject } = entry;
-  if (subject && (!SUBJECT_TYPE.test(subject.type) || !subject.id || subject.id.length > 128)) throw new Error("audit log: a subject is a type and an id");
+  if (subject && (!SUBJECT_TYPE.test(subject.type) || !subject.id || [...subject.id].length > 128)) throw new Error("audit log: a subject is a type and an id");
+  if (entry.actor !== null && (entry.actor.includes("\0") || [...entry.actor].length > 64)) throw new Error("audit log: an actor is an id of at most 64 characters");
+  if (subject?.id.includes("\0")) throw new Error("audit log: a subject is a type and an id");
+  if (entry.detail !== undefined && (typeof entry.detail !== "object" || entry.detail === null || Array.isArray(entry.detail))) throw new Error("audit log: detail is an object");
   const detail = JSON.stringify(entry.detail ?? {});
-  if (detail.length > MAX_DETAIL) throw new Error(`audit log: detail is over ${MAX_DETAIL} characters`);
+  // Counted as SQLite's length() counts, in characters, not UTF-16 units.
+  if ([...detail].length > MAX_DETAIL) throw new Error(`audit log: detail is over ${MAX_DETAIL} characters`);
   const row = db.prepare("insert into audit_log (actor_id, kind, subject_type, subject_id, detail) values (?, ?, ?, ?, ?) returning id")
     .get(entry.actor, entry.kind, subject?.type ?? null, subject?.id ?? null, detail) as { id: number };
   return row.id;

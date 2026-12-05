@@ -26,6 +26,10 @@ describe("audit_log", () => {
     expect(() => db.prepare("update audit_log set actor_id = null").run()).toThrow(/append-only/);
     expect(() => db.prepare("delete from audit_log where id = 1").run()).toThrow(/append-only/);
     expect(() => db.prepare("delete from audit_log").run()).toThrow(/append-only/);
+    expect(() => db.prepare("replace into audit_log (id, kind) values (1, 'note.removed')").run()).toThrow(/append-only/);
+    expect(() => db.prepare("insert or replace into audit_log (id, kind) values (1, 'note.removed')").run()).toThrow(/append-only/);
+    expect(() => db.prepare("insert into audit_log (id, kind) values (1, 'x') on conflict (id) do update set kind = 'y'").run()).toThrow(/append-only/);
+    expect(rows(db)).toMatchObject([{ id: 1, kind: "note.added" }]);
     expect(rows(db)).toHaveLength(1);
   });
 
@@ -37,17 +41,32 @@ describe("audit_log", () => {
     expect(rows(db)).toMatchObject([{ actor_id: "admin-1" }]);
   });
 
+  it("counts detail in characters, as the table does, not in UTF-16 units", () => {
+    const db = fresh();
+    const detail = { t: "\u{1F600}".repeat(1000) };
+    expect(JSON.stringify(detail).length).toBeGreaterThan(2000);
+    logAudit(db, { actor: null, kind: "x", detail });
+    expect(rows(db)).toHaveLength(1);
+  });
+
   it("the helper refuses a badly shaped entry before writing, and so does the table", () => {
     const db = fresh();
     for (const kind of ["", "Member.Removed", "member removed", "1st", "x".repeat(65)]) expect(() => logAudit(db, { actor: null, kind })).toThrow(/kind/);
     expect(() => logAudit(db, { actor: null, kind: "x", subject: { type: "Member", id: "1" } })).toThrow(/subject/);
     expect(() => logAudit(db, { actor: null, kind: "x", subject: { type: "member", id: "" } })).toThrow(/subject/);
     expect(() => logAudit(db, { actor: null, kind: "x", detail: { long: "y".repeat(2001) } })).toThrow(/detail/);
+    expect(() => logAudit(db, { actor: "a".repeat(65), kind: "x" })).toThrow(/actor/);
+    expect(() => logAudit(db, { actor: "a\0b", kind: "x" })).toThrow(/actor/);
+    expect(() => logAudit(db, { actor: null, kind: "x", subject: { type: "member", id: "m\0" } })).toThrow(/subject/);
+    for (const detail of [[1], "x", null]) expect(() => logAudit(db, { actor: null, kind: "x", detail: detail as never })).toThrow(/detail/);
     expect(rows(db)).toEqual([]);
     const insert = (sql: string) => () => db.prepare(sql).run();
     expect(insert("insert into audit_log (kind) values ('Bad Kind')")).toThrow(/CHECK/);
     expect(insert("insert into audit_log (kind, detail) values ('x', 'not json')")).toThrow(/CHECK/);
     expect(insert("insert into audit_log (kind, detail) values ('x', '[1]')")).toThrow(/CHECK/);
     expect(insert("insert into audit_log (kind, subject_type) values ('x', 'member')")).toThrow(/CHECK/);
+    expect(insert("insert into audit_log (kind) values ('x' || char(0) || ' BAD')")).toThrow(/CHECK/);
+    expect(insert("insert into audit_log (kind, actor_id) values ('x', 'a' || char(0))")).toThrow(/CHECK/);
+    expect(insert("insert into audit_log (kind, subject_type, subject_id) values ('x', 'member', 'm' || char(0))")).toThrow(/CHECK/);
   });
 });
