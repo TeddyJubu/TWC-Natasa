@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { csrfMiddleware, startInstance } from "../start";
-import { SECURITY_HEADERS, contentSecurityPolicy, createNonce, isSignedInPage, securityHeadersMiddleware, withSecurityHeaders } from "./security-headers";
+import { publicError } from "@/server/request";
+import { FUNCTION_FAILED, SECURITY_HEADERS, contentSecurityPolicy, createNonce, isSignedInPage, securityHeadersMiddleware, withSecurityHeaders } from "./security-headers";
 
 // The middleware objects keep their server function on `options.server`; call it the way Start does.
 type ServerFn = (opts: Record<string, unknown>) => Promise<unknown> | unknown;
@@ -14,6 +15,92 @@ const run = (m: unknown, request: Request, handlerType: "router" | "serverFn", r
     next: async (opts?: unknown) => (seen.push(opts), { request, pathname: "/", context: {}, response }),
   }) as Promise<{ response: Response } | Response>;
 const responseOf = (r: { response: Response } | Response) => (r instanceof Response ? r : r.response);
+
+// The same call with a `next` of the test's own: one that throws, or one whose result carries no response.
+const runWith = (request: Request, handlerType: "router" | "serverFn", next: () => Promise<unknown>) =>
+  serverOf(securityHeadersMiddleware)({ request, pathname: new URL(request.url).pathname, context: {}, handlerType, next }) as Promise<{ response: Response } | Response>;
+
+describe("a server-function request that fails outside its function", () => {
+  const call = (path = "/_serverFn/abc") => new Request(`https://example.com${path}`);
+  const serialized = (message: string, status: number) =>
+    new Response(JSON.stringify({ error: { message } }), { status, headers: { "Content-Type": "application/json", "x-tss-serialized": "true" } });
+  const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
+  afterEach(() => { vi.restoreAllMocks(); });
+  const fixed = async (res: Response, status: number, text: string) => {
+    expect(res.status).toBe(status);
+    expect(await res.text()).toBe(text);
+    expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.has("x-tss-serialized")).toBe(false);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(res.headers.get(name)).toBe(value);
+  };
+
+  it("answers 400 without throwing or logging when the call left no response (Start's header missing)", async () => {
+    const log = quiet();
+    for (const response of [undefined, null, 0, "text"]) {
+      const res = responseOf(await runWith(call(), "serverFn", async () => ({ request: call(), pathname: "/", context: {}, response })));
+      await fixed(res, 400, "Bad request.");
+    }
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("answers Start's own thrown error with the fixed 500 and one log line, never its message or a stack", async () => {
+    const log = quiet();
+    const thrown = new Error("Server function info not found for abc\n  with a second line");
+    const res = responseOf(await runWith(call(), "serverFn", async () => { throw thrown; }));
+    await fixed(res, 500, FUNCTION_FAILED);
+    expect(log.mock.calls).toEqual([["[server] function request failed (Error: Server function info not found for abc with a second line)"]]);
+    expect(String(log.mock.calls[0][0])).not.toContain("    at ");
+  });
+
+  it("cuts a long message in that line to 200 characters", async () => {
+    const log = quiet();
+    await runWith(call(), "serverFn", async () => { throw new TypeError("x".repeat(5000)); });
+    expect(String(log.mock.calls[0][0])).toHaveLength("[server] function request failed ()".length + 200);
+  });
+
+  it("replaces the error response Start built from its own failure, and says what publicError() says", async () => {
+    for (const message of ["Expected property name or '}' in JSON at position 1", "Seroval Error (step: 3)", "Payload too large"]) {
+      const res = responseOf(await runWith(call(), "serverFn", async () => ({ request: call(), pathname: "/", context: {}, response: serialized(message, 500) })));
+      await fixed(res, 500, FUNCTION_FAILED);
+    }
+    const log = quiet();
+    expect(publicError(new Error("no such table: profiles")).message).toBe(FUNCTION_FAILED);
+    expect(log).toHaveBeenCalledOnce();
+  });
+
+  it("leaves a function's own answers alone: its result, its refusal, and a response it built itself", async () => {
+    const own = [
+      serialized("Please sign in.", 200),
+      serialized("That already exists.", 400),
+      new Response("expected GET method. Got POST", { status: 405 }),
+      new Response("upstream is down", { status: 502, headers: { "x-tss-raw": "true" } }),
+      serialized("The calendar isn’t responding right now. Please try again in a moment.", 503),
+      new Response("a response a function built", { status: 500 }),
+    ];
+    for (const response of own) {
+      const body = await response.clone().text();
+      const res = responseOf(await runWith(call(), "serverFn", async () => ({ request: call(), pathname: "/", context: {}, response })));
+      expect(res.status).toBe(response.status);
+      expect(await res.text()).toBe(body);
+    }
+  });
+
+  it("passes on what isn't Start's error: a thrown response, a client that left, and any page's failure", async () => {
+    const log = quiet();
+    const redirect = new Response(null, { status: 307, headers: { Location: "/auth" } });
+    await expect(runWith(call(), "serverFn", async () => { throw redirect; })).rejects.toBe(redirect);
+    const gone = new AbortController();
+    gone.abort();
+    const left = new Error("aborted");
+    await expect(runWith(new Request("https://example.com/_serverFn/abc", { signal: gone.signal }), "serverFn", async () => { throw left; })).rejects.toBe(left);
+    const page = new Error("render failed");
+    await expect(runWith(call("/about"), "router", async () => { throw page; })).rejects.toBe(page);
+    const html = serialized("a page may say what it likes", 500);
+    expect(responseOf(await runWith(call("/about"), "router", async () => ({ request: call(), pathname: "/", context: {}, response: html }))).status).toBe(500);
+    expect(log).not.toHaveBeenCalled();
+  });
+});
 
 describe("content security policy", () => {
   it("is the full enforced policy: same origin, no inline scripts, data:/blob: images and the map tiles", () => {
