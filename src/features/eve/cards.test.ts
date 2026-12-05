@@ -6,7 +6,7 @@ import { saveAdminForm } from "@/features/forms/forms.server";
 import { COPY_FIELDS } from "@/features/form-copy/manifest";
 import { CARDS, refuseOtherKeys } from "./cards.server";
 import { EVE_OPERATIONS } from "./catalog.server";
-import { decideProposal, listProposals, propose } from "./eve.server";
+import { CARD_CHANGED, decideProposal, listProposals, propose } from "./eve.server";
 
 // Audit A-11: the confirm card showed the model's keys and one name guessed from them. Each write now has a card read
 // from the database or the calendar: what it acts on, what is stored now and what it becomes, and whom it emails.
@@ -137,11 +137,11 @@ describe("people", () => {
     expect(forApplication.emails).toBe("Pia Applicant <pia.applies@x.test>: the decline email");
     await decideProposal(ctx(), forMember.id, "confirm", forMember.seen);
     expect(send.mock.calls.map((c) => c[0].to)).toEqual(["pia.applies@x.test"]);
-    expect(await cardFor("decline_and_email", { kind: "member", id: PIA })).toMatchObject({ emails: null, notes: ["Already declined: nothing changes and nobody is emailed."] });
+    expect(await cardFor("decline_and_email", { kind: "member", id: PIA })).toMatchObject({ emails: "", notes: ["Already declined: nothing changes and nobody is emailed."] });
   });
 
   it("the welcome email names its reader, or says that nothing is sent", async () => {
-    expect(await cardFor("send_approval_email", { applicationId: APP })).toMatchObject({ emails: null, notes: ["This application isn’t approved, so no email is sent."] });
+    expect(await cardFor("send_approval_email", { applicationId: APP })).toMatchObject({ emails: "", notes: ["This application isn’t approved, so no email is sent."] });
     db.prepare("update applications set status = 'approved' where id = ?").run(APP);
     expect((await cardFor("send_approval_email", { applicationId: APP })).emails).toBe("Pia Applicant <pia.applies@x.test>: the welcome email, with a link to create her account");
   });
@@ -156,10 +156,10 @@ describe("people", () => {
     await expect(propose(ctx(), "add_note", { memberId: ROSA, applicationId: APP, body: "About Rosa" })).rejects.toThrow("Name an application or a member, not both.");
     await expect(propose(ctx(), "add_logged_action", { memberId: ROSA, applicationId: APP, kind: "call", actionDate: "2026-12-01" })).rejects.toThrow("Name an application or a member, not both.");
     expect(await listProposals(ctx())).toEqual([]);
-    // One left from before this rule can't be shown, can't be confirmed into the database, and is recorded as failed.
+    // One left from before this rule can't be shown and can't be confirmed into the database.
     const old = leftover("add_note", { memberId: ROSA, applicationId: APP, body: "About Rosa" });
     expect((await listProposals(ctx()))[0]).toMatchObject({ id: old, target: null, rows: [], problem: "Name an application or a member, not both." });
-    expect(await decideProposal(ctx(), old, "confirm")).toMatchObject({ ok: false, error: "Name an application or a member, not both." });
+    await expect(decideProposal(ctx(), old, "confirm")).rejects.toThrow("This change can’t be confirmed: Name an application or a member, not both.");
     expect(db.prepare("select count(*) as n from admin_notes").get()).toEqual({ n: 0 });
   });
 
@@ -247,9 +247,41 @@ describe("events and appointments", () => {
     expect(send.mock.calls.map((c) => c[0].to).sort()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
   });
 
+  it("a cancel emails only the list its card showed: a guest who answers at the last moment stops it", async () => {
+    const shown = await cardFor("cancel_event", { uid: "e1" });
+    expect(shown.emails).toMatch(/^3 people/);
+    // Confirm reads the card again (still three), then the cancel itself reads who is on the event: by then, four.
+    const calls: string[] = [];
+    const cal = globalThis.fetch;
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      calls.push(`${init?.method ?? "GET"} ${url.pathname}`);
+      if (url.pathname.endsWith("/rsvps") && ++reads > 1) {
+        return Response.json({ status: "success", data: [
+          { uid: "r1", name: "Ana Diaz", email: "ana@x.test", status: "GOING", plusOnes: 1, note: null, createdAt: "", updatedAt: "" },
+          { uid: "r2", name: "Bea", email: "bea@x.test", status: "MAYBE", plusOnes: 0, note: null, createdAt: "", updatedAt: "" },
+          { uid: "r4", name: "Flo", email: "flo@x.test", status: "GOING", plusOnes: 0, note: null, createdAt: "", updatedAt: "" },
+        ] });
+      }
+      return cal(input, init);
+    }));
+    await expect(decideProposal(ctx(), shown.id, "confirm", shown.seen)).rejects.toThrow(CARD_CHANGED);
+    expect(reads).toBe(2);
+    expect(calls.filter((call) => call.startsWith("POST"))).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+    expect(db.prepare("select count(*) as n from event_waitlist").get()).toEqual({ n: 1 });
+    // It waits with the card for four, and runs when she confirms that one.
+    const again = (await listProposals(ctx()))[0];
+    expect(again).toMatchObject({ id: shown.id, emails: expect.stringMatching(/^4 people/) });
+    expect(await decideProposal(ctx(), shown.id, "confirm", again.seen)).toMatchObject({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(send.mock.calls.map((c) => c[0].to).sort()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test", "flo@x.test"]);
+  });
+
   it("cancelling an ended or cancelled event says nobody is emailed, and an unknown one gets no card", async () => {
     event = { ...event, startTime: future(-2), endTime: future(-1.9) };
-    expect(await cardFor("cancel_event", { uid: "e1" })).toMatchObject({ emails: null, notes: ["It has ended: nobody is emailed.", "Its waitlist is cleared."] });
+    expect(await cardFor("cancel_event", { uid: "e1" })).toMatchObject({ emails: "", notes: ["It has ended: nobody is emailed.", "Its waitlist is cleared."] });
     event = { ...event, status: "CANCELLED" };
     expect((await cardFor("cancel_event", { uid: "e1" })).notes[0]).toBe("It is already cancelled: nobody is emailed.");
     await expect(propose(ctx(), "cancel_event", { uid: "nope" })).rejects.toMatchObject({ status: 404 });
@@ -398,7 +430,7 @@ describe("keys an operation doesn't take", () => {
     await expect(propose(ctx(), "cancel_event", { uid: "e1", note: "From the model" })).rejects.toThrow("This change doesn’t take “note”.");
     expect(await listProposals(ctx())).toEqual([]);
     const old = leftover("set_member_status", { id: ROSA, status: "declined", memberId: PIA });
-    expect(await decideProposal(ctx(), old, "confirm")).toMatchObject({ ok: false, error: "This change doesn’t take “memberId”." });
+    await expect(decideProposal(ctx(), old, "confirm")).rejects.toThrow("This change can’t be confirmed: This change doesn’t take “memberId”.");
     expect(db.prepare("select status from profiles where id = ?").get(ROSA)).toEqual({ status: "approved" });
   });
 

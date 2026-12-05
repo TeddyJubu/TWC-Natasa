@@ -147,6 +147,8 @@ async function cardOf(c: Ctx, op: EveOperation, input: unknown): Promise<EveCard
 /** What a card says, as one value: Confirm sends it back, so the change runs only if it would still say the same. */
 const seenOf = (card: EveCard) => createHash("sha256").update(JSON.stringify([card.target, card.rows, card.emails, card.notes])).digest("hex").slice(0, 32);
 export const CARD_CHANGED = "What this change would do is no longer what its card said. Read the card again, then confirm.";
+/** Thrown by a write that was handed a different card than the one confirmed, before it wrote anything. */
+class CardChanged extends Error {}
 
 export type ProposalCard = {
   id: string; label: string; area: string; notifies: boolean; destructive: boolean; expiresAt: string;
@@ -180,8 +182,10 @@ export async function listProposals(c: Ctx, now = Date.now()): Promise<ProposalC
 
 /**
  * Runs or cancels one waiting change. Claiming the row first means a double click can't run it twice. A confirm names
- * the card it was shown (`seen`): the card is read again, and if it no longer says the same (a guest answered, someone
- * else changed the row) nothing runs and the change waits for her to read it again.
+ * the card it was shown (`seen`): the card is read again, and if it can't be, or no longer says the same (a guest
+ * answered, someone else changed the row), nothing runs and the change waits for her to read it again. A write that
+ * reads its facts once more after an `await` (a cancel reads who is on the event) puts them to the same card through
+ * `agreed`, before it writes.
  */
 export async function decideProposal(c: Ctx, id: unknown, decision: unknown, seen?: unknown, now = Date.now()): Promise<{ ok: boolean; label: string; error?: string; result?: unknown }> {
   const me = requireAdmin(c.db, c.actor);
@@ -203,21 +207,28 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, see
     c.db.prepare("update eve_proposals set status = 'failed', input = '{}', error = ? where id = ?").run(message, id);
     return { ok: false, label: op.label, error: message };
   };
+  // Nothing ran: the change goes back to waiting, where its card says what is the matter and it can be cancelled.
+  const refused = (message: string) => {
+    c.db.prepare("update eve_proposals set status = 'pending', decided_at = null where id = ? and status = 'running'").run(id);
+    return new AccessError(message, 409);
+  };
+  let input: unknown;
   let current: string;
   try {
-    current = seenOf(await cardOf(c, op, JSON.parse(row.input)));
+    input = JSON.parse(row.input);
+    current = seenOf(await cardOf(c, op, input));
   } catch (error) {
-    return failed(error);
+    throw refused(`This change can’t be confirmed: ${publicError(error).message.slice(0, 300)}`);
   }
-  if (current !== seen) {
-    c.db.prepare("update eve_proposals set status = 'pending', decided_at = null where id = ? and status = 'running'").run(id);
-    throw new AccessError(CARD_CHANGED, 409);
-  }
+  if (current !== seen) throw refused(CARD_CHANGED);
   try {
-    const result = await op.run(c, checkInput(op, JSON.parse(row.input)));
+    const result = await op.run(c, checkInput(op, input), (card) => {
+      if (seenOf(card) !== seen) throw new CardChanged();
+    });
     c.db.prepare("update eve_proposals set status = 'done', input = '{}' where id = ?").run(id);
     return { ok: true, label: op.label, ...(op.revealResult ? { result } : {}) };
   } catch (error) {
+    if (error instanceof CardChanged) throw refused(CARD_CHANGED);
     return failed(error);
   }
 }

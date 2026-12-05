@@ -20,7 +20,7 @@ export type EveCard = {
   /** Who or what the change acts on; null for something new. */
   target: string | null;
   rows: CardRow[];
-  /** Whom it emails, in words; null when this change emails nobody we can name. */
+  /** Whom it emails, in words; "" when it is known to email nobody; null when the card can't say (the operation's own warning then stands). */
   emails: string | null;
   notes: string[];
 };
@@ -175,6 +175,15 @@ const COPY_FORM: Record<CopyForm, string> = { application: "The Join form", revi
 const seats = (n: number | null) => (n === null ? "One booking per slot" : `${plural(n, "seat")} per slot`);
 const row = (label: string, before: string | undefined | false | null, after: string): CardRow => ({ label, ...(typeof before === "string" ? { before } : {}), after });
 
+/** The cancel card, from what cancelling would do: made for the list, and again from what cancelAdminEvent is about to do. */
+export function cancelCard(i: In, { event, emailed, past }: cal.CancelPreview): EveCard {
+  const cancelled = event.status === "CANCELLED";
+  return card(eventLabel(event), [{ label: "Status", before: cancelled ? "Cancelled" : "Scheduled", after: "Cancelled" }, ...business(i)], {
+    emails: emailed ? `${plural(emailed, "person", "people")}: everyone Going or Maybe, and everyone on its waitlist` : "",
+    notes: [cancelled ? "It is already cancelled: nobody is emailed." : past ? "It has ended: nobody is emailed." : emailed === 0 && "Nobody has answered or is waiting: nobody is emailed.", "Its waitlist is cleared."],
+  });
+}
+
 export const CARDS = {
   review_application: {
     rehearse: true,
@@ -216,13 +225,13 @@ export const CARDS = {
       const subject = i.kind === "application" ? applicationRow(db, id) : memberRow(db, id);
       const label = i.kind === "application" ? applicationLabel(subject as Application) : memberLabel(subject as Member);
       const rows = [{ label: "Status", before: subject.status, after: "declined" }];
-      if (subject.status === "declined") return card(label, rows, { notes: ["Already declined: nothing changes and nobody is emailed."] });
+      if (subject.status === "declined") return card(label, rows, { emails: "", notes: ["Already declined: nothing changes and nobody is emailed."] });
       // The address declineAndEmail writes to: the application's own, or for a member her newest application's, else her account's.
       const newest = i.kind === "member" ? newestApplication(db, id) : undefined;
       const to = newest ?? subject;
       // For a member, setMemberStatus gives her newest application the same decision.
       return card(label, [...rows, ...(newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: "declined" }] : [])], {
-        emails: to.email ? `${who(to.name, to.email)}: the decline email` : null,
+        emails: to.email ? `${who(to.name, to.email)}: the decline email` : "",
         notes: [!to.email && "There is no address on file: she is declined without an email."],
       });
     },
@@ -233,7 +242,7 @@ export const CARDS = {
       const a = applicationRow(db, idOf(i.applicationId, "application"));
       return a.status === "approved"
         ? card(applicationLabel(a), [], { emails: `${who(a.name, a.email)}: the welcome email, with a link to create her account` })
-        : card(applicationLabel(a), [{ label: "Status", after: a.status }], { notes: ["This application isn’t approved, so no email is sent."] });
+        : card(applicationLabel(a), [{ label: "Status", after: a.status }], { emails: "", notes: ["This application isn’t approved, so no email is sent."] });
     },
   },
   set_member_neighborhood: {
@@ -405,14 +414,7 @@ export const CARDS = {
   },
   cancel_event: {
     keys: ["uid", "business"],
-    describe: async (c, i) => {
-      const { event, emailed, past } = await cal.cancelPreview(c, i);
-      const cancelled = event.status === "CANCELLED";
-      return card(eventLabel(event), [{ label: "Status", before: cancelled ? "Cancelled" : "Scheduled", after: "Cancelled" }, ...business(i)], {
-        emails: emailed ? `${plural(emailed, "person", "people")}: everyone Going or Maybe, and everyone on its waitlist` : null,
-        notes: [cancelled ? "It is already cancelled: nobody is emailed." : past ? "It has ended: nobody is emailed." : emailed === 0 && "Nobody has answered or is waiting: nobody is emailed.", "Its waitlist is cleared."],
-      });
-    },
+    describe: async (c, i) => cancelCard(i, await cal.cancelPreview(c, i)),
   },
   add_event_rsvp: {
     keys: ["uid", "business", "rsvp.name", "rsvp.email", "rsvp.status", "rsvp.plusOnes", "rsvp.note"],

@@ -33,6 +33,12 @@ describe("Eve's confirm card", () => {
     expect(screen.getByText("This may email or notify people.")).toBeTruthy();
   });
 
+  it("drops that warning when the card knows nobody is emailed", () => {
+    render(<ProposalCard proposal={{ ...proposal, emails: "", notes: ["It has ended: nobody is emailed."] }} busy={false} onDecide={vi.fn()} />);
+    expect(screen.queryByText("This may email or notify people.")).toBeNull();
+    expect(screen.getByText("It has ended: nobody is emailed.")).toBeTruthy();
+  });
+
   it("a change that can't be shown says why and can only be cancelled", () => {
     const decide = vi.fn();
     render(<ProposalCard proposal={{ ...proposal, target: null, rows: [], emails: null, notes: [], problem: "That event wasn’t found." }} busy={false} onDecide={decide} />);

@@ -148,11 +148,31 @@ describe("confirming a proposal", () => {
     expect((await listProposals(as(ADMIN)))[0].rows).toContainEqual({ label: "RSVPs", after: "On this site" });
   });
 
-  it("a failed change is reported and recorded, not retried", async () => {
-    // Stored before the rule that a change is checked when it is proposed: it still fails cleanly at Confirm.
-    const id = leftover("add_note", { memberId: MEMBER, body: "" });
-    expect(await decideProposal(as(ADMIN), id, "confirm")).toMatchObject({ ok: false });
-    expect(statusOf(id).status).toBe("failed");
+  it("a change that ran and failed is reported and recorded, not retried", async () => {
+    // The calendar refuses the new event: the card was fine, the write was not.
+    vi.stubEnv("CAL_API_KEY", "secret-test-key");
+    vi.stubEnv("CAL_API_URL", "http://cal.test");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    const id = (await propose(as(ADMIN), "create_event", { event: { title: "Supper", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "public" } })).proposalId;
+    expect(await confirm(id)).toMatchObject({ ok: false, error: expect.any(String) });
+    expect(statusOf(id)).toEqual({ status: "failed", input: "{}" });
+    await expect(confirm(id)).rejects.toThrow(/already handled/);
+  });
+
+  it("one that can't be read again at Confirm never ran, so it keeps waiting and can be cancelled", async () => {
+    // Stored before the rule that a change is checked when it is proposed.
+    const empty = leftover("add_note", { memberId: MEMBER, body: "" });
+    await expect(decideProposal(as(ADMIN), empty, "confirm")).rejects.toThrow("This change can’t be confirmed: Invalid note.");
+    // Its target goes while the card is open: Confirm on that card runs nothing.
+    const noteId = (db.prepare("insert into admin_notes (member_id, author_id, body) values (?, ?, 'Old note') returning id").get(MEMBER, ADMIN) as { id: string }).id;
+    const gone = (await propose(as(ADMIN), "delete_note", { id: noteId })).proposalId;
+    const shown = (await listProposals(as(ADMIN))).find((card) => card.id === gone)!;
+    db.prepare("delete from admin_notes where id = ?").run(noteId);
+    await expect(decideProposal(as(ADMIN), gone, "confirm", shown.seen)).rejects.toThrow(/^This change can’t be confirmed: /);
+    for (const id of [empty, gone]) expect(statusOf(id).status).toBe("pending");
+    expect((await listProposals(as(ADMIN))).map((card) => !!card.problem)).toEqual([true, true]);
+    expect(await decideProposal(as(ADMIN), gone, "cancel")).toMatchObject({ ok: false });
+    expect(statusOf(gone)).toEqual({ status: "cancelled", input: "{}" });
   });
 
   it("a personal link goes to the admin's screen only", async () => {
@@ -212,12 +232,13 @@ describe("Eve cannot change an existing event or form", () => {
     const id = closedForm();
     const before = formRow(id);
     const form = leftover("save_form", { id, name: "Supper RSVP (new name)", slug: "supper-rsvp", questions: [{ key: "name", type: "short", label: "Your name", required: true }] });
-    expect(await decideProposal(as(ADMIN), form, "confirm")).toMatchObject({ ok: false, error: expect.stringMatching(/can’t change an existing form/) });
-    expect(statusOf(form)).toEqual({ status: "failed", input: "{}" });
+    await expect(decideProposal(as(ADMIN), form, "confirm")).rejects.toThrow(/can’t change an existing form/);
+    expect(statusOf(form).status).toBe("pending");
     expect(formRow(id)).toEqual(before);
 
+    // An operation that no longer exists isn't listed at all; the form change waits with its reason until it is cancelled or expires.
     const event = leftover("update_event", { uid: "e1", event: { title: "Supper, renamed" } });
-    expect(await listProposals(as(ADMIN))).toEqual([]);
+    expect(await listProposals(as(ADMIN))).toMatchObject([{ id: form, rows: [], problem: expect.stringMatching(/can’t change an existing form/) }]);
     await expect(decideProposal(as(ADMIN), event, "confirm")).rejects.toThrow(/wasn’t found/);
     expect(statusOf(event).status).toBe("pending");
 
@@ -225,8 +246,8 @@ describe("Eve cannot change an existing event or form", () => {
     const calendar = vi.fn(async () => Response.json({ status: "success", data: {} }));
     vi.stubGlobal("fetch", calendar);
     const copy = leftover("create_event", { uid: "e1", event: { title: "Supper, renamed", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "public" } });
-    expect(await decideProposal(as(ADMIN), copy, "confirm")).toMatchObject({ ok: false, error: expect.stringMatching(/can’t change an existing event/) });
-    expect(statusOf(copy)).toEqual({ status: "failed", input: "{}" });
+    await expect(decideProposal(as(ADMIN), copy, "confirm")).rejects.toThrow(/can’t change an existing event/);
+    expect(statusOf(copy).status).toBe("pending");
     expect(calendar).not.toHaveBeenCalled();
   });
 

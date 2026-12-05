@@ -673,14 +673,21 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown): Promis
   return { ...after, notified, waiting: waitingCount(db, after.uid) };
 }
 
-/** Cancels an event, emails everyone on it (with the admin's note, if any) and clears its waitlist. */
-export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown): Promise<{ notified: number }> {
+export type CancelPreview = { event: AdminCalEvent; emailed: number; past: boolean };
+
+/**
+ * Cancels an event, emails everyone on it (with the admin's note, if any) and clears its waitlist. `agreed` is Eve's
+ * Confirm: it is shown what is about to happen (the event and how many people will be emailed) before anything is
+ * written, and throws if that is no longer what the admin's card said.
+ */
+export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agreed?: (about: CancelPreview) => void): Promise<{ notified: number }> {
   requireAdmin(db, actor);
   const uid = uidOf(isObject(input) ? input.uid : undefined);
   const note = cleanNote(isObject(input) ? input.note : undefined);
   const acc = account(businessOf(input));
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
   const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleOn(db, acc, uid).catch(() => nobody) : nobody;
+  agreed?.({ event: toAdminEvent(db, acc.name)(event), emailed: people.length, past: isPast(event) });
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} });
   invalidate(acc);
   db.prepare("delete from event_waitlist where event_uid = ?").run(uid);
@@ -690,7 +697,7 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown): Prom
 }
 
 /** What cancelling would do, for Eve's confirm card: the event, and how many people cancelAdminEvent would email. */
-export async function cancelPreview({ db, actor }: Ctx, input: unknown): Promise<{ event: AdminCalEvent; emailed: number; past: boolean }> {
+export async function cancelPreview({ db, actor }: Ctx, input: unknown): Promise<CancelPreview> {
   requireAdmin(db, actor);
   const uid = uidOf(isObject(input) ? input.uid : undefined);
   const acc = account(businessOf(input));

@@ -30,7 +30,7 @@ export function ProposalCard({ proposal, busy, onDecide }: { proposal: Proposal;
       )}
       {proposal.notes.length > 0 && <ul className="eve-notes">{proposal.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
       {proposal.emails ? <p className="eve-warn">Emails {proposal.emails}.</p>
-        : proposal.notifies && <p className="eve-warn">This may email or notify people.</p>}
+        : proposal.emails === null && proposal.notifies && <p className="eve-warn">This may email or notify people.</p>}
       {proposal.destructive && <p className="eve-warn">This can’t be undone from here.</p>}
       <div className="flex justify-end gap-2">
         <Button variant="outline" size="sm" disabled={busy} onClick={() => onDecide("cancel")}>Cancel</Button>

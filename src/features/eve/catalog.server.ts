@@ -13,7 +13,7 @@ import { declineAndEmail } from "@/features/admin/decline-email.server";
 import { QUESTION_TYPES } from "@/features/forms/schema";
 import { AccessError } from "@/server/guard";
 import { isObject, str } from "@/server/validate";
-import { CARDS, type CardSpec } from "./cards.server";
+import { cancelCard, CARDS, type CardSpec, type EveCard } from "./cards.server";
 
 export type EveOperation = {
   kind: "read" | "write";
@@ -33,7 +33,11 @@ export type EveOperation = {
   keys?: CardSpec["keys"];
   describe?: CardSpec["describe"];
   rehearse?: CardSpec["rehearse"];
-  run: (c: Ctx, input: unknown) => unknown;
+  /**
+   * `agreed` is passed at Confirm to a write that reads again what it is about to do after its first `await`: it
+   * hands over the card for that, before writing anything, and the call throws if it isn't the card the admin saw.
+   */
+  run: (c: Ctx, input: unknown, agreed?: (card: EveCard) => void) => unknown;
 };
 
 const read = (area: string, label: string, input: string, run: EveOperation["run"]): EveOperation => ({ kind: "read", area, label, input, run });
@@ -107,7 +111,7 @@ const OPERATIONS: Record<string, EveOperation> = {
   // No update_event: a save replaces the whole event, so a field the model left out would be erased and the guests
   // emailed (audit A-03). It comes back as patch-shaped operations; until then an event is changed on its admin page.
   create_event: write("events", "Create an event", `{ event: ${EVENT}, ${BUSINESS} } (new events only: an existing event is changed on its page in Admin, Calendar)`, (c, i) => { newEventOnly(i); return cal.saveAdminEvent(c, isObject(i) ? { ...i, uid: undefined } : i); }, { check: newEventOnly }),
-  cancel_event: write("events", "Cancel an event", `{ uid, ${BUSINESS} }`, (c, i) => cal.cancelAdminEvent(c, i), { notifies: true, destructive: true }),
+  cancel_event: write("events", "Cancel an event", `{ uid, ${BUSINESS} }`, (c, i, agreed) => cal.cancelAdminEvent(c, i, agreed && ((about) => agreed(cancelCard(isObject(i) ? i : {}, about)))), { notifies: true, destructive: true }),
   add_event_rsvp: write("events", "Add or change someone's RSVP", `{ uid, rsvp: { name, email, status: "GOING" | "MAYBE" | "NOT_GOING", plusOnes?, note? }, ${BUSINESS} }`, (c, i) => cal.addAdminRsvp(c, i), { notifies: true }),
   save_appointment_type: write("events", "Create or update an appointment type", `{ eventType: { id?, title, slug, description, lengthInMinutes, seatsPerSlot, showAttendeeInfo, showAvailabilityCount }, ${BUSINESS} }`, (c, i) => cal.saveEventType(c, i)),
   set_headshot_request: write("events", "Confirm or decline a headshot request", `{ id, status: "confirmed" | "declined" }`, (c, i) => admin.setBookingStatus(c, i)),
