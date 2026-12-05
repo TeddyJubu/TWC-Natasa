@@ -164,7 +164,7 @@ describe("people", () => {
     expect(db.prepare("select status from profiles where id = ?").get(PIA)).toEqual({ status: "approved" });
     // Sending it again reports its own result too.
     const again = await cardFor("send_approval_email", { applicationId: APP });
-    expect((await decideProposal(ctx(), again.id, "confirm", again.seen)).outcome).toEqual({ text: "The welcome email to Pia Applicant still didn’t send, so this person hasn’t been told.", ok: false });
+    expect((await decideProposal(ctx(), again.id, "confirm", again.seen)).outcome).toEqual({ text: "The welcome email to Pia Applicant failed to send.", ok: false });
   });
 
   it("a decline whose email didn't go reads as such, and a status change without one says none was sent", async () => {
@@ -175,7 +175,12 @@ describe("people", () => {
     });
     const pending = await cardFor("review_application", { id: APP, status: "pending" });
     expect(pending).toMatchObject({ emails: "", notes: ["No email is sent by this change."] });
-    expect((await decideProposal(ctx(), pending.id, "confirm", pending.seen)).outcome).toEqual({ text: "Pia Applicant is pending again. No email was sent.", ok: true });
+    expect((await decideProposal(ctx(), pending.id, "confirm", pending.seen)).outcome).toEqual({ text: "The application from Pia Applicant is now pending. No email was sent.", ok: true });
+    // A member's own status names her membership; one she already has says nothing moved.
+    const member = await cardFor("set_member_status", { id: ROSA, status: "declined" });
+    expect((await decideProposal(ctx(), member.id, "confirm", member.seen)).outcome).toEqual({ text: "Rosa Member’s membership is now declined. No email was sent.", ok: true });
+    const same = await cardFor("set_member_status", { id: ROSA, status: "declined" });
+    expect((await decideProposal(ctx(), same.id, "confirm", same.seen)).outcome).toEqual({ text: "Rosa Member’s membership already was declined, so nothing changed. No email was sent.", ok: true });
   });
 
   it("a member's newest application is never one closed as a duplicate", async () => {

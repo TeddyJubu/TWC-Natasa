@@ -79,8 +79,14 @@ type Kind = "application" | "member";
 function decide(c: Ctx, kind: Kind, input: unknown): unknown {
   const i = isObject(input) ? input : {};
   if (i.status === "approved") return approveAndWelcome(c, { kind, id: i.id });
-  return kind === "application" ? admin.reviewApplication(c, i) : admin.setMemberStatus(c, i);
+  // Any other status: what it was before, so the outcome says what really moved.
+  const before = typeof i.id === "string" ? statusOf(c, kind, i.id) : null;
+  if (kind === "application") admin.reviewApplication(c, i);
+  else admin.setMemberStatus(c, i);
+  return { before };
 }
+const statusOf = (c: Ctx, kind: Kind, id: string) =>
+  (c.db.prepare(kind === "application" ? "select status from applications where id = ?" : "select status from profiles where id = ?").get(id) as { status: string } | undefined)?.status ?? null;
 /** The name a decision is reported with, as the admin page reports it. */
 function nameOf(c: Ctx, kind: Kind, id: unknown): string {
   const row = typeof id === "string"
@@ -94,7 +100,11 @@ const emailOf = (result: DeclineEmailResult) => (result.sent ? "sent" : result.r
 function decided(c: Ctx, kind: Kind, i: Record<string, unknown>, result: unknown): Outcome {
   const name = nameOf(c, kind, i.id);
   if (i.status === "approved") return said(decisionText(name, { did: "approved", ...(result as ApproveAndWelcomeResult) }));
-  return { text: i.status === "pending" ? `${name} is pending again. No email was sent.` : `Declined ${name}. No email was sent.`, ok: true };
+  // Only the record that was named: an application's decision can leave her membership as it is (an approved member's).
+  const subject = kind === "application" ? `The application from ${name}` : `${name}’s membership`;
+  const before = isObject(result) ? result.before : null;
+  if (before === i.status) return { text: `${subject} already was ${String(i.status)}, so nothing changed. No email was sent.`, ok: true };
+  return { text: `${subject} is now ${String(i.status)}. No email was sent.`, ok: true };
 }
 /** An event change or cancel, with the number of guests its emails went out to (sent in the background). */
 function emailed(did: string, result: unknown): Outcome {
@@ -110,7 +120,8 @@ function resent(name: string, result: ApprovalEmailResult): Outcome {
   if (result.sent) return { text: resendText(name, true), ok: true };
   if (result.reason === "not-approved") return { text: `The welcome email to ${name} was not sent: the application isn’t approved.`, ok: false };
   if (result.reason === "not-configured") return { text: `The welcome email to ${name} was not sent: email isn’t set up.`, ok: false };
-  return { text: resendText(name, false), ok: false };
+  // Only this attempt is known: an earlier welcome may have reached her.
+  return { text: `The welcome email to ${name} failed to send.`, ok: false };
 }
 
 const OPERATIONS: Record<string, EveOperation> = {
