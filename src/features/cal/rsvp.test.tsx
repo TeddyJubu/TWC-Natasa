@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 import { EventList } from "./events-ui";
@@ -340,11 +340,15 @@ describe("a guest's answer on a shared device (audit A-34)", () => {
     renderWithQueries(<RsvpPanel event={{ ...event, uid: "past", startTime: future(-3), endTime: future(-2) }} />);
     expect(kept("past")).toEqual([]);
     cleanup();
-    // One that ended, with its end recorded, goes when any event page opens; one still to come stays.
+    // One that ended over a week ago, with its end recorded, goes when any event page opens; one still to come stays,
+    // and so does one that ended a day ago, which may have moved later (only its own page knows).
     keep("gone");
-    window.localStorage.setItem("twc-rsvp-ends:gone", future(-1));
+    window.localStorage.setItem("twc-rsvp-ends:gone", future(-8));
+    keep("lately");
+    window.localStorage.setItem("twc-rsvp-ends:lately", future(-1));
     renderWithQueries(<RsvpPanel event={{ ...event, uid: "another" }} />);
     expect(kept("gone")).toEqual([]);
+    expect(kept("lately")).toHaveLength(5);
     expect(window.localStorage.getItem("twc-rsvp-last:evt1")).not.toBeNull();
   });
 
@@ -389,6 +393,30 @@ describe("a guest's answer on a shared device (audit A-34)", () => {
     expect((screen.getByLabelText(/Your name/) as HTMLInputElement).value).toBe("");
   });
 
+  it("an answer still on its way when she leaves the page is kept, so she can still change it", async () => {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => { answer = r; })));
+    const { unmount } = renderWithQueries(<RsvpPanel event={event} />);
+    fill();
+    send();
+    unmount();
+    answer(saved("GOING", "r1") as Response);
+    await vi.waitFor(() => expect(window.localStorage.getItem("twc-rsvp:evt1:rosa@x.test")).toBe("r1"));
+    expect(window.localStorage.getItem("twc-rsvp-ends:evt1")).toBe(event.endTime);
+  });
+
+  it("forgotten in another tab, this tab shows it no more", async () => {
+    keep();
+    renderWithQueries(<RsvpPanel event={event} />);
+    await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
+    for (const key of kept()) window.localStorage.removeItem(key);
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key: "twc-rsvp-last:evt1", oldValue: "{}", newValue: null })); });
+    expect(screen.queryByText("You’re going. See you there!", { selector: "p.font-display" })).toBeNull();
+    expect(screen.queryByText(/zoom\.us/)).toBeNull();
+    expect((screen.getByLabelText(/Your name/) as HTMLInputElement).value).toBe("");
+    expect(screen.queryByRole("button", { name: "Not you? Forget this device" })).toBeNull();
+  });
+
   it("forgets an answer kept under an address with a colon in it", async () => {
     keep();
     window.localStorage.setItem("twc-rsvp:evt1:\"a:b\"@x.test", "r2");
@@ -403,7 +431,7 @@ describe("a guest's answer on a shared device (audit A-34)", () => {
     const until = Date.parse(window.localStorage.getItem("twc-rsvp-ends:legacy")!);
     expect(until - Date.now()).toBeGreaterThan(29 * 86_400_000);
     expect(kept("legacy")).toHaveLength(5);
-    forgetEndedRsvps(until + 1);
+    forgetEndedRsvps(until + 7 * 86_400_000 + 1);
     expect(kept("legacy")).toEqual([]);
   });
 });

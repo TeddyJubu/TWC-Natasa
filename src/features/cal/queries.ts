@@ -192,10 +192,19 @@ export function lastRsvp(eventUid: string): LastRsvp | undefined {
  */
 const ENDS = "twc-rsvp-ends:";
 const LEGACY_KEEP_MS = 30 * 86_400_000;
+/**
+ * How long past its recorded end another event's page waits before dropping it: an event moved later keeps its answer
+ * for a week, while its own page (which knows the new end) refreshes the date or drops it the moment it ends.
+ */
+const SWEEP_GRACE_MS = 7 * 86_400_000;
+/** How often this tab saw an event's RSVP forgotten, here or in another tab: an answer sent before it stores nothing. */
+const forgets = new Map<string, number>();
+export const forgetCount = (eventUid: string) => forgets.get(eventUid) ?? 0;
+export const noteForgotten = (eventUid: string) => { forgets.set(eventUid, forgetCount(eventUid) + 1); };
 const endsKey = (eventUid: string) => `${ENDS}${eventUid}`;
 const keysOf = (storage: Storage) => Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k): k is string => k !== null);
 /** The event a kept key belongs to, or null for a key that isn't one of these. */
-function eventOf(key: string): string | null {
+export function eventOf(key: string): string | null {
   for (const prefix of ["twc-rsvp-last:", "twc-rsvp-link:", "twc-waitlist:", ENDS]) if (key.startsWith(prefix)) return key.slice(prefix.length);
   const rsvp = /^twc-rsvp:([^:]+):/.exec(key);
   return rsvp ? rsvp[1] : null;
@@ -216,6 +225,7 @@ export function refreshKeep(eventUid: string, endTime: string) {
   }
 }
 export function forgetRsvp(eventUid: string) {
+  noteForgotten(eventUid);
   try {
     const storage = window.localStorage;
     for (const key of keysOf(storage)) if (eventOf(key) === eventUid) storage.removeItem(key);
@@ -234,7 +244,7 @@ export function forgetEndedRsvps(now = Date.now()) {
         continue;
       }
       const ends = Date.parse(kept);
-      if (!Number.isFinite(ends) || ends <= now) forgetRsvp(uid);
+      if (!Number.isFinite(ends) || ends + SWEEP_GRACE_MS <= now) forgetRsvp(uid);
     }
   } catch {
     // As above.
