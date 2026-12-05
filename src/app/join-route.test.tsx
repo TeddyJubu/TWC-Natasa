@@ -90,7 +90,8 @@ describe("/join", () => {
     fireEvent.click(submitButton());
     await settle();
 
-    expect(inserts()).toEqual([["/api/applications", expect.objectContaining({ fullName: "Rosa Diaz", email: "rosa@x.test", neighborhood: "Williamsburg" })]]);
+    expect(inserts()).toEqual([["/api/applications", expect.objectContaining({ fullName: "Rosa Diaz", email: "rosa@x.test", neighborhood: "Williamsburg" }),
+      { "Idempotency-Key": expect.stringMatching(/^[0-9a-f-]{36}$/) }]]);
     expect(thanks()).toBeNull();
     // aria-disabled, not disabled, so focus stays on the button while sending.
     expect(submitButton().getAttribute("aria-disabled")).toBe("true");
@@ -170,9 +171,25 @@ describe("/join", () => {
     type(/professional title or role/i, "Pastry chef");
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
     await sentToThanks();
-    const [first, second] = inserts() as [string, { answers: { role: string } }][];
+    const [first, second] = inserts() as [string, { answers: { role: string } }, Record<string, string>][];
     expect(first[1].answers.role).toBe("Baker");
     expect(second[1].answers.role).toBe("Pastry chef");
+    // Still the same send: if the first one was stored after all, the server answers this one as it did that.
+    expect(second[2]["Idempotency-Key"]).toBe(first[2]["Idempotency-Key"]);
+  });
+
+  it("stays closed after a stored send, so a click before the page moves on sends nothing (audit A-41)", async () => {
+    fake.results = [ok, ok];
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await sentToThanks();
+    // navigate is a stub here, so the form is still on the page, as it is when the router keeps it mounted.
+    fireEvent.click(submitButton());
+    fireEvent.submit(submitButton().form!);
+    await settle();
+    expect(inserts()).toHaveLength(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 
   it("a parser error is announced in a focused alert naming the field, and clears when the form changes", async () => {
@@ -356,6 +373,22 @@ describe("/join draft", () => {
     expect(saved()).toBeNull();
     expect(document.activeElement).toBe(field(/^full name$/i));
   });
+
+  it("a cleared draft is a new application, sent under a new key", async () => {
+    fake.results = [new Error("network"), ok];
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Clear saved answers" }));
+    fireEvent.click(screen.getByRole("button", { name: /press again/i }));
+    await waitFor(() => expect(field(/^full name$/i).value).toBe(""));
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await sentToThanks();
+    const [first, second] = inserts() as [string, unknown, Record<string, string>][];
+    expect(second[2]["Idempotency-Key"]).not.toBe(first[2]["Idempotency-Key"]);
+  }, 20_000); // Fills the whole form twice.
 
   it("is removed once the application is sent", async () => {
     fake.results = [ok];

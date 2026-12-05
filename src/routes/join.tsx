@@ -72,7 +72,7 @@ function JoinPage() {
               <AreaSwitch area={area} />
               <ApplicationForm
                 area={area}
-                submit={submit}
+                submit={(application, key) => submit({ application, key })}
                 initial={applicant ?? undefined}
                 // ponytail: pre-launch an applicant only needs to apply, so no login step; the thank-you is its own page.
                 // Her email rides in the history entry's state (handoff.ts), never the URL, for the thanks page's login button.
