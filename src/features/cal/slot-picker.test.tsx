@@ -174,6 +174,41 @@ describe("the booking flow (audit A-38)", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it("a send that fails after another time was picked says so on the form now open", async () => {
+    await open("UTC");
+    fireEvent.click(times()[0]);
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    let fail: (r: Response) => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { fail = resolve; })));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".grid-cols-7 button:not([disabled])")!);
+    fireEvent.click(times()[1]);
+    fail(Response.json({ error: "Booking is down for a moment." }, { status: 503 }));
+    await screen.findByText("Booking is down for a moment.");
+    expect((screen.getByRole("button", { name: "Confirm booking" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("stays booked when what follows the booking throws", async () => {
+    const fetcher = stubBooking();
+    posts.push(Response.json({ uid: "b1", seatUid: null }));
+    const onBooked = vi.fn(() => { throw new Error("navigation failed"); });
+    renderWithQueries(<BookingForm type={type} start="2026-12-01T15:00:00.000Z" timeZone="UTC" onBooked={onBooked} onSlotTaken={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    const form = screen.getByRole("form", { name: "Your details" });
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    fireEvent.submit(form);
+    await waitFor(() => expect(onBooked).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    process.off("unhandledRejection", unhandled);
+    fireEvent.submit(form);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole("button", { name: "Booked" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("keeps an extra-emails box as typed, comma and all, across a taken time", async () => {
     const withCc: PublicEventType = { ...type, fields: [{ slug: "cc", type: "multiemail", label: "Also notify", required: false, placeholder: null, options: [] }] };
     zone.now = "UTC";

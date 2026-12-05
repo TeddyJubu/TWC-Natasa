@@ -261,7 +261,9 @@ function useBookingState() {
   const [phase, setPhase] = React.useState<Phase>("idle");
   // A ref beside the state, since two presses can land before the state re-renders.
   const latch = React.useRef<Phase>("idle");
-  return { details, setDetails, phase, setPhase, latch };
+  // Kept with the flow, so a send that fails after another time was picked still says so on the form now open.
+  const [problem, setProblem] = React.useState("");
+  return { details, setDetails, phase, setPhase, latch, problem, setProblem };
 }
 export type BookingState = ReturnType<typeof useBookingState>;
 
@@ -271,7 +273,7 @@ export function BookingForm({ type, start, timeZone, business, state, onBooked, 
 }) {
   const queryClient = useQueryClient();
   const own = useBookingState();
-  const { details, setDetails: set, phase, setPhase, latch } = state ?? own;
+  const { details, setDetails: set, phase, setPhase, latch, problem, setProblem } = state ?? own;
   const { name, email, notes, guests, answers, drafts } = details;
   const setName = (value: string) => set((d) => ({ ...d, name: value }));
   const setEmail = (value: string) => set((d) => ({ ...d, email: value }));
@@ -280,7 +282,6 @@ export function BookingForm({ type, start, timeZone, business, state, onBooked, 
   const setAnswers = (next: (a: Record<string, Answer>) => Record<string, Answer>) => set((d) => ({ ...d, answers: next(d.answers) }));
   const setDraft = (slug: string, text: string) => set((d) => ({ ...d, drafts: { ...d.drafts, [slug]: text } }));
   const [errors, setErrors] = React.useState<Record<string, string>>({});
-  const [problem, setProblem] = React.useState("");
   // One booking per flow: a second press while one is on its way, or after it has booked (the page is still moving to
   // the booking's own), sends nothing, even from a form opened again for another time meanwhile.
   const busy = phase === "sending";
@@ -310,18 +311,21 @@ export function BookingForm({ type, start, timeZone, business, state, onBooked, 
     setProblem("");
     latch.current = "sending";
     setPhase("sending");
+    let result: Awaited<ReturnType<typeof sendBooking>>;
     try {
-      const result = await sendBooking({ ...checked.value, ...(business ? { business } : {}) });
-      latch.current = "booked";
-      setPhase("booked");
-      void invalidateCal(queryClient);
-      onBooked(result);
+      result = await sendBooking({ ...checked.value, ...(business ? { business } : {}) });
     } catch (error) {
       latch.current = "idle";
       setPhase("idle");
       setProblem(messageOf(error));
       if (error instanceof CalRequestError && error.code === "SLOT_TAKEN") onSlotTaken();
+      return;
     }
+    // Booked: nothing after this point opens the form again, even if it throws.
+    latch.current = "booked";
+    setPhase("booked");
+    void invalidateCal(queryClient);
+    onBooked(result);
   };
   return (
     <form ref={form} noValidate aria-label="Your details" className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
@@ -370,7 +374,7 @@ export function BookingFlow({ type, business }: { type: PublicEventType; busines
           <h2 className="twc-h3 mb-4">Your details</h2>
           <BookingForm
             type={type} start={slot} timeZone={timeZone} business={business} state={booking}
-            onSlotTaken={() => { setSlot(null); setTaken(true); void queryClient.invalidateQueries({ queryKey: ["cal", "slots"] }); }}
+            onSlotTaken={() => { setSlot(null); setTaken(true); booking.setProblem(""); void queryClient.invalidateQueries({ queryKey: ["cal", "slots"] }); }}
             onBooked={({ uid, seatUid }) => void navigate({
               to: "/booking/$uid", params: { uid },
               search: { ...(seatUid ? { seat: seatUid } : {}), confirmed: 1, ...(business ? { business } : {}) },
