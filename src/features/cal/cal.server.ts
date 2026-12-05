@@ -506,9 +506,19 @@ const waitingCount = (db: DB, uid: string) =>
 /**
  * After any change that can free or take a seat (an RSVP, a capacity change): if a full event with people waiting now
  * has a spot, the admins hear it once (event_spot_alerts, 0022) and can add the first person from the event page; once
- * it is seen full again, the next spot is news again. Never fails the change that called it.
+ * it is seen full again, the next spot is news again. Never fails the change that called it. One check at a time per
+ * event, each reading Cal after the one before it, so an older read that saw the event full can't clear the marker a
+ * newer opening just set and send the alert twice.
  */
-async function alertOpenSpot(db: DB, acc: Account, uid: string): Promise<void> {
+function alertOpenSpot(db: DB, acc: Account, uid: string): Promise<void> {
+  const run = (spotChecks.get(uid) ?? Promise.resolve()).then(() => checkOpenSpot(db, acc, uid));
+  spotChecks.set(uid, run);
+  void run.then(() => { if (spotChecks.get(uid) === run) spotChecks.delete(uid); });
+  return run;
+}
+const spotChecks = new Map<string, Promise<void>>();
+
+async function checkOpenSpot(db: DB, acc: Account, uid: string): Promise<void> {
   try {
     const waiting = waitingCount(db, uid);
     if (!waiting || outsideRsvps(db).has(uid)) return;
