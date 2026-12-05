@@ -1,0 +1,67 @@
+import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
+import { describe, expect, it } from "vitest";
+
+// deploy/caddy/ holds copies of the rules pasted into the server's shared Caddyfile (O-8: A-02, A-05, A-40, A-59), so a
+// rebuilt server gets them back. This checks the copies' shape and the README's pointers, never the server's file.
+const read = (name: string) => readFileSync(`deploy/caddy/${name}`, "utf8");
+const lines = (text: string) => text.split("\n").filter((line) => line.trim() && !line.startsWith("#"));
+const readme = readFileSync("README.md", "utf8");
+const CLOUDFLARE_2026_12_05 = [
+  "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18",
+  "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+  "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+  "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+];
+
+describe("the app's block admits only Cloudflare", () => {
+  const rule = lines(read("app-cloudflare-only.caddy"));
+  const ranges = rule[0].match(/^\t@direct not remote_ip (.+)$/)?.[1].split(" ") ?? [];
+
+  it("is one matcher of Cloudflare's ranges, answered with a 403 and nothing else", () => {
+    expect(rule).toEqual([expect.stringMatching(/^\t@direct not remote_ip /), "\trespond @direct 403"]);
+  });
+
+  it("is exactly Cloudflare's published list as read on 2026-12-05: none missing, none added", () => {
+    // https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6. When Cloudflare changes the list,
+    // change this, the rule file and the server's block together.
+    expect([...ranges].sort()).toEqual([...CLOUDFLARE_2026_12_05].sort());
+    expect(new Set(ranges).size).toBe(ranges.length);
+  });
+
+  it("writes every range as a valid block: each address parses, each prefix fits its family", () => {
+    for (const r of ranges) {
+      const [address, bits] = r.split("/");
+      const family = isIP(address);
+      expect(family, r).not.toBe(0);
+      expect(/^\d{1,3}$/.test(bits) && Number(bits) >= 8 && Number(bits) <= (family === 4 ? 32 : 128), r).toBe(true);
+    }
+  });
+
+  it("never admits a private or loopback range, which would let a direct request through", () => {
+    expect(ranges.filter((r) => /^(10\.|127\.|172\.1[6-9]\.|172\.2\d\.|172\.3[01]\.|192\.168\.|0\.)|^::|^f[cd]/.test(r))).toEqual([]);
+  });
+
+  it("is in the README with the date its ranges were read", () => {
+    expect(read("app-cloudflare-only.caddy")).toContain("read on 2026-12-05");
+    expect(readme).toContain("deploy/caddy/app-cloudflare-only.caddy");
+  });
+});
+
+describe("the Cal host closes Cal's own event pages and community-events API", () => {
+  const rule = lines(read("cal-host-closed-paths.caddy"));
+
+  it("matches the pages and the API with and without a trailing path, and answers 404", () => {
+    expect(rule).toEqual([
+      "\t@calevents path /events /events/* /api/community-events /api/community-events/*",
+      "\thandle @calevents {",
+      "\t\trespond 404",
+      "\t}",
+    ]);
+  });
+
+  it("is in the README, with the private RSVP address the site needs while it holds", () => {
+    expect(readme).toContain("deploy/caddy/cal-host-closed-paths.caddy");
+    expect(readme).toMatch(/`CAL_WEB_PRIVATE_URL` must stay\s+set/);
+  });
+});

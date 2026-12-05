@@ -2,7 +2,9 @@
 // static files; server.mjs runs it first) except the form pages of pin-open.ts needs the PIN cookie or gets the PIN page. The PIN itself never leaves the
 // environment: the cookie holds its hash, and a new PIN signs everyone out of the preview. Unset, the site is open.
 import { createHash, timingSafeEqual } from "node:crypto";
-import { isPinOpen } from "./pin-open";
+import { gatePath, isPinOpen } from "./pin-open";
+
+export { gatePath };
 import { clientIp, rateLimit } from "./request";
 
 export const PIN_COOKIE = "twc_pin";
@@ -22,15 +24,31 @@ const safeNext = (v: unknown) =>
   typeof v === "string" && /^\/(?![/\\])[^\s]*$/.test(v) && v.length <= 2000 && !v.startsWith(PIN_PATH) ? v : "/";
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** What a closed function or API call gets instead of the PIN page: one fixed code, never HTML (audit A-10). */
+export const PIN_REQUIRED = "PIN_REQUIRED";
+/** The header that says the refusal is the gate's, so a client can tell "PIN needed" from "signed out" by status plus header. */
+export const GATE_HEADER = "X-TWC-Gate";
+const SERVER_FN_BASE = "/_serverFn/";
+/** A call, not a page: a server function or anything under /api. */
+const isCall = (path: string) => path.startsWith(SERVER_FN_BASE) || /^\/api(\/|$)/.test(path);
+
+
+const refusal = () =>
+  new Response(PIN_REQUIRED, {
+    status: 401,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", [GATE_HEADER]: "pin", "X-Robots-Tag": "noindex, nofollow" },
+  });
+
 /** The PIN page's response, or null to let the request through. */
 export async function pinGate(request: Request, pin = process.env.SITE_PIN): Promise<Response | null> {
   if (!pin) return null;
   const url = new URL(request.url);
-  if (OPEN.has(url.pathname) || isPinOpen(url.pathname)) return null;
+  const path = gatePath(url.pathname);
+  if (OPEN.has(path) || isPinOpen(path)) return null;
   const cookie = cookieOf(request, PIN_COOKIE);
   if (cookie && same(cookie, token(pin))) return null;
 
-  if (url.pathname === PIN_PATH && request.method === "POST") {
+  if (path === PIN_PATH && request.method === "POST") {
     // A PIN form is tiny: refuse anything bigger, or of unknown size, before reading it.
     const length = Number(request.headers.get("content-length") ?? NaN);
     if (!(length <= 4096)) return page("/", "Please try again.", 413);
@@ -49,9 +67,9 @@ export async function pinGate(request: Request, pin = process.env.SITE_PIN): Pro
       },
     });
   }
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    return new Response("This site is private.", { status: 401, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
-  }
+  // A function or API call, or anything that is not a page being read, gets the fixed code: Start's client turns a
+  // plain-text 401 into a thrown error, where the HTML page would be read as an answer.
+  if (isCall(path) || (request.method !== "GET" && request.method !== "HEAD")) return refusal();
   return page(url.pathname + url.search, null, 401);
 }
 

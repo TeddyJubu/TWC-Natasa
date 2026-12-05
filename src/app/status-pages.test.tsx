@@ -47,7 +47,7 @@ describe("NotFound", () => {
 });
 
 describe("on an address that needs no PIN", () => {
-  it.each(["/f/nope", "/f/a/b/c", "/review"])("%s: the header links nowhere, so a visitor can't browse past the PIN", (path) => {
+  it.each(["/f/nope", "/f/a/b/c", "/review", "/Review", "/F/nope", "/REVIEW/"])("%s: the header links nowhere, so a visitor can't browse past the PIN", (path) => {
     window.history.replaceState(null, "", path);
     try {
       const { container } = renderWithQueries(<NotFound />);

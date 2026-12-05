@@ -126,11 +126,19 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 
 SQLite through Node's built-in `node:sqlite` (Node 22.13 or newer). `src/server/db.ts` opens
 `${DATA_DIR:-./data}/twc.db` (WAL, foreign keys on, 5 s busy timeout) and, at startup, applies every
-`db/migrations/NNNN_name.sql` newer than `PRAGMA user_version`, each in its own transaction.
+`db/migrations/NNNN_name.sql` newer than `PRAGMA user_version`, each in its own transaction with its row in the
+`schema_migrations` ledger (number, file name, SHA-256, when). It refuses to start on two files with one number, a
+gap in the numbers, a file changed after the database ran it, or a file at or below the version the database never
+ran; a database newer than the code (a rollback) is logged loudly and left alone. The first start on a database
+with no ledger records every file up to its `user_version` as it is and runs only what is newer.
 
-To change the schema: add `db/migrations/NNNN_short_name.sql` (next number, plain SQLite), never edit an applied
-one, and cover what it changes with a test (access rules go in `src/server/policy.test.ts`). Tests run every
-migration against an in-memory database.
+To change the schema: add `db/migrations/NNNN_short_name.sql` (next number, plain SQLite) and its line in
+`db/migrations.sha256` (`shasum -a 256 NNNN_short_name.sql >> ../migrations.sha256`, run in `db/migrations`), never
+edit an applied one, and cover what it changes with a test (access rules go in `src/server/policy.test.ts`). A
+migration that rebuilds a table starts with the line `-- migrate: foreign_keys off`: it runs with foreign keys off
+(so dropping the old table deletes no child rows) and must pass `pragma foreign_key_check` before it commits.
+`src/server/migrate.test.ts` checks the folder against that list with no database, so the deploy gate stops a bad
+set before a restart; tests run every migration against an in-memory database.
 
 Who may read or write what is **not** in the database: it is the server functions' domain code (the
 `*.server.ts` modules), each starting with `requireSession`, `requireMember` or `requireAdmin` from
@@ -193,8 +201,17 @@ Layout on the VPS:
 container can reach it; nothing else can). Caddy's `thewomenscollective.club` block in `/opt/nbwc/Caddyfile`
 proxies to it; only the CRM's embeddable forms (`/embed.js`, `/f/*`, their assets) and the legal pages (`/privacy`,
 `/terms`, `/code-of-conduct`) are still served from the old static site there. `new.` and `join.…/join` redirect here. Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and the per-IP limit on
-applications) key on `CF-Connecting-IP`, falling back to `X-Forwarded-For`. Someone who reaches Caddy directly
-(bypassing Cloudflare) can spoof that header, which only lets them dodge the rate limits.
+applications) key on `CF-Connecting-IP`, falling back to `X-Forwarded-For`. The `new.thewomenscollective.club` block starts
+with the rule in `deploy/caddy/app-cloudflare-only.caddy`: a request from outside Cloudflare's ranges gets a 403, so nobody
+can skip Cloudflare and send their own `CF-Connecting-IP`. The ranges are a copy of https://www.cloudflare.com/ips/
+read on 2026-12-05; when Cloudflare adds one, add it to that file and to the block. The deploy's health check and Eve
+reach the app on the bridge address and never pass Caddy.
+
+The proxy rules in `deploy/caddy/` are copies of what is pasted into `/opt/nbwc/Caddyfile` (a file shared with other
+projects, so only inside the TWC blocks, inline, no import). To change one: change the file here, then on the server back
+the Caddyfile up with a timestamp, edit the block to match, `caddy validate --config /opt/nbwc/Caddyfile`, and reload
+Caddy. `src/app/caddy-rules.test.ts` checks the files (Cloudflare's list as dated in the file), not the server's copy;
+compare that by hand: `grep -n -A3 '@calevents\|@direct' /opt/nbwc/Caddyfile` shows the same lines.
 
 ### Rollback
 
@@ -217,6 +234,11 @@ While `SITE_PIN` is set in `app.env`, every request — pages, `/api`, `/media`,
 holding a hash of the PIN for 30 days and returns the visitor to the page she asked for (so emailed links still work
 after the PIN). Only the icons, `/healthz` and the forms are open: `/join`, `/review`, `/contact`, `/partnerships`, `/spotlight`, `/f/*`, sign-in, what they post to and the six server functions they call, plus the members' calendar feed `/api/calendar/*`, which calendar apps fetch without a cookie and whose token is checked on every fetch (`src/server/pin-open.ts`). Changing the PIN signs everyone out of the preview; removing
 it (and restarting `twc-natasa.service`) opens the site. The PIN lives only in `app.env`: this repository is public.
+
+Without the PIN cookie, a page read gets the PIN page; a server-function or `/api` call, or any other request that is not a
+`GET` or `HEAD`, gets a plain-text `401` with the body
+`PIN_REQUIRED` and the header `X-TWC-Gate: pin`, so the app's own calls fail as errors rather than reading the PIN page as
+data.
 
 Before the PIN, or anything else, reads a path, `server.mjs` refuses one that is not written the way the router reads
 it (`src/server/canonical.ts`): a doubled slash, a `..`, an encoded dot or slash, or a trailing encoded space, as in
@@ -412,6 +434,13 @@ Gatherings and appointments live in a self-hosted Cal on this VPS, at `https://c
 `/api/v2`). Compose project `cal` in `/opt/cal`: `cal-web`, `cal-api`, `cal-postgres`, `cal-redis`, under 3 GB in all, with
 web and API on `172.18.0.1:3180` and `:3181` only. The compose file is tracked at `deploy/cal/compose.yaml`. Secrets are in
 root-only `/opt/cal/.env`, `/opt/cal/.api-key` and `/opt/cal/.owner-login`. The owner is `twc`; public sign-up is closed.
+
+Cal's own event pages (`/events`, `/events/*`) and its community-events API (`/api/community-events`, with its RSVP route)
+answer 404 on `cal.thewomenscollective.club`: the Cal host's block has the rule in
+`deploy/caddy/cal-host-closed-paths.caddy` before its `/api/v2` handle. The site reads Cal and sends RSVPs over the
+private gateway (`CAL_API_URL`, `CAL_WEB_PRIVATE_URL`), never through that host, so `CAL_WEB_PRIVATE_URL` must stay
+set: without it the site's RSVPs go to the public host and get that 404. To check from outside: `curl -s -o /dev/null -w '%{http_code}\n'
+https://cal.thewomenscollective.club/events` prints 404, and a POST to `/api/community-events/<uid>/rsvp` does too.
 
 | Page | What it is |
 |---|---|

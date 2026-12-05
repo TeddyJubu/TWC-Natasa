@@ -10,12 +10,9 @@ import { isSitePath } from "./genui/safe";
 import { Button } from "./genui/ui/button";
 import { Textarea } from "./genui/ui/textarea";
 import { createEveLLM } from "./eve-llm";
+import { ProposalCard, type Proposal } from "./ProposalCard";
 import "./eve.css";
 
-type Proposal = {
-  id: string; label: string; area: string; notifies: boolean; destructive: boolean;
-  subject: string | null; fields: { key: string; value: string }[]; expiresAt: string;
-};
 type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown } };
 
 const STARTERS = ["What’s waiting on me today?", "Find a member by name", "Show upcoming events", "Which forms are open?"];
@@ -41,28 +38,6 @@ function Answer({ text, streaming, onSend }: { text: string; streaming: boolean;
   };
   if (isOpenUi(text)) return <Renderer response={text} library={shadcnChatLibrary} isStreaming={streaming} onAction={onAction} />;
   return <div className="eve-prose"><SafeMarkdown text={text} /></div>;
-}
-
-function ProposalCard({ proposal, busy, onDecide }: { proposal: Proposal; busy: boolean; onDecide: (decision: "confirm" | "cancel") => void }) {
-  return (
-    <section aria-label={`Confirm: ${proposal.label}`} className="eve-card">
-      <h3 className="text-sm font-semibold">{proposal.label}</h3>
-      {proposal.subject && <p className="text-sm">For {proposal.subject}</p>}
-      {proposal.fields.length > 0 && (
-        <dl className="eve-fields">
-          {proposal.fields.map((field) => (
-            <div key={field.key}><dt>{field.key}</dt><dd>{field.value}</dd></div>
-          ))}
-        </dl>
-      )}
-      {proposal.notifies && <p className="eve-warn">This may email or notify people.</p>}
-      {proposal.destructive && <p className="eve-warn">This can’t be undone from here.</p>}
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => onDecide("cancel")}>Cancel</Button>
-        <Button variant={proposal.destructive ? "destructive" : "default"} size="sm" disabled={busy} onClick={() => onDecide("confirm")}>Confirm</Button>
-      </div>
-    </section>
-  );
 }
 
 function useProposals() {
@@ -115,7 +90,7 @@ function Conversation({ onClose }: { onClose: () => void }) {
     const response = await fetch("/api/eve-proposals", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: proposal.id, decision }),
+      body: JSON.stringify({ id: proposal.id, decision, ...(decision === "confirm" ? { seen: proposal.seen } : {}) }),
     }).catch(() => null);
     const body = await response?.json().catch(() => null) as (Decision & { error?: string }) | null | undefined;
     setBusyId(null);
