@@ -1,11 +1,12 @@
 // The built-server suite: starts `node server.mjs` over dist/ on a scratch DATA_DIR and checks, over HTTP, what no
 // unit test can see: the middleware order in server.mjs, the headers on pages and static files, the per-response
-// nonce, the preview PIN gate in front of everything, the CSRF check, a public server function by the fixed id the
-// build gives it, a sign-up through Better Auth into a migrated database, and /media.
+// nonce, the door that refuses a path the router would read differently, the preview PIN gate in front of everything,
+// the CSRF check, a public server function by the fixed id the build gives it, a sign-up through Better Auth into a migrated database, and /media.
 //
 // Run with `bun run test:built`, after `bun run build`. It is not part of `bun run test`, which runs before the
 // build (in CI and in the server's deploy gate) and would meet no build or a stale one.
 import { existsSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nonceProblems } from "../scripts/smoke-cutover";
@@ -21,6 +22,20 @@ const JSON_BODY = { "Content-Type": "application/json" };
 const request = (server: BuiltServer, path: string, init: RequestInit = {}) => fetch(server.origin + path, { redirect: "manual", ...init });
 const post = (server: BuiltServer, path: string, headers: Record<string, string>, body: unknown = {}) =>
   request(server, path, { method: "POST", headers: { ...JSON_BODY, ...headers }, body: JSON.stringify(body) });
+
+/**
+ * The status for a request line written exactly as given. `fetch` resolves `..`, `%2e%2e` and a backslash before it
+ * sends anything, so those spellings only reach the server this way.
+ */
+const rawStatus = (server: BuiltServer, target: string) =>
+  new Promise<number>((resolve, reject) => {
+    const sent = httpRequest(server.origin, { path: target }, (response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+    });
+    sent.on("error", reject);
+    sent.end();
+  });
 
 /** The headers server.mjs puts on every response, static files and refusals included. */
 function expectSecurityHeaders(response: Response) {
@@ -103,6 +118,44 @@ describe("the built server", () => {
     expectSecurityHeaders(response);
   });
 
+  // Audit A-18: the checks in front of the app read the path as it was sent and the router decodes it again, so one
+  // address could mean two things. The door (src/server/canonical.ts) refuses any path that is not written the one
+  // way the router reads it, before anything decides on it.
+  describe("the door", () => {
+    it("refuses a path that is not canonical with a plain 400 that carries the headers and is never stored", async () => {
+      const response = await request(server, "/join//");
+      expect(response.status).toBe(400);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.text()).toBe("Bad request.");
+      expectSecurityHeaders(response);
+    });
+
+    it.each(["/f/..%20", "/assets/..%20", "/join%20", "/%6Aoin", "/api//contact", "//", "/robots.txt//", "/f/a%2Fb", "/f/a%5Cb", "/assets/app%2Ejs"])("refuses %s", async (path) => {
+      expect((await request(server, path)).status).toBe(400);
+    });
+
+    it.each(["/f/../", "/f/../account", "/f/%2e%2e/account", "/f/./thanks", "/f\\..\\account", "http://other.test/join"])("refuses the request line %s, which a URL would have resolved", async (target) => {
+      expect(await rawStatus(server, target)).toBe(400);
+    });
+
+    it("refuses a post whichever origin it names, before the app sees it", async () => {
+      expect((await post(server, "/api/contact//", SAME_ORIGIN)).status).toBe(400);
+      expect((await post(server, "/api/feed//", SAME_ORIGIN)).status).toBe(400);
+    });
+
+    it("leaves ordinary addresses alone: a page, a query full of encoded characters, an asset, a file, any case", async () => {
+      expect((await request(server, "/join")).status).toBe(200);
+      expect((await request(server, "/auth?next=%2Faccount&x=..%2F%2e%2e//")).status).toBe(200);
+      expect((await request(server, assetOf(await (await request(server, "/")).text())!)).status).toBe(200);
+      expect((await request(server, "/robots.txt")).status).toBe(200);
+      expect((await request(server, "/.well-known/security.txt")).status).toBe(200);
+      expect((await request(server, "/JOIN")).status).toBe(200);
+      expect(await rawStatus(server, "/healthz")).toBe(200);
+      // A name with an accent is an address like any other: not found, not refused.
+      expect((await request(server, "/members/zo%C3%AB-12")).status).toBe(404);
+    });
+  });
+
   it("marks a signed-in page noindex in a header, since its own robots meta is never server-rendered", async () => {
     const response = await request(server, "/account");
     expect(response.headers.get("x-robots-tag")).toBe("noindex");
@@ -128,11 +181,31 @@ describe("the built server", () => {
       expect(response.status).toBe(403);
     });
 
-    // Audit A-18 (SERVER-2): the router serves `/api/feed//` as `/api/feed`, but the CSRF filter's path list does not
-    // match it, so today the handler runs (401 "Please sign in"). Task S-4 refuses it; S-4 turns this into `it`.
-    it.fails("refuses a cross-site post to a body route written with a doubled trailing slash", async () => {
+    // Audit A-18 (SERVER-2): the router serves `/api/feed//` as `/api/feed`, but the CSRF filter's path list did not
+    // match it, so the handler ran (401 "Please sign in"). The door refuses the path now (task S-4).
+    it("refuses a cross-site post to a body route written with a doubled trailing slash", async () => {
       const response = await post(server, "/api/feed//", CROSS_SITE);
       expect([400, 403, 404]).toContain(response.status);
+      expect(response.status).toBe(400);
+    });
+
+    it("checks a write to any path, listed or not: a page, an address no route has, a method no form uses", async () => {
+      expect((await post(server, "/join", CROSS_SITE)).status).toBe(403);
+      expect((await post(server, "/api/not-written-yet", CROSS_SITE)).status).toBe(403);
+      expect((await post(server, "/api/feed/", CROSS_SITE)).status).toBe(403);
+      expect((await post(server, "/API/Feed", CROSS_SITE)).status).toBe(403);
+      const cut = (method: string, headers: Record<string, string>) => request(server, "/api/not-written-yet", { method, headers });
+      expect((await cut("DELETE", CROSS_SITE)).status).toBe(403);
+      expect((await cut("PUT", CROSS_SITE)).status).toBe(403);
+      expect((await cut("DELETE", SAME_ORIGIN)).status).toBe(404);
+      // A caller that names no origin at all is refused too.
+      expect((await request(server, "/api/not-written-yet", { method: "POST" })).status).toBe(403);
+    });
+
+    it("leaves the Eve service's route to its own token: a call with no origin reaches the handler", async () => {
+      // Eve is not configured on this server, so the handler's own answer is "not set up"; a 403 would be the filter's.
+      const response = await request(server, "/api/eve-tools", { method: "POST", headers: JSON_BODY, body: "{}" });
+      expect(response.status).toBe(503);
     });
   });
 
@@ -220,12 +293,21 @@ describe("the built server behind the preview PIN", () => {
     expect(nonceProblems(await opened.text(), opened.headers.get("content-security-policy"))).toEqual([]);
   });
 
-  // Audit A-18 (SERVER-3): the gate opens everything under `/f/` on the raw path, and the router then reads
-  // `/f/..%20` as `/`, so today the home page is served without the PIN. Task S-4 refuses the path at the door
-  // (and S-6 decides the PIN on the canonical path); the task that fixes it turns this into `it`.
-  it.fails("does not serve a closed page through an open prefix (/f/..%20)", async () => {
+  // Audit A-18 (SERVER-3): the gate opens everything under `/f/` on the path as sent, and the router then read
+  // `/f/..%20` as `/`, so the home page was served without the PIN. The door refuses the path now (task S-4).
+  it("does not serve a closed page through an open prefix (/f/..%20)", async () => {
     const response = await request(server, "/f/..%20");
     expect([400, 401, 404]).toContain(response.status);
+    expect(response.status).toBe(400);
+    expect(await response.text()).not.toContain("<title>");
+  });
+
+  it.each(["/assets/..%20", "/api/auth/..%20", "/api/forms/..%20", "/api/calendar/..%20", "/f/x/..%20"])("refuses %s too, whichever open prefix it borrows", async (path) => {
+    expect((await request(server, path)).status).toBe(400);
+  });
+
+  it.each(["/f/../account", "/f/%2e%2e/account", "/assets/../", "/assets\\..\\account"])("refuses the request line %s", async (target) => {
+    expect(await rawStatus(server, target)).toBe(400);
   });
 });
 
