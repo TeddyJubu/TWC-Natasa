@@ -68,6 +68,13 @@ describe("email + password", () => {
     expect((await signIn("rosa@x.test", "wrong password")).status).toBe(401);
   });
 
+  it("refuses a sign-in whose fields are not text before it looks for an account", async () => {
+    await signUp("rosa@x.test");
+    const refused = await signIn(["rosa@x.test"] as never, { length: 40 } as never);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: "VALIDATION_ERROR" });
+  });
+
   it("verifying an email links that address's applications (any case) and applies an approved outcome", async () => {
     db.prepare(`insert into applications (email, full_name, status) values ('ROSA@x.test', 'Rosa', 'approved')`).run();
     const id = await signUp("rosa@x.test");
