@@ -112,6 +112,7 @@ describe("a page drawn in an outage (audit A-32)", () => {
     });
 
   it("answers 503 with the page as drawn, kept by no cache, with a hint when to ask again", async () => {
+    vi.stubEnv("DEV", false);
     const res = responseOf(await drawn(503, new Response("<html>We couldn’t load the calendar right now.</html>", { headers: { "Content-Type": "text/html", "Cache-Control": "public, max-age=60" } })));
     expect(res.status).toBe(503);
     expect(await res.text()).toContain("couldn’t load the calendar");
@@ -120,6 +121,7 @@ describe("a page drawn in an outage (audit A-32)", () => {
     expect(res.headers.get("Retry-After")).toBe("60");
     expect(res.headers.get("Content-Security-Policy")).toMatch(/script-src 'self' 'nonce-/); // a page's own policy
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) if (name !== "Content-Security-Policy") expect(res.headers.get(name)).toBe(value);
+    vi.unstubAllEnvs();
   });
 
   it("leaves an unmarked page, and another answer the router chose, as they are", async () => {
