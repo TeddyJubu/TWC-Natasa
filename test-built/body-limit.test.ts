@@ -30,15 +30,18 @@ function chunked(server: BuiltServer, path: string, size: number, headers: Recor
       res.on("error", () => resolve({ status: res.statusCode ?? 0, body }));
     });
     req.on("error", () => setTimeout(() => resolve({ status: 0, body: "" }), 200));
+    const head = '{"email":"nobody@example.test","password":"';
+    const tail = '"}';
     const chunk = Buffer.alloc(64 * 1024, 32);
-    let sent = 0;
-    req.write('{"email":"nobody@example.test","password":"');
+    let left = size - head.length - tail.length;
+    req.write(head);
     const pump = () => {
-      while (sent < size) {
-        sent += chunk.length;
-        if (!req.write(chunk)) return void req.once("drain", pump);
+      while (left > 0) {
+        const piece = left >= chunk.length ? chunk : chunk.subarray(0, left);
+        left -= piece.length;
+        if (!req.write(piece)) return void req.once("drain", pump);
       }
-      req.end('"}');
+      req.end(tail);
     };
     pump();
   });

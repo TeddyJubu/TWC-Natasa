@@ -16,8 +16,8 @@ export const UPLOAD_LIMITS: Record<string, number> = {
   "/api/neighborhood-logos": 6 * MB,
   "/api/feed": 4 * 5 * MB + 64 * KB,
 };
-/** The largest of them: srvx's own ceiling on any body stream, whatever its headers said (`maxRequestBodySize`), and
- * the only limit on a body that states no length. */
+/** The largest of them: srvx's own ceiling on any body stream, whatever its headers said (`maxRequestBodySize`). A body
+ * that states no length is held to its path's limit by `withBodyLimit`. */
 export const MAX_BODY = Math.max(BODY_LIMIT, ...Object.values(UPLOAD_LIMITS));
 /** The most this request's path may send. The router serves `/API/Feed/` as `/api/feed`, so both get its limit. */
 export function limitFor(request: Request): number {
@@ -43,12 +43,12 @@ export function withBodyLimit(request: Request): { request: Request; tooLarge: (
 }
 
 /** The Proxy itself; a clone (Better Auth reads one) shares its original's `exceeded`. */
-function limited(request: Request, max: number, state: { exceeded: boolean }): Request {
+function limited(request: Request, max: number, state: { exceeded: boolean }, opened?: Response): Request {
   const createError = (limit: number) => {
     state.exceeded = true;
     return createBodyTooLargeError(limit);
   };
-  let reader: Response | undefined;
+  let reader = opened;
   const body = () => {
     const type = request.headers.get("content-type");
     if (!reader) {
@@ -64,7 +64,8 @@ function limited(request: Request, max: number, state: { exceeded: boolean }): R
       if (prop === "body") return body()?.body ?? null;
       if (prop === "bodyUsed") return initiallyUsed || (reader?.bodyUsed ?? false);
       if (typeof prop === "string" && BODY_READS.has(prop)) return () => ((body() ?? target) as unknown as Record<string, () => unknown>)[prop]();
-      if (prop === "clone") return () => limited(target.clone(), max, state);
+      // Once the body is open the original's stream is held, so a clone tees the limited one, as Request.clone() would.
+      if (prop === "clone") return () => (reader ? limited(target, max, state, reader.clone()) : limited(target.clone(), max, state));
       const value = Reflect.get(target, prop, target);
       return typeof value === "function" ? value.bind(target) : value;
     },

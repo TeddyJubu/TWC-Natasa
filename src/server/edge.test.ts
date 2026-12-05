@@ -283,12 +283,12 @@ describe("withBodyLimit", () => {
     expect(viaStream.tooLarge()).toBe(true);
   });
 
-  it("gives each upload route its own limit, in any case and with a trailing slash", async () => {
-    for (const path of ["/api/images", "/API/Images/"]) {
-      const limited = withBodyLimit(chunkedPost(path, UPLOAD_LIMITS["/api/images"]));
-      expect((await limited.request.arrayBuffer()).byteLength, path).toBe(UPLOAD_LIMITS["/api/images"]);
+  it.each(Object.entries(UPLOAD_LIMITS))("gives %s its own limit, in any case and with a trailing slash", async (route, limit) => {
+    for (const path of [route, `${route.toUpperCase()}/`]) {
+      const limited = withBodyLimit(chunkedPost(path, limit));
+      expect((await limited.request.arrayBuffer()).byteLength, path).toBe(limit);
     }
-    const over = withBodyLimit(chunkedPost("/api/images", UPLOAD_LIMITS["/api/images"] + 1));
+    const over = withBodyLimit(chunkedPost(route, limit + 1));
     await expect(over.request.arrayBuffer()).rejects.toMatchObject({ status: 413 });
   });
 
@@ -306,6 +306,18 @@ describe("withBodyLimit", () => {
     const limited = withBodyLimit(chunkedPost("/api/auth/sign-in/email", 2 * MB));
     await expect(limited.request.clone().text()).rejects.toMatchObject({ status: 413 });
     expect(limited.tooLarge()).toBe(true);
+  });
+
+  it("clones after the body is opened, as a Request does, and the clone keeps the limit", async () => {
+    const under = withBodyLimit(chunkedPost("/api/auth/sign-in/email", 10));
+    void under.request.body;
+    const copy = under.request.clone();
+    expect((await copy.arrayBuffer()).byteLength).toBe(10);
+    expect((await under.request.arrayBuffer()).byteLength).toBe(10);
+    const over = withBodyLimit(chunkedPost("/api/auth/sign-in/email", 2 * MB));
+    void over.request.body;
+    await expect(over.request.clone().text()).rejects.toMatchObject({ status: 413 });
+    expect(over.tooLarge()).toBe(true);
   });
 
   it("leaves everything else on the request as it was", () => {
