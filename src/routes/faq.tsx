@@ -102,7 +102,7 @@ function FaqPage() {
 
         <section className="twc-sec">
           <div className="twc-split--aside twc-split">
-            <nav aria-labelledby="toc-h" className="flex flex-col gap-3 lg:sticky lg:top-28">
+            <nav aria-labelledby="toc-h" className="flex flex-col gap-3 lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
               <span id="toc-h" className="twc-eyebrow">Topics</span>
               <ul className="twc-toc">
                 {FAQ_GROUPS.map((g, i) => (

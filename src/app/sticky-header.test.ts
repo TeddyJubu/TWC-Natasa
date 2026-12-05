@@ -55,7 +55,7 @@ describe("the sticky header's height", () => {
 
   it("keeps a linked section and a focused field out from under the header, and above the open save bar", () => {
     expect(rule(twc, "html")["scroll-padding-top"]).toBe("var(--twc-header-h)");
-    expect(rule(twc, "html:has(.app-savebar:not([inert]))")["scroll-padding-bottom"]).toBe("96px");
+    expect(rule(twc, "html:has(.app-savebar:not([inert]))")["scroll-padding-bottom"]).toBe("var(--twc-savebar-h, 96px)");
   });
 
   it("is the one source for every bar and offset under the header", () => {
@@ -67,6 +67,12 @@ describe("the sticky header's height", () => {
       expect(margins.length, selector).toBeGreaterThan(0);
       for (const [, margin] of margins) expect(px(margin!), selector).toBeLessThanOrEqual(16);
     }
-    expect(all).not.toMatch(/[{;]\s*top: (?:115|60|132)px|scroll-margin-top: (?:60|120)px/);
+    expect(all).not.toMatch(/(?:[{;]\s*top|scroll-margin(?:-top)?)\s*:\s*(?:calc\(\s*)?(?:115|60|120|132)px/);
+    // The page's own sticky panels (the FAQ's topics, an event's RSVP) sit under the header too, never at a fixed rem.
+    for (const file of ["src/routes/faq.tsx", "src/features/cal/rsvp.tsx"]) {
+      const source = readFileSync(`${process.cwd()}/${file}`, "utf8");
+      expect(source, file).toContain("lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]");
+      expect(source, file).not.toMatch(/lg:top-\d/);
+    }
   });
 });
