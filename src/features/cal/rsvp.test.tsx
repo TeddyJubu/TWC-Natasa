@@ -5,6 +5,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 import { EventList } from "./events-ui";
+import { forgetEndedRsvps } from "./queries";
 import { RsvpPanel } from "./rsvp";
 import type { CalEvent } from "./types";
 
@@ -294,7 +295,7 @@ describe("a guest's answer on a shared device (audit A-34)", () => {
     await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
     fireEvent.click(screen.getByRole("button", { name: "Not you? Forget this device" }));
     expect(kept()).toEqual([]);
-    expect(kept("other")).toHaveLength(4);
+    expect(kept("other")).toHaveLength(5); // its four, and the end the sweep gave them
     const name = screen.getByLabelText(/Your name/) as HTMLInputElement;
     expect(name.value).toBe("");
     expect((screen.getByLabelText(/Email/) as HTMLInputElement).value).toBe("");
@@ -345,6 +346,57 @@ describe("a guest's answer on a shared device (audit A-34)", () => {
     renderWithQueries(<RsvpPanel event={{ ...event, uid: "another" }} />);
     expect(kept("gone")).toEqual([]);
     expect(window.localStorage.getItem("twc-rsvp-last:evt1")).not.toBeNull();
+  });
+
+  it("keeps the answer for an event that moved later, when its page opens after the old end", () => {
+    keep("moved");
+    window.localStorage.setItem("twc-rsvp-ends:moved", future(-1));
+    const ends = future(5);
+    renderWithQueries(<RsvpPanel event={{ ...event, uid: "moved", endTime: ends }} />);
+    expect(window.localStorage.getItem("twc-rsvp-last:moved")).not.toBeNull();
+    expect(window.localStorage.getItem("twc-rsvp:moved:rosa@x.test")).toBe("r1");
+    expect(window.localStorage.getItem("twc-rsvp-ends:moved")).toBe(ends);
+  });
+
+  it("keeps nothing on a device that can't also keep when to forget it", async () => {
+    const setItem = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key.startsWith("twc-rsvp-ends:")) throw new DOMException("full", "QuotaExceededError");
+      setItem.call(this, key, value);
+    });
+    replies = [saved("GOING", "r1")];
+    renderWithQueries(<RsvpPanel event={event} />);
+    fill();
+    send();
+    await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
+    spy.mockRestore();
+    expect(kept()).toEqual([]);
+  });
+
+  it("an answer still on its way when she forgets the device stores and shows nothing", async () => {
+    keep();
+    window.localStorage.removeItem("twc-waitlist:evt1");
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => { answer = r; })));
+    renderWithQueries(<RsvpPanel event={event} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change my RSVP" }));
+    send();
+    fireEvent.click(screen.getByRole("button", { name: "Not you? Forget this device" }));
+    answer(saved("MAYBE", "r1") as Response);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(kept()).toEqual([]);
+    expect(screen.queryByText("You’re down as a maybe.", { selector: "p.font-display" })).toBeNull();
+    expect((screen.getByLabelText(/Your name/) as HTMLInputElement).value).toBe("");
+  });
+
+  it("gives what was kept before an end was recorded 30 days from the first sweep, then drops it", () => {
+    keep("legacy");
+    renderWithQueries(<RsvpPanel event={{ ...event, uid: "another" }} />);
+    const until = Date.parse(window.localStorage.getItem("twc-rsvp-ends:legacy")!);
+    expect(until - Date.now()).toBeGreaterThan(29 * 86_400_000);
+    expect(kept("legacy")).toHaveLength(5);
+    forgetEndedRsvps(until + 1);
+    expect(kept("legacy")).toEqual([]);
   });
 });
 

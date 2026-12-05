@@ -10,8 +10,8 @@ import { isEnded, isFull } from "./event-state";
 import { CapacityBar, EventLocation } from "./events-ui";
 import { setMemberWaitlistFn } from "./fns";
 import {
-  CalRequestError, forgetEndedRsvps, forgetRsvp, invalidateCal, joinWaitlist, keepUntil, lastRsvp, memberEventRsvpQuery, rememberWaitlist,
-  sendRsvp, storedRsvp, storeRsvp, waitlistedHere, type LastRsvp,
+  CalRequestError, forgetEndedRsvps, forgetRsvp, invalidateCal, joinWaitlist, keepUntil, lastRsvp, memberEventRsvpQuery, refreshKeep,
+  rememberWaitlist, sendRsvp, storedRsvp, storeRsvp, waitlistedHere, type LastRsvp,
 } from "./queries";
 import { checkRsvp, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
 import { AddToCalendar, FormField, OutsideRsvpLink } from "./ui";
@@ -128,6 +128,12 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [problem, setProblem] = React.useState<Problem | null>(null);
   const [busy, setBusy] = React.useState(false);
+  // "Not you? Forget this device" replaces this form; an answer still on its way then stores and shows nothing.
+  const alive = React.useRef(true);
+  React.useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
   // Each refused check moves focus to the first field it marked, instead of leaving it on the button.
   const form = React.useRef<HTMLFormElement>(null);
   const [checks, setChecks] = React.useState(0);
@@ -155,10 +161,13 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       const rsvpUid = storedRsvp(event.uid, checked.value.email);
       const saved = await sendRsvp(event.uid, { ...checked.value, ...(rsvpUid ? { rsvpUid } : {}), ...(business ? { business } : {}) });
       const rsvp: LastRsvp = { email: checked.value.email, name: checked.value.name, status: saved.status, plusOnes: saved.plusOnes ?? 0 };
-      storeRsvp(event.uid, rsvp, saved.uid);
-      keepUntil(event.uid, event.endTime);
+      if (!alive.current) return; // forgotten while it was sending: nothing comes back to this device
       const link = saved.status !== "NOT_GOING" && saved.location && saved.joinKey ? { link: saved.location, key: saved.joinKey } : undefined;
-      storeLink(event.uid, link);
+      // The end first: nothing is kept on a device that can't also keep when to forget it.
+      if (keepUntil(event.uid, event.endTime)) {
+        storeRsvp(event.uid, rsvp, saved.uid);
+        storeLink(event.uid, link);
+      }
       void invalidateCal(queryClient);
       onSaved(rsvp, CONFIRMED[saved.status], link);
     } catch (error) {
@@ -187,8 +196,8 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
     setBusy(true);
     try {
       await joinWaitlist(event.uid, { name: checked.value.name, email: checked.value.email, ...(business ? { business } : {}) });
-      rememberWaitlist(event.uid, checked.value.email);
-      keepUntil(event.uid, event.endTime);
+      if (!alive.current) return;
+      if (keepUntil(event.uid, event.endTime)) rememberWaitlist(event.uid, checked.value.email);
       void invalidateCal(queryClient);
       onWaitlisted?.(checked.value.email);
     } catch (error) {
@@ -274,8 +283,9 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
   const ended = isEnded(event);
   React.useEffect(() => {
     if (ended) forgetRsvp(event.uid);
+    else refreshKeep(event.uid, event.endTime);
     forgetEndedRsvps();
-  }, [event.uid, ended]);
+  }, [event.uid, event.endTime, ended]);
   const was = React.useRef(elsewhere);
   React.useEffect(() => {
     if (elsewhere && !was.current && document.activeElement === document.body) panel.current?.focus({ preventScroll: true });

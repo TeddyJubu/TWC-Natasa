@@ -184,25 +184,41 @@ export function lastRsvp(eventUid: string): LastRsvp | undefined {
 
 /**
  * What this device keeps for an event (her RSVP's uid, her last answer, her call link, her waitlist address) lasts
- * until the event ends: `keepUntil` records the end, `forgetEndedRsvps` drops every event past it, and `forgetRsvp`
- * drops one event's at once ("Not you? Forget this device", or an event seen ended), so a shared device doesn't keep
- * showing the last guest's name, address and link.
+ * until the event ends: `keepUntil` records the end before anything is kept (nothing is kept when it can't be), the
+ * event's own page refreshes it (`refreshKeep`, so a moved event keeps its answer), `forgetEndedRsvps` drops every
+ * event past it, and `forgetRsvp` drops one event's at once ("Not you? Forget this device", or an event seen ended),
+ * so a shared device doesn't keep showing the last guest's name, address and link. What was kept before there was an
+ * end to record is given `LEGACY_KEEP_MS` from the first sweep that finds it.
  */
-const endsKey = (eventUid: string) => `twc-rsvp-ends:${eventUid}`;
-export function keepUntil(eventUid: string, endTime: string) {
+const ENDS = "twc-rsvp-ends:";
+const LEGACY_KEEP_MS = 30 * 86_400_000;
+const endsKey = (eventUid: string) => `${ENDS}${eventUid}`;
+const keysOf = (storage: Storage) => Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k): k is string => k !== null);
+/** The event a kept key belongs to, or null for a key that isn't one of these. */
+function eventOf(key: string): string | null {
+  for (const prefix of ["twc-rsvp-last:", "twc-rsvp-link:", "twc-waitlist:", ENDS]) if (key.startsWith(prefix)) return key.slice(prefix.length);
+  const rsvp = /^twc-rsvp:(.+):[^:]*$/.exec(key);
+  return rsvp ? rsvp[1] : null;
+}
+export function keepUntil(eventUid: string, endTime: string): boolean {
   try {
     window.localStorage.setItem(endsKey(eventUid), endTime);
+    return true;
   } catch {
-    // Private windows can refuse; nothing was kept then either.
+    return false;
+  }
+}
+export function refreshKeep(eventUid: string, endTime: string) {
+  try {
+    if (keysOf(window.localStorage).some((key) => eventOf(key) === eventUid)) keepUntil(eventUid, endTime);
+  } catch {
+    // Storage that can't be read kept nothing to refresh.
   }
 }
 export function forgetRsvp(eventUid: string) {
   try {
     const storage = window.localStorage;
-    const mine = [`twc-rsvp:${eventUid}:`];
-    const exact = new Set([`twc-rsvp-last:${eventUid}`, `twc-rsvp-link:${eventUid}`, `twc-waitlist:${eventUid}`, endsKey(eventUid)]);
-    const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k): k is string => k !== null);
-    for (const key of keys) if (exact.has(key) || mine.some((prefix) => key.startsWith(prefix))) storage.removeItem(key);
+    for (const key of keysOf(storage)) if (eventOf(key) === eventUid) storage.removeItem(key);
   } catch {
     // Storage that can't be read kept nothing to forget.
   }
@@ -210,10 +226,15 @@ export function forgetRsvp(eventUid: string) {
 export function forgetEndedRsvps(now = Date.now()) {
   try {
     const storage = window.localStorage;
-    const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k): k is string => k?.startsWith("twc-rsvp-ends:") ?? false);
-    for (const key of keys) {
-      const ends = Date.parse(storage.getItem(key) ?? "");
-      if (!Number.isFinite(ends) || ends <= now) forgetRsvp(key.slice("twc-rsvp-ends:".length));
+    const events = new Set(keysOf(storage).map(eventOf).filter((uid): uid is string => uid !== null));
+    for (const uid of events) {
+      const kept = storage.getItem(endsKey(uid));
+      if (kept === null) {
+        if (!keepUntil(uid, new Date(now + LEGACY_KEEP_MS).toISOString())) forgetRsvp(uid);
+        continue;
+      }
+      const ends = Date.parse(kept);
+      if (!Number.isFinite(ends) || ends <= now) forgetRsvp(uid);
     }
   } catch {
     // As above.
