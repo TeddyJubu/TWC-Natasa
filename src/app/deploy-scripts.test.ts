@@ -275,11 +275,11 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       writeFileSync(join(dir, "state/eve-built-tree"), `${tree}\n`);
     };
     /** The deploy's git, which also names the commit's eve/ tree; Eve's unit installed and enabled unless told otherwise. */
-    const eveDeploy = ({ unit = true, enabled = true, node24 = "exit 0", active = true, answers = true, eveGroup = false, eveNodeVersion = "v24.22.3" } = {}) => {
+    const eveDeploy = ({ unit = true, enabled = true, node24 = "exit 0", active = true, answers = true, eveGroup = false, eveNodeVersion = "v24.22.3", evePin = true } = {}) => {
       mkdirSync(join(dir, "repo/eve"), { recursive: true });
       if (unit) writeFileSync(join(dir, "twc-eve.service"), "[Service]\n");
       return deploy({
-        git: ['case "$*" in', `  *"rev-parse ${SHA}:eve") echo ${TREE}; exit 0 ;;`, "esac", GIT].join("\n"),
+        git: ['case "$*" in', `  *"rev-parse ${SHA}:eve") echo ${TREE}; exit 0 ;;`, ...(evePin ? [] : [`  *"show ${SHA}:eve/.node-version") exit 128 ;;`]), "esac", GIT].join("\n"),
         systemctl: ['case "$*" in', `  *is-enabled*) ${enabled ? "exit 0" : "exit 1"} ;;`, `  *is-active*) ${active ? "exit 0" : "exit 3"} ;;`, "esac"].join("\n"),
         curl: answers ? SITE : ['case "$*" in', "  *eve.test*) printf 000; exit 7 ;;", "esac", SITE].join("\n"),
         node24,
@@ -347,6 +347,15 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]);
       expect(calls("systemctl")).not.toContain("restart twc-eve.service");
       expect(state("eve-built-tree")).toBeNull();
+    });
+
+    it("rebuilds Eve from a commit without eve/.node-version with the node the server has, and says so", () => {
+      built(OLD_TREE);
+      const r = eveDeploy({ evePin: false, eveNodeVersion: "v24.99.0" })();
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain("Eve's node: v24.99.0 (pinned nothing)");
+      expect(r.out).toContain("Eve rebuilt and restarted");
+      expect(log("alert")).toBe("");
     });
 
     it("leaves a server without Eve's unit, or with Eve turned off, alone", () => {
@@ -522,6 +531,13 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(calls("systemctl")).toEqual([]);
     });
   }
+
+  it("builds a commit without pins (a revert of them) with what the server has, and says so", () => {
+    const r = deploy({ git: ['case "$*" in', '  *" show "*) exit 128 ;;', "esac", GIT].join("\n"), nodeVersion: "v22.99.0" })();
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("toolchain: node v22.99.0 (pinned nothing), bun 1.3.4 (pinned nothing)");
+    expect(r.out).toContain(`deployed ${SHA}`);
+  });
 
   it("prints the toolchain it builds with, the one the commit pins", () => {
     const r = deploy()();

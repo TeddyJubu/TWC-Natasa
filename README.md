@@ -45,7 +45,7 @@ server.mjs           the production server
 
 Pinned in the repository, the versions the server runs:
 
-- **Node 22.23.3** for the app: `.node-version` (fnm, nvm and nodenv read it) and `engines` in `package.json`.
+- **Node 22.23.3** for the app: `.node-version` (fnm reads it) and `engines` in `package.json`.
 - **bun 1.3.4**: `packageManager` in `package.json`.
 - **Node 24.22.3** for Eve: `eve/.node-version` and `engines` in `eve/package.json`.
 
@@ -56,6 +56,8 @@ Before every build the deploy prints the server's `node` and `bun` next to the c
 pins differ, emailing "node v…, but the commit pins v…". Eve's rebuild refuses an `/opt/node-24/bin/node` that is not
 `eve/.node-version`'s. So a toolchain upgrade is one pull request that changes the pin, and the server gets the same
 version installed before that pull request merges (until then the deploy refuses it and the site stays as it is).
+A commit with no pin, such as a revert of the pins themselves, is built with what the server has; the line says
+"pinned nothing".
 Locally any Node 22.13 or newer runs the app and the tests.
 
 ## Run locally
