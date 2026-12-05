@@ -1,0 +1,33 @@
+// Server-only: the site's one origin. APP_URL (server env) is the public origin every part of the app agrees on:
+// links in emails, Better Auth's trusted origin, uploaded covers' addresses and the CSRF check (src/start.ts), which
+// compares a request's Origin with it rather than with the address the request arrived on, since behind
+// Cloudflare and Caddy that is the bridge listener's `http://172.18.0.1:8788`, never what a browser sends. Read at
+// each call (a test or a script can set it), checked once at startup (`checkProductionEnv` in secret.ts).
+
+type Env = Record<string, string | undefined>;
+
+/** Outside production, APP_URL's default: the dev server. */
+const DEV_URL = "http://localhost:8080";
+
+/** APP_URL without a trailing slash, or the dev server's address when it is unset. */
+export const appUrl = (env: Env = process.env) => (env.APP_URL || DEV_URL).replace(/\/+$/, "");
+
+/** APP_URL's origin, or null when it is no URL. */
+export function appOrigin(env: Env = process.env): string | null {
+  try {
+    return new URL(appUrl(env)).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The origins a browser's request may come from: APP_URL's alone in production; outside it also the same address
+ * under localhost and 127.0.0.1 (a browser treats them as different origins) and the dev server.
+ */
+export function trustedOrigins(env: Env = process.env): string[] {
+  const origin = appOrigin(env);
+  if (env.NODE_ENV === "production") return origin ? [origin] : [];
+  const base = origin ?? DEV_URL;
+  return [...new Set([base, base.replace("//127.0.0.1", "//localhost"), base.replace("//localhost", "//127.0.0.1"), DEV_URL])];
+}
