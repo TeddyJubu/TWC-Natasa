@@ -8,6 +8,6 @@ describe("unknown /api/* (CRM-010)", () => {
     expect(res.status).toBe(404);
     expect(res.headers.get("Content-Type")).toMatch(/application\/json/);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
-    expect(await res.json()).toEqual({ error: "Not found" });
+    expect(await res.json()).toEqual({ error: "Not found", code: "NOT_FOUND" });
   });
 });

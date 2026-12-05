@@ -17,11 +17,13 @@ export async function ctx(): Promise<Ctx> {
   return { db: getDb(), actor: await actorFrom(getRequestHeaders() as unknown as Headers) };
 }
 
-/** Runs domain code with this request's context; errors reach the browser only as publicError() messages. */
+/**
+ * Runs domain code with this request's context. Any error, the session read's included, reaches the browser only as
+ * publicError() makes it: its message, status and fixed code, which src/app/refusal.ts carries over the wire.
+ */
 export async function serve<T>(run: (c: Ctx) => T | Promise<T>): Promise<T> {
-  const c = await ctx();
   try {
-    return await run(c);
+    return await run(await ctx());
   } catch (error) {
     throw publicError(error);
   }
