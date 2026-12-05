@@ -142,7 +142,7 @@ describe("application confirmation to the applicant", () => {
       "1. The collective reads every application and replies by email.",
       "2. Once you're approved, we send a welcome email, and your member card, events and the members' directory open to you.",
       "3. You can create your login now, with this email address:",
-      "https://new.example/auth?mode=signup&email=bea%40x.test",
+      "https://new.example/auth?mode=signup",
     ].join("\n"));
     // Nothing undecided: no review time, price or payment.
     expect(text).not.toMatch(/\bdays?\b|\bweeks?\b|\$|\bpa(y|id)|\bfees?\b|\bprices?\b/i);

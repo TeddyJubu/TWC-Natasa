@@ -65,7 +65,7 @@ export async function confirmApplication({ email, fullName }: Stored): Promise<v
     "1. The collective reads every application and replies by email.",
     "2. Once you're approved, we send a welcome email, and your member card, events and the members' directory open to you.",
     "3. You can create your login now, with this email address:",
-    signupUrl(email), "",
+    signupUrl(), "",
     confirmFooter("membership application"),
   ].join("\n");
   await confirmSubmitter({ to: email, subject: "We got your application", text }, "[application]");

@@ -56,6 +56,7 @@ describe("approvalEmail", () => {
     expect(body.subject).toBe("Welcome to The Women’s Collective");
     expect(body.text).toContain("Dear Rosa Diaz,");
     // The wording stays; only the link opens Create account, since most approved applicants have no account yet.
-    expect(body.text).toContain("Sign in (or create your account with this email address) to set up your member card, see upcoming events and meet other members:\nhttps://thewomenscollective.club/auth?mode=signup&email=rosa%40x.test\n");
+    expect(body.text).toContain("Sign in (or create your account with this email address) to set up your member card, see upcoming events and meet other members:\nhttps://thewomenscollective.club/auth?mode=signup\n");
+    expect(body.text).not.toMatch(/rosa%40|email=/);
   });
 });

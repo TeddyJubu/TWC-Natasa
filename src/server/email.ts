@@ -17,10 +17,10 @@ const isProduction = () => env("NODE_ENV") === "production";
 export { appUrl };
 
 /**
- * /auth opened on Create account with her address filled in, for the applicant's emails (most have no account yet).
- * `email` only prefills /auth's field; one who already has an account switches to Log in and the address stays.
+ * /auth opened on Create account, for the applicant's emails (most have no account yet). It carries no address (audit
+ * A-61): a link sits in mail logs, browser history and the Referer, so she types her email there herself.
  */
-export const signupUrl = (email: string) => `${appUrl()}/auth?${new URLSearchParams({ mode: "signup", email })}`;
+export const signupUrl = () => `${appUrl()}/auth?mode=signup`;
 
 /** How long one send may take, answer and body together; a request that waits on it never waits longer. */
 export const SEND_TIMEOUT_MS = 10_000;

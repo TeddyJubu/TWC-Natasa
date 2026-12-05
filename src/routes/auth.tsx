@@ -13,7 +13,8 @@ const MODES: readonly string[] = ["signin", "signup", "forgot"];
 export const Route = createFileRoute("/auth")({
   // `/auth?mode=signup` opens Create account and `/auth?mode=forgot` the reset form (e.g. from an expired link);
   // `/auth?reset=done` is where a successful password reset lands, to say so above the sign-in form.
-  // `?email=` (the approval email's link) only prefills the Email field: a string of at most 254 characters, shown nowhere else.
+  // `?email=` only prefills the Email field, for the links emailed before they stopped carrying the address (S-18): a
+  // string of at most 254 characters, shown nowhere else.
   validateSearch: (search: Record<string, unknown>): { mode?: Mode; reset?: "done"; email?: string } => {
     const email = prefillEmail(search.email);
     return {
@@ -89,7 +90,7 @@ function AuthPage() {
     setSignedUp(null);
   };
 
-  // A prefill only (the approval email's ?email=, or the address handed on from /join/thanks): fills an empty Email
+  // A prefill only (an older email's ?email=, or the address handed on from /join/thanks): fills an empty Email
   // field after hydration, so the server's HTML matches, and never overwrites what she has typed.
   React.useEffect(() => {
     const email = search.email ?? readHandoffEmail();
