@@ -187,8 +187,27 @@ describe("/join", () => {
     type(/^email address$/i, "rosa.d@x.test");
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/join/thanks", state: { applicantEmail: "rosa.d@x.test" } }));
-    const [first, second] = inserts() as [string, unknown, Record<string, string>][];
+    const [first, second] = inserts() as [string, { email: string }, Record<string, string>][];
+    expect(second[1].email).toBe("rosa.d@x.test");
     expect(second[2]["Idempotency-Key"]).not.toBe(first[2]["Idempotency-Key"]);
+  });
+
+  it("going back to an earlier email goes back to its key, so a send stored under it can't be stored again", async () => {
+    fake.results = [new Error("network"), new Error("network"), ok];
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await screen.findByRole("alert");
+    type(/^email address$/i, "rosa.d@x.test");
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: /retry/i }));
+    await waitFor(() => expect(inserts()).toHaveLength(2));
+    await settle();
+    type(/^email address$/i, "Rosa@x.test");
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: /retry/i }));
+    await waitFor(() => expect(inserts()).toHaveLength(3));
+    const [first, second, third] = inserts() as [string, unknown, Record<string, string>][];
+    expect(second[2]["Idempotency-Key"]).not.toBe(first[2]["Idempotency-Key"]);
+    expect(third[2]["Idempotency-Key"]).toBe(first[2]["Idempotency-Key"]);
   });
 
   it("stays closed after a stored send, so a click before the page moves on sends nothing (audit A-41)", async () => {

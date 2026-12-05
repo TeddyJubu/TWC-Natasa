@@ -52,14 +52,18 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
   // A ref, not state: a second submit can arrive before the "sending" render lands. It reopens only after a failed
   // send or "Review another application", never after a stored one (audit A-41: the page may stay mounted).
   const inFlight = React.useRef(false);
-  // One key per draft and address (audit A-26): minted on the first send, kept for every retry, renewed with a new
-  // draft or a changed email. A replay keeps the first send's answers, so a retry under another address is another
-  // application, and the address handed to /join/thanks is always the one stored.
-  const key = React.useRef<{ email: string; value: string } | null>(null);
+  // One key per draft and address (audit A-26): minted on the first send under an address, kept for every retry
+  // under it, forgotten with the draft. A replay keeps the first send's answers, so a retry under another address is
+  // another application, the address handed to /join/thanks is always the one stored, and going back to an earlier
+  // address goes back to its key.
+  const keys = React.useRef(new Map<string, string>());
   const keyFor = (email: string) => {
     const address = email.trim().toLowerCase();
-    if (key.current?.email !== address) key.current = { email: address, value: newKey() };
-    return key.current.value;
+    const known = keys.current.get(address);
+    if (known) return known;
+    const minted = newKey();
+    keys.current.set(address, minted);
+    return minted;
   };
   const sent = (email: string) => (onSent ? onSent(email) : setStatus("sent"));
 
@@ -113,7 +117,7 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
     // While a send is out, or after one was stored, the answers on screen are the ones it sent: keep them.
     if (inFlight.current) return;
     clearDrafts();
-    key.current = null;
+    keys.current.clear();
     setFailure(null);
     setErrors([]);
     setCleared(true);
@@ -121,7 +125,7 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
   };
 
   const onReset = () => {
-    key.current = null;
+    keys.current.clear();
     inFlight.current = false;
     setRound((r) => r + 1);
     setStatus("idle");
