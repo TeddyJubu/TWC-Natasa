@@ -5,7 +5,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { chooseValue, renderWithQueries } from "@/test/dom";
 import { matchCategory, nextWeekly } from "./admin-state";
 import { AdminEventsTable, CancelEventDialog, EventEditorForm, PublishBar, RsvpTable, WaitlistCard } from "./admin-ui";
-import type { AdminCalEvent, EventVisibility } from "./types";
+import { EVENT_CHANGED, type AdminCalEvent, type EventVisibility } from "./types";
 
 const { save, list, rsvps, waitlist } = vi.hoisted(() => ({ save: vi.fn(), list: vi.fn(), rsvps: vi.fn(), waitlist: vi.fn() }));
 vi.mock("./fns", async (original) => ({
@@ -19,9 +19,9 @@ vi.mock("@tanstack/react-router", async (original) => ({
 const event: AdminCalEvent = {
   uid: "evt1", slug: "coffee-connection", title: "Coffee Connection", description: "Bring a friend", category: "Coffee", coverImageUrl: null, coverSrc: null,
   startTime: "2020-01-08T14:00:00.000Z", endTime: "2020-01-08T15:30:00.000Z", timeZone: "America/New_York", location: "Café", capacity: 12,
-  status: "SCHEDULED", host: { name: "Host", username: "twc" }, goingCount: 3, maybeCount: 0, spotsLeft: 9, attendees: [], visibility: "public", showAttendees: true,
+  status: "SCHEDULED", host: { name: "Host", username: "twc" }, goingCount: 3, maybeCount: 0, spotsLeft: 9, attendees: [], visibility: "public", showAttendees: true, version: 3,
 };
-const sent = () => save.mock.calls[0][0].data as { uid?: string; event: Record<string, unknown> };
+const sent = (call = 0) => save.mock.calls[call][0].data as { uid?: string; version?: number; event: Record<string, unknown> };
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("category spelling", () => {
@@ -101,8 +101,8 @@ describe("publishing", () => {
     renderWithQueries(<PublishBar event={{ ...event, visibility: "link" }} />);
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(sent().uid).toBe("evt1");
-    expect(sent().event).toMatchObject({ visibility: "public", title: "Coffee Connection", slug: "coffee-connection", capacity: 12, startTime: event.startTime });
+    // Only who can see it, with the version it was read at: the server lays it over the event as it is now.
+    expect(sent()).toEqual({ uid: "evt1", version: 3, event: { visibility: "public" } });
   });
 
   it("can go to members only, in one press", async () => {
@@ -110,7 +110,7 @@ describe("publishing", () => {
     renderWithQueries(<PublishBar event={{ ...event, visibility: "link" }} />);
     fireEvent.click(screen.getByRole("button", { name: "Publish to members only" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(sent().event).toMatchObject({ visibility: "members", title: "Coffee Connection" });
+    expect(sent()).toEqual({ uid: "evt1", version: 3, event: { visibility: "members" } });
   });
   it("an edit keeps a members-only event members-only", async () => {
     list.mockResolvedValue({ events: [], total: 0, categories: [] });
@@ -150,6 +150,115 @@ describe("publishing", () => {
   it("shows nothing for a published or cancelled event", () => {
     const { container } = renderWithQueries(<><PublishBar event={event} /><PublishBar event={{ ...event, visibility: "link", status: "CANCELLED" }} /></>);
     expect(container.textContent).toBe("");
+  });
+});
+
+describe("an event that changed since it was opened", () => {
+  beforeEach(() => { list.mockResolvedValue({ events: [], total: 0, categories: [] }); });
+  /** The editor on an event the page reads again: "reload" hands it `next`, as a refetch would. */
+  function Reloaded({ next }: { next: AdminCalEvent }) {
+    const [current, setCurrent] = React.useState(event);
+    return <><button type="button" onClick={() => setCurrent(next)}>reload</button><EventEditorForm event={current} /></>;
+  }
+  const notice = () => screen.queryByText("This event changed since you opened it.");
+  const value = (label: RegExp) => (screen.getByLabelText(label) as HTMLInputElement).value;
+
+  it("sends a change with the version of the copy its fields came from, and a new event with none", async () => {
+    save.mockResolvedValue(event);
+    renderWithQueries(<EventEditorForm event={event} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent()).toMatchObject({ uid: "evt1", version: 3 });
+    cleanup();
+    save.mockClear();
+    renderWithQueries(<EventEditorForm template={event} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent()).not.toHaveProperty("version");
+    expect(sent()).not.toHaveProperty("uid");
+  });
+
+  it("two tabs: says so, saves nothing over the other change, and keeps what was typed until the latest is loaded", async () => {
+    save.mockResolvedValue({ ...event, version: 5 });
+    renderWithQueries(<Reloaded next={{ ...event, title: "Renamed in another tab", location: "The garden", version: 4 }} />);
+    fireEvent.change(screen.getByLabelText(/^Description/), { target: { value: "My draft" } });
+    expect(notice()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "reload" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("This event changed since you opened it.");
+    expect(value(/^Description/)).toBe("My draft");
+    expect(value(/^Title/)).toBe("Coffee Connection");
+    expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.submit(screen.getByRole("form", { name: "Edit Renamed in another tab" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load the latest" }));
+    expect(save).not.toHaveBeenCalled();
+    expect(notice()).toBeNull();
+    expect(value(/^Title/)).toBe("Renamed in another tab");
+    expect(value(/^Location/)).toBe("The garden");
+    expect(value(/^Description/)).toBe("Bring a friend");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent()).toMatchObject({ version: 4, event: { title: "Renamed in another tab", location: "The garden" } });
+  });
+
+  it("another tab's new web address is a change like any other, and the form's own is shown as it was saved", async () => {
+    save.mockResolvedValue({ ...event, slug: "coffee-morning", version: 4, notified: 0 });
+    renderWithQueries(<Reloaded next={{ ...event, slug: "moved-elsewhere", version: 5 }} />);
+    fireEvent.change(screen.getByLabelText(/^Web address/), { target: { value: "Coffee Morning!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("Saved");
+    expect(value(/^Web address/)).toBe("coffee-morning");
+    fireEvent.change(screen.getByLabelText(/^Description/), { target: { value: "My draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "reload" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("This event changed since you opened it.");
+    expect(value(/^Description/)).toBe("My draft");
+  });
+
+  it("a copy that comes back with the same version and other details is a change too", async () => {
+    // Made in Cal itself, or read while another save was still on its way there.
+    renderWithQueries(<Reloaded next={{ ...event, slug: "renamed-meanwhile" }} />);
+    fireEvent.change(screen.getByLabelText(/^Description/), { target: { value: "My draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "reload" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("This event changed since you opened it.");
+    fireEvent.click(screen.getByRole("button", { name: "Load the latest" }));
+    expect(value(/^Web address/)).toBe("renamed-meanwhile");
+    expect(notice()).toBeNull();
+  });
+
+  it("moves on without a word for a change it follows by itself: Publish above it, or where people RSVP", async () => {
+    save.mockResolvedValue({ ...event, version: 5 });
+    renderWithQueries(<Reloaded next={{ ...event, visibility: "members", rsvp: { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null }, version: 4 }} />);
+    fireEvent.change(screen.getByLabelText(/^Description/), { target: { value: "My draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "reload" }));
+    expect(notice()).toBeNull();
+    expect(value(/^Description/)).toBe("My draft");
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent()).toMatchObject({ version: 4, event: { description: "My draft", visibility: "members" } });
+    expect(sent().event).not.toHaveProperty("rsvp");
+  });
+
+  it("after its own save, sends the version that save was given, also before the page has read the event again", async () => {
+    save.mockResolvedValue({ ...event, title: "Coffee, renamed", version: 4, notified: 0 });
+    renderWithQueries(<EventEditorForm event={event} />);
+    fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Coffee, renamed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("Saved");
+    expect(notice()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect([sent(0).version, sent(1).version]).toEqual([3, 4]);
+  });
+
+  it("a save the server refused as older shows its words, and the event read again decides what happens next", async () => {
+    save.mockRejectedValueOnce(new Error(EVENT_CHANGED)).mockResolvedValue({ ...event, version: 5 });
+    renderWithQueries(<Reloaded next={{ ...event, version: 4 }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(EVENT_CHANGED);
+    // Read again, nothing the form holds had changed (a save that failed part-way took the number): it can be sent again.
+    fireEvent.click(screen.getByRole("button", { name: "reload" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect([sent(0).version, sent(1).version]).toEqual([3, 4]);
   });
 });
 
