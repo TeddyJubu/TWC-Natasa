@@ -7,11 +7,13 @@ const PREFIX = "/api/eve/v1";
 const SESSION_HEADER = "x-eve-session-id";
 /** How long the next message waits on a stop's cancel: one that hangs must not freeze the chat. */
 const CANCEL_TIMEOUT = 5_000;
+export const NEW_CONVERSATION = "(A new conversation: Eve doesn’t see the messages above.)";
+export const LIMIT_REACHED = "This conversation has reached its limit. Your next message starts a new one.";
 
 type Cursor = { sessionId?: string; line: number };
 type Fact = { type?: string; scope?: { turnId?: unknown }; data?: Record<string, unknown> };
 /** One sent message and the turn that took it in, once the stream says which (`delivery.consumed`). */
-type Run = { threadId: string; cursor: Cursor; signal: AbortSignal; deliveryId?: string; turnId?: string; over: boolean };
+type Run = { threadId: string; cursor: Cursor; signal: AbortSignal; deliveryId?: string; turnId?: string; over: boolean; fresh?: boolean };
 type StreamLine = { facts?: Fact[]; progress?: Fact; $eve?: string };
 
 const textOf = (message: Pick<Message, "content">): string => {
@@ -87,21 +89,30 @@ export function createEveLLM(): ChatLLM {
       stopping = null;
       // Stopped while it waited: nothing was sent, so there is nothing to cancel.
       if (signal.aborted) throw new DOMException("Stopped.", "AbortError");
-      const cursor = cursors.get(threadId) ?? { line: 0 };
+      let cursor = cursors.get(threadId) ?? { line: 0 };
       const latest = [...messages].reverse().find((m) => m.role === "user");
-      const path = cursor.sessionId ? `${PREFIX}/session/${encodeURIComponent(cursor.sessionId)}` : `${PREFIX}/session`;
-      const delivered = await fetch(path, {
+      const post = (to: Cursor) => fetch(to.sessionId ? `${PREFIX}/session/${encodeURIComponent(to.sessionId)}` : `${PREFIX}/session`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ message: latest ? textOf(latest).trim() : "" }),
         // Not aborted by Stop: once Eve has the message, its session and delivery are what the cancel needs.
       });
+      let delivered = await post(cursor);
+      // A conversation that can't go on (audit A-37) — 30 days old (410), ended by Eve after a day idle (409), or
+      // forgotten here (404) — gives way to a new one, unless Stop was pressed meanwhile: nothing was taken.
+      const fresh = !!cursor.sessionId && [404, 409, 410].includes(delivered.status);
+      if (fresh) {
+        cursor = { line: 0 };
+        cursors.delete(threadId);
+        if (signal.aborted) throw new DOMException("Stopped.", "AbortError");
+        delivered = await post(cursor);
+      }
       if (!delivered.ok) throw await failure(delivered, "Eve couldn’t take that message.");
       const meta = await delivered.json().catch(() => ({})) as { sessionId?: string; deliveryId?: string };
       const sessionId = meta.sessionId ?? delivered.headers.get(SESSION_HEADER)?.trim() ?? cursor.sessionId;
       if (!sessionId) throw new Error("Eve didn’t start a conversation.");
       const line = cursor.sessionId === sessionId ? cursor.line : 0;
-      active = { threadId, cursor: { sessionId, line }, signal, ...(typeof meta.deliveryId === "string" ? { deliveryId: meta.deliveryId } : {}), over: false };
+      active = { threadId, cursor: { sessionId, line }, signal, ...(typeof meta.deliveryId === "string" ? { deliveryId: meta.deliveryId } : {}), over: false, ...(fresh ? { fresh } : {}) };
       const run = active;
       if (signal.aborted) {
         // The conversation is still this session: the next message goes on in it, from where its stream stands.
@@ -120,6 +131,12 @@ export function createEveLLM(): ChatLLM {
         if (!run) return;
         const messageId = crypto.randomUUID();
         let started = false;
+        if (run.fresh) {
+          const noticeId = crypto.randomUUID();
+          yield { type: EventType.TEXT_MESSAGE_START, messageId: noticeId, role: "assistant" } as AGUIEvent;
+          yield { type: EventType.TEXT_MESSAGE_CONTENT, messageId: noticeId, delta: NEW_CONVERSATION } as AGUIEvent;
+          yield { type: EventType.TEXT_MESSAGE_END, messageId: noticeId } as AGUIEvent;
+        }
         let current: Response | null = response;
         const save = () => cursors.set(run.threadId, run.cursor);
 
@@ -162,7 +179,16 @@ export function createEveLLM(): ChatLLM {
                     yield { type: EventType.TEXT_MESSAGE_START, messageId, role: "assistant" } as AGUIEvent;
                   }
                   yield { type: EventType.TEXT_MESSAGE_CONTENT, messageId, delta: fact.data.value } as AGUIEvent;
-                } else if (fact.type === "turn.settled" || fact.type === "turn.paused") {
+                } else if (fact.type === "turn.paused") {
+                  // The chat answers no prompt, and the only one Eve asks is at the conversation's usage ceiling
+                  // (agent.ts): the conversation ends there, and the next message starts a new one.
+                  finished = true;
+                  run.over = true;
+                  const ending = run.cursor.sessionId;
+                  run.cursor = { line: 0 };
+                  if (ending) void fetch(`${PREFIX}/session/${encodeURIComponent(ending)}/end`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => undefined);
+                  yield { type: EventType.RUN_ERROR, message: LIMIT_REACHED } as AGUIEvent;
+                } else if (fact.type === "turn.settled") {
                   finished = true;
                   run.over = true;
                   const message = errorOf(fact);

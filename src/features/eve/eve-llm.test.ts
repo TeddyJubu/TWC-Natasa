@@ -2,7 +2,7 @@
 // ever the turn that took the message just sent, never the rest of a turn that was stopped.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventType, type AGUIEvent, type Message } from "@openuidev/react-headless";
-import { createEveLLM } from "./eve-llm";
+import { createEveLLM, LIMIT_REACHED, NEW_CONVERSATION } from "./eve-llm";
 
 type Line = { facts: Record<string, unknown>[] };
 let lines: Line[] = [];
@@ -191,5 +191,68 @@ describe("Eve's chat client", () => {
     }
     await new Promise((r) => setTimeout(r, 10));
     expect(cancels).toEqual([]);
+  });
+
+  /** After one answered message in s1, the next post to s1 gets `status`; a new session is s2. */
+  function closeS1(status: number, onRefused?: () => void) {
+    const base = fetch;
+    const streams: string[] = [];
+    const ended: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      const path = new URL(input, "https://club.test").pathname;
+      if (path.endsWith("/end")) {
+        ended.push(path);
+        return Response.json({ ok: true });
+      }
+      if (path.endsWith("/stream")) streams.push(path);
+      if (path === "/api/eve/v1/session/s1" && init?.method === "POST") {
+        sentTo.push(path);
+        onRefused?.();
+        return Response.json({ error: "This conversation can’t go on." }, { status });
+      }
+      const answer = await base(input, init);
+      if (path === "/api/eve/v1/session" && init?.method === "POST") return Response.json({ ...(await answer.json() as object), sessionId: "s2" });
+      return answer;
+    }));
+    return { streams, ended };
+  }
+
+  for (const [status, why] of [[410, "30 days old"], [409, "ended by Eve after a day idle"], [404, "forgotten by the app"]] as const) {
+    it(`a conversation ${why} (${status}) gives way to a new one, which says so (audit A-37)`, async () => {
+      lines = [consumed("d1", "turn_1"), text("turn_1", "Hello."), settled("turn_1")];
+      const llm = createEveLLM();
+      await ask(llm, "Hello");
+      const { streams } = closeS1(status);
+      lines = [consumed("d2", "turn_9"), text("turn_9", "Fresh start."), settled("turn_9")];
+      const { events } = await ask(llm, "And now?");
+      expect(sentTo).toEqual(["/api/eve/v1/session", "/api/eve/v1/session/s1", "/api/eve/v1/session"]);
+      expect(sent.at(-1)).toBe("And now?");
+      expect(streams).toEqual(["/api/eve/v1/session/s2/stream"]);
+      expect(reads.at(-1)).toBe(0);
+      expect(deltas(events)).toEqual([NEW_CONVERSATION, "Fresh start."]);
+    });
+  }
+
+  it("stopped while a closed conversation refuses, nothing goes to a new one (audit A-37)", async () => {
+    lines = [consumed("d1", "turn_1"), text("turn_1", "Hello."), settled("turn_1")];
+    const llm = createEveLLM();
+    await ask(llm, "Hello");
+    const controller = new AbortController();
+    closeS1(410, () => controller.abort());
+    await expect(llm.send({ messages: user("And now?"), threadId: "t1", signal: controller.signal } as never)).rejects.toThrow(/Stopped/);
+    expect(sentTo).toEqual(["/api/eve/v1/session", "/api/eve/v1/session/s1"]);
+  });
+
+  it("at the conversation's usage ceiling, the chat ends it and the next message starts a new one (audit A-37)", async () => {
+    lines = [consumed("d1", "turn_1"), text("turn_1", "Part of it."), { facts: [{ type: "turn.paused", scope: { turnId: "turn_1" }, data: { turnId: "turn_1", awaiting: [{ interactionId: "i1" }] } }] }];
+    const llm = createEveLLM();
+    const { ended } = closeS1(410);
+    const { events } = await ask(llm, "A long job");
+    expect(deltas(events)).toEqual(["Part of it."]);
+    expect(events.filter((e) => e.type === EventType.RUN_ERROR).map((e) => (e as { message: string }).message)).toEqual([LIMIT_REACHED]);
+    await vi.waitFor(() => expect(ended).toEqual(["/api/eve/v1/session/s2/end"]));
+    lines = [consumed("d2", "turn_2"), text("turn_2", "New one."), settled("turn_2")];
+    await ask(llm, "Next");
+    expect(sentTo).toEqual(["/api/eve/v1/session", "/api/eve/v1/session"]);
   });
 });
