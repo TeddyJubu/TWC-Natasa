@@ -77,6 +77,7 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 | `APP_URL` | Yes | The public origin, e.g. `https://new.thewomenscollective.club`. Links in emails use it, and Better Auth and the CSRF check trust it as the only origin (plus `http://localhost:8080` and the same address under `localhost`/`127.0.0.1` outside production): a browser that sends no `Sec-Fetch-Site` (Safari before 16.4) is judged by its `Origin` against it. In production the server refuses to start unless it is an `https://` origin. |
 | `BETTER_AUTH_SECRET` | Yes | **Secret**, at least 32 characters: `openssl rand -base64 32`. Signs sessions and tokens; the server refuses to start without it (in every environment, tests included). Changing it signs everyone out. |
 | `DATA_DIR` | No | Where `twc.db` and `uploads/` live; default `./data`. |
+| `CLIENT_IP_HEADER` | No | The one request header that names the visitor's address for every rate limit; default `cf-connecting-ip`, which Cloudflare sets. Set it only if the proxy in front changes. |
 | `NODE_ENV` | On the server | `production`: without Cloudflare email settings, emails are skipped (not printed) and the server warns once at startup. |
 | `HOST`, `PORT` | No | Where `bun run start` listens; default `127.0.0.1:8788`. |
 | `CF_EMAIL_ACCOUNT_ID` | For email | Cloudflare account id for the Email Sending API. |
@@ -226,8 +227,11 @@ only and srvx's `trustProxy` is never set (it would let any of them name the req
 `APP_URL` in `app.env`: emailed links, Better Auth and the CSRF check all use it (`src/server/config.ts`). The apex
 `thewomenscollective.club` block serves the static coming-soon page (`deploy/apex-coming-soon/`) and its
 redirects to `new.*`, not the app. Moving the site to another host means changing
-`APP_URL` and the tracked `.env`'s `VITE_SITE_URL` to the same origin in one release. Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and the per-IP limit on
-applications) key on `CF-Connecting-IP`, falling back to `X-Forwarded-For`. The `new.thewomenscollective.club` block starts
+`APP_URL` and the tracked `.env`'s `VITE_SITE_URL` to the same origin in one release. Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and every per-IP limit) key on
+`CF-Connecting-IP` alone, or the header `CLIENT_IP_HEADER` names; a sender's `X-Forwarded-For` is never read, and a
+request without the header (Eve, which reaches the app on the bridge) shares one `unknown` bucket. Wrong PINs (50 an hour from everyone)
+and failed sign-ins per account (10 in 15 minutes) are also counted in the database (`failed_attempts`,
+`src/server/ceilings.ts`), so neither a new address nor a restart earns more guesses. The `new.thewomenscollective.club` block starts
 with the rule in `deploy/caddy/app-cloudflare-only.caddy`: a request from outside Cloudflare's ranges gets a 403, so nobody
 can skip Cloudflare and send their own `CF-Connecting-IP`. The ranges are a copy of https://www.cloudflare.com/ips/
 read on 2026-12-05; when Cloudflare adds one, add it to that file and to the block. The deploy's health check and Eve
@@ -706,10 +710,23 @@ address, which is the server's own); Caddy's container, any other container, and
 answered: no token), and the same against `https://new.thewomenscollective.club/api/eve-tools` from anywhere prints
 `404`. If Eve reports "The app answered 404", the first command tells whether this is why.
 
-Conversations are stored in `eve/.eve/.workflow-data`, so include that folder in the retention and backup decisions.
-Messages and the records Eve reads go to Anthropic to generate answers. The deploy script doesn't rebuild this service:
-after a change under `eve/`, repeat step 2's build (with `--backend=copyfile`) and step 5's `chgrp`/`chmod` of `eve/`, then
-restart `twc-eve.service`.
+Eve keeps its data in one folder only, `/opt/twc-natasa/eve/.eve`, the one path its unit's `ReadWritePaths` opens
+(besides the private `/tmp` and `/var/tmp` of `PrivateTmp`, gone when it stops; the rest of the system is read-only to
+it), owned `twc-eve:twc-eve` as step 5 leaves it; everything else under `eve/` it only reads, through its
+group. Conversations are stored in `eve/.eve/.workflow-data`, so include that folder in the retention and backup decisions.
+Messages and the records Eve reads go to Anthropic to generate answers.
+
+**Deploys rebuild Eve.** Once Eve's unit is installed (`/etc/systemd/system/twc-eve.service`) and enabled (an Eve
+turned off with `systemctl disable --now twc-eve.service` stays off), a deploy whose commit changes `eve/` rebuilds it
+in the checkout after the app's release has passed its smoke: step 2's install (with `--backend=copyfile`) and build,
+the `eve/` group and modes, `eve/.eve` given back to `twc-eve:twc-eve` when that user exists (the build runs as root
+and writes there, so step 5's `chown` again), `systemctl restart twc-eve.service`, an HTTP answer from `127.0.0.1:8790` within 30
+seconds, and the unit still active 10 seconds later. It records the `eve/` tree it built in
+`/var/lib/twc-natasa-deploy/eve-built-tree`; a commit that leaves `eve/` as built leaves Eve running, and the first
+deploy after this is installed rebuilds once. A failed build, or an Eve that doesn't answer or stay up, emails the
+admins ("Eve not updated with …"), leaves the app's deploy standing and forgets the recorded tree, so the next commit,
+whatever it changes, rebuilds; nothing retries before it, so after such an email run step 2's build and step 5's `chown`/`chgrp`/`chmod`
+of `eve/` by hand, then `systemctl restart twc-eve.service`, or leave it to the next commit's deploy.
 
 ### Backup
 

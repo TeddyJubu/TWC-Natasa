@@ -5,7 +5,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, requireAdmin, type Actor } from "@/server/guard";
-import { checkSize, HttpError, publicError, rateLimit, respond } from "@/server/request";
+import { checkSize, HttpError, publicError, rateLimit, refusal, respond } from "@/server/request";
 import { isObject } from "@/server/validate";
 import { refuseOtherKeys, type EveCard } from "./cards.server";
 import { EVE_OPERATIONS, type EveOperation, type Outcome } from "./catalog.server";
@@ -277,7 +277,7 @@ export async function proxyEve(c: Ctx, request: Request, path: string): Promise<
   try {
     const me = requireAdmin(c.db, c.actor);
     const secret = eveSecret();
-    if (!secret) return Response.json({ error: "Eve isn’t set up yet." }, { status: 503 });
+    if (!secret) return refusal(new HttpError("Eve isn’t set up yet.", 503));
     const match = SESSION_PATH.exec(path);
     if (!match) throw new AccessError("Not found.", 404);
     const [, sessionId, action] = match;
@@ -298,7 +298,7 @@ export async function proxyEve(c: Ctx, request: Request, path: string): Promise<
       method, body, signal: request.signal,
       headers: { authorization: `Bearer ${signEveToken(me.id, SESSION_AUDIENCE, secret)}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     }).catch(() => null);
-    if (!upstream) return Response.json({ error: "Eve isn’t answering right now." }, { status: 502 });
+    if (!upstream) return refusal(new HttpError("Eve isn’t answering right now.", 502));
     const started = upstream.headers.get("x-eve-session-id")?.trim();
     let text: string | null = null;
     let created = started;
@@ -314,8 +314,6 @@ export async function proxyEve(c: Ctx, request: Request, path: string): Promise<
     }
     return new Response(text ?? upstream.body, { status: upstream.status, headers });
   } catch (error) {
-    const safe = publicError(error);
-    const status = safe instanceof AccessError || safe instanceof HttpError ? safe.status : 500;
-    return Response.json({ error: safe.message }, { status });
+    return refusal(error);
   }
 }

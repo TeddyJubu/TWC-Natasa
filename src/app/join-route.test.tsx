@@ -457,14 +457,12 @@ describe("/join structure", () => {
     await waitFor(() => expect(count()).toBe("20 of 21 required answered"));
   });
 
-  it("the progress bar sits flush under the sticky header above 1100px, and at the top below it, where the header scrolls away", () => {
+  it("the progress bar sits flush under the sticky header, full or compact, and at the top below 1100px, where the header scrolls away", () => {
     const forms = readFileSync("src/app/twc-forms.css", "utf8");
     const twc = readFileSync("src/app/twc.css", "utf8");
-    expect(forms).toMatch(/\.twc-fprogress \{ position: sticky; top: 0;/);
-    expect(forms).toMatch(/@media \(min-width: 1101px\) \{ \.twc-fprogress \{ top: 115px; \} \}/);
-    // 115px = the 81px lockup + the header's 18px and 16px padding; the header stops sticking at 1100px.
-    expect(twc).toMatch(/\.twc-header \{ position: sticky; top: 0;[^}]*padding: 18px var\(--twc-gut, 40px\) 16px;/);
-    expect(twc).toMatch(/\.twc-header__lockup \{[^}]*height: 81px;/);
+    // --twc-header-h is the header's height wherever it sticks (src/app/sticky-header.test.ts checks how it is made).
+    expect(forms).toMatch(/\.twc-fprogress \{ position: sticky; top: var\(--twc-header-h\);/);
+    expect(forms).not.toMatch(/\.twc-fprogress \{[^}]*top: \d/);
     expect(twc).toMatch(/@media \(max-width: 1100px\) \{\s*\.twc-header \{ position: static;/);
   });
 

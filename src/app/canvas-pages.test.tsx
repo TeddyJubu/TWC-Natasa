@@ -152,10 +152,11 @@ describe("/constellations", () => {
     } finally { vi.unstubAllGlobals(); vi.useRealTimers(); Object.defineProperty(window, "scrollY", { configurable: true, value: 0 }); }
   });
 
-  it("sets the opened band's stop just under the compact header", () => {
+  it("sets the opened band's stop just under the header: the page's scroll-padding, with no margin of its own", () => {
     const css = readFileSync("src/app/twc-sections.css", "utf8");
-    expect(css).toMatch(/@media \(min-width: 1101px\) \{ \.twc-cband \{ scroll-margin-top: 60px; \} \}/);
-    expect(readFileSync("src/app/twc.css", "utf8")).toMatch(/\.twc-header--compact \{ padding-block: 10px;[^}]*\}/); // 10 + 40 + 10 = 60
+    expect(css).toMatch(/\.twc-cband \{ scroll-margin-top: 0; \}/);
+    expect(css).not.toMatch(/\.twc-cband \{[^}]*scroll-margin-top: [1-9]/);
+    expect(readFileSync("src/app/twc.css", "utf8")).toMatch(/html \{ scroll-padding-top: var\(--twc-header-h\); \}/);
   });
 });
 

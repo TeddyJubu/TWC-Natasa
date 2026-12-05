@@ -151,7 +151,7 @@ describe("POST /api/forms/<slug>", () => {
 
   it("refuses a second answer from the same email when the form asks for one per email", async () => {
     await send("salon-rsvp", { answers: good });
-    expect(await send("salon-rsvp", { answers: { ...good, email: " ROSA@x.test " } })).toEqual({ status: 409, body: { error: DUPLICATE } });
+    expect(await send("salon-rsvp", { answers: { ...good, email: " ROSA@x.test " } })).toEqual({ status: 409, body: { error: DUPLICATE, code: "CONFLICT" } });
     expect(rows()).toHaveLength(1);
   });
 
@@ -160,10 +160,17 @@ describe("POST /api/forms/<slug>", () => {
     expect(rows()).toMatchObject([{ slug: "salon-rsvp" }]);
   });
 
+  it("counts an old name and the current one as one form: 10 answers from one address in all (S-11)", async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await send(i % 2 ? "salon-rsvp-old" : "salon-rsvp", { answers: { ...good, email: `r${i}@x.test` } }, "10.9.9.9")).status);
+    expect(statuses.slice(0, 10).every((s) => s !== 429)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+
   it("refuses a closed form (410), an unknown one (404) and bad answers (400)", async () => {
-    expect(await send("old-survey", { answers: { feedback: "Hi" } })).toEqual({ status: 410, body: { error: "This survey has closed. Thank you to everyone who answered." } });
+    expect(await send("old-survey", { answers: { feedback: "Hi" } })).toEqual({ status: 410, body: { error: "This survey has closed. Thank you to everyone who answered.", code: "CLOSED" } });
     expect((await send("nope", { answers: good })).status).toBe(404);
-    expect(await send("salon-rsvp", { answers: { ...good, coming: "perhaps" } })).toEqual({ status: 400, body: { error: "Please choose one of the options for “Are you coming?”." } });
+    expect(await send("salon-rsvp", { answers: { ...good, coming: "perhaps" } })).toEqual({ status: 400, body: { error: "Please choose one of the options for “Are you coming?”.", code: "BAD_REQUEST" } });
     expect((await send("salon-rsvp", [])).status).toBe(400);
     expect(rows()).toEqual([]);
   });
@@ -184,7 +191,8 @@ describe("POST /api/forms/<slug>", () => {
     const over = post(JSON.stringify({ answers: good }), { "cf-connecting-ip": "192.0.2.1" });
     expect((await formRequest(ctx(), over.request, "salon-rsvp")).status).toBe(429);
     expect(over.state.read).toBe(false);
-    expect((await send("salon-rsvp-old", { answers: good }, "192.0.2.1")).status).toBe(204);
+    // An old name reaches the same form, so it shares the count (S-11): it is no way round the limit.
+    expect((await send("salon-rsvp-old", { answers: good }, "192.0.2.1")).status).toBe(429);
     expect((await send("salon-rsvp", { answers: good }, "192.0.2.2")).status).toBe(204);
   });
 });
@@ -496,7 +504,7 @@ describe("schedule, answer limit and confirmation (0015)", () => {
     expect((await answer("a@x.test")).status).toBe(204);
     expect((await answer("b@x.test")).status).toBe(204);
     expect(salon().state).toBe("full");
-    expect(await answer("c@x.test")).toEqual({ status: 410, body: { error: FULL } });
+    expect(await answer("c@x.test")).toEqual({ status: 410, body: { error: FULL, code: "CLOSED" } });
     expect(rows()).toHaveLength(2);
   });
 

@@ -11,7 +11,12 @@ vi.mock("./queries", async (orig) => ({
   ...(await orig<object>()),
   calSlotsQuery: (input: object) => ({ queryKey: ["slots", input], queryFn: slotsFn }),
 }));
-afterEach(cleanup);
+const zone = vi.hoisted(() => ({ now: undefined as string | undefined }));
+vi.mock("./time", async (orig) => {
+  const real = await orig<typeof import("./time")>();
+  return { ...real, browserTimeZone: () => zone.now ?? real.browserTimeZone() };
+});
+afterEach(() => { cleanup(); zone.now = undefined; vi.unstubAllGlobals(); });
 
 const slot = (start: string, seatsRemaining: number | null = null): CalSlot => ({ start, seatsBooked: null, seatsRemaining, seatsTotal: null });
 
@@ -78,5 +83,162 @@ describe("booking forms", () => {
     };
     renderWithQueries(<ManageBooking booking={booking} moved onChanged={() => undefined} />);
     expect(screen.getByRole("status").textContent).toBe("Your booking has moved.");
+  });
+});
+
+describe("the booking flow (audit A-38)", () => {
+  const type: PublicEventType = {
+    id: 1, slug: "t", title: "T", description: null, lengthInMinutes: 30, seatsPerSlot: null, guestsAllowed: false, fields: [],
+  };
+  const todayIn = (timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
+  const later = (timeZone: string, hours: number) => {
+    const day = todayIn(timeZone);
+    return [slot(`${day}T23:${String(hours).padStart(2, "0")}:00.000Z`), slot(`${day}T23:${String(hours + 30).padStart(2, "0")}:00.000Z`)];
+  };
+  const open = async (timeZone: string) => {
+    zone.now = timeZone;
+    slotsFn.mockReset();
+    slotsFn.mockResolvedValue({ [todayIn(timeZone)]: later(timeZone, 0) });
+    renderWithQueries(<BookingFlow type={type} />);
+    await waitFor(() => expect(document.querySelector(".grid-cols-7 button:not([disabled])")).toBeTruthy());
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".grid-cols-7 button:not([disabled])")!);
+  };
+  const times = () => Array.from(document.querySelectorAll<HTMLButtonElement>("li > button[aria-pressed]"));
+  const posts: Response[] = [];
+  const stubBooking = () => {
+    const fetcher = vi.fn(async () => posts.shift()!);
+    vi.stubGlobal("fetch", fetcher);
+    return fetcher;
+  };
+
+  it("reads the open times once, in the visitor's own zone, never first in a stand-in one", async () => {
+    await open("Asia/Tokyo");
+    expect(slotsFn.mock.calls.map((c) => (c[0].queryKey[1] as { timeZone: string }).timeZone)).toEqual(["Asia/Tokyo"]);
+  });
+
+  it("keeps everything typed when the time is taken and another is picked", async () => {
+    await open("UTC");
+    fireEvent.click(times()[0]);
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    fireEvent.change(screen.getByLabelText(/Notes/), { target: { value: "Gluten free" } });
+    posts.push(Response.json({ error: "That time was just taken.", code: "SLOT_TAKEN" }, { status: 409 }));
+    stubBooking();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
+    await screen.findByText("That time was just taken. Please pick another.");
+    expect(screen.queryByLabelText(/Your name/)).toBeNull();
+    fireEvent.click(times()[1]);
+    expect((screen.getByLabelText(/Your name/) as HTMLInputElement).value).toBe("Rosa");
+    expect((screen.getByLabelText(/Email/) as HTMLInputElement).value).toBe("rosa@x.test");
+    expect((screen.getByLabelText(/Notes/) as HTMLTextAreaElement).value).toBe("Gluten free");
+  });
+
+  it("books once: a second press, while it sends or once it has booked, sends nothing", async () => {
+    const fetcher = stubBooking();
+    posts.push(Response.json({ uid: "b1", seatUid: null }));
+    const onBooked = vi.fn();
+    renderWithQueries(<BookingForm type={type} start="2026-12-01T15:00:00.000Z" timeZone="UTC" onBooked={onBooked} onSlotTaken={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    const form = screen.getByRole("form", { name: "Your details" });
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await waitFor(() => expect(onBooked).toHaveBeenCalledTimes(1));
+    // The page is still on its way to the booking: the form stays shut.
+    fireEvent.submit(form);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole("button", { name: "Booked" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("puts focus on the first field it marked", () => {
+    renderWithQueries(<BookingForm type={type} start="2026-12-01T15:00:00.000Z" timeZone="UTC" onBooked={() => undefined} onSlotTaken={() => undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
+    expect(document.activeElement).toBe(screen.getByLabelText(/Your name/));
+  });
+
+  it("a booking on its way stays the only one, even after another day and time are picked meanwhile", async () => {
+    await open("UTC");
+    fireEvent.click(times()[0]);
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    const fetcher = vi.fn(() => new Promise<Response>(() => undefined));
+    vi.stubGlobal("fetch", fetcher);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".grid-cols-7 button:not([disabled])")!);
+    expect(screen.queryByLabelText(/Your name/)).toBeNull();
+    fireEvent.click(times()[1]);
+    const button = screen.getByRole("button", { name: "Booking…" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.submit(screen.getByRole("form", { name: "Your details" }));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("a send that fails after another time was picked says so on the form now open", async () => {
+    await open("UTC");
+    fireEvent.click(times()[0]);
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    let fail: (r: Response) => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { fail = resolve; })));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".grid-cols-7 button:not([disabled])")!);
+    fireEvent.click(times()[1]);
+    fail(Response.json({ error: "Booking is down for a moment." }, { status: 503 }));
+    await screen.findByText("Booking is down for a moment.");
+    expect((screen.getByRole("button", { name: "Confirm booking" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("stays booked when what follows the booking throws", async () => {
+    const fetcher = stubBooking();
+    posts.push(Response.json({ uid: "b1", seatUid: null }));
+    const onBooked = vi.fn(() => { throw new Error("navigation failed"); });
+    renderWithQueries(<BookingForm type={type} start="2026-12-01T15:00:00.000Z" timeZone="UTC" onBooked={onBooked} onSlotTaken={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    const form = screen.getByRole("form", { name: "Your details" });
+    // The throw leaves the submit handler; catch it here so it is checked rather than reported as the run's own.
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      fireEvent.submit(form);
+      await waitFor(() => expect(onBooked).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(unhandled).toHaveBeenCalledWith(expect.objectContaining({ message: "navigation failed" }), expect.anything()));
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+    fireEvent.submit(form);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole("button", { name: "Booked" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("keeps an extra-emails box as typed, comma and all, across a taken time", async () => {
+    const withCc: PublicEventType = { ...type, fields: [{ slug: "cc", type: "multiemail", label: "Also notify", required: false, placeholder: null, options: [] }] };
+    zone.now = "UTC";
+    slotsFn.mockReset();
+    slotsFn.mockResolvedValue({ [todayIn("UTC")]: later("UTC", 0) });
+    renderWithQueries(<BookingFlow type={withCc} />);
+    await waitFor(() => expect(document.querySelector(".grid-cols-7 button:not([disabled])")).toBeTruthy());
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".grid-cols-7 button:not([disabled])")!);
+    fireEvent.click(times()[0]);
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    fireEvent.change(screen.getByLabelText("Also notify"), { target: { value: "one@example.com," } });
+    posts.push(Response.json({ error: "That time was just taken.", code: "SLOT_TAKEN" }, { status: 409 }));
+    stubBooking();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
+    await screen.findByText("That time was just taken. Please pick another.");
+    fireEvent.click(times()[1]);
+    expect((screen.getByLabelText("Also notify") as HTMLInputElement).value).toBe("one@example.com,");
+  });
+
+  it("puts focus on an unanswered required choice too", () => {
+    const withChoice: PublicEventType = { ...type, fields: [{ slug: "size", type: "radio", label: "Table size", required: true, placeholder: null, options: ["Two", "Four"] }] };
+    renderWithQueries(<BookingForm type={withChoice} start="2026-12-01T15:00:00.000Z" timeZone="UTC" onBooked={() => undefined} onSlotTaken={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Two" }));
   });
 });

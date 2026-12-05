@@ -62,9 +62,9 @@ beforeAll(() => {
 afterAll(() => vi.unstubAllEnvs());
 
 describe("clientIp", () => {
-  it("is cf-connecting-ip, else the first x-forwarded-for entry, else unknown", () => {
+  it("is cf-connecting-ip, else unknown: a sender's own x-forwarded-for is never read (audit A-05)", () => {
     expect(clientIp(new Headers({ "cf-connecting-ip": "203.0.113.5", "x-forwarded-for": "198.51.100.1, 10.0.0.1" }))).toBe("203.0.113.5");
-    expect(clientIp(new Headers({ "x-forwarded-for": " 198.51.100.1 , 10.0.0.1" }))).toBe("198.51.100.1");
+    expect(clientIp(new Headers({ "x-forwarded-for": " 198.51.100.1 , 10.0.0.1" }))).toBe("unknown");
     expect(clientIp(new Headers())).toBe("unknown");
   });
 });

@@ -55,10 +55,9 @@
 .twc-cband[open]:not([data-closing]) .twc-cband__more > .twc-cband__chart { transition-delay: 230ms; }
 .twc-cband[open]:not([data-closing]) .twc-cband__more > .twc-pf { transition-delay: 300ms; }
 @starting-style { .twc-cband[open]:not([data-closing]) .twc-cband__more > * { opacity: 0; translate: 0 20px; } }
-/* An opened band scrolls up to sit just under the sticky header (Bands.tsx useBandFocus): the compact header is 60px
-   above 1100px; below it the header scrolls away, so the band meets the top of the window. */
+/* An opened band scrolls up to sit just under the sticky header (Bands.tsx useBandFocus), which the page's
+   scroll-padding keeps clear (--twc-header-h, twc.css); below 1100px the header scrolls away and the band meets the top. */
 .twc-cband { scroll-margin-top: 0; }
-@media (min-width: 1101px) { .twc-cband { scroll-margin-top: 60px; } }
 @media (min-width: 1101px) { .twc-cband__more:has(> .twc-pf) { min-height: calc(1050px - 76px); } } /* no card row (a live band with no one to show): no empty sheet */
 @media (max-width: 1100px) {
   .twc-cband > summary { grid-template-columns: 1fr auto; padding: 14px var(--twc-gut) 16px; }
@@ -161,7 +160,7 @@
 /* ---- The letter (src/app/canvas/Letter.tsx): one card, its words beside the signup (stacked below 900px); on the
    home page and /membership, wherever the arches' "Get the newsletter" leads ---- */
 @layer components {
-.twc-letter { scroll-margin-top: 120px; padding: var(--twc-space-90) var(--twc-gut); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
+.twc-letter { padding: var(--twc-space-90) var(--twc-gut); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
 .twc-letter__card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--twc-space-40); align-items: end; }
 .twc-letter__card p { margin: 0; }
 .twc-letter__words { display: flex; flex-direction: column; gap: var(--twc-space-18); }
@@ -192,6 +191,7 @@
 .twc-arch .twc-arrow, .twc-nav .twc-arrow, .twc-cband__more .twc-btn .twc-arrow { display: none; } /* canvas pills carry no arrow */
 /* Pill on the cobalt arch (canvas .twc-pill.on-cobalt.is-solid): white with cobalt words */
 .twc-btn--on-cobalt { background: var(--color-sb-paper); border-color: var(--color-sb-paper); color: var(--color-sb-cobalt); }
+.twc-btn--on-cobalt:focus-visible { outline-color: var(--color-sb-paper); } /* its ring sits on the cobalt arch, where ink is 2.1:1 */
 @media (max-width: 1100px) { .twc-arch-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding: 0; } }
 @media (max-width: 600px) { .twc-arch-row { grid-template-columns: 1fr; } }
 }
