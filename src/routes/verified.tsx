@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ConstellationLogo, cn } from "@/index";
-import { getAuthClient } from "@/app/auth-client";
+import { authCall } from "@/app/auth-call";
 import { AuthFrame, authAlert, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
 import { viewerQuery } from "@/features/members/queries";
@@ -73,7 +73,7 @@ function Resend() {
     e.preventDefault();
     const email = String(new FormData(e.currentTarget).get("email") ?? "");
     setBusy(true); setSent(false); setFailed(false);
-    const { error } = await (await getAuthClient()).sendVerificationEmail({ email, callbackURL: "/verified" });
+    const { error } = await authCall((auth) => auth.sendVerificationEmail({ email, callbackURL: "/verified" }));
     setBusy(false);
     // Rate limits are per address, so reporting one would confirm the account exists.
     if (!error || error.status === 429) setSent(true);

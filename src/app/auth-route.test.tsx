@@ -87,6 +87,24 @@ describe("/auth", () => {
     expect(auth.signIn.email).toHaveBeenCalledWith({ email: "a@x.test", password: "rightpass" });
   });
 
+  // Audit A-50: Better Auth's client rejects when the request never gets an answer (offline, or its chunk is gone
+  // after a deploy). Every call gives the button back and says so, never the sign-in failure's words.
+  it.each([
+    ["log in", /^log in$/i, () => auth.signIn.email, false],
+    ["send reset link", /send reset link/i, () => auth.requestPasswordReset, true],
+  ] as const)("a call that gets no answer (%s) gives the button back and says it couldn't reach the server", async (_, button, fn, forgot) => {
+    fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    renderWithQueries(<Page />);
+    if (forgot) fireEvent.click(screen.getByRole("button", { name: /forgot password/i }));
+    fill(/email/i, "a@x.test");
+    if (!forgot) fill(/password/i, "pass-word-1");
+    submit(button);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t reach the server/);
+    const again = screen.getByRole("button", { name: button });
+    expect(again.hasAttribute("disabled")).toBe(false);
+    expect(again.getAttribute("aria-busy")).toBeNull();
+  });
+
   it("clears the error when switching to forgot-password mode", async () => {
     auth.signIn.email.mockResolvedValue({ data: null, error: { message: "Invalid email or password", status: 401 } });
     renderWithQueries(<Page />);

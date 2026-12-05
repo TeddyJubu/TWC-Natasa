@@ -86,4 +86,12 @@ describe("/verified", () => {
     expect(screen.getByLabelText(/email/i).getAttribute("aria-describedby")).toBe(alert.id);
     expect(screen.queryByRole("status")).toBeNull();
   });
+  it("a resend that gets no answer gives the button back and says it failed (A-50)", async () => {
+    search.mockReturnValue({ error: "INVALID_TOKEN" });
+    auth.sendVerificationEmail.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderWithQueries(<Page />);
+    await resend();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t send a link right now/i);
+    expect(screen.getByRole("button", { name: /send a new link/i }).hasAttribute("disabled")).toBe(false);
+  });
 });

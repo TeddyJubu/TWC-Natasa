@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
-import { getAuthClient } from "@/app/auth-client";
+import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { AuthFrame, authAlert, authCard, authH } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
 
@@ -43,10 +43,11 @@ function ResetPassword() {
     e.preventDefault();
     setBusy(true); setError(null);
     const password = String(new FormData(e.currentTarget).get("password") ?? "");
-    const { error } = await (await getAuthClient()).resetPassword({ newPassword: password, token: token ?? "" });
+    const { error } = await authCall((auth) => auth.resetPassword({ newPassword: password, token: token ?? "" }));
     setBusy(false);
     // Sessions are revoked on reset, so she signs in with the new password; /auth says it worked.
     if (!error) navigate({ to: "/auth", search: { reset: "done" } });
+    else if (unreachable(error)) setError(UNREACHABLE_TEXT);
     else if (error.code === "INVALID_TOKEN") setStatus("expired");
     else setError(error.code?.startsWith("PASSWORD_TOO") && error.message ? error.message : SAVE_FAILED); // the rule, or one safe line
   }
