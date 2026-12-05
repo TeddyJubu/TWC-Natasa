@@ -238,6 +238,9 @@ export function updateNeighborhood({ db, actor }: Ctx, input: unknown): void {
     | { name: string; color: string; sort_order: number; active: number } | undefined;
   if (!stored) throw noSuch("neighborhood");
   const sent = Object.fromEntries(Object.entries(input).filter(([key, value]) => key !== "slug" && value !== undefined));
+  // A value that is sent must be one: only a field left out keeps what is stored, never one sent as the wrong type.
+  if ("sort_order" in sent && !Number.isInteger(sent.sort_order)) throw bad("sort_order");
+  if ("active" in sent && typeof sent.active !== "boolean") throw bad("active");
   const n = neighborhoodFields({ name: stored.name, color: stored.color, sort_order: stored.sort_order, active: stored.active === 1, ...sent }, false);
   const saved = db.prepare("update neighborhoods set name = ?, color = ?, sort_order = ?, active = ? where slug = ?").run(n.name, n.color, n.sort_order, n.active ? 1 : 0, slug);
   if (saved.changes === 0) throw noSuch("neighborhood");

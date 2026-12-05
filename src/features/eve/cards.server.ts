@@ -499,7 +499,7 @@ export const CARDS = {
       // As updateNeighborhood reads it: what was sent laid over the stored row, so a field left out stays as stored.
       const n = {
         name: i.name === undefined ? stored.name : text(i.name), color: i.color === undefined ? stored.color : String(i.color), slug: undefined,
-        sort_order: i.sort_order === undefined ? stored.sort_order : Number.isInteger(i.sort_order) ? (i.sort_order as number) : 0,
+        sort_order: i.sort_order === undefined ? stored.sort_order : (i.sort_order as number),
         active: i.active === undefined ? stored.active === 1 : i.active === true,
       };
       const problem = validateNeighborhood(n);

@@ -875,10 +875,14 @@ export async function eventTypeChange(c: Ctx, input: unknown): Promise<EventType
     title: now.title, slug: now.slug, description: now.description ?? "", lengthInMinutes: now.lengthInMinutes,
     seatsPerSlot: now.seatsPerSlot, showAttendeeInfo: now.showAttendeeInfo, showAvailabilityCount: now.showAvailabilityCount,
   };
-  const laid = { ...stored, ...Object.fromEntries(Object.entries(sent).filter(([, value]) => value !== undefined)) };
-  const type = checked(checkEventType(laid));
-  // A description that wasn't sent is written back whole, never cut to what a new one may hold.
-  return { now, type: sent.description === undefined ? { ...type, description: stored.description } : type };
+  const given = Object.fromEntries(Object.entries(sent).filter(([, value]) => value !== undefined));
+  // Only what was sent is checked: a stored description or length is written back as it is, never cut to what a new
+  // one may hold or refused for a rule it was saved without, so a change to one field can't alter or block another.
+  const type = checked(checkEventType({ ...stored, description: "", lengthInMinutes: 30, ...given }));
+  return {
+    now,
+    type: { ...type, ...(given.description === undefined && { description: stored.description }), ...(given.lengthInMinutes === undefined && { lengthInMinutes: stored.lengthInMinutes }) },
+  };
 }
 
 /**

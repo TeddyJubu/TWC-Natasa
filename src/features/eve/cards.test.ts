@@ -358,10 +358,11 @@ describe("events and appointments", () => {
   it("a description that wasn't sent is written back whole, and one changed in Cal after the card is never written over", async () => {
     const long = "A first chat. ".repeat(200).trim();
     let description = long;
+    let length = 30;
     const fake = globalThis.fetch;
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
       if (new URL(String(input)).pathname.includes("event-types") && (!init?.method || init.method === "GET")) {
-        return Response.json({ status: "success", data: [{ id: 7, slug: "intro-call", title: "Intro call", description, lengthInMinutes: 30, seats: { seatsPerTimeSlot: 4, showAttendeeInfo: true, showAvailabilityCount: true } }] });
+        return Response.json({ status: "success", data: [{ id: 7, slug: "intro-call", title: "Intro call", description, lengthInMinutes: length, seats: { seatsPerTimeSlot: 4, showAttendeeInfo: true, showAvailabilityCount: true } }] });
       }
       return fake(input, init);
     }));
@@ -370,6 +371,13 @@ describe("events and appointments", () => {
     const sent = writes();
     expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
     expect(sent[0].body).toMatchObject({ description: long, lengthInMinutes: 45 });
+    length = 3;
+
+    // A length saved in Cal outside what a new one may be is kept as it is on a change to another field.
+    const titled = await cardFor("save_appointment_type", { eventType: { id: 7, title: "First call" } });
+    expect(titled.rows[3]).toEqual({ label: "Length", before: "3 minutes", after: "3 minutes" });
+    expect(await decideProposal(ctx(), titled.id, "confirm", titled.seen)).toMatchObject({ ok: true });
+    expect(sent[1].body).toMatchObject({ title: "First call", description: long, lengthInMinutes: 3 });
 
     const next = await cardFor("save_appointment_type", { eventType: { id: 7, lengthInMinutes: 60 } });
     // Confirm reads the type twice: once to check the card, once in the save. Cal changes it in between.
@@ -380,7 +388,7 @@ describe("events and appointments", () => {
       return before(input, init);
     }));
     await expect(decideProposal(ctx(), next.id, "confirm", next.seen)).rejects.toThrow("What this change would do is no longer what its card said.");
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(2);
     expect(db.prepare("select status from eve_proposals where id = ?").get(next.id)).toEqual({ status: "pending" });
   });
 

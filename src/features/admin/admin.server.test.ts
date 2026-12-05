@@ -88,6 +88,10 @@ describe("a write to an id that matches no row says so (404) and changes nothing
     updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood Renamed" });
     expect(db.prepare("select name, color, sort_order, active from neighborhoods where slug = 'test-hood'").get())
       .toEqual({ name: "Test Hood Renamed", color: "#654321", sort_order: 90, active: 0 });
+    // One sent as the wrong type is refused, never read as its default.
+    expect(refusal(() => updateNeighborhood(admin(), { slug: "test-hood", sort_order: "3" }))).toEqual({ message: "Invalid sort_order.", status: 400 });
+    expect(refusal(() => updateNeighborhood(admin(), { slug: "test-hood", active: null }))).toEqual({ message: "Invalid active.", status: 400 });
+    expect(db.prepare("select sort_order, active from neighborhoods where slug = 'test-hood'").get()).toEqual({ sort_order: 90, active: 0 });
     db.prepare("delete from neighborhoods where slug = 'test-hood'").run();
   });
 });
