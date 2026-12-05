@@ -174,8 +174,16 @@ Layout on the VPS:
 container can reach it; nothing else can). Caddy's `thewomenscollective.club` block in `/opt/nbwc/Caddyfile`
 proxies to it; only the CRM's embeddable forms (`/embed.js`, `/f/*`, their assets) and the legal pages (`/privacy`,
 `/terms`, `/code-of-conduct`) are still served from the old static site there. `new.` and `join.…/join` redirect here. Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and the per-IP limit on
-applications) key on `CF-Connecting-IP`, falling back to `X-Forwarded-For`. Someone who reaches Caddy directly
-(bypassing Cloudflare) can spoof that header, which only lets them dodge the rate limits.
+applications) key on `CF-Connecting-IP`, falling back to `X-Forwarded-For`. The `new.thewomenscollective.club` block starts
+with the rule in `deploy/caddy/app-cloudflare-only.caddy`: a request from outside Cloudflare's ranges gets a 403, so nobody
+can skip Cloudflare and send their own `CF-Connecting-IP`. The ranges are a copy of https://www.cloudflare.com/ips/
+read on 2026-12-05; when Cloudflare adds one, add it to that file and to the block. The deploy's health check and Eve
+reach the app on the bridge address and never pass Caddy.
+
+The proxy rules in `deploy/caddy/` are copies of what is pasted into `/opt/nbwc/Caddyfile` (a file shared with other
+projects, so only inside the TWC blocks, inline, no import). To change one: change the file here, then on the server back
+the Caddyfile up with a timestamp, edit the block to match, `caddy validate --config /opt/nbwc/Caddyfile`, and reload
+Caddy. `src/app/caddy-rules.test.ts` checks the files' shape, not the server's copy.
 
 ### Rollback
 
@@ -393,6 +401,13 @@ Gatherings and appointments live in a self-hosted Cal on this VPS, at `https://c
 `/api/v2`). Compose project `cal` in `/opt/cal`: `cal-web`, `cal-api`, `cal-postgres`, `cal-redis`, under 3 GB in all, with
 web and API on `172.18.0.1:3180` and `:3181` only. The compose file is tracked at `deploy/cal/compose.yaml`. Secrets are in
 root-only `/opt/cal/.env`, `/opt/cal/.api-key` and `/opt/cal/.owner-login`. The owner is `twc`; public sign-up is closed.
+
+Cal's own event pages (`/events`, `/events/*`) and its community-events API (`/api/community-events`, with its RSVP route)
+answer 404 on `cal.thewomenscollective.club`: the Cal host's block has the rule in
+`deploy/caddy/cal-host-closed-paths.caddy` before its `/api/v2` handle. The site reads Cal and sends RSVPs over the
+private gateway (`CAL_API_URL`, `CAL_WEB_PRIVATE_URL`), never through that host, so `CAL_WEB_PRIVATE_URL` must stay
+set: without it the site's RSVPs go to the public host and get that 404. To check from outside: `curl -s -o /dev/null -w '%{http_code}\n'
+https://cal.thewomenscollective.club/events` prints 404, and a POST to `/api/community-events/<uid>/rsvp` does too.
 
 | Page | What it is |
 |---|---|
