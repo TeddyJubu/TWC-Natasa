@@ -149,18 +149,22 @@ function SlotChooser({ eventTypeId, timeZone, onTimeZone, slot, onSlot, bookingU
 type Answer = string | string[] | boolean;
 
 /** Keeps the words as typed, so a comma survives until the next address; the form holds the parsed list. */
-function MultiEmailInput({ emails, onEmails, ...input }: Omit<React.ComponentProps<"input">, "value" | "onChange"> & { emails: string[]; onEmails: (emails: string[]) => void }) {
-  const [text, setText] = React.useState(emails.join(", "));
+function MultiEmailInput({ emails, onEmails, draft, onDraft, ...input }: Omit<React.ComponentProps<"input">, "value" | "onChange"> & {
+  emails: string[]; onEmails: (emails: string[]) => void; draft?: string; onDraft?: (text: string) => void;
+}) {
+  const [text, setText] = React.useState(draft ?? emails.join(", "));
   return (
     <input
       {...input} type="text" inputMode="email" className="twc-input" value={text}
-      onChange={(e) => { setText(e.target.value); onEmails(e.target.value.split(",").map((v) => v.trim()).filter(Boolean)); }}
+      onChange={(e) => { setText(e.target.value); onDraft?.(e.target.value); onEmails(e.target.value.split(",").map((v) => v.trim()).filter(Boolean)); }}
     />
   );
 }
 
 /** One control per Cal field type; an unknown type falls back to a text box. */
-function CustomField({ field, value, error, onChange }: { field: BookingField; value: Answer | undefined; error?: string; onChange: (value: Answer) => void }) {
+function CustomField({ field, value, error, onChange, draft, onDraft }: {
+  field: BookingField; value: Answer | undefined; error?: string; onChange: (value: Answer) => void; draft?: string; onDraft?: (text: string) => void;
+}) {
   const text = typeof value === "string" ? value : "";
   const list = Array.isArray(value) ? value : [];
   const { label, required, placeholder, options, type } = field;
@@ -181,8 +185,8 @@ function CustomField({ field, value, error, onChange }: { field: BookingField; v
         {options.map((o) => (
           <label key={o} className="twc-check">
             {type === "radio"
-              ? <input type="radio" name={field.slug} checked={text === o} onChange={() => onChange(o)} />
-              : <input type="checkbox" checked={list.includes(o)} onChange={(e) => toggle(o, e.target.checked)} />}
+              ? <input type="radio" name={field.slug} checked={text === o} aria-invalid={error ? true : undefined} onChange={() => onChange(o)} />
+              : <input type="checkbox" checked={list.includes(o)} aria-invalid={error ? true : undefined} onChange={(e) => toggle(o, e.target.checked)} />}
             <span>{o}</span>
           </label>
         ))}
@@ -205,7 +209,7 @@ function CustomField({ field, value, error, onChange }: { field: BookingField; v
           );
         }
         if (type === "multiemail") {
-          return <MultiEmailInput {...p} {...placeholderProp} emails={list} onEmails={onChange} />;
+          return <MultiEmailInput {...p} {...placeholderProp} emails={list} onEmails={onChange} draft={draft} onDraft={onDraft} />;
         }
         const inputType = ({ email: "email", phone: "tel", url: "url", number: "number" } as Record<string, string>)[type] ?? "text";
         return <input {...p} {...placeholderProp} type={inputType} maxLength={inputType === "number" ? undefined : 2000} className="twc-input" value={text} onChange={(e) => onChange(e.target.value)} />;
@@ -244,20 +248,52 @@ export function BookingSummary({ title, lengthInMinutes, start, timeZone, end }:
   );
 }
 
-export function BookingForm({ type, start, timeZone, business, onBooked, onSlotTaken }: {
-  type: PublicEventType; start: string; timeZone: string; business?: string;
+/**
+ * What a booker has typed (`drafts`: a multi-email box's words as typed, comma and all) and where her booking stands.
+ * The flow holds it all, so a slot that goes away (taken, or another day or time picked) loses nothing she typed and
+ * can't unlock a booking still on its way (audit A-38).
+ */
+export type BookingDetails = { name: string; email: string; notes: string; guests: string[]; answers: Record<string, Answer>; drafts: Record<string, string> };
+const NO_DETAILS: BookingDetails = { name: "", email: "", notes: "", guests: [], answers: {}, drafts: {} };
+type Phase = "idle" | "sending" | "booked";
+function useBookingState() {
+  const [details, setDetails] = React.useState(NO_DETAILS);
+  const [phase, setPhase] = React.useState<Phase>("idle");
+  // A ref beside the state, since two presses can land before the state re-renders.
+  const latch = React.useRef<Phase>("idle");
+  // Kept with the flow, so a send that fails after another time was picked still says so on the form now open.
+  const [problem, setProblem] = React.useState("");
+  return { details, setDetails, phase, setPhase, latch, problem, setProblem };
+}
+export type BookingState = ReturnType<typeof useBookingState>;
+
+export function BookingForm({ type, start, timeZone, business, state, onBooked, onSlotTaken }: {
+  type: PublicEventType; start: string; timeZone: string; business?: string; state?: BookingState;
   onBooked: (booking: { uid: string; seatUid: string | null }) => void; onSlotTaken: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [name, setName] = React.useState("");
-  const [email, setEmail] = React.useState("");
-  const [notes, setNotes] = React.useState("");
-  const [guests, setGuests] = React.useState<string[]>([]);
-  const [answers, setAnswers] = React.useState<Record<string, Answer>>({});
+  const own = useBookingState();
+  const { details, setDetails: set, phase, setPhase, latch, problem, setProblem } = state ?? own;
+  const { name, email, notes, guests, answers, drafts } = details;
+  const setName = (value: string) => set((d) => ({ ...d, name: value }));
+  const setEmail = (value: string) => set((d) => ({ ...d, email: value }));
+  const setNotes = (value: string) => set((d) => ({ ...d, notes: value }));
+  const setGuests = (value: string[]) => set((d) => ({ ...d, guests: value }));
+  const setAnswers = (next: (a: Record<string, Answer>) => Record<string, Answer>) => set((d) => ({ ...d, answers: next(d.answers) }));
+  const setDraft = (slug: string, text: string) => set((d) => ({ ...d, drafts: { ...d.drafts, [slug]: text } }));
   const [errors, setErrors] = React.useState<Record<string, string>>({});
-  const [problem, setProblem] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
+  // One booking per flow: a second press while one is on its way, or after it has booked (the page is still moving to
+  // the booking's own), sends nothing, even from a form opened again for another time meanwhile.
+  const busy = phase === "sending";
+  const booked = phase === "booked";
+  // Each refused check moves focus to the first field it marked, instead of leaving it on the button.
+  const form = React.useRef<HTMLFormElement>(null);
+  const [checks, setChecks] = React.useState(0);
+  React.useEffect(() => {
+    if (checks) form.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus();
+  }, [checks]);
   const submit = async () => {
+    if (latch.current !== "idle") return;
     const next: Record<string, string> = {};
     for (const f of type.fields) {
       const value = answers[f.slug];
@@ -269,23 +305,30 @@ export function BookingForm({ type, start, timeZone, business, onBooked, onSlotT
     setErrors(all);
     if (!checked.ok || Object.keys(all).length) {
       setProblem("Please fix the highlighted fields.");
+      setChecks((n) => n + 1);
       return;
     }
     setProblem("");
-    setBusy(true);
+    latch.current = "sending";
+    setPhase("sending");
+    let result: Awaited<ReturnType<typeof sendBooking>>;
     try {
-      const booked = await sendBooking({ ...checked.value, ...(business ? { business } : {}) });
-      void invalidateCal(queryClient);
-      onBooked(booked);
+      result = await sendBooking({ ...checked.value, ...(business ? { business } : {}) });
     } catch (error) {
+      latch.current = "idle";
+      setPhase("idle");
       setProblem(messageOf(error));
       if (error instanceof CalRequestError && error.code === "SLOT_TAKEN") onSlotTaken();
-    } finally {
-      setBusy(false);
+      return;
     }
+    // Booked: nothing after this point opens the form again, even if it throws.
+    latch.current = "booked";
+    setPhase("booked");
+    void invalidateCal(queryClient);
+    onBooked(result);
   };
   return (
-    <form noValidate aria-label="Your details" className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+    <form ref={form} noValidate aria-label="Your details" className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <FormField label="Your name" required error={errors.name}>
         {(p) => <input {...p} className="twc-input" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />}
       </FormField>
@@ -293,14 +336,16 @@ export function BookingForm({ type, start, timeZone, business, onBooked, onSlotT
         {(p) => <input {...p} type="email" className="twc-input" autoComplete="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />}
       </FormField>
       {type.fields.map((f) => (
-        <CustomField key={f.slug} field={f} value={answers[f.slug]} error={errors[f.slug]} onChange={(value) => setAnswers((a) => ({ ...a, [f.slug]: value }))} />
+        <CustomField key={f.slug} field={f} value={answers[f.slug]} error={errors[f.slug]} onChange={(value) => setAnswers((a) => ({ ...a, [f.slug]: value }))}
+          draft={drafts[f.slug]} onDraft={(text) => setDraft(f.slug, text)}
+        />
       ))}
       <FormField label="Notes" error={errors.notes}>
         {(p) => <textarea {...p} className="twc-input" maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />}
       </FormField>
       {type.guestsAllowed && <GuestFields guests={guests} onChange={setGuests} error={errors.guests} />}
       <p role="status" aria-live="polite" className={problem ? "twc-error" : "sr-only"}>{busy ? "Booking…" : problem}</p>
-      <button type="submit" className="twc-btn w-fit" disabled={busy}>{busy ? "Booking…" : "Confirm booking"}</button>
+      <button type="submit" className="twc-btn w-fit" disabled={busy || booked}>{busy ? "Booking…" : booked ? "Booked" : "Confirm booking"}</button>
     </form>
   );
 }
@@ -309,23 +354,27 @@ export function BookingForm({ type, start, timeZone, business, onBooked, onSlotT
 export function BookingFlow({ type, business }: { type: PublicEventType; business?: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [timeZone, setTimeZone] = React.useState("America/New_York");
+  // The visitor's own zone, known before the first slot read: none is asked for in a stand-in zone (audit A-38).
+  const [timeZone, setTimeZone] = React.useState<string | null>(null);
   React.useEffect(() => setTimeZone(browserTimeZone()), []);
   const [slot, setSlot] = React.useState<string | null>(null);
+  const booking = useBookingState();
   const [taken, setTaken] = React.useState(false);
   const form = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { if (slot) form.current?.scrollIntoView?.({ block: "nearest" }); }, [slot]);
   return (
     <div className="flex flex-col gap-8">
-      <BookingSummary title={type.title} lengthInMinutes={type.lengthInMinutes} start={slot} timeZone={timeZone} />
+      <BookingSummary title={type.title} lengthInMinutes={type.lengthInMinutes} start={slot} timeZone={timeZone ?? "UTC"} />
       {taken && <p role="alert" className="twc-notice twc-notice--danger">That time was just taken. Please pick another.</p>}
-      <SlotChooser eventTypeId={type.id} timeZone={timeZone} onTimeZone={setTimeZone} slot={slot} onSlot={(s) => { setSlot(s); if (s) setTaken(false); }} business={business} />
-      {slot && (
+      {timeZone ? (
+        <SlotChooser eventTypeId={type.id} timeZone={timeZone} onTimeZone={setTimeZone} slot={slot} onSlot={(s) => { setSlot(s); if (s) setTaken(false); }} business={business} />
+      ) : <p role="status" className="text-sb-muted">Loading times…</p>}
+      {slot && timeZone && (
         <div ref={form} className="max-w-140">
           <h2 className="twc-h3 mb-4">Your details</h2>
           <BookingForm
-            type={type} start={slot} timeZone={timeZone} business={business}
-            onSlotTaken={() => { setSlot(null); setTaken(true); void queryClient.invalidateQueries({ queryKey: ["cal", "slots"] }); }}
+            type={type} start={slot} timeZone={timeZone} business={business} state={booking}
+            onSlotTaken={() => { setSlot(null); setTaken(true); booking.setProblem(""); void queryClient.invalidateQueries({ queryKey: ["cal", "slots"] }); }}
             onBooked={({ uid, seatUid }) => void navigate({
               to: "/booking/$uid", params: { uid },
               search: { ...(seatUid ? { seat: seatUid } : {}), confirmed: 1, ...(business ? { business } : {}) },
