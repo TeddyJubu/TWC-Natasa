@@ -88,7 +88,9 @@ describe("every write has a card", () => {
 describe("people", () => {
   it("a status change names the application or the member, the status now and after, and that no email goes", async () => {
     expect(await cardFor("review_application", { id: APP, status: "approved" })).toMatchObject({
-      target: "Application from Pia Applicant <pia.applies@x.test>", rows: [{ label: "Status", before: "pending", after: "approved" }], emails: null,
+      target: "Application from Pia Applicant <pia.applies@x.test>", emails: null,
+      // The decision reaches her profile too, while it is pending.
+      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her membership, Pia Pending <pia@x.test>", before: "pending", after: "approved" }],
       notes: ["No email is sent by this change.", "Her profile’s blank fields are filled from this application, as a private draft."],
     });
     expect(await cardFor("set_member_status", { id: PIA, status: "declined" })).toMatchObject({
@@ -127,6 +129,7 @@ describe("people", () => {
     expect(nameAfterApproval()).toBe("");
     db.prepare("update profiles set application_draft_at = null where id = ?").run(PIA);
     db.prepare("update applications set status = 'pending' where id = ?").run(APP);
+    db.prepare("update profiles set status = 'pending' where id = ?").run(PIA);
     expect(nameAfterApproval()).toBe("Pia Again");
   });
 

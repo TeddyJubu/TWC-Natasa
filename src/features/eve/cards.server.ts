@@ -192,7 +192,13 @@ export const CARDS = {
       const id = idOf(i.id, "application");
       const a = applicationRow(db, id);
       const status = statusOf(i.status);
-      return card(applicationLabel(a), [{ label: "Status", before: a.status, after: status }], { notes: [
+      // reviewApplication gives her profile the same decision while it is pending or declined, never once approved.
+      const profile = a.status !== status && a.user_id ? memberRow(db, a.user_id) : null;
+      const moves = profile && profile.status !== "approved" && profile.status !== status;
+      return card(applicationLabel(a), [
+        { label: "Status", before: a.status, after: status },
+        ...(profile && moves ? [{ label: `Her membership, ${who(profile.name, profile.email)}`, before: profile.status, after: status }] : []),
+      ], { notes: [
         a.status === status ? "It already has this status: nothing changes." : NO_EMAIL,
         a.status !== status && status === "approved" && a.user_id && draftNote(db, a.user_id, id, (source) => (source === "this" ? "this application" : "her newest approved application, not this one")),
       ] });
