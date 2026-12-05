@@ -39,10 +39,21 @@ describe.each(["bun.lock", "eve/bun.lock"])("%s", (path) => {
   it("names no host at all", () => expect(lockfile).not.toContain("://"));
 });
 
+// A registry for everything (`registry = …`), one per scope (bunfig's `[install.scopes]`, .npmrc's
+// `@scope:registry=`) or any address at all. A machine's own settings (`~/.bunfig.toml`, `~/.npmrc`, the
+// environment) are outside the repository and outside this test.
+const REDIRECTS = /registry|scopes|:\/\//i;
+
 describe("the default registry", () => {
-  it("is not pointed elsewhere by a tracked install setting", () => {
+  it.each([
+    ["a registry", '[install]\nregistry = "https://cache.example/npm/"'],
+    ["a scope's registry", '[install.scopes]\nmyorg = { token = "$TOKEN", url = "cache.example" }'],
+    ["an .npmrc scope", "@myorg:registry=https://cache.example/npm/"],
+  ])("would be redirected by %s", (_, setting) => expect(setting).toMatch(REDIRECTS));
+
+  it("is not pointed elsewhere by a tracked install setting, for every package or for one scope", () => {
     for (const path of ["bunfig.toml", "eve/bunfig.toml", ".npmrc", "eve/.npmrc"]) {
-      if (existsSync(path)) expect(readFileSync(path, "utf8"), path).not.toMatch(/registry/i);
+      if (existsSync(path)) expect(readFileSync(path, "utf8"), path).not.toMatch(REDIRECTS);
     }
   });
 });
