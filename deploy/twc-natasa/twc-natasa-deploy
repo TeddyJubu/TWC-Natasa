@@ -84,9 +84,10 @@ site may be down: README \"Rollback\"."
   fi
   echo "$remote_sha" > "$FAILED_SHA_FILE"
   echo "deploy of $remote_sha FAILED at: $1" >&2
-  # The copy of the live database and a release that will never run are not kept.
+  # The copy of the live database is not kept, nor a release that never ran (a failed gate or rehearsal). One that
+  # ran stays until the next good deploy prunes it, so it can still be started by hand.
   rm -f "$STATE_DIR"/rehearsal.db*
-  if [[ -n $release && $(readlink "$RELEASES/current" || true) != "$release" ]]; then
+  if [[ -n $release && -z $restarted ]]; then
     rm -rf "$release"; git -C "$REPO" worktree prune || true
   fi
   "$ALERT" "Deploy of ${remote_sha:0:7} failed: $1" <<EOF || echo "the failure email did not go out" >&2

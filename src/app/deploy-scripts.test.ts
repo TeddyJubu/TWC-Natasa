@@ -328,7 +328,8 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(current()).toBe(join(dir, "releases", OLD));
     // The start limit a crash loop may have used up is reset before the previous release starts.
     expect(calls("systemctl")).toEqual(["restart twc-natasa.service", "--no-pager --full status twc-natasa.service", "reset-failed twc-natasa.service", "restart twc-natasa.service"]);
-    expect(releases()).toEqual(["current", OLD]);
+    // The release that ran stays until the next good deploy, so it can still be started by hand.
+    expect(releases()).toEqual([SHA, "current", OLD]);
     expect(state("deployed-sha")).toBeNull();
     expect(state("failed-sha")).toBe(SHA);
     const mail = log("alert");
@@ -387,8 +388,10 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(r.status).toBe(1);
     expect(current()).toBe(join(dir, "releases", OLD));
     expect(log("alert")).toContain(`The site was switched back to the previous release, ${OLD}, and restarted; it answers again.`);
-    expect(releases()).toEqual(["current", OLD]);
+    expect(releases()).toEqual([SHA, "current", OLD]);
+    expect(calls("systemctl")).toEqual(["reset-failed twc-natasa.service", "restart twc-natasa.service", "reset-failed twc-natasa.service", "restart twc-natasa.service"]);
     expect(state("deployed-sha")).toBeNull();
+    expect(state("failed-sha")).toBe(SHA);
   });
 
   it("removes a release whose gate failed", () => {
