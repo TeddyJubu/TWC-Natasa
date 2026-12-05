@@ -328,6 +328,8 @@ In this order; each step is done (and its check passes) before the next. Steps 1
      `permissions-policy`, `referrer-policy`, `x-content-type-options`, `strict-transport-security: max-age=31536000`,
      and no `x-robots-tag`; the same for `/about`. `/members` redirects to `/directory` with `x-robots-tag: noindex`.
    - `curl -sI https://thewomenscollective.club/` has no `x-robots-tag`.
+   - `curl -sI 'https://new.thewomenscollective.club/review?t=x'` (and `/spotlight?t=x`) gives `cache-control: private, no-store`
+     and `x-robots-tag: noindex`; `/robots.txt` no longer disallows either, so crawlers can read that header.
    - A hashed file from the page (`curl -sI https://new.thewomenscollective.club/assets/<name>.js`) has
      `cache-control: public, max-age=31536000, immutable`.
    - `curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip, br' https://new.thewomenscollective.club/ | grep -i content-encoding`
