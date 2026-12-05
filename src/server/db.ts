@@ -52,23 +52,34 @@ export function getDb(): DB {
 // Connections on which tx() itself holds the open transaction.
 const ours = new WeakSet<DB>();
 
+/** Makes an async callback a type error: its return type becomes `never`. */
+type Sync<T> = T & (T extends PromiseLike<unknown> ? never : unknown);
+
+// The type refuses an async callback; this refuses one that got past it (a cast, plain JS). Its rejection is
+// handled here, so what it does after its first `await` can't end the process as an unhandled rejection.
+function sync<T>(result: T): T {
+  if (!(result instanceof Promise)) return result;
+  result.catch(() => undefined);
+  throw new TypeError("tx(): fn must be synchronous; an awaited callback would commit before its writes");
+}
+
 /**
  * Runs `fn` in one transaction: the one way the app opens one. `fn` is synchronous, so no other request runs
- * inside it (one that returns a promise is refused: it would commit at its first `await`), and a nested call joins it. A transaction tx() did not open is never joined: it belongs to code that
+ * inside it (one that returns a promise is a type error, and refused if it runs: it would commit at its first
+ * `await`), and a nested call joins it. A transaction tx() did not open is never joined: it belongs to code that
  * holds it across an `await` (a library on this connection), and a write that joined it would be committed or rolled
  * back with someone else's work. `end: "rollback"` runs everything and keeps nothing (an import's dry run).
  */
-export function tx<T>(db: DB, fn: () => T, end: "commit" | "rollback" = "commit"): T {
+export function tx<T>(db: DB, fn: () => Sync<T>, end: "commit" | "rollback" = "commit"): T {
   if (ours.has(db)) {
     if (end === "rollback") throw new Error("tx(): a dry run can't be nested in another transaction");
-    return fn();
+    return sync(fn());
   }
   if (db.isTransaction) throw new Error("tx(): a transaction it did not open is already open on this connection");
   db.exec("begin immediate");
   ours.add(db);
   try {
-    const result = fn();
-    if (result instanceof Promise) throw new TypeError("tx(): fn must be synchronous; an awaited callback would commit before its writes");
+    const result = sync(fn());
     db.exec(end);
     return result;
   } catch (error) {

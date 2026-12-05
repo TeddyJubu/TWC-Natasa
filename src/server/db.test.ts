@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NEIGHBORHOOD_SEED } from "@/features/neighborhoods/queries";
 import { migrate, openDb, tx } from "./db";
 
@@ -180,9 +180,27 @@ describe("database", () => {
     const db = openDb(":memory:");
     const before = one<{ last: number }>(db, "select last from catalogue_seq").last;
     const later = async () => { db.prepare("update catalogue_seq set last = 60").run(); await Promise.resolve(); };
+    // @ts-expect-error an async callback does not typecheck
     expect(() => tx(db, later)).toThrow(/synchronous/);
     expect(db.isTransaction).toBe(false);
     expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(before);
+    // @ts-expect-error nor does one inside another transaction
+    expect(() => tx(db, () => tx(db, later))).toThrow(/synchronous/);
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(before);
+  });
+
+  it("a refused callback that fails after its await doesn't become an unhandled rejection", async () => {
+    const db = openDb(":memory:");
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const failsLater = (async () => { await Promise.resolve(); throw new Error("after the await"); }) as unknown as () => void;
+      expect(() => tx(db, failsLater)).toThrow(/synchronous/);
+      await new Promise((done) => setTimeout(done, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
   });
 
   it("tx can run everything and keep nothing, for a dry run, but never inside another transaction", () => {
