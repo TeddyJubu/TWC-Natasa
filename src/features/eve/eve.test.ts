@@ -5,7 +5,7 @@ import type { Ctx } from "@/server/context.server";
 import { isPinOpen } from "@/server/pin-open";
 import { saveAdminForm } from "@/features/forms/forms.server";
 import { EVE_OPERATIONS } from "./catalog.server";
-import { CARD_CHANGED, decideProposal, eveCatalog, listProposals, propose, proxyEve, redact, shapeRead, signEveToken, SESSION_AUDIENCE, TOOL_AUDIENCE, toolRequest, verifyEveToken } from "./eve.server";
+import { CARD_CHANGED, countMessage, decideProposal, eveCatalog, listProposals, propose, proxyEve, redact, resetSessionSweep, shapeRead, signEveToken, SESSION_AUDIENCE, sweepOldSessions, TOOL_AUDIENCE, toolRequest, uncountMessage, verifyEveToken } from "./eve.server";
 import { isSitePath, safeCssColor, safeCssKey, safeHref, safeImage } from "./genui/safe";
 
 const SECRET = "s".repeat(40);
@@ -342,18 +342,77 @@ describe("the browser's proxy to Eve", () => {
     // Stop still reaches her conversation, and another admin has her own day.
     expect((await proxyEve(as(ADMIN), post("v1/session/session-cap/cancel"), "v1/session/session-cap/cancel")).status).toBe(200);
     expect((await proxyEve(as(OTHER_ADMIN), post("v1/session"), "v1/session")).status).toBe(200);
-    // Yesterday's count is not today's.
-    db.prepare("update eve_usage set day = '2000-01-01'").run();
+    // Yesterday's count is not today's, and a day past the 30 kept is dropped.
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    db.prepare("update eve_usage set day = ? where actor_id = ?").run(yesterday, ADMIN);
+    db.prepare("insert into eve_usage (actor_id, day, messages) values (?, '2000-01-01', 5)").run(OTHER_ADMIN);
     expect((await proxyEve(as(ADMIN), post("v1/session/session-cap"), "v1/session/session-cap")).status).toBe(200);
+    expect(db.prepare("select messages from eve_usage where actor_id = ? and day = ?").get(ADMIN, yesterday)).toEqual({ messages: 2 });
     expect((db.prepare("select count(*) as n from eve_usage where day = '2000-01-01'").get() as { n: number }).n).toBe(0);
+  });
+
+  it("gives a message back on the day it was counted, and only when Eve didn't take it (audit A-37)", async () => {
+    const before = Date.parse("2027-01-15T23:59:59Z");
+    expect(countMessage(db, ADMIN, 5, before)).toBe("2027-01-15");
+    expect(countMessage(db, ADMIN, 5, before + 2_000)).toBe("2027-01-16");
+    uncountMessage(db, ADMIN, "2027-01-15");
+    expect(db.prepare("select day, messages from eve_usage where actor_id = ? order by day").all(ADMIN)).toEqual([{ day: "2027-01-15", messages: 0 }, { day: "2027-01-16", messages: 1 }]);
+
+    const today = () => (db.prepare("select messages from eve_usage where actor_id = ? and day = ?").get(OTHER_ADMIN, new Date().toISOString().slice(0, 10)) as { messages: number } | undefined)?.messages ?? 0;
+    // Stopped while Eve was being asked: it may have reached her, so it stays counted.
+    const stop = new AbortController();
+    vi.stubGlobal("fetch", vi.fn(async () => { stop.abort(); throw new DOMException("Stopped.", "AbortError"); }));
+    const stopped = new Request("http://app.test/api/eve/v1/session", { method: "POST", body: "{}", headers: { "content-length": "2" }, signal: stop.signal });
+    expect((await proxyEve(as(OTHER_ADMIN), stopped, "v1/session")).status).toBe(502);
+    expect(today()).toBe(1);
+    // Eve not answering at all gives it back.
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
+    expect((await proxyEve(as(OTHER_ADMIN), post("v1/session"), "v1/session")).status).toBe(502);
+    expect(today()).toBe(1);
+    // A body that never arrives is never counted.
+    const broken = new Request("http://app.test/api/eve/v1/session", {
+      method: "POST", headers: { "content-length": "2" }, duplex: "half",
+      body: new ReadableStream({ start(controller) { controller.error(new Error("gone")); } }),
+    } as RequestInit);
+    expect((await proxyEve(as(OTHER_ADMIN), broken, "v1/session")).status).not.toBe(200);
+    expect(today()).toBe(1);
   });
 
   it("a conversation 30 days old takes no more messages, so none is kept longer (audit A-37)", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ sessionId: "session-old" })));
     await proxyEve(as(ADMIN), post("v1/session"), "v1/session");
     db.prepare("update eve_sessions set created_at = ? where session_id = 'session-old'").run(new Date(Date.now() - 31 * 86_400_000).toISOString());
+    const network = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ ok: true }));
+    vi.stubGlobal("fetch", network);
     expect((await proxyEve(as(ADMIN), post("v1/session/session-old"), "v1/session/session-old")).status).toBe(410);
-    expect((await proxyEve(as(ADMIN), post("v1/session/session-old/cancel"), "v1/session/session-old/cancel")).status).toBe(200);
+    // Ended at Eve, as its owner, and forgotten here.
+    expect(network.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([["http://eve.invalid/eve/v1/session/session-old/end", "POST"]]);
+    expect(db.prepare("select * from eve_sessions where session_id = 'session-old'").get()).toBeUndefined();
+    expect((await proxyEve(as(ADMIN), post("v1/session/session-old/cancel"), "v1/session/session-old/cancel")).status).toBe(404);
+  });
+
+  it("ends every conversation past 30 days, at most once an hour, keeping one Eve couldn't end (audit A-37)", async () => {
+    const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
+    db.prepare("insert into eve_sessions (session_id, actor_id, created_at) values ('old-a', ?, ?), ('old-b', ?, ?), ('new-c', ?, ?)").run(ADMIN, old, OTHER_ADMIN, old, ADMIN, new Date().toISOString());
+    const network = vi.fn(async (url: string) => (url.includes("old-b") ? new Response("{}", { status: 503 }) : new Response("{}", { status: 409 })));
+    vi.stubGlobal("fetch", network);
+    resetSessionSweep();
+    await sweepOldSessions(db, "s".repeat(32));
+    expect(network.mock.calls.map(([url]) => url).sort()).toEqual(["http://eve.invalid/eve/v1/session/old-a/end", "http://eve.invalid/eve/v1/session/old-b/end"]);
+    expect(db.prepare("select session_id from eve_sessions order by session_id").all()).toEqual([{ session_id: "new-c" }, { session_id: "old-b" }]);
+    await sweepOldSessions(db, "s".repeat(32));
+    expect(network).toHaveBeenCalledTimes(2);
+    resetSessionSweep();
+  });
+
+  it("lets an admin end her own conversation, uncounted, and no one else's", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ sessionId: "session-mine" })));
+    await proxyEve(as(ADMIN), post("v1/session"), "v1/session");
+    const counted = () => db.prepare("select sum(messages) as n from eve_usage").get();
+    const before = counted();
+    expect((await proxyEve(as(ADMIN), post("v1/session/session-mine/end"), "v1/session/session-mine/end")).status).toBe(200);
+    expect(counted()).toEqual(before);
+    expect((await proxyEve(as(OTHER_ADMIN), post("v1/session/session-mine/end"), "v1/session/session-mine/end")).status).toBe(404);
   });
 
   it("says so when Eve isn't set up", async () => {

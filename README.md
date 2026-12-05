@@ -709,11 +709,13 @@ Owner's answer, 2026-12-05 (audit A-37): a daily cap per admin, and conversation
   counts them in `eve_usage` and answers 429 past the cap. A message Eve didn't take is not counted, and Stop is
   never counted. To change the cap, set `EVE_DAILY_MESSAGES=<n>` in `/etc/twc-natasa/app.env` and
   `systemctl restart twc-natasa.service`. *Undo:* remove the line and restart.
-- **A ceiling per conversation.** One conversation stops and asks once it has spent 400,000 new input or 40,000
-  output tokens (`limits.sessionUsage` in `eve/agent/agent.ts`).
-- **Retention.** A conversation ends a day after its last message (`sessionTimeoutMs`), and Eve then deletes its run
-  data (`experimental.workflow.retention: 0`). The app sends no message to a conversation older than 30 days; the
-  chat starts a new one instead. **Check once after the first deploy that has this:** run
+- **A ceiling per conversation.** Once one conversation has spent 400,000 new input or 40,000 output tokens in all
+  (`limits.sessionUsage` on `total` in `eve/agent/agent.ts`), Eve pauses with a budget prompt. The chat can't
+  answer it: it ends the conversation, says so, and the next message starts a new one.
+- **Retention.** A conversation ends a day after its last message (`sessionTimeoutMs`), and Eve then requests
+  deletion of its run data (`experimental.workflow.retention: 0`). The app ends any conversation older than 30 days:
+  on its next message (which then goes to a new one, the chat saying Eve doesn't see the earlier messages), and in a
+  sweep at most once an hour from any admin's chat, which also catches one nobody returns to. **Check once after the first deploy that has this:** run
   `du -sh /opt/twc-natasa/eve/.eve/.workflow-data` now and again two days after a test conversation. If it never
   shrinks, the Workflow World on the server doesn't delete, and a sweep is needed. Report that; don't delete files by
   hand while Eve runs.

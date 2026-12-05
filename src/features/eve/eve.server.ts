@@ -25,9 +25,11 @@ const MAX_PAGE = 50;
 const messages = rateLimit(40, 10 * 60_000);
 /** Messages one admin may send Eve in a UTC day, unless EVE_DAILY_MESSAGES says otherwise (audit A-37). */
 export const DAILY_MESSAGES = 100;
-/** A conversation older than this is not continued: a new one starts, so none is kept past 30 days (Eve deletes a
- * conversation's run data when it ends, a day after its last message). */
+/** A conversation older than this is ended at Eve and forgotten here, and a new one starts (Eve requests deletion of
+ * a conversation's run data when it ends: at its end, after a day without a message, or here). */
 export const SESSION_MAX_AGE_MS = 30 * 86_400_000;
+const SWEEP_EVERY_MS = 60 * 60_000;
+let lastSweep = 0;
 const USAGE_DAYS = 30;
 
 export function dailyMessageCap(env: Record<string, string | undefined> = process.env): number {
@@ -35,20 +37,43 @@ export function dailyMessageCap(env: Record<string, string | undefined> = proces
   return Number.isInteger(n) && n > 0 ? n : DAILY_MESSAGES;
 }
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-/** Counts one message for today, unless the admin has reached the cap; false then. */
-export function countMessage(db: DB, actorId: string, cap = dailyMessageCap(), now = Date.now()): boolean {
+/** Counts one message for today, unless the admin has reached the cap: the day it was counted on, or null then. */
+export function countMessage(db: DB, actorId: string, cap = dailyMessageCap(), now = Date.now()): string | null {
+  const day = dayOf(now);
   return tx(db, () => {
     db.prepare("delete from eve_usage where day < ?").run(dayOf(now - USAGE_DAYS * 86_400_000));
-    const used = (db.prepare("select messages from eve_usage where actor_id = ? and day = ?").get(actorId, dayOf(now)) as { messages: number } | undefined)?.messages ?? 0;
-    if (used >= cap) return false;
-    db.prepare("insert into eve_usage (actor_id, day, messages) values (?, ?, 1) on conflict (actor_id, day) do update set messages = messages + 1").run(actorId, dayOf(now));
-    return true;
+    const used = (db.prepare("select messages from eve_usage where actor_id = ? and day = ?").get(actorId, day) as { messages: number } | undefined)?.messages ?? 0;
+    if (used >= cap) return null;
+    db.prepare("insert into eve_usage (actor_id, day, messages) values (?, ?, 1) on conflict (actor_id, day) do update set messages = messages + 1").run(actorId, day);
+    return day;
   });
 }
-/** Gives back the message counted for today: Eve didn't take it. */
-export function uncountMessage(db: DB, actorId: string, now = Date.now()): void {
-  db.prepare("update eve_usage set messages = messages - 1 where actor_id = ? and day = ? and messages > 0").run(actorId, dayOf(now));
+/** Gives back a message counted on `day` (the day `countMessage` gave, even past midnight): Eve didn't take it. */
+export function uncountMessage(db: DB, actorId: string, day: string): void {
+  db.prepare("update eve_usage set messages = messages - 1 where actor_id = ? and day = ? and messages > 0").run(actorId, day);
 }
+
+/** Ends one conversation at Eve, as its owner. True once Eve has ended it, or says it was no longer active. */
+async function endSession(sessionId: string, actorId: string, secret: string): Promise<boolean> {
+  const ended = await fetch(`${eveUrl()}/eve/v1/session/${encodeURIComponent(sessionId)}/end`, {
+    method: "POST", body: JSON.stringify({ reason: "30 days old" }),
+    headers: { authorization: `Bearer ${signEveToken(actorId, SESSION_AUDIENCE, secret)}`, "content-type": "application/json" },
+  }).catch(() => null);
+  return !!ended && (ended.ok || ended.status === 409);
+}
+/**
+ * Ends every conversation past its 30 days and forgets it here (audit A-37), so one nobody returns to, or one paused
+ * at its usage ceiling, is not kept longer. At most once an hour, from any admin's chat; a failed end is tried again.
+ */
+export async function sweepOldSessions(db: DB, secret: string, now = Date.now()): Promise<void> {
+  if (now - lastSweep < SWEEP_EVERY_MS) return;
+  lastSweep = now;
+  const old = db.prepare("select session_id, actor_id from eve_sessions where created_at < ?").all(new Date(now - SESSION_MAX_AGE_MS).toISOString()) as { session_id: string; actor_id: string }[];
+  for (const { session_id, actor_id } of old) {
+    if (await endSession(session_id, actor_id, secret)) db.prepare("delete from eve_sessions where session_id = ?").run(session_id);
+  }
+}
+export const resetSessionSweep = () => { lastSweep = 0; };
 const toolCalls = rateLimit(240, 10 * 60_000);
 
 /** The shared secret, or null while Eve isn't set up (the assistant then says so and nothing else changes). */
@@ -296,7 +321,7 @@ export async function toolRequest(db: DB, request: Request): Promise<Response> {
   });
 }
 
-const SESSION_PATH = /^v1\/session(?:\/([\w-]{1,128})(?:\/(stream|cancel))?)?$/;
+const SESSION_PATH = /^v1\/session(?:\/([\w-]{1,128})(?:\/(stream|cancel|end))?)?$/;
 
 /** The admin's browser to the Eve service: admin-only, one conversation per owner, and only the chat routes. */
 export async function proxyEve(c: Ctx, request: Request, path: string): Promise<Response> {
@@ -312,29 +337,33 @@ export async function proxyEve(c: Ctx, request: Request, path: string): Promise<
     if (sessionId) {
       const owner = c.db.prepare("select actor_id, created_at from eve_sessions where session_id = ?").get(sessionId) as { actor_id: string; created_at: string } | undefined;
       if (owner?.actor_id !== me.id) throw new AccessError("Not found.", 404);
-      // A message to a conversation past its 30 days is refused; the chat then starts a new one (eve-llm.ts).
+      // A message to a conversation past its 30 days ends it; the chat then starts a new one (eve-llm.ts).
       if (method === "POST" && !action && Date.now() - Date.parse(owner.created_at) > SESSION_MAX_AGE_MS) {
+        if (await endSession(sessionId, me.id, secret)) c.db.prepare("delete from eve_sessions where session_id = ?").run(sessionId);
         throw new HttpError("This conversation is 30 days old, so Eve starts a new one.", 410);
       }
     }
+    void sweepOldSessions(c.db, secret).catch(() => undefined);
     let body: string | undefined;
-    let counted = false;
+    let counted: string | null = null;
     if (method === "POST") {
       checkSize(request, MAX_MESSAGE_BYTES);
       if (!action && !messages(me.id)) throw new HttpError("That’s a lot of messages. Try again in a few minutes.", 429);
+      body = await request.text();
       if (!action) {
         const cap = dailyMessageCap();
-        if (!countMessage(c.db, me.id, cap)) throw new HttpError(`That’s today’s ${cap} messages to Eve. She’s back at midnight UTC.`, 429);
-        counted = true;
+        counted = countMessage(c.db, me.id, cap);
+        if (!counted) throw new HttpError(`That’s today’s ${cap} messages to Eve. She’s back at midnight UTC.`, 429);
       }
-      body = await request.text();
     }
     const search = new URL(request.url).search;
     const upstream = await fetch(`${eveUrl()}/eve/${path}${action === "stream" ? search : ""}`, {
       method, body, signal: request.signal,
       headers: { authorization: `Bearer ${signEveToken(me.id, SESSION_AUDIENCE, secret)}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     }).catch(() => null);
-    if (counted && !upstream?.ok) uncountMessage(c.db, me.id);
+    // Given back only when Eve refused it, or never answered and the admin didn't stop it: a stopped request may
+    // still have reached Eve, so its message stays counted.
+    if (counted && (upstream ? !upstream.ok : !request.signal.aborted)) uncountMessage(c.db, me.id, counted);
     if (!upstream) return refusal(new HttpError("Eve isn’t answering right now.", 502));
     const started = upstream.headers.get("x-eve-session-id")?.trim();
     let text: string | null = null;
