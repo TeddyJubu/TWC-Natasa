@@ -153,10 +153,18 @@ describe("admin reviews", () => {
   it("Mark handled on an id that matches no review says so (404) and changes nothing", () => {
     const token = tokenOf(mintReviewLink(as(ADMIN), { member_id: BEA }).url);
     submitReview(as(null), { token, ...answers() });
+    const stored = () => db.prepare("select * from member_reviews order by id").all();
+    const before = stored();
     let refusal: { message: string; status?: number } | undefined;
     try { markReviewDone(as(ADMIN), { id: "no-such-review" }); } catch (error) { refusal = { message: (error as Error).message, status: (error as { status?: number }).status }; }
     expect(refusal).toEqual({ message: "We couldn’t find that review. It may have been removed; reload the page.", status: 404 });
+    expect(stored()).toEqual(before);
     expect(adminReviews(as(ADMIN))).toHaveLength(1);
+    // Marking a handled review again matches the row, so it is not a missing one.
+    const [review] = adminReviews(as(ADMIN));
+    markReviewDone(as(ADMIN), { id: review!.id });
+    markReviewDone(as(ADMIN), { id: review!.id });
+    expect(stored()).toEqual(before.map((row) => ({ ...(row as object), status: "done" })));
   });
 });
 

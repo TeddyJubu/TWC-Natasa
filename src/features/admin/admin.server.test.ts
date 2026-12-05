@@ -75,6 +75,8 @@ describe("a write to an id that matches no row says so (404) and changes nothing
     expect(db.prepare("select slug, name, color, sort_order, active from neighborhoods order by slug").all()).toEqual(before);
     createNeighborhood(admin(), { slug: "test-hood", name: "Test Hood", color: "#123456", sort_order: 90 });
     updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood", color: "#654321", sort_order: 90, active: false });
+    // Saving the same values again matches the row, so it is not a missing one.
+    updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood", color: "#654321", sort_order: 90, active: false });
     expect(db.prepare("select color, active from neighborhoods where slug = 'test-hood'").get()).toEqual({ color: "#654321", active: 0 });
     db.prepare("delete from neighborhoods where slug = 'test-hood'").run();
   });
