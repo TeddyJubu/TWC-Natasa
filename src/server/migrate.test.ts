@@ -10,15 +10,20 @@ const ledger = (db: DatabaseSync) => db.prepare("select version, name, sha256 fr
 const tables = (db: DatabaseSync) => db.prepare("select name from sqlite_master where type = 'table' order by name").all().map((r) => (r as { name: string }).name);
 
 /** A scratch folder holding the repository's migrations, to add to or change. */
+const scratch: string[] = [];
 function folder() {
   const dir = mkdtempSync(join(tmpdir(), "twc-migrations-"));
+  scratch.push(dir);
   for (const name of readdirSync(MIGRATIONS_DIR)) copyFileSync(join(MIGRATIONS_DIR, name), join(dir, name));
   return dir;
 }
 const LAST = readMigrations().length;
 const next = (n = 1) => String(LAST + n).padStart(4, "0");
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 describe("the migration folder (no database: the deploy gate's tests stop a bad set before a restart)", () => {
   const listed = readFileSync(new URL("../../db/migrations.sha256", import.meta.url), "utf8").trim().split("\n").map((line) => {
@@ -94,6 +99,24 @@ describe("migrate", () => {
     expect(version(db)).toBe(LAST + 2);
   });
 
+  it("refuses a ledger row with no file when the database is not newer than the folder", () => {
+    const db = openDb(":memory:");
+    db.prepare("insert into schema_migrations (version, name, sha256, applied_at) values (?, ?, ?, ?)").run(LAST + 1, `${next()}_gone.sql`, "0".repeat(64), "2026-12-05");
+    expect(() => migrate(db)).toThrow(`${next()}_gone.sql is in the database's ledger but not in the folder`);
+  });
+
+  it("baseline with an empty folder: records nothing, logs the rollback and returns", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma user_version = 3");
+    const dir = mkdtempSync(join(tmpdir(), "twc-migrations-"));
+    scratch.push(dir);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(() => migrate(db, dir)).not.toThrow();
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/user_version 3, newer than this code's last migration 0/));
+    expect(ledger(db)).toEqual([]);
+  });
+
   it("baseline: with an empty ledger, records every file up to user_version as it is and runs none of them", () => {
     const db = openDb(":memory:");
     db.exec("drop table schema_migrations");
@@ -109,6 +132,7 @@ describe("migrate", () => {
     const db = new DatabaseSync(":memory:");
     db.exec("pragma foreign_keys = on");
     const dir = mkdtempSync(join(tmpdir(), "twc-migrations-"));
+    scratch.push(dir);
     for (const m of readMigrations().slice(0, 25)) copyFileSync(join(MIGRATIONS_DIR, m.name), join(dir, m.name));
     migrate(db, dir);
     db.exec("drop table schema_migrations");

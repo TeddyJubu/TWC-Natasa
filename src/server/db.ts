@@ -56,7 +56,8 @@ export function migrate(db: DB, dir = MIGRATIONS_DIR): void {
     version integer primary key, name text not null unique, sha256 text not null, applied_at text not null
   ) strict`);
   const current = Number((db.prepare("pragma user_version").get() as { user_version: number }).user_version);
-  const ledger = db.prepare("select version, name, sha256 from schema_migrations order by version").all() as LedgerRow[];
+  const readLedger = () => db.prepare("select version, name, sha256 from schema_migrations order by version").all() as LedgerRow[];
+  let ledger = readLedger();
   const record = db.prepare("insert into schema_migrations (version, name, sha256, applied_at) values (?, ?, ?, ?)");
 
   if (ledger.length === 0 && current > 0) {
@@ -65,14 +66,16 @@ export function migrate(db: DB, dir = MIGRATIONS_DIR): void {
       for (const m of known) record.run(m.version, m.name, m.sha256, now());
     });
     console.warn(`[migrate] baseline: recorded ${known.length} migrations up to user_version ${current}`);
-    return migrate(db, dir);
+    ledger = readLedger();
   }
+
+  const newest = migrations.at(-1)?.version ?? 0;
 
   const byVersion = new Map(migrations.map((m) => [m.version, m]));
   for (const row of ledger) {
     const file = byVersion.get(row.version);
     if (!file) {
-      if (row.version > migrations.length) continue;
+      if (row.version > newest && row.version <= current) continue;
       throw new Error(`migrations: ${row.name} is in the database's ledger but not in the folder`);
     }
     if (file.name !== row.name) throw new Error(`migrations: ${file.name} has the number of ${row.name}, which the database already ran`);
@@ -82,7 +85,6 @@ export function migrate(db: DB, dir = MIGRATIONS_DIR): void {
   const missed = migrations.find((m) => m.version <= current && !applied.has(m.version));
   if (missed) throw new Error(`migrations: ${missed.name} is at or below user_version ${current} but the database never ran it`);
 
-  const newest = migrations.at(-1)?.version ?? 0;
   if (current > newest) {
     console.error(`[migrate] the database is at user_version ${current}, newer than this code's last migration ${newest}: running nothing`);
     return;
