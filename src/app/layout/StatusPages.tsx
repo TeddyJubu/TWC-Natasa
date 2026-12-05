@@ -62,7 +62,7 @@ export function NotFound() {
   );
 }
 
-export function ErrorPage({ error, reset }: ErrorComponentProps) {
+export function ErrorPage({ error, reset, bare }: ErrorComponentProps & { bare?: boolean }) {
   const router = useRouter();
   React.useEffect(() => {
     console.error("[route] render failed", error);
@@ -72,6 +72,7 @@ export function ErrorPage({ error, reset }: ErrorComponentProps) {
       script="something went wrong"
       title="That page didn’t load."
       intro="Something on our side tripped up. Try again, or head home and pick up from there."
+      bare={bare}
     >
       <>
         <button

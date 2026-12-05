@@ -596,8 +596,9 @@ Admins can't be created from the app; the first one is added by hand, once:
 
 ## CI
 
-`.github/workflows/check.yml` runs on pull requests and on every push, `main` included (each commit on `main` keeps its
-own result): `bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
+`.github/workflows/check.yml` runs on pull requests and on every push to `main` (each commit on `main` keeps its own
+result); a branch is checked through its pull request only, so the required check "typecheck, lint, test, build" runs
+once per head and no cancelled duplicate blocks the merge: `bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
 
 The built-server suite (`bun run test:built`, `test-built/`) starts the build the way production runs it
 (`node server.mjs`, `NODE_ENV=production`, a scratch `DATA_DIR`, random secrets) and checks over HTTP what the unit tests

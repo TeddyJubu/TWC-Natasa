@@ -133,6 +133,13 @@ describe("the built server", () => {
       expect(failed.headers.get("cache-control")).toBe("private, no-store");
     });
 
+    it("the redirect off a trailing slash keeps a link's token out of every cache", async () => {
+      const response = await request(server, "/review/?t=not-a-real-token");
+      expect(response.status).toBe(308);
+      expect(response.headers.get("location")).toBe("/review?t=not-a-real-token");
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+    });
+
     it("an ordinary page is not made private", async () => {
       const response = await request(server, "/about");
       expect(response.status).toBe(200);
