@@ -183,6 +183,20 @@ describe("people", () => {
     expect((await decideProposal(ctx(), same.id, "confirm", same.seen)).outcome).toEqual({ text: "Rosa Member’s membership already was declined, so nothing changed. No email was sent.", ok: true });
   });
 
+  it("an application sent signed out from a verified account's address shows her membership moving with it", async () => {
+    const signedOut = "10000000-0000-4000-8000-000000000004";
+    db.prepare("insert into applications (id, user_id, email, full_name, answers, status) values (?, null, 'PIA@x.test', 'Pia Signed Out', '{}', 'pending')").run(signedOut);
+    const shown = await cardFor("review_application", { id: signedOut, status: "approved" });
+    expect(shown).toMatchObject({
+      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her membership, Pia Pending <pia@x.test>", before: "pending", after: "approved" }],
+      notes: expect.arrayContaining(["It was sent signed out from her account’s address, so it is linked to her account first."]),
+    });
+    // The card was read with the claim rolled back: nothing is linked until Confirm.
+    expect(db.prepare("select user_id from applications where id = ?").get(signedOut)).toEqual({ user_id: null });
+    expect((await decideProposal(ctx(), shown.id, "confirm", shown.seen)).ok).toBe(true);
+    expect(db.prepare("select status from profiles where id = ?").get(PIA)).toEqual({ status: "approved" });
+  });
+
   it("a member's newest application is never one closed as a duplicate", async () => {
     db.prepare("insert into applications (id, user_id, email, full_name, answers, status, created_at, closed_as, closed_at) values ('10000000-0000-4000-8000-000000000003', ?, 'pia.dupe@x.test', 'Pia Dupe', '{}', 'pending', ?, 'duplicate', ?)").run(PIA, future(1), future(1));
     expect(await cardFor("set_member_status", { id: PIA, status: "approved" })).toMatchObject({

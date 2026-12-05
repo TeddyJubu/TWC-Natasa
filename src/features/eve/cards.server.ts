@@ -10,6 +10,7 @@ import { tx } from "@/server/db";
 import { bad, isObject } from "@/server/validate";
 import { LOGGED_ACTION_KINDS, validateNeighborhood } from "@/features/admin/format";
 import * as admin from "@/features/admin/admin.server";
+import { accountFor } from "@/features/members/claim";
 import * as cal from "@/features/cal/cal.server";
 import { formatRange } from "@/features/cal/time";
 import { checkEvent, checkRsvp, RSVP_PLACE_NAME, type CheckResult, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
@@ -303,20 +304,28 @@ export const CARDS = {
     // approveAndWelcome's own database step: nothing for an application already approved, else reviewApplication.
     rehearse: (c, i) => (i.status === "approved" && applicationRow(c.db, idOf(i.id, "application")).status === "approved" ? null : admin.reviewApplication(c, i)),
     keys: ["id", "status"],
-    describe: ({ db }, i) => {
+    describe: (c, i) => {
+      const { db } = c;
       const id = idOf(i.id, "application");
       const a = applicationRow(db, id);
       const status = statusOf(i.status);
-      // reviewApplication gives her profile the same decision while it is pending or declined, never once approved.
-      const profile = a.status !== status && a.user_id ? memberRow(db, a.user_id) : null;
-      const moves = profile && profile.status !== "approved" && profile.status !== status;
+      // Sent signed out by a verified account, it is linked to that account first (claimForAccount), and her profile
+      // can take the claim's outcome as well as this decision: what it becomes is read from the decision rolled back.
+      const owner = a.status !== status ? a.user_id ?? accountFor(db, a.email) ?? null : null;
+      const profile = owner ? memberRow(db, owner) : null;
+      const becomes = owner ? tx(db, () => {
+        admin.reviewApplication(c, { id, status });
+        return (db.prepare("select status from profiles where id = ?").get(owner) as { status: string }).status;
+      }, "rollback") : null;
+      const moves = profile && becomes !== profile.status;
       // approveAndWelcome writes the welcome to this application's address only when this approval is new.
       const welcome = a.status !== status && status === "approved";
       return card(applicationLabel(a), [
         { label: "Status", before: a.status, after: status },
-        ...(profile && moves ? [{ label: `Her membership, ${who(profile.name, profile.email)}`, before: profile.status, after: status }] : []),
+        ...(profile && moves && becomes ? [{ label: `Her membership, ${who(profile.name, profile.email)}`, before: profile.status, after: becomes }] : []),
       ], { emails: welcome ? `${who(a.name, a.email)}: the welcome email, with a link to create her account` : "", notes: [
         a.status === status ? "It already has this status: nothing changes." : !welcome && NO_EMAIL,
+        owner && !a.user_id && "It was sent signed out from her account’s address, so it is linked to her account first.",
         a.status !== status && status === "approved" && a.user_id && draftNote(db, a.user_id, id, (source) => (source === "this" ? "this application" : "her newest approved application, not this one")),
       ] });
     },
@@ -338,7 +347,7 @@ export const CARDS = {
         // setMemberStatus gives her newest application the same decision.
         ...(changed && newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: status }] : []),
       ], { emails: welcome && newest ? `${who(newest.name, newest.email)}: the welcome email, with a link to create her account` : "", notes: [
-        !changed ? "She already has this status: nothing changes." : welcome ? !newest && "She has no application on file, so no welcome email is sent and she isn’t told." : NO_EMAIL,
+        !changed ? "She already has this status: nothing changes." : welcome ? !newest && "She has no application on file that isn’t closed as a duplicate, so no welcome email is sent and she isn’t told." : NO_EMAIL,
         changed && status === "approved" && newest && draftNote(db, id, newest.id, () => "her newest application"),
       ] });
     },
