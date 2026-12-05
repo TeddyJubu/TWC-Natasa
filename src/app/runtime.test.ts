@@ -26,6 +26,10 @@ describe("node runtime", () => {
     expect(server.indexOf("pinGate(request)")).toBeLessThan(server.indexOf("staticMiddleware("));
     // The body limit answers before anything that could read a body, the PIN form included, and gets the headers.
     expect(server.indexOf("bodyLimit(request)")).toBeGreaterThan(server.indexOf("withSecurityHeaders(await next())"));
+    // The door answers before every check that decides on a path, so each one and the router read the same path
+    // (src/server/canonical.ts), and its 400 gets the headers.
+    expect(server.indexOf("canonicalPath(request)")).toBeGreaterThan(server.indexOf("withSecurityHeaders(await next())"));
+    expect(server.indexOf("canonicalPath(request)")).toBeLessThan(server.indexOf("bodyLimit(request)"));
     expect(server.indexOf("bodyLimit(request)")).toBeLessThan(server.indexOf("pinGate(request)"));
     expect(server).toContain("maxRequestBodySize: MAX_BODY");
   });
