@@ -1,5 +1,6 @@
-import { createCsrfMiddleware, createStart } from "@tanstack/react-start";
+import { createCsrfMiddleware, createServerOnlyFn, createStart } from "@tanstack/react-start";
 import { securityHeadersMiddleware } from "@/app/security-headers";
+import { trustedOrigins } from "@/server/config";
 
 // Defining a start instance replaces Start's default request middleware, so its CSRF check for server
 // functions is restated here, extended to every request that can change something: any method other than GET, HEAD
@@ -16,7 +17,15 @@ export const CSRF_EXEMPT = /^\/api\/(auth(\/.*)?|eve-tools\/*)$/i;
 export const csrfChecked = ({ handlerType, pathname, request }: { handlerType: string; pathname: string; request: Request }): boolean =>
   handlerType === "serverFn" || API_ROUTES.test(pathname) || (!SAFE_METHODS.has(request.method.toUpperCase()) && !CSRF_EXEMPT.test(pathname));
 
-export const csrfMiddleware = createCsrfMiddleware({ filter: csrfChecked });
+/**
+ * An Origin the CSRF check accepts when the browser sent no `Sec-Fetch-Site` (Safari before 16.4): APP_URL's
+ * (src/server/config.ts), not the request's own. Behind Cloudflare and Caddy a request arrives on the bridge
+ * listener's `http://172.18.0.1:8788`, which no browser sends as its Origin, so Start's default refused every form and
+ * function from such a browser. Never srvx's `trustProxy` instead: any container on the bridge could then name the host.
+ */
+export const trustedOrigin = createServerOnlyFn((origin: string) => trustedOrigins().includes(origin));
+
+export const csrfMiddleware = createCsrfMiddleware({ filter: csrfChecked, origin: (origin: string) => trustedOrigin(origin) });
 
 // Headers first, so they also land on a CSRF 403.
 export const startInstance = createStart(() => ({
