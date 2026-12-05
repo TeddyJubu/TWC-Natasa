@@ -3,6 +3,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import { HttpError } from "@/server/request";
 import { submitApplication } from "@/features/applications/applications.server";
+import { sampleApplication } from "@/features/applications/fixtures";
 import { mintReviewLink, openReview, submitReview } from "@/features/member-links/member-links.server";
 import {
   CLOSED_DEFAULT, adminFormsState, assertFormOpen, publicFormState, setMembershipFormOpen,
@@ -69,9 +70,11 @@ describe("setMembershipFormOpen", () => {
 });
 
 describe("an application's area", () => {
-  const apply = (neighborhood: string, area?: string) => submitApplication(as(null), {
-    email: "rosa@x.test", fullName: "Rosa", neighborhood, answers: area ? { area } : {},
-  });
+  const apply = (neighborhood: string, area?: string) => {
+    const application = sampleApplication("rosa@x.test", { neighborhood, answers: { area } });
+    if (area === undefined) delete application.answers.area;
+    return submitApplication(as(null), application);
+  };
 
   it("takes any typed neighborhood under a real area, and refuses an unknown area", () => {
     apply("Woodside", "Queens");
@@ -80,19 +83,17 @@ describe("an application's area", () => {
     expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 2 });
   });
 
-  it("still takes an application from a page opened before areas existed", () => {
-    apply("Greenpoint");
-    expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 1 });
+  it("refuses one with no area: the form always sends the area of its link (audit A-24)", () => {
+    expect(() => apply("Greenpoint")).toThrow(/choose your area/);
+    expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 0 });
   });
 });
 
 describe("an application's signing date", () => {
-  const apply = (date: unknown) => submitApplication(as(null), {
-    email: "rosa@x.test", fullName: "Rosa", neighborhood: "", answers: { date },
-  });
+  const apply = (date: unknown) => submitApplication(as(null), sampleApplication("rosa@x.test", { answers: { date: date as string } }));
 
   it.each(["61123-11-08", "2026-02-30", "11/08/2026", "1999-01-01", 20261108])("refuses %s and stores nothing", (date) => {
-    expect(() => apply(date)).toThrow(/Invalid date/);
+    expect(() => apply(date)).toThrow(/today’s date/);
     expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 0 });
   });
 
@@ -105,9 +106,7 @@ describe("an application's signing date", () => {
 describe("closed POSTs store nothing", () => {
   it("refuses a closed application", () => {
     setMembershipFormOpen(as(ADMIN), { kind: "application", open: false, message: "Not taking applications." });
-    expect(() => submitApplication(as(null), {
-      email: "rosa@x.test", fullName: "Rosa", neighborhood: "", answers: {},
-    })).toThrow(/Not taking applications/);
+    expect(() => submitApplication(as(null), sampleApplication("rosa@x.test"))).toThrow(/Not taking applications/);
     expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 0 });
   });
 

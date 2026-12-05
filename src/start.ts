@@ -1,4 +1,5 @@
 import { createCsrfMiddleware, createServerOnlyFn, createStart } from "@tanstack/react-start";
+import { refusalAdapter } from "@/app/refusal";
 import { securityHeadersMiddleware } from "@/app/security-headers";
 import { trustedOrigins } from "@/server/config";
 
@@ -30,4 +31,6 @@ export const csrfMiddleware = createCsrfMiddleware({ filter: csrfChecked, origin
 // Headers first, so they also land on a CSRF 403.
 export const startInstance = createStart(() => ({
   requestMiddleware: [securityHeadersMiddleware, csrfMiddleware],
+  // A refusal crosses with its status and code; Start's own plugin would send its message alone.
+  serializationAdapters: [refusalAdapter],
 }));

@@ -10,6 +10,7 @@ import { openDb, type DB } from "./db";
 import type { Ctx } from "./context.server";
 import { mediaFile, serveMedia, writeMedia } from "./media";
 import { directory, intros, memberPage, ownProfile, removeLogo, saveProfile, uploadImage } from "@/features/members/members.server";
+import { NAME_MAX } from "@/features/members/profile-name";
 import { viewer } from "@/features/auth/viewer.server";
 import { bookHeadshot } from "@/features/events/events.server";
 import {
@@ -17,6 +18,8 @@ import {
   listMemberEvents, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, saveAdminEvent, saveEventType, setMemberRsvp, setMemberWaitlist,
 } from "@/features/cal/cal.server";
 import { submitApplication } from "@/features/applications/applications.server";
+import { sampleApplication } from "@/features/applications/fixtures";
+import { NOT_FROM_THE_FORM } from "@/features/applications/schema";
 import { listNeighborhoods } from "@/features/neighborhoods/neighborhoods.server";
 import { receiveMessage } from "@/features/contact/contact.server";
 import {
@@ -55,7 +58,7 @@ const status = (who: string) => get<{ status: string }>("select status from prof
 const app = (email: string) => get<{ id: string; user_id: string | null; status: string; reviewed_at: string | null; reviewed_by: string | null }>(
   "select * from applications where email = ?", email);
 const apply = (who: string | null, email: string, fullName: string, extra: Record<string, unknown> = {}) =>
-  submitApplication(as(who), { email, fullName, neighborhood: "", answers: {}, ...extra });
+  submitApplication(as(who), { ...sampleApplication(email, { fullName }), ...extra });
 const throwsAccess = (fn: () => unknown) => expect(fn).toThrow(/sign in|only|can’t change/i);
 const CAL_KEY = "CAL_API_KEY";
 // The Cal functions are async; their guards run first, so a refusal never reaches the network.
@@ -121,9 +124,9 @@ describe("access rules (ported from the RLS checks)", () => {
     apply(null, "new@x.test", "New Applicant");
     expect(app("new@x.test").user_id).toBeNull();
   });
-  it("anon cannot link an application to a user", () => {
-    apply(null, "x@x.test", "X", { user_id: B });
-    expect(app("x@x.test").user_id).toBeNull();
+  it("anon cannot link an application to a user: a key the form doesn't send is refused, and nothing is stored", () => {
+    expect(() => apply(null, "x@x.test", "X", { user_id: B })).toThrow(NOT_FROM_THE_FORM);
+    expect(app("x@x.test")).toBeUndefined();
   });
   it("anon sees no portraits", () => expect(allFiles.filter((f) => sees(null, f))).toEqual([]));
 
@@ -182,6 +185,13 @@ describe("access rules (ported from the RLS checks)", () => {
   it("website must be http(s)", () => expect(() => saveProfile(as(B), { website: "javascript:alert(1)" })).toThrow(/CHECK/));
   it("bio is capped at 400 characters", () => expect(() => saveProfile(as(B), { bio: "x".repeat(401) })).toThrow(/CHECK/));
   it("neighborhood must be a known one", () => expect(() => saveProfile(as(B), { neighborhood: "Atlantis" })).toThrow(/FOREIGN KEY/));
+  it("her name can't be emptied or overrun, and is stored trimmed", () => {
+    for (const full_name of ["", "   ", 5]) expect(() => saveProfile(as(B), { full_name })).toThrow("Please add your name.");
+    expect(() => saveProfile(as(B), { full_name: "x".repeat(NAME_MAX + 1) })).toThrow(/under 120 characters/);
+    expect(saveProfile(as(B), { full_name: "  Bea Ortiz " }).full_name).toBe("Bea Ortiz");
+    expect(saveProfile(as(B), { full_name: "🌸".repeat(NAME_MAX) }).full_name).toBe("🌸".repeat(NAME_MAX));
+    saveProfile(as(B), { full_name: "Bea" });
+  });
   it("card colour is one of the palette", () => {
     expect(saveProfile(as(B), { card_color: "rose" }).card_color).toBe("rose");
     expect(() => saveProfile(as(B), { card_color: "red; drop table" as never })).toThrow();
@@ -354,8 +364,8 @@ describe("access rules (ported from the RLS checks)", () => {
     expect(app("forged-by@x.test")).toMatchObject({ status: "declined", reviewed_by: A });
   });
   it("anon cannot pre-fill reviewed_by", () => {
-    apply(null, "forged@x.test", "Forged", { reviewed_by: A, status: "approved", reviewed_at: now() });
-    expect(app("forged@x.test")).toMatchObject({ reviewed_by: null, status: "pending", reviewed_at: null });
+    expect(() => apply(null, "forged@x.test", "Forged", { reviewed_by: A, status: "approved", reviewed_at: now() })).toThrow(NOT_FROM_THE_FORM);
+    expect(app("forged@x.test")).toBeUndefined();
   });
 
   // Admin data joins profiles to applications; only admins get rows back.
@@ -408,7 +418,8 @@ describe("access rules (ported from the RLS checks)", () => {
   });
   it("authenticated insert cannot pre-fill reviewed_by", () => {
     reviewApplication(as(A), { id: app("declined@x.test").id, status: "declined" });
-    apply(id("15"), "pendingpeer@x.test", "Pending Peer", { user_id: A, reviewed_by: A });
+    expect(() => apply(id("15"), "pendingpeer@x.test", "Pending Peer", { user_id: A, reviewed_by: A })).toThrow(NOT_FROM_THE_FORM);
+    apply(id("15"), "pendingpeer@x.test", "Pending Peer");
     expect(app("pendingpeer@x.test")).toMatchObject({ user_id: id("15"), reviewed_by: null });
   });
   it("an application declined before sign-up declines the profile on confirmation", () => {
@@ -598,7 +609,7 @@ describe("access rules (ported from the RLS checks)", () => {
   const inboxed = (email: string) => get<{ status: string } | undefined>("select status from inbox_messages where email = ?", email);
   it("anon can send a contact message and a partnership inquiry", async () => {
     await receiveMessage(anon(), "contact", { name: "Vi", email: "vi@x.test", topic: "Press", message: "Hi", consent: true });
-    await receiveMessage(anon(), "partnership", { name: "Jo", email: "jo@x.test", collaboration_type: "host", message: "Hi", consent: true });
+    await receiveMessage(anon(), "partnership", { name: "Jo", email: "jo@x.test", business: "Jo’s Bakery", collaboration_type: "host", message: "Hi", consent: true });
     expect([inboxed("vi@x.test")?.status, inboxed("jo@x.test")?.status]).toEqual(["new", "new"]);
   });
   it("a sender cannot set a message's status or kind", async () => {
@@ -672,7 +683,7 @@ describe("membership form switches", () => {
     throwsAccess(() => setMembershipFormOpen(as(B), { kind: "application", open: false }));
     setMembershipFormOpen(as(A), { kind: "application", open: false, message: "Closed by admin." });
     expect(publicFormState(anon(), { kind: "application" }).closed).toBe("Closed by admin.");
-    expect(() => submitApplication(anon(), { email: "closed@x.test", fullName: "X", neighborhood: "", answers: {} })).toThrow(/Closed by admin/);
+    expect(() => submitApplication(anon(), sampleApplication("closed@x.test"))).toThrow(/Closed by admin/);
     setMembershipFormOpen(as(A), { kind: "application", open: true });
   });
 });

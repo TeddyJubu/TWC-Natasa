@@ -65,10 +65,9 @@
 .twc-fsec__body { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 @media (max-width: 1100px) { .twc-fsec { grid-template-columns: minmax(0, 1fr); } }
 
-/* /join's progress: a white bar with an ink rule, flush under the sticky header above 1100px (its 81px lockup plus 18px
-   and 16px padding, twc.css), and at the very top below that, where the header scrolls away */
-.twc-fprogress { position: sticky; top: 0; z-index: 30; margin-bottom: var(--twc-space-24); padding: 12px 0; background: var(--color-sb-paper); border-bottom: var(--twc-border-hairline) solid var(--color-sb-ink); }
-@media (min-width: 1101px) { .twc-fprogress { top: 115px; } }
+/* /join's progress: a white bar with an ink rule, flush under the sticky header above 1100px, full or compact
+   (--twc-header-h, twc.css), and at the very top below that, where the header scrolls away */
+.twc-fprogress { position: sticky; top: var(--twc-header-h); z-index: 30; margin-bottom: var(--twc-space-24); padding: 12px 0; background: var(--color-sb-paper); border-bottom: var(--twc-border-hairline) solid var(--color-sb-ink); }
 
 /* Canvas error-state-shake: a field or alert shakes once as it turns wine */
 @keyframes twc-shake {

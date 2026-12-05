@@ -151,7 +151,7 @@ describe("POST /api/forms/<slug>", () => {
 
   it("refuses a second answer from the same email when the form asks for one per email", async () => {
     await send("salon-rsvp", { answers: good });
-    expect(await send("salon-rsvp", { answers: { ...good, email: " ROSA@x.test " } })).toEqual({ status: 409, body: { error: DUPLICATE } });
+    expect(await send("salon-rsvp", { answers: { ...good, email: " ROSA@x.test " } })).toEqual({ status: 409, body: { error: DUPLICATE, code: "CONFLICT" } });
     expect(rows()).toHaveLength(1);
   });
 
@@ -161,9 +161,9 @@ describe("POST /api/forms/<slug>", () => {
   });
 
   it("refuses a closed form (410), an unknown one (404) and bad answers (400)", async () => {
-    expect(await send("old-survey", { answers: { feedback: "Hi" } })).toEqual({ status: 410, body: { error: "This survey has closed. Thank you to everyone who answered." } });
+    expect(await send("old-survey", { answers: { feedback: "Hi" } })).toEqual({ status: 410, body: { error: "This survey has closed. Thank you to everyone who answered.", code: "CLOSED" } });
     expect((await send("nope", { answers: good })).status).toBe(404);
-    expect(await send("salon-rsvp", { answers: { ...good, coming: "perhaps" } })).toEqual({ status: 400, body: { error: "Please choose one of the options for “Are you coming?”." } });
+    expect(await send("salon-rsvp", { answers: { ...good, coming: "perhaps" } })).toEqual({ status: 400, body: { error: "Please choose one of the options for “Are you coming?”.", code: "BAD_REQUEST" } });
     expect((await send("salon-rsvp", [])).status).toBe(400);
     expect(rows()).toEqual([]);
   });
@@ -496,7 +496,7 @@ describe("schedule, answer limit and confirmation (0015)", () => {
     expect((await answer("a@x.test")).status).toBe(204);
     expect((await answer("b@x.test")).status).toBe(204);
     expect(salon().state).toBe("full");
-    expect(await answer("c@x.test")).toEqual({ status: 410, body: { error: FULL } });
+    expect(await answer("c@x.test")).toEqual({ status: 410, body: { error: FULL, code: "CLOSED" } });
     expect(rows()).toHaveLength(2);
   });
 

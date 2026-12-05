@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "./db";
 import { subscribeIfConsented, type Optin } from "./beehiiv";
 import { missedOptIns, newsletterConsent, optInApplicant, submitApplication } from "@/features/applications/applications.server";
+import { sampleApplication } from "@/features/applications/fixtures";
 
 const utm = { source: "nbwc.site", medium: "membership", campaign: "membership-optin" };
 const optin = (extra: Partial<Optin> = {}): Optin => ({ email: "Rosa@X.test ", name: "Rosa Diaz", consent: true, utm, ...extra });
@@ -116,16 +117,18 @@ describe("newsletterConsent (applications)", () => {
 });
 
 describe("applying", () => {
-  const apply = (answers: Record<string, unknown>, email = "new@x.test") => optInApplicant(db, submitApplication({ db, actor: null }, { email, fullName: "New", answers }));
+  const apply = (answers: Record<string, unknown>, email = "new@x.test") =>
+    optInApplicant(db, submitApplication({ db, actor: null }, sampleApplication(email, { fullName: "New", answers }))!);
 
   it("subscribes the applicant who opted in, and only that applicant", async () => {
     await apply({ newsletter: { subscribe: true, emailConsent: true } });
     await apply({ newsletter: { subscribe: false } }, "no@x.test");
-    await apply({ newsletter: { subscribe: true } }, "half@x.test");
+    // Asked for the newsletter without ticking its consent: the form's check refuses it, so nothing is stored or sent.
+    expect(() => apply({ newsletter: { subscribe: true } }, "half@x.test")).toThrow(/unsubscribe/);
     await apply({}, "silent@x.test");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string).email).toBe("new@x.test");
-    expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 4 });
+    expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 3 });
   });
 
   it("keeps the application when Beehiiv throws", async () => {
@@ -143,14 +146,15 @@ describe("applying", () => {
 
 describe("missedOptIns (backfill after the keys were missing)", () => {
   const yes = { newsletter: { subscribe: true, emailConsent: true } };
-  const store = (email: string, answers: Record<string, unknown>) => submitApplication({ db, actor: null }, { email, fullName: email, answers });
+  const store = (email: string, answers: Record<string, unknown>) => submitApplication({ db, actor: null }, sampleApplication(email, { fullName: email, answers }))!;
 
   it("lists site opt-ins never recorded, once per address; skips no-consent, imported and already-known rows", async () => {
     vi.stubEnv("BEEHIIV_API_KEY", ""); // the keys were missing: the opt-in went nowhere and recorded nothing
     await optInApplicant(db, store("Lost@x.test", yes));
     store("lost@x.test", yes);
-    store("no@x.test", { newsletter: { subscribe: true } });
-    store("old@x.test", { ...yes, legacy: { id: "crm-1" } });
+    store("no@x.test", { newsletter: { subscribe: false } });
+    // An imported application: the import writes it, with its legacy id (the form never sends one).
+    db.prepare("insert into applications (email, full_name, answers) values ('old@x.test', 'old@x.test', ?)").run(JSON.stringify({ ...yes, legacy: { id: "crm-1" } }));
     store("known@x.test", yes);
     db.prepare("insert into newsletter_subscribers (legacy_id, email, source, consent) values ('newsletter-1', 'known@x.test', 'beehiiv', null)").run();
     expect(missedOptIns(db).map((s) => s.email)).toEqual(["Lost@x.test"]);

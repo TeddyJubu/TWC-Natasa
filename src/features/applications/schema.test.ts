@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { GUIDELINES, areaOfPlace, isSigningDate, parseApplication } from "./schema";
+import { GUIDELINES, areaOfPlace, checkApplication, isSigningDate, parseApplication } from "./schema";
 
 // The fixture's signing date must stay inside the one-year window whenever this runs.
 beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-23T12:00:00Z") }); });
@@ -52,6 +52,11 @@ describe("areaOfPlace", () => {
 });
 
 describe("parseApplication", () => {
+  it("builds what the server's check accepts as sent, over JSON", () => {
+    const parsed = parseApplication(formData());
+    expect(checkApplication(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
+  });
+
   it("records the area of the link, and names that area when its question is left empty", () => {
     expect(parseApplication(formData({ area: "queens", neighborhood: "Astoria" })).answers.area).toBe("Queens");
     expect(() => parseApplication(formData({ area: "nope" }))).toThrow(/choose your area/i);

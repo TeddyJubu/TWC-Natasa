@@ -199,10 +199,10 @@ describe("AppNav", () => {
 
   it("keeps the compact header's full height in the flow, above 1100px only", () => {
     const css = readFileSync(resolve(process.cwd(), "src/app/twc.css"), "utf8");
-    const block = css.slice(css.indexOf("@media (min-width: 1101px) {"));
-    // 18 + 81 + 16 = 115px full; 10 + 40 + 10 = 60px compact; the 55px margin makes up the difference.
-    expect(block).toMatch(/^@media \(min-width: 1101px\) \{[^@]*\.twc-header--compact \{ padding-block: 10px; margin-bottom: 55px;/);
-    expect(css).toMatch(/\.twc-header__mark \{ display: none;[^}]*height: 40px;/);
+    const block = css.slice(css.indexOf("@media (min-width: 1101px) {", css.indexOf("/* Compact header")));
+    // The margin makes up the difference between the full and the compact height (sticky-header.test.ts checks both).
+    expect(block).toMatch(/^@media \(min-width: 1101px\) \{[^@]*\.twc-header--compact \{ padding-block: var\(--twc-header-pad-compact\); margin-bottom: calc\(var\(--twc-header-full\) - var\(--twc-header-compact\)\);/);
+    expect(css).toMatch(/\.twc-header__mark \{ display: none;[^}]*height: var\(--twc-header-mark\);/);
     expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.twc-header \{ transition: none; \}/);
   });
 

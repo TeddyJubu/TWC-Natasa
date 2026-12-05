@@ -2,6 +2,7 @@
 // code (the *.server.ts modules) starts with one of requireSession / requireMember / requireAdmin, or takes an
 // optional actor where anonymous visitors are allowed. Tests call these with a fixed actor.
 import type { DB } from "./db.ts";
+import { codeFor } from "./errors.ts";
 
 /** The signed-in account behind a request, or null for an anonymous visitor. */
 export type Actor = { id: string; email: string } | null;
@@ -11,9 +12,12 @@ export type SignedIn = NonNullable<Actor>;
 export class AccessError extends Error {
   // A plain field, not a parameter property, so scripts load this under Node's strip-only TypeScript.
   readonly status: 401 | 403 | 400 | 404 | 409;
-  constructor(message: string, status: 401 | 403 | 400 | 404 | 409 = 403) {
+  /** A fixed code for the client (errors.ts); the status's own unless given. */
+  readonly code: string;
+  constructor(message: string, status: 401 | 403 | 400 | 404 | 409 = 403, code: string = codeFor(status)) {
     super(message);
     this.status = status;
+    this.code = code;
     this.name = "AccessError";
   }
 }
