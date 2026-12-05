@@ -90,19 +90,34 @@ describe("/auth", () => {
   // Audit A-50: Better Auth's client rejects when the request never gets an answer (offline, or its chunk is gone
   // after a deploy). Every call gives the button back and says so, never the sign-in failure's words.
   it.each([
-    ["log in", /^log in$/i, () => auth.signIn.email, false],
-    ["send reset link", /send reset link/i, () => auth.requestPasswordReset, true],
-  ] as const)("a call that gets no answer (%s) gives the button back and says it couldn't reach the server", async (_, button, fn, forgot) => {
+    ["log in", /^log in$/i, () => auth.signIn.email, "signin"],
+    ["create account", /^create account$/i, () => auth.signUp.email, "signup"],
+    ["send reset link", /send reset link/i, () => auth.requestPasswordReset, "forgot"],
+  ] as const)("a call that gets no answer (%s) gives the button back and says it couldn't reach the server", async (_, button, fn, mode) => {
     fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    search.mockReturnValue(mode === "signup" ? { mode: "signup" } : {});
     renderWithQueries(<Page />);
-    if (forgot) fireEvent.click(screen.getByRole("button", { name: /forgot password/i }));
+    if (mode === "forgot") fireEvent.click(screen.getByRole("button", { name: /forgot password/i }));
+    if (mode === "signup") fill(/name/i, "Rosa Diaz");
     fill(/email/i, "a@x.test");
-    if (!forgot) fill(/password/i, "pass-word-1");
+    if (mode !== "forgot") fill(/^password/i, "pass-word-1");
     submit(button);
     expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t reach the server/);
     const again = screen.getByRole("button", { name: button });
     expect(again.hasAttribute("disabled")).toBe(false);
     expect(again.getAttribute("aria-busy")).toBeNull();
+    // The connection failed, not her answers: no field is marked invalid.
+    expect(screen.getByLabelText(/email/i).getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("Google that gets no answer says it couldn't reach the server", async () => {
+    vi.stubEnv("VITE_GOOGLE_AUTH", "true");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    auth.signIn.social.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderWithQueries(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: /continue with google/i }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t reach the server/);
   });
 
   it("clears the error when switching to forgot-password mode", async () => {

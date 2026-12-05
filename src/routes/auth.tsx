@@ -174,7 +174,7 @@ function AuthPage() {
   const field = (id: string, label: string, input: React.InputHTMLAttributes<HTMLInputElement>, extra?: React.ReactNode, hint?: string) => (
     <div className="twc-field">
       {extra ? <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><label htmlFor={id} className="twc-label">{label}</label>{extra}</div> : <label htmlFor={id}>{label}</label>}
-      <input id={id} name={id} required className="twc-input" aria-invalid={error ? true : undefined}
+      <input id={id} name={id} required className="twc-input" aria-invalid={error && error !== UNREACHABLE_TEXT ? true : undefined}
         aria-describedby={[hint && `${id}-hint`, errorId].filter(Boolean).join(" ") || undefined} {...input} />
       {hint && <span id={`${id}-hint`} className="twc-hint">{hint}</span>}
     </div>

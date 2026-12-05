@@ -17,7 +17,8 @@ export const UNREACHABLE_TEXT = "We couldn’t reach the server. Check your conn
 export async function authCall<T>(call: (auth: AuthClient) => Promise<T>): Promise<T> {
   try {
     return await call(await getAuthClient());
-  } catch {
+  } catch (error) {
+    console.warn("[auth] call got no answer", error); // a real bug in a call stays visible in the console
     return { data: null, error: UNREACHABLE } as unknown as T;
   }
 }

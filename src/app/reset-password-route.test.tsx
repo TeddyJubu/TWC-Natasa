@@ -102,6 +102,7 @@ describe("/reset-password", () => {
 
   it("a save that gets no answer gives the button back and says it couldn't reach the server (A-50)", async () => {
     withToken();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     auth.resetPassword.mockRejectedValue(new TypeError("Failed to fetch"));
     renderWithQueries(<Page />);
     await save();
