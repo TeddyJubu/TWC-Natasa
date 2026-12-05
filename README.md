@@ -388,7 +388,7 @@ units and their drop-ins (the memory budgets `90-vps-budget.conf` included), the
 `twc-natasa-drift.timer` runs `/usr/local/sbin/twc-natasa-drift`, which compares each installed file with the copy in
 the checkout `/opt/twc-natasa` (which the deploy keeps at `main`) byte for byte, and each site block (from its first
 line to the first line that is only `}`) with its file. It also reports any unit, drop-in or script installed under
-the app's names (`twc-natasa*`, `twc-eve*`) that the list doesn't name; a `.before-*` copy kept for an undo is not
+the app's names (`twc-natasa*`, `twc-eve*`, files and links alike) that the list doesn't name; a `.before-*` copy kept for an undo is not
 reported. It reads only, and never touches another site's block. The night's findings are in
 `journalctl -u twc-natasa-drift`; the admins get an email ("Server files differ from the repository") when the list
 changes, and none while it stays the same. A failure of the check itself emails through `OnFailure=`.
@@ -402,6 +402,11 @@ Each line, and how to settle it:
 - `differs: the block '<host>' in /opt/nbwc/Caddyfile`: paste the block file over the server's block, as above.
 - `not tracked: …`: a unit, drop-in or script made on the server only. Add it to the repository and to
   `deploy/installed-files` in a pull request, or remove it from the server.
+
+The two memory budgets are on the server already. A new server gets them, before the units start, with
+`install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa.service.d/90-vps-budget.conf && install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf && systemctl daemon-reload`
+(*undo:* `rm` both and `systemctl daemon-reload`); the order of a whole rebuild is the rebuild runbook's. The apex
+coming-soon page (`deploy/apex-coming-soon/`, its README says how it is installed) is listed too.
 
 Not checked: `/etc/systemd/system/service.d/10-vps-default.conf` (the server's default for every service, not this
 app's), the env files and keys (secrets, never in the repository), and the server's other projects.

@@ -1,5 +1,7 @@
 [Unit]
 Description=Check that the server's installed TWC files match the repository
+Wants=network-online.target
+After=network-online.target
 OnFailure=twc-natasa-alert@%n.service
 
 [Service]

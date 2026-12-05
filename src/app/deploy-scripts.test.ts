@@ -1239,9 +1239,9 @@ describe("twc-natasa-drift", { timeout: 30_000 }, () => {
       expect(dst, src).toMatch(/^\//);
     }
     const listed = manifest.map(([, src]) => src);
-    const units = (folder: string) => readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((f) => /\.(service|timer|conf)$/.test(f)).map((f) => `${folder}/${f}`);
-    for (const f of [...units("deploy/twc-natasa"), ...units("deploy/eve")]) expect(listed, f).toContain(f);
-    for (const s of ["twc-natasa-alert", "twc-natasa-backup", "twc-natasa-deploy", "twc-natasa-drift", "twc-natasa-restore-drill"]) expect(listed).toContain(`deploy/twc-natasa/${s}`);
+    // Every file in these folders is installed somewhere, but an example to copy and fill in by hand.
+    const files = (folder: string) => readdirSync(folder, { recursive: true, encoding: "utf8" }).map((f) => `${folder}/${f}`).filter((f) => statSync(f).isFile() && !f.endsWith(".example"));
+    for (const f of [...files("deploy/twc-natasa"), ...files("deploy/eve")]) expect(listed, f).toContain(f);
   });
 
   it("says nothing and emails nobody when every installed file is the repository's", () => {
@@ -1300,7 +1300,14 @@ describe("twc-natasa-drift", { timeout: 30_000 }, () => {
     writeFileSync(at("/etc/systemd/system/twc-eve.service.d/90-vps-budget.conf"), "[Service]\nMemoryMax=1G\n");
     writeFileSync(at("/usr/local/sbin/twc-natasa-deploy.before-o12-20261205T000000Z"), "old");
     writeFileSync(at("/etc/systemd/system/twc-other.service"), "[Service]\n");
+    writeFileSync(at("/usr/local/sbin/twc-eve-tool"), "#!/bin/sh\n");
+    symlinkSync(at("/etc/systemd/system/twc-natasa.service"), at("/etc/systemd/system/twc-natasa-extra.service"));
+    mkdirSync(at("/etc/systemd/system/multi-user.target.wants"), { recursive: true });
+    symlinkSync(at("/etc/systemd/system/twc-natasa.service"), at("/etc/systemd/system/multi-user.target.wants/twc-natasa.service"));
     const r = drift();
+    expect(r.out).toContain("not tracked: /usr/local/sbin/twc-eve-tool");
+    expect(r.out).toContain("not tracked: /etc/systemd/system/twc-natasa-extra.service");
+    expect(r.out).not.toContain("multi-user.target.wants");
     expect(r.out).toContain("not tracked: /etc/systemd/system/twc-eve.service.d/90-vps-budget.conf");
     expect(r.out).not.toContain("before-o12");
     expect(r.out).not.toContain("twc-other.service");

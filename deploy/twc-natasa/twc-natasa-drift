@@ -35,14 +35,15 @@ while read -r kind src dst; do
   esac
 done < "$MANIFEST"
 
-# What is installed under this app's names and listed nowhere: a drop-in or unit made by hand on the server.
+# What is installed under this app's names and listed nowhere: a drop-in or unit made by hand on the server. Files and
+# links alike, since systemctl link installs a unit as a link; the targets' .wants links are named otherwise.
 while IFS= read -r f; do
   rel="${f#"$ROOT"}"
   case $rel in *.before-*) continue ;; esac
   grep -qxF -- "$rel" <<< "$listed" || found "not tracked: $rel"
 done < <(
-  find "$ROOT/etc/systemd/system" -maxdepth 2 -type f \( -path "$ROOT/etc/systemd/system/twc-natasa*" -o -path "$ROOT/etc/systemd/system/twc-eve*" \) 2>/dev/null
-  find "$ROOT/usr/local/sbin" -maxdepth 1 -type f -name 'twc-natasa*' 2>/dev/null
+  find "$ROOT/etc/systemd/system" -maxdepth 2 \( -type f -o -type l \) \( -path "$ROOT/etc/systemd/system/twc-natasa*" -o -path "$ROOT/etc/systemd/system/twc-eve*" \) 2>/dev/null
+  find "$ROOT/usr/local/sbin" -maxdepth 1 \( -type f -o -type l \) \( -name 'twc-natasa*' -o -name 'twc-eve*' \) 2>/dev/null
 )
 
 mkdir -p "$STATE_DIR"
