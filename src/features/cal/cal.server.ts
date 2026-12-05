@@ -17,7 +17,7 @@ import { monthKey } from "./time";
 import {
   checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, isEmail, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
-  type CalEventDetail, type CalSlot, type EventInput, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
+  type CalEventDetail, type CalSlot, type EventInput, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventTypeInput, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
   type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
 } from "./types";
 
@@ -855,12 +855,33 @@ export async function adminEventTypes({ db, actor }: Ctx, input: unknown): Promi
   }));
 }
 
-export async function saveEventType({ db, actor }: Ctx, input: unknown): Promise<void> {
-  requireAdmin(db, actor);
+/**
+ * What saving an appointment type would write, and the type as Cal holds it now when it changes one: with an `id`, what
+ * was sent is laid over the stored type, so a field left out stays as stored instead of going to its default (audit A-03).
+ * Read afresh, not from the list cache, so a change made in Cal within the last minute is not written back over.
+ */
+export async function eventTypeChange(c: Ctx, input: unknown): Promise<{ now: EditableEventType | null; type: EventTypeInput }> {
+  requireAdmin(c.db, c.actor);
   if (!isObject(input)) throw bad("appointment type");
-  const { id, seatsPerSlot, showAttendeeInfo, showAvailabilityCount, ...fields } = checked(checkEventType(input.eventType));
-  const seats = seatsPerSlot === null ? { disabled: true } : { seatsPerTimeSlot: seatsPerSlot, showAttendeeInfo, showAvailabilityCount };
+  const sent = isObject(input.eventType) ? input.eventType : {};
+  const id = sent.id === undefined ? undefined : Number(sent.id);
+  if (id === undefined) return { now: null, type: checked(checkEventType(sent)) };
   const acc = account(businessOf(input));
+  cache.delete(`${acc.name ?? ""}:types`);
+  const now = (await adminEventTypes(c, input)).find((t) => t.id === id);
+  if (!now) throw notFound("That appointment type");
+  const stored = {
+    title: now.title, slug: now.slug, description: now.description ?? "", lengthInMinutes: now.lengthInMinutes,
+    seatsPerSlot: now.seatsPerSlot, showAttendeeInfo: now.showAttendeeInfo, showAvailabilityCount: now.showAvailabilityCount,
+  };
+  const laid = { ...stored, ...Object.fromEntries(Object.entries(sent).filter(([, value]) => value !== undefined)) };
+  return { now, type: checked(checkEventType(laid)) };
+}
+
+export async function saveEventType(c: Ctx, input: unknown): Promise<void> {
+  const { id, seatsPerSlot, showAttendeeInfo, showAvailabilityCount, ...fields } = (await eventTypeChange(c, input)).type;
+  const seats = seatsPerSlot === null ? { disabled: true } : { seatsPerTimeSlot: seatsPerSlot, showAttendeeInfo, showAvailabilityCount };
+  const acc = account(businessOf(input as Record<string, unknown>));
   if (id) await call(acc, "event-types", { path: `/${id}`, method: "PATCH", body: { ...fields, seats } });
   else await call(acc, "event-types", { body: { ...fields, ...(seatsPerSlot === null ? {} : { seats }) } });
   invalidate(acc);

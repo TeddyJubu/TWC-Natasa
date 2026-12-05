@@ -226,11 +226,19 @@ export function createNeighborhood({ db, actor }: Ctx, input: unknown): void {
   db.prepare("insert into neighborhoods (slug, name, color, sort_order) values (?, ?, ?, ?)").run(n.slug!, n.name, n.color, n.sort_order);
 }
 
-/** Never the slug (it's the key). A rename cascades to profiles and events through the foreign keys. */
+/**
+ * Never the slug (it's the key). A rename cascades to profiles and events through the foreign keys. What was sent is
+ * laid over the stored row, so a field left out stays as stored instead of going to its default (audit A-03).
+ */
 export function updateNeighborhood({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
-  const n = neighborhoodFields(input, false);
-  const slug = str((input as Record<string, unknown>).slug, "slug", 100);
+  if (!isObject(input)) throw bad("neighborhood");
+  const slug = str(input.slug, "slug", 100);
+  const stored = db.prepare("select name, color, sort_order, active from neighborhoods where slug = ?").get(slug) as
+    | { name: string; color: string; sort_order: number; active: number } | undefined;
+  if (!stored) throw noSuch("neighborhood");
+  const sent = Object.fromEntries(Object.entries(input).filter(([key, value]) => key !== "slug" && value !== undefined));
+  const n = neighborhoodFields({ name: stored.name, color: stored.color, sort_order: stored.sort_order, active: stored.active === 1, ...sent }, false);
   const saved = db.prepare("update neighborhoods set name = ?, color = ?, sort_order = ?, active = ? where slug = ?").run(n.name, n.color, n.sort_order, n.active ? 1 : 0, slug);
   if (saved.changes === 0) throw noSuch("neighborhood");
 }

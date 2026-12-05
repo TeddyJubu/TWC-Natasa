@@ -11,7 +11,7 @@ import { bad, isObject } from "@/server/validate";
 import { LOGGED_ACTION_KINDS, validateNeighborhood } from "@/features/admin/format";
 import * as cal from "@/features/cal/cal.server";
 import { formatRange } from "@/features/cal/time";
-import { checkEvent, checkEventType, checkRsvp, RSVP_PLACE_NAME, type CheckResult, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
+import { checkEvent, checkRsvp, RSVP_PLACE_NAME, type CheckResult, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
 import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
 import { saveAdminForm } from "@/features/forms/forms.server";
 import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
@@ -482,8 +482,12 @@ export const CARDS = {
       const slug = String(i.slug ?? "");
       const stored = db.prepare("select name, color, sort_order, active from neighborhoods where slug = ?").get(slug) as { name: string; color: string; sort_order: number; active: number } | undefined;
       if (!stored) throw missing("neighborhood");
-      // As updateNeighborhood reads it: an order left out is 0 and "active" left out is yes, so the card shows that too.
-      const n = { name: text(i.name), color: String(i.color ?? ""), slug: undefined, sort_order: Number.isInteger(i.sort_order) ? (i.sort_order as number) : 0, active: i.active === undefined ? true : i.active === true };
+      // As updateNeighborhood reads it: what was sent laid over the stored row, so a field left out stays as stored.
+      const n = {
+        name: i.name === undefined ? stored.name : text(i.name), color: i.color === undefined ? stored.color : String(i.color), slug: undefined,
+        sort_order: i.sort_order === undefined ? stored.sort_order : Number.isInteger(i.sort_order) ? (i.sort_order as number) : 0,
+        active: i.active === undefined ? stored.active === 1 : i.active === true,
+      };
       const problem = validateNeighborhood(n);
       if (problem) throw bad(`neighborhood: ${problem}`);
       const members = (db.prepare("select count(*) as n from profiles where neighborhood = ?").get(stored.name) as { n: number }).n;
@@ -538,9 +542,8 @@ export const CARDS = {
   save_appointment_type: {
     keys: ["business", ...["id", "title", "slug", "description", "lengthInMinutes", "seatsPerSlot", "showAttendeeInfo", "showAvailabilityCount"].map((k) => `eventType.${k}`)],
     describe: async (c, i) => {
-      const t = ok(checkEventType(i.eventType));
-      const now = t.id === undefined ? undefined : (await cal.adminEventTypes(c, i.business === undefined ? {} : { business: i.business })).find((x) => x.id === t.id);
-      if (t.id !== undefined && !now) throw missing("appointment type");
+      // As saveEventType reads it: a change is laid over the stored type, so a field left out stays as stored.
+      const { now, type: t } = await cal.eventTypeChange(c, i);
       return card(now ? `Appointment type: ${now.title}` : null, [
         row("Title", now?.title, t.title),
         row("Web address", now && `/book/${now.slug}`, `/book/${t.slug}`),
@@ -550,7 +553,7 @@ export const CARDS = {
         row("Shows who else booked", now && yesNo(now.showAttendeeInfo), yesNo(t.seatsPerSlot !== null && t.showAttendeeInfo)),
         row("Shows seats left", now && yesNo(now.showAvailabilityCount), yesNo(t.showAvailabilityCount)),
         ...business(i),
-      ], { notes: [now && "Every field is saved as shown: one that was left out is set to its default."] });
+      ], { notes: [now && "A field that was left out stays as it is."] });
     },
   },
   set_headshot_request: {

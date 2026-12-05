@@ -217,19 +217,19 @@ describe("people", () => {
 });
 
 describe("neighborhoods", () => {
-  it("a new one shows what is created; a change shows each value now and after, with the defaults for what was left out", async () => {
+  it("a new one shows what is created; a change shows each value now and after, and what was left out stays as stored", async () => {
     expect((await cardFor("create_neighborhood", { slug: "red-hook", name: "Red Hook", color: "#aa3311", sort_order: 9 })).rows).toEqual([
       { label: "Name", after: "Red Hook" }, { label: "Web address", after: "/neighborhoods/red-hook" }, { label: "Colour", after: "#aa3311" }, { label: "Order", after: "9" },
     ]);
     const hood = db.prepare("select slug, name, color, sort_order from neighborhoods where sort_order > 0 order by sort_order limit 1").get() as { slug: string; name: string; color: string; sort_order: number };
     db.prepare("update profiles set neighborhood = ? where id = ?").run(hood.name, ROSA);
     db.prepare("update neighborhoods set active = 0 where slug = ?").run(hood.slug);
-    // A rename that left out the order and "active": the card shows the order going to 0 and the neighborhood coming back.
-    expect(await cardFor("update_neighborhood", { slug: hood.slug, name: "Renamed", color: hood.color })).toMatchObject({
+    // A rename that left out the colour, the order and "active": each stays as stored.
+    expect(await cardFor("update_neighborhood", { slug: hood.slug, name: "Renamed" })).toMatchObject({
       target: `Neighborhood: ${hood.name} (/neighborhoods/${hood.slug})`,
       rows: [
         { label: "Name", before: hood.name, after: "Renamed" }, { label: "Colour", before: hood.color, after: hood.color },
-        { label: "Order", before: String(hood.sort_order), after: "0" }, { label: "Active", before: "No", after: "Yes" },
+        { label: "Order", before: String(hood.sort_order), after: String(hood.sort_order) }, { label: "Active", before: "No", after: "No" },
       ],
       notes: ["1 member profile and the events filed under it follow the new name."],
     });
@@ -308,15 +308,18 @@ describe("events and appointments", () => {
     await expect(propose(ctx(), "add_event_rsvp", { uid: "e1", rsvp: { name: "No Email", status: "GOING" } })).rejects.toThrow(/valid email/);
   });
 
-  it("an appointment type shows each field now and after, so one that was left out is seen going to its default", async () => {
-    const shown = await cardFor("save_appointment_type", { eventType: { id: 7, title: "Intro call", slug: "intro-call", lengthInMinutes: 45 } });
+  it("an appointment type shows each field now and after, and one that was left out stays as stored", async () => {
+    const shown = await cardFor("save_appointment_type", { eventType: { id: 7, lengthInMinutes: 45 } });
     expect(shown.target).toBe("Appointment type: Intro call");
     expect(shown.rows).toEqual([
       { label: "Title", before: "Intro call", after: "Intro call" }, { label: "Web address", before: "/book/intro-call", after: "/book/intro-call" },
-      { label: "Description", before: "A first chat", after: "None" }, { label: "Length", before: "30 minutes", after: "45 minutes" },
-      { label: "Seats", before: "4 seats per slot", after: "One booking per slot" }, { label: "Shows who else booked", before: "Yes", after: "No" },
+      { label: "Description", before: "A first chat", after: "A first chat" }, { label: "Length", before: "30 minutes", after: "45 minutes" },
+      { label: "Seats", before: "4 seats per slot", after: "4 seats per slot" }, { label: "Shows who else booked", before: "Yes", after: "Yes" },
       { label: "Shows seats left", before: "Yes", after: "Yes" },
     ]);
+    expect(shown.notes).toEqual(["A field that was left out stays as it is."]);
+    // Sent as null, group seats do go off: only a field left out is kept.
+    expect((await cardFor("save_appointment_type", { eventType: { id: 7, seatsPerSlot: null } })).rows[4]).toEqual({ label: "Seats", before: "4 seats per slot", after: "One booking per slot" });
     expect((await cardFor("save_appointment_type", { eventType: { title: "Office hours", lengthInMinutes: 20 } })).rows[0]).toEqual({ label: "Title", after: "Office hours" });
     await expect(propose(ctx(), "save_appointment_type", { eventType: { id: 99, title: "Gone", lengthInMinutes: 20 } })).rejects.toThrow("That appointment type wasn’t found.");
   });
@@ -341,6 +344,16 @@ describe("events and appointments", () => {
     }));
     return sent;
   };
+
+  it("a new length through Eve leaves an appointment type's description and seats as stored", async () => {
+    const shown = await cardFor("save_appointment_type", { eventType: { id: 7, lengthInMinutes: 45 } });
+    const sent = writes();
+    expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
+    expect(sent).toEqual([{
+      method: "PATCH", path: expect.stringMatching(/\/event-types\/7$/),
+      body: { title: "Intro call", slug: "intro-call", description: "A first chat", lengthInMinutes: 45, seats: { seatsPerTimeSlot: 4, showAttendeeInfo: true, showAvailabilityCount: true } },
+    }]);
+  });
 
   it("a change to an event shows only what it changes, now and after, and a rename through Eve leaves every other field as stored", async () => {
     // The version it names is the one Eve reads.

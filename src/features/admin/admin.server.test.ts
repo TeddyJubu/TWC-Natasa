@@ -84,6 +84,10 @@ describe("a write to an id that matches no row says so (404) and changes nothing
     // Saving the same values again matches the row, so it is not a missing one.
     updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood", color: "#654321", sort_order: 90, active: false });
     expect(db.prepare("select color, active from neighborhoods where slug = 'test-hood'").get()).toEqual({ color: "#654321", active: 0 });
+    // A field left out stays as stored: no order back to 0, no "active" back to yes.
+    updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood Renamed" });
+    expect(db.prepare("select name, color, sort_order, active from neighborhoods where slug = 'test-hood'").get())
+      .toEqual({ name: "Test Hood Renamed", color: "#654321", sort_order: 90, active: 0 });
     db.prepare("delete from neighborhoods where slug = 'test-hood'").run();
   });
 });
