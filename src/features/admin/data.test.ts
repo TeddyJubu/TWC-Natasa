@@ -115,6 +115,16 @@ describe("admin mutations", () => {
     expect(emailApproval).not.toHaveBeenCalled();
   });
 
+  it("closing an application as a duplicate, and reopening it, is its own call: no decision and no email path", async () => {
+    const { qc, spy } = setup();
+    fake.results = [undefined, undefined];
+    expect(await new MutationObserver(qc, reviewApplicationMutation(qc)).mutate({ id: "a1", closed: true })).toEqual({ did: "closed" });
+    expect(await new MutationObserver(qc, reviewApplicationMutation(qc)).mutate({ id: "a1", closed: false })).toEqual({ did: "reopened" });
+    expect(fake.calls).toEqual([["closeAsDuplicateFn", { id: "a1", closed: true }], ["closeAsDuplicateFn", { id: "a1", closed: false }]]);
+    expect(keys(spy)).toContainEqual(["admin", "applications"]);
+    expect(emailApproval).not.toHaveBeenCalled();
+  });
+
   it("a booking status change saves it and refreshes admin bookings", async () => {
     const { qc, spy } = setup();
     fake.results = [null];

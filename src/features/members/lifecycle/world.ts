@@ -4,7 +4,7 @@
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { submitApplication } from "@/features/applications/applications.server";
-import { approvalEmail, reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
+import { adminApplications, approvalEmail, closeAsDuplicate, reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
 import { approveAndWelcome } from "@/features/admin/approve-welcome.server";
 import { claimAll, claimForAccount } from "@/features/members/claim";
 import { importLegacy } from "@/server/legacy-import";
@@ -49,6 +49,11 @@ export function world() {
     approve: (kind: "application" | "member", id: string) => approveAndWelcome(admin(), { kind, id }),
     /** The welcome on its own, for one that did not go the first time. */
     resendWelcome: (application: string) => approvalEmail(admin(), application),
+    /** "Close as duplicate" on an application, and Reopen. */
+    close: (application: string) => closeAsDuplicate(admin(), { id: application, closed: true }),
+    reopen: (application: string) => closeAsDuplicate(admin(), { id: application, closed: false }),
+    /** The Applications card's rows, as an admin reads them: in its order, with the duplicate flag. */
+    listed: () => adminApplications(admin()).map((a) => ({ id: a.id, status: a.status, closed_as: a.closed_as, duplicate: a.duplicate })),
     /** A decision on a member herself, as the All members card makes it. */
     decideMember: (id: string, status: Status) => setMemberStatus(admin(), { id, status }),
     /** A sign-in: what the session hook in auth.server.ts runs (auth.test.ts checks that a real sign-in gets there). */
@@ -62,6 +67,7 @@ export function world() {
     importedOwner: (email: string) => get<{ user_id: string | null } | undefined>("select user_id from legacy_members where email = lower(?)", email)?.user_id ?? null,
     profile: (id: string) => get<{ status: Status; business: string; member_since: string | null }>("select status, business, member_since from profiles where id = ?", id),
     member: (id: string) => get<{ status: Status }>("select status from profiles where id = ?", id).status,
-    application: (id: string) => get<{ status: Status; user_id: string | null; reviewed_at: string | null }>("select status, user_id, reviewed_at from applications where id = ?", id),
+    application: (id: string) => get<{ status: Status; user_id: string | null; reviewed_at: string | null; closed_as: string | null; closed_at: string | null; closed_by: string | null }>(
+      "select status, user_id, reviewed_at, closed_as, closed_at, closed_by from applications where id = ?", id),
   };
 }
