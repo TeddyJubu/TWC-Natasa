@@ -5,6 +5,8 @@ import { authSecret, checkProductionEnv } from "@/server/secret";
 import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 
+// Also in front of everything: the assistant's tools route answers this machine only.
+export { hostOnly } from "@/server/host-only";
 export { withSecurityHeaders } from "@/app/security-headers";
 export { canonicalPath } from "@/server/canonical";
 export { pinGate } from "@/server/site-pin";

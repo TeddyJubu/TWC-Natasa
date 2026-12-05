@@ -30,7 +30,7 @@ describe("node runtime", () => {
     // (src/server/canonical.ts), and its 400 gets the headers.
     expect(server.indexOf("canonicalPath(request)")).toBeGreaterThan(server.indexOf("withSecurityHeaders(await next())"));
     expect(server.indexOf("canonicalPath(request)")).toBeLessThan(server.indexOf("bodyLimit(request)"));
-    for (const later of ["pinGate(request)", "renamedPageRedirect(request)", "trailingSlashRedirect(request)", "withAssetCaching(", "staticMiddleware("]) {
+    for (const later of ["pinGate(request)", "hostOnly(request)", "renamedPageRedirect(request)", "trailingSlashRedirect(request)", "withAssetCaching(", "staticMiddleware("]) {
       expect(server.indexOf(later), later).toBeGreaterThan(server.indexOf("canonicalPath(request)"));
     }
     expect(server.indexOf("bodyLimit(request)")).toBeLessThan(server.indexOf("pinGate(request)"));

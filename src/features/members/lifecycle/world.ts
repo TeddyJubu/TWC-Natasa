@@ -1,0 +1,50 @@
+// The membership lifecycle suite's world: one in-memory database and the moves a person or an admin can make, each
+// through the same server code the site runs (never a hand-written row where a function exists). One test file per
+// scenario family sits beside this one; a family adds the moves it needs here and keeps its cases in its own file.
+import { openDb, type DB } from "@/server/db";
+import type { Ctx } from "@/server/context.server";
+import { submitApplication } from "@/features/applications/applications.server";
+import { reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
+
+export type Status = "pending" | "approved" | "declined";
+type Refusal = { message: string; status: number | undefined };
+
+export function world() {
+  const db: DB = openDb(":memory:");
+  let users = 0;
+  const run = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).run(...args);
+  const get = <T,>(sql: string, ...args: (string | number | null)[]) => db.prepare(sql).get(...args) as T;
+  const as = (id: string | null, email = ""): Ctx => ({ db, actor: id ? { id, email } : null });
+
+  /** A new account; its profile starts pending. Unverified accounts claim nothing (the sign-up triggers). */
+  const signUp = (email: string, { verified = true } = {}) => {
+    const id = `00000000-0000-4000-8000-${String(++users).padStart(12, "0")}`;
+    const at = new Date().toISOString();
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, '', ?, ?, ?, ?)`, id, email, verified ? 1 : 0, at, at);
+    return id;
+  };
+  const ADMIN = signUp("admin@lifecycle.test");
+  run("insert into user_roles (user_id, role) values (?, 'admin')", ADMIN);
+  const admin = () => as(ADMIN, "admin@lifecycle.test");
+
+  /** Sends an application: signed in as `from`, or signed out. Returns its id. */
+  const apply = (email: string, from: string | null = null) => {
+    submitApplication(as(from, email), { email, fullName: "Rosa Diaz", neighborhood: "", answers: {} });
+    return get<{ id: string }>("select id from applications where email = ? order by rowid desc limit 1", email).id;
+  };
+  /** What an admin's decision was refused with, or null when it went through. */
+  const refused = (decide: () => unknown): Refusal | null => {
+    try { decide(); return null; } catch (error) { return { message: (error as Error).message, status: (error as { status?: number }).status }; }
+  };
+
+  return {
+    db, admin, signUp, apply, refused,
+    verify: (id: string) => run(`update "user" set emailVerified = 1 where id = ?`, id),
+    /** A decision on an application, as the Applications card makes it. */
+    decide: (application: string, status: Status) => reviewApplication(admin(), { id: application, status }),
+    /** A decision on a member herself, as the All members card makes it. */
+    decideMember: (id: string, status: Status) => setMemberStatus(admin(), { id, status }),
+    member: (id: string) => get<{ status: Status }>("select status from profiles where id = ?", id).status,
+    application: (id: string) => get<{ status: Status; user_id: string | null; reviewed_at: string | null }>("select status, user_id, reviewed_at from applications where id = ?", id),
+  };
+}
