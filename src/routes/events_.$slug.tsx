@@ -6,7 +6,7 @@ import { absoluteHttps, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/
 import {
   AttendanceSummary, AttendeeList, EventDescription, EventHero, EventsSkeleton, HostCard, ShareButton,
 } from "@/features/cal/events-ui";
-import { isEnded, isFull, publicLocation, spotsLeft, whereOf } from "@/features/cal/event-state";
+import { businessParam, isEnded, isFull, publicLocation, spotsLeft, whereOf } from "@/features/cal/event-state";
 import { calEventQuery, isEventNotFound } from "@/features/cal/queries";
 import { RsvpPanel } from "@/features/cal/rsvp";
 import { formatRange } from "@/features/cal/time";
@@ -24,7 +24,7 @@ export type EventPageData = { event: CalEventDetail | null; viewer: Viewer | nul
 
 export const Route = createFileRoute("/events_/$slug")({
   validateSearch: (raw: Record<string, unknown>): Search =>
-    typeof raw.business === "string" && raw.business ? { business: raw.business.slice(0, 80) } : {},
+    ({ business: businessParam(raw.business) }),
   loaderDeps: ({ search }) => ({ business: search.business }),
   // Who is looking is asked here too, so the server's HTML already holds the right RSVP panel, not "Loading…".
   loader: async ({ context, params, deps }): Promise<EventPageData> => {

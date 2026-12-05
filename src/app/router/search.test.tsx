@@ -20,8 +20,6 @@ const BAD = { not: "a value" };
  */
 const STILL_KEEP_BAD_VALUES = new Set([
   "/auth", "/join", "/verified", "/review", "/spotlight", "/_authenticated/_admin/admin_/forms/$formId",
-  "/events", "/events_/$slug", "/embed/events", "/book", "/book_/$eventType", "/booking/$uid", "/_authenticated/calendar",
-  "/_authenticated/_admin/admin_/events/new",
 ]);
 
 const router = getRouter();
