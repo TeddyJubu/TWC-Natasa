@@ -12,6 +12,7 @@ const cancels: { url: string; body: unknown }[] = [];
 const reads: number[] = [];
 /** Messages posted to Eve, in order; `hold` keeps a post unanswered until its promise settles. */
 const sent: string[] = [];
+const sentTo: string[] = [];
 let hold: { delivery?: Promise<void>; cancel?: Promise<void> } = {};
 const later = () => {
   let release = () => undefined as void;
@@ -34,6 +35,7 @@ beforeEach(() => {
   cancels.length = 0;
   reads.length = 0;
   sent.length = 0;
+  sentTo.length = 0;
   hold = {};
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, "https://club.test");
@@ -48,11 +50,15 @@ beforeEach(() => {
       return new Response(body(from));
     }
     sent.push((JSON.parse(String(init?.body)) as { message: string }).message);
+    sentTo.push(url.pathname);
     await hold.delivery;
     return Response.json({ ok: true, sessionId: "s1", deliveryId: deliveries.shift() });
   }));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 const user = (text: string) => [{ id: crypto.randomUUID(), role: "user", content: text }] as unknown as Message[];
 const consumed = (deliveryId: string, turnId: string): Line => ({ facts: [{ type: "delivery.consumed", data: { deliveryId, turnId, parts: [] } }] });
@@ -117,6 +123,45 @@ describe("Eve's chat client", () => {
     await expect(sending).rejects.toMatchObject({ name: "AbortError" });
     expect(cancels).toEqual([{ url: "/api/eve/v1/session/s1/cancel", body: {} }]);
     expect(reads).toEqual([]);
+    // The conversation goes on in the same session.
+    await llm.send({ messages: user("Something shorter"), threadId: "t1", signal: new AbortController().signal } as never);
+    expect(sentTo).toEqual(["/api/eve/v1/session", "/api/eve/v1/session/s1"]);
+  });
+
+  it("a cancel that never answers holds the next message 5 seconds at most", async () => {
+    lines = [consumed("d1", "turn_1"), text("turn_1", "Looking that up")];
+    open = true;
+    hold.cancel = new Promise<void>(() => undefined);
+    const llm = createEveLLM();
+    const controller = new AbortController();
+    const response = await llm.send({ messages: user("Show upcoming events"), threadId: "t1", signal: controller.signal } as never) as Response;
+    for await (const event of llm.streamProtocol!.parse(response) as AsyncGenerator<AGUIEvent>) if (event.type === EventType.TEXT_MESSAGE_CONTENT) break;
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    controller.abort();
+    expect(cancels).toHaveLength(1);
+    const next = llm.send({ messages: user("Which forms are open?"), threadId: "t1", signal: new AbortController().signal } as never);
+    await vi.advanceTimersByTimeAsync(5_000);
+    vi.useRealTimers();
+    await next;
+    expect(sent).toEqual(["Show upcoming events", "Which forms are open?"]);
+  });
+
+  it("a message stopped while it waits on the last stop is never sent", async () => {
+    lines = [consumed("d1", "turn_1"), text("turn_1", "Looking that up")];
+    open = true;
+    const taken = later();
+    hold.cancel = taken.promise;
+    const llm = createEveLLM();
+    await ask(llm, "Show upcoming events", 1);
+    await vi.waitFor(() => expect(cancels).toHaveLength(1));
+    const controller = new AbortController();
+    const next = llm.send({ messages: user("Which forms are open?"), threadId: "t1", signal: controller.signal } as never);
+    next.catch(() => undefined);
+    controller.abort();
+    taken.release();
+    await expect(next).rejects.toMatchObject({ name: "AbortError" });
+    expect(sent).toEqual(["Show upcoming events"]);
+    expect(cancels).toHaveLength(1);
   });
 
   it("the next message waits until Eve has taken the stop, so it can't join the stopped turn", async () => {

@@ -5,6 +5,8 @@ import { EventType, type AGUIEvent, type ChatLLM, type Message } from "@openuide
 
 const PREFIX = "/api/eve/v1";
 const SESSION_HEADER = "x-eve-session-id";
+/** How long the next message waits on a stop's cancel: one that hangs must not freeze the chat. */
+const CANCEL_TIMEOUT = 5_000;
 
 type Cursor = { sessionId?: string; line: number };
 type Fact = { type?: string; scope?: { turnId?: unknown }; data?: Record<string, unknown> };
@@ -57,11 +59,12 @@ const turnOf = (fact: Fact): unknown => fact.scope?.turnId ?? fact.data?.turnId;
 function cancel(run: Run): Promise<void> | null {
   if (run.over || !run.cursor.sessionId) return null;
   run.over = true;
-  return fetch(`${PREFIX}/session/${encodeURIComponent(run.cursor.sessionId)}/cancel`, {
+  const posted = fetch(`${PREFIX}/session/${encodeURIComponent(run.cursor.sessionId)}/cancel`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(run.turnId ? { turnId: run.turnId } : {}),
   }).then(() => undefined, () => undefined);
+  return Promise.race([posted, new Promise<void>((resolve) => setTimeout(resolve, CANCEL_TIMEOUT))]);
 }
 
 const errorOf = (fact: Fact): string | null => {
@@ -82,6 +85,8 @@ export function createEveLLM(): ChatLLM {
     async send({ messages, threadId, signal }) {
       if (stopping) await stopping;
       stopping = null;
+      // Stopped while it waited: nothing was sent, so there is nothing to cancel.
+      if (signal.aborted) throw new DOMException("Stopped.", "AbortError");
       const cursor = cursors.get(threadId) ?? { line: 0 };
       const latest = [...messages].reverse().find((m) => m.role === "user");
       const path = cursor.sessionId ? `${PREFIX}/session/${encodeURIComponent(cursor.sessionId)}` : `${PREFIX}/session`;
@@ -99,6 +104,8 @@ export function createEveLLM(): ChatLLM {
       active = { threadId, cursor: { sessionId, line }, signal, ...(typeof meta.deliveryId === "string" ? { deliveryId: meta.deliveryId } : {}), over: false };
       const run = active;
       if (signal.aborted) {
+        // The conversation is still this session: the next message goes on in it, from where its stream stands.
+        cursors.set(threadId, run.cursor);
         stop(run);
         throw new DOMException("Stopped.", "AbortError");
       }
