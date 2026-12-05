@@ -174,14 +174,16 @@ It fast-forwards the checkout `/opt/twc-natasa` to `origin/main` (the hand-run s
 then clones the commit into its own release folder, `/opt/twc-natasa-releases/<sha>`, and runs the gate there as the
 build user `twc-build` (below), which can read neither `app.env` nor the data and isn't root: `bun install
 --frozen-lockfile --backend=copyfile`, typecheck, tests and build. The release is the build user's only while the gate
-runs, then root's again, before anything reads it. The install and the build get a second try
+runs, then root's again, before anything reads it, and a release it left holding a symbolic link outside
+`node_modules` or a second hard link to any file is refused there. The install and the build get a second try
 after 30 seconds, since a registry hiccup or a killed worker is not the commit's fault; typecheck and tests run once.
 Any failure stops there, removes that release and leaves the running site untouched (a failed commit is tried once;
 the next push retries, and so does `rm /var/lib/twc-natasa-deploy/failed-sha`), and the admins get an email naming
 the commit and the failing step (Alerts, below).
 
 On a good gate it snapshots the database to `/var/backups/twc-natasa/pre-deploy-*.db` (newest 20 kept) and runs the
-new release's migrations on a copy of that snapshot (`scripts/migrate-rehearsal.ts`): a migration that fails, or one
+new release's migrations on a copy of that snapshot (`scripts/migrate-rehearsal.ts`, run as the app's own user
+`www-data` in `/var/lib/twc-natasa-deploy/rehearsal`, never as root): a migration that fails, or one
 the runner refuses (an applied file changed or gone), stops the deploy there, with the site untouched. It copies the
 previous release's built assets into the new one (and the older ones it carried, while they are less than a day old),
 so a tab opened before the deploy still loads its chunks. Then it switches the link `/opt/twc-natasa-releases/current`
@@ -210,6 +212,7 @@ Layout on the VPS:
 ```
 /opt/twc-natasa                  checkout of main: the hand-run scripts' installs, Eve (eve/), the restore drill's migrations
                                  (root:www-data 751; eve/ is root:twc-eve, 750, once Eve has its own user)
+/opt/twc-natasa-releases         the releases (root:www-data 751: the build user reaches its own by name, lists none)
 /opt/twc-natasa-releases/<sha>   a release: the commit's files, installed and built (the newest two are kept)
 /opt/twc-natasa-releases/current the running release (a link; the service's working directory)
 /etc/twc-natasa/app.env          server env: APP_URL, DATA_DIR, BETTER_AUTH_SECRET, CF_EMAIL_*, EMAIL_FROM, HOST,
@@ -312,10 +315,15 @@ The gate runs the code a commit brings (its packages' install scripts, its tests
 `twc-build`: a system user in no group of the app's, with its own home `/var/lib/twc-natasa-build` for bun's cache.
 The deploy clones the release (the build user can't read the checkout's `.git`), gives it to `twc-build` for the gate
 (`runuser -u twc-build -- env -i PATH=… HOME=… XDG_CACHE_HOME=…`, so nothing of root's environment comes along), and
-hands it back to `root` before it writes the asset list, sets the group and switches. Packages are installed as copies
+hands it back to `root` before it writes the asset list, sets the group and switches. The releases folder is 751 so
+`twc-build` can reach its own release by name; every release is `o-rwx`, so it reads no other. Root then refuses the
+release if the gate left a symbolic link outside `node_modules` or a second hard link to any file (root writes into the
+release and gives it the app's group; `chown`, `chgrp` and `chmod -R` never follow a link). Packages are installed as copies
 (`--backend=copyfile`), so giving the folder back changes nothing in the build user's cache. Without the user the
-deploy refuses to build and emails "the build user twc-build". Still run as root: the migration rehearsal (on a copy of
-the database, which the build user must not read) and Eve's rebuild in the checkout.
+deploy refuses to build and emails "the build user twc-build"; so it does when `twc-build` is in any group but its own.
+The migration rehearsal runs the release's code too, so it runs as the app's own user `www-data` (which runs that code
+anyway and may read the database), on a copy in `/var/lib/twc-natasa-deploy/rehearsal` that it owns. Still run as
+root: Eve's rebuild in the checkout.
 
 To install, as root, after the pull request that brings this has been deployed (so `/opt/twc-natasa` holds these
 files). Each step says how to undo it:
@@ -327,7 +335,9 @@ files). Each step says how to undo it:
 3. **The user.** `useradd --system --user-group --create-home --home-dir /var/lib/twc-natasa-build --shell /usr/sbin/nologin twc-build`;
    `id twc-build` lists only the group `twc-build`. Each of these must fail with "Permission denied":
    `sudo -u twc-build cat /etc/twc-natasa/app.env`, `sudo -u twc-build ls /var/lib/twc-natasa/data`,
-   `sudo -u twc-build cat /etc/twc-natasa/offsite.env`. *Undo:* `userdel -r twc-build`.
+   `sudo -u twc-build cat /etc/twc-natasa/offsite.env`. `sysctl fs.protected_hardlinks` prints `= 1` (Ubuntu's
+default: no user may hard-link a file it doesn't own), and `stat -c %A /var/lib/twc-natasa-deploy` ends in `x` (the
+rehearsal, as `www-data`, passes through it). *Undo:* `userdel -r twc-build`.
 4. **The deploy.**
 
    ```sh

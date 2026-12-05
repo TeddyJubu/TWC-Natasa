@@ -186,7 +186,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     fake("systemctl", systemctl);
     // runuser -u <user> -- <command...>: runs the command, here as whoever runs the tests.
     fake("runuser", 'shift 3\nexec "$@"');
-    fake("id", buildUser ? "echo 998" : "echo 'id: twc-build: no such user' >&2; exit 1");
+    fake("id", buildUser ? 'case "$1" in -nG) echo twc-build ;; *) echo 998 ;; esac' : "echo 'id: twc-build: no such user' >&2; exit 1");
     fake("node24", node24);
     fake("node", `printf 'COPY %s\\n' "$(ls "$3" 2>/dev/null)" >> "$log"; ${node}`);
     fake("curl", curl);
@@ -404,11 +404,16 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(current()).toBe(join(dir, "releases", SHA));
     expect(readFileSync(join(dir, "releases", SHA, "dist/client/.release-assets"), "utf8")).toBe(`app-${SHA}.js\n`);
     expect(calls("chgrp")).toEqual([`-R www-data ${join(dir, "repo")}`, `www-data ${join(dir, "releases")}`, `-R www-data ${join(dir, "releases", SHA)}`]);
-    expect(calls("chmod")).toEqual([`-R g+rX,o-rwx ${join(dir, "repo")}`, `750 ${join(dir, "releases")}`, `-R g+rX,o-rwx ${join(dir, "releases", SHA)}`]);
+    expect(calls("chmod")).toEqual([`-R g+rX,o-rwx ${join(dir, "repo")}`, `751 ${join(dir, "releases")}`, `-R g+rX,o-rwx ${join(dir, "releases", SHA)}`]);
     expect(snapshots()).toHaveLength(1);
     expect(snapshots()[0]).toMatch(/^pre-deploy-\d{8}T\d{6}Z-0123456\.db$/);
     // The rehearsal ran this release's script on a copy of the snapshot, which is gone afterwards.
-    expect(calls("node")).toEqual([`--experimental-strip-types ${join(dir, "releases", SHA, "scripts/migrate-rehearsal.ts")} ${join(dir, "state/rehearsal.db")}`, `COPY ${join(dir, "state/rehearsal.db")}`]);
+    const copy = join(dir, "state/rehearsal/rehearsal.db");
+    const script = join(dir, "releases", SHA, "scripts/migrate-rehearsal.ts");
+    expect(calls("node")).toEqual([`--experimental-strip-types ${script} ${copy}`, `COPY ${copy}`]);
+    // As the app's own user, never root: the release's code was the build user's to change, so root never runs it.
+    expect(calls("runuser").filter((c) => c.includes(" node "))).toEqual([expect.stringMatching(new RegExp(`^-u www-data -- env -i PATH=\\S+ node --experimental-strip-types ${script} ${copy}$`))]);
+    expect(calls("chown")).toContain(`-R www-data:www-data ${join(dir, "state/rehearsal")}`);
     expect(readdirSync(join(dir, "state")).filter((f) => f.startsWith("rehearsal"))).toEqual([]);
     expect(calls("systemctl")).toEqual(["restart twc-natasa.service"]);
     expect(calls("curl")).toEqual([
@@ -440,6 +445,40 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(order.indexOf(`chown -R root:root "$release"`)).toBeLessThan(order.indexOf(`readable "$release"\n`));
     // Nothing of the gate runs as root.
     expect(calls("bun")).toHaveLength(4);
+  });
+
+  it("lets the build user reach its own release by name, without listing the others", () => {
+    expect(deploy()().status).toBe(0);
+    expect(calls("chmod")).toContain(`751 ${join(dir, "releases")}`);
+  });
+
+  for (const [what, make] of [
+    ["a symbolic link outside node_modules", `ln -s ${"${TWC_OUTSIDE}"} dist/client/assets/escape`],
+    ["a second hard link to a file", `ln ${"${TWC_OUTSIDE}"}/secret dist/client/assets/secret.js`],
+  ]) {
+    it(`refuses a release the gate left holding ${what}, before root writes into it`, () => {
+      const outside = join(dir, "outside");
+      mkdirSync(outside, { recursive: true });
+      writeFileSync(join(outside, "secret"), "x");
+      const bun = `case "$*" in "run build") ${make.replace("${TWC_OUTSIDE}", outside)} ;; esac`;
+      const r = deploy({ bun })();
+      expect(r.status, r.out).toBe(1);
+      expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: the gate left a link in the release");
+      expect(readdirSync(outside)).toEqual(["secret"]);
+      expect(releases()).toEqual([]);
+      expect(calls("chgrp").some((c) => c.includes("releases/"))).toBe(false);
+      expect(calls("systemctl")).toEqual([]);
+    });
+  }
+
+  it("refuses a build user that is in a group of the app's, before cloning anything", () => {
+    const go = deploy();
+    fake("id", 'case "$1" in -nG) echo twc-build www-data ;; *) echo 998 ;; esac');
+    const r = go();
+    expect(r.status).toBe(1);
+    expect(log("alert")).toContain('SUBJECT Deploy of 0123456 failed: the build user twc-build (README "The build user")');
+    expect(calls("git").some((c) => c.startsWith("clone"))).toBe(false);
+    expect(calls("bun")).toEqual([]);
   });
 
   it("refuses to build without the build user, before cloning anything", () => {

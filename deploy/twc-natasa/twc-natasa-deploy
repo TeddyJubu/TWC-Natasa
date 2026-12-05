@@ -31,6 +31,8 @@ readonly KEEP_ASSETS_MIN=${TWC_KEEP_ASSETS_MIN:-1440}
 # The gate's user (README "The build user"): in no group of the app's, so the code a commit brings (package scripts,
 # tests, the build) runs without app.env, the data or root. Its home holds its own package cache.
 readonly BUILD_USER=${TWC_BUILD_USER:-twc-build} BUILD_HOME=${TWC_BUILD_HOME:-/var/lib/twc-natasa-build}
+# The app's own user (twc-natasa.service's User=): the migration rehearsal runs the release's code as it, never as root.
+readonly APP_USER=${TWC_APP_USER:-www-data} REHEARSAL_DIR="$STATE_DIR/rehearsal"
 # Eve (README "Eve"): its Node, the eve/ tree it was last built from, and how long it must stay up after a restart.
 readonly EVE_NODE=${TWC_EVE_NODE:-/opt/node-24/bin/node} EVE_BUILT="$STATE_DIR/eve-built-tree"
 readonly EVE_SETTLE=${TWC_EVE_SETTLE:-10} EVE_UNIT=${TWC_EVE_UNIT:-/etc/systemd/system/twc-eve.service}
@@ -97,7 +99,7 @@ site may be down: README \"Rollback\"."
   echo "deploy of $remote_sha FAILED at: $1" >&2
   # The copy of the live database is not kept, nor a release that never ran (a failed gate or rehearsal). One that
   # ran stays until the next good deploy prunes it, so it can still be started by hand.
-  rm -f "$STATE_DIR"/rehearsal.db*
+  rm -rf "$REHEARSAL_DIR"
   if [[ -n $release && -z $restarted ]]; then
     rm -rf "$release"; git -C "$REPO" worktree prune || true
   fi
@@ -283,7 +285,8 @@ fi
 # The release: a clone of the checkout at the commit (the tests read the commit's file list through git; a clone of its
 # own, since the build user can't read the checkout's .git), with nothing left over from an older build, gated where it
 # will run. A release that fails is removed (fail, above).
-mkdir -p "$RELEASES"; chgrp www-data "$RELEASES"; chmod 750 "$RELEASES"
+# 751: the build user passes through to its own release by name, and lists nothing (each release is o-rwx).
+mkdir -p "$RELEASES"; chgrp www-data "$RELEASES"; chmod 751 "$RELEASES"
 release="$RELEASES/$remote_sha"
 # Already linked (the deployed-sha file was lost, or a first release failed its smoke and failed-sha was cleared):
 # never rebuild the folder the site runs from; restart it and smoke it, and record it only when it passes.
@@ -308,7 +311,8 @@ keep_only "$serving" "$(good_except "$serving" "$release")"
 previous="$(rollback_target)"
 rm -rf "$release"; git worktree prune
 step="the build user $BUILD_USER (README \"The build user\")"
-id -u "$BUILD_USER" > /dev/null
+# It exists and is in its own group only: a group of the app's (www-data, twc-eve) would open app.env or the data to it.
+[[ "$(id -nG "$BUILD_USER")" == "$BUILD_USER" ]] || false
 step=
 git clone -q --no-hardlinks --no-checkout "$REPO" "$release"
 git -C "$release" checkout -q --detach "$remote_sha"
@@ -324,6 +328,13 @@ twice as_builder bun run build
 cd "$REPO"
 # Root's again before anything reads it, so a later gate (another commit's code) can't change the release the site runs.
 chown -R root:root "$release"
+# The build user had the tree: root writes into it below (the asset list, the carried assets) and gives it the app's
+# group, so it must hold no link of its making. Outside node_modules no symbolic link, and nowhere a second hard link
+# to a file (a link to a file of root's would take its group and modes); chown, chgrp and chmod -R never follow one.
+step="the gate left a link in the release"
+odd="$({ find "$release" -path "$release/node_modules" -prune -o -type l -print; find "$release" -type f -links +1; } | head -3)"
+[[ -z $odd ]] || { echo "links the gate left: $odd" >&2; false; }
+step=
 ls -1 "$release/dist/client/assets" > "$release/dist/client/.release-assets"
 readable "$release"
 
@@ -334,12 +345,14 @@ if [[ -f "$DB" ]]; then
   snapshot="$BACKUPS/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ)-${remote_sha:0:7}.db"
   sqlite3 "$DB" ".backup '$snapshot'"
   ls -1t "$BACKUPS"/pre-deploy-*.db | tail -n +21 | xargs -r rm --
-  rehearsal="$STATE_DIR/rehearsal.db"
-  rm -f "$rehearsal"*; cp "$snapshot" "$rehearsal"
+  # As the app's user, which runs this release's code anyway, in a folder of its own holding only the copy.
+  rehearsal="$REHEARSAL_DIR/rehearsal.db"
+  rm -rf "$REHEARSAL_DIR"; mkdir -m 700 "$REHEARSAL_DIR"; cp "$snapshot" "$rehearsal"
+  chown -R "$APP_USER:$APP_USER" "$REHEARSAL_DIR"
   step="migration rehearsal on a copy of the database"
-  node --experimental-strip-types "$release/scripts/migrate-rehearsal.ts" "$rehearsal"
+  runuser -u "$APP_USER" -- env -i PATH="$PATH" node --experimental-strip-types "$release/scripts/migrate-rehearsal.ts" "$rehearsal"
   step=
-  rm -f "$rehearsal"*
+  rm -rf "$REHEARSAL_DIR"
 fi
 
 # An open tab asks for the chunks of the build it loaded, so the serving release's assets come along: the ones it
