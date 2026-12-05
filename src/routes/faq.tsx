@@ -115,7 +115,7 @@ function FaqPage() {
 
             <div className="twc-faqs flex min-w-0 flex-col gap-12">
               {FAQ_GROUPS.map((g, gi) => (
-                <section key={g.id} id={g.id} aria-labelledby={`${g.id}-h`} className="flex scroll-mt-[100px] flex-col">
+                <section key={g.id} id={g.id} aria-labelledby={`${g.id}-h`} className="flex scroll-mt-6 flex-col">
                   <h2 id={`${g.id}-h`} className="twc-eyebrow text-sb-ink">{g.title}</h2>
                   <div>
                     {g.items.map((item, i) => (

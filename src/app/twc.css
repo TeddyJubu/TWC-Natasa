@@ -19,6 +19,21 @@
   --twc-toast-open: 350ms; --twc-toast-close: 250ms;
   --twc-page-dur: 250ms; --twc-stagger-dur: 500ms; --twc-stagger-step: 40ms; --twc-tabs-dur: 250ms;
   --twc-press-dur: 150ms; --twc-learn-dur: 350ms; --twc-learn-shift: 3px;
+  /* The sticky header (.twc-header, and AirShell's .air-top): its parts, its two heights, and --twc-header-h, the
+     height a page keeps clear of it (0 where nothing sticks); sticky bars, scroll-padding and offsets read only these */
+  --twc-header-lockup: 81px; --twc-header-pad-top: 18px; --twc-header-pad-bottom: 16px;
+  --twc-header-mark: 40px; --twc-header-pad-compact: 10px;
+  --twc-header-full: calc(var(--twc-header-pad-top) + var(--twc-header-lockup) + var(--twc-header-pad-bottom));
+  --twc-header-compact: calc(2 * var(--twc-header-pad-compact) + var(--twc-header-mark));
+  --twc-header-h: 0px;
+}
+/* A link to a section, a focused field and scrollIntoView stop below the sticky header, and above /account's save bar
+   while it is open. The header sticks only above 1100px. */
+html { scroll-padding-top: var(--twc-header-h); }
+html:has(.app-savebar:not([inert])) { scroll-padding-bottom: 96px; }
+@media (min-width: 1101px) {
+  :root:has(.twc-header, .air-top) { --twc-header-h: var(--twc-header-full); }
+  :root:has(.twc-header--compact) { --twc-header-h: var(--twc-header-compact); }
 }
 @layer components {
 .twc-page { background: var(--color-sb-ground); color: var(--color-sb-ink); font: 400 15px/1.45 var(--font-sans); }
@@ -122,11 +137,11 @@ textarea.twc-input { min-height: 132px; padding: 12px 14px; border-radius: 0; re
 
 /* Site header (canvas .twc-header, Programme): the club lockup left, the links right; sticky above 1100px. Below it the
    header is one column and the links wrap under the lockup, as the canvas draws it. */
-.twc-header { position: sticky; top: 0; z-index: 40; display: grid; grid-template-columns: auto 1fr; gap: var(--twc-space-24); align-items: center; padding: 18px var(--twc-gut, 40px) 16px; background: var(--color-sb-ground); color: var(--color-sb-ink); }
+.twc-header { position: sticky; top: 0; z-index: 40; display: grid; grid-template-columns: auto 1fr; gap: var(--twc-space-24); align-items: center; padding: var(--twc-header-pad-top) var(--twc-gut, 40px) var(--twc-header-pad-bottom); background: var(--color-sb-ground); color: var(--color-sb-ink); }
 .twc-header--bare { grid-template-columns: auto; }
 .twc-logo { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
-.twc-header__lockup { display: block; width: auto; height: 81px; margin: 0; }
-.twc-header__mark { display: none; width: auto; height: 40px; margin: 0; }
+.twc-header__lockup { display: block; width: auto; height: var(--twc-header-lockup); margin: 0; }
+.twc-header__mark { display: none; width: auto; height: var(--twc-header-mark); margin: 0; }
 .twc-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; font-size: 14px; }
 .twc-nav a:not(.twc-btn) { color: inherit; text-decoration: none; white-space: nowrap; }
 .twc-nav a:not(.twc-btn):hover, .twc-nav a[aria-current="page"]:not(.twc-btn) { text-decoration: underline; text-underline-offset: 4px; }
@@ -139,12 +154,12 @@ textarea.twc-input { min-height: 132px; padding: 12px 14px; border-radius: 0; re
 }
 /* Compact header (owner's request, 2026-11-30): once the page's first section has scrolled under the sticky header
    (AppLayout's useCompactHeader), the lockup gives way to the three-star mark and the links and pill get smaller. The
-   margin keeps the full header's height in the flow (18 + 81 + 16 = 115px, compact 10 + 40 + 10 = 60px), so nothing
-   below moves. Only above 1100px, where the header is sticky. */
+   margin keeps the full header's height in the flow (--twc-header-full, 115px; compact --twc-header-compact, 60px), so
+   nothing below moves. Only above 1100px, where the header is sticky. */
 @media (min-width: 1101px) {
   /* Height and margin switch at once (animated, their sum would dip and the page would jump); the mark fades in. */
   .twc-header { transition: box-shadow 250ms var(--twc-ease); }
-  .twc-header--compact { padding-block: 10px; margin-bottom: 55px; box-shadow: 0 1px 0 var(--color-sb-ink); }
+  .twc-header--compact { padding-block: var(--twc-header-pad-compact); margin-bottom: calc(var(--twc-header-full) - var(--twc-header-compact)); box-shadow: 0 1px 0 var(--color-sb-ink); }
   .twc-header--compact .twc-header__lockup { display: none; }
   .twc-header--compact .twc-header__mark { display: block; animation: twc-header-mark-in 250ms var(--twc-ease); }
   .twc-header--compact .twc-nav { gap: 6px 16px; font-size: 13px; }
