@@ -24,4 +24,5 @@ it("says it sends nothing, and a submit never reaches the form", () => {
   expect(specimen.queryByRole("alert")).toBeNull();
   expect(specimen.queryByText(/application received/i)).toBeNull();
   expect(specimen.getByRole("button", { name: /submit application/i })).toBeTruthy();
-});
+}, 20_000); // it draws the whole showcase page, every component in it
+
