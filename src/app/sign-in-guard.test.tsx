@@ -1,0 +1,172 @@
+// @vitest-environment jsdom
+// The sign-in guard under the app's real router and route tree, with the real preview gate (pinGate) in front of
+// every request the browser makes. The audit's A-10: a newly confirmed applicant, signed in by her emailed link in a
+// browser without the PIN, pressed "Open my account" and looped between /account and /auth (51 refused function calls
+// and 100 session reads in six seconds on a built server).
+import { AsyncLocalStorage } from "node:async_hooks";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { RouterProvider } from "@tanstack/react-router";
+import { pinGate } from "@/server/site-pin";
+import { installDomStubs } from "@/test/dom";
+
+// What the Start compiler makes of features/auth/fns.ts in the browser bundle: each function is the framework's own
+// client RPC, so a refused call is turned into a rejection by the framework's code, not by this test.
+vi.mock("@/features/auth/fns", async () => {
+  const { createServerFn } = await import("@tanstack/react-start");
+  const { createClientRpc } = await import("@tanstack/react-start/client-rpc");
+  process.env.TSS_SERVER_FN_BASE = "/_serverFn/";
+  // Outside a build the framework looks for its request context where a browser has none: an empty one stands in.
+  const context = ((globalThis as unknown as Record<symbol, AsyncLocalStorage<object> | undefined>)[Symbol.for("tanstack-start:start-storage-context")] ??= new AsyncLocalStorage<object>());
+  const browserFn = (id: string) => {
+    const fn = createServerFn().handler(createClientRpc(id) as never) as unknown as () => Promise<unknown>;
+    return () => context.run({}, fn);
+  };
+  return { sessionFn: browserFn("session"), viewerFn: browserFn("viewer") };
+});
+// The page behind the guard is a stand-in; the guard, /auth, /verified, the root and the router are the app's own.
+vi.mock("@/routes/_authenticated/account", async () => {
+  const { createFileRoute } = await import("@tanstack/react-router");
+  return { Route: createFileRoute("/_authenticated/account")({ component: () => <h1>Her account</h1> }) };
+});
+
+import { getRouter } from "@/router";
+
+const PIN = "made-up-for-this-test"; // the gate only needs a PIN to be set
+const USER = { id: "u1", email: "rosa@x.test", name: "Rosa" };
+/** The browser and the server behind the gate. `browserSession` is Better Auth's answer, `serverSession` the app's. */
+const world = { pinCookie: "", browserSession: false, serverSession: false, calls: [] as string[] };
+const RUNAWAY = 200;
+
+/** fetch as this browser sees it: the gate first, then a server that answers the three calls these pages make. */
+async function gatedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  await new Promise((resolve) => setTimeout(resolve, 1)); // a request takes a turn of the event loop, as on a network
+  if (world.calls.length >= RUNAWAY) throw new Error("runaway: the pages are calling in a loop");
+  const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
+  const headers = new Headers(input instanceof Request ? input.headers : init?.headers);
+  if (world.pinCookie) headers.set("cookie", world.pinCookie);
+  const refused = await pinGate(new Request(url, { method: (input instanceof Request ? input.method : init?.method) ?? "GET", headers }), PIN);
+  world.calls.push(`${refused ? "refused " : ""}${url.pathname}`);
+  if (refused) return refused;
+  const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+  if (url.pathname === "/api/auth/get-session") return json(world.browserSession ? { session: { id: "s1", userId: USER.id }, user: USER } : null);
+  if (url.pathname === "/_serverFn/session") return json({ result: world.serverSession ? USER : null });
+  if (url.pathname === "/_serverFn/viewer") return json({ result: { signedIn: world.serverSession, member: false, admin: false, declined: false } });
+  return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
+}
+
+/** Enters the PIN at the gate itself and keeps the cookie it sets. */
+async function enterPin() {
+  const body = new URLSearchParams({ pin: PIN, next: "/" }).toString();
+  const answer = await pinGate(new Request("http://localhost:3000/__pin", { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length) } }), PIN);
+  world.pinCookie = answer!.headers.get("set-cookie")!.split(";")[0]!;
+}
+
+let router: ReturnType<typeof getRouter>;
+/** Every address the router set out for, in order. */
+let visits: string[];
+async function open(path: string) {
+  window.history.replaceState(null, "", path);
+  router = getRouter();
+  visits = [];
+  router.subscribe("onBeforeNavigate", ({ toLocation }) => visits.push(toLocation.pathname));
+  render(<RouterProvider router={router} />);
+}
+/** Waits until the pages have stopped calling the server (a loop ends at RUNAWAY instead). Call it once the page
+ *  the test expects is up: whatever would follow it has started by then. */
+async function quiet() {
+  for (let seen = -1; seen !== world.calls.length;) {
+    seen = world.calls.length;
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  }
+}
+const errorPage = () => screen.findByRole("heading", { level: 1, name: "That page didn’t load." });
+const count = (call: string) => world.calls.filter((c) => c === call).length;
+const signInForm = () => screen.queryByRole("button", { name: "Log in" });
+
+beforeEach(() => {
+  Object.assign(world, { pinCookie: "", browserSession: false, serverSession: false, calls: [] });
+  vi.stubGlobal("fetch", gatedFetch);
+  // Expected noise only: the root route draws a whole document inside the test's <div>, and the refused call is
+  // reported by React, the router and the error page (its message is the gate's PIN page).
+  const expected = /cannot be a child of|An empty string|Private preview|The above error occurred|Error in route match|\[route\] render failed/;
+  for (const level of ["error", "warn"] as const) {
+    const real = console[level];
+    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      if (!args.some((arg) => expected.test(arg instanceof Error ? arg.message : String(arg)))) real(...args);
+    });
+  }
+  installDomStubs();
+  window.scrollTo = () => undefined; // the router restores scroll; jsdom does not implement it
+});
+afterEach(async () => {
+  cleanup();
+  await router.options.context.queryClient.cancelQueries();
+  router.options.context.queryClient.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
+});
+
+describe("the sign-in guard, with the preview gate in front", () => {
+  it("a confirmed applicant without the PIN gets one page, not a loop (A-10)", async () => {
+    Object.assign(world, { browserSession: true, serverSession: true }); // signed in by her emailed link; no PIN cookie
+    await open("/verified");
+    fireEvent.click(await screen.findByRole("link", { name: /open my account/i }));
+    expect(await errorPage()).toBeTruthy();
+    await quiet();
+
+    expect(router.state.location.pathname).toBe("/account");
+    expect(signInForm()).toBeNull();
+    expect(visits).toEqual(["/verified", "/account"]); // no trip to /auth
+    expect(count("refused /_serverFn/session")).toBe(1); // asked once, refused by the gate; 51 before
+    expect(count("/api/auth/get-session")).toBe(0); // /auth never opened; 100 before
+    expect(world.calls.length).toBeLessThan(RUNAWAY);
+    // Without the PIN the page is bare: no link that would draw the unpublished site in the browser.
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Back to home" }).getAttribute("href")).toBe("/");
+
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+    await waitFor(() => expect(count("refused /_serverFn/session")).toBe(2)); // one more question,
+    await quiet();
+    expect(count("refused /_serverFn/session")).toBe(2);
+    expect(visits.includes("/auth")).toBe(false);
+    expect(await errorPage()).toBeTruthy(); // the same page
+    expect(router.state.location.pathname).toBe("/account");
+  });
+
+  it("nobody signed in: the server's own no leads to the sign-in form, which doesn't ask again", async () => {
+    await enterPin();
+    await open("/account");
+    expect(await screen.findByRole("button", { name: "Log in" })).toBeTruthy();
+    await quiet();
+    expect(router.state.location.pathname).toBe("/auth");
+    expect(visits).toEqual(["/account", "/auth"]);
+    expect(count("/_serverFn/session")).toBe(1);
+    expect(count("/api/auth/get-session")).toBe(0); // the guard has just said so
+  });
+
+  it("/auth forwards once: sent back by the guard, it stays on the form even when the browser reports a session", async () => {
+    await enterPin();
+    Object.assign(world, { browserSession: true, serverSession: false }); // the server's answer is the one that counts
+    await open("/auth");
+    await waitFor(() => expect(visits.slice(0, 3)).toEqual(["/auth", "/account", "/auth"]));
+    await quiet();
+    expect(visits).toEqual(["/auth", "/account", "/auth"]); // forwarded once, sent back once, and it stops there
+    expect(router.state.location.pathname).toBe("/auth");
+    expect(signInForm()).toBeTruthy();
+    expect(count("/_serverFn/session")).toBe(1);
+    expect(world.calls.length).toBeLessThan(RUNAWAY);
+  });
+
+  it("signed in, with the PIN: /auth still sends her to her account, and the guard lets her in", async () => {
+    await enterPin();
+    Object.assign(world, { browserSession: true, serverSession: true });
+    await open("/auth");
+    expect(await screen.findByRole("heading", { level: 1, name: "Her account" })).toBeTruthy();
+    await quiet();
+    expect(router.state.location.pathname).toBe("/account");
+    expect(visits).toEqual(["/auth", "/account"]);
+    expect(count("/_serverFn/session")).toBe(1);
+  });
+});
