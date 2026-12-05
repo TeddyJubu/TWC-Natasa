@@ -111,6 +111,7 @@ describe("/reset-password", () => {
     await save();
     expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t reach the server/);
     expect(screen.getByRole("button", { name: /save/i }).hasAttribute("disabled")).toBe(false);
+    expect(form()!.hasAttribute("aria-invalid")).toBe(false); // the password was never judged
   });
 
   it("shows the checking state before the link is read, inside the site chrome with one h1", () => {

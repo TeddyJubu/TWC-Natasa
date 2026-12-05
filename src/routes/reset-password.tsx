@@ -78,7 +78,7 @@ function ResetPassword() {
               <div className="twc-field">
                 <label htmlFor="password">New password</label>
                 <input id="password" name="password" type="password" minLength={8} required autoComplete="new-password" className="twc-input"
-                  aria-invalid={error ? true : undefined} aria-describedby={cn("password-hint", error && "password-error")} />
+                  aria-invalid={error && error !== UNREACHABLE_TEXT ? true : undefined} aria-describedby={cn("password-hint", error && "password-error")} />
                 <span id="password-hint" className="twc-hint">At least 8 characters.</span>
                 {error && <p id="password-error" role="alert" className="twc-error">{error}</p>}
               </div>
