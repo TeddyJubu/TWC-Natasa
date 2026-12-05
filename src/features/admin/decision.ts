@@ -8,7 +8,10 @@ export type Decision =
   | { did: "approved"; applicationId: string | null; welcome: WelcomeResult }
   /** `not-asked`: the admin declined without the email. */
   | { did: "declined"; email: "sent" | "not-asked" | Exclude<DeclineEmailResult, { sent: true }>["reason"] }
-  | { did: "pending" };
+  | { did: "pending" }
+  /** An application closed as a duplicate, or reopened: not a decision, and nothing is sent. */
+  | { did: "closed" }
+  | { did: "reopened" };
 
 export type DecisionText = {
   text: string;
@@ -23,6 +26,8 @@ const untold = (text: string, resend: string | null = null): DecisionText => ({ 
 
 export function decisionText(name: string, decision: Decision): DecisionText {
   if (decision.did === "pending") return told(`Undid the decline for ${name}. Back to pending; no email was sent.`);
+  if (decision.did === "closed") return told(`Closed ${name}’s application as a duplicate. It stays on file; no email was sent.`);
+  if (decision.did === "reopened") return told(`Reopened ${name}’s application. It is pending again.`);
   if (decision.did === "declined") {
     switch (decision.email) {
       case "sent": return told(`Declined ${name}. The email was sent.`);

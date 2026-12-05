@@ -19,6 +19,15 @@ describe("sortApplications", () => {
     expect(sorted.map((a) => a.id)).toEqual(["new-pending", "old-pending", "new-declined", "old-approved"]);
   });
 
+  it("an application closed as a duplicate is not waiting: it sorts with the decided ones", () => {
+    const sorted = sortApplications([
+      { ...app("closed-newest", "pending", "2026-06-01T00:00:00Z"), closed_as: "duplicate" },
+      app("pending", "pending", "2026-02-01T00:00:00Z"),
+      app("declined", "declined", "2026-05-01T00:00:00Z"),
+    ]);
+    expect(sorted.map((a) => a.id)).toEqual(["pending", "closed-newest", "declined"]);
+  });
+
   it("does not mutate its input", () => {
     const input = [app("a", "approved", "2026-01-01T00:00:00Z"), app("b", "pending", "2026-01-02T00:00:00Z")];
     sortApplications(input);
@@ -212,6 +221,16 @@ describe("newestByUser", () => {
     const byUser = newestByUser(apps);
     expect([...byUser].map(([u, a]) => [u, a.id])).toEqual([["u1", "new"], ["u2", "u2"]]);
   });
+
+  it("with open, passes by an application closed as a duplicate, as the decline email and setMemberStatus do (0028)", () => {
+    const apps = [
+      { id: "open", user_id: "u1", created_at: "2025-01-01", closed_as: null },
+      { id: "closed", user_id: "u1", created_at: "2025-03-01", closed_as: "duplicate" },
+    ];
+    expect(newestByUser(apps, { open: true }).get("u1")?.id).toBe("open");
+    // Her Details still show the newest on file.
+    expect(newestByUser(apps).get("u1")?.id).toBe("closed");
+  });
 });
 
 describe("duplicatesOf (CRM-072/073, by email)", () => {
@@ -223,6 +242,17 @@ describe("duplicatesOf (CRM-072/073, by email)", () => {
       a("alone", "cy@x.test"), a("approved", "ada@x.test", "approved"),
     ], new Set(["ada@x.test"]), new Set(["u-ada"]));
     expect(Object.fromEntries(flags)).toEqual({ "member-email": "member", "member-account": "member", "twice-1": "applications", "twice-2": "applications" });
+  });
+});
+
+describe("duplicatesOf and an application closed as a duplicate (0028)", () => {
+  const a = (id: string, email: string, closed_as: string | null = null, user_id: string | null = null) => ({ id, email, status: "pending" as const, user_id, closed_as });
+  it("a closed one is not flagged, and no longer flags the application it duplicated", () => {
+    const flags = duplicatesOf([
+      a("kept", "bo@x.test"), a("closed", "BO@x.test", "duplicate"),
+      a("member-closed", "ada@x.test", "duplicate", "u-ada"), a("member-open", "ada@x.test"),
+    ], new Set(["ada@x.test"]), new Set(["u-ada"]));
+    expect(Object.fromEntries(flags)).toEqual({ "member-open": "member" });
   });
 });
 

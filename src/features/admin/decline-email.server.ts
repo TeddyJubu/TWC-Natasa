@@ -13,9 +13,9 @@ export type DeclineEmailResult =
 
 type Recipient = { email: string | null; full_name: string };
 
-/** A member's newest application, as the welcome email uses; her account when she has none. */
+/** A member's newest application (not one closed as a duplicate), as the welcome email uses; her account when she has none. */
 const memberRecipient = (db: Ctx["db"], id: string) =>
-  (db.prepare("select email, full_name from applications where user_id = ? order by created_at desc, id desc limit 1").get(id)
+  (db.prepare("select email, full_name from applications where user_id = ? and closed_as is null order by created_at desc, id desc limit 1").get(id)
     ?? db.prepare(`select u.email, p.full_name from profiles p left join "user" u on u.id = p.id where p.id = ?`).get(id)) as Recipient | undefined;
 
 /**
