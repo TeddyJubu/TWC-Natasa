@@ -111,6 +111,28 @@ describe("the built server", () => {
     expectSecurityHeaders(response);
   });
 
+  it("preloads the very font files its stylesheet loads, the Archivo and Instrument Serif Latin ones (A-75)", async () => {
+    const html = await (await request(server, "/")).text();
+    const preloads = [...html.matchAll(/<link[^>]*rel="preload"[^>]*>/g)].map((m) => m[0]).filter((tag) => tag.includes('as="font"'));
+    const hrefs = preloads.map((tag) => /href="([^"]+)"/.exec(tag)?.[1]);
+    expect(hrefs).toEqual([expect.stringMatching(/\/archivo-latin-wdth-normal[\w.-]*\.woff2$/), expect.stringMatching(/\/instrument-serif-latin-400-normal[\w.-]*\.woff2$/)]);
+    const stylesheet = /<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"/.exec(html)?.[1];
+    const css = await (await request(server, stylesheet!)).text();
+    for (const href of hrefs) {
+      expect(css).toContain(href);
+      expect((await request(server, href!)).status).toBe(200);
+    }
+  });
+
+  it("answers 404 on the showcase pages, which are a preview and not part of the site (A-54)", async () => {
+    for (const path of ["/colors", "/typography", "/components"]) {
+      const response = await request(server, path);
+      expect(response.status, path).toBe(404);
+      expectSecurityHeaders(response);
+      expect(await response.text(), path).not.toContain("Application form specimen");
+    }
+  });
+
   it("redirects a page path with a trailing slash once, keeping the query", async () => {
     const response = await request(server, "/join/?from=test");
     expect(response.status).toBe(308);

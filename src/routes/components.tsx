@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import * as K from "@/index";
 import { demoMembers } from "@/showcase/demo-members";
 import { Shell, Specimen } from "@/showcase/Shell";
+import { previewOnly } from "@/showcase/preview-only";
 import hero from "@/assets/photography/hero.jpg";
 import p1 from "@/assets/photography/portrait-1.jpg";
 import p2 from "@/assets/photography/portrait-2.jpg";
@@ -13,6 +14,7 @@ import { ApplicationForm } from "@/features/applications/ApplicationForm";
 import { AREAS } from "@/features/applications/schema";
 
 export const Route = createFileRoute("/components")({
+  beforeLoad: () => previewOnly(),
   head: () => ({
     meta: [
       { title: "Components — The Women’s Collective Design System" },

@@ -36,7 +36,7 @@ src/server/          server-only core: db.ts, auth.server.ts, guard.ts (who may 
 src/app/             app wiring: auth client and events, layout, SEO, security headers, route tests
 src/routes/          pages (`_authenticated/` needs a session, `_authenticated/_admin/` an admin),
                      plus /api/auth/* (Better Auth) and /media/* (uploads)
-src/showcase/        preview-only specimens and demo members (/colors, /typography, /components)
+src/showcase/        preview-only specimens and demo members (/colors, /typography, /components; 404 in production)
 db/migrations/       SQLite migrations, applied in order at startup
 server.mjs           the production server
 ```
@@ -195,7 +195,7 @@ then clones the commit into its own release folder, `/opt/twc-natasa-releases/<s
 build user `twc-build` (below), which can read neither `app.env` nor the data and isn't root: `bun install
 --frozen-lockfile --backend=copyfile`, typecheck, tests and build. The release is the build user's only while the gate
 runs, then root's again, before anything reads it, and a release it left holding a symbolic link outside
-`node_modules` or a second hard link to any file is refused there. The install and the build get a second try
+`node_modules` or a hard link to a file with a link outside the release is refused there. The install and the build get a second try
 after 30 seconds, since a registry hiccup or a killed worker is not the commit's fault; typecheck and tests run once.
 Any failure stops there, removes that release and leaves the running site untouched (a failed commit is tried once;
 the next push retries, and so does `rm /var/lib/twc-natasa-deploy/failed-sha`), and the admins get an email naming
@@ -340,7 +340,8 @@ The deploy clones the release (the build user can't read the checkout's `.git`),
 (`runuser -u twc-build -- env -i PATH=… HOME=… XDG_CACHE_HOME=…`, so nothing of root's environment comes along), and
 hands it back to `root` before it writes the asset list, sets the group and switches. The releases folder is 751 so
 `twc-build` can reach its own release by name; every release is `o-rwx`, so it reads no other. Root then refuses the
-release if the gate left a symbolic link outside `node_modules` or a second hard link to any file (root writes into the
+release if the gate left a symbolic link outside `node_modules` or a hard link to a file with a link outside the release (links inside it are
+fine: esbuild's install hard-links its binary to its platform package's) (root writes into the
 release and gives it the app's group; `chown`, `chgrp` and `chmod -R` never follow a link). Packages are installed as copies
 (`--backend=copyfile`), so giving the folder back changes nothing in the build user's cache. Without the user the
 deploy refuses to build and emails "the build user twc-build"; so it does when `twc-build` is in any group but its own.

@@ -486,7 +486,8 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
 
   for (const [what, make] of [
     ["a symbolic link outside node_modules", `ln -s ${"${TWC_OUTSIDE}"} dist/client/assets/escape`],
-    ["a second hard link to a file", `ln ${"${TWC_OUTSIDE}"}/secret dist/client/assets/secret.js`],
+    ["a hard link to a file outside it", `ln ${"${TWC_OUTSIDE}"}/secret dist/client/assets/secret.js`],
+    ["a hard link to a file outside it, beside one inside", `ln ${"${TWC_OUTSIDE}"}/secret dist/client/assets/a.js && ln dist/client/assets/a.js dist/client/assets/b.js`],
   ]) {
     it(`refuses a release the gate left holding ${what}, before root writes into it`, () => {
       const outside = join(dir, "outside");
@@ -506,6 +507,29 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(calls("systemctl")).toEqual([]);
     });
   }
+
+  it("refuses a release the gate left holding a file whose name has a newline, which would miscount its links", () => {
+    const r = deploy({ bun: `case "$*" in "run build") touch "$(printf 'dist/client/assets/a\\nb')" ;; esac` })();
+    expect(r.status, r.out).toBe(1);
+    expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: the gate left a link in the release");
+    expect(releases()).toEqual([]);
+  });
+
+  it("writes the asset list as a new file, never through a name the gate linked to another file of the release", () => {
+    const r = deploy({ bun: `case "$*" in "run build") ln "dist/client/assets/app-${SHA}.js" dist/client/.release-assets ;; esac` })();
+    expect(r.status, r.out).toBe(0);
+    expect(readFileSync(join(dir, "releases", SHA, `dist/client/assets/app-${SHA}.js`), "utf8")).toBe("built\n");
+    expect(readFileSync(join(dir, "releases", SHA, "dist/client/.release-assets"), "utf8")).toBe(`app-${SHA}.js\n`);
+  });
+
+  it("keeps a release whose hard links all lie inside it, as esbuild's install leaves its binary", () => {
+    // esbuild's install.js links bin/esbuild to the platform package's binary (seen on the server with drizzle-kit's copy).
+    const pair = ["mkdir -p node_modules/esbuild/bin node_modules/@esbuild/linux-x64/bin", "echo binary > node_modules/@esbuild/linux-x64/bin/esbuild", "ln node_modules/@esbuild/linux-x64/bin/esbuild node_modules/esbuild/bin/esbuild"].join(" && ");
+    const r = deploy({ bun: `case "$*" in install*) ${pair} ;; esac` })();
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain(`deployed ${SHA}`);
+    expect(log("alert")).toBe("");
+  });
 
   it("refuses a build user that is in a group of the app's, before cloning anything", () => {
     const go = deploy();

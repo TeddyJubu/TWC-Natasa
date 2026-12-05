@@ -8,6 +8,7 @@ import { coverPath } from "@/server/covers";
 import { appUrl } from "@/server/email";
 import { isAdmin, isMember, requireAdmin, requireMember } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
+import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { cancelledMail, changedFacts, changedMail, cleanNote, sendAll, uniqueRecipients, type Recipient } from "./event-mail.server";
@@ -23,6 +24,10 @@ import {
 
 const REQUEST_TIMEOUT = 10_000;
 const LIST_TTL = 60_000;
+/** How long a failed read is remembered, so a hung or failing Cal costs one request a few seconds, not every request. */
+const FAILURE_TTL = 10_000;
+/** How old the last good copy may be and still be served when a refresh fails (audit A-32). */
+const STALE_MAX = 6 * 60 * 60_000;
 const PAGE = 100;
 // ponytail: reads at most this many of each period into memory; page through the API when a calendar outgrows it.
 const MAX_PAGES = 10;
@@ -130,22 +135,95 @@ async function raw(acc: Account, resource: Resource, options?: Options): Promise
 const call = async <T,>(acc: Account, resource: Resource, options?: Options) => (await raw(acc, resource, options)).data as T;
 
 // ponytail: in memory, one process (like rateLimit); a restart just refetches.
-const cache = new Map<string, { at: number; value: Promise<unknown> }>();
-function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL): Promise<T> {
+const cache = new Map<string, { at: number; ttl: number; value: Promise<unknown> }>();
+/** The last answer that came back, by key, for the reads that may be served stale (`keepLast`). */
+const lastGood = new Map<string, { at: number; value: unknown }>();
+/** Answers handed out from `lastGood` because a refresh failed: fine for a page, never for the members' feed. */
+const servedStale = new WeakSet<object>();
+/**
+ * A read shared for `ttl`. A failed one is remembered for FAILURE_TTL, so the requests behind it fail at once instead
+ * of each waiting out a hung Cal; with `keepLast`, the last good answer (at most STALE_MAX old) is served instead of
+ * the failure, until a refresh after FAILURE_TTL brings a new one.
+ */
+function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL, keepLast = false): Promise<T> {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttl) return hit.value as Promise<T>;
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.value as Promise<T>;
   if (cache.size > 500) cache.clear();
+  const entry = { at: Date.now(), ttl, value: Promise.resolve() as Promise<unknown> };
+  entry.value = load().then(
+    (value) => {
+      // Only the read still in the cache may set it: one dropped by a write, or overtaken, is already out of date.
+      if (keepLast && cache.get(key) === entry) lastGood.set(key, { at: Date.now(), value });
+      return value;
+    },
+    (error: unknown) => {
+      entry.at = Date.now();
+      entry.ttl = FAILURE_TTL;
+      const good = keepLast ? lastGood.get(key) : undefined;
+      if (good && Date.now() - good.at <= STALE_MAX) {
+        console.error("[cal] refresh failed; serving the last good copy");
+        if (good.value && typeof good.value === "object") servedStale.add(good.value);
+        return good.value;
+      }
+      throw error;
+    },
+  );
+  entry.value.catch(() => undefined);
+  cache.set(key, entry);
+  return entry.value as Promise<T>;
+}
+/**
+ * Visitors' reads (open times, a manage link's booking), kept apart from the lists for VISITOR_TTL: many different
+ * ones only push out the oldest of their own, never the event list (audit A-13).
+ */
+const visitorCache = new Map<string, { at: number; value: Promise<unknown> }>();
+function visitorCached<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = visitorCache.get(key);
+  if (hit && Date.now() - hit.at < VISITOR_TTL) return hit.value as Promise<T>;
+  visitorCache.delete(key);
+  if (visitorCache.size >= 500) visitorCache.delete(visitorCache.keys().next().value as string);
   const value = load();
-  cache.set(key, { at: Date.now(), value });
-  value.catch(() => cache.delete(key));
+  visitorCache.set(key, { at: Date.now(), value });
+  value.catch(() => visitorCache.delete(key));
   return value;
 }
-/** Everything cached for one business, after any change to it. */
-function invalidate(acc: Account) {
-  const prefix = `${acc.name ?? ""}:`;
-  for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
+/** A time Cal just called taken: the business's open times are read again, not served from the visitor cache. */
+function dropSlots(acc: Account) {
+  const prefix = `${acc.name ?? ""}:slots:`;
+  for (const key of visitorCache.keys()) if (key.startsWith(prefix)) visitorCache.delete(key);
 }
-export const clearCalCache = () => cache.clear();
+async function slotTaken<T>(acc: Account, run: Promise<T>): Promise<T> {
+  try {
+    return await run;
+  } catch (error) {
+    if (toCalError(error).code === "SLOT_TAKEN") dropSlots(acc);
+    throw error;
+  }
+}
+/** Guest additions to one booking, one at a time, so two at once can't both fit under the cap. */
+const guestQueues = new Map<string, Promise<unknown>>();
+function oneAtATime<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const next = (guestQueues.get(key) ?? Promise.resolve()).catch(() => undefined).then(run);
+  guestQueues.set(key, next);
+  void next.catch(() => undefined).then(() => { if (guestQueues.get(key) === next) guestQueues.delete(key); });
+  return next;
+}
+/** One guest however Cal reads her address: case and a +tag in the local part don't make a second guest. */
+const guestKey = (email: string) => email.trim().toLowerCase().replace(/\+[^@]*@/, "@");
+/**
+ * Everything cached for one business, after any change to it, with its last good copies: a copy from before a write
+ * (an event hidden, its attendees turned off) is never served again. `keepLast` is for a refresh that changed nothing.
+ */
+function invalidate(acc: Account, keepLast = false) {
+  const prefix = `${acc.name ?? ""}:`;
+  for (const store of [cache, visitorCache]) for (const key of store.keys()) if (key.startsWith(prefix)) store.delete(key);
+  if (!keepLast) for (const key of lastGood.keys()) if (key.startsWith(prefix)) lastGood.delete(key);
+}
+export const clearCalCache = () => {
+  cache.clear();
+  visitorCache.clear();
+  lastGood.clear();
+};
 
 export type RawEvent = CalEvent & { hidden?: boolean; showAttendees?: boolean; [key: string]: unknown };
 
@@ -223,7 +301,7 @@ const allEvents = (acc: Account) =>
     const all = [...new Map([...upcoming, ...past].map((e) => [e.uid, e])).values()];
     if (truncated.has(upcoming) || truncated.has(past)) truncated.add(all);
     return all;
-  });
+  }, LIST_TTL, true);
 
 export const isPast = (e: Pick<CalEvent, "endTime">, now = Date.now()) => Date.parse(e.endTime) <= now;
 
@@ -312,6 +390,8 @@ export async function memberFeedEvents({ db, actor }: Ctx, now = Date.now()): Pr
     console.error("[cal] the members' feed needs every event, and Cal has more than MAX_PAGES pages");
     throw unavailable();
   }
+  // A stale copy would replace members' newer copies; a 503 lets their calendar apps keep what they have.
+  if (servedStale.has(events)) throw unavailable();
   const show = forMembers(membersOnlyUids(db));
   const outside = outsideRsvps(db);
   const from = now - FEED_DAYS * 86_400_000;
@@ -485,9 +565,16 @@ function leaveWaitlist(db: DB, uid: string, email: string) {
  * the same email changes nothing, so nobody can rename someone else's place.
  */
 async function joinWaitlist(db: DB, acc: Account, uid: string, person: { name: string; email: string; userId: string | null }) {
-  invalidate(acc);
-  const event = (await allEvents(acc)).find((e) => e.uid === uid);
-  if (!event) throw notFound("That event");
+  // One event, read fresh: whether it is full now decides the place, and the whole list is never fetched for it. Once
+  // Cal has answered, the pages' copy of the list is dropped, so they don't go on offering an RSVP Cal now calls full;
+  // a read that fails leaves it, since nothing was learnt (a 404 was: the event is gone).
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch((error: unknown) => {
+    const failure = toCalError(error);
+    if (failure.status !== 404) throw failure;
+    invalidate(acc, true); // Cal says it is gone: the pages stop offering it
+    throw notFound("That event");
+  });
+  invalidate(acc, true);
   if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
   if (event.capacity == null || event.spotsLeft == null || event.spotsLeft > 0) {
     throw new CalError("There are still spots open, so you can RSVP instead.", 409, "SPOTS_OPEN");
@@ -924,22 +1011,36 @@ export async function saveEventType(c: Ctx, input: unknown, agreed?: (about: Eve
   const acc = account(businessOf(input as Record<string, unknown>));
   if (id) await call(acc, "event-types", { path: `/${id}`, method: "PATCH", body: { ...fields, seats } });
   else await call(acc, "event-types", { body: { ...fields, ...(seatsPerSlot === null ? {} : { seats }) } });
-  invalidate(acc);
+  invalidate(acc, true); // appointments, not community events: the list's last good copy still holds
 }
 
 // ---- Booking, for visitors ----
 
 const MAX_SLOT_RANGE = 62 * 24 * 60 * 60 * 1000;
+/** Open times and a manage link's booking are each read again after this: a visitor's clicks reach Cal once. */
+const VISITOR_TTL = 30_000;
+// Audit A-13: the visitors' reads of Cal that take no body are limited per client too (the routes with a body have
+// their own limits below). Generous for a person browsing months; a script meets a 429 long before Cal notices it.
+const slotsLimit = rateLimit(120, 10 * 60_000);
+const bookingReadLimit = rateLimit(60, 10 * 60_000);
+/** The client behind the server function being run, for the limits above. */
+export const requestClient = () => clientIp(getRequestHeaders() as unknown as Headers);
 
 export type SlotsInput = { eventTypeId: number; start: string; end: string; timeZone: string; bookingUid?: string; business?: string };
 
 /** Open times by day. A seated slot's `bookingUid` is dropped: that uid is the shared key to the whole session. */
-export async function getSlots(input: SlotsInput): Promise<SlotsByDay> {
+export async function getSlots(input: SlotsInput, client?: string): Promise<SlotsByDay> {
   const start = Date.parse(input.start);
   const end = Date.parse(input.end);
   if (!Number.isInteger(input.eventTypeId) || Number.isNaN(start) || Number.isNaN(end) || end <= start || end - start > MAX_SLOT_RANGE) throw bad("dates");
   if (!isTimeZone(input.timeZone)) throw bad("time zone");
+  if (input.bookingUid !== undefined) uidOf(input.bookingUid);
+  if (client !== undefined && !slotsLimit(client)) throw limited();
   const acc = account(input.business);
+  const key = `${acc.name ?? ""}:slots:${input.eventTypeId}:${new Date(start).toISOString()}:${new Date(end).toISOString()}:${input.timeZone}:${input.bookingUid ?? ""}`;
+  return visitorCached(key, () => readSlots(acc, input, start, end));
+}
+async function readSlots(acc: Account, input: SlotsInput, start: number, end: number): Promise<SlotsByDay> {
   const listed = (await rawEventTypes(acc)).some((t) => t.id === input.eventTypeId && t.hidden !== true);
   if (!listed) {
     const moving = input.bookingUid ? await call<RawBooking>(acc, "bookings", { path: `/${encodeURIComponent(uidOf(input.bookingUid))}` }) : null;
@@ -981,8 +1082,15 @@ export function toPublicBooking(b: RawBooking, attendee: RawAttendee | undefined
   };
 }
 
-export async function getPublicBooking(uid: string, seat?: string | null, business?: string): Promise<PublicBooking> {
+export async function getPublicBooking(uid: string, seat?: string | null, business?: string, client?: string): Promise<PublicBooking> {
+  uidOf(uid);
+  // A seat id is Cal's short token: anything else opens nothing, and never becomes a cache key.
+  if (seat != null && seat !== "" && !/^[\w-]{1,64}$/.test(seat)) throw notFound("That booking");
+  if (client !== undefined && !bookingReadLimit(client)) throw limited();
   const acc = account(business);
+  return visitorCached(`${acc.name ?? ""}:booking:${uid}:${seat ?? ""}`, () => readPublicBooking(acc, uid, seat));
+}
+async function readPublicBooking(acc: Account, uid: string, seat?: string | null): Promise<PublicBooking> {
   const { booking, attendee, seatUid } = await ownBooking(acc, uid, seat);
   const types = await rawEventTypes(acc).catch(() => [] as RawEventType[]);
   return toPublicBooking(booking, attendee, seatUid, types.find((t) => t.id === (booking.eventTypeId ?? booking.eventType?.id)));
@@ -1115,14 +1223,14 @@ export async function createBooking(input: unknown, business?: string): Promise<
   }
   const allNotes = [notes, ...numbers].filter(Boolean).join("\n");
   const useGuests = guests.length > 0 && toPublicEventType(type).guestsAllowed;
-  const booking = await call<RawBooking>(acc, "bookings", {
+  const booking = await slotTaken(acc, call<RawBooking>(acc, "bookings", {
     body: {
       eventTypeId, start, attendee: { name, email, timeZone },
       ...(useGuests ? { guests } : {}),
       bookingFieldsResponses: { ...answers, ...(allNotes ? { notes: allNotes } : {}) },
     },
-  });
-  invalidate(acc);
+  }));
+  invalidate(acc, true);
   return { uid: booking.uid, seatUid: booking.seatUid ?? null };
 }
 
@@ -1145,7 +1253,7 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
   const unchanged = { uid: booking.uid, seatUid };
   if (input.action === "cancel") {
     await call(acc, "bookings", { path: `${path}/cancel`, body: { cancellationReason: reason || "Cancelled by the attendee", ...(seatUid ? { seatUid } : {}) } });
-    invalidate(acc);
+    invalidate(acc, true);
     return unchanged;
   }
   if (input.action === "reschedule") {
@@ -1154,8 +1262,8 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
     const body = seatUid
       ? { start: new Date(start).toISOString(), seatUid }
       : { start: new Date(start).toISOString(), ...(reason ? { reschedulingReason: reason } : {}) };
-    const moved = await call<RawBooking>(acc, "bookings", { path: `${path}/reschedule`, body });
-    invalidate(acc);
+    const moved = await slotTaken(acc, call<RawBooking>(acc, "bookings", { path: `${path}/reschedule`, body }));
+    invalidate(acc, true);
     return { uid: moved.uid, seatUid: moved.seatUid ?? seatUid };
   }
   if (input.action === "guests") {
@@ -1164,8 +1272,21 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
     if (!emails.length || emails.length > MAX_GUESTS || emails.some((e) => !isEmail(e))) {
       throw new CalError(`Add between 1 and ${MAX_GUESTS} valid guest emails.`, 400, "BAD_REQUEST");
     }
-    await call(acc, "bookings", { path: `${path}/guests`, body: { guests: emails.map((email) => ({ email })) } });
-    return unchanged;
+    // Cal emails each guest, so a booking holds MAX_GUESTS in all, however many times guests are added (audit A-19).
+    // One addition at a time per booking, each counting the guests Cal has now.
+    return oneAtATime(`${acc.name ?? ""}:${booking.uid}`, async () => {
+      const now = await call<RawBooking>(acc, "bookings", { path });
+      const had = new Set((now.guests ?? []).map((g) => guestKey(String(g))));
+      const fresh = [...new Map(emails.map((g) => [guestKey(g), g])).entries()].filter(([key]) => !had.has(key)).map(([, g]) => g);
+      if (!fresh.length) return unchanged;
+      if (had.size + fresh.length > MAX_GUESTS) {
+        const room = Math.max(0, MAX_GUESTS - had.size);
+        throw new CalError(room ? `This booking has room for ${room} more guest${room === 1 ? "" : "s"}.` : `This booking already has ${MAX_GUESTS} guests.`, 400, "BAD_REQUEST");
+      }
+      await call(acc, "bookings", { path: `${path}/guests`, body: { guests: fresh.map((email) => ({ email })) } });
+      invalidate(acc, true);
+      return unchanged;
+    });
   }
   throw bad("request");
 }

@@ -15,7 +15,7 @@ import { ReviewForm } from "@/features/member-links/ReviewForm";
  * When reviews are closed (OPS-081), a still-valid link resolves to 200 with closed words (not a 404).
  */
 export const Route = createFileRoute("/review")({
-  validateSearch: (search: Record<string, unknown>): { t?: string } => (typeof search.t === "string" ? { t: search.t } : {}),
+  validateSearch: (search: Record<string, unknown>): { t?: string } => ({ t: typeof search.t === "string" ? search.t : undefined }), // undefined, not left out (A-43)
   loaderDeps: ({ search }) => ({ t: search.t }),
   loader: async ({ deps }) => {
     const prefill = deps.t ? await openReviewFn({ data: { token: deps.t } }) : null;

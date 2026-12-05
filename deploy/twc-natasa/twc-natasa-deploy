@@ -352,12 +352,26 @@ cd "$REPO"
 # Root's again before anything reads it, so a later gate (another commit's code) can't change the release the site runs.
 chown -R root:root "$release"
 # The build user had the tree: root writes into it below (the asset list, the carried assets) and gives it the app's
-# group, so it must hold no link of its making. Outside node_modules no symbolic link, and nowhere a second hard link
-# to a file (a link to a file of root's would take its group and modes); chown, chgrp and chmod -R never follow one.
+# group, so it must hold no link of its making. Outside node_modules no symbolic link, and no hard link to a file that
+# has a link outside the release (a link to a file of root's would take its group and modes); chown, chgrp and chmod -R
+# never follow one. Hard links inside it are fine: esbuild's install links its binary to its platform package's.
 step="the gate left a link in the release"
-odd="$({ find "$release" -path "$release/node_modules" -prune -o -type l -print; find "$release" -type f -links +1; } | head -3)"
+# Each file with more than one link whose links are not all paths inside the release. A name with a newline is refused
+# on its own (below), so one line here is one path.
+linked_out() {
+  local f ino links inside
+  find "$release" -type f -links +1 | while IFS= read -r f; do
+    ino="$(ls -di "$f" | awk '{print $1}')"
+    links="$(ls -ld "$f" | awk '{print $2}')"
+    inside="$(find "$release" -xdev -inum "$ino" | wc -l)"
+    (( inside >= links )) || echo "$f"
+  done
+}
+odd="$({ find "$release" -name $'*\n*' -print; find "$release" -path "$release/node_modules" -prune -o -type l -print; linked_out; } | head -3)"
 [[ -z $odd ]] || { echo "links the gate left: $odd" >&2; false; }
 step=
+# A new file, never one the gate left at that name (which could be another name for a file of the release).
+rm -f "$release/dist/client/.release-assets"
 ls -1 "$release/dist/client/assets" > "$release/dist/client/.release-assets"
 readable "$release"
 
