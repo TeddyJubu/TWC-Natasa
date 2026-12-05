@@ -300,6 +300,24 @@ describe("start instance", () => {
     expect(responseOf(await run(csrfMiddleware, sameOrigin, "router")).status).toBe(200);
   });
 
+  it("CSRF middleware judges a request without Sec-Fetch-Site by APP_URL's origin, not the address it arrived on", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_URL", "https://club.test");
+    try {
+      // Behind Caddy a request arrives on the bridge listener: Start's default compared Origin with that and refused.
+      const call = async (headers: Record<string, string>) =>
+        responseOf(await run(csrfMiddleware, new Request("http://172.18.0.1:8788/_serverFn/abc", { method: "POST", headers }), "serverFn"));
+      expect((await call({ Origin: "https://club.test" })).status).toBe(200);
+      expect((await call({ Referer: "https://club.test/join" })).status).toBe(200);
+      expect((await call({ Origin: "https://evil.example" })).status).toBe(403);
+      expect((await call({ Origin: "http://172.18.0.1:8788" })).status).toBe(403);
+      expect((await call({ Referer: "http://172.18.0.1:8788/join" })).status).toBe(403);
+      expect((await call({ "Sec-Fetch-Site": "cross-site", Origin: "https://club.test" })).status).toBe(403);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("CSRF middleware leaves Better Auth's routes and the Eve service's route to their own checks", async () => {
     // Better Auth compares the origin with its trusted ones; the Eve service is no browser and sends none.
     for (const path of ["/api/auth/sign-in/email", "/api/auth/sign-up/email", "/api/eve-tools"]) {
