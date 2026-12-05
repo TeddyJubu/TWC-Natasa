@@ -207,11 +207,13 @@ Layout on the VPS:
 
 ```
 /opt/twc-natasa                  checkout of main: the hand-run scripts' installs, Eve (eve/), the restore drill's migrations
+                                 (root:www-data 751; eve/ is root:twc-eve, 750, once Eve has its own user)
 /opt/twc-natasa-releases/<sha>   a release: the commit's files, installed and built (the newest two are kept)
 /opt/twc-natasa-releases/current the running release (a link; the service's working directory)
 /etc/twc-natasa/app.env          server env: APP_URL, DATA_DIR, BETTER_AUTH_SECRET, CF_EMAIL_*, EMAIL_FROM, HOST,
                                  PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, CAL_*, GOOGLE_*, BEEHIIV_* (root:www-data, 640)
 /var/lib/twc-natasa/data/twc.db  the database (+ -wal/-shm while running); uploads/ beside it
+/etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, ANTHROPIC_API_KEY (root:twc-eve, 640)
 /etc/twc-natasa/offsite.env      the off-site copy's R2 key and bucket (root:root, 600; shape in deploy/twc-natasa/)
 /var/backups/twc-natasa/         pre-deploy snapshots, nightly-*.db and uploads-*.tgz (30 days)
 ```
@@ -616,10 +618,52 @@ Eve runs as its own service because it needs Node 24 and the app runs on Node 22
 still shows on admin pages and says Eve isn't set up; nothing else changes. To turn it on:
 
 1. Install Node 24 at `/opt/node-24`, then `cd /opt/twc-natasa/eve && bun install --frozen-lockfile && EVE_TELEMETRY_DISABLED=1 /opt/node-24/bin/node node_modules/.bin/eve build`.
-2. Generate one secret (`openssl rand -base64 48`). Put it in `/etc/twc-natasa/app.env` as `EVE_SHARED_SECRET`, and in a
-   new root-owned `/etc/twc-natasa/eve.env` (mode 640, group `www-data`) with the same `EVE_SHARED_SECRET`, plus `ANTHROPIC_API_KEY`.
-3. `mkdir -p /opt/twc-natasa/eve/.eve && chown -R www-data /opt/twc-natasa/eve/.eve`, install `deploy/eve/twc-eve.service`,
-   enable it, and restart `twc-natasa.service`.
+2. Eve's own user, in no group of the app's: `useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin twc-eve`.
+3. Generate one secret (`openssl rand -base64 48`). Put it in `/etc/twc-natasa/app.env` as `EVE_SHARED_SECRET`, and in a
+   new root-owned `/etc/twc-natasa/eve.env` (mode 640, group `twc-eve`) with the same `EVE_SHARED_SECRET`, plus `ANTHROPIC_API_KEY`.
+4. `mkdir -p /opt/twc-natasa/eve/.eve && chown -R twc-eve:twc-eve /opt/twc-natasa/eve/.eve && chgrp -R twc-eve /opt/twc-natasa/eve && chmod -R g+rX,o-rwx /opt/twc-natasa/eve && chmod 751 /opt/twc-natasa`,
+   install `deploy/eve/twc-eve.service`, enable it, and restart `twc-natasa.service`. The deploy keeps this layout:
+   once the group `twc-eve` exists, it gives `eve/` that group and leaves the checkout at 751, and everything else
+   in it to `www-data` with nothing for others.
+
+Eve's user reads `eve/` and `eve.env` and nothing of the app's: not `app.env` (`root:www-data` 640), not the data
+folder, not the rest of the checkout. Its unit hides `app.env` and `/var/lib/twc-natasa` from it as well.
+
+#### Moving Eve to its own user (once, by hand)
+
+Until 2026-12, Eve ran as `www-data`, the app's user, which can read `app.env` and the database (audit A-21). On a
+server set up before then, as root, in order, after the pull request that brings this has been deployed (so
+`/opt/twc-natasa` holds these files; until the group `twc-eve` exists the deploy does what it did before). Each step
+says how to undo it:
+
+1. **Stop deploys and Eve.** `systemctl stop twc-natasa-deploy.timer`, wait until `systemctl is-active twc-natasa-deploy.service`
+   prints `inactive`, then `systemctl stop twc-eve.service`. *Undo:* `systemctl start twc-eve.service twc-natasa-deploy.timer`.
+2. **The deploy that keeps the layout.** Keep the installed copies, then install this commit's deploy (until step 3
+   it does what the old one did):
+
+   ```sh
+   TS=$(date -u +%Y%m%dT%H%M%SZ)
+   cp -p /usr/local/sbin/twc-natasa-deploy /usr/local/sbin/twc-natasa-deploy.before-eve-user-$TS
+   cp -p /etc/systemd/system/twc-eve.service /etc/systemd/system/twc-eve.service.before-eve-user-$TS
+   install -m 755 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-deploy /usr/local/sbin/
+   ```
+
+   *Undo:* `install -m 755 /usr/local/sbin/twc-natasa-deploy.before-eve-user-$TS /usr/local/sbin/twc-natasa-deploy`.
+3. **The user.** `useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin twc-eve`;
+   `id twc-eve` lists only the group `twc-eve`. *Undo:* `userdel twc-eve` (its group goes with it).
+4. **Eve's files.** `chown -R twc-eve:twc-eve /opt/twc-natasa/eve/.eve && chgrp -R twc-eve /opt/twc-natasa/eve && chmod -R g+rX,o-rwx /opt/twc-natasa/eve && chmod 751 /opt/twc-natasa && chgrp twc-eve /etc/twc-natasa/eve.env`.
+   *Undo:* `chown -R www-data:www-data /opt/twc-natasa/eve/.eve && chgrp -R www-data /opt/twc-natasa/eve && chmod 750 /opt/twc-natasa && chgrp www-data /etc/twc-natasa/eve.env`.
+5. **The unit.** `install -m 644 /opt/twc-natasa/deploy/eve/twc-eve.service /etc/systemd/system/ && systemctl daemon-reload && systemctl start twc-eve.service`.
+   *Undo:* `install -m 644 /etc/systemd/system/twc-eve.service.before-eve-user-$TS /etc/systemd/system/twc-eve.service && systemctl daemon-reload`,
+   then undo step 4 and `systemctl restart twc-eve.service`.
+6. **Check.** Each of these must fail with "Permission denied":
+   `sudo -u twc-eve cat /etc/twc-natasa/app.env`, `sudo -u twc-eve ls /var/lib/twc-natasa/data`,
+   `sudo -u twc-eve cat /opt/twc-natasa/package.json`. If the second one lists the folder, close it to others
+   (`chmod o-rwx /var/lib/twc-natasa /var/lib/twc-natasa/data`) and run it again. Then
+   `ps -o user= -p "$(systemctl show -p MainPID --value twc-eve.service)"` prints `twc-eve`, and Eve answers a
+   question on any `/admin` page. *Undo:* steps 5 and 4.
+7. **Deploys back on.** `systemctl start twc-natasa-deploy.timer`; after the next deploy, `stat -c '%a %G' /opt/twc-natasa /opt/twc-natasa/eve`
+   prints `751 www-data` and `750 twc-eve`, and Eve still answers. *Undo:* step 1.
 
 The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself: a peer whose address is on
 one of the server's own interfaces (Eve calls `http://172.18.0.1:8788` from the host and arrives from the host's public

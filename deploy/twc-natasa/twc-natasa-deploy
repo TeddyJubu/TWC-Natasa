@@ -119,7 +119,8 @@ twice() {
   step=
 }
 # The app's reader is www-data: it reads everything, writes nothing here. Two commands, so either failing stops it.
-readable() { chgrp -R www-data "$1"; chmod -R g+rX,o-rwx "$1"; }
+# The second argument names another group, for the checkout's eve/ (below).
+readable() { chgrp -R "${2:-www-data}" "$1"; chmod -R g+rX,o-rwx "$1"; }
 
 # The switch: a new link renamed over the old one, so `current` is never missing. The rename must not follow the old
 # link into its folder: GNU mv's -T on the server, BSD mv's -h where the tests run on a Mac.
@@ -199,7 +200,19 @@ passed() {
 
 # The checkout stays on main for the hand-run scripts and Eve, which run from it (README).
 git merge --ff-only "origin/$BRANCH"
-readable "$REPO"
+# Once Eve has its own user (README "Eve"), the checkout's eve/ is its group's, and the checkout lets others through
+# (751) without listing or reading anything else in it: Eve's user is in no group of the app's, so it reads neither
+# app.env nor the data folder. Each part keeps its group and mode, never taken away and given back, so a running Eve
+# never loses its files mid-deploy. Before that group exists, eve/ is www-data's like the rest.
+if getent group twc-eve > /dev/null; then
+  for entry in "$REPO"/* "$REPO"/.[!.]*; do
+    if [[ -e "$entry" && "$entry" != "$REPO/eve" ]]; then readable "$entry"; fi
+  done
+  readable "$REPO/eve" twc-eve
+  chgrp www-data "$REPO"; chmod 751 "$REPO"
+else
+  readable "$REPO"
+fi
 
 # The release: a worktree of the checkout at the commit (the tests read the commit's file list through git), with
 # nothing left over from an older build, gated where it will run. A release that fails is removed (fail, above).
