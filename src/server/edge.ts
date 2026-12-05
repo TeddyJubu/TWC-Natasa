@@ -14,18 +14,20 @@ export const UPLOAD_LIMITS: Record<string, number> = {
   "/api/neighborhood-logos": 6 * MB,
   "/api/feed": 4 * 5 * MB + 64 * KB,
 };
-/** The largest of them: srvx's own ceiling on any body stream, whatever its headers said (`maxRequestBodySize`). */
+/** The largest of them: srvx's own ceiling on any body stream, whatever its headers said (`maxRequestBodySize`), and
+ * the only limit on a body that states no length. */
 export const MAX_BODY = Math.max(BODY_LIMIT, ...Object.values(UPLOAD_LIMITS));
 const refusal = (status: number, text: string) =>
   new Response(text, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 
 /**
  * A 413 for a body longer than its path allows, decided from Content-Length alone, so nothing is read or buffered; or
- * null. A body of undeclared length (chunked) gets a 411: every limit behind this one counts on the stated length, and
- * browsers always state it. Server functions and Better Auth's routes have no limit of their own.
+ * null. Server functions and Better Auth's routes have no limit of their own. A body that states no length (chunked) is
+ * let through: what the proxies in front send for a member's upload hasn't been measured, and refusing one would be
+ * the worse failure. Only `MAX_BODY` holds it, so on those two it can be read up to that ceiling, past this function's
+ * megabyte; the body-taking routes refuse it themselves (`checkSize`).
  */
 export function bodyLimit(request: Request): Response | null {
-  if (request.headers.has("transfer-encoding")) return refusal(411, "Please send that again.");
   const stated = request.headers.get("content-length");
   if (stated === null) return null;
   const max = UPLOAD_LIMITS[new URL(request.url).pathname.toLowerCase()] ?? BODY_LIMIT;

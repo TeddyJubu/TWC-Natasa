@@ -41,9 +41,9 @@ describe("bodyLimit", () => {
     expect(MAX_BODY).toBe(Math.max(...Object.values(UPLOAD_LIMITS)));
   });
 
-  it("refuses a body of undeclared length, and lets a request without a body through", () => {
-    expect(post("/_serverFn/abc", { "transfer-encoding": "chunked" })?.status).toBe(411);
-    expect(post("/api/feed", { "transfer-encoding": "chunked", "content-length": "10" })?.status).toBe(411);
+  it("lets a body of undeclared length and a request without a body through, and refuses a length that isn't a number", () => {
+    expect(post("/_serverFn/abc", { "transfer-encoding": "chunked" })).toBeNull();
+    expect(post("/api/feed", { "transfer-encoding": "chunked" })).toBeNull();
     expect(post("/_serverFn/abc", { "content-length": "ten" })?.status).toBe(413);
     expect(bodyLimit(req("/events"))).toBeNull();
     expect(post("/api/auth/sign-out", {})).toBeNull();
@@ -65,6 +65,41 @@ describe("bodyLimit", () => {
       const big = await send(2 * MB);
       expect(big.status).toBe(413);
       expect(handled).toBe(1);
+    } finally {
+      await server.close(true);
+    }
+  });
+
+  // The known gap: a chunked body states no length, so only srvx's ceiling holds it.
+  it("lets a chunked body past a path's own limit, up to the ceiling, where the read fails as too large", async () => {
+    const reads: unknown[] = [];
+    const server = serve({
+      hostname: "127.0.0.1", port: 0, silent: true, maxRequestBodySize: MAX_BODY,
+      middleware: [(request, next) => bodyLimit(request) ?? next()],
+      fetch: async (request) => {
+        expect(request.headers.get("content-length")).toBeNull();
+        expect(request.headers.get("transfer-encoding")).toBe("chunked");
+        const read = await request.arrayBuffer().then((body) => body.byteLength, (error: { status?: number }) => error.status);
+        reads.push(read);
+        return new Response(null, { status: typeof read === "number" && read < 1000 ? 413 : 200 });
+      },
+    });
+    await server.ready();
+    try {
+      const chunk = new Uint8Array(64 * 1024).fill(120);
+      const chunked = (bytes: number) => new ReadableStream<Uint8Array>({
+        start(stream) {
+          for (let sent = 0; sent < bytes; sent += chunk.length) stream.enqueue(chunk);
+          stream.close();
+        },
+      });
+      const send = (bytes: number) =>
+        fetch(new URL("/_serverFn/abc", server.url), { method: "POST", body: chunked(bytes), duplex: "half" } as RequestInit).then((res) => res.status, () => "cut off");
+      expect(await send(2 * MB)).toBe(200);
+      expect(reads).toEqual([2 * MB]);
+      expect(2 * MB).toBeGreaterThan(BODY_LIMIT);
+      expect([413, "cut off"]).toContain(await send(MAX_BODY + MB));
+      expect(reads).toEqual([2 * MB, 413]);
     } finally {
       await server.close(true);
     }
