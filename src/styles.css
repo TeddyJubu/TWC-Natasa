@@ -12,8 +12,12 @@
 @source not "./features/eve/genui";
 @source not "./features/eve/EveChat.tsx";
 
-/* Route focus (useRouteFocus) lands on the page h1; it is a target, not a control, so no ring. */
-#main [tabindex="-1"]:focus { outline: none; }
+/* Route focus (useRouteFocus) lands on the page h1, and a form's notice or thank-you takes focus after a send: targets,
+   not controls, so no ring. In the base layer, so a target that does want one (the feed post focused after a delete,
+   FeedPost.tsx's `ring`) keeps it: an unlayered rule would beat every layered utility. */
+@layer base {
+  #main [tabindex="-1"]:focus { outline: none; }
+}
 
 /* ── Public site (app-only; not part of the design-system attach) ── */
 /* The canvas design system (docs/design-canvas/, "01 Programme"), as drawn: the cool grey-blue ground, Instrument Serif

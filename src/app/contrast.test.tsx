@@ -320,3 +320,42 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     expect(forms).toMatch(/\.twc-fdone \{[^}]*color: var\(--color-sb-ink\);/);
   });
 });
+
+// Focus rings (audit A-47, WCAG 2.4.7 and 1.4.11): a ring needs 3:1 against what it is drawn on, and must not be hidden
+// or look like another state.
+describe("focus rings", () => {
+  const read = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
+  const styles = read("styles.css"), pub = read("app/twc-public.css"), sections = read("app/twc-sections.css"), app = read("app/twc-app.css");
+  const sb: Record<string, string> = Object.fromEntries([...styles.matchAll(/--color-sb-([\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map((m) => [m[1], m[2].toLowerCase()]));
+  const RING = 3;
+
+  it("the chosen booking day (an ink fill) takes a paper ring, inset on the ink", () => {
+    expect(pub).toMatch(/\.twc-daypick button\[aria-pressed="true"\] \{[^}]*background: var\(--color-sb-ink\);/);
+    expect(pub).toMatch(/\.twc-daypick button\[aria-pressed="true"\]:focus-visible \{ outline-color: var\(--color-sb-paper\); \}/);
+    expect(contrast(sb.paper, sb.ink)).toBeGreaterThanOrEqual(RING);
+    expect(contrast(sb.ink, sb.ink)).toBeLessThan(RING); // what it had: ink on ink
+  });
+
+  it("Join on the cobalt arch takes a paper ring, since ink on cobalt is 2.1:1", () => {
+    expect(sections).toMatch(/\.twc-arch--cobalt \{[^}]*background: var\(--color-sb-cobalt\);/);
+    expect(sections).toMatch(/\.twc-btn--on-cobalt:focus-visible \{ outline-color: var\(--color-sb-paper\); \}/);
+    expect(contrast(sb.ink, sb.cobalt)).toBeLessThan(RING);
+    expect(contrast(sb.paper, sb.cobalt)).toBeGreaterThanOrEqual(RING);
+  });
+
+  it("a directory map area's focus is an ink ring of its own, not the selected stroke, on every colour round it", () => {
+    expect(app).not.toMatch(/\.mcon \{[^}]*outline: none/);
+    expect(app).not.toMatch(/\.mcon:focus-visible \.mo/);
+    expect(app).toMatch(/\.mcon:focus-visible \{ outline: 2px solid var\(--color-sb-ink\); outline-offset: 2px; \}/);
+    const literal = (cls: string) => app.match(new RegExp(`\\.${cls} \\{ fill: (#[0-9a-f]{6});`))![1]!;
+    const around = [literal("mwater"), literal("mland"), literal("mnj"), literal("mpark-fill"),
+      ...["band-lime", "band-purple", "sky", "band-butter", "band-red"].map((t) => sb[t]!)];
+    for (const fill of around) expect(contrast(sb.ink, fill), fill).toBeGreaterThanOrEqual(RING);
+  });
+
+  it("the rule that hides the ring on focus targets is in the base layer, so a target's own ring (the feed post) wins", () => {
+    expect(styles).toMatch(/@layer base \{\s*#main \[tabindex="-1"\]:focus \{ outline: none; \}\s*\}/);
+    expect(styles.replace(/@layer base \{[^}]*\}\s*\}/g, "")).not.toMatch(/#main \[tabindex="-1"\]:focus/);
+    expect(read("features/feed/FeedPost.tsx")).toMatch(/<article ref=\{self\} tabIndex=\{-1\} className=\{cn\("air-entry", ring\)\}/);
+  });
+});
