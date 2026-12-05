@@ -18,7 +18,7 @@ const SRC = "/media/covers/evt1?v=abc123def456";
 const event: AdminCalEvent = {
   uid: "evt1", slug: "supper", title: "Supper club", description: null, category: null, coverImageUrl: SOURCE, coverSrc: SRC,
   startTime: "2030-01-10T23:00:00.000Z", endTime: "2030-01-11T01:00:00.000Z", timeZone: "America/New_York", location: null, capacity: null,
-  status: "SCHEDULED", host: { name: "Host", username: "twc" }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [], visibility: "public", showAttendees: true,
+  status: "SCHEDULED", host: { name: "Host", username: "twc" }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [], visibility: "public", showAttendees: true, version: 0,
 };
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 

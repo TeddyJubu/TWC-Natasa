@@ -56,7 +56,7 @@ const input = (over: Partial<RawEvent>) => {
 
 describe("moving an event", () => {
   it("emails Going, Maybe and the waitlist once each, never Can't go", async () => {
-    const result = await saveAdminEvent(ctx(), { uid: "e1", event: input({ startTime: future(3), endTime: future(3.1) }) });
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
     await settled();
     expect(result.notified).toBe(3);
     expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
@@ -64,14 +64,14 @@ describe("moving an event", () => {
   });
 
   it("emails a new place too", async () => {
-    await saveAdminEvent(ctx(), { uid: "e1", event: input({ location: "The garden" }) });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ location: "The garden" }) });
     await settled();
     expect(send.mock.calls[0][0].text).toContain("Where: The garden");
   });
 
   it("sends a call's link only to Going and Maybe; someone only on the waitlist reads Online", async () => {
     current = stored({ location: "https://zoom.us/j/1110002222" });
-    await saveAdminEvent(ctx(), { uid: "e1", event: input({ location: "https://zoom.us/j/5550001111" }) });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ location: "https://zoom.us/j/5550001111" }) });
     await settled();
     const textTo = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
     for (const answered of ["ana@x.test", "bea@x.test"]) {
@@ -83,7 +83,7 @@ describe("moving an event", () => {
   });
 
   it("emails nobody for a new title or description", async () => {
-    const result = await saveAdminEvent(ctx(), { uid: "e1", event: input({ title: "Supper club II", description: "More" }) });
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ title: "Supper club II", description: "More" }) });
     await settled();
     expect(result.notified).toBe(0);
     expect(send).not.toHaveBeenCalled();
@@ -91,16 +91,16 @@ describe("moving an event", () => {
 
   it("emails nobody about a past or cancelled event, or a new one", async () => {
     current = stored({ startTime: future(-2), endTime: future(-1.9) });
-    await saveAdminEvent(ctx(), { uid: "e1", event: input({ startTime: future(-3), endTime: future(-2.9) }) });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(-3), endTime: future(-2.9) }) });
     current = stored({ status: "CANCELLED" });
-    await saveAdminEvent(ctx(), { uid: "e1", event: input({ location: "Elsewhere" }) });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: input({ location: "Elsewhere" }) });
     await saveAdminEvent(ctx(), { event: input({ location: "Elsewhere" }) });
     await settled();
     expect(send).not.toHaveBeenCalled();
   });
   it("still emails those who answered here, and sends them to the outside place for a change", async () => {
     setOutsideRsvp(db, "e1", { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null });
-    const result = await saveAdminEvent(ctx(), { uid: "e1", event: input({ startTime: future(3), endTime: future(3.1) }) });
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
     await settled();
     expect(result.notified).toBe(3);
     const text = send.mock.calls[0][0].text as string;
@@ -194,7 +194,7 @@ describe("a spot opening on a full event", () => {
   it("says nothing once people RSVP elsewhere: nobody can be added from our waitlist", async () => {
     setOutsideRsvp(db, "e1", { place: "luma", url: "https://luma.com/abc", lumaId: null });
     current = stored({ spotsLeft: 1 });
-    await saveAdminEvent(ctx(), { uid: "e1", event: input({ capacity: 12 }) });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ capacity: 12 }) });
     expect(alerts()).toHaveLength(0);
   });
 });
