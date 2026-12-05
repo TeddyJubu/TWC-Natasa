@@ -24,7 +24,7 @@ describe("bodyLimit", () => {
     expect(BODY_LIMIT).toBe(MB);
   });
 
-  it("gives each upload route its own limit, never less than the route itself allows, and only on its exact path", () => {
+  it("gives each upload route its own limit, never less than the route itself allows, and only on its own path, in any case", () => {
     expect(UPLOAD_LIMITS["/api/images"]).toBeGreaterThanOrEqual(MAX_UPLOAD_REQUEST);
     expect(UPLOAD_LIMITS["/api/neighborhood-logos"]).toBeGreaterThanOrEqual(6 * MB); // neighborhoodLogoRequest in admin.server.ts
     expect(UPLOAD_LIMITS["/api/feed"]).toBeGreaterThanOrEqual(MAX_FEED_REQUEST);
@@ -33,6 +33,10 @@ describe("bodyLimit", () => {
       expect(post(path, { "content-length": String(max + 1) })?.status, path).toBe(413);
       expect(post(`${path}/`, { "content-length": String(max) })?.status, path).toBe(413);
       expect(post(`${path}?x=1`, { "content-length": String(max) }), path).toBeNull();
+      expect(post(path.toUpperCase(), { "content-length": String(max) }), path).toBeNull();
+      expect(post(path.toUpperCase(), { "content-length": String(max + 1) })?.status, path).toBe(413);
+      expect(post(`${path}x`, { "content-length": String(max) })?.status, path).toBe(413);
+      expect(path, "a key in another case would never match").toBe(path.toLowerCase());
     }
     expect(MAX_BODY).toBe(Math.max(...Object.values(UPLOAD_LIMITS)));
   });

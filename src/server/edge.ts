@@ -7,7 +7,8 @@ const KB = 1024;
 const MB = 1024 * KB;
 /** The most a request may send: server functions, sign-in and every route without a line below. */
 export const BODY_LIMIT = MB;
-/** The upload routes, each at least what the route itself allows (it checks its own, tighter, limit after this one). */
+/** The upload routes (lower case: the router matches a path in any case), each at least what the route itself allows
+ * (it checks its own, tighter, limit after this one). */
 export const UPLOAD_LIMITS: Record<string, number> = {
   "/api/images": 6 * MB,
   "/api/neighborhood-logos": 6 * MB,
@@ -27,7 +28,7 @@ export function bodyLimit(request: Request): Response | null {
   if (request.headers.has("transfer-encoding")) return refusal(411, "Please send that again.");
   const stated = request.headers.get("content-length");
   if (stated === null) return null;
-  const max = UPLOAD_LIMITS[new URL(request.url).pathname] ?? BODY_LIMIT;
+  const max = UPLOAD_LIMITS[new URL(request.url).pathname.toLowerCase()] ?? BODY_LIMIT;
   return /^\d+$/.test(stated) && Number(stated) <= max ? null : refusal(413, "That’s too large to send.");
 }
 
