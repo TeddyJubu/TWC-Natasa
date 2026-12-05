@@ -3,7 +3,7 @@
 // text files, and gzip for the app's own HTML, JSON and XML (srvx's static middleware already compresses static
 // files). Web APIs only, no secrets.
 
-import { createBodyTooLargeError, limitBodyStream } from "srvx/body-limit";
+import { createBodyTooLargeError } from "srvx/body-limit";
 
 const KB = 1024;
 const MB = 1024 * KB;
@@ -27,8 +27,7 @@ export function limitFor(request: Request): number {
 const BODY_READS = new Set(["arrayBuffer", "blob", "bytes", "formData", "json", "text"]);
 
 /**
- * The request handed to the app (server.mjs), its body held to its path's limit as it is read, with srvx's own
- * `limitBodyStream`: a body that states no length (chunked) is cut off at the limit instead of at `MAX_BODY`, the read
+ * The request handed to the app (server.mjs), its body held to its path's limit as it is read (`limitStream`): a body that states no length (chunked) is cut off at the limit instead of at `MAX_BODY`, the read
  * past it fails, and `tooLarge()` says so, so server.mjs answers 413 whatever the reader made of the failure. The body is
  * not touched until the app asks for it: even asking for `request.body` holds the stream, and Node can no longer discard
  * a body nobody reads, so the next request on that connection would wait behind it (`test-built/body-limit.test.ts`).
@@ -54,7 +53,7 @@ function limited(request: Request, max: number, state: { exceeded: boolean }, op
     if (!reader) {
       const source = request.body;
       if (!source) return undefined;
-      reader = new Response(limitBodyStream(source, max, { createError }), type ? { headers: { "content-type": type } } : undefined);
+      reader = new Response(limitStream(source, max, createError), type ? { headers: { "content-type": type } } : undefined);
     }
     return reader;
   };
@@ -68,6 +67,39 @@ function limited(request: Request, max: number, state: { exceeded: boolean }, op
       if (prop === "clone") return () => (reader ? limited(target, max, state, reader.clone()) : limited(target.clone(), max, state));
       const value = Reflect.get(target, prop, target);
       return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+/**
+ * srvx's `limitBodyStream`, except at the limit: the read fails there, but the rest of the body is read and dropped
+ * rather than cancelled. Cancelling destroys the connection, and the 413 then raced the reset, so a client saw it or a
+ * closed connection depending on timing; drained, the 413 always arrives and the connection stays usable. srvx's
+ * `maxRequestBodySize` (`MAX_BODY`) still closes a connection that sends more than that in all.
+ */
+function limitStream(source: ReadableStream<Uint8Array>, max: number, createError: (limit: number) => Error): ReadableStream<Uint8Array> {
+  const reader = source.getReader();
+  let size = 0;
+  let over = false;
+  const discard = async () => {
+    try {
+      while (!(await reader.read()).done);
+    } catch {
+      // The connection went first; nothing is left to read.
+    }
+  };
+  return new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) return controller.close();
+      size += value.byteLength;
+      if (size <= max) return controller.enqueue(value);
+      over = true;
+      controller.error(createError(max));
+      void discard();
+    },
+    cancel(reason) {
+      return over ? undefined : reader.cancel(reason);
     },
   });
 }

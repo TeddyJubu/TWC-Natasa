@@ -15,13 +15,14 @@ const SAME_ORIGIN = { "Sec-Fetch-Site": "same-origin" };
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 /**
- * POSTs `size` bytes as a JSON string with no Content-Length (chunked), and resolves with the status, or 0 when the
- * server closed the connection before answering. A write the server refused to take is not an error here.
+ * POSTs `size` bytes as a JSON string with no Content-Length (chunked) on a connection of its own (no keep-alive pool,
+ * so no test inherits another's socket), and resolves with the status, or 0 when no answer arrived at all.
  */
 function chunked(server: BuiltServer, path: string, size: number, headers: Record<string, string> = {}) {
   return new Promise<{ status: number; body: string }>((resolve) => {
     const req = httpRequest(`${server.origin}${path}`, {
       method: "POST",
+      agent: false,
       headers: { "Content-Type": "application/json", "Transfer-Encoding": "chunked", Origin: APP_ORIGIN, ...SAME_ORIGIN, ...headers },
     }, (res) => {
       let body = "";
@@ -29,7 +30,7 @@ function chunked(server: BuiltServer, path: string, size: number, headers: Recor
       res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
       res.on("error", () => resolve({ status: res.statusCode ?? 0, body }));
     });
-    req.on("error", () => setTimeout(() => resolve({ status: 0, body: "" }), 200));
+    req.on("error", () => resolve({ status: 0, body: "" }));
     const head = '{"email":"nobody@example.test","password":"';
     const tail = '"}';
     const chunk = Buffer.alloc(64 * 1024, 32);
@@ -152,7 +153,8 @@ describe("the body limit on the stream", () => {
     expect(signIn.body).toBe("That’s too large to send.");
     // A POST function (an admin's, refused only after Start has read its payload), so the body is read.
     const fn = await chunked(server, `/_serverFn/${functionId("setFormOpenFn")}`, 2 * MB, { "x-tsr-serverFn": "true", Accept: "application/json" });
-    expect(fn.status === 0 || fn.status === 413, `status ${fn.status}`).toBe(true);
+    expect(fn.status).toBe(413);
+    expect(fn.body).toBe("That’s too large to send.");
     // The server is still up and answering.
     expect((await fetch(`${server.origin}/healthz`)).status).toBe(200);
   });
