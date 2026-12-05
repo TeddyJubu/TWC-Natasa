@@ -93,7 +93,9 @@ const oneLine = (error: Error) => `${error.name}: ${error.message}`.replace(/\s+
  * A server-function request can also fail outside its function, where publicError() never sees it: an address that
  * names no function, a body Start can't read. Start answers those with its own error text, and a call made without
  * Start's own header whose function returns no object leaves no response at all. Here the first get one fixed 500 and
- * the second a 400, so nothing of the framework's reaches a browser and neither writes a stack trace of ours.
+ * the second a 400, so nothing of the framework's reaches a browser and neither writes a stack trace of ours. Only
+ * Start's plain 500 is replaced: an error a function throws comes back as a serialized result (a 200 unless the
+ * function set a status itself), and any other status is somebody's deliberate answer.
  */
 export const securityHeadersMiddleware = createMiddleware().server(async ({ request, pathname, handlerType, next }) => {
   const nonce = handlerType === "router" && !import.meta.env.DEV ? createNonce() : undefined;
@@ -108,7 +110,7 @@ export const securityHeadersMiddleware = createMiddleware().server(async ({ requ
   }
   let response: Response | null | undefined = result.response;
   if (!(response instanceof Response)) response = plain(400, "Bad request.");
-  else if (isFunction && response.status >= 500 && response.headers.has("x-tss-serialized")) {
+  else if (isFunction && response.status === 500 && response.headers.has("x-tss-serialized")) {
     void response.body?.cancel().catch(() => undefined);
     response = plain(500, FUNCTION_FAILED);
   }

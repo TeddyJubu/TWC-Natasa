@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { csrfMiddleware, startInstance } from "../start";
 import { publicError } from "@/server/request";
 import { FUNCTION_FAILED, SECURITY_HEADERS, contentSecurityPolicy, createNonce, isSignedInPage, securityHeadersMiddleware, withSecurityHeaders } from "./security-headers";
@@ -25,6 +25,7 @@ describe("a server-function request that fails outside its function", () => {
   const serialized = (message: string, status: number) =>
     new Response(JSON.stringify({ error: { message } }), { status, headers: { "Content-Type": "application/json", "x-tss-serialized": "true" } });
   const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
+  afterEach(() => { vi.restoreAllMocks(); });
   const fixed = async (res: Response, status: number, text: string) => {
     expect(res.status).toBe(status);
     expect(await res.text()).toBe(text);
@@ -41,7 +42,6 @@ describe("a server-function request that fails outside its function", () => {
       await fixed(res, 400, "Bad request.");
     }
     expect(log).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
   });
 
   it("answers Start's own thrown error with the fixed 500 and one log line, never its message or a stack", async () => {
@@ -51,14 +51,12 @@ describe("a server-function request that fails outside its function", () => {
     await fixed(res, 500, FUNCTION_FAILED);
     expect(log.mock.calls).toEqual([["[server] function request failed (Error: Server function info not found for abc with a second line)"]]);
     expect(String(log.mock.calls[0][0])).not.toContain("    at ");
-    vi.restoreAllMocks();
   });
 
   it("cuts a long message in that line to 200 characters", async () => {
     const log = quiet();
     await runWith(call(), "serverFn", async () => { throw new TypeError("x".repeat(5000)); });
     expect(String(log.mock.calls[0][0])).toHaveLength("[server] function request failed ()".length + 200);
-    vi.restoreAllMocks();
   });
 
   it("replaces the error response Start built from its own failure, and says what publicError() says", async () => {
@@ -69,7 +67,6 @@ describe("a server-function request that fails outside its function", () => {
     const log = quiet();
     expect(publicError(new Error("no such table: profiles")).message).toBe(FUNCTION_FAILED);
     expect(log).toHaveBeenCalledOnce();
-    vi.restoreAllMocks();
   });
 
   it("leaves a function's own answers alone: its result, its refusal, and a response it built itself", async () => {
@@ -78,6 +75,8 @@ describe("a server-function request that fails outside its function", () => {
       serialized("That already exists.", 400),
       new Response("expected GET method. Got POST", { status: 405 }),
       new Response("upstream is down", { status: 502, headers: { "x-tss-raw": "true" } }),
+      serialized("The calendar isn’t responding right now. Please try again in a moment.", 503),
+      new Response("a response a function built", { status: 500 }),
     ];
     for (const response of own) {
       const body = await response.clone().text();
@@ -100,7 +99,6 @@ describe("a server-function request that fails outside its function", () => {
     const html = serialized("a page may say what it likes", 500);
     expect(responseOf(await runWith(call("/about"), "router", async () => ({ request: call(), pathname: "/", context: {}, response: html }))).status).toBe(500);
     expect(log).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
   });
 });
 
