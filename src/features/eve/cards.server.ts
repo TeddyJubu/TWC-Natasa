@@ -87,18 +87,21 @@ function applicationRow(db: DB, id: string): Application {
   return row;
 }
 const newestApplication = (db: DB, memberId: string) =>
-  db.prepare("select id, full_name as name, email from applications where user_id = ? order by created_at desc, id desc limit 1").get(memberId) as { id: string; name: string; email: string } | undefined;
+  db.prepare("select id, full_name as name, email, status from applications where user_id = ? order by created_at desc, id desc limit 1").get(memberId) as { id: string; name: string; email: string; status: string } | undefined;
 /**
- * What prefillProfileFromApplication does once `approving` is approved: nothing for a profile that has had its draft,
- * otherwise her blank fields from her newest approved application, which need not be the one being approved.
+ * What prefillProfileFromApplication does once `approving` is approved, as a note: nothing for a profile that has had
+ * its draft, otherwise her blank fields from her newest approved application, which need not be the one being
+ * approved. The copy is private only while she isn't listed: a directory choice she saved while pending takes effect
+ * with the approval, and members then see what was copied.
  */
-function draftSource(db: DB, userId: string, approving: string): "this" | "another" | null {
-  const profile = db.prepare("select application_draft_at as at from profiles where id = ?").get(userId) as { at: string | null } | undefined;
+function draftNote(db: DB, userId: string, approving: string, name: (source: "this" | "another") => string): string | null {
+  const profile = db.prepare("select application_draft_at as at, directory_visible as listed from profiles where id = ?").get(userId) as { at: string | null; listed: number } | undefined;
   if (!profile || profile.at) return null;
   const source = db.prepare("select id from applications where user_id = ? and (status = 'approved' or id = ?) order by created_at desc, id desc limit 1").get(userId, approving) as { id: string } | undefined;
-  return source ? (source.id === approving ? "this" : "another") : null;
+  if (!source) return null;
+  const filled = `Her profile’s blank fields are filled from ${name(source.id === approving ? "this" : "another")}`;
+  return profile.listed === 1 ? `${filled}. She chose to be listed in the directory, so members see them once she is approved.` : `${filled}, as a private draft.`;
 }
-const DRAFT = "Her profile’s blank fields are filled from";
 const memberLabel = (m: Member) => `Member: ${who(m.name, m.email)}`;
 const applicationLabel = (a: Application) => `Application from ${who(a.name, a.email)}`;
 
@@ -180,11 +183,9 @@ export const CARDS = {
       const id = idOf(i.id, "application");
       const a = applicationRow(db, id);
       const status = statusOf(i.status);
-      const approved = a.status !== status && status === "approved" && a.user_id ? draftSource(db, a.user_id, id) : null;
       return card(applicationLabel(a), [{ label: "Status", before: a.status, after: status }], { notes: [
         a.status === status ? "It already has this status: nothing changes." : NO_EMAIL,
-        approved === "this" && `${DRAFT} this application, as a private draft.`,
-        approved === "another" && `${DRAFT} her newest approved application, not this one, as a private draft.`,
+        a.status !== status && status === "approved" && a.user_id && draftNote(db, a.user_id, id, (source) => (source === "this" ? "this application" : "her newest approved application, not this one")),
       ] });
     },
   },
@@ -197,10 +198,13 @@ export const CARDS = {
       const status = statusOf(i.status);
       const changed = m.status !== status;
       const newest = newestApplication(db, id);
-      return card(memberLabel(m), [{ label: "Status", before: m.status, after: status }], { notes: [
-        m.status === status ? "She already has this status: nothing changes." : NO_EMAIL,
-        changed && newest && "Her newest application gets the same decision.",
-        changed && status === "approved" && newest && draftSource(db, id, newest.id) && `${DRAFT} her newest application, as a private draft.`,
+      return card(memberLabel(m), [
+        { label: "Status", before: m.status, after: status },
+        // setMemberStatus gives her newest application the same decision.
+        ...(changed && newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: status }] : []),
+      ], { notes: [
+        changed ? NO_EMAIL : "She already has this status: nothing changes.",
+        changed && status === "approved" && newest && draftNote(db, id, newest.id, () => "her newest application"),
       ] });
     },
   },
@@ -216,9 +220,10 @@ export const CARDS = {
       // The address declineAndEmail writes to: the application's own, or for a member her newest application's, else her account's.
       const newest = i.kind === "member" ? newestApplication(db, id) : undefined;
       const to = newest ?? subject;
-      return card(label, rows, {
+      // For a member, setMemberStatus gives her newest application the same decision.
+      return card(label, [...rows, ...(newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: "declined" }] : [])], {
         emails: to.email ? `${who(to.name, to.email)}: the decline email` : null,
-        notes: [!to.email && "There is no address on file: she is declined without an email.", newest && "Her newest application gets the same decision."],
+        notes: [!to.email && "There is no address on file: she is declined without an email."],
       });
     },
   },

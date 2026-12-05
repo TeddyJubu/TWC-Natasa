@@ -92,8 +92,9 @@ describe("people", () => {
       notes: ["No email is sent by this change.", "Her profile’s blank fields are filled from this application, as a private draft."],
     });
     expect(await cardFor("set_member_status", { id: PIA, status: "declined" })).toMatchObject({
-      target: "Member: Pia Pending <pia@x.test>", rows: [{ label: "Status", before: "pending", after: "declined" }],
-      notes: ["No email is sent by this change.", "Her newest application gets the same decision."],
+      target: "Member: Pia Pending <pia@x.test>",
+      rows: [{ label: "Status", before: "pending", after: "declined" }, { label: "Her newest application, from Pia Applicant <pia.applies@x.test>", before: "pending", after: "declined" }],
+      notes: ["No email is sent by this change."],
     });
     expect((await cardFor("set_member_status", { id: ROSA, status: "approved" })).notes).toEqual(["She already has this status: nothing changes."]);
   });
@@ -101,15 +102,22 @@ describe("people", () => {
   it("an approval promises the profile draft only when the write makes one, and names where it comes from", async () => {
     const approve = async () => (await cardFor("review_application", { id: APP, status: "approved" })).notes;
     expect((await cardFor("set_member_status", { id: PIA, status: "approved" })).notes).toEqual([
-      "No email is sent by this change.", "Her newest application gets the same decision.", "Her profile’s blank fields are filled from her newest application, as a private draft.",
+      "No email is sent by this change.", "Her profile’s blank fields are filled from her newest application, as a private draft.",
     ]);
+    // A directory choice she saved while pending takes effect with the approval: what is copied is then not private.
+    db.prepare("update profiles set directory_visible = 1 where id = ?").run(PIA);
+    expect(await approve()).toEqual(["No email is sent by this change.", "Her profile’s blank fields are filled from this application. She chose to be listed in the directory, so members see them once she is approved."]);
+    db.prepare("update profiles set directory_visible = 0 where id = ?").run(PIA);
     // A newer application of hers that is already approved is the one the draft is read from.
     db.prepare("insert into applications (id, user_id, email, full_name, answers, status, created_at) values ('10000000-0000-4000-8000-000000000002', ?, 'pia.again@x.test', 'Pia Again', '{}', 'approved', ?)").run(PIA, future(1));
     expect(await approve()).toEqual(["No email is sent by this change.", "Her profile’s blank fields are filled from her newest approved application, not this one, as a private draft."]);
     // The draft is made once: a profile that has had it gets nothing more, and the card says nothing of one.
     db.prepare("update profiles set application_draft_at = ? where id = ?").run(future(0), PIA);
     expect(await approve()).toEqual(["No email is sent by this change."]);
-    expect((await cardFor("set_member_status", { id: PIA, status: "approved" })).notes).toEqual(["No email is sent by this change.", "Her newest application gets the same decision."]);
+    expect(await cardFor("set_member_status", { id: PIA, status: "approved" })).toMatchObject({
+      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her newest application, from Pia Again <pia.again@x.test>", before: "approved", after: "approved" }],
+      notes: ["No email is sent by this change."],
+    });
     // Both, as the approval itself then behaves.
     const nameAfterApproval = () => {
       EVE_OPERATIONS.review_application.run(ctx(), { id: APP, status: "approved" });
