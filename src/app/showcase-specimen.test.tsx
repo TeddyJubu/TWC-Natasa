@@ -1,0 +1,27 @@
+// @vitest-environment jsdom
+// The showcase's application form is a specimen (audit A-54): it cannot submit, so it never ends on "Application
+// received" for an application that went nowhere.
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { renderWithQueries } from "@/test/dom";
+
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
+// The WebGL engine can't run in jsdom.
+vi.mock("@/index", async (orig) => ({ ...(await orig<object>()), CurvedGallery: () => <div data-testid="gallery" /> }));
+
+import { Route } from "@/routes/components";
+
+const Page = Route.options.component as React.ComponentType;
+afterEach(cleanup);
+
+it("says it sends nothing, and a submit never reaches the form", () => {
+  renderWithQueries(<Page />);
+  const specimen = within(screen.getByRole("region", { name: "Application form specimen" }));
+  expect(specimen.getByText(/this copy of the form sends nothing/i)).toBeTruthy();
+  fireEvent.submit(specimen.getByRole("button", { name: /submit application/i }).closest("form")!);
+  // The form's own handler would answer an empty submit with its "One more thing" alert, and a good one with
+  // "Application received"; neither appears.
+  expect(specimen.queryByRole("alert")).toBeNull();
+  expect(specimen.queryByText(/application received/i)).toBeNull();
+  expect(specimen.getByRole("button", { name: /submit application/i })).toBeTruthy();
+});
