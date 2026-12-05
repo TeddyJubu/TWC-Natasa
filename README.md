@@ -223,7 +223,8 @@ container can reach it; so can any other container on that bridge, which is why 
 only and srvx's `trustProxy` is never set (it would let any of them name the request's host). Caddy's
 `new.thewomenscollective.club` block in `/opt/nbwc/Caddyfile` proxies to it, and that host is the site's one origin,
 `APP_URL` in `app.env`: emailed links, Better Auth and the CSRF check all use it (`src/server/config.ts`). The apex
-`thewomenscollective.club` block still serves the old static site. Moving the site to another host means changing
+`thewomenscollective.club` block serves the static coming-soon page (`deploy/apex-coming-soon/`) and its
+redirects to `new.*`, not the app. Moving the site to another host means changing
 `APP_URL` and the tracked `.env`'s `VITE_SITE_URL` to the same origin in one release. Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and the per-IP limit on
 applications) key on `CF-Connecting-IP`, falling back to `X-Forwarded-For`. The `new.thewomenscollective.club` block starts
 with the rule in `deploy/caddy/app-cloudflare-only.caddy`: a request from outside Cloudflare's ranges gets a 403, so nobody
