@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Deploys GitHub main to /opt/twc-natasa: runs every 5 min (twc-natasa-deploy.timer).
-# Gate: frozen install -> typecheck -> tests -> build. A failing gate leaves the running site alone.
-# Install and build get a second try after a pause (a registry hiccup or a killed worker is not the commit's fault).
+# Deploys GitHub main as a release: runs every 5 min (twc-natasa-deploy.timer).
+# The checkout /opt/twc-natasa is fetched and fast-forwarded; the commit is exported into its own folder,
+# /opt/twc-natasa-releases/<sha>, and the gate runs there: frozen install -> typecheck -> tests -> build. A failing gate
+# leaves the running site alone. Install and build get a second try after a pause (a registry hiccup or a killed worker
+# is not the commit's fault). Then: a database snapshot, the new release's migrations rehearsed on a copy of it, the
+# previous release's recent assets copied in (an open tab still loads its chunks), the `current` link switched, one
+# restart, and a smoke (health, the /join page with its nonce and one asset, the contact form's post). A failed smoke
+# switches the link back and restarts the previous release.
 # A failed deploy emails the admins the commit and the failing step (twc-natasa-alert), once per commit.
 #
 # The TWC_* settings exist for the tests (src/app/deploy-scripts.test.ts), which point every path into a scratch
-# folder and put fake git, bun, systemctl and curl on TWC_PATH. The timer's unit sets none of them.
+# folder and put fake git, bun, node, tar, systemctl and curl on TWC_PATH. The timer's unit sets none of them.
 set -Eeuo pipefail
 export PATH=${TWC_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
 
@@ -13,9 +18,13 @@ readonly REPO=${TWC_REPO:-/opt/twc-natasa} BRANCH=main
 readonly STATE_DIR=${TWC_STATE_DIR:-/var/lib/twc-natasa-deploy}
 readonly DEPLOYED_SHA_FILE="$STATE_DIR/deployed-sha" FAILED_SHA_FILE="$STATE_DIR/failed-sha"
 readonly DB=${TWC_DB:-/var/lib/twc-natasa/data/twc.db} BACKUPS=${TWC_BACKUPS:-/var/backups/twc-natasa}
-readonly HEALTH_URL=${TWC_HEALTH_URL:-http://172.18.0.1:8788/healthz}
+readonly RELEASES=${TWC_RELEASES:-/opt/twc-natasa-releases}
+readonly APP=${TWC_APP_URL:-http://172.18.0.1:8788}
 readonly LOCK_DIR=${TWC_LOCK_DIR:-/run/lock} ALERT=${TWC_ALERT:-/usr/local/sbin/twc-natasa-alert}
 readonly RETRY_PAUSE=${TWC_RETRY_PAUSE:-30}
+# The previous release's assets are copied into the new one while they are younger than this (minutes), and always
+# the ones it built itself.
+readonly KEEP_ASSETS_MIN=${TWC_KEEP_ASSETS_MIN:-1440}
 
 umask 027
 mkdir -p "$STATE_DIR"
@@ -61,11 +70,18 @@ deployed_sha="$(sed -n 1p "$DEPLOYED_SHA_FILE" 2>/dev/null || true)"
 # One heavy job at a time on this small VPS (README: "Adding a project to the VPS").
 exec 8>"$LOCK_DIR/vps-heavy.lock"; flock -w 900 8 || { echo "VPS busy, trying again next run"; exit 0; }
 
-restarted=
+restarted= rolled_back= previous=
 # Marks the commit failed and emails the admins; an email that doesn't go out is logged and never hides the failure.
 fail() {
   local site="The running site was not touched: it still serves the last good deploy."
-  [[ -n $restarted ]] && site="twc-natasa.service was restarted on this commit, so the site may be down: README \"Rollback\"."
+  if [[ -n $rolled_back ]]; then
+    site="The site was switched back to the previous release, ${previous##*/}, and restarted; it answers again.
+The database stays as this commit's migrations left it (the previous release runs on it: migrations only add).
+The snapshot taken just before is in $BACKUPS (pre-deploy-*-${remote_sha:0:7}.db)."
+  elif [[ -n $restarted ]]; then
+    site="twc-natasa.service was restarted on this commit and could not be brought back on a previous release, so the
+site may be down: README \"Rollback\"."
+  fi
   echo "$remote_sha" > "$FAILED_SHA_FILE"
   echo "deploy of $remote_sha FAILED at: $1" >&2
   "$ALERT" "Deploy of ${remote_sha:0:7} failed: $1" <<EOF || echo "the failure email did not go out" >&2
@@ -93,30 +109,103 @@ twice() {
   "$@" || return 1
   step=
 }
+# The app's reader is www-data: it reads everything, writes nothing here. Two commands, so either failing stops it.
+readable() { chgrp -R www-data "$1"; chmod -R g+rX,o-rwx "$1"; }
+
+# The checkout stays on main for the hand-run scripts and Eve, which run from it (README).
 git merge --ff-only "origin/$BRANCH"
+readable "$REPO"
+
+# The release: the commit's files only (no .git, nothing left over from an older build), gated where it will run.
+mkdir -p "$RELEASES"; chgrp www-data "$RELEASES"; chmod 750 "$RELEASES"
+release="$RELEASES/$remote_sha" building="$RELEASES/.building-$remote_sha"
+rm -rf "$building"; mkdir "$building"
+git archive --format=tar "$remote_sha" | tar -x -C "$building"
+cd "$building"
 twice bun install --frozen-lockfile
 bun run typecheck
 bun run test
 twice bun run build
-# The app runs as www-data: it reads everything, writes nothing here. Two commands, so either failing stops the deploy.
-chgrp -R www-data .
-chmod -R g+rX,o-rwx .
+ls -1 dist/client/assets > dist/client/.release-assets
+cd "$REPO"
+rm -rf "$release"; mv "$building" "$release"
+readable "$release"
 
-# Migrations run when the server starts, so snapshot the database first (keep the newest 20).
+# Migrations run when the server starts, so snapshot the database first (keep the newest 20), then run this release's
+# migrations on a copy of the snapshot: a migration that would refuse or fail on the live data stops here, before the
+# switch, with the site untouched.
 if [[ -f "$DB" ]]; then
-  sqlite3 "$DB" ".backup '$BACKUPS/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ)-${remote_sha:0:7}.db'"
+  snapshot="$BACKUPS/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ)-${remote_sha:0:7}.db"
+  sqlite3 "$DB" ".backup '$snapshot'"
   ls -1t "$BACKUPS"/pre-deploy-*.db | tail -n +21 | xargs -r rm --
+  rehearsal="$STATE_DIR/rehearsal.db"
+  rm -f "$rehearsal"*; cp "$snapshot" "$rehearsal"
+  step="migration rehearsal on a copy of the database"
+  node --experimental-strip-types "$release/scripts/migrate-rehearsal.ts" "$rehearsal"
+  step=
+  rm -f "$rehearsal"*
 fi
 
+# An open tab asks for the chunks of the build it loaded, so the previous release's assets come along: the ones it
+# built itself, and the older ones it carried while they are younger than KEEP_ASSETS_MIN. Never over a new file.
+previous="$(readlink "$RELEASES/current" || true)"
+[[ -n $previous && $previous != "$release" && -d $previous/dist/client/assets ]] || previous=
+if [[ -n $previous ]]; then
+  {
+    sed 's|^|./|' "$previous/dist/client/.release-assets" 2>/dev/null || true
+    (cd "$previous/dist/client/assets" && find . -maxdepth 1 -type f -mmin "-$KEEP_ASSETS_MIN")
+  } | sort -u | while read -r f; do
+    [[ -f $previous/dist/client/assets/$f && ! -e $release/dist/client/assets/$f ]] && cp -p "$previous/dist/client/assets/$f" "$release/dist/client/assets/$f"
+  done
+  readable "$release/dist/client/assets"
+fi
+
+# The switch: a new link renamed over the old one, so `current` is never missing. The rename must not follow the old
+# link into its folder: GNU mv's -T on the server, BSD mv's -h where the tests run on a Mac.
+switch() {
+  ln -sfn "$1" "$RELEASES/current.new"
+  if mv --version >/dev/null 2>&1; then mv -T "$RELEASES/current.new" "$RELEASES/current"; else mv -h "$RELEASES/current.new" "$RELEASES/current"; fi
+}
+# Health, then a page the PIN leaves open with its nonce and one of its assets, then a post through the whole write
+# path (door, body limit, PIN gate, CSRF, size, rate limit): the contact form with its honeypot filled, which answers
+# as if sent and stores and sends nothing.
+# Run as "$(smoke)": a subshell, which would otherwise inherit the ERR trap and report a failed check as the deploy's.
+smoke() {
+  trap - ERR
+  local i page asset
+  for i in $(seq 1 30); do
+    [[ "$(curl --max-time 5 -s -o /dev/null -w '%{http_code}' "$APP/healthz" || true)" == 200 ]] && break
+    [[ $i == 30 ]] && { echo "GET /healthz did not answer 200 within 30 s"; return 1; }
+    sleep 1
+  done
+  page="$(curl --max-time 10 -sf "$APP/join")" || { echo "GET /join did not answer 200"; return 1; }
+  [[ $page == *' nonce="'* ]] || { echo "GET /join has no nonce"; return 1; }
+  asset="$(grep -o '/assets/[^"]*\.js' <<< "$page" | head -n 1 || true)"
+  [[ -n $asset ]] || { echo "GET /join names no asset"; return 1; }
+  [[ "$(curl --max-time 10 -s -o /dev/null -w '%{http_code}' "$APP$asset" || true)" == 200 ]] || { echo "GET $asset did not answer 200"; return 1; }
+  [[ "$(curl --max-time 10 -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+    -H 'sec-fetch-site: same-origin' -H 'cf-connecting-ip: 127.0.0.1' --data '{"honeypot":"deploy-smoke"}' \
+    "$APP/api/contact" || true)" == 204 ]] || { echo "POST /api/contact did not answer 204"; return 1; }
+}
+
 restarted=1
+switch "$release"
 systemctl restart twc-natasa.service
-for _ in $(seq 1 30); do
-  if [[ "$(curl --max-time 5 -s -o /dev/null -w '%{http_code}' "$HEALTH_URL" || true)" == 200 ]]; then
-    echo "$remote_sha" > "$DEPLOYED_SHA_FILE"; echo "deployed $remote_sha"; exit 0
-  fi
-  sleep 1
-done
+if problem="$(smoke)"; then
+  echo "$remote_sha" > "$DEPLOYED_SHA_FILE"; echo "deployed $remote_sha"
+  # Keep this release and the previous one; older ones go (their assets live on in the copies above).
+  for old in "$RELEASES"/*; do
+    [[ ${old##*/} =~ ^[0-9a-f]{40}$ && ! -L $old && $old != "$release" && $old != "$previous" ]] && rm -rf "$old"
+  done
+  exit 0
+fi
 trap - ERR
+echo "smoke failed: $problem" >&2
 systemctl --no-pager --full status twc-natasa.service >&2 || true
-fail "health check (GET /healthz did not answer 200 within 30 s)"
+if [[ -n $previous ]]; then
+  switch "$previous"
+  systemctl restart twc-natasa.service || true
+  if back="$(smoke)"; then rolled_back=1; else echo "the previous release failed its smoke too: $back" >&2; fi
+fi
+fail "smoke ($problem)"
 exit 1
