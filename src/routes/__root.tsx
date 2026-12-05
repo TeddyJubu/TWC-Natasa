@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 import { handleAuthEvent, onAuthEvent } from "@/app/auth-events";
 import { OG_IMAGE, currentPathname, siteSeo } from "@/app/seo";
 import { useRouteFocus } from "@/app/layout/route-focus";
+import { PendingLine } from "@/app/layout/PendingLine";
 
 import appCss from "../styles.css?url";
 import { displayFontUrl } from "@/index";
@@ -85,6 +86,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <PendingLine />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <div key={location.pathname} className="motion-route-in">
         <Outlet />

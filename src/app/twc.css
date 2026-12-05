@@ -221,3 +221,7 @@ textarea.twc-input { min-height: 132px; padding: 12px 14px; border-radius: 0; re
 /* The design-system MemberCard/MemberDialog set their index line in `font-mono`; on the site that is Plex Mono. */
 .twc-page { --font-mono: var(--font-plex); }
 
+
+/* The root's pending line (PendingLine.tsx): a still ink rule across the top while a page's loaders run; no motion. */
+.twc-pending { position: fixed; inset: 0 0 auto; z-index: 100; height: 3px; pointer-events: none; }
+.twc-pending[data-shown] { background: var(--color-sb-ink); }
