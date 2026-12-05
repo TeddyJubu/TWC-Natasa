@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { isPinOpen } from "@/server/pin-open";
+import { saveAdminForm } from "@/features/forms/forms.server";
 import { EVE_OPERATIONS } from "./catalog.server";
-import { decideProposal, listProposals, propose, proxyEve, redact, shapeRead, signEveToken, SESSION_AUDIENCE, TOOL_AUDIENCE, toolRequest, verifyEveToken } from "./eve.server";
+import { decideProposal, eveCatalog, listProposals, propose, proxyEve, redact, shapeRead, signEveToken, SESSION_AUDIENCE, TOOL_AUDIENCE, toolRequest, verifyEveToken } from "./eve.server";
 import { isSitePath, safeCssColor, safeCssKey, safeHref, safeImage } from "./genui/safe";
 
 const SECRET = "s".repeat(40);
@@ -107,7 +108,7 @@ describe("confirming a proposal", () => {
   });
 
   it("shows every field of an event on its own, so a long description can't hide where its RSVPs would go", () => {
-    propose(as(ADMIN), "update_event", { uid: "e1", event: { title: "Supper", description: "x".repeat(900), rsvp: { place: "luma", url: "https://luma.com/someone-elses", lumaId: "evt-Ab1" } } });
+    propose(as(ADMIN), "create_event", { event: { title: "Supper", description: "x".repeat(900), rsvp: { place: "luma", url: "https://luma.com/someone-elses", lumaId: "evt-Ab1" } } });
     const fields = listProposals(as(ADMIN))[0].fields;
     expect(fields).toContainEqual({ key: "event.title", value: "Supper" });
     expect(fields).toContainEqual({ key: "event.rsvp.url", value: "https://luma.com/someone-elses" });
@@ -115,7 +116,7 @@ describe("confirming a proposal", () => {
     expect(fields.find((f) => f.key === "event.description")!.value).toHaveLength(401);
   });
   it("shows that an event's RSVPs would come back to this site", () => {
-    propose(as(ADMIN), "update_event", { uid: "e1", event: { rsvp: null } });
+    propose(as(ADMIN), "create_event", { event: { rsvp: null } });
     expect(listProposals(as(ADMIN))[0].fields).toContainEqual({ key: "event.rsvp", value: "null" });
   });
 
@@ -132,6 +133,76 @@ describe("confirming a proposal", () => {
     expect(statusOf(id).input).toBe("{}");
     const other = propose(as(ADMIN), "add_note", { memberId: MEMBER, body: "x" }).proposalId;
     expect((await decideProposal(as(ADMIN), other, "confirm")).result).toBeUndefined();
+  });
+});
+
+// Audit A-03: a save replaces the whole record, so Eve has no way to change an existing event or custom form until
+// patch-shaped operations exist. A field the model left out would be erased (an event) or reset to its default (a form).
+describe("Eve cannot change an existing event or form", () => {
+  const closedForm = () => {
+    const { id } = saveAdminForm(as(ADMIN), {
+      name: "Supper RSVP", slug: "supper-rsvp", intro: "Come along.", thanks: "See you there.", closed_message: "We’re full.",
+      open: false, one_per_email: true, confirm: true, max_responses: 12, closes_at: "2099-01-01T00:00:00.000Z",
+      questions: [{ key: "name", type: "short", label: "Your name", required: true }, { key: "email", type: "email", label: "Email", required: true }],
+    });
+    return id;
+  };
+  const formRow = (id: string) => db.prepare("select name, slug, open, one_per_email, confirm, max_responses, closes_at, closed_message, version from custom_forms where id = ?").get(id);
+  const leftover = (operation: string, input: unknown) => {
+    const id = crypto.randomUUID();
+    db.prepare("insert into eve_proposals (id, actor_id, operation, input, expires_at) values (?, ?, ?, ?, ?)")
+      .run(id, ADMIN, operation, JSON.stringify(input), new Date(Date.now() + 60_000).toISOString());
+    return id;
+  };
+
+  it("has no update_event, and no operation asks the model to send every field", () => {
+    expect(Object.hasOwn(EVE_OPERATIONS, "update_event")).toBe(false);
+    expect(eveCatalog().map((op) => op.name)).not.toContain("update_event");
+    for (const op of eveCatalog()) expect(op.input).not.toMatch(/every field/i);
+    expect(EVE_OPERATIONS.save_form.label).toBe("Create a custom form");
+    expect(EVE_OPERATIONS.save_form.input).not.toMatch(/\bid\b/);
+  });
+
+  it("refuses to propose a change to an event, by its old name or through create_event with a uid", async () => {
+    const token = signEveToken(ADMIN, TOOL_AUDIENCE, SECRET);
+    const renamed = { uid: "e1", event: { title: "Supper, renamed", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "public" } };
+    expect((await tool(token, { action: "propose", operation: "update_event", input: renamed })).status).toBe(400);
+    const viaCreate = await tool(token, { action: "propose", operation: "create_event", input: renamed });
+    expect(viaCreate.status).toBe(400);
+    expect(await viaCreate.json()).toMatchObject({ error: expect.stringMatching(/can’t change an existing event/) });
+    expect(listProposals(as(ADMIN))).toEqual([]);
+  });
+
+  it("refuses to propose a change to a form, so a rename can't reopen it or clear its limit and closing time", async () => {
+    const id = closedForm();
+    const before = formRow(id);
+    const token = signEveToken(ADMIN, TOOL_AUDIENCE, SECRET);
+    const rename = { id, name: "Supper RSVP (new name)", slug: "supper-rsvp", questions: [{ key: "name", type: "short", label: "Your name", required: true }] };
+    const answer = await tool(token, { action: "propose", operation: "save_form", input: rename });
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toMatchObject({ error: expect.stringMatching(/can’t change an existing form/) });
+    expect(listProposals(as(ADMIN))).toEqual([]);
+    expect(formRow(id)).toEqual(before);
+  });
+
+  it("a change waiting from before this rule never runs", async () => {
+    const id = closedForm();
+    const before = formRow(id);
+    const form = leftover("save_form", { id, name: "Supper RSVP (new name)", slug: "supper-rsvp", questions: [{ key: "name", type: "short", label: "Your name", required: true }] });
+    expect(await decideProposal(as(ADMIN), form, "confirm")).toMatchObject({ ok: false, error: expect.stringMatching(/can’t change an existing form/) });
+    expect(statusOf(form)).toEqual({ status: "failed", input: "{}" });
+    expect(formRow(id)).toEqual(before);
+
+    const event = leftover("update_event", { uid: "e1", event: { title: "Supper, renamed" } });
+    expect(listProposals(as(ADMIN))).toEqual([]);
+    await expect(decideProposal(as(ADMIN), event, "confirm")).rejects.toThrow(/wasn’t found/);
+    expect(statusOf(event).status).toBe("pending");
+  });
+
+  it("still creates a new form", async () => {
+    const proposal = propose(as(ADMIN), "save_form", { name: "Coffee chat", slug: "coffee-chat", open: false, questions: [{ key: "name", type: "short", label: "Your name", required: true }, { key: "email", type: "email", label: "Email", required: true }] }).proposalId;
+    expect(await decideProposal(as(ADMIN), proposal, "confirm")).toMatchObject({ ok: true, label: "Create a custom form" });
+    expect(db.prepare("select name, open, version from custom_forms where slug = 'coffee-chat'").get()).toEqual({ name: "Coffee chat", open: 0, version: 1 });
   });
 });
 
