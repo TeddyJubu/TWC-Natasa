@@ -19,7 +19,7 @@ export async function ctx(): Promise<Ctx> {
 
 /**
  * Runs domain code with this request's context. Any error, the session read's included, reaches the browser only as
- * publicError() makes it: its message, status and fixed code, and no stack trace.
+ * publicError() makes it: its message, status and fixed code, which src/app/refusal.ts carries over the wire.
  */
 export async function serve<T>(run: (c: Ctx) => T | Promise<T>): Promise<T> {
   try {

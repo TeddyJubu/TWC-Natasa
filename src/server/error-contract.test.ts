@@ -1,8 +1,8 @@
 // The error contract (audit A-25, task S-15): every refusal a browser sees is a status, a fixed code and a sentence,
 // from the body-taking routes' respond() and from the server-function wrapper serve(), and nothing else of the error.
 import { DatabaseSync } from "node:sqlite";
-import { fromCrossJSON, toCrossJSONAsync } from "seroval";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Refusal, refusalAdapter } from "@/app/refusal";
 import { apiNotFound } from "./api-notfound";
 import { AccessError } from "./guard";
 import { HttpError, publicError, respond } from "./request";
@@ -103,10 +103,11 @@ describe("respond(): a body-taking route's refusal", () => {
   });
 });
 
-/** What Start does with an error a server function throws: serialised with seroval, then read back in the browser. */
-async function overTheWire(error: unknown) {
-  const json = JSON.stringify(await toCrossJSONAsync({ error }, { refs: new Map() }));
-  return { json, error: (fromCrossJSON(JSON.parse(json), { refs: new Map() }) as { error: Error & { status?: number; code?: string } }).error };
+/** What crosses the server-function wire: what `refusalAdapter` (registered in start.ts) makes of the thrown error. */
+function overTheWire(error: unknown) {
+  expect(refusalAdapter.test(error)).toBe(true);
+  const sent = refusalAdapter.toSerializable(error as Refusal);
+  return { sent, received: refusalAdapter.fromSerializable(JSON.parse(JSON.stringify(sent))) };
 }
 
 const thrown = async (run: () => unknown) => {
@@ -119,54 +120,53 @@ const thrown = async (run: () => unknown) => {
 };
 
 describe("serve(): a server function's refusal", () => {
-  it("crosses with its sentence, status and code, and no stack trace", async () => {
-    const wire = await overTheWire(await thrown(() => {
+  it("crosses as a Refusal with its sentence, status and code, and nothing else of the error", async () => {
+    const { sent, received } = overTheWire(await thrown(() => {
       throw new AccessError("Admins only.");
     }));
-    expect(wire.error).toBeInstanceOf(Error);
-    expect({ message: wire.error.message, status: wire.error.status, code: wire.error.code }).toEqual({ message: "Admins only.", status: 403, code: "FORBIDDEN" });
-    expect(wire.json).not.toMatch(/stack|\bat \/|\.ts:\d|node_modules/);
+    expect(sent).toEqual({ message: "Admins only.", status: 403, code: "FORBIDDEN" });
+    expect(received).toBeInstanceOf(Refusal);
+    expect({ message: received.message, status: received.status, code: received.code }).toEqual(sent);
   });
 
-  it("an unexpected error crosses as 500 INTERNAL with the fixed sentence, never its message or stack", async () => {
+  it("an unexpected error crosses as 500 INTERNAL with the fixed sentence, never its message", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const wire = await overTheWire(await thrown(() => {
+    const { sent } = overTheWire(await thrown(() => {
       throw new Error("SQLITE_BUSY: database is locked at /opt/twc-natasa-releases/current/dist/server/x.js:12");
     }));
-    expect({ message: wire.error.message, status: wire.error.status, code: wire.error.code }).toEqual({
-      message: "Something went wrong. Please try again.",
-      status: 500,
-      code: "INTERNAL",
-    });
-    expect(wire.json).not.toMatch(/SQLITE|opt\/twc|stack/);
+    expect(sent).toEqual({ message: "Something went wrong. Please try again.", status: 500, code: "INTERNAL" });
   });
 
   it("a constraint keeps its own code across the wire", async () => {
-    const wire = await overTheWire(await thrown(() => {
+    const { sent } = overTheWire(await thrown(() => {
       throw constraintError("insert into people (email) values ('a@example.test')");
     }));
-    expect({ status: wire.error.status, code: wire.error.code }).toEqual({ status: 400, code: "DUPLICATE" });
+    expect(sent).toMatchObject({ status: 400, code: "DUPLICATE" });
   });
 
   it("a failure reading the request's session is held to the same contract", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     headers.fail = true;
     const run = vi.fn();
-    const wire = await overTheWire(await thrown(run));
+    const { sent } = overTheWire(await thrown(run));
     expect(run).not.toHaveBeenCalled();
-    expect({ message: wire.error.message, code: wire.error.code }).toEqual({ message: "Something went wrong. Please try again.", code: "INTERNAL" });
-    expect(wire.json).not.toMatch(/request context|opt\/twc|stack/);
+    expect(sent).toEqual({ message: "Something went wrong. Please try again.", status: 500, code: "INTERNAL" });
   });
 
   it("a result is returned as it is", async () => {
     await expect(serve(() => 42)).resolves.toBe(42);
   });
+
+  it("the adapter takes only an Error with a numeric status and a string code", () => {
+    expect(refusalAdapter.test(new Error("x"))).toBe(false);
+    expect(refusalAdapter.test({ message: "x", status: 400, code: "BAD_REQUEST" })).toBe(false);
+    expect(refusalAdapter.test(Object.assign(new Error("x"), { status: "400", code: "BAD_REQUEST" }))).toBe(false);
+  });
 });
 
 describe("publicError()", () => {
-  it("returns a refusal as it was thrown, the same object without its stack", () => {
+  it("returns a refusal as it was thrown", () => {
     const error = new HttpError("Too many tries.", 429);
     expect(publicError(error)).toBe(error);
-    expect(error.stack).toBeUndefined();
   });
 });

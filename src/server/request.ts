@@ -60,16 +60,9 @@ export class HttpError extends Error {
 
 /**
  * Any error as a refusal the browser may see: a refusal as it was thrown, a database constraint as one of three
- * fixed ones, anything else logged here and answered 500 INTERNAL; never SQL or internals, and never a stack
- * trace, which a server function's error would otherwise carry to the browser.
+ * fixed ones, anything else logged here and answered 500 INTERNAL; never SQL or internals.
  */
 export function publicError(error: unknown): AccessError | HttpError {
-  const safe = known(error);
-  delete (safe as { stack?: string }).stack;
-  return safe;
-}
-
-function known(error: unknown): AccessError | HttpError {
   if (error instanceof AccessError || error instanceof HttpError) return error;
   const message = (error as Error | null)?.message ?? "";
   if (/FOREIGN KEY constraint/.test(message)) return new AccessError("That neighborhood isn’t one we know.", 400, "UNKNOWN_REFERENCE");

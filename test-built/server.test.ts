@@ -5,7 +5,7 @@
 //
 // Run with `bun run test:built`, after `bun run build`. It is not part of `bun run test`, which runs before the
 // build (in CI and in the server's deploy gate) and would meet no build or a stale one.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -278,6 +278,22 @@ describe("the built server", () => {
     const body = await response.text();
     // The framework's own serialised JSON; its shape is the client's business, not this suite's.
     expect(() => JSON.parse(body)).not.toThrow();
+  });
+
+  // Audit A-25 (task S-15): Start's own error plugin sends an Error's message alone; the refusal adapter registered in
+  // src/start.ts carries its status and code too, through the real serializer.
+  it("answers a signed-out call to a member function with the refusal's sentence, status and code", async () => {
+    const built = readFileSync(new URL("../dist/server/server.js", import.meta.url), "utf8");
+    const id = built.match(/"([0-9a-f]{64})":\s*\{\s*functionName:\s*"ownProfileFn_createServerFn_handler"/)?.[1];
+    expect(id).toBeDefined();
+    const response = await request(server, `/_serverFn/${id}`, { headers: SERVER_FN });
+    expect(response.headers.get("x-tss-serialized")).toBe("true");
+    const body = await response.text();
+    expect(body).toContain("twc-refusal");
+    expect(body).toContain('"Please sign in."');
+    expect(body).toContain('"UNAUTHENTICATED"');
+    expect(body).toMatch(/"s":401\b|:401\b/);
+    expect(body).not.toMatch(/\bat \/|node_modules|\.js:\d/);
   });
 
   it("creates an account through Better Auth in the migrated database, unverified until the email is confirmed", async () => {

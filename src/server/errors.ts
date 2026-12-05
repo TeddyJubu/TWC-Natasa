@@ -1,7 +1,7 @@
 // The error contract (audit A-25): a refusal that reaches a browser is an HTTP status, a fixed code the client can
 // branch on and a sentence it can show. A body-taking route answers it as `{ error, code }` with the status
 // (`refusal()` in request.ts); a server function's error crosses as an Error with `message`, `status` and `code`
-// (`serve()` in context.server.ts). No imports and no parameter properties: guard.ts loads this under Node's strip-only
+// (`serve()` in context.server.ts, carried by the `refusalAdapter` of src/app/refusal.ts). No imports and no parameter properties: guard.ts loads this under Node's strip-only
 // TypeScript.
 
 /** The code a refusal gets from its status when it names none. */
