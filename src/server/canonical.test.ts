@@ -138,4 +138,9 @@ describe("the door and the router", () => {
     expect(routerPath(at("/f/..%20"))).toBe("/");
     expect(isPinOpen("/")).toBe(false);
   });
+
+  it("reads case and a trailing slash as the router does, so the gate and the status pages agree", () => {
+    for (const path of ["/Review", "/REVIEW/", "/F/nope", "/Api/Contact"]) expect(isPinOpen(path), path).toBe(true);
+    expect(isPinOpen("/_serverFn/OPEN-openFormFn")).toBe(false);
+  });
 });

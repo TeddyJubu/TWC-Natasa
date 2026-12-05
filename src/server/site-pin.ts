@@ -2,7 +2,9 @@
 // static files; server.mjs runs it first) except the form pages of pin-open.ts needs the PIN cookie or gets the PIN page. The PIN itself never leaves the
 // environment: the cookie holds its hash, and a new PIN signs everyone out of the preview. Unset, the site is open.
 import { createHash, timingSafeEqual } from "node:crypto";
-import { isPinOpen } from "./pin-open";
+import { gatePath, isPinOpen } from "./pin-open";
+
+export { gatePath };
 import { clientIp, rateLimit } from "./request";
 
 export const PIN_COOKIE = "twc_pin";
@@ -30,15 +32,6 @@ const SERVER_FN_BASE = "/_serverFn/";
 /** A call, not a page: a server function or anything under /api. */
 const isCall = (path: string) => path.startsWith(SERVER_FN_BASE) || /^\/api(\/|$)/.test(path);
 
-/**
- * The path as the router reads it, which is what the gate decides on (audit A-18): server.mjs's door has already
- * refused anything it would decode or re-read, so what is left is case, which the router ignores, and a trailing
- * slash, which it trims. A server function's id is matched exactly by Start, so it keeps its case.
- */
-export function gatePath(pathname: string): string {
-  const path = pathname.startsWith(SERVER_FN_BASE) ? pathname : pathname.toLowerCase();
-  return path.length > 1 ? path.replace(/\/+$/, "") || "/" : path;
-}
 
 const refusal = () =>
   new Response(PIN_REQUIRED, {
