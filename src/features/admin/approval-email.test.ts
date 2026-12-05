@@ -47,7 +47,7 @@ describe("approvalEmail", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("sends one plain-text welcome email linking to Create account at APP_URL/auth, her address filled in", async () => {
+  it("sends one plain-text welcome email linking to Create account at APP_URL/auth, with no address in it", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true, result: {} })));
     expect(await approvalEmail(as(ADMIN), addApp("approved"))).toEqual({ sent: true });
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -57,6 +57,6 @@ describe("approvalEmail", () => {
     expect(body.text).toContain("Dear Rosa Diaz,");
     // The wording stays; only the link opens Create account, since most approved applicants have no account yet.
     expect(body.text).toContain("Sign in (or create your account with this email address) to set up your member card, see upcoming events and meet other members:\nhttps://thewomenscollective.club/auth?mode=signup\n");
-    expect(body.text).not.toMatch(/rosa%40|email=/);
+    expect(body.text).not.toMatch(/rosa%40|rosa@x\.test|email=/);
   });
 });

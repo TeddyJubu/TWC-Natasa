@@ -134,7 +134,7 @@ describe("application confirmation to the applicant", () => {
     expect(confirm!.text).not.toContain("private notes");
   });
 
-  it("says what happens next, true facts only, and links Create account at APP_URL with her address filled in", async () => {
+  it("says what happens next, true facts only, and links Create account at APP_URL, with no address in it", async () => {
     await post(apply(), "203.0.113.15");
     const { text } = sent.mails.find((m) => m.to === "bea@x.test")!;
     expect(text).toContain([
@@ -142,8 +142,9 @@ describe("application confirmation to the applicant", () => {
       "1. The collective reads every application and replies by email.",
       "2. Once you're approved, we send a welcome email, and your member card, events and the members' directory open to you.",
       "3. You can create your login now, with this email address:",
-      "https://new.example/auth?mode=signup",
+      "https://new.example/auth?mode=signup\n",
     ].join("\n"));
+    expect(text).not.toMatch(/bea%40|bea@x\.test|email=/);
     // Nothing undecided: no review time, price or payment.
     expect(text).not.toMatch(/\bdays?\b|\bweeks?\b|\$|\bpa(y|id)|\bfees?\b|\bprices?\b/i);
   });

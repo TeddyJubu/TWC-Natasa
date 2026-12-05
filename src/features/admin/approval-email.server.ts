@@ -11,7 +11,7 @@ export async function sendApprovalEmail(db: DB, applicationId: string): Promise<
     | { email: string; full_name: string; status: string }
     | undefined;
   if (app?.status !== "approved") return { sent: false, reason: "not-approved" };
-  // Create account, her address filled in: most approved applicants have no account yet.
+  // Create account, where she types her address (the link carries none): most approved applicants have no account yet.
   return sendEmail({ to: app.email, subject: "Welcome to The Women’s Collective", text: welcomeText(app.full_name, signupUrl()) });
 }
 
