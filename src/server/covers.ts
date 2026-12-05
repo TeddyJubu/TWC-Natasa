@@ -5,6 +5,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { appOrigin } from "./config.ts";
 import { dataDir } from "./db.ts";
 import { stripMetadata } from "./image-meta.ts";
 import { checkImage, imageType, MAX_FEED_IMAGE_EDGE, notFound, notModified, sniffImage } from "./media.ts";
@@ -30,13 +31,6 @@ export const coverVersion = (url: string) => sha256(url).slice(0, 12);
 
 const uploadsDir = () => join(dataDir(), "uploads", "event-covers");
 const UPLOADED = /^\/media\/event-covers\/([0-9a-f]{64}\.(?:jpg|png|webp))$/;
-const appOrigin = () => {
-  try {
-    return new URL(process.env.APP_URL || "http://localhost:8080").origin;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * The file behind an uploaded cover's address (`${APP_URL}/media/event-covers/<sha256>.<ext>`, what Cal stores as the
