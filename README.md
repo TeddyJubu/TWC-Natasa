@@ -119,7 +119,8 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 | `bun run test` | Vitest: unit, route, server-function and access-rule tests (in-memory SQLite) |
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
 | `bun run start` | Production server (`node server.mjs`) on `HOST:PORT` |
-| `bun run check` | typecheck + lint + test + build (CI runs the same) |
+| `bun run test:built` | The built-server suite (`test-built/`): starts `node server.mjs` over `dist/` on a scratch `DATA_DIR` and checks it over HTTP. Needs `bun run build` first |
+| `bun run check` | typecheck + lint + test + build + test:built (CI runs the same) |
 
 ## Database
 
@@ -573,5 +574,13 @@ Admins can't be created from the app; the first one is added by hand, once:
 
 ## CI
 
-`.github/workflows/check.yml` runs on pull requests and on pushes to any branch except `main`:
-`bun install --frozen-lockfile`, then typecheck, lint, test and build.
+`.github/workflows/check.yml` runs on pull requests and on every push, `main` included (each commit on `main` keeps its
+own result): `bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
+
+The built-server suite (`bun run test:built`, `test-built/`) starts the build the way production runs it
+(`node server.mjs`, `NODE_ENV=production`, a scratch `DATA_DIR`, random secrets) and checks over HTTP what the unit tests
+cannot see: the middleware order, the security headers on pages, static files and refusals, the nonce on every inline
+script, the PIN gate open and closed, the CSRF check, a public server function at its fixed id, a sign-up into a
+freshly migrated database, and `/media`. It runs after the build, so it is not part of `bun run test` and the server's
+deploy does not run it. A defect the audit found and a later task fixes is written as an expected failure (`it.fails`);
+the fix turns it into a plain test.
