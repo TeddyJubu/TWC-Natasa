@@ -276,6 +276,48 @@ sqlite3 /var/lib/twc-natasa/data/twc.db "select count(*) from \"user\" where ema
 
 The `sqlite3` count is the authoritative cross-check.
 
+### Import and backfill scripts
+
+Three one-off scripts in `scripts/` bring old data into the app's database or finish something a missing setting left
+undone. Each runs on Node (bun has no `node:sqlite`), on the VPS as the service user from `/opt/twc-natasa`, with the
+live server running; each prints counts and never a row's contents, and running one again only does what is still
+left, except that `import-forms` also brings the forms it imported before back to the CRM's definition. Back the database up first:
+
+```sh
+sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-import-$(date +%F).db'"
+cd /opt/twc-natasa
+```
+
+- **`scripts/import-legacy.ts`**: the old site's applications, members, newsletter subscribers, Spotlight answers and
+  form submissions, from the old data folder. `--dry-run` prints the report and changes nothing; `--inbox-new` leaves
+  imported contact messages as new instead of archived; a file missing from `--dir` is skipped with a note.
+
+  ```sh
+  sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
+    node --experimental-strip-types scripts/import-legacy.ts --dir /opt/nbwc/data --dry-run
+  ```
+
+- **`scripts/import-forms.ts`**: the CRM's custom forms and their old answers, so the old `/f/*` links keep working.
+  `--crm-db` is a copy of the CRM's SQLite database; `--published-dir`, `--submissions` and `--held` are optional
+  (the script's header says what each is). `--dry-run` as above; it prints ids, slugs and types, never an answer.
+
+  ```sh
+  sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
+    node --experimental-strip-types scripts/import-forms.ts --crm-db <crm.db> --dry-run
+  ```
+
+- **`scripts/newsletter-backfill.ts`**: sends on to Beehiiv the applicants who opted in to the newsletter while the
+  Beehiiv settings were missing, through the same consent and already-known checks as a new application, with no
+  confirmation or welcome email. Without `--confirm` it only prints how many there are. It needs the Beehiiv key, so
+  Node reads the settings (`DATA_DIR` too) from `app.env` itself (`--env-file`, as data): never put the key on the
+  command line, where `ps` shows it to every user of the server. Node's env-file reader ends a value at an unquoted
+  `#`, so a value holding one must be quoted in `app.env`. `tsx` (a devDependency) resolves the script's `@/` imports.
+
+  ```sh
+  sudo -u www-data node --env-file=/etc/twc-natasa/app.env --import tsx scripts/newsletter-backfill.ts
+  sudo -u www-data node --env-file=/etc/twc-natasa/app.env --import tsx scripts/newsletter-backfill.ts --confirm
+  ```
+
 ### Launch checklist (lifting the preview)
 
 In this order; each step is done (and its check passes) before the next. Steps 1–4 can be done now, behind the PIN.
