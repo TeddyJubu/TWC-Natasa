@@ -3,6 +3,7 @@ import { Icon } from "@/app/layout/twc";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { GUIDELINES, HONEYPOT, LIMITS, applicationContactOptions, coffeeOptions, communityOptions, contactOptions, connectionOptions, eventOptions, heardOptions, industryOptions, parseApplication, supportOptions, type ApplicationInput, type Area } from "./schema";
 import { ApplicationProgress } from "./ApplicationProgress";
+import { ErrorSummary } from "./error-summary";
 import { FieldErrors, applyDraft, canStoreDrafts, clearDrafts, collectDraft, collectErrors, readDraft, saveDraft, type DraftValues, type FieldError } from "./form-state";
 import { Check, Choices, Field, Input, LongAnswer, Notice, Section, Select } from "./twc-fields";
 
@@ -10,14 +11,6 @@ const yesNo = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
 
 /** A date as `<input type="date">` wants it, in the applicant's own time zone. */
 const localDay = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-
-/** Moves to a field from the error summary, centred so the sticky bars can't cover it. */
-function focusField(id: string) {
-  const field = document.getElementById(id);
-  if (!field) return;
-  field.focus({ preventScroll: true });
-  (field.closest("[data-question], .twc-check") ?? field).scrollIntoView?.({ block: "center" });
-}
 
 /** Conditional follow-up questions sit in a tinted panel under the answer that opened them. */
 const followUp = "twc-ffollow motion-panel-in";
@@ -335,21 +328,10 @@ function ApplicationFields({ area, initial, busy, failure, errors, attempt, clea
             <Field id="heard" label="How did you hear about us?" optional><Select name="heard" defaultValue=""><option value="">Choose one</option>{heardOptions.map((item) => <option key={item}>{item}</option>)}</Select></Field>
             <Field id="referrer" label="Name of the member who referred you" optional><Input name="referrer" /></Field>
             <Field id="signature" label="Electronic signature" hint="Type your full name to sign."><Input name="signature" required /></Field>
-            <Field id="date" label="Date"><Input ref={dateInput} name="date" type="date" required /></Field>
+            <Field id="date" label="Date"><Input ref={dateInput} name="date" type="date" data-signing-date required /></Field>
           </div>
           <Check name="final-confirmation" className="bg-sb-cream p-[18px]" label="By submitting, I confirm that I have read, understood, and agreed to the permissions, statements, and community guidelines in this application." required />
-          {errors.length > 0 && (
-            <Notice ref={summary} id="application-errors" tabIndex={-1} role="alert" tone="danger" title={`Please fix ${errors.length} ${errors.length === 1 ? "answer" : "answers"} before sending`} className="scroll-mt-44 outline-none">
-              <ul className="flex flex-col gap-2.5">
-                {errors.map((error) => (
-                  <li key={error.key}>
-                    <a href={`#${error.targetId}`} className="underline underline-offset-2" onClick={(event) => { event.preventDefault(); focusField(error.targetId); }}>{error.question}</a>
-                    <span className="block text-[13px] text-sb-danger">{error.message}</span>
-                  </li>
-                ))}
-              </ul>
-            </Notice>
-          )}
+          <ErrorSummary ref={summary} id="application-errors" errors={errors} className="scroll-mt-44 outline-none" />
           {failure && (
             <Notice ref={alert} tabIndex={-1} role="alert" tone="danger" title={failure.kind === "send" ? "We couldn’t send that yet" : "One more thing"} className="scroll-mt-28 outline-none">
               <p>{failure.message}</p>

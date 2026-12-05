@@ -86,7 +86,7 @@ export function clearDrafts() {
 export const checkErrorKey = (name: unknown, value: unknown) => `${String(name)}:${String(value ?? "on")}`;
 
 function messageFor(el: Control): string | null {
-  if (el.name === "date") return isSigningDate(el.value) ? null : DATE_ERROR;
+  if (el.dataset.signingDate !== undefined) return isSigningDate(el.value) ? null : DATE_ERROR;
   if (el.validity.customError) return el.validationMessage;
   if (el.type === "checkbox" && el.validity.valueMissing) return "Tick this box to continue.";
   if (el.validity.valueMissing || (el.required && !el.value.trim())) return "Please answer this question.";
@@ -123,7 +123,19 @@ export function collectErrors(form: HTMLFormElement): FieldError[] {
     if (!el.willValidate) return [];
     const message = messageFor(el);
     if (!message) return [];
-    const question = el.closest<HTMLElement>("[data-question]")?.dataset.question ?? el.labels?.[0]?.textContent?.trim() ?? el.name;
-    return [{ key: el.closest(".twc-check") ? checkErrorKey(el.name, el.value) : el.name, targetId: el.id, question, message }];
+    return [{ key: el.closest(".twc-check") ? checkErrorKey(el.name, el.value) : el.name, targetId: el.id, question: questionOf(el), message }];
   });
+}
+
+const questionOf = (el: Control) => el.closest<HTMLElement>("[data-question]")?.dataset.question ?? el.labels?.[0]?.textContent?.trim() ?? el.name;
+
+/** A shared check's errors (keyed by field name) as the summary lists them, in page order, each tied to its field. */
+export function fieldErrorsFrom(form: HTMLFormElement, errors: Record<string, string>): FieldError[] {
+  const all = controls(form);
+  const placed = Object.entries(errors).map(([key, message]) => {
+    const index = all.findIndex((el) => el.name === key);
+    const el = all[index];
+    return { index: index < 0 ? all.length : index, error: { key, targetId: el?.id ?? "", question: el ? questionOf(el) : "This form", message } };
+  });
+  return placed.sort((a, b) => a.index - b.index).map((p) => p.error);
 }

@@ -1,8 +1,11 @@
-// The Weekly Spotlight form behind a personal link (/spotlight?t=…): native validation first, then the shared check,
-// then POST /api/spotlight. On success a confirmation replaces the form; the link is used up on the server.
+// The Weekly Spotlight form behind a personal link (/spotlight?t=…): every problem at once, the browser's and then the
+// shared check's, beside its field and in one summary; then POST /api/spotlight. On success a confirmation replaces the form; the link is used up on the server.
 import * as React from "react";
 import { Icon } from "@/app/layout/twc";
 import { Choices, Field, Input, Notice, Section } from "@/features/applications/twc-fields";
+import { ErrorSummary } from "@/features/applications/error-summary";
+import { useFormErrors } from "@/features/applications/form-errors";
+import { FieldErrors } from "@/features/applications/form-state";
 import { sendSpotlight, type SpotlightPrefill, type SpotlightSubmission } from "./queries";
 import { IDENTITY, SPOTLIGHT_LIMITS, SPOTLIGHT_QUESTIONS, checkSpotlight, fieldName, spotlightLabel } from "./spotlight";
 
@@ -21,6 +24,7 @@ export function SpotlightForm({ token, prefill, send = sendSpotlight }: {
   const [neighborhood, setNeighborhood] = React.useState(prefill.values.neighborhood);
   const alert = React.useRef<HTMLElement>(null);
   const thanks = React.useRef<HTMLDivElement>(null);
+  const shown = useFormErrors();
 
   React.useEffect(() => {
     if (failure) alert.current?.focus();
@@ -34,11 +38,8 @@ export function SpotlightForm({ token, prefill, send = sendSpotlight }: {
     if (busy) return;
     const data = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
     const checked = checkSpotlight(data);
-    if ("errors" in checked) {
-      setFailure(Object.values(checked.errors)[0]!);
-      return;
-    }
     setFailure(null);
+    if (!shown.report(event.currentTarget, "errors" in checked ? checked.errors : {})) return;
     setBusy(true);
     try {
       await send({ ...data, token, honeypot: data.honeypot ?? "" });
@@ -66,7 +67,9 @@ export function SpotlightForm({ token, prefill, send = sendSpotlight }: {
 
   const pending = { "aria-disabled": busy || undefined, className: "aria-disabled:cursor-progress" };
   return (
-    <form className="twc-form" onSubmit={submit} aria-busy={busy}>
+    <FieldErrors.Provider value={shown.byField}>
+    {/* noValidate: the browser would stop at the first problem; the summary lists them all. */}
+    <form className="twc-form" noValidate onSubmit={submit} onChange={shown.onEdit} aria-busy={busy}>
       <div className="flex flex-col gap-12">
         <Section index="01 — About you" title="About you" description="Prefilled from our private records. Correct anything that has changed.">
           <div className="grid gap-[22px] sm:grid-cols-2">
@@ -98,6 +101,7 @@ export function SpotlightForm({ token, prefill, send = sendSpotlight }: {
           <label>If you can see this, leave it empty <input name="honeypot" type="text" tabIndex={-1} autoComplete="off" defaultValue="" /></label>
         </p>
         <div className="flex flex-col gap-6">
+          <ErrorSummary ref={shown.summary} errors={shown.errors} />
           {failure && (
             <Notice ref={alert} tabIndex={-1} role="alert" tone="danger" title="One more thing" className="outline-none">
               <p>{failure}</p>
@@ -109,5 +113,6 @@ export function SpotlightForm({ token, prefill, send = sendSpotlight }: {
         </div>
       </div>
     </form>
+    </FieldErrors.Provider>
   );
 }
