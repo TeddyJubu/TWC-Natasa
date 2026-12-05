@@ -6,6 +6,7 @@
 // gets a 308 to the path without it, hashed /assets/* files are cached for a year, .txt files say UTF-8, and the
 // app's HTML/JSON/XML is gzipped when the client takes it (srvx's static middleware compresses static files itself).
 import { serve } from "srvx";
+import { hostOnly } from "./dist/server/server.js";
 import { staticMiddleware } from "srvx/static";
 import app, { MAX_BODY, bodyLimit, compressResponse, pinGate, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withSecurityHeaders, withTextCharset } from "./dist/server/server.js";
 
@@ -17,6 +18,8 @@ serve({
     async (_request, next) => withSecurityHeaders(await next()),
     (request, next) => bodyLimit(request) ?? next(),
     async (request, next) => (await pinGate(request)) ?? next(),
+    // The assistant's tools route answers this machine only: decided here, from the socket (src/server/host-only.ts).
+    (request, next) => hostOnly(request) ?? next(),
     (request, next) => renamedPageRedirect(request) ?? trailingSlashRedirect(request) ?? next(),
     async (request, next) => withTextCharset(withAssetCaching(new URL(request.url).pathname, await next())),
     staticMiddleware({ dir: "dist/client" }),

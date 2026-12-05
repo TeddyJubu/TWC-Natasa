@@ -20,7 +20,7 @@ import { submitApplication } from "@/features/applications/applications.server";
 import { listNeighborhoods } from "@/features/neighborhoods/neighborhoods.server";
 import { receiveMessage } from "@/features/contact/contact.server";
 import {
-  addLoggedAction, addNote, adminActions, adminApplications, adminCsv, adminImportedMembers, adminInbox, adminLoggedActions, adminMembers,
+  ALREADY_A_MEMBER, addLoggedAction, addNote, adminActions, adminApplications, adminCsv, adminImportedMembers, adminInbox, adminLoggedActions, adminMembers,
   adminNewsletterSubscribers, adminNotes, archiveMessage, deleteNote, createNeighborhood, editLoggedAction,
   removeLoggedAction, restoreLoggedAction, reviewApplication, setBookingStatus,
   setMemberNeighborhood, setMemberStatus,
@@ -345,8 +345,13 @@ describe("access rules (ported from the RLS checks)", () => {
   it("a linked pending application leaves the profile pending", () => expect(status(id("13"))).toBe("pending"));
   it("approval records the reviewing admin", () => expect(app("later@x.test").reviewed_by).toBe(A));
   it("admin cannot rewrite reviewed_by on its own", () => {
-    reviewApplication(as(A), { id: app("later@x.test").id, status: "approved", reviewed_by: C });
+    // She is a member by now, so reviewApplication refuses to approve again and nothing lands that way.
+    expect(() => reviewApplication(as(A), { id: app("later@x.test").id, status: "approved", reviewed_by: C })).toThrow(ALREADY_A_MEMBER);
     expect(app("later@x.test").reviewed_by).toBe(A);
+    // On a decision that goes through, the reviewer is still the admin who made it.
+    apply(null, "forged-by@x.test", "Forged By");
+    reviewApplication(as(A), { id: app("forged-by@x.test").id, status: "declined", reviewed_by: C });
+    expect(app("forged-by@x.test")).toMatchObject({ status: "declined", reviewed_by: A });
   });
   it("anon cannot pre-fill reviewed_by", () => {
     apply(null, "forged@x.test", "Forged", { reviewed_by: A, status: "approved", reviewed_at: now() });
@@ -390,8 +395,12 @@ describe("access rules (ported from the RLS checks)", () => {
   });
   it("admin cannot rewrite reviewed_at on its own", () => {
     const before = app("later@x.test").reviewed_at;
-    reviewApplication(as(A), { id: app("later@x.test").id, status: "approved", reviewed_at: "2000-01-01T00:00:00.000Z" });
+    expect(() => reviewApplication(as(A), { id: app("later@x.test").id, status: "approved", reviewed_at: "2000-01-01T00:00:00.000Z" })).toThrow(ALREADY_A_MEMBER);
     expect(app("later@x.test").reviewed_at).toBe(before);
+    // On a decision that goes through, the time is the database's, never the caller's.
+    apply(null, "forged-at@x.test", "Forged At");
+    reviewApplication(as(A), { id: app("forged-at@x.test").id, status: "declined", reviewed_at: "2000-01-01T00:00:00.000Z" });
+    expect(app("forged-at@x.test").reviewed_at).toMatch(/^20[2-9]\d-/);
   });
   it("a status change records the admin, not a forged reviewed_by", () => {
     reviewApplication(as(A), { id: app("forgedreview@x.test").id, status: "declined", reviewed_by: C });
@@ -461,8 +470,10 @@ describe("access rules (ported from the RLS checks)", () => {
   // Her profile is already approved, so approving her other application must not rewrite the profile.
   it("approving an application leaves an already-approved profile untouched", () => {
     run("update profiles set updated_at = '2001-01-01T00:00:00.000Z' where id = ?", id("23"));
-    reviewApplication(as(A), { id: app("new-23@x.test").id, status: "approved" });
+    // From 0027 the approval is refused outright (it would send a member a second welcome), so nothing moves at all.
+    expect(() => reviewApplication(as(A), { id: app("new-23@x.test").id, status: "approved" })).toThrow(ALREADY_A_MEMBER);
     expect(get<{ u: string }>("select updated_at as u from profiles where id = ?", id("23")).u).toBe("2001-01-01T00:00:00.000Z");
+    expect(app("new-23@x.test")).toMatchObject({ status: "pending", reviewed_at: null });
   });
   it("admin approves a profile that has no application", () => {
     expect(setMemberStatus(as(A), { id: id("24"), status: "approved" })).toBeNull();
