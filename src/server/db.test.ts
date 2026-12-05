@@ -64,6 +64,7 @@ describe("database", () => {
     writeFileSync(join(dir, "0023_event_settings.sql"), "this would fail if it ran again");
     writeFileSync(join(dir, "0024_event_rsvp_place.sql"), "this would fail if it ran again");
     writeFileSync(join(dir, "0025_calendar_feeds.sql"), "this would fail if it ran again");
+    writeFileSync(join(dir, "0026_event_version.sql"), "this would fail if it ran again");
     writeFileSync(join(dir, "0027_application_review_guard.sql"), "this would fail if it ran again");
     writeFileSync(join(dir, "0028_bad.sql"), "create table half (id integer); select * from missing_table;");
     expect(() => migrate(db, dir)).toThrow(/0028_bad\.sql/);

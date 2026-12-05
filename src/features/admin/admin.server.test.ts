@@ -6,8 +6,8 @@ import { openDb, type DB } from "@/server/db";
 import { mediaFile } from "@/server/media";
 import {
   addLoggedAction, addNote, adminActions, adminApplications, adminCsv, adminImportedMembers, adminLoggedActions, adminMembers, adminNeighborhoods,
-  adminNewsletterSubscribers, adminNotes, deleteNote, editLoggedAction, removeLoggedAction, restoreLoggedAction,
-  reviewApplication, saveNeighborhoodLogo, setMemberNeighborhood, setMemberStatus,
+  adminNewsletterSubscribers, adminNotes, archiveMessage, createNeighborhood, deleteNote, editLoggedAction, removeLoggedAction, restoreLoggedAction,
+  reviewApplication, saveNeighborhoodLogo, setBookingStatus, setMemberNeighborhood, setMemberStatus, updateNeighborhood,
 } from "./admin.server";
 import { TINY } from "@/test/images";
 
@@ -37,6 +37,48 @@ describe("neighborhood logos", () => {
   it("refuse an unknown neighborhood and non-images", () => {
     expect(() => saveNeighborhoodLogo(admin(), "atlantis", PNG)).toThrow(/Invalid neighborhood/);
     expect(() => saveNeighborhoodLogo(admin(), "astoria", new TextEncoder().encode("<svg/>"))).toThrow(/JPG, PNG or WebP/);
+  });
+});
+
+// A-25: an update that matched no row used to return as if it had worked.
+describe("a write to an id that matches no row says so (404) and changes nothing", () => {
+  const refusal = (run: () => unknown) => {
+    try { run(); } catch (error) { return { message: (error as Error).message, status: (error as { status?: number }).status }; }
+    throw new Error("was not refused");
+  };
+  const missing = (what: string) => ({ message: `We couldn’t find that ${what}. It may have been removed; reload the page.`, status: 404 });
+
+  it("archiveMessage", () => {
+    const id = (db.prepare(`insert into inbox_messages (kind, name, email, topic, message) values ('contact', 'Vi', 'vi@x.test', 'Press', 'Hi') returning id`).get() as { id: string }).id;
+    expect(refusal(() => archiveMessage(admin(), { id: "no-such-message" }))).toEqual(missing("message"));
+    expect(db.prepare("select status from inbox_messages where id = ?").get(id)).toEqual({ status: "new" });
+    archiveMessage(admin(), { id });
+    // Archiving it again is the same end state, not a missing row.
+    archiveMessage(admin(), { id });
+    expect(db.prepare("select status from inbox_messages where id = ?").get(id)).toEqual({ status: "archived" });
+    db.prepare("delete from inbox_messages where id = ?").run(id);
+  });
+
+  it("setBookingStatus", () => {
+    const id = (db.prepare("insert into headshot_bookings (user_id, preferred_date, preferred_time) values (?, '2027-01-05', '10:00') returning id").get(ADMIN) as { id: string }).id;
+    expect(refusal(() => setBookingStatus(admin(), { id: "no-such-booking", status: "confirmed" }))).toEqual(missing("headshot request"));
+    expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "requested" });
+    setBookingStatus(admin(), { id, status: "confirmed" });
+    setBookingStatus(admin(), { id, status: "confirmed" });
+    expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "confirmed" });
+    db.prepare("delete from headshot_bookings where id = ?").run(id);
+  });
+
+  it("updateNeighborhood", () => {
+    const before = db.prepare("select slug, name, color, sort_order, active from neighborhoods order by slug").all();
+    expect(refusal(() => updateNeighborhood(admin(), { slug: "atlantis", name: "Atlantis", color: "#123456", sort_order: 9, active: true }))).toEqual(missing("neighborhood"));
+    expect(db.prepare("select slug, name, color, sort_order, active from neighborhoods order by slug").all()).toEqual(before);
+    createNeighborhood(admin(), { slug: "test-hood", name: "Test Hood", color: "#123456", sort_order: 90 });
+    updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood", color: "#654321", sort_order: 90, active: false });
+    // Saving the same values again matches the row, so it is not a missing one.
+    updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood", color: "#654321", sort_order: 90, active: false });
+    expect(db.prepare("select color, active from neighborhoods where slug = 'test-hood'").get()).toEqual({ color: "#654321", active: 0 });
+    db.prepare("delete from neighborhoods where slug = 'test-hood'").run();
   });
 });
 

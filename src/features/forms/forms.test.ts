@@ -9,6 +9,7 @@ vi.mock("@/server/email", () => ({ sendEmail: async (mail: Email) => (sent.mails
 import { DEMO_FORMS } from "./fixtures";
 import { toCsv } from "@/features/admin/format";
 import { adminFormResponses, availability, CLOSED, CLOSED_MESSAGE_MAX, confirmationEmail, FULL, deleteAdminForm, DUPLICATE, formRequest, formResponsesCsv, openForm, responseEntries, saveAdminForm, setFormOpen } from "./forms.server";
+import { FORM_CHANGED, VERSION_NEEDED } from "./patch";
 import { checkAnswers, checkQuestions, type Question } from "./schema";
 import { saveForm } from "./store";
 
@@ -246,7 +247,7 @@ describe("saveAdminForm", () => {
     const { id } = saveAdminForm(admin(), base);
     await send("coffee-chat", { answers: { name: "Ada", email: "ada@x.test" } });
     saveAdminForm(admin(), {
-      ...base, id, slug: "coffee-rsvp", name: "Coffee RSVP",
+      ...base, id, expected_version: 1, slug: "coffee-rsvp", name: "Coffee RSVP",
       questions: [...base.questions, { key: "note", type: "paragraph", label: "Note" }],
     });
     expect(openForm(ctx(), { slug: "coffee-rsvp" })).toMatchObject({ name: "Coffee RSVP", moved: false, questions: expect.arrayContaining([{ key: "note", type: "paragraph", label: "Note", required: false }]) });
@@ -349,10 +350,119 @@ describe("formResponsesCsv", () => {
   });
 });
 
+// A-03: a save used to replace the whole record, so a field that wasn't sent went back to its default, and a save
+// made on an old copy put the old copy back.
+describe("saveAdminForm: a change is a patch, made on a version", () => {
+  const admin = () => ({ db, actor: ADMIN });
+  const two = [
+    { key: "name", type: "short" as const, label: "Your name", required: true },
+    { key: "email", type: "email" as const, label: "Email", required: true },
+  ];
+  const settled = {
+    name: "Supper club", slug: "supper-club", intro: "Come hungry.", thanks: "See you there.", closed_message: "Full this month.",
+    open: false, one_per_email: true, confirm: true, opens_at: "2030-01-01T00:00:00.000Z", closes_at: "2030-02-01T00:00:00.000Z",
+    max_responses: 5, questions: two,
+  };
+  const stored = (id: string) => db.prepare(`select name, slug, intro, thanks, closed_message, open, one_per_email, confirm, opens_at, closes_at,
+    max_responses, questions, version from custom_forms where id = ?`).get(id) as Record<string, unknown>;
+  const refusal = (run: () => unknown) => {
+    try { run(); } catch (error) { return { message: (error as Error).message, status: (error as { status?: number }).status }; }
+    throw new Error("was not refused");
+  };
+
+  it("a rename leaves the switch, the wording, the schedule, the limit and the questions as stored", () => {
+    const { id } = saveAdminForm(admin(), settled);
+    const before = stored(id);
+    saveAdminForm(admin(), { id, expected_version: 1, name: "Supper club RSVP" });
+    expect(stored(id)).toEqual({ ...before, name: "Supper club RSVP", version: 2 });
+    expect(before).toMatchObject({ open: 0, one_per_email: 1, confirm: 1, max_responses: 5, closes_at: "2030-02-01T00:00:00.000Z", closed_message: "Full this month." });
+    expect(openForm(ctx(), { slug: "supper-club" })).toMatchObject({ closed: "Full this month.", questions: [] });
+  });
+
+  it("changes exactly the fields sent, one at a time", () => {
+    const { id } = saveAdminForm(admin(), settled);
+    const changes: [Record<string, unknown>, Record<string, unknown>][] = [
+      [{ slug: "supper" }, { slug: "supper" }],
+      [{ intro: "Bring a dish." }, { intro: "Bring a dish." }],
+      [{ thanks: "" }, { thanks: "" }],
+      [{ closed_message: "" }, { closed_message: "" }],
+      [{ open: true }, { open: 1 }],
+      [{ one_per_email: false }, { one_per_email: 0 }],
+      [{ confirm: false }, { confirm: 0 }],
+      [{ opens_at: null }, { opens_at: null }],
+      [{ closes_at: "" }, { closes_at: null }],
+      [{ max_responses: null }, { max_responses: null }],
+      [{ questions: two.slice(0, 1) }, { questions: JSON.stringify(two.slice(0, 1)) }],
+    ];
+    let version = 1;
+    for (const [patch, becomes] of changes) {
+      const before = stored(id);
+      saveAdminForm(admin(), { id, expected_version: version, ...patch });
+      expect(stored(id)).toEqual({ ...before, ...becomes, version: ++version });
+    }
+    expect(openForm(ctx(), { slug: "supper-club" })).toMatchObject({ slug: "supper", moved: true });
+  });
+
+  it("two tabs: the second save made on the same version is refused with 409 and writes nothing", () => {
+    const { id } = saveAdminForm(admin(), settled);
+    // Both tabs read version 1. The first renames the form; the second, still on its old copy, edits the questions.
+    saveAdminForm(admin(), { id, expected_version: 1, name: "Supper club RSVP" });
+    const after = stored(id);
+    expect(refusal(() => saveAdminForm(admin(), { id, expected_version: 1, name: "Supper club", questions: two.slice(0, 1) })))
+      .toEqual({ message: FORM_CHANGED, status: 409 });
+    expect(stored(id)).toEqual(after);
+    // Once it has read the latest version, the same change goes through.
+    saveAdminForm(admin(), { id, expected_version: 2, questions: two.slice(0, 1) });
+    expect(stored(id)).toMatchObject({ name: "Supper club RSVP", questions: JSON.stringify(two.slice(0, 1)), version: 3 });
+  });
+
+  it("a version from the future, or none, is refused too", () => {
+    const { id } = saveAdminForm(admin(), settled);
+    const before = stored(id);
+    expect(refusal(() => saveAdminForm(admin(), { id, expected_version: 2, name: "X" }))).toEqual({ message: FORM_CHANGED, status: 409 });
+    for (const expected_version of [undefined, null, "1", 1.5]) {
+      expect(refusal(() => saveAdminForm(admin(), { ...settled, id, expected_version, open: true }))).toEqual({ message: VERSION_NEEDED, status: 400 });
+    }
+    expect(stored(id)).toEqual(before);
+  });
+
+  it("opening or closing a form moves its version, so a save made before the switch can't flip it back", () => {
+    const { id } = saveAdminForm(admin(), { ...settled, open: true });
+    setFormOpen(admin(), { id, open: false });
+    expect(stored(id)).toMatchObject({ open: 0, version: 2 });
+    expect(refusal(() => saveAdminForm(admin(), { id, expected_version: 1, open: true })).status).toBe(409);
+    expect(stored(id)).toMatchObject({ open: 0, version: 2 });
+  });
+
+  it("checks the form as it will be stored, and refuses a field of the wrong kind instead of guessing", () => {
+    const { id } = saveAdminForm(admin(), settled);
+    const before = stored(id);
+    // The stored opening time is 1 January 2030: a closing time before it is refused though only one was sent.
+    expect(() => saveAdminForm(admin(), { id, expected_version: 1, closes_at: "2029-12-31T00:00:00Z" })).toThrow(/after the opening/);
+    for (const field of ["open", "one_per_email", "confirm"]) {
+      for (const value of ["true", 1, null]) expect(refusal(() => saveAdminForm(admin(), { id, expected_version: 1, [field]: value })).status).toBe(400);
+    }
+    expect(() => saveAdminForm(admin(), { id, expected_version: 1, name: "  " })).toThrow(/Invalid name/);
+    expect(() => saveAdminForm(admin(), { id, expected_version: 1, slug: "a--b" })).toThrow(/Slug/);
+    expect(() => saveAdminForm(admin(), { id, expected_version: 1, questions: [] })).toThrow(/1 to 80/);
+    expect(stored(id)).toEqual(before);
+  });
+
+  it("a new form still takes its defaults, and needs a name, a slug and questions", () => {
+    const { id } = saveAdminForm(admin(), { name: "Bare", slug: "bare", questions: two });
+    expect(stored(id)).toMatchObject({
+      intro: "", thanks: "", closed_message: "", open: 1, one_per_email: 0, confirm: 0, opens_at: null, closes_at: null, max_responses: null, version: 1,
+    });
+    expect(() => saveAdminForm(admin(), { slug: "no-name", questions: two })).toThrow(/Invalid name/);
+    expect(() => saveAdminForm(admin(), { name: "No slug", questions: two })).toThrow(/Invalid slug/);
+    expect(() => saveAdminForm(admin(), { name: "No questions", slug: "no-questions" })).toThrow(/Invalid questions/);
+  });
+});
+
 describe("schedule, answer limit and confirmation (0015)", () => {
   const admin = () => ({ db, actor: ADMIN });
   const salon = () => adminFormResponses(admin()).find((f) => f.id === "demo0001")!;
-  const resave = (patch: Record<string, unknown>) => saveAdminForm(admin(), { ...salon(), ...patch });
+  const resave = (patch: Record<string, unknown>) => saveAdminForm(admin(), { id: "demo0001", expected_version: salon().version, ...patch });
   const answer = (email: string) => send("salon-rsvp", { answers: { ...good, email } });
   const base = { open: 1, opens_at: null, closes_at: null, max_responses: null, closed_message: "" };
 
