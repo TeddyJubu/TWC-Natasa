@@ -357,16 +357,26 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(log("alert")).toContain("site may be down");
   });
 
-  it("never rebuilds the release the site is running, even when the deployed-sha file is gone", () => {
-    const go = deploy();
+  it("never rebuilds the linked release: restarts and smokes it, and records it only when it passes", () => {
+    let go = deploy({ curl: "printf 503" });
     live(SHA, ["app-live.js"]);
-    const r = go();
-    expect(r.status).toBe(0);
-    expect(r.out).toContain(`already running ${SHA}`);
+    // A first release that failed its smoke, with failed-sha cleared by hand: still down, so not recorded.
+    let r = go();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(`${SHA} is already the current release`);
     expect(assets(SHA)).toEqual(["app-live.js"]);
     expect(log("bun")).toBe("");
-    expect(log("systemctl")).toBe("");
+    expect(calls("systemctl")).toEqual(["reset-failed twc-natasa.service", "restart twc-natasa.service"]);
+    expect(state("deployed-sha")).toBeNull();
+    expect(log("alert")).toContain("may be down");
+    expect(current()).toBe(join(dir, "releases", SHA));
+    // Once it answers, it is recorded.
+    writeFileSync(join(dir, "state/failed-sha"), "");
+    go = deploy();
+    r = go();
+    expect(r.status).toBe(0);
     expect(state("deployed-sha")).toBe(SHA);
+    expect(assets(SHA)).toEqual(["app-live.js"]);
   });
 
   it("removes a release whose gate failed", () => {
