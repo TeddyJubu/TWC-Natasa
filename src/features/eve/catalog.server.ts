@@ -9,7 +9,10 @@ import { adminFormsState, setMembershipFormOpen } from "@/features/forms-state/f
 import { adminFormResponses, deleteAdminForm, saveAdminForm, setFormOpen } from "@/features/forms/forms.server";
 import { adminReviews, markReviewDone, mintReviewLink, reviewLinkStates, revokeReviewLink } from "@/features/member-links/member-links.server";
 import { adminSpotlights } from "@/features/member-links/spotlight.server";
-import { declineAndEmail } from "@/features/admin/decline-email.server";
+import { declineAndEmail, type DeclineEmailResult } from "@/features/admin/decline-email.server";
+import { approveAndWelcome, type ApproveAndWelcomeResult } from "@/features/admin/approve-welcome.server";
+import type { ApprovalEmailResult } from "@/features/admin/approval-email.server";
+import { decisionText, resendText } from "@/features/admin/decision";
 import { QUESTION_TYPES } from "@/features/forms/schema";
 import { AccessError } from "@/server/guard";
 import { isObject, str } from "@/server/validate";
@@ -27,6 +30,11 @@ export type EveOperation = {
   destructive?: boolean;
   /** The result goes to the admin's screen only (a one-time link), never to the model. */
   revealResult?: boolean;
+  /**
+   * What the write did, in words, read from what it returned: shown to the admin after Confirm and told to Eve, so an
+   * email that didn't go is never reported as "Done". `ok` is false when someone still hasn't been told.
+   */
+  outcome?: (c: Ctx, input: Record<string, unknown>, result: unknown) => Outcome;
   /** Refuses an input this operation never takes, when it is proposed: no card is made for it. */
   check?: (input: unknown) => void;
   /** Every write has both (cards.server.ts): the keys it takes, and its confirm card read from the database. */
@@ -41,7 +49,8 @@ export type EveOperation = {
 };
 
 const read = (area: string, label: string, input: string, run: EveOperation["run"]): EveOperation => ({ kind: "read", area, label, input, run });
-const write = (area: string, label: string, input: string, run: EveOperation["run"], flags: Pick<EveOperation, "notifies" | "destructive" | "revealResult" | "check"> = {}): EveOperation =>
+export type Outcome = { text: string; ok: boolean };
+const write = (area: string, label: string, input: string, run: EveOperation["run"], flags: Pick<EveOperation, "notifies" | "destructive" | "revealResult" | "check" | "outcome"> = {}): EveOperation =>
   ({ kind: "write", area, label, input, run, ...flags });
 
 /** `save_form` only creates: an `id` names an existing form, and a change to one is `update_form`'s, with its version. */
@@ -65,6 +74,45 @@ const EVENT_FIELDS = `title, slug, description, category, coverImageUrl, startTi
 const EVENT = `{ title, slug?, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, location, capacity: number|null, visibility: "link" | "members" | "public", showAttendees: boolean, rsvp?: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null } (null or left out = on this site) }`;
 const QUESTION = `{ key: lower_snake, type: ${QUESTION_TYPES.map((type) => `"${type}"`).join(" | ")}, label, required?, help?, choices?: [{ value: lower_snake, label }] (dropdown, radio and checkboxes need choices) }`;
 
+type Kind = "application" | "member";
+/** An approval through approveAndWelcome (the welcome goes with it); any other status through the plain status write. */
+function decide(c: Ctx, kind: Kind, input: unknown): unknown {
+  const i = isObject(input) ? input : {};
+  if (i.status === "approved") return approveAndWelcome(c, { kind, id: i.id });
+  return kind === "application" ? admin.reviewApplication(c, i) : admin.setMemberStatus(c, i);
+}
+/** The name a decision is reported with, as the admin page reports it. */
+function nameOf(c: Ctx, kind: Kind, id: unknown): string {
+  const row = typeof id === "string"
+    ? c.db.prepare(kind === "application" ? "select full_name as name from applications where id = ?" : "select full_name as name from profiles where id = ?").get(id) as { name: string | null } | undefined
+    : undefined;
+  return row?.name?.trim() || "this person";
+}
+/** The page's words for a decision, without its Resend button. */
+const said = ({ text, ok }: Outcome): Outcome => ({ text, ok });
+const emailOf = (result: DeclineEmailResult) => (result.sent ? "sent" : result.reason);
+function decided(c: Ctx, kind: Kind, i: Record<string, unknown>, result: unknown): Outcome {
+  const name = nameOf(c, kind, i.id);
+  if (i.status === "approved") return said(decisionText(name, { did: "approved", ...(result as ApproveAndWelcomeResult) }));
+  return { text: i.status === "pending" ? `${name} is pending again. No email was sent.` : `Declined ${name}. No email was sent.`, ok: true };
+}
+/** An event change or cancel, with the number of guests its emails went out to (sent in the background). */
+function emailed(did: string, result: unknown): Outcome {
+  const n = isObject(result) && typeof result.notified === "number" ? result.notified : 0;
+  return { text: `${did} ${n === 0 ? "No guest is emailed." : n === 1 ? "1 guest is being emailed." : `${n} guests are being emailed.`}`, ok: true };
+}
+/** A write that changes no row is an error (audit A-12): deleteNote alone passes over a note that isn't there. */
+function noteExists(c: Ctx, i: unknown) {
+  const id = isObject(i) && typeof i.id === "string" ? i.id : "";
+  if (!c.db.prepare("select 1 from admin_notes where id = ?").get(id)) throw new AccessError("That note wasn’t found.", 404);
+}
+function resent(name: string, result: ApprovalEmailResult): Outcome {
+  if (result.sent) return { text: resendText(name, true), ok: true };
+  if (result.reason === "not-approved") return { text: `The welcome email to ${name} was not sent: the application isn’t approved.`, ok: false };
+  if (result.reason === "not-configured") return { text: `The welcome email to ${name} was not sent: email isn’t set up.`, ok: false };
+  return { text: resendText(name, false), ok: false };
+}
+
 const OPERATIONS: Record<string, EveOperation> = {
   // People
   list_members: read("people", "List members", "{}", (c) => admin.adminMembers(c)),
@@ -77,19 +125,26 @@ const OPERATIONS: Record<string, EveOperation> = {
   list_member_reviews: read("people", "List member review answers", "{}", (c) => adminReviews(c)),
   list_spotlight_answers: read("people", "List Spotlight answers", "{}", (c) => adminSpotlights(c)),
   list_personal_link_states: read("people", "Show which members have active personal links", `{ purpose?: "review" | "spotlight" }`, (c, i) => reviewLinkStates(c, i)),
-  review_application: write("people", "Set an application's status", `{ id, status: ${STATUS} }`, (c, i) => admin.reviewApplication(c, i)),
-  set_member_status: write("people", "Set a member's status", `{ id, status: ${STATUS} }`, (c, i) => admin.setMemberStatus(c, i)),
-  decline_and_email: write("people", "Decline and send the decline email", `{ kind: "application" | "member", id }`, (c, i) => declineAndEmail(c, i as Parameters<typeof declineAndEmail>[1]), { notifies: true }),
-  send_approval_email: write("people", "Send the approval welcome email", `{ applicationId }`, (c, i) => admin.approvalEmail(c, str(isObject(i) ? i.applicationId : undefined, "application", 64)), { notifies: true }),
+  // Approving is the page's own command (M-4): the approval and the welcome email in one call, so it is never skipped.
+  review_application: write("people", "Set an application's status", `{ id, status: ${STATUS} } (approving sends the welcome email)`,
+    (c, i) => decide(c, "application", i), { notifies: true, outcome: (c, i, result) => decided(c, "application", i, result) }),
+  set_member_status: write("people", "Set a member's status", `{ id, status: ${STATUS} } (approving sends the welcome email)`,
+    (c, i) => decide(c, "member", i), { notifies: true, outcome: (c, i, result) => decided(c, "member", i, result) }),
+  decline_and_email: write("people", "Decline and send the decline email", `{ kind: "application" | "member", id }`, (c, i) => declineAndEmail(c, i as Parameters<typeof declineAndEmail>[1]),
+    { notifies: true, outcome: (c, i, result) => said(decisionText(nameOf(c, i.kind === "member" ? "member" : "application", i.id), { did: "declined", email: emailOf(result as DeclineEmailResult) })) }),
+  send_approval_email: write("people", "Send the approval welcome email", `{ applicationId }`, (c, i) => admin.approvalEmail(c, str(isObject(i) ? i.applicationId : undefined, "application", 64)),
+    { notifies: true, outcome: (c, i, result) => resent(nameOf(c, "application", i.applicationId), result as ApprovalEmailResult) }),
   set_member_neighborhood: write("people", "Set a member's neighborhood", `{ id, neighborhood: string|null }`, (c, i) => admin.setMemberNeighborhood(c, i)),
   add_note: write("people", "Add a private note", `{ applicationId, body } or { memberId, body }`, (c, i) => admin.addNote(c, i)),
-  delete_note: write("people", "Delete a private note", `{ id }`, (c, i) => admin.deleteNote(c, i), { destructive: true }),
+  delete_note: write("people", "Delete a private note", `{ id }`, (c, i) => { noteExists(c, i); return admin.deleteNote(c, i); }, { destructive: true }),
   add_logged_action: write("people", "Log an action", `{ applicationId or memberId, ${LOGGED} }`, (c, i) => admin.addLoggedAction(c, i)),
   edit_logged_action: write("people", "Edit a logged action", `{ id, ${LOGGED} }`, (c, i) => admin.editLoggedAction(c, i)),
   remove_logged_action: write("people", "Remove a logged action", `{ id }`, (c, i) => admin.removeLoggedAction(c, i)),
   restore_logged_action: write("people", "Restore a logged action", `{ id }`, (c, i) => admin.restoreLoggedAction(c, i)),
   mint_personal_link: write("people", "Create a personal review or Spotlight link", `{ member_id, purpose?: "review" | "spotlight" }`, (c, i) => mintReviewLink(c, i), { revealResult: true }),
-  revoke_personal_link: write("people", "Revoke a personal link", `{ member_id, purpose?: "review" | "spotlight" }`, (c, i) => revokeReviewLink(c, i)),
+  revoke_personal_link: write("people", "Revoke a personal link", `{ member_id, purpose?: "review" | "spotlight" }`, (c, i) => {
+    if (revokeReviewLink(c, i) === 0) throw new AccessError("She has no unused link of this kind, so nothing changed.", 409);
+  }),
   mark_review_done: write("people", "Mark a member review as applied", `{ id }`, (c, i) => markReviewDone(c, i)),
 
   // Inbox
@@ -113,8 +168,8 @@ const OPERATIONS: Record<string, EveOperation> = {
   // (only the fields sent change, a field left out stays as stored) made on the version it names (audit A-03).
   create_event: write("events", "Create an event", `{ event: ${EVENT}, ${BUSINESS} } (new events only: update_event changes an existing one)`, (c, i) => { newEventOnly(i); return cal.saveAdminEvent(c, isObject(i) ? { ...i, uid: undefined } : i); }, { check: newEventOnly }),
   update_event: write("events", "Change an event", `{ uid, version, event: { only the fields that change, from: ${EVENT_FIELDS} }, ${BUSINESS} } (version: the event's version as get_event or list_events gave it; a field left out stays as it is, and null clears description, category, coverImageUrl, location or capacity; a new time or place emails everyone on the event)`,
-    (c, i, agreed) => cal.saveAdminEvent(c, i, agreed && ((about) => agreed(() => changeCard(isObject(i) ? i : {}, about)))), { notifies: true }),
-  cancel_event: write("events", "Cancel an event", `{ uid, ${BUSINESS} }`, (c, i, agreed) => cal.cancelAdminEvent(c, i, agreed && ((about) => agreed(() => cancelCard(isObject(i) ? i : {}, about)))), { notifies: true, destructive: true }),
+    (c, i, agreed) => cal.saveAdminEvent(c, i, agreed && ((about) => agreed(() => changeCard(isObject(i) ? i : {}, about)))), { notifies: true, outcome: (_c, _i, result) => emailed("Changed the event.", result) }),
+  cancel_event: write("events", "Cancel an event", `{ uid, ${BUSINESS} }`, (c, i, agreed) => cal.cancelAdminEvent(c, i, agreed && ((about) => agreed(() => cancelCard(isObject(i) ? i : {}, about)))), { notifies: true, destructive: true, outcome: (_c, _i, result) => emailed("Cancelled the event.", result) }),
   add_event_rsvp: write("events", "Add or change someone's RSVP", `{ uid, rsvp: { name, email, status: "GOING" | "MAYBE" | "NOT_GOING", plusOnes?, note? }, ${BUSINESS} }`, (c, i) => cal.addAdminRsvp(c, i), { notifies: true }),
   save_appointment_type: write("events", "Create or update an appointment type", `{ eventType: { id?, title, slug, description, lengthInMinutes, seatsPerSlot, showAttendeeInfo, showAvailabilityCount }, ${BUSINESS} }`, (c, i) => cal.saveEventType(c, i)),
   set_headshot_request: write("events", "Confirm or decline a headshot request", `{ id, status: "confirmed" | "declined" }`, (c, i) => admin.setBookingStatus(c, i)),

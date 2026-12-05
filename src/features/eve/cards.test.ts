@@ -86,15 +86,17 @@ describe("every write has a card", () => {
 });
 
 describe("people", () => {
-  it("a status change names the application or the member, the status now and after, and that no email goes", async () => {
+  it("a status change names the application or the member, the status now and after, and whom it emails", async () => {
+    // An approval goes through the page's own command, which sends the welcome: the card names whom.
     expect(await cardFor("review_application", { id: APP, status: "approved" })).toMatchObject({
-      target: "Application from Pia Applicant <pia.applies@x.test>", emails: null,
+      target: "Application from Pia Applicant <pia.applies@x.test>", notifies: true,
+      emails: "Pia Applicant <pia.applies@x.test>: the welcome email, with a link to create her account",
       // The decision reaches her profile too, while it is pending.
       rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her membership, Pia Pending <pia@x.test>", before: "pending", after: "approved" }],
-      notes: ["No email is sent by this change.", "Her profile’s blank fields are filled from this application, as a private draft."],
+      notes: ["Her profile’s blank fields are filled from this application, as a private draft."],
     });
     expect(await cardFor("set_member_status", { id: PIA, status: "declined" })).toMatchObject({
-      target: "Member: Pia Pending <pia@x.test>",
+      target: "Member: Pia Pending <pia@x.test>", emails: "",
       rows: [{ label: "Status", before: "pending", after: "declined" }, { label: "Her newest application, from Pia Applicant <pia.applies@x.test>", before: "pending", after: "declined" }],
       notes: ["No email is sent by this change."],
     });
@@ -103,22 +105,20 @@ describe("people", () => {
 
   it("an approval promises the profile draft only when the write makes one, and names where it comes from", async () => {
     const approve = async () => (await cardFor("review_application", { id: APP, status: "approved" })).notes;
-    expect((await cardFor("set_member_status", { id: PIA, status: "approved" })).notes).toEqual([
-      "No email is sent by this change.", "Her profile’s blank fields are filled from her newest application, as a private draft.",
-    ]);
+    expect((await cardFor("set_member_status", { id: PIA, status: "approved" })).notes).toEqual(["Her profile’s blank fields are filled from her newest application, as a private draft."]);
     // A directory choice she saved while pending takes effect with the approval: what is copied is then not private.
     db.prepare("update profiles set directory_visible = 1 where id = ?").run(PIA);
-    expect(await approve()).toEqual(["No email is sent by this change.", "Her profile’s blank fields are filled from this application. She chose to be listed in the directory, so members see them once she is approved."]);
+    expect(await approve()).toEqual(["Her profile’s blank fields are filled from this application. She chose to be listed in the directory, so members see them once she is approved."]);
     db.prepare("update profiles set directory_visible = 0 where id = ?").run(PIA);
     // A newer application of hers that is already approved is the one the draft is read from.
     db.prepare("insert into applications (id, user_id, email, full_name, answers, status, created_at) values ('10000000-0000-4000-8000-000000000002', ?, 'pia.again@x.test', 'Pia Again', '{}', 'approved', ?)").run(PIA, future(1));
-    expect(await approve()).toEqual(["No email is sent by this change.", "Her profile’s blank fields are filled from her newest approved application, not this one, as a private draft."]);
+    expect(await approve()).toEqual(["Her profile’s blank fields are filled from her newest approved application, not this one, as a private draft."]);
     // The draft is made once: a profile that has had it gets nothing more, and the card says nothing of one.
     db.prepare("update profiles set application_draft_at = ? where id = ?").run(future(0), PIA);
-    expect(await approve()).toEqual(["No email is sent by this change."]);
+    expect(await approve()).toEqual([]);
     expect(await cardFor("set_member_status", { id: PIA, status: "approved" })).toMatchObject({
       rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her newest application, from Pia Again <pia.again@x.test>", before: "approved", after: "approved" }],
-      notes: ["No email is sent by this change."],
+      emails: "Pia Again <pia.again@x.test>: the welcome email, with a link to create her account", notes: [],
     });
     // Both, as the approval itself then behaves.
     const nameAfterApproval = () => {
@@ -141,6 +141,55 @@ describe("people", () => {
     await decideProposal(ctx(), forMember.id, "confirm", forMember.seen);
     expect(send.mock.calls.map((c) => c[0].to)).toEqual(["pia.applies@x.test"]);
     expect(await cardFor("decline_and_email", { kind: "member", id: PIA })).toMatchObject({ emails: "", notes: ["Already declined: nothing changes and nobody is emailed."] });
+  });
+
+  it("an approval through Eve sends the welcome, and Confirm reports what really happened", async () => {
+    const shown = await cardFor("review_application", { id: APP, status: "approved" });
+    expect(shown.emails).toBe("Pia Applicant <pia.applies@x.test>: the welcome email, with a link to create her account");
+    expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toEqual({
+      ok: true, label: "Set an application's status", outcome: { text: "Approved Pia Applicant. The welcome email was sent.", ok: true },
+    });
+    expect(send.mock.calls.map((c) => [c[0].to, c[0].subject])).toEqual([["pia.applies@x.test", "Welcome to The Women’s Collective"]]);
+    expect(db.prepare("select status from applications where id = ?").get(APP)).toEqual({ status: "approved" });
+
+    // A member approved directly: the welcome goes to her newest application, and a failed send is said, never "Done".
+    db.prepare("update profiles set status = 'pending' where id = ?").run(PIA);
+    db.prepare("update applications set status = 'pending' where id = ?").run(APP);
+    send.mockReset().mockResolvedValue({ sent: false, reason: "send-failed" });
+    const direct = await cardFor("set_member_status", { id: PIA, status: "approved" });
+    expect(direct.emails).toBe("Pia Applicant <pia.applies@x.test>: the welcome email, with a link to create her account");
+    expect((await decideProposal(ctx(), direct.id, "confirm", direct.seen)).outcome).toEqual({
+      text: "Approved Pia Pending, but the welcome email failed to send, so this person hasn’t been told.", ok: false,
+    });
+    expect(db.prepare("select status from profiles where id = ?").get(PIA)).toEqual({ status: "approved" });
+    // Sending it again reports its own result too.
+    const again = await cardFor("send_approval_email", { applicationId: APP });
+    expect((await decideProposal(ctx(), again.id, "confirm", again.seen)).outcome).toEqual({ text: "The welcome email to Pia Applicant still didn’t send, so this person hasn’t been told.", ok: false });
+  });
+
+  it("a decline whose email didn't go reads as such, and a status change without one says none was sent", async () => {
+    send.mockReset().mockResolvedValue({ sent: false, reason: "not-configured" });
+    const declined = await cardFor("decline_and_email", { kind: "application", id: APP });
+    expect(await decideProposal(ctx(), declined.id, "confirm", declined.seen)).toMatchObject({
+      ok: true, outcome: { text: "Declined Pia Applicant, but email isn’t set up, so this person hasn’t been told.", ok: false },
+    });
+    const pending = await cardFor("review_application", { id: APP, status: "pending" });
+    expect(pending).toMatchObject({ emails: "", notes: ["No email is sent by this change."] });
+    expect((await decideProposal(ctx(), pending.id, "confirm", pending.seen)).outcome).toEqual({ text: "Pia Applicant is pending again. No email was sent.", ok: true });
+  });
+
+  it("a member's newest application is never one closed as a duplicate", async () => {
+    db.prepare("insert into applications (id, user_id, email, full_name, answers, status, created_at, closed_as, closed_at) values ('10000000-0000-4000-8000-000000000003', ?, 'pia.dupe@x.test', 'Pia Dupe', '{}', 'pending', ?, 'duplicate', ?)").run(PIA, future(1), future(1));
+    expect(await cardFor("set_member_status", { id: PIA, status: "approved" })).toMatchObject({
+      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her newest application, from Pia Applicant <pia.applies@x.test>", before: "pending", after: "approved" }],
+      emails: "Pia Applicant <pia.applies@x.test>: the welcome email, with a link to create her account",
+    });
+    expect((await cardFor("decline_and_email", { kind: "member", id: PIA })).emails).toBe("Pia Applicant <pia.applies@x.test>: the decline email");
+  });
+
+  it("a write that would change nothing is an error, never a quiet success", () => {
+    expect(() => EVE_OPERATIONS.delete_note.run(ctx(), { id: "11111111-1111-4111-8111-111111111111" })).toThrow("That note wasn’t found.");
+    expect(() => EVE_OPERATIONS.revoke_personal_link.run(ctx(), { member_id: ROSA })).toThrow("She has no unused link of this kind, so nothing changed.");
   });
 
   it("the welcome email names its reader, or says that nothing is sent", async () => {
@@ -195,7 +244,8 @@ describe("people", () => {
       target: "Member: Rosa Member <rosa@x.test>", rows: [{ label: "New link", after: "Weekly Spotlight form" }], notes: ["The link is shown to you once. Nothing is emailed: you send it to her."],
     });
     await expect(propose(ctx(), "mint_personal_link", { member_id: PIA })).rejects.toThrow("Personal links are for approved members.");
-    expect((await cardFor("revoke_personal_link", { member_id: ROSA })).notes).toEqual(["She has no unused link of this kind: nothing changes."]);
+    // A revoke that would change nothing is refused, so it gets no card.
+    await expect(propose(ctx(), "revoke_personal_link", { member_id: ROSA })).rejects.toThrow("She has no unused link of this kind, so nothing changed.");
     db.prepare("insert into member_links (member_id, purpose, token_hash, created_by, created_at, expires_at) values (?, 'review', ?, ?, ?, ?)").run(ROSA, "a".repeat(64), ADMIN, future(-1), future(5));
     expect((await cardFor("revoke_personal_link", { member_id: ROSA })).rows).toEqual([{ label: "Member review form", before: "1 unused link", after: "No unused link" }]);
     expect((await cardFor("mint_personal_link", { member_id: ROSA })).notes[0]).toBe("Her unused link of this kind stops working.");

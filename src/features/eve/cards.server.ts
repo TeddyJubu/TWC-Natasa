@@ -9,6 +9,7 @@ import { AccessError } from "@/server/guard";
 import { tx } from "@/server/db";
 import { bad, isObject } from "@/server/validate";
 import { LOGGED_ACTION_KINDS, validateNeighborhood } from "@/features/admin/format";
+import * as admin from "@/features/admin/admin.server";
 import * as cal from "@/features/cal/cal.server";
 import { formatRange } from "@/features/cal/time";
 import { checkEvent, checkEventType, checkRsvp, RSVP_PLACE_NAME, type CheckResult, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
@@ -37,9 +38,10 @@ export type CardSpec = {
   /**
    * The write is synchronous and touches only the database, so before its card is made it is run in a transaction
    * that is rolled back: whatever the write itself refuses gets no card, with no second copy of its rules here. Never
-   * for a write that emails, calls the calendar or removes a file.
+   * for a write that emails, calls the calendar or removes a file. A write that does more than that (an approval also
+   * emails the welcome) can name instead the synchronous database step it starts with, which is rehearsed alone.
    */
-  rehearse?: true;
+  rehearse?: true | ((c: Ctx, input: In) => unknown);
 };
 
 /** Refuses a key the operation doesn't take, so nothing rides along on a card that doesn't show it. */
@@ -88,8 +90,9 @@ function applicationRow(db: DB, id: string): Application {
   if (!row) throw missing("application");
   return row;
 }
+// As setMemberStatus and declineAndEmail pick it: an application closed as a duplicate (0028) is never hers to decide.
 const newestApplication = (db: DB, memberId: string) =>
-  db.prepare("select id, full_name as name, email, status from applications where user_id = ? order by created_at desc, id desc limit 1").get(memberId) as { id: string; name: string; email: string; status: string } | undefined;
+  db.prepare("select id, full_name as name, email, status from applications where user_id = ? and closed_as is null order by created_at desc, id desc limit 1").get(memberId) as { id: string; name: string; email: string; status: string } | undefined;
 /**
  * What prefillProfileFromApplication does once `approving` is approved, as a note: nothing for a profile that has had
  * its draft, otherwise her blank fields from her newest approved application, which need not be the one being
@@ -283,7 +286,8 @@ export function cancelCard(i: In, { event, emailed, past }: cal.CancelPreview): 
 
 export const CARDS = {
   review_application: {
-    rehearse: true,
+    // approveAndWelcome's own database step: nothing for an application already approved, else reviewApplication.
+    rehearse: (c, i) => (i.status === "approved" && applicationRow(c.db, idOf(i.id, "application")).status === "approved" ? null : admin.reviewApplication(c, i)),
     keys: ["id", "status"],
     describe: ({ db }, i) => {
       const id = idOf(i.id, "application");
@@ -292,17 +296,20 @@ export const CARDS = {
       // reviewApplication gives her profile the same decision while it is pending or declined, never once approved.
       const profile = a.status !== status && a.user_id ? memberRow(db, a.user_id) : null;
       const moves = profile && profile.status !== "approved" && profile.status !== status;
+      // approveAndWelcome writes the welcome to this application's address only when this approval is new.
+      const welcome = a.status !== status && status === "approved";
       return card(applicationLabel(a), [
         { label: "Status", before: a.status, after: status },
         ...(profile && moves ? [{ label: `Her membership, ${who(profile.name, profile.email)}`, before: profile.status, after: status }] : []),
-      ], { notes: [
-        a.status === status ? "It already has this status: nothing changes." : NO_EMAIL,
+      ], { emails: welcome ? `${who(a.name, a.email)}: the welcome email, with a link to create her account` : "", notes: [
+        a.status === status ? "It already has this status: nothing changes." : !welcome && NO_EMAIL,
         a.status !== status && status === "approved" && a.user_id && draftNote(db, a.user_id, id, (source) => (source === "this" ? "this application" : "her newest approved application, not this one")),
       ] });
     },
   },
   set_member_status: {
-    rehearse: true,
+    // approveAndWelcome's own database step for a member is setMemberStatus, whatever the status.
+    rehearse: (c, i) => admin.setMemberStatus(c, i),
     keys: ["id", "status"],
     describe: ({ db }, i) => {
       const id = idOf(i.id, "member");
@@ -310,12 +317,14 @@ export const CARDS = {
       const status = statusOf(i.status);
       const changed = m.status !== status;
       const newest = newestApplication(db, id);
+      // approveAndWelcome writes the welcome to her newest application only when this approval is new.
+      const welcome = changed && status === "approved";
       return card(memberLabel(m), [
         { label: "Status", before: m.status, after: status },
         // setMemberStatus gives her newest application the same decision.
         ...(changed && newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: status }] : []),
-      ], { notes: [
-        changed ? NO_EMAIL : "She already has this status: nothing changes.",
+      ], { emails: welcome && newest ? `${who(newest.name, newest.email)}: the welcome email, with a link to create her account` : "", notes: [
+        !changed ? "She already has this status: nothing changes." : welcome ? !newest && "She has no application on file, so no welcome email is sent and she isn’t told." : NO_EMAIL,
         changed && status === "approved" && newest && draftNote(db, id, newest.id, () => "her newest application"),
       ] });
     },
@@ -440,7 +449,7 @@ export const CARDS = {
     describe: ({ db }, i) => {
       const { member, purpose, unused } = linkFacts(db, i);
       return card(memberLabel(member), [{ label: PURPOSE[purpose], before: unused ? plural(unused, "unused link") : "No unused link", after: "No unused link" }], {
-        notes: [unused === 0 && "She has no unused link of this kind: nothing changes."],
+        notes: [],
       });
     },
   },
