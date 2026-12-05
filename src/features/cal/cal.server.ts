@@ -504,16 +504,21 @@ const waitingCount = (db: DB, uid: string) =>
   (db.prepare("select count(*) as n from event_waitlist where event_uid = ?").get(uid) as { n: number }).n;
 
 /**
- * After any change that can free a seat (an RSVP, a capacity raise): if a full event with people waiting now has a
- * spot, the admins hear it once (event_spot_alerts, 0022) and can add the first person from the event page. Never
- * fails the change that called it.
+ * After any change that can free or take a seat (an RSVP, a capacity change): if a full event with people waiting now
+ * has a spot, the admins hear it once (event_spot_alerts, 0022) and can add the first person from the event page; once
+ * it is seen full again, the next spot is news again. Never fails the change that called it.
  */
 async function alertOpenSpot(db: DB, acc: Account, uid: string): Promise<void> {
   try {
     const waiting = waitingCount(db, uid);
     if (!waiting || outsideRsvps(db).has(uid)) return;
     const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-    if (event.status !== "SCHEDULED" || isPast(event) || event.capacity == null || event.spotsLeft == null || event.spotsLeft <= 0) return;
+    if (event.status !== "SCHEDULED" || isPast(event) || event.capacity == null || event.spotsLeft == null) return;
+    // Seen full again (the open spot was taken): the next spot that opens is news again (audit A-31).
+    if (event.spotsLeft <= 0) {
+      db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
+      return;
+    }
     if (!db.prepare("insert into event_spot_alerts (event_uid) values (?) on conflict do nothing").run(uid).changes) return;
     const spots = event.spotsLeft === 1 ? "1 spot" : `${event.spotsLeft} spots`;
     await notifyAdmins(db, {
