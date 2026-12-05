@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
@@ -33,6 +33,9 @@ afterEach(() => {
 
 const fill = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const submit = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+/** authCall logs a call that got no answer; this test expects one, so it keeps the console quiet for itself only. */
+const quietWarn = () => { const spy = vi.spyOn(console, "warn").mockImplementation(() => {}); onTestFinished(() => spy.mockRestore()); };
 
 describe("/auth Google sign-in", () => {
   const googleButton = () => screen.queryByRole("button", { name: /continue with google/i });
@@ -85,6 +88,39 @@ describe("/auth", () => {
     submit(/^log in$/i);
     await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
     expect(auth.signIn.email).toHaveBeenCalledWith({ email: "a@x.test", password: "rightpass" });
+  });
+
+  // Audit A-50: Better Auth's client rejects when the request never gets an answer (offline, or its chunk is gone
+  // after a deploy). Every call gives the button back and says so, never the sign-in failure's words.
+  it.each([
+    ["log in", /^log in$/i, () => auth.signIn.email, "signin"],
+    ["create account", /^create account$/i, () => auth.signUp.email, "signup"],
+    ["send reset link", /send reset link/i, () => auth.requestPasswordReset, "forgot"],
+  ] as const)("a call that gets no answer (%s) gives the button back and says it couldn't reach the server", async (_, button, fn, mode) => {
+    fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    quietWarn();
+    search.mockReturnValue(mode === "signup" ? { mode: "signup" } : {});
+    renderWithQueries(<Page />);
+    if (mode === "forgot") fireEvent.click(screen.getByRole("button", { name: /forgot password/i }));
+    if (mode === "signup") fill(/name/i, "Rosa Diaz");
+    fill(/email/i, "a@x.test");
+    if (mode !== "forgot") fill(/^password/i, "pass-word-1");
+    submit(button);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t reach the server/);
+    const again = screen.getByRole("button", { name: button });
+    expect(again.hasAttribute("disabled")).toBe(false);
+    expect(again.getAttribute("aria-busy")).toBeNull();
+    // The connection failed, not her answers: no field is marked invalid.
+    expect(screen.getByLabelText(/email/i).getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("Google that gets no answer says it couldn't reach the server", async () => {
+    vi.stubEnv("VITE_GOOGLE_AUTH", "true");
+    quietWarn();
+    auth.signIn.social.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderWithQueries(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: /continue with google/i }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t reach the server/);
   });
 
   it("clears the error when switching to forgot-password mode", async () => {

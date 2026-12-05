@@ -3,6 +3,7 @@ import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { getAuthClient } from "@/app/auth-client";
+import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
 import { AuthFrame, authAlert, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
 import { prefillEmail, readHandoffEmail } from "@/features/applications/handoff";
@@ -13,7 +14,8 @@ const MODES: readonly string[] = ["signin", "signup", "forgot"];
 export const Route = createFileRoute("/auth")({
   // `/auth?mode=signup` opens Create account and `/auth?mode=forgot` the reset form (e.g. from an expired link);
   // `/auth?reset=done` is where a successful password reset lands, to say so above the sign-in form.
-  // `?email=` (the approval email's link) only prefills the Email field: a string of at most 254 characters, shown nowhere else.
+  // `?email=` only prefills the Email field, for the links emailed before they stopped carrying the address (S-18): a
+  // string of at most 254 characters, shown nowhere else.
   validateSearch: (search: Record<string, unknown>): { mode?: Mode; reset?: "done"; email?: string } => {
     const email = prefillEmail(search.email);
     return {
@@ -89,7 +91,7 @@ function AuthPage() {
     setSignedUp(null);
   };
 
-  // A prefill only (the approval email's ?email=, or the address handed on from /join/thanks): fills an empty Email
+  // A prefill only (an older email's ?email=, or the address handed on from /join/thanks): fills an empty Email
   // field after hydration, so the server's HTML matches, and never overwrites what she has typed.
   React.useEffect(() => {
     const email = search.email ?? readHandoffEmail();
@@ -119,28 +121,30 @@ function AuthPage() {
     const email = String(f.get("email") ?? "");
     const password = String(f.get("password") ?? "");
     setBusy(true); setError(null); setNotice(null);
-    const auth = await getAuthClient();
     if (mode === "signin") {
-      const { error } = await auth.signIn.email({ email, password });
-      if (error) setError(SIGN_IN_FAILED);
+      const { error } = await authCall((auth) => auth.signIn.email({ email, password }));
+      if (unreachable(error)) setError(UNREACHABLE_TEXT);
+      else if (error) setError(SIGN_IN_FAILED);
       else {
         emitAuthEvent("SIGNED_IN");
         navigate({ to: "/account" });
       }
     } else if (mode === "signup") {
       // The emailed link lands on /verified whatever this says (auth.server.ts); kept in step for clarity.
-      const { error } = await auth.signUp.email({ email, password, name: String(f.get("name") ?? ""), callbackURL: "/verified" });
+      const { error } = await authCall((auth) => auth.signUp.email({ email, password, name: String(f.get("name") ?? ""), callbackURL: "/verified" }));
       // An existing email gets the same notice as a new one: no account disclosure.
-      if (!error || ALREADY_EXISTS.includes(error.code ?? "")) {
+      if (unreachable(error)) setError(UNREACHABLE_TEXT);
+      else if (!error || ALREADY_EXISTS.includes(error.code ?? "")) {
         setSignedUp(email);
         sent(SIGNUP_SENT);
       }
       else if (PASSWORD_RULES.includes(error.code ?? "")) setError(error.message ?? "Please choose a password of 8 to 128 characters."); // the password rule, nothing about the email
       else setError("We couldn’t create your account right now. Please try again in a minute.");
     } else {
-      const { error } = await auth.requestPasswordReset({ email, redirectTo: "/reset-password" });
+      const { error } = await authCall((auth) => auth.requestPasswordReset({ email, redirectTo: "/reset-password" }));
       // Rate limits are per address, so reporting one would confirm the account exists.
-      if (!error || error.status === 429) sent(RESET_SENT);
+      if (unreachable(error)) setError(UNREACHABLE_TEXT);
+      else if (!error || error.status === 429) sent(RESET_SENT);
       else setError("We couldn’t send a link right now. Please try again in a minute.");
     }
     setBusy(false);
@@ -151,16 +155,18 @@ function AuthPage() {
   async function resend() {
     if (!signedUp) return;
     setBusy(true); setError(null);
-    const { error } = await (await getAuthClient()).sendVerificationEmail({ email: signedUp, callbackURL: "/verified" });
-    if (!error || error.status === 429) sent(SIGNUP_RESENT);
+    const { error } = await authCall((auth) => auth.sendVerificationEmail({ email: signedUp, callbackURL: "/verified" }));
+    if (unreachable(error)) setError(UNREACHABLE_TEXT);
+    else if (!error || error.status === 429) sent(SIGNUP_RESENT);
     else setError("We couldn’t send a link right now. Please try again in a minute.");
     setBusy(false);
   }
 
   async function google() {
     setError(null);
-    const { error } = await (await getAuthClient()).signIn.social({ provider: "google", callbackURL: "/account", errorCallbackURL: "/auth" });
-    if (error) setError("Google sign-in didn’t work. Please try again.");
+    const { error } = await authCall((auth) => auth.signIn.social({ provider: "google", callbackURL: "/account", errorCallbackURL: "/auth" }));
+    if (unreachable(error)) setError(UNREACHABLE_TEXT);
+    else if (error) setError("Google sign-in didn’t work. Please try again.");
   }
 
   const copy = COPY[mode];
@@ -169,7 +175,7 @@ function AuthPage() {
   const field = (id: string, label: string, input: React.InputHTMLAttributes<HTMLInputElement>, extra?: React.ReactNode, hint?: string) => (
     <div className="twc-field">
       {extra ? <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><label htmlFor={id} className="twc-label">{label}</label>{extra}</div> : <label htmlFor={id}>{label}</label>}
-      <input id={id} name={id} required className="twc-input" aria-invalid={error ? true : undefined}
+      <input id={id} name={id} required className="twc-input" aria-invalid={error && error !== UNREACHABLE_TEXT ? true : undefined}
         aria-describedby={[hint && `${id}-hint`, errorId].filter(Boolean).join(" ") || undefined} {...input} />
       {hint && <span id={`${id}-hint`} className="twc-hint">{hint}</span>}
     </div>

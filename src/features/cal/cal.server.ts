@@ -990,7 +990,8 @@ export async function getPublicBooking(uid: string, seat?: string | null, busine
 
 const bookLimit = rateLimit(5, 10 * 60_000);
 const manageLimit = rateLimit(15, 10 * 60_000);
-const rsvpLimit = rateLimit(10, 10 * 60_000);
+// Per address: 30 answers across events, 10 on any one, so a new event id earns no more tries (audit A-13).
+const rsvpLimit = rateLimit(30, 10 * 60_000, { perResource: 10 });
 const MAX_BODY = 16 * 1024;
 
 /** Runs a body-taking Cal route: every refusal as `{ error, code }`, nothing internal. */
@@ -1055,7 +1056,7 @@ function openToVisitors(db: DB, uid: string) {
 export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Response> {
   return respondCal(async () => {
     const ip = clientIp(request.headers);
-    if (!rsvpLimit(`${ip}:${uid}`)) throw limited();
+    if (!rsvpLimit(ip, uidOf(uid))) throw limited();
     const input = await readJson(request);
     checked(checkRsvp(input)); // before the event is looked up: a bad form gets one answer, whatever the address
     openToVisitors(db, uid);
@@ -1083,7 +1084,7 @@ async function callLink(acc: Account, uid: string, status: RsvpStatus): Promise<
 export function waitlistRequest(db: DB, request: Request, uid: string): Promise<Response> {
   return respondCal(async () => {
     const ip = clientIp(request.headers);
-    if (!rsvpLimit(`${ip}:${uid}`)) throw limited();
+    if (!rsvpLimit(ip, uidOf(uid))) throw limited();
     const input = await readJson(request);
     const { name, email } = checked(checkRsvp(isObject(input) ? { name: input.name, email: input.email, status: "MAYBE" } : {}));
     openToVisitors(db, uid);

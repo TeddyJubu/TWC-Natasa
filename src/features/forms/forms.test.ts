@@ -160,6 +160,13 @@ describe("POST /api/forms/<slug>", () => {
     expect(rows()).toMatchObject([{ slug: "salon-rsvp" }]);
   });
 
+  it("counts an old name and the current one as one form: 10 answers from one address in all (S-11)", async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await send(i % 2 ? "salon-rsvp-old" : "salon-rsvp", { answers: { ...good, email: `r${i}@x.test` } }, "10.9.9.9")).status);
+    expect(statuses.slice(0, 10).every((s) => s !== 429)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+
   it("refuses a closed form (410), an unknown one (404) and bad answers (400)", async () => {
     expect(await send("old-survey", { answers: { feedback: "Hi" } })).toEqual({ status: 410, body: { error: "This survey has closed. Thank you to everyone who answered.", code: "CLOSED" } });
     expect((await send("nope", { answers: good })).status).toBe(404);
@@ -184,7 +191,8 @@ describe("POST /api/forms/<slug>", () => {
     const over = post(JSON.stringify({ answers: good }), { "cf-connecting-ip": "192.0.2.1" });
     expect((await formRequest(ctx(), over.request, "salon-rsvp")).status).toBe(429);
     expect(over.state.read).toBe(false);
-    expect((await send("salon-rsvp-old", { answers: good }, "192.0.2.1")).status).toBe(204);
+    // An old name reaches the same form, so it shares the count (S-11): it is no way round the limit.
+    expect((await send("salon-rsvp-old", { answers: good }, "192.0.2.1")).status).toBe(429);
     expect((await send("salon-rsvp", { answers: good }, "192.0.2.2")).status).toBe(204);
   });
 });
