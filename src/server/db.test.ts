@@ -165,13 +165,24 @@ describe("database", () => {
 
   it("tx refuses a transaction it did not open, runs nothing, and works again once that one ends", () => {
     const db = openDb(":memory:");
-    const write = () => db.prepare("update catalogue_seq set last = 40").run();
+    let called = false;
+    const write = () => { called = true; return db.prepare("update catalogue_seq set last = 40").run(); };
     db.exec("begin");
     expect(() => tx(db, write)).toThrow(/did not open/);
+    expect(called).toBe(false);
     expect(db.isTransaction).toBe(true); // the other transaction is left as it was
     db.exec("rollback");
     tx(db, write);
     expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(40);
+  });
+
+  it("tx refuses a callback that returns a promise and keeps none of its writes", async () => {
+    const db = openDb(":memory:");
+    const before = one<{ last: number }>(db, "select last from catalogue_seq").last;
+    const later = async () => { db.prepare("update catalogue_seq set last = 60").run(); await Promise.resolve(); };
+    expect(() => tx(db, later)).toThrow(/synchronous/);
+    expect(db.isTransaction).toBe(false);
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(before);
   });
 
   it("tx can run everything and keep nothing, for a dry run, but never inside another transaction", () => {
