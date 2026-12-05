@@ -187,6 +187,29 @@ function visitorCached<T>(key: string, load: () => Promise<T>): Promise<T> {
   value.catch(() => visitorCache.delete(key));
   return value;
 }
+/** A time Cal just called taken: the business's open times are read again, not served from the visitor cache. */
+function dropSlots(acc: Account) {
+  const prefix = `${acc.name ?? ""}:slots:`;
+  for (const key of visitorCache.keys()) if (key.startsWith(prefix)) visitorCache.delete(key);
+}
+async function slotTaken<T>(acc: Account, run: Promise<T>): Promise<T> {
+  try {
+    return await run;
+  } catch (error) {
+    if (toCalError(error).code === "SLOT_TAKEN") dropSlots(acc);
+    throw error;
+  }
+}
+/** Guest additions to one booking, one at a time, so two at once can't both fit under the cap. */
+const guestQueues = new Map<string, Promise<unknown>>();
+function oneAtATime<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const next = (guestQueues.get(key) ?? Promise.resolve()).catch(() => undefined).then(run);
+  guestQueues.set(key, next);
+  void next.catch(() => undefined).then(() => { if (guestQueues.get(key) === next) guestQueues.delete(key); });
+  return next;
+}
+/** One guest however Cal reads her address: case and a +tag in the local part don't make a second guest. */
+const guestKey = (email: string) => email.trim().toLowerCase().replace(/\+[^@]*@/, "@");
 /**
  * Everything cached for one business, after any change to it, with its last good copies: a copy from before a write
  * (an event hidden, its attendees turned off) is never served again. `keepLast` is for a refresh that changed nothing.
@@ -1061,6 +1084,8 @@ export function toPublicBooking(b: RawBooking, attendee: RawAttendee | undefined
 
 export async function getPublicBooking(uid: string, seat?: string | null, business?: string, client?: string): Promise<PublicBooking> {
   uidOf(uid);
+  // A seat id is Cal's short token: anything else opens nothing, and never becomes a cache key.
+  if (seat != null && seat !== "" && !/^[\w-]{1,64}$/.test(seat)) throw notFound("That booking");
   if (client !== undefined && !bookingReadLimit(client)) throw limited();
   const acc = account(business);
   return visitorCached(`${acc.name ?? ""}:booking:${uid}:${seat ?? ""}`, () => readPublicBooking(acc, uid, seat));
@@ -1198,13 +1223,13 @@ export async function createBooking(input: unknown, business?: string): Promise<
   }
   const allNotes = [notes, ...numbers].filter(Boolean).join("\n");
   const useGuests = guests.length > 0 && toPublicEventType(type).guestsAllowed;
-  const booking = await call<RawBooking>(acc, "bookings", {
+  const booking = await slotTaken(acc, call<RawBooking>(acc, "bookings", {
     body: {
       eventTypeId, start, attendee: { name, email, timeZone },
       ...(useGuests ? { guests } : {}),
       bookingFieldsResponses: { ...answers, ...(allNotes ? { notes: allNotes } : {}) },
     },
-  });
+  }));
   invalidate(acc, true);
   return { uid: booking.uid, seatUid: booking.seatUid ?? null };
 }
@@ -1237,7 +1262,7 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
     const body = seatUid
       ? { start: new Date(start).toISOString(), seatUid }
       : { start: new Date(start).toISOString(), ...(reason ? { reschedulingReason: reason } : {}) };
-    const moved = await call<RawBooking>(acc, "bookings", { path: `${path}/reschedule`, body });
+    const moved = await slotTaken(acc, call<RawBooking>(acc, "bookings", { path: `${path}/reschedule`, body }));
     invalidate(acc, true);
     return { uid: moved.uid, seatUid: moved.seatUid ?? seatUid };
   }
@@ -1248,16 +1273,20 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
       throw new CalError(`Add between 1 and ${MAX_GUESTS} valid guest emails.`, 400, "BAD_REQUEST");
     }
     // Cal emails each guest, so a booking holds MAX_GUESTS in all, however many times guests are added (audit A-19).
-    const had = new Set((booking.guests ?? []).map((g) => String(g).trim().toLowerCase()));
-    const fresh = [...new Set(emails)].filter((g) => !had.has(g));
-    if (!fresh.length) return unchanged;
-    if (had.size + fresh.length > MAX_GUESTS) {
-      const room = Math.max(0, MAX_GUESTS - had.size);
-      throw new CalError(room ? `This booking has room for ${room} more guest${room === 1 ? "" : "s"}.` : `This booking already has ${MAX_GUESTS} guests.`, 400, "BAD_REQUEST");
-    }
-    await call(acc, "bookings", { path: `${path}/guests`, body: { guests: fresh.map((email) => ({ email })) } });
-    invalidate(acc, true);
-    return unchanged;
+    // One addition at a time per booking, each counting the guests Cal has now.
+    return oneAtATime(`${acc.name ?? ""}:${booking.uid}`, async () => {
+      const now = await call<RawBooking>(acc, "bookings", { path });
+      const had = new Set((now.guests ?? []).map((g) => guestKey(String(g))));
+      const fresh = [...new Map(emails.map((g) => [guestKey(g), g])).entries()].filter(([key]) => !had.has(key)).map(([, g]) => g);
+      if (!fresh.length) return unchanged;
+      if (had.size + fresh.length > MAX_GUESTS) {
+        const room = Math.max(0, MAX_GUESTS - had.size);
+        throw new CalError(room ? `This booking has room for ${room} more guest${room === 1 ? "" : "s"}.` : `This booking already has ${MAX_GUESTS} guests.`, 400, "BAD_REQUEST");
+      }
+      await call(acc, "bookings", { path: `${path}/guests`, body: { guests: fresh.map((email) => ({ email })) } });
+      invalidate(acc, true);
+      return unchanged;
+    });
   }
   throw bad("request");
 }

@@ -673,16 +673,38 @@ describe("the seat-id rule", () => {
     await expect(getPublicBooking("shared", "seat-b", undefined, "198.51.100.40")).rejects.toMatchObject({ status: 429 });
     await expect(getPublicBooking("shared", "seat-b", undefined, "198.51.100.41")).resolves.toMatchObject({ seatUid: "seat-b" });
   });
+  /** A booking whose guest list is Cal's: a POST of guests adds them, as Cal does. */
+  const withGuests = (guests: string[]) => {
+    const booking = { uid: "solo", start: future(3), end: future(3), status: "accepted", attendees: [{ name: "Solo", email: "solo@x.test", timeZone: "UTC" }], guests };
+    return api(booking, (c) => {
+      if (c.method !== "POST") return undefined;
+      guests.push(...(c.body as { guests: { email: string }[] }).guests.map((g) => g.email));
+      return ok({});
+    });
+  };
   it("a booking holds ten guests in all, however many times guests are added (audit A-19)", async () => {
-    const nine = Array.from({ length: 9 }, (_, n) => `g${n}@x.test`);
-    answer = api({ uid: "solo", start: future(3), end: future(3), status: "accepted", attendees: [{ name: "Solo", email: "solo@x.test", timeZone: "UTC" }], guests: nine },
-      (c) => (c.method === "POST" ? ok({}) : undefined));
+    answer = withGuests(Array.from({ length: 9 }, (_, n) => `g${n}@x.test`));
     await expect(manageBooking("solo", { action: "guests", guests: ["a@x.test", "b@x.test"] })).rejects.toMatchObject({ status: 400, message: "This booking has room for 1 more guest." });
-    await manageBooking("solo", { action: "guests", guests: ["G0@x.test", "a@x.test", "a@x.test"] });
+    // A guest already there, by case or by a +tag, is no new guest.
+    await manageBooking("solo", { action: "guests", guests: ["G0@x.test", "g1+work@x.test", "a@x.test", "a@x.test"] });
     expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ guests: [{ email: "a@x.test" }] }]);
     clearCalCache();
-    await manageBooking("solo", { action: "guests", guests: ["g1@x.test"] });
+    await expect(manageBooking("solo", { action: "guests", guests: ["z@x.test"] })).rejects.toMatchObject({ status: 400, message: "This booking already has 10 guests." });
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  });
+  it("two guest additions at once can't both fit under the cap", async () => {
+    answer = withGuests(Array.from({ length: 8 }, (_, n) => `g${n}@x.test`));
+    const both = await Promise.allSettled([
+      manageBooking("solo", { action: "guests", guests: ["a@x.test", "b@x.test"] }),
+      manageBooking("solo", { action: "guests", guests: ["c@x.test", "d@x.test"] }),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  });
+  it("a seat id that isn't one opens nothing and asks Cal nothing", async () => {
+    answer = api(seated);
+    await expect(getPublicBooking("shared", "x".repeat(200))).rejects.toMatchObject({ status: 404 });
+    expect(calls).toEqual([]);
   });
   it.each(["cancel", "reschedule", "guests"])("%s is refused without the person's seat", async (action) => {
     answer = api(seated);
@@ -739,7 +761,7 @@ describe("slots and booking", () => {
     await expect(getSlots({ eventTypeId: 7, ...range }, "198.51.100.30")).rejects.toMatchObject({ status: 429 });
     await expect(getSlots({ eventTypeId: 7, ...range }, "198.51.100.31")).resolves.toBeTruthy();
   });
-  it("many different visitors' reads never push the event list out of the cache (audit A-13)", async () => {
+  it("the visitor cache, full of different reads, pushes out only its own oldest, never the event list (audit A-13)", async () => {
     answer = (c) => (c.url.searchParams.has("period") ? eventsApi([event("supper")])(c) : api(c));
     await listPublicEvents(plain.db, {});
     const lists = () => calls.filter((c) => c.url.searchParams.has("period")).length;
@@ -747,6 +769,15 @@ describe("slots and booking", () => {
     for (let day = 0; day < 520; day++) await getSlots({ eventTypeId: 7, start: future(day + 1), end: future(day + 2), timeZone: "UTC" });
     await listPublicEvents(plain.db, {});
     expect(lists()).toBe(read);
+  });
+  it("a time Cal just called taken is read again, not served from the cache", async () => {
+    let taken = false;
+    answer = (c) => (c.method === "POST" && c.url.pathname.endsWith("/bookings") ? (taken = true, Response.json({ status: "error", error: { message: "no_available_users_found_error" } }, { status: 400 })) : api(c));
+    await getSlots({ eventTypeId: 7, ...range });
+    await expect(createBooking({ ...form, responses: { topic: "Hi" } })).rejects.toMatchObject({ code: "SLOT_TAKEN" });
+    expect(taken).toBe(true);
+    await getSlots({ eventTypeId: 7, ...range });
+    expect(calls.filter((c) => c.url.pathname.endsWith("/slots"))).toHaveLength(2);
   });
   it("won't show a hidden type's times", async () => {
     answer = api;
