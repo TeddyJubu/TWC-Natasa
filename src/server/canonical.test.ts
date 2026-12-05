@@ -140,7 +140,11 @@ describe("the door and the router", () => {
   });
 
   it("reads case and a trailing slash as the router does, so the gate and the status pages agree", () => {
-    for (const path of ["/Review", "/REVIEW/", "/F/nope", "/Api/Contact"]) expect(isPinOpen(path), path).toBe(true);
+    for (const path of ["/Review", "/REVIEW/", "/F/nope", "/Api/Contact"]) {
+      expect(isPinOpen(path), path).toBe(true);
+      expect(isPinOpen(routerPath(at(path))), path).toBe(true);
+    }
     expect(isPinOpen("/_serverFn/OPEN-openFormFn")).toBe(false);
+    expect(isPinOpen(routerPath(at("/_serverFn/OPEN-openFormFn")))).toBe(false);
   });
 });
