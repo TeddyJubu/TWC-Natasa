@@ -44,6 +44,9 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * files, src/app/secrets.test.ts, never reads an assignment here).
  */
 export async function startBuiltServer({ withPin = false }: { withPin?: boolean } = {}): Promise<BuiltServer> {
+  // The server is started with the runtime this suite runs on. Production runs it on Node, so a run under Bun
+  // (`bun --bun`) would test something else.
+  if (process.versions.bun) throw new Error("Run this suite on Node (`bun run test:built`, not `bun --bun`): production runs server.mjs on Node.");
   if (!existsSync(join(ROOT, "dist/server/server.js")) || !existsSync(join(ROOT, "dist/client"))) {
     throw new Error("No build in dist/: run `bun run build` first. This suite tests the built server, so it runs after the build.");
   }
@@ -87,7 +90,7 @@ export async function startBuiltServer({ withPin = false }: { withPin?: boolean 
       await stop();
       throw new Error(`The built server exited before it answered /healthz:\n${log}`);
     }
-    const status = await fetch(`${origin}/healthz`).then((r) => r.status, () => 0);
+    const status = await fetch(`${origin}/healthz`, { signal: AbortSignal.timeout(2000) }).then((r) => r.status, () => 0);
     if (status === 200) break;
     if (Date.now() > deadline) {
       await stop();

@@ -8,11 +8,12 @@ on:
 permissions:
   contents: read
 
-# One run per branch: a push and its pull_request event share the group, so the older one is cancelled. Never on
-# main, where every merged commit keeps its own result.
+# One run per branch: a push and its pull_request event share the group, so the older one is cancelled. A push to
+# main gets a group of its own (its run id) instead: a shared group holds one running and one waiting run, so a
+# third merge would drop the second's check, and every merged commit keeps its own result.
 concurrency:
-  group: check-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: check-${{ github.ref == 'refs/heads/main' && github.run_id || github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 
 jobs:
   app:
