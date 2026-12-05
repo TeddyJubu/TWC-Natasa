@@ -96,7 +96,7 @@ function SpecimenApplication() {
   return (
     <section aria-label="Application form specimen" className="flex w-full flex-col gap-4" onSubmitCapture={(e) => { e.preventDefault(); e.stopPropagation(); }}>
       <K.FormNotice title="Specimen">Submitting is switched off here: this copy of the form sends nothing.</K.FormNotice>
-      <ApplicationForm area={AREAS[0]!} submit={() => Promise.reject(new Error("The specimen sends nothing."))} />
+      <ApplicationForm area={AREAS[0]!} submit={() => Promise.reject(new Error("The specimen sends nothing."))} resettable />
     </section>
   );
 }

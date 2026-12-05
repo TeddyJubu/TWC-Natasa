@@ -12,7 +12,10 @@ vi.mock("@/index", async (orig) => ({ ...(await orig<object>()), CurvedGallery: 
 import { Route } from "@/routes/components";
 
 const Page = Route.options.component as React.ComponentType;
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 it("says it sends nothing, and a submit never reaches the form", () => {
   renderWithQueries(<Page />);
@@ -26,3 +29,16 @@ it("says it sends nothing, and a submit never reaches the form", () => {
   expect(specimen.getByRole("button", { name: /submit application/i })).toBeTruthy();
 }, 20_000); // it draws the whole showcase page, every component in it
 
+
+it("leaves the visitor's saved application alone: it neither loads it nor writes over it", () => {
+  const saved = JSON.stringify({ savedAt: Date.now(), values: { "full-name": ["Maya Chen"] } });
+  localStorage.setItem("twc-join-draft", saved);
+  renderWithQueries(<Page />);
+  const specimen = within(screen.getByRole("region", { name: "Application form specimen" }));
+  const name = specimen.getByRole("textbox", { name: /full name/i }) as HTMLInputElement;
+  expect(name.value).toBe("");
+  fireEvent.change(name, { target: { value: "Demo Visitor" } });
+  fireEvent.input(name, { target: { value: "Demo Visitor" } });
+  expect(specimen.queryByRole("button", { name: /clear saved answers/i })).toBeNull();
+  expect(localStorage.getItem("twc-join-draft")).toBe(saved);
+}, 20_000);
