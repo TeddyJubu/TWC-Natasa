@@ -935,6 +935,26 @@ describe("/admin", () => {
       expect((wording.getByLabelText("Say hello, neighbor.") as HTMLInputElement).value).toBe("Hi there.");
     });
 
+    it("built-in: a draft the saved wording has caught up with is dropped, so it can't come back over a later change", async () => {
+      const { queryClient } = renderFormPage("contact", {}, ["contact", {}]);
+      const wording = within(card("Wording"));
+      const box = () => wording.getByLabelText("Send message") as HTMLInputElement;
+      const stored = (copy: Record<string, string>) => act(() => { queryClient.setQueryData(["admin", "form-copy", "contact"], copy); });
+      fireEvent.change(box(), { target: { value: "Send it" } });
+      // A colleague saves the very same words, then changes her mind.
+      stored({ "Send message": "Send it" });
+      await waitFor(() => expect(wording.getByRole("status").textContent).toBe("No unsaved changes"));
+      stored({ "Send message": "Submit" });
+      await waitFor(() => expect(box().value).toBe("Submit"));
+      expect(wording.getByRole("status").textContent).toBe("No unsaved changes");
+      // Saving another box sends that box alone: the old "Send it" is not put back.
+      fireEvent.change(wording.getByLabelText("Message received"), { target: { value: "Got it!" } });
+      fake.results = [null, { "Send message": "Submit", "Message received": "Got it!" }];
+      fireEvent.click(wording.getByRole("button", { name: "Save wording" }));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveFormCopyFn", { form: "contact", values: { "Message received": "Got it!" } }]));
+      expect(box().value).toBe("Submit");
+    });
+
     it("built-in: wording typed while a save is on its way stays a draft", async () => {
       renderFormPage("contact", {}, ["contact", {}]);
       const wording = within(card("Wording"));

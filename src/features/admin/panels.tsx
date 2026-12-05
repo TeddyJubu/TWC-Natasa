@@ -1289,6 +1289,14 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
   const changes = Object.fromEntries(fields.filter((f) => draft[f.text] !== saved(f.text)).map((f) => [f.text, draft[f.text]]));
   const unsaved = Object.keys(changes).length;
   const edit = (text: string, value: string) => setEdits(({ [text]: _was, ...rest }) => (value === saved(text) ? rest : { ...rest, [text]: value }));
+  // A box whose saved wording has caught up with its draft (a colleague saved the same words) is no longer a draft:
+  // left in, it would hide a later change to that wording and then be saved over it.
+  React.useEffect(() => {
+    setEdits((now) => {
+      const kept = Object.entries(now).filter(([text, value]) => value !== (current[text] ?? text));
+      return kept.length === Object.keys(now).length ? now : Object.fromEntries(kept);
+    });
+  }, [current]);
   // Once stored, a box is no longer this admin's draft (typing done while the save was on its way stays one).
   const settle = (sent: Record<string, string>) => setEdits((now) => Object.fromEntries(Object.entries(now).filter(([text, value]) => sent[text] !== value)));
   const groups = [...new Set(fields.map((f) => f.group))];
