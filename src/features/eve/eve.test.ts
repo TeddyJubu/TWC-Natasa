@@ -374,7 +374,7 @@ describe("the browser's proxy to Eve", () => {
       method: "POST", headers: { "content-length": "2" }, duplex: "half",
       body: new ReadableStream({ start(controller) { controller.error(new Error("gone")); } }),
     } as RequestInit);
-    expect((await proxyEve(as(OTHER_ADMIN), broken, "v1/session")).status).not.toBe(200);
+    expect((await proxyEve(as(OTHER_ADMIN), broken, "v1/session")).status).toBe(500);
     expect(today()).toBe(1);
   });
 

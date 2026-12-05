@@ -53,10 +53,12 @@ export function uncountMessage(db: DB, actorId: string, day: string): void {
   db.prepare("update eve_usage set messages = messages - 1 where actor_id = ? and day = ? and messages > 0").run(actorId, day);
 }
 
+/** How long ending a conversation may take: a stalled Eve must not hold the 410 or the sweep. */
+const END_TIMEOUT_MS = 5_000;
 /** Ends one conversation at Eve, as its owner. True once Eve has ended it, or says it was no longer active. */
 async function endSession(sessionId: string, actorId: string, secret: string): Promise<boolean> {
   const ended = await fetch(`${eveUrl()}/eve/v1/session/${encodeURIComponent(sessionId)}/end`, {
-    method: "POST", body: JSON.stringify({ reason: "30 days old" }),
+    method: "POST", body: JSON.stringify({ reason: "30 days old" }), signal: AbortSignal.timeout(END_TIMEOUT_MS),
     headers: { authorization: `Bearer ${signEveToken(actorId, SESSION_AUDIENCE, secret)}`, "content-type": "application/json" },
   }).catch(() => null);
   return !!ended && (ended.ok || ended.status === 409);
