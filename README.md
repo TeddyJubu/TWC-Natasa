@@ -176,7 +176,7 @@ then clones the commit into its own release folder, `/opt/twc-natasa-releases/<s
 build user `twc-build` (below), which can read neither `app.env` nor the data and isn't root: `bun install
 --frozen-lockfile --backend=copyfile`, typecheck, tests and build. The release is the build user's only while the gate
 runs, then root's again, before anything reads it, and a release it left holding a symbolic link outside
-`node_modules` or a hard link to a file outside it is refused there. The install and the build get a second try
+`node_modules` or a hard link to a file with a link outside the release is refused there. The install and the build get a second try
 after 30 seconds, since a registry hiccup or a killed worker is not the commit's fault; typecheck and tests run once.
 Any failure stops there, removes that release and leaves the running site untouched (a failed commit is tried once;
 the next push retries, and so does `rm /var/lib/twc-natasa-deploy/failed-sha`), and the admins get an email naming
