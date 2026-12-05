@@ -269,7 +269,7 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
   }, [elsewhere]);
   return (
     // tabIndex: the page's early "RSVP" button on small screens moves focus here.
-    <aside ref={panel} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card flex flex-col gap-5 self-start bg-sb-cream outline-none lg:sticky lg:top-28">
+    <aside ref={panel} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card flex flex-col gap-5 self-start bg-sb-cream outline-none lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
       <h2 id="rsvp-title" className="twc-h3">{event.status === "CANCELLED" ? "Cancelled" : isEnded(event) ? "Ended" : "Are you coming?"}</h2>
       {event.status !== "CANCELLED" && !isEnded(event) && <CapacityBar event={event} />}
       {/* Members answer through her account on the club's own calendar; another business's event takes the form. */}
