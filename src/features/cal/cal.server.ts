@@ -860,7 +860,8 @@ export async function adminEventTypes({ db, actor }: Ctx, input: unknown): Promi
  * was sent is laid over the stored type, so a field left out stays as stored instead of going to its default (audit A-03).
  * Read afresh, not from the list cache, so a change made in Cal within the last minute is not written back over.
  */
-export async function eventTypeChange(c: Ctx, input: unknown): Promise<{ now: EditableEventType | null; type: EventTypeInput }> {
+export type EventTypeChange = { now: EditableEventType | null; type: EventTypeInput };
+export async function eventTypeChange(c: Ctx, input: unknown): Promise<EventTypeChange> {
   requireAdmin(c.db, c.actor);
   if (!isObject(input)) throw bad("appointment type");
   const sent = isObject(input.eventType) ? input.eventType : {};
@@ -875,11 +876,19 @@ export async function eventTypeChange(c: Ctx, input: unknown): Promise<{ now: Ed
     seatsPerSlot: now.seatsPerSlot, showAttendeeInfo: now.showAttendeeInfo, showAvailabilityCount: now.showAvailabilityCount,
   };
   const laid = { ...stored, ...Object.fromEntries(Object.entries(sent).filter(([, value]) => value !== undefined)) };
-  return { now, type: checked(checkEventType(laid)) };
+  const type = checked(checkEventType(laid));
+  // A description that wasn't sent is written back whole, never cut to what a new one may hold.
+  return { now, type: sent.description === undefined ? { ...type, description: stored.description } : type };
 }
 
-export async function saveEventType(c: Ctx, input: unknown): Promise<void> {
-  const { id, seatsPerSlot, showAttendeeInfo, showAvailabilityCount, ...fields } = (await eventTypeChange(c, input)).type;
+/**
+ * `agreed` is Eve's Confirm: it is shown what this save read and is about to write, before it writes, and throws if
+ * that is no longer what the admin's card said.
+ */
+export async function saveEventType(c: Ctx, input: unknown, agreed?: (about: EventTypeChange) => void): Promise<void> {
+  const change = await eventTypeChange(c, input);
+  agreed?.(change);
+  const { id, seatsPerSlot, showAttendeeInfo, showAvailabilityCount, ...fields } = change.type;
   const seats = seatsPerSlot === null ? { disabled: true } : { seatsPerTimeSlot: seatsPerSlot, showAttendeeInfo, showAvailabilityCount };
   const acc = account(businessOf(input as Record<string, unknown>));
   if (id) await call(acc, "event-types", { path: `/${id}`, method: "PATCH", body: { ...fields, seats } });

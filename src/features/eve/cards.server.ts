@@ -272,6 +272,20 @@ export function changeCard(i: In, { before, after, current, emailed }: cal.Chang
   });
 }
 
+/** The appointment type card, from what saveEventType would write: made for the list, and again from what the save is about to do. */
+export function appointmentCard(i: In, { now, type: t }: cal.EventTypeChange): EveCard {
+  return card(now ? `Appointment type: ${now.title}` : null, [
+    row("Title", now?.title, t.title),
+    row("Web address", now && `/book/${now.slug}`, `/book/${t.slug}`),
+    row("Description", now && (now.description || "None"), t.description || "None"),
+    row("Length", now && `${now.lengthInMinutes} minutes`, `${t.lengthInMinutes} minutes`),
+    row("Seats", now && seats(now.seatsPerSlot), seats(t.seatsPerSlot)),
+    row("Shows who else booked", now && yesNo(now.showAttendeeInfo), yesNo(t.seatsPerSlot !== null && t.showAttendeeInfo)),
+    row("Shows seats left", now && yesNo(now.showAvailabilityCount), yesNo(t.showAvailabilityCount)),
+    ...business(i),
+  ], { notes: [now && "A field that was left out stays as it is."] });
+}
+
 /** The cancel card, from what cancelling would do: made for the list, and again from what cancelAdminEvent is about to do. */
 export function cancelCard(i: In, { event, emailed, past }: cal.CancelPreview): EveCard {
   const cancelled = event.status === "CANCELLED";
@@ -541,20 +555,8 @@ export const CARDS = {
   },
   save_appointment_type: {
     keys: ["business", ...["id", "title", "slug", "description", "lengthInMinutes", "seatsPerSlot", "showAttendeeInfo", "showAvailabilityCount"].map((k) => `eventType.${k}`)],
-    describe: async (c, i) => {
-      // As saveEventType reads it: a change is laid over the stored type, so a field left out stays as stored.
-      const { now, type: t } = await cal.eventTypeChange(c, i);
-      return card(now ? `Appointment type: ${now.title}` : null, [
-        row("Title", now?.title, t.title),
-        row("Web address", now && `/book/${now.slug}`, `/book/${t.slug}`),
-        row("Description", now && (now.description || "None"), t.description || "None"),
-        row("Length", now && `${now.lengthInMinutes} minutes`, `${t.lengthInMinutes} minutes`),
-        row("Seats", now && seats(now.seatsPerSlot), seats(t.seatsPerSlot)),
-        row("Shows who else booked", now && yesNo(now.showAttendeeInfo), yesNo(t.seatsPerSlot !== null && t.showAttendeeInfo)),
-        row("Shows seats left", now && yesNo(now.showAvailabilityCount), yesNo(t.showAvailabilityCount)),
-        ...business(i),
-      ], { notes: [now && "A field that was left out stays as it is."] });
-    },
+    // As saveEventType reads it: a change is laid over the stored type, so a field left out stays as stored.
+    describe: async (c, i) => appointmentCard(i, await cal.eventTypeChange(c, i)),
   },
   set_headshot_request: {
     rehearse: true,

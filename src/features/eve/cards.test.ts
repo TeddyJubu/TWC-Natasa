@@ -355,6 +355,35 @@ describe("events and appointments", () => {
     }]);
   });
 
+  it("a description that wasn't sent is written back whole, and one changed in Cal after the card is never written over", async () => {
+    const long = "A first chat. ".repeat(200).trim();
+    let description = long;
+    const fake = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (new URL(String(input)).pathname.includes("event-types") && (!init?.method || init.method === "GET")) {
+        return Response.json({ status: "success", data: [{ id: 7, slug: "intro-call", title: "Intro call", description, lengthInMinutes: 30, seats: { seatsPerTimeSlot: 4, showAttendeeInfo: true, showAvailabilityCount: true } }] });
+      }
+      return fake(input, init);
+    }));
+    const shown = await cardFor("save_appointment_type", { eventType: { id: 7, lengthInMinutes: 45 } });
+    expect(shown.rows[2]).toEqual({ label: "Description", before: long, after: long });
+    const sent = writes();
+    expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
+    expect(sent[0].body).toMatchObject({ description: long, lengthInMinutes: 45 });
+
+    const next = await cardFor("save_appointment_type", { eventType: { id: 7, lengthInMinutes: 60 } });
+    // Confirm reads the type twice: once to check the card, once in the save. Cal changes it in between.
+    let reads = 0;
+    const before = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (new URL(String(input)).pathname.includes("event-types") && (!init?.method || init.method === "GET") && ++reads === 2) description = "Changed in Cal";
+      return before(input, init);
+    }));
+    await expect(decideProposal(ctx(), next.id, "confirm", next.seen)).rejects.toThrow("What this change would do is no longer what its card said.");
+    expect(sent).toHaveLength(1);
+    expect(db.prepare("select status from eve_proposals where id = ?").get(next.id)).toEqual({ status: "pending" });
+  });
+
   it("a change to an event shows only what it changes, now and after, and a rename through Eve leaves every other field as stored", async () => {
     // The version it names is the one Eve reads.
     expect(await EVE_OPERATIONS.get_event.run(ctx(), { uid: "e1" })).toMatchObject({ uid: "e1", version: 0 });
