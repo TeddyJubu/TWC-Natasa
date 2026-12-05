@@ -37,7 +37,7 @@ export type AdminBooking = Booking;
 const STATUSES = ["pending", "approved", "declined"] as const;
 
 /** The 404 for a write whose id matches no row: without it the write would report success and change nothing. */
-const noSuch = (what: string) => new AccessError(`We couldn’t find that ${what}. It may have been removed; reload the page.`, 404);
+export const noSuch = (what: string) => new AccessError(`We couldn’t find that ${what}. It may have been removed; reload the page.`, 404);
 
 export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   requireAdmin(db, actor);

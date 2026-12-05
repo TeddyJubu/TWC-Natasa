@@ -1,0 +1,44 @@
+// Server-only: "approve and welcome" as one command (audit A-12). The page used to approve with one call and send the
+// welcome with a second one from the browser, so a closed tab, or a caller that never made the second call, left an
+// approved applicant who was never told.
+import type { Ctx } from "@/server/context.server";
+import { requireAdmin } from "@/server/guard";
+import { bad, isObject, oneOf, str } from "@/server/validate";
+import { noSuch, reviewApplication, setMemberStatus } from "./admin.server";
+import { sendApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
+
+/** Fixed codes, never upstream text. Every one but `already-approved` means this call made the approval. */
+export type WelcomeResult =
+  | { sent: true }
+  | { sent: false; reason: "already-approved" | "no-application" | Exclude<ApprovalEmailResult, { sent: true }>["reason"] };
+
+/**
+ * What the command did. `applicationId` is the application the welcome is written to (null when she has none on
+ * file), so a welcome that did not go can be sent again with approvalEmail.
+ */
+export type ApproveAndWelcomeResult = { applicationId: string | null; welcome: WelcomeResult };
+
+/**
+ * Approves an application, or a member directly, and sends the welcome once. The approval is reviewApplication's or
+ * setMemberStatus's own, with their refusals (an application from someone who is already a member is never approved
+ * again, so she gets no second welcome). Only a real change sends, so a double click or a replay can't email twice.
+ * Nothing awaits between the status read and the write, so two requests can't both see the change. The approval is
+ * saved before the send: a failed send leaves it standing and is reported, never thrown.
+ */
+export async function approveAndWelcome(c: Ctx, input: unknown): Promise<ApproveAndWelcomeResult> {
+  requireAdmin(c.db, c.actor);
+  if (!isObject(input)) throw bad("approval");
+  const kind = oneOf(input.kind, ["application", "member"] as const, "kind");
+  const id = str(input.id, kind, 64);
+  const before = c.db.prepare(kind === "application" ? "select status from applications where id = ?" : "select status from profiles where id = ?")
+    .get(id) as { status: string } | undefined;
+  if (!before) throw noSuch(kind);
+
+  let applicationId: string | null = id;
+  if (kind === "application") reviewApplication(c, { id, status: "approved" });
+  else applicationId = setMemberStatus(c, { id, status: "approved" });
+  if (before.status === "approved") return { applicationId, welcome: { sent: false, reason: "already-approved" } };
+  if (!applicationId) return { applicationId, welcome: { sent: false, reason: "no-application" } };
+  const welcome = await sendApprovalEmail(c.db, applicationId).catch((): WelcomeResult => ({ sent: false, reason: "send-failed" }));
+  return { applicationId, welcome };
+}

@@ -589,17 +589,53 @@ describe("/admin", () => {
       renderAdmin({ applications: FETCH });
       const row = await within(card("Applications")).findByRole("article");
       fake.results = [
-        null, // the review
+        { applicationId: "a1", welcome: { sent: true } }, // approve and welcome: one command
         [application("a1", "Pia Pending", { status: "approved", reviewed_at: "2026-11-08T12:00:00Z", reviewed_by: "admin-1" })],
         members, // members refetch
       ];
       fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
-      await waitFor(() => expect(fake.calls).toContainEqual(["reviewApplicationFn", { id: "a1", status: "approved" }]));
+      await waitFor(() => expect(fake.calls).toContainEqual(["approveAndWelcomeFn", { kind: "application", id: "a1" }]));
       const updated = () => within(card("Applications")).getByRole("article");
       await waitFor(() => expect(updated().textContent).toMatch(/Approved/));
       expect(updated().textContent).toMatch(/by Natasa Admin/);
-      expect(emailApproval.mock.calls).toEqual([["a1"]]);
-      expect(within(updated()).getByRole("status").textContent).toBe("Welcome email sent");
+      // The browser makes no second call for the welcome, and no plain status call either.
+      expect(emailApproval).not.toHaveBeenCalled();
+      expect(fake.calls.some((c) => c[0] === "reviewApplicationFn")).toBe(false);
+      expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email was sent.");
+    });
+
+    it("keeps the outcome in the card when the decided row leaves the list, until it is dismissed", async () => {
+      fake.results = [[application("a1", "Pia Pending")]];
+      renderAdmin({ applications: FETCH });
+      const row = await within(card("Applications")).findByRole("article");
+      chooseValue(within(card("Applications")).getByLabelText("Status"), "pending");
+      fake.results = [
+        { applicationId: "a1", welcome: { sent: false, reason: "send-failed" } },
+        [application("a1", "Pia Pending", { status: "approved", reviewed_at: "2026-11-08T12:00:00Z", reviewed_by: "admin-1" })],
+        members,
+      ];
+      fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
+      await waitFor(() => expect(within(card("Applications")).queryByRole("article")).toBeNull());
+      const alert = within(card("Applications")).getByRole("alert");
+      expect(alert.textContent).toBe("Approved Pia Pending, but the welcome email failed to send, so this person hasn’t been told.");
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Dismiss this message" }));
+      expect(within(card("Applications")).queryByRole("alert")).toBeNull();
+    });
+
+    it("a welcome that didn't go can be sent again from the outcome, to the same application", async () => {
+      fake.results = [[application("a1", "Pia Pending")]];
+      renderAdmin({ applications: FETCH });
+      const row = await within(card("Applications")).findByRole("article");
+      fake.results = [{ applicationId: "a1", welcome: { sent: false, reason: "send-failed" } }, [application("a1", "Pia Pending", { status: "approved" })], members];
+      fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
+      const again = await within(card("Applications")).findByRole("button", { name: "Send the welcome email to Pia Pending again" });
+      emailApproval.mockResolvedValueOnce({ sent: false, reason: "sending failed" });
+      fireEvent.click(again);
+      await waitFor(() => expect(within(card("Applications")).getByRole("alert").textContent).toBe("The welcome email to Pia Pending still didn’t send, so this person hasn’t been told."));
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Send the welcome email to Pia Pending again" }));
+      await waitFor(() => expect(within(card("Applications")).getByRole("status").textContent).toBe("The welcome email to Pia Pending was sent."));
+      expect(emailApproval.mock.calls).toEqual([["a1"], ["a1"]]);
+      expect(within(card("Applications")).queryByRole("button", { name: /again/ })).toBeNull();
     });
 
     it("keeps Decline the quiet button, even alone after an approval", () => {
@@ -613,13 +649,23 @@ describe("/admin", () => {
       }
     });
 
-    it("says when the welcome email wasn't sent, with the reason", async () => {
-      emailApproval.mockResolvedValueOnce({ sent: false, reason: "email isn’t set up" });
+    it("says when the welcome email wasn't sent, with the reason, as an alert", async () => {
       fake.results = [[application("a1", "Pia Pending")]];
       renderAdmin({ applications: FETCH });
       const row = await within(card("Applications")).findByRole("article");
+      fake.results = [{ applicationId: "a1", welcome: { sent: false, reason: "not-configured" } }];
       fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
-      expect((await within(row).findByRole("status")).textContent).toBe("Approved — email not sent (email isn’t set up)");
+      expect((await within(card("Applications")).findByRole("alert")).textContent).toBe("Approved Pia Pending, but email isn’t set up, so this person hasn’t been told.");
+    });
+
+    it("says when she was already approved: nothing was sent, and nothing is offered again", async () => {
+      fake.results = [[application("a1", "Pia Pending")]];
+      renderAdmin({ applications: FETCH });
+      const row = await within(card("Applications")).findByRole("article");
+      fake.results = [{ applicationId: "a1", welcome: { sent: false, reason: "already-approved" } }];
+      fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
+      expect((await within(card("Applications")).findByRole("status")).textContent).toBe("Pia Pending was already approved, so no email was sent.");
+      expect(within(card("Applications")).queryByRole("button", { name: /again/ })).toBeNull();
     });
 
     describe("declining", () => {
@@ -653,29 +699,31 @@ describe("/admin", () => {
       });
 
       it("Decline without email declines and sends nothing", async () => {
-        const { row, dialog } = await openDecline();
+        const { dialog } = await openDecline();
         fireEvent.click(within(dialog).getByRole("button", { name: "Decline without email" }));
         await waitFor(() => expect(fake.calls).toContainEqual(["reviewApplicationFn", { id: "a1", status: "declined" }]));
         await settle();
         expect(sent()).toEqual([]);
         expect(emailApproval).not.toHaveBeenCalled();
-        expect(within(row).queryByRole("status")).toBeNull();
+        expect(within(card("Applications")).getByRole("status").textContent).toBe("Declined Pia Pending. No email was sent.");
       });
 
       it("Decline and send email goes through the sending path and says it was sent", async () => {
-        const { row, dialog } = await openDecline();
+        const { dialog } = await openDecline();
         fake.results = [{ sent: true }];
         fireEvent.click(within(dialog).getByRole("button", { name: "Decline and send email" }));
-        expect((await within(row).findByRole("status")).textContent).toBe("Declined. The email was sent.");
+        expect((await within(card("Applications")).findByRole("status")).textContent).toBe("Declined Pia Pending. The email was sent.");
         expect(sent()).toEqual([["declineAndEmailFn", { kind: "application", id: "a1" }]]);
         expect(fake.calls.some((c) => c[0] === "reviewApplicationFn")).toBe(false);
       });
 
       it("a failed send is an alert that says the person hasn't been told", async () => {
-        const { row, dialog } = await openDecline();
+        const { dialog } = await openDecline();
         fake.results = [{ sent: false, reason: "send-failed" }];
         fireEvent.click(within(dialog).getByRole("button", { name: "Decline and send email" }));
-        expect((await within(row).findByRole("alert")).textContent).toBe("Declined, but the email failed to send, so this person hasn’t been told.");
+        expect((await within(card("Applications")).findByRole("alert")).textContent).toBe("Declined Pia Pending, but the email failed to send, so this person hasn’t been told.");
+        // A decline has nothing to send again from here.
+        expect(within(card("Applications")).queryByRole("button", { name: /again/ })).toBeNull();
       });
 
       it("members: the same choice, to her newest application's address", async () => {
@@ -719,16 +767,17 @@ describe("/admin", () => {
       fireEvent.click(within(row).getByRole("button", { name: /undo decline/i }));
       await waitFor(() => expect(fake.calls).toContainEqual(["reviewApplicationFn", { id: "a1", status: "pending" }]));
       expect(emailApproval).not.toHaveBeenCalled();
+      expect((await within(card("Applications")).findByRole("status")).textContent).toBe("Undid the decline for Pia Pending. Back to pending; no email was sent.");
     });
 
-    it("shows a failed review as an alert and re-enables the buttons", async () => {
+    it("shows a refused decision as an alert that names her, and re-enables the buttons", async () => {
       fake.results = [[application("a1", "Pia Pending")]];
       renderAdmin({ applications: FETCH });
       const row = await within(card("Applications")).findByRole("article");
       fake.results = [new Error("permission denied")];
       const approve = within(row).getByRole("button", { name: /approve/i }) as HTMLButtonElement;
       fireEvent.click(approve);
-      expect((await within(row).findByRole("alert")).textContent).toMatch(/permission denied/);
+      expect((await within(card("Applications")).findByRole("alert")).textContent).toBe("Pia Pending: permission denied");
       expect(approve.disabled).toBe(false);
     });
 
@@ -1323,12 +1372,14 @@ describe("/admin", () => {
     renderAdmin({ members: [member("u2", "Lena Ortiz", { status: "pending", catalogue_number: null, email: "lena@x.test" })] });
     const row = screen.getByRole("row", { name: /Lena Ortiz/ });
     expect(row.textContent).toMatch(/lena@x\.test/);
-    fake.results = [null];
+    fake.results = [{ applicationId: null, welcome: { sent: false, reason: "no-application" } }];
     fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
     expect(confirm).toHaveBeenCalledWith("Approve Lena Ortiz?");
-    await waitFor(() => expect(fake.calls[0]).toEqual(["setMemberStatusFn", { id: "u2", status: "approved" }]));
-    // No application on file: a quiet notice, no email call.
-    expect((await within(row).findByRole("status")).textContent).toBe("Approved — email not sent (no application on file)");
+    await waitFor(() => expect(fake.calls[0]).toEqual(["approveAndWelcomeFn", { kind: "member", id: "u2" }]));
+    // No application on file: she hasn't been told, the card says so, and there is nothing to send again.
+    expect((await within(card("All members")).findByRole("alert")).textContent)
+      .toBe("Approved Lena Ortiz. There is no application on file to write to, so no welcome email was sent and this person hasn’t been told.");
+    expect(within(card("All members")).queryByRole("button", { name: /again/ })).toBeNull();
     expect(emailApproval).not.toHaveBeenCalled();
   });
 
@@ -1341,14 +1392,17 @@ describe("/admin", () => {
     expect(within(screen.getByRole("row", { name: /Pat Pending/ })).queryByRole("button", { name: /undo decline/i })).toBeNull();
   });
 
-  it("members: approve emails the member's newest application", async () => {
+  it("members: approve is the same one command; a welcome that didn't go is sent again to her newest application", async () => {
     renderAdmin({ members: [member("u2", "Lena Ortiz", { status: "pending", catalogue_number: null })] });
     const row = screen.getByRole("row", { name: /Lena Ortiz/ });
-    fake.results = ["app-9"];
+    // The server answers with her newest application's id, which is where the welcome is written to.
+    fake.results = [{ applicationId: "app-9", welcome: { sent: false, reason: "send-failed" } }];
     fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
-    expect((await within(row).findByRole("status")).textContent).toBe("Welcome email sent");
-    // The server returns her newest application's id for the email.
-    expect(fake.calls[0]).toEqual(["setMemberStatusFn", { id: "u2", status: "approved" }]);
+    expect((await within(card("All members")).findByRole("alert")).textContent).toBe("Approved Lena Ortiz, but the welcome email failed to send, so this person hasn’t been told.");
+    expect(fake.calls[0]).toEqual(["approveAndWelcomeFn", { kind: "member", id: "u2" }]);
+    expect(emailApproval).not.toHaveBeenCalled();
+    fireEvent.click(within(card("All members")).getByRole("button", { name: "Send the welcome email to Lena Ortiz again" }));
+    await waitFor(() => expect(within(card("All members")).getByRole("status").textContent).toBe("The welcome email to Lena Ortiz was sent."));
     expect(emailApproval.mock.calls).toEqual([["app-9"]]);
   });
 

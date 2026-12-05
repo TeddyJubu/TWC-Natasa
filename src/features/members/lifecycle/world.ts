@@ -4,7 +4,8 @@
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { submitApplication } from "@/features/applications/applications.server";
-import { reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
+import { approvalEmail, reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
+import { approveAndWelcome } from "@/features/admin/approve-welcome.server";
 import { claimAll, claimForAccount } from "@/features/members/claim";
 import { importLegacy } from "@/server/legacy-import";
 
@@ -44,6 +45,10 @@ export function world() {
     verify: (id: string) => run(`update "user" set emailVerified = 1 where id = ?`, id),
     /** A decision on an application, as the Applications card makes it. */
     decide: (application: string, status: Status) => reviewApplication(admin(), { id: application, status }),
+    /** Approve and welcome, as the Approve button of either card does it: an application, or a member herself. */
+    approve: (kind: "application" | "member", id: string) => approveAndWelcome(admin(), { kind, id }),
+    /** The welcome on its own, for one that did not go the first time. */
+    resendWelcome: (application: string) => approvalEmail(admin(), application),
     /** A decision on a member herself, as the All members card makes it. */
     decideMember: (id: string, status: Status) => setMemberStatus(admin(), { id, status }),
     /** A sign-in: what the session hook in auth.server.ts runs (auth.test.ts checks that a real sign-in gets there). */
