@@ -41,6 +41,10 @@ describe("approving an application", () => {
     expect((await w.approve("application", application)).welcome).toEqual({ sent: true });
     expect(to()).toEqual([["vera@lifecycle.test", WELCOME]]);
     expect([w.member(vera), w.application(application).user_id]).toEqual(["approved", vera]);
+
+    // A replay, now that the application is hers and she is a member, is the same fixed answer, not a refusal.
+    expect(await w.approve("application", application)).toEqual({ applicationId: application, welcome: { sent: false, reason: "already-approved" } });
+    expect(mail.sent).toHaveLength(1);
   });
 
   it("an approval that is refused sends nothing", async () => {
@@ -94,10 +98,12 @@ describe("an approval whose welcome did not go", () => {
 describe("approving a member in All members", () => {
   it("approves her and her newest application, and welcomes her at that application's address", async () => {
     const vera = w.signUp("vera@lifecycle.test");
+    const older = w.apply("vera.old@lifecycle.test", vera);
+    w.db.prepare("update applications set created_at = '2025-01-01T00:00:00.000Z' where id = ?").run(older);
     const application = w.apply("vera@lifecycle.test", vera);
 
     expect(await w.approve("member", vera)).toEqual({ applicationId: application, welcome: { sent: true } });
-    expect([w.member(vera), w.application(application).status]).toEqual(["approved", "approved"]);
+    expect([w.member(vera), w.application(application).status, w.application(older).status]).toEqual(["approved", "approved", "pending"]);
     expect(to()).toEqual([["vera@lifecycle.test", WELCOME]]);
 
     expect((await w.approve("member", vera)).welcome).toEqual({ sent: false, reason: "already-approved" });
