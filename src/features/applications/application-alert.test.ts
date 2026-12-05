@@ -15,6 +15,8 @@ vi.mock("@/server/email", async (orig) => ({
 }));
 
 import { submitApplicationRequest } from "./applications.server";
+import { sampleApplication } from "./fixtures";
+import { NOT_FROM_THE_FORM } from "./schema";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ADMIN, ADMIN2] = [id("a"), id("d")];
@@ -28,9 +30,8 @@ const post = (body: unknown, ip = "203.0.113.9") => {
     method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": ip },
   }));
 };
-const apply = (extra: Record<string, unknown> = {}) => ({
-  email: "bea@x.test", fullName: "Bea Lopez", neighborhood: "Astoria", answers: { pitch: "private notes", newsletter: "no" }, ...extra,
-});
+const apply = ({ email = "bea@x.test", ...extra }: { email?: string; fullName?: string } = {}) =>
+  sampleApplication(email, { fullName: "Bea Lopez", answers: { story: "private notes" }, ...extra });
 
 beforeEach(() => {
   vi.stubEnv("APP_URL", "https://new.example/");
@@ -63,6 +64,22 @@ describe("application-received alert", () => {
     });
     expect((await submitApplicationRequest(as(null), bad)).status).toBe(400);
     expect((await post({ email: "bea@x.test", fullName: "Bea", answers: "not-an-object" })).status).toBe(400);
+    expect(sent.mails).toEqual([]);
+  });
+
+  it("the server decides the honeypot: a bot is thanked with 204, and nothing is stored or sent", async () => {
+    expect((await post({ ...apply(), honeypot: "555-0199" }, "203.0.113.21")).status).toBe(204);
+    expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 0 });
+    expect(sent.mails).toEqual([]);
+  });
+
+  it("refuses a forged application: a key the form never sends, or an answer it requires left out", async () => {
+    const forged = await post({ ...apply(), status: "approved" }, "203.0.113.22");
+    expect([forged.status, (await forged.json()).error]).toEqual([400, NOT_FROM_THE_FORM]);
+    const { signature: _s, ...unsigned } = apply().answers;
+    const missing = await post({ ...apply(), answers: unsigned }, "203.0.113.23");
+    expect([missing.status, (await missing.json()).error]).toEqual([400, "Please answer “Electronic signature”."]);
+    expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 0 });
     expect(sent.mails).toEqual([]);
   });
 

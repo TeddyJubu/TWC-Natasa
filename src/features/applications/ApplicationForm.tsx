@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Icon } from "@/app/layout/twc";
 import { useCopy } from "@/features/form-copy/use-copy";
-import { GUIDELINES, LIMITS, communityOptions, connectionOptions, eventOptions, heardOptions, industryOptions, parseApplication, supportOptions, type ApplicationInput, type Area } from "./schema";
+import { GUIDELINES, HONEYPOT, LIMITS, communityOptions, connectionOptions, eventOptions, heardOptions, industryOptions, parseApplication, supportOptions, type ApplicationInput, type Area } from "./schema";
 import { ApplicationProgress } from "./ApplicationProgress";
 import { FieldErrors, applyDraft, canStoreDrafts, clearDrafts, collectDraft, collectErrors, readDraft, saveDraft, type DraftValues, type FieldError } from "./form-state";
 import { Check, Choices, Field, Input, LongAnswer, Notice, Section, Select } from "./twc-fields";
@@ -31,15 +31,12 @@ export interface ApplicationFormProps {
   resettable?: boolean;
   /**
    * Called instead of showing the in-place confirmation (the live /join moves on to /join/thanks), with the email she
-   * applied with; a honeypot "success" passes none.
+   * applied with. The honeypot is sent with the rest; the server decides, and thanks a bot like anyone.
    */
-  onSent?: (email?: string) => void;
+  onSent?: (email: string) => void;
   /** The area she chose: its neighborhoods and its question. */
   area: Area;
 }
-
-/** Name of the hidden anti-spam field; deliberately not a real application field. */
-const HONEYPOT = "fax-number";
 
 /** `invalid`: the parser rejected the answers (clears on the next edit). `send`: the insert failed (offers Retry). */
 type Failure = { kind: "invalid" | "send"; message: string };
@@ -54,14 +51,12 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
   const [round, setRound] = React.useState(0);
   // A ref, not state: a second submit can arrive before the "sending" render lands.
   const inFlight = React.useRef(false);
-  const sent = (email?: string) => (onSent ? onSent(email) : setStatus("sent"));
+  const sent = (email: string) => (onSent ? onSent(email) : setStatus("sent"));
 
   // Submit and Retry both land here, so every attempt re-reads the current answers and re-runs validation.
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (inFlight.current) return;
-    // Honeypot: only bots fill the hidden field. They get the normal success state and nothing is saved.
-    if (new FormData(event.currentTarget).get(HONEYPOT)) return sent();
     const found = collectErrors(event.currentTarget);
     setErrors(found);
     if (found.length) {

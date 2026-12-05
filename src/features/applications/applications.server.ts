@@ -6,28 +6,35 @@ import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { appUrl, signupUrl } from "@/server/email";
 import { confirmFooter, confirmSubmitter, firstName, notifyAdmins, oneLine } from "@/server/notify";
-import { bad, isObject, str } from "@/server/validate";
-import { AREAS, isSigningDate } from "./schema";
+import { AccessError } from "@/server/guard";
+import { bad, isObject } from "@/server/validate";
+import { checkApplication, type ApplicationInput } from "./schema";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 
 export type Applicant = { email: string; fullName: string };
 
 export type Stored = Applicant & { answers: Record<string, unknown> };
 
-/** Stores the application; returns what was stored so the caller can act on it (the newsletter opt-in and admin alert). */
-export function submitApplication({ db, actor }: Ctx, input: unknown): Stored {
+/**
+ * Stores the application; returns what was stored so the caller can act on it (the newsletter opt-in and admin alert),
+ * or null for a filled honeypot, which is thanked like anyone and stores nothing. The form's own check
+ * (checkApplication) decides what is stored: its first problem is the 400's message.
+ */
+export function submitApplication({ db, actor }: Ctx, input: unknown): Stored | null {
   assertFormOpen(db, "application");
-  if (!isObject(input) || !isObject(input.answers)) throw bad("application");
-  const stored = { email: str(input.email, "email", 254), fullName: str(input.fullName, "name", 120), answers: input.answers };
-  const neighborhood = str(input.neighborhood ?? "", "neighborhood", 60);
-  // A page opened before areas existed sends none; any other value must be a real area.
-  const { area } = stored.answers;
-  if (area !== undefined && !AREAS.some((a) => a.name === area)) throw bad("area");
-  if (stored.answers.date !== undefined && !isSigningDate(stored.answers.date)) throw bad("date");
+  // Before the check: a bot that fills the hidden field learns nothing from a refusal either.
+  if (isObject(input) && typeof input.honeypot === "string" && input.honeypot.trim()) return null;
+  let checked: ApplicationInput;
+  try {
+    checked = checkApplication(input);
+  } catch (error) {
+    throw new AccessError((error as Error).message, 400);
+  }
+  const { email, fullName, neighborhood, answers } = checked;
   db.prepare("insert into applications (email, full_name, neighborhood, answers, user_id) values (?, ?, ?, ?, ?)").run(
-    stored.email, stored.fullName, neighborhood, JSON.stringify(stored.answers), actor?.id ?? null,
+    email, fullName, neighborhood, JSON.stringify(answers), actor?.id ?? null,
   );
-  return stored;
+  return { email, fullName, answers: answers as unknown as Record<string, unknown> };
 }
 
 /**
@@ -127,6 +134,7 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
       throw bad("application");
     }
     const stored = submitApplication(c, input);
+    if (!stored) return;
     await optInApplicant(c.db, stored);
     await alertApplication(c.db, stored);
     await confirmApplication(stored);
