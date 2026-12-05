@@ -1,43 +1,80 @@
 // Helpers for the server routes that take a request body (src/routes/api/{images,neighborhood-logos,applications,contact}.ts).
 import { PUBLIC } from "@/app/refusal";
+import { clientIpHeader } from "./config";
 import { codeFor } from "./errors";
 import { AccessError } from "./guard";
 
 /**
- * The visitor's address. The server sits behind Cloudflare → Caddy, so the socket address is always Caddy's:
- * cf-connecting-ip first, else the first x-forwarded-for entry, else "unknown" (one shared bucket).
+ * The visitor's address, from the one header the proxy in front sets (`clientIpHeader()`, config.ts:
+ * `cf-connecting-ip` unless CLIENT_IP_HEADER names another). No other header is read, so a sender can't pick the
+ * address they are counted under (audit A-05); without it, "unknown" (one shared bucket).
  */
 export function clientIp(headers: Headers): string {
-  return headers.get("cf-connecting-ip")?.trim() || headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  return headers.get(clientIpHeader())?.trim() || "unknown";
 }
 
-/** A rate limiter: `allow(key)` counts one request; `size` is how many keys it is holding. */
-export type Limiter = ((ip: string, now?: number) => boolean) & { readonly size: number };
+/** A limit's counts: `allow(client, resource?)` counts one request; `size` is how many keys it is holding. */
+export type Limiter = ((client: string, resource?: string, now?: number) => boolean) & { readonly size: number };
+
+export type LimitOptions = {
+  /** Requests one client may make to any one resource in the window (`allow(client, resource)`); `limit` if unset. */
+  perResource?: number;
+  /** Keys held at most (clients and client-resource pairs together). */
+  maxKeys?: number;
+  /**
+   * What a full map does once the expired keys are gone: `evict` drops the key heard from longest ago (an attacker
+   * filling the map frees an old count), `refuse` counts no new key until one expires (nobody new gets in).
+   */
+  whenFull?: "evict" | "refuse";
+};
+
+/** The longest client or resource a limiter keeps; anything longer is cut, so a key can't be made to hold a body. */
+const MAX_KEY = 200;
 
 /**
- * A per-client-IP limit: the returned `allow(ip)` is true while `ip` has made fewer than `limit` requests in the
- * last `windowMs` (and counts this one). Each endpoint makes its own, so the counts are separate. Once it holds
- * `maxKeys` keys it drops every key with nothing left in the window, so rotating addresses can't grow it forever.
+ * The one rate limit (audit A-13). `allow(client)` is true while the client has made fewer than `limit` requests in
+ * the last `windowMs` (and counts this one). `allow(client, resource)` counts against that same per-client limit
+ * first, so changing the resource (an event id, a form) never earns more tries, then against `perResource` for
+ * that client and resource. Each endpoint makes its own, so counts are separate. Validate a resource before it is
+ * counted; a malformed one should be refused before it reaches here.
  */
-export function rateLimit(limit: number, windowMs: number, maxKeys = 10_000): Limiter {
-  // ponytail: in-memory, per process — the server is one process. Restarting it resets the counts; move this to
-  // SQLite (or Caddy) if it ever runs as several processes.
+export function rateLimit(limit: number, windowMs: number, options: LimitOptions = {}): Limiter {
+  // ponytail: in-memory, per process — the server is one process. Restarting it resets the counts; the ceilings that
+  // must outlive a restart (wrong PINs, failed sign-ins) are in SQLite (ceilings.ts).
+  const { perResource = limit, maxKeys = 10_000, whenFull = "evict" } = options;
+  // A request with a resource holds two keys at once; fewer would let one evict the other in the same call.
+  if (maxKeys < 2) throw new Error("rateLimit: maxKeys must be at least 2");
+  // Insertion order is last-heard order: a key is deleted and set again on every request.
   const recent = new Map<string, number[]>();
   // The next size that triggers a sweep: at least maxKeys, and twice what a sweep kept, so a full window of live
   // keys isn't swept on every request.
   let sweepAt = maxKeys;
-  const allow = (ip: string, now = Date.now()) => {
-    if (recent.size >= sweepAt) {
+  const room = (now: number): boolean => {
+    // A limiter that refuses when full sweeps every time it is, so an expired key never keeps someone out.
+    if (recent.size >= sweepAt || (whenFull === "refuse" && recent.size >= maxKeys)) {
       for (const [key, times] of recent) if (now - times[times.length - 1] >= windowMs) recent.delete(key);
       sweepAt = Math.max(maxKeys, recent.size * 2);
     }
-    const kept = (recent.get(ip) ?? []).filter((t) => now - t < windowMs);
-    if (kept.length >= limit) {
-      recent.set(ip, kept);
+    if (recent.size < maxKeys) return true;
+    if (whenFull === "refuse") return false;
+    recent.delete(recent.keys().next().value as string);
+    return true;
+  };
+  const count = (key: string, max: number, now: number): boolean => {
+    const kept = (recent.get(key) ?? []).filter((t) => now - t < windowMs);
+    if (!recent.has(key) && !room(now)) return false;
+    recent.delete(key);
+    if (kept.length >= max) {
+      recent.set(key, kept);
       return false;
     }
-    recent.set(ip, [...kept, now]);
+    recent.set(key, [...kept, now]);
     return true;
+  };
+  const allow = (client: string, resource?: string, now = Date.now()) => {
+    const who = client.slice(0, MAX_KEY);
+    if (!count(who, limit, now)) return false;
+    return resource === undefined || count(`${who}\n${resource.slice(0, MAX_KEY)}`, perResource, now);
   };
   return Object.defineProperty(allow, "size", { get: () => recent.size }) as Limiter;
 }
