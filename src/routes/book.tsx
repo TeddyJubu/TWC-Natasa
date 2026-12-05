@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { EventTypeList } from "@/features/cal/booking-ui";
+import { businessParam } from "@/features/cal/event-state";
 import { calEventTypesQuery } from "@/features/cal/queries";
 import type { PublicEventType } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
@@ -11,7 +12,7 @@ type Search = { business?: string };
 
 export const Route = createFileRoute("/book")({
   validateSearch: (raw: Record<string, unknown>): Search =>
-    typeof raw.business === "string" && raw.business ? { business: raw.business.slice(0, 80) } : {},
+    ({ business: businessParam(raw.business) }),
   loaderDeps: ({ search }) => ({ business: search.business }),
   loader: ({ context, deps }): Promise<PublicEventType[] | undefined> =>
     context.queryClient.ensureQueryData(calEventTypesQuery(deps.business)).catch(() => undefined),

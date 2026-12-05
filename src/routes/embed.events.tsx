@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { EventsSkeleton, EventsWidget } from "@/features/cal/events-ui";
+import { businessParam, categoryParam } from "@/features/cal/event-state";
 import { calEventsQuery } from "@/features/cal/queries";
 import type { EventList } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
@@ -11,8 +12,8 @@ const params = (s: Search) => ({ tab: "upcoming" as const, take: 5, ...s });
 // A bare list for framing. The CSP's frame-ancestors stays 'self' until a partner site is named.
 export const Route = createFileRoute("/embed/events")({
   validateSearch: (raw: Record<string, unknown>): Search => ({
-    ...(typeof raw.category === "string" && raw.category ? { category: raw.category.slice(0, 80) } : {}),
-    ...(typeof raw.business === "string" && raw.business ? { business: raw.business.slice(0, 80) } : {}),
+    category: categoryParam(raw.category),
+    business: businessParam(raw.business),
   }),
   loaderDeps: ({ search }) => search,
   loader: ({ context, deps }): Promise<EventList | undefined> =>

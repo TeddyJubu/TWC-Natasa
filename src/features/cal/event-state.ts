@@ -1,5 +1,5 @@
 // The public gatherings pages' URL state and small event rules, shared by their components.
-import { dayKey, monthKey } from "./time";
+import { dayKey, isMonth, monthKey } from "./time";
 import type { CalEvent } from "./types";
 
 export type GatheringsView = "grid" | "list" | "calendar";
@@ -7,18 +7,25 @@ export type GatheringsSearch = { tab?: "past"; view?: "list" | "calendar"; categ
 
 const short = (value: unknown, max: number) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined);
 
-/** The page's state lives in the URL; a default is left out so the plain address stays plain. */
+/**
+ * The page's state lives in the URL; a default is left out so the plain address stays plain. Every key comes back,
+ * undefined when its value is bad: the router lays this over the raw search, so a key left out would keep the bad
+ * value (audit A-43).
+ */
 export function parseGatheringsSearch(raw: Record<string, unknown>): GatheringsSearch {
-  const month = typeof raw.month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(raw.month) ? raw.month : undefined;
   return {
-    ...(raw.tab === "past" ? { tab: "past" as const } : {}),
-    ...(raw.view === "list" || raw.view === "calendar" ? { view: raw.view } : {}),
-    ...(short(raw.category, 80) ? { category: short(raw.category, 80) } : {}),
-    ...(month ? { month } : {}),
-    ...(short(raw.q, 100) ? { q: short(raw.q, 100) } : {}),
-    ...(short(raw.business, 80) ? { business: short(raw.business, 80) } : {}),
+    tab: raw.tab === "past" ? "past" : undefined,
+    view: raw.view === "list" || raw.view === "calendar" ? raw.view : undefined,
+    category: categoryParam(raw.category),
+    month: isMonth(raw.month) ? raw.month : undefined,
+    q: short(raw.q, 100),
+    business: businessParam(raw.business),
   };
 }
+/** A business slug from the address, or undefined: every event route reads it the same way. */
+export const businessParam = (value: unknown) => short(value, 80);
+/** A category from the address, trimmed, or undefined when blank. */
+export const categoryParam = (value: unknown) => short(value, 80);
 
 export const isEnded = (e: Pick<CalEvent, "endTime">) => Date.parse(e.endTime) <= Date.now();
 export const isFull = (e: Pick<CalEvent, "spotsLeft" | "capacity">) => e.capacity !== null && e.spotsLeft !== null && e.spotsLeft <= 0;

@@ -28,8 +28,8 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export const Route = createFileRoute("/_authenticated/calendar")({
   validateSearch: (raw: Record<string, unknown>): CalendarSearch => ({
-    ...(typeof raw.month === "string" && MONTH.test(raw.month) ? { month: raw.month } : {}),
-    ...(typeof raw.category === "string" && raw.category.trim() ? { category: raw.category.trim().slice(0, 80) } : {}),
+    month: typeof raw.month === "string" && MONTH.test(raw.month) ? raw.month : undefined,
+    category: typeof raw.category === "string" && raw.category.trim() ? raw.category.trim().slice(0, 80) : undefined,
   }),
   head: () => ({
     meta: [

@@ -23,9 +23,8 @@ describe("/events with a bad value in the address", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/january/i);
   });
 
-  // Fails today: "abc" is dropped by validateSearch but survives into loaderDeps, and the calendar's month helpers
-  // throw on it (on the server, a 500). E-16 makes the helpers total and validateSearch return every key.
-  it.fails("?month=abc opens the calendar on its own month instead of the error page (A-43)", async () => {
+  // validateSearch hands "abc" back as undefined, so it never reaches loaderDeps, and the month helpers are total (E-16).
+  it("?month=abc opens the calendar on its own month instead of the error page (A-43)", async () => {
     await openApp("/events?view=calendar&month=abc");
     expect(errorPage()).toBeNull();
   });
