@@ -454,7 +454,8 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
 
   for (const [what, make] of [
     ["a symbolic link outside node_modules", `ln -s ${"${TWC_OUTSIDE}"} dist/client/assets/escape`],
-    ["a second hard link to a file", `ln ${"${TWC_OUTSIDE}"}/secret dist/client/assets/secret.js`],
+    ["a hard link to a file outside it", `ln ${"${TWC_OUTSIDE}"}/secret dist/client/assets/secret.js`],
+    ["a hard link to a file outside it, beside one inside", `ln ${"${TWC_OUTSIDE}"}/secret dist/client/assets/a.js && ln dist/client/assets/a.js dist/client/assets/b.js`],
   ]) {
     it(`refuses a release the gate left holding ${what}, before root writes into it`, () => {
       const outside = join(dir, "outside");
@@ -474,6 +475,15 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(calls("systemctl")).toEqual([]);
     });
   }
+
+  it("keeps a release whose hard links all lie inside it, as esbuild's install leaves its binary", () => {
+    // esbuild's install.js links bin/esbuild to the platform package's binary (seen on the server with drizzle-kit's copy).
+    const pair = ["mkdir -p node_modules/esbuild/bin node_modules/@esbuild/linux-x64/bin", "echo binary > node_modules/@esbuild/linux-x64/bin/esbuild", "ln node_modules/@esbuild/linux-x64/bin/esbuild node_modules/esbuild/bin/esbuild"].join(" && ");
+    const r = deploy({ bun: `case "$*" in install*) ${pair} ;; esac` })();
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain(`deployed ${SHA}`);
+    expect(log("alert")).toBe("");
+  });
 
   it("refuses a build user that is in a group of the app's, before cloning anything", () => {
     const go = deploy();
