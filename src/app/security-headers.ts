@@ -42,10 +42,10 @@ export const SECURITY_HEADERS = {
   "Strict-Transport-Security": "max-age=31536000",
 } as const;
 
-/** Adds any of `extra` the response doesn't already set. */
-function addHeaders(response: Response, extra: Record<string, string>): Response {
+/** Adds any of `extra` the response doesn't already set, or with `replace`, sets them whatever it set. */
+function addHeaders(response: Response, extra: Record<string, string>, replace = false): Response {
   const apply = (headers: Headers) => {
-    for (const [name, value] of Object.entries(extra)) if (!headers.has(name)) headers.set(name, value);
+    for (const [name, value] of Object.entries(extra)) if (replace || !headers.has(name)) headers.set(name, value);
   };
   try {
     apply(response.headers);
@@ -70,8 +70,18 @@ export function withSecurityHeaders(response: Response): Response {
 const SIGNED_IN_PAGES = /^\/(account|directory|feed|calendar|admin)(\/|$)/i;
 export const isSignedInPage = (pathname: string) => SIGNED_IN_PAGES.test(pathname);
 
-// A manage link holds a private booking id, and member pages are members-only (owner decision, 2026-11-24): never indexed.
-const PRIVATE_PAGES = /^\/(booking|members)(\/|$)/i;
+// A manage link holds a private booking id, member pages are members-only (owner decision, 2026-11-24), and a review or
+// Spotlight link's token opens one member's prefilled form: never indexed. The header, not a robots.txt Disallow, which
+// would keep a crawler from ever reading it (audit A-61).
+const PRIVATE_PAGES = /^\/(booking|members|review|spotlight)(\/|$)/i;
+
+/**
+ * Never kept by a browser or anything between: every server-function answer (each can carry one person's data and is
+ * read by a GET a cache could keep) and the pages above, whose HTML holds one person's record or a token's form.
+ * Set over whatever the response said, so no default and no later edit makes one of them cacheable.
+ */
+export const PRIVATE_NO_STORE = "private, no-store";
+export const isNoStore = (pathname: string, handlerType: string) => handlerType === "serverFn" || PRIVATE_PAGES.test(pathname);
 
 /** A fresh base64 nonce: 128 random bits. */
 export function createNonce(): string {
@@ -82,7 +92,7 @@ export function createNonce(): string {
 /** What a server-function request that failed outside its function says: the words publicError() gives a failed one. */
 export const FUNCTION_FAILED = "Something went wrong. Please try again.";
 const plain = (status: number, text: string) =>
-  new Response(text, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+  new Response(text, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": PRIVATE_NO_STORE } });
 const oneLine = (error: Error) => `${error.name}: ${error.message}`.replace(/\s+/g, " ").slice(0, 200);
 
 /**
@@ -116,5 +126,6 @@ export const securityHeadersMiddleware = createMiddleware().server(async ({ requ
   }
   if (handlerType === "router") response = addHeaders(response, { "Content-Security-Policy": contentSecurityPolicy({ nonce, inline: import.meta.env.DEV }) });
   response = withSecurityHeaders(response);
+  if (isNoStore(pathname, handlerType)) response = addHeaders(response, { "Cache-Control": PRIVATE_NO_STORE }, true);
   return { ...result, response: isSignedInPage(pathname) || PRIVATE_PAGES.test(pathname) ? addHeaders(response, { "X-Robots-Tag": "noindex" }) : response };
 });

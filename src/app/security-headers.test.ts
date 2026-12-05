@@ -30,7 +30,7 @@ describe("a server-function request that fails outside its function", () => {
     expect(res.status).toBe(status);
     expect(await res.text()).toBe(text);
     expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
-    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect(res.headers.has("x-tss-serialized")).toBe(false);
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(res.headers.get(name)).toBe(value);
   };
@@ -233,6 +233,31 @@ describe("security headers", () => {
       const res = responseOf(await run(securityHeadersMiddleware, new Request(`https://example.com${path}`), "router"));
       expect(res.headers.get("X-Robots-Tag"), path).toBe("noindex");
     }
+  });
+
+  it("mark the personal links' pages noindex in a header, since robots.txt no longer hides them", async () => {
+    for (const path of ["/review", "/spotlight", "/Review", "/spotlight/"]) {
+      const res = responseOf(await run(securityHeadersMiddleware, new Request(`https://example.com${path}?t=abc`), "router"));
+      expect(res.headers.get("X-Robots-Tag"), path).toBe("noindex");
+    }
+    for (const path of ["/reviews", "/spotlights", "/about"]) {
+      expect(responseOf(await run(securityHeadersMiddleware, new Request(`https://example.com${path}`), "router")).headers.get("X-Robots-Tag"), path).toBeNull();
+    }
+  });
+
+  it("let nothing keep a server-function answer, a token page or a member's page, whatever the response said", async () => {
+    const cacheable = () => new Response("{}", { headers: { "Cache-Control": "public, max-age=600" } });
+    const fn = responseOf(await run(securityHeadersMiddleware, new Request("https://example.com/_serverFn/abc"), "serverFn", cacheable()));
+    expect(fn.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(responseOf(await run(securityHeadersMiddleware, new Request("https://example.com/_serverFn/abc"), "serverFn")).headers.get("Cache-Control")).toBe("private, no-store");
+    for (const path of ["/review?t=abc", "/spotlight?t=abc", "/members/rosa-diaz-12", "/Members/rosa-diaz-12", "/booking/abc123"]) {
+      const res = responseOf(await run(securityHeadersMiddleware, new Request(`https://example.com${path}`), "router", cacheable()));
+      expect(res.headers.get("Cache-Control"), path).toBe("private, no-store");
+    }
+    // An ordinary page keeps whatever its route said.
+    const page = responseOf(await run(securityHeadersMiddleware, new Request("https://example.com/events"), "router", cacheable()));
+    expect(page.headers.get("Cache-Control")).toBe("public, max-age=600");
+    expect(responseOf(await run(securityHeadersMiddleware, new Request("https://example.com/about"), "router")).headers.get("Cache-Control")).toBeNull();
   });
 
   it("keep a header a route already set", () => {

@@ -108,6 +108,45 @@ describe("the built server", () => {
     expect(response.headers.get("x-robots-tag")).toBe("noindex");
   });
 
+  // Audit A-61 (task S-7): what carries one person's data is never kept by a browser or a cache in between, and the
+  // personal links' pages say noindex themselves instead of hiding behind robots.txt.
+  describe("private answers", () => {
+    it.each(["/review?t=not-a-real-token", "/spotlight?t=not-a-real-token"])("%s is never stored and never indexed", async (path) => {
+      const response = await request(server, path);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex");
+      expectSecurityHeaders(response);
+    });
+
+    it.each(["/members/nobody-12", "/booking/not-a-booking"])("%s is never stored", async (path) => {
+      const response = await request(server, path);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex");
+    });
+
+    it("no server-function answer is stored: a result, and a call that names no function", async () => {
+      const result = await request(server, "/_serverFn/open-applicantFn", { headers: SERVER_FN });
+      expect(result.status).toBe(200);
+      expect(result.headers.get("cache-control")).toBe("private, no-store");
+      const failed = await request(server, "/_serverFn/not-a-function", { headers: SERVER_FN });
+      expect(failed.status).toBeGreaterThanOrEqual(400);
+      expect(failed.headers.get("cache-control")).toBe("private, no-store");
+    });
+
+    it("an ordinary page is not made private", async () => {
+      const response = await request(server, "/about");
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control") ?? "").not.toContain("private");
+      expect(response.headers.get("x-robots-tag")).toBeNull();
+    });
+
+    it("robots.txt no longer hides the personal links' pages, so a crawler can read their noindex", async () => {
+      const robots = await (await request(server, "/robots.txt")).text();
+      expect(robots).not.toMatch(/^Disallow: \/(review|spotlight)\b/m);
+      expect(robots).toMatch(/^Disallow: \/_serverFn\/$/m);
+    });
+  });
+
   it("answers 404 for media that is not there or not in a bucket", async () => {
     expect((await request(server, "/media/avatars/nobody/avatar.jpg")).status).toBe(404);
     expect((await request(server, "/media/no-such-bucket/file.png")).status).toBe(404);
