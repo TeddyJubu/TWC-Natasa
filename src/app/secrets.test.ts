@@ -89,6 +89,14 @@ describe("tracked files", () => {
     expect(hits).toEqual([]);
   });
 
+  // An argument list is readable by every user on the server while the command runs; the environment is not.
+  it("README never passes a secret as an argument of sudo or env", () => {
+    const asArgument = new RegExp(`\\b(?:sudo|env)\\b[^\\n]*\\b(?:${SECRET_NAMES})=`);
+    expect(readFileSync("README.md", "utf8").split("\n").filter((line) => asArgument.test(line))).toEqual([]);
+    expect(asArgument.test(`sudo -u www-data env DATA_DIR=/data ${AUTH}=<a secret> node server.mjs`)).toBe(true);
+    expect(asArgument.test(`sudo --preserve-env=${AUTH} -u www-data env DATA_DIR=/data node server.mjs`)).toBe(false);
+  });
+
   it(".env holds only public VITE_ values", () => {
     const names = readFileSync(".env", "utf8").split("\n").filter((l) => /^\s*[A-Z_]+=/.test(l)).map((l) => l.split("=")[0].trim());
     expect(names.filter((n) => !n.startsWith("VITE_"))).toEqual([]);

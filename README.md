@@ -227,15 +227,26 @@ On the VPS (as the service user, so uploads and cache belong to it; the live ser
 ```sh
 sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-demo-$(date +%F).db'"
 cd /opt/twc-natasa
-sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data DEMO_PASSWORD='<a password>' \
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
   node --experimental-strip-types scripts/seed-demo.ts --confirm            # add --dry-run to see the plan first
+```
+
+It prints a random password for the demo accounts once, on your terminal. To choose the password yourself, hand it over
+in the environment, never as an argument: written after `env` or as `--password`, it would sit in the server's process
+list, readable by every user there, for as long as the script runs.
+
+```sh
+read -rs DEMO_PASSWORD && export DEMO_PASSWORD        # type it; nothing is echoed, nothing reaches an argument list
+sudo --preserve-env=DEMO_PASSWORD -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
+  node --experimental-strip-types scripts/seed-demo.ts --confirm
+unset DEMO_PASSWORD
 ```
 
 `--confirm` is required whenever the database holds a real account. It refuses to seed twice: `--remove` deletes every
 demo account, application, post, love, reply, session and upload folder (including anything a tester posted as a
 demo) and rewinds the catalogue numbers if no real member was numbered after them; `--reseed` does both in one go;
 `--check` prints the counts and exits 1 while any demo row is left. Admin activity rows testers created stay
-(append-only). Without `--password`/`DEMO_PASSWORD` it prints a random password once; never commit it or the cache.
+(append-only). Never commit the password or the cache. `--password` is for a local run only.
 
 Locally: `DATA_DIR=./.dev-data node --experimental-strip-types scripts/seed-demo.ts`.
 
