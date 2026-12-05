@@ -137,6 +137,25 @@ Who may read or write what is **not** in the database: it is the server function
 `src/server/guard.ts`. The database keeps integrity: foreign keys, CHECK constraints and the triggers that don't
 depend on who acts (see `0001_init.sql`).
 
+### Linking rows to accounts
+
+An application or an imported member record belongs to the verified account with the same address. The app links
+them when the account is made or verified, before an admin decides on the application, at each sign-in and after an import
+(`claimForAccount` in `src/features/members/claim.ts`). Rows that were left unlinked before that existed are linked
+at the member's next sign-in; `scripts/claim-accounts.ts` does it for everyone at once. It prints counts only, never a
+name or an address, and writes nothing without `--apply`. A pending profile becomes approved only where an admin's
+approval or the old site's member record is already on file; an approved or declined profile never moves. It sends
+no email.
+
+On the VPS, after the deploy that brings the script (the live server can keep running):
+
+```sh
+sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-claim-$(date +%F).db'"
+cd /opt/twc-natasa
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/claim-accounts.ts          # dry run: the counts
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/claim-accounts.ts --apply  # then a second run prints zeros
+```
+
 ## Hosting and deploy
 
 The site runs on our VPS (Ubuntu 24.04, Node 22): Caddy terminates TLS and proxies to the Node server at

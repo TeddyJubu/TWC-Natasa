@@ -9,7 +9,8 @@
  * <file>` override one source each (a `.json` array works too, e.g. scripts/fixtures/legacy-*.json). A file missing
  * from `--dir` is skipped with a note. `--db` defaults to ${DATA_DIR:-./data}/twc.db.
  * `--dry-run` prints the report and changes nothing. Re-running imports only what is new. Prints counts, never
- * row contents. Back the database up first (README: sqlite3 … ".backup").
+ * row contents. A verified account that already exists is given its imported rows at the end of the import
+ * (claimAll in src/features/members/claim.ts; scripts/claim-accounts.ts prints those counts on their own). Back the database up first (README: sqlite3 … ".backup").
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
