@@ -91,7 +91,7 @@ export function migrate(db: DB, dir = MIGRATIONS_DIR): void {
 }
 
 function apply(db: DB, m: Migration): void {
-  const keysOff = m.sql.startsWith(FOREIGN_KEYS_OFF);
+  const keysOff = m.sql.replace(/^\uFEFF/, "").startsWith(FOREIGN_KEYS_OFF);
   const keysWereOn = (db.prepare("pragma foreign_keys").get() as { foreign_keys: number }).foreign_keys === 1;
   if (keysOff) db.exec("pragma foreign_keys = off");
   try {

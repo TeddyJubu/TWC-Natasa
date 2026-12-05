@@ -133,6 +133,19 @@ alter table parent_new rename to parent;`);
     expect(version(db)).toBe(LAST + 1);
   });
 
+  it("reads the foreign-keys-off line after a byte-order mark too", () => {
+    const db = openDb(":memory:");
+    const dir = folder();
+    db.exec("create table parent (id integer primary key); create table child (parent_id integer not null references parent (id) on delete cascade); insert into parent values (1); insert into child values (1);");
+    writeFileSync(join(dir, `${next()}_rebuild.sql`), `\uFEFF${FOREIGN_KEYS_OFF}
+create table parent_new (id integer primary key);
+insert into parent_new (id) select id from parent;
+drop table parent;
+alter table parent_new rename to parent;`);
+    migrate(db, dir);
+    expect(db.prepare("select count(*) as n from child").get()).toEqual({ n: 1 });
+  });
+
   it("rolls back a foreign-keys-off file that leaves a broken key, and turns the keys back on", () => {
     const db = openDb(":memory:");
     const dir = folder();
