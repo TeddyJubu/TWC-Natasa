@@ -248,6 +248,27 @@ describe("withBodyLimit", () => {
   const chunkedPost = (path: string, size: number, headers: Record<string, string> = {}) =>
     new Request(`https://club.test${path}`, { method: "POST", body: stream(size), headers, duplex: "half" } as RequestInit);
 
+  it("reads the rest of a body past its limit and drops it, never cancelling it, so the 413 is not raced by a reset", async () => {
+    const chunk = new Uint8Array(64 * 1024);
+    let sent = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent >= 2 * MB) return controller.close();
+        sent += chunk.length;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const limited = withBodyLimit(new Request("https://club.test/api/auth/sign-in/email", { method: "POST", body, duplex: "half" } as RequestInit));
+    await expect(limited.request.arrayBuffer()).rejects.toMatchObject({ status: 413 });
+    expect(limited.tooLarge()).toBe(true);
+    await vi.waitFor(() => expect(sent).toBe(2 * MB));
+    expect(cancelled).toBe(false);
+  });
+
   it("reads a request without a body as one without a body", async () => {
     const limited = withBodyLimit(new Request("https://club.test/about"));
     expect(limited.request.body).toBeNull();
