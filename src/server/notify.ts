@@ -36,8 +36,9 @@ export function adminAddresses(db: DB): string[] {
 export async function notifyAdmins(db: DB, { subject, text }: Pick<Email, "subject" | "text">): Promise<boolean> {
   const to = adminAddresses(db);
   const results = await Promise.all(to.map((address) => sendEmail({ to: address, subject, text })));
-  // The server log is the only place a lost alert shows up.
-  results.forEach((r, i) => { if (!r.sent) console.warn(`[notify] admin alert to ${to[i]} not sent (${r.reason})`); });
+  // The server log is the only place a lost alert shows up. It says which of the recipients and the reason code,
+  // never the address: the journal is not where an admin's address is kept.
+  results.forEach((r, i) => { if (!r.sent) console.warn(`[notify] admin alert not sent (${r.reason}): recipient ${i + 1} of ${to.length}`); });
   return results.some((r) => r.sent);
 }
 

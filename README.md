@@ -227,7 +227,7 @@ On the VPS (as the service user, so uploads and cache belong to it; the live ser
 ```sh
 sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-demo-$(date +%F).db'"
 cd /opt/twc-natasa
-sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data DEMO_PASSWORD='…' \
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data DEMO_PASSWORD='<a password>' \
   node --experimental-strip-types scripts/seed-demo.ts --confirm            # add --dry-run to see the plan first
 ```
 

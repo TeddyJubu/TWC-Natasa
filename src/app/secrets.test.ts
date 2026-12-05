@@ -1,13 +1,16 @@
 // Secret guard: `.env` stays tracked because the server builds `main` with its public VITE_ values, so nothing
 // tracked may ever hold a server secret. Real secrets go in the server's environment or .env.local (gitignored).
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const SECRET_NAMES = "BETTER_AUTH_SECRET|CF_EMAIL_API_TOKEN|GOOGLE_CLIENT_SECRET|BEEHIIV_API_KEY|CAL_API_KEY|CAL_ACCOUNTS|SECRET_ACCESS_KEY|secret_access_key";
+// The last six: the preview PIN (under both names it is passed by), the assistant's shared secret and model key,
+// the demo accounts' password and Cal's database password.
+const SECRET_NAMES = "BETTER_AUTH_SECRET|CF_EMAIL_API_TOKEN|GOOGLE_CLIENT_SECRET|BEEHIIV_API_KEY|CAL_API_KEY|CAL_ACCOUNTS|SECRET_ACCESS_KEY|secret_access_key|SITE_PIN|SMOKE_PIN|EVE_SHARED_SECRET|ANTHROPIC_API_KEY|DEMO_PASSWORD|POSTGRES_PASSWORD";
 // A value assigned to a secret name in any env/YAML/JSON/TOML/shell form (`KEY=v`, `KEY: v`, `"KEY": "v"`).
-// Not a value: empty, `$VAR`/`${VAR}`, `<placeholder>`, `process.env…` reads, `: string` type annotations, a comment.
-const SECRET_VALUE = new RegExp(`(?:${SECRET_NAMES})["']?[ \\t]*[:=][ \\t]*["']?(?![\\s$<"'#]|process\\b|string\\b)[^\\s"'#$<]`);
+// Not a value: empty, `$VAR`/`${VAR}`, `<placeholder>`, `process.env…` reads, `: string` type annotations, a comment,
+// and the `?message}` of a shell or compose `${NAME:?message}`, which only requires the variable.
+const SECRET_VALUE = new RegExp(`(?:${SECRET_NAMES})["']?[ \\t]*[:=][ \\t]*["']?(?![\\s$<"'#]|process\\b|string\\b|\\?[^}\\n]*\\})[^\\s"'#$<]`);
 
 /** True when `text` assigns a value to a server secret. */
 export const hasSecret = (text: string) => SECRET_VALUE.test(text);
@@ -33,7 +36,43 @@ describe("hasSecret", () => {
     ["a placeholder", `${GOOGLE}=<your secret>`],
     ["a type declaration", `interface Env { ${EMAIL}: string; ${AUTH}?: string }`],
     ["a commented-out example with no value", `# ${GOOGLE}=                      # secret`],
+    ["a compose file requiring the variable", `environment:\n  ${AUTH}: \${${AUTH}:?}\n  ${EMAIL}: \${${EMAIL}:?set it in .env}`],
   ])("ignores %s", (_, text) => expect(hasSecret(text)).toBe(false));
+
+  it("still flags a default written into an expansion", () => {
+    expect(hasSecret(`${AUTH}: \${${AUTH}:-hunter2}`)).toBe(true);
+  });
+});
+
+describe("the guard's names", () => {
+  const names = SECRET_NAMES.split("|");
+
+  it.each(names)("flag a value assigned to %s", (name) => {
+    expect(hasSecret(`${name}=abc123`)).toBe(true);
+    expect(hasSecret(`"${name}": "abc123"`)).toBe(true);
+    expect(hasSecret(`${name}=`)).toBe(false);
+  });
+
+  it("include the preview PIN, the assistant's secret, the model key, the demo password and Cal's database password", () => {
+    expect(names).toEqual(expect.arrayContaining(["SITE_PIN", "SMOKE_PIN", "EVE_SHARED_SECRET", "ANTHROPIC_API_KEY", "DEMO_PASSWORD", "POSTGRES_PASSWORD"]));
+  });
+
+  // So the next secret the code learns to read can't be left out: every environment name read in the app, its
+  // scripts and the assistant that is named like a secret is one the guard knows.
+  it("cover every secret-like environment name the code reads", () => {
+    const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return entry.name === "node_modules" || entry.name === "generated" ? [] : sources(path);
+      return /\.(ts|tsx|mjs)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+    });
+    const read = /(?:process\.env|\benv)(?:\.|\[["']|\(["'])([A-Z][A-Z0-9_]*)/g;
+    const secretLike = /(?:SECRET|TOKEN|PASSWORD|_KEY|_PIN|ACCOUNTS)$/;
+    const found = new Set<string>();
+    for (const file of [...sources("src"), ...sources("scripts"), ...sources("eve/agent"), "server.mjs"])
+      for (const match of readFileSync(file, "utf8").matchAll(read)) if (secretLike.test(match[1])) found.add(match[1]);
+    expect([...found]).toEqual(expect.arrayContaining(["BETTER_AUTH_SECRET", "SITE_PIN", "EVE_SHARED_SECRET", "DEMO_PASSWORD"]));
+    expect([...found].filter((name) => !names.includes(name))).toEqual([]);
+  });
 });
 
 describe("tracked files", () => {
