@@ -270,7 +270,7 @@ function neighborhoodFields(input: unknown, withSlug: boolean) {
 export function createNeighborhood({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
   const n = neighborhoodFields(input, true);
-  db.prepare("insert into neighborhoods (slug, name, color, sort_order) values (?, ?, ?, ?)").run(n.slug!, n.name, n.color, n.sort_order);
+  db.prepare("insert into neighborhoods (slug, name, color, sort_order, active) values (?, ?, ?, ?, ?)").run(n.slug!, n.name, n.color, n.sort_order, n.active ? 1 : 0);
 }
 
 /**
