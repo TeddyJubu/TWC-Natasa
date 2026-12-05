@@ -1,0 +1,236 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openDb, type DB } from "@/server/db";
+import { adminEvent, adminEvents, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
+import { EVENT_CHANGED } from "./types";
+
+// Audit A-03: a save replaced the whole event, so a field that wasn't sent was erased and one sent from an older copy
+// was put back. A change is now laid over the stored event, and names the version it was loaded at.
+
+const { send } = vi.hoisted(() => ({ send: vi.fn() }));
+vi.mock("@/server/email", async (original) => ({ ...(await original<typeof import("@/server/email")>()), sendEmail: send }));
+
+const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+const COVER = "https://images.example/supper.jpg";
+const stored = (): RawEvent => ({
+  uid: "e1", slug: "supper", title: "Supper club", description: "Bring a dish", category: "Supper", coverImageUrl: COVER, startTime: future(2), endTime: future(2.1),
+  timeZone: "America/New_York", location: "The loft", capacity: 10, status: "SCHEDULED", host: { name: "Host", username: "twc" },
+  goingCount: 1, maybeCount: 0, spotsLeft: 9, attendees: [], hidden: false, showAttendees: false,
+});
+const RSVPS = [{ uid: "r1", name: "Ana Diaz", email: "ana@x.test", status: "GOING", plusOnes: 0, note: null, updatedAt: "" }];
+const ADMIN = "00000000-0000-4000-8000-0000000000ad";
+
+let db: DB;
+/** The event as the fake Cal has it, every body it was sent, and what it answers a write with. */
+let current: RawEvent;
+let patches: Record<string, unknown>[];
+let patchStatus: number;
+/** When set, Cal holds a PATCH until it resolves. */
+let patchGate: Promise<void> | null;
+const ctx = () => ({ db, actor: { id: ADMIN, email: "a@x.test" } });
+const row = () => db.prepare("select version, members_only from event_settings where event_uid = 'e1'").get();
+const settled = () => new Promise((r) => setTimeout(r, 0));
+
+beforeEach(() => {
+  send.mockReset().mockResolvedValue({ sent: true });
+  vi.stubEnv("CAL_API_KEY", "secret-test-key");
+  vi.stubEnv("CAL_API_URL", "http://cal.test");
+  vi.stubEnv("APP_URL", "https://club.test");
+  clearCalCache();
+  db = openDb(":memory:");
+  const now = new Date().toISOString();
+  db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'A', 'a@x.test', 1, ?, ?)`).run(ADMIN, now, now);
+  db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+  current = stored();
+  patches = [];
+  patchStatus = 200;
+  patchGate = null;
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    const ok = (data: unknown) => Response.json({ status: "success", data });
+    if (url.pathname.endsWith("/rsvps")) return ok(RSVPS);
+    if (url.searchParams.has("period")) return ok(url.searchParams.get("period") === "upcoming" ? [current] : []);
+    if (url.pathname.endsWith("/missing")) return new Response("{}", { status: 404 });
+    if (init?.method === "PATCH") {
+      if (patchGate) await patchGate;
+      if (patchStatus !== 200) return new Response("down", { status: patchStatus });
+      patches.push(body);
+      current = { ...current, ...body };
+    }
+    if (init?.method === "POST") {
+      patches.push(body);
+      current = { ...stored(), description: null, category: null, coverImageUrl: null, location: null, capacity: null, ...body, uid: "fresh", slug: "fresh" };
+    }
+    return ok(current);
+  }));
+});
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); clearCalCache(); });
+
+describe("a change is laid over the stored event", () => {
+  it("leaves every field that wasn't sent as it is, and emails nobody about a place that didn't move", async () => {
+    // The audit's reproduction: a rename that carries a title, the times, the zone and who can see it, as a model sent it.
+    const rename = { title: "Supper club, renamed", startTime: current.startTime, endTime: current.endTime, timeZone: "America/New_York", visibility: "public" };
+    const saved = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: rename });
+    await settled();
+    expect(patches).toHaveLength(1);
+    expect(patches[0]).toMatchObject({
+      title: "Supper club, renamed", slug: "supper", description: "Bring a dish", category: "Supper", coverImageUrl: COVER,
+      location: "The loft", capacity: 10, showAttendees: false, hidden: false,
+    });
+    expect(saved).toMatchObject({ title: "Supper club, renamed", description: "Bring a dish", location: "The loft", capacity: 10, coverImageUrl: COVER, notified: 0 });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("changes one field when one is sent, and still sends Cal the whole record", async () => {
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { capacity: 12 } });
+    expect(patches[0]).toEqual({
+      title: "Supper club", slug: "supper", description: "Bring a dish", category: "Supper", coverImageUrl: COVER, startTime: current.startTime, endTime: current.endTime,
+      timeZone: "America/New_York", location: "The loft", capacity: 12, showAttendees: false, hidden: false,
+    });
+    const published = await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { visibility: "members" } });
+    expect(published).toMatchObject({ visibility: "members", capacity: 12, title: "Supper club", version: 2 });
+    expect(patches[1]).toMatchObject({ hidden: true, capacity: 12, description: "Bring a dish", location: "The loft" });
+    expect(row()).toEqual({ version: 2, members_only: 1 });
+  });
+
+  it("is laid over the event as Cal has it now, not as the page had it", async () => {
+    current = { ...current, location: "The garden" };
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Supper in the garden" } });
+    expect(patches[0]).toMatchObject({ title: "Supper in the garden", location: "The garden" });
+  });
+
+  it("clears a field only when it is sent empty: null clears, left out or undefined keeps", async () => {
+    const saved = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { description: null, capacity: null, category: undefined, coverImageUrl: "" } });
+    expect(patches[0]).toMatchObject({ description: null, capacity: null, coverImageUrl: null, category: "Supper", location: "The loft" });
+    expect(saved).toMatchObject({ description: null, capacity: null, category: "Supper" });
+  });
+
+  it("still checks the whole event, and takes no version for a change that is refused", async () => {
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { endTime: future(1) } })).rejects.toThrow(/end must be after the start/i);
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "" } })).rejects.toThrow(/title/i);
+    await expect(saveAdminEvent(ctx(), { uid: "missing", version: 0, event: { title: "Nothing" } })).rejects.toMatchObject({ status: 404 });
+    expect(patches).toEqual([]);
+    expect(db.prepare("select count(*) as n from event_settings").get()).toEqual({ n: 0 });
+  });
+
+  it("a new event still needs every required field, and starts at version 0", async () => {
+    await expect(saveAdminEvent(ctx(), { event: { title: "Brunch" } })).rejects.toThrow(/start|who can see it/i);
+    expect(patches).toEqual([]);
+    const made = await saveAdminEvent(ctx(), { event: { title: "Brunch", startTime: future(5), endTime: future(5.1), timeZone: "America/New_York", visibility: "link" } });
+    expect(made).toMatchObject({ uid: "fresh", version: 0 });
+    expect(patches[0]).toMatchObject({ title: "Brunch", description: null, location: null, capacity: null, hidden: true });
+  });
+});
+
+describe("a change names the version it was loaded at", () => {
+  const whole = (e: RawEvent, over: object) => ({
+    title: e.title, slug: e.slug, description: e.description, category: e.category, coverImageUrl: e.coverImageUrl, startTime: e.startTime, endTime: e.endTime,
+    timeZone: e.timeZone, location: e.location, capacity: e.capacity, visibility: "public", showAttendees: false, ...over,
+  });
+
+  it("two tabs: the second save from the older copy is refused, and nothing of it reaches Cal, the database or a guest", async () => {
+    const [first, second] = [await adminEvent(ctx(), { uid: "e1" }), await adminEvent(ctx(), { uid: "e1" })];
+    expect([first.version, second.version]).toEqual([0, 0]);
+    const saved = await saveAdminEvent(ctx(), { uid: "e1", version: first.version, event: whole(first, { title: "Supper club, first tab" }) });
+    expect(saved.version).toBe(1);
+    // The other tab still holds the old title; it moves the place and closes the event to members.
+    const stale = saveAdminEvent(ctx(), { uid: "e1", version: second.version, event: whole(second, { location: "Somewhere else", visibility: "members" }) });
+    await expect(stale).rejects.toMatchObject({ status: 409, code: "EVENT_CHANGED", message: EVENT_CHANGED });
+    await settled();
+    expect(patches).toHaveLength(1);
+    expect(current).toMatchObject({ title: "Supper club, first tab", location: "The loft" });
+    expect(row()).toEqual({ version: 1, members_only: 0 });
+    expect(send).not.toHaveBeenCalled();
+    // Loaded again, the same change goes through, over the first tab's title.
+    const again = await adminEvent(ctx(), { uid: "e1" });
+    expect(again).toMatchObject({ version: 1, title: "Supper club, first tab" });
+    expect((await saveAdminEvent(ctx(), { uid: "e1", version: again.version, event: { location: "Somewhere else" } })).version).toBe(2);
+    expect(current).toMatchObject({ title: "Supper club, first tab", location: "Somewhere else" });
+  });
+
+  it("two saves from the same copy at the same moment: one goes through", async () => {
+    const results = await Promise.allSettled([
+      saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "One" } }),
+      saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Two" } }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: { status: 409 } });
+    expect(patches).toHaveLength(1);
+    expect(row()).toMatchObject({ version: 1 });
+  });
+
+  it.each([["none", undefined], ["a later one", 5], ["text", "0"], ["a fraction", 0.5], ["null", null]])("refuses a change that names %s", async (_name, version) => {
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version, event: { title: "Renamed" } })).rejects.toMatchObject({ status: 409, message: EVENT_CHANGED });
+    expect(patches).toEqual([]);
+    expect(current.title).toBe("Supper club");
+    // A refused change writes nothing of its own either.
+    expect(db.prepare("select count(*) as n from event_settings").get()).toEqual({ n: 0 });
+  });
+
+  it.each([["text", "rename it"], ["a list", ["title"]], ["null", null], ["nothing", undefined]])("refuses a change whose fields are %s, before Cal is asked or a version taken", async (_name, event) => {
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event })).rejects.toMatchObject({ status: 400 });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(db.prepare("select count(*) as n from event_settings").get()).toEqual({ n: 0 });
+  });
+
+  it("a read of the event's page waits for a change that is on its way to Cal, so it never gets the new version with the old fields", async () => {
+    let release = () => {};
+    patchGate = new Promise<void>((resolve) => { release = resolve; });
+    const saving = saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Renamed", slug: "renamed" } });
+    await vi.waitFor(() => expect(row()).toMatchObject({ version: 1 }));
+    const reading = adminEvent(ctx(), { uid: "e1" });
+    await settled();
+    release();
+    expect(await reading).toMatchObject({ version: 1, title: "Renamed", slug: "renamed" });
+    await saving;
+    // A change that fails on the way lets the read through as well, with the fields that stand.
+    patchStatus = 502;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { title: "Never lands" } })).rejects.toMatchObject({ status: 503 });
+    expect(await adminEvent(ctx(), { uid: "e1" })).toMatchObject({ version: 2, title: "Renamed" });
+  });
+
+  it("the number only goes up: a save Cal refused keeps it, and the event read again can be saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    patchStatus = 502;
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Renamed" } })).rejects.toMatchObject({ status: 503 });
+    patchStatus = 200;
+    const read = await adminEvent(ctx(), { uid: "e1" });
+    expect(read).toMatchObject({ version: 1, title: "Supper club" });
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Renamed" } })).rejects.toMatchObject({ status: 409 });
+    expect((await saveAdminEvent(ctx(), { uid: "e1", version: read.version, event: { title: "Renamed" } })).version).toBe(2);
+  });
+
+  it("a save that was overtaken before it read the event back answers with what it wrote, under its own version", async () => {
+    // Another admin, who loaded the event after this save's change reached Cal, saves hers before this save reads it back.
+    const real = globalThis.fetch;
+    let overtake = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (overtake && (init?.method ?? "GET") === "GET") {
+        overtake = false;
+        await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { description: "Hers", capacity: 40, location: "Her place", slug: "her-address" } });
+      }
+      const response = await real(input, init);
+      if (init?.method === "PATCH" && patches.length === 1) overtake = true;
+      return response;
+    }));
+    const mine = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { description: "Mine", location: "My place" } });
+    expect(mine).toMatchObject({ version: 1, description: "Mine", capacity: 10, location: "My place", slug: "supper" });
+    expect(await adminEvent(ctx(), { uid: "e1" })).toMatchObject({ version: 2, description: "Hers", capacity: 40, location: "Her place", slug: "her-address" });
+    // The guest is told where the event is now, with a link that opens: never this save's superseded place or address.
+    await settled();
+    expect(send).toHaveBeenCalled();
+    for (const [mail] of send.mock.calls as [{ text: string }][]) {
+      expect(mail.text).toContain("Where: Her place");
+      expect(mail.text).toContain("https://club.test/events/her-address");
+      expect(mail.text).not.toContain("Where: My place");
+    }
+  });
+
+  it("the admin's list and the event's page both carry it", async () => {
+    expect((await adminEvents(ctx(), { tab: "upcoming" })).events[0].version).toBe(0);
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Renamed" } });
+    expect((await adminEvents(ctx(), { tab: "upcoming" })).events[0]).toMatchObject({ version: 1, title: "Renamed" });
+    expect((await adminEvent(ctx(), { uid: "e1" })).version).toBe(1);
+  });
+});

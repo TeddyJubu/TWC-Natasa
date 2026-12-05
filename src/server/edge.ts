@@ -1,7 +1,38 @@
-// What server.mjs does at the HTTP edge besides the security headers and the PIN gate: a permanent redirect off a
-// trailing slash, a year's immutable caching for the content-hashed files under /assets/, a UTF-8 charset on plain
+// What server.mjs does at the HTTP edge besides the security headers and the PIN gate: a size limit on every request
+// body before anything reads it, a permanent redirect off a trailing slash, a year's immutable caching for the content-hashed files under /assets/, a UTF-8 charset on plain
 // text files, and gzip for the app's own HTML, JSON and XML (srvx's static middleware already compresses static
 // files). Web APIs only, no secrets.
+
+const KB = 1024;
+const MB = 1024 * KB;
+/** The most a request may send: server functions, sign-in and every route without a line below. */
+export const BODY_LIMIT = MB;
+/** The upload routes (lower case: the router matches a path in any case), each at least what the route itself allows
+ * (it checks its own, tighter, limit after this one). */
+export const UPLOAD_LIMITS: Record<string, number> = {
+  "/api/images": 6 * MB,
+  "/api/neighborhood-logos": 6 * MB,
+  "/api/feed": 4 * 5 * MB + 64 * KB,
+};
+/** The largest of them: srvx's own ceiling on any body stream, whatever its headers said (`maxRequestBodySize`), and
+ * the only limit on a body that states no length. */
+export const MAX_BODY = Math.max(BODY_LIMIT, ...Object.values(UPLOAD_LIMITS));
+const refusal = (status: number, text: string) =>
+  new Response(text, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+
+/**
+ * A 413 for a body longer than its path allows, decided from Content-Length alone, so nothing is read or buffered; or
+ * null. Server functions and Better Auth's routes have no limit of their own. A body that states no length (chunked) is
+ * let through: what the proxies in front send for a member's upload hasn't been measured, and refusing one would be
+ * the worse failure. Only `MAX_BODY` holds it, so on those two it can be read up to that ceiling, past this function's
+ * megabyte; the body-taking routes refuse it themselves (`checkSize`).
+ */
+export function bodyLimit(request: Request): Response | null {
+  const stated = request.headers.get("content-length");
+  if (stated === null) return null;
+  const max = UPLOAD_LIMITS[new URL(request.url).pathname.toLowerCase()] ?? BODY_LIMIT;
+  return /^\d+$/.test(stated) && Number(stated) <= max ? null : refusal(413, "That’s too large to send.");
+}
 
 /** A 308 from `/about/?x=1` to `/about?x=1` for GET/HEAD page paths, or null. Never for /api or /media, and never a
  * path that would turn into a protocol-relative `//host` Location. */

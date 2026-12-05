@@ -40,9 +40,9 @@ import { reviewEntries } from "@/features/member-links/schema";
 import { spotlightEntries } from "@/features/member-links/spotlight";
 import { QuestionsEditor } from "@/features/forms/FormEditor";
 import { draftFromQuestions, questionsFromDraft, starterQuestions } from "@/features/forms/form-draft";
-import type { SaveAdminFormInput } from "@/features/forms/fns";
+import { untouched } from "@/features/forms/patch";
 import { BUILT_IN_COPIES } from "@/features/forms/built-in-copies";
-import { adminFormResponsesQuery, useDeleteAdminForm, useDownloadFormCsv, useSaveAdminForm, useSetFormOpen, type AdminForm } from "@/features/forms/queries";
+import { adminFormResponsesQuery, useCreateAdminForm, useDeleteAdminForm, useDownloadFormCsv, useSaveAdminForm, useSetFormOpen, type AdminForm } from "@/features/forms/queries";
 import { BUILT_IN, BUILT_IN_INFO, COPY_FIELDS, COPY_MAX, LONG_TEXT, isCopyForm, type BuiltIn, type CopyForm } from "@/features/form-copy/manifest";
 import { adminFormCopyQuery, useSaveFormCopy } from "@/features/form-copy/queries";
 import { adminFormsStateQuery, useSetMembershipFormOpen } from "@/features/forms-state/queries";
@@ -694,6 +694,8 @@ function MemberDetails({ member, name, app, actions }: {
   const save = useSetMemberNeighborhood();
   const { data: hoodList = [] } = useNeighborhoods();
   const [hood, setHood] = React.useState(member.neighborhood ?? "");
+  // The picker follows the stored value: a change saved elsewhere shows here instead of an old copy that Save would put back.
+  React.useEffect(() => { setHood(member.neighborhood ?? ""); }, [member.neighborhood]);
   const answers = app ? formatAnswers(app.answers) : [];
   const id = `hood-${member.id}`;
   const submit = (e: React.FormEvent) => {
@@ -1129,7 +1131,7 @@ type FormSource = Pick<AdminForm, "name" | "intro" | "thanks" | "questions"> & P
  * With `from`, it is a copy of that form: its words, questions and settings, but closed, unscheduled and with no answers.
  */
 function NewFormPanel({ from, onClose }: { from?: FormSource; onClose: () => void }) {
-  const save = useSaveAdminForm();
+  const save = useCreateAdminForm();
   const navigate = useNavigate();
   const [name, setName] = React.useState(from ? `${from.name} (copy)`.slice(0, 80) : "");
   const [slug, setSlug] = React.useState<string | null>(null);
@@ -1271,7 +1273,8 @@ function WordingPanel({ form }: { form: CopyForm }) {
   return (
     <Card id="wording" title="Wording" subtitle="Change what visitors read. Clear a box to restore the original. Consent statements, answer choices and notices stay as written.">
       <QueryGate query={current} what="the wording">
-        <WordingForm key={JSON.stringify(current.data)} form={form} current={current.data ?? {}} save={save} />
+        {/* One draft per form: moving to another built-in form's page starts clean; a refetch of this form's wording does not. */}
+        <WordingForm key={form} form={form} current={current.data ?? {}} save={save} />
       </QueryGate>
     </Card>
   );
@@ -1280,8 +1283,23 @@ function WordingPanel({ form }: { form: CopyForm }) {
 function WordingForm({ form, current, save }: { form: CopyForm; current: Record<string, string>; save: ReturnType<typeof useSaveFormCopy> }) {
   const fields = COPY_FIELDS[form];
   const saved = (text: string) => current[text] ?? text;
-  const [draft, setDraft] = React.useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.text, saved(f.text)])));
-  const unsaved = fields.filter((f) => draft[f.text] !== saved(f.text)).length;
+  // Only the boxes this admin has changed. Every other box shows the saved wording and follows a refetch, and Save
+  // sends only these, so a colleague's save neither drops this draft nor is put back by it.
+  const [edits, setEdits] = React.useState<Record<string, string>>({});
+  const draft = Object.fromEntries(fields.map((f) => [f.text, edits[f.text] ?? saved(f.text)]));
+  const changes = Object.fromEntries(fields.filter((f) => draft[f.text] !== saved(f.text)).map((f) => [f.text, draft[f.text]]));
+  const unsaved = Object.keys(changes).length;
+  const edit = (text: string, value: string) => setEdits(({ [text]: _was, ...rest }) => (value === saved(text) ? rest : { ...rest, [text]: value }));
+  // A box whose saved wording has caught up with its draft (a colleague saved the same words) is no longer a draft:
+  // left in, it would hide a later change to that wording and then be saved over it.
+  React.useEffect(() => {
+    setEdits((now) => {
+      const kept = Object.entries(now).filter(([text, value]) => value !== (current[text] ?? text));
+      return kept.length === Object.keys(now).length ? now : Object.fromEntries(kept);
+    });
+  }, [current]);
+  // Once stored, a box is no longer this admin's draft (typing done while the save was on its way stays one).
+  const settle = (sent: Record<string, string>) => setEdits((now) => Object.fromEntries(Object.entries(now).filter(([text, value]) => sent[text] !== value)));
   const groups = [...new Set(fields.map((f) => f.group))];
   React.useEffect(() => {
     if (!unsaved) return;
@@ -1290,7 +1308,7 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
     return () => window.removeEventListener("beforeunload", warn);
   }, [unsaved]);
   return (
-    <form aria-label="Wording" className="flex flex-col" onSubmit={(e) => { e.preventDefault(); save.mutate({ form, values: draft }); }}>
+    <form aria-label="Wording" className="flex flex-col" onSubmit={(e) => { e.preventDefault(); save.mutate({ form, values: changes }, { onSuccess: () => settle(changes) }); }}>
       {groups.map((group, gi) => {
         const inGroup = fields.filter((f) => f.group === group);
         const changed = inGroup.filter((f) => draft[f.text].trim() && draft[f.text] !== f.text).length;
@@ -1314,7 +1332,7 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
                   // A changed box wears a sun rule, so your own words stand out from the originals.
                   className: cn(fieldClass, isChanged && "shadow-[inset_0_0_0_2px_var(--color-app-pending)]"), ...(hint ? { "aria-describedby": `${id}-hint` } : {}),
                   // Read the value now: React clears `currentTarget` once the handler returns, before a queued update runs.
-                  onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { const { value } = e.currentTarget; setDraft((d) => ({ ...d, [f.text]: value })); } };
+                  onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => edit(f.text, e.currentTarget.value) };
                 return (
                   // The label is the original sentence: read it as a sentence, not as a small-caps field name.
                   <Field key={f.text} id={id} label={f.text} hint={hint || undefined} className="[&>label]:text-[13px] [&>label]:font-normal [&>label]:tracking-normal [&>label]:normal-case [&>label]:text-app-muted">
@@ -1332,7 +1350,7 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
           : <p role="status" className="text-sm text-app-muted">{unsaved ? `${unsaved} unsaved ${unsaved === 1 ? "change" : "changes"}` : save.isSuccess ? "Saved. The page now reads this way." : "No unsaved changes"}</p>}
         <div className="flex flex-wrap gap-2.5">
           {unsaved > 0 && <button type="button" className={secondaryButton} disabled={save.isPending}
-            onClick={() => setDraft(Object.fromEntries(fields.map((f) => [f.text, saved(f.text)])))}>Discard changes</button>}
+            onClick={() => setEdits({})}>Discard changes</button>}
           <button type="submit" className={primaryButton} disabled={!unsaved || save.isPending}>Save wording</button>
         </div>
       </div>
@@ -1361,7 +1379,8 @@ export function CustomFormPanel({ id, tab, onTab }: { id: string; tab: FormTab; 
   const form = forms.data?.find((f) => f.id === id);
   return (
     <QueryGate query={forms} what="this form">
-      {form ? <FormWorkspace form={form} tab={tab} onTab={onTab} /> : <NotFound />}
+      {/* One workspace per form: its drafts never follow the page to another form's address. */}
+      {form ? <FormWorkspace key={form.id} form={form} tab={tab} onTab={onTab} /> : <NotFound />}
     </QueryGate>
   );
 }
@@ -1400,13 +1419,6 @@ function FormWorkspace({ form: f, tab, onTab }: { form: AdminForm; tab: FormTab;
     </>
   );
 }
-
-/** Everything saveAdminForm needs, from the form as the server last sent it, with `patch` on top. */
-const formPayload = (f: AdminForm, patch: Partial<SaveAdminFormInput>): SaveAdminFormInput => ({
-  id: f.id, name: f.name, slug: f.slug, intro: f.intro, thanks: f.thanks, closed_message: f.closed_message,
-  open: f.open, one_per_email: f.one_per_email, questions: f.questions,
-  opens_at: f.opens_at, closes_at: f.closes_at, max_responses: f.max_responses, confirm: f.confirm, ...patch,
-});
 
 const entryText = (e: AnswerEntry) => (Array.isArray(e.value) ? e.value.join(", ") : e.value).trim();
 
@@ -1479,17 +1491,28 @@ function AnswersCard({ form: f }: { form: AdminForm }) {
 }
 
 /** The Questions tab: the form on paper, every word edited in place (name, intro, questions, thank-you). */
+/** The words the Questions sheet edits, and so the only fields its save sends. */
+const SHEET_FIELDS = ["name", "intro", "thanks", "questions"] as const;
+
 function QuestionsSheet({ form: f }: { form: AdminForm }) {
   const save = useSaveAdminForm();
-  // Bumped after each save (once the refetch is in), so the sheet starts again from what was stored.
-  const [round, setRound] = React.useState(0);
+  // The form the words on the sheet were written over. It follows every refetch while nothing is unsaved and stays
+  // put while something is, so a save names the version its draft began from, never a newer one it hasn't seen.
+  const [base, setBase] = React.useState(f);
+  const [dirty, setDirty] = React.useState(false);
+  const [saved, setSaved] = React.useState(false);
+  React.useEffect(() => { if (!dirty) setBase(f); }, [f, dirty]);
+  // Someone else's change to these same words has arrived under an unsaved draft: saving would undo it.
+  const changed = dirty && !save.isPending && !untouched(base, f, SHEET_FIELDS);
   return (
-    <QuestionsEditor key={round} idPrefix={`form-${f.id}`} busy={save.isPending} saved={round > 0}
-      error={save.isError ? errorMessage(save.error) : null}
-      initial={{ name: f.name, intro: f.intro, thanks: f.thanks, questions: draftFromQuestions(f.questions) }}
+    // A new version (a save here, or anyone's while the sheet was clean) starts the sheet again from what is stored.
+    <QuestionsEditor key={base.version} idPrefix={`form-${f.id}`} busy={save.isPending} saved={saved}
+      error={save.isError ? errorMessage(save.error) : null} changed={changed}
+      initial={{ name: base.name, intro: base.intro, thanks: base.thanks, questions: draftFromQuestions(base.questions) }}
+      onDirty={setDirty} onLoadLatest={() => { save.reset(); setBase(f); }}
       onSave={(draft) => save.mutate(
-        formPayload(f, { name: draft.name.trim(), intro: draft.intro, thanks: draft.thanks, questions: questionsFromDraft(draft.questions) }),
-        { onSuccess: () => { save.reset(); setRound((r) => r + 1); } },
+        { base, patch: { name: draft.name.trim(), intro: draft.intro, thanks: draft.thanks, questions: questionsFromDraft(draft.questions) } },
+        { onSuccess: () => { save.reset(); setSaved(true); setDirty(false); } },
       )} />
   );
 }
@@ -1513,7 +1536,7 @@ function SettingsCards({ form: f }: { form: AdminForm }) {
       </Card>
       <Card id="details" title="Link" subtitle="Where the form lives, and who can answer. Its name is on the Questions tab.">
         <form aria-label="Link" className="flex flex-col divide-y divide-app-rule"
-          onSubmit={(e) => { e.preventDefault(); save.mutate(formPayload(f, { slug: slug.trim(), one_per_email: onePer, confirm })); }}>
+          onSubmit={(e) => { e.preventDefault(); save.mutate({ base: f, patch: { slug: slug.trim(), one_per_email: onePer, confirm } }); }}>
           <div className={cn(pad, "py-5")}>
             <Field id={id("slug")} label="Web address" className="max-w-120"
               hint={`Link: /f/${slug || "…"}. Lowercase letters, numbers and hyphens.${slug !== f.slug ? ` The old link, /f/${f.slug}, will keep working.` : ""}`}>
@@ -1560,7 +1583,7 @@ function ScheduleCard({ form: f }: { form: AdminForm }) {
       <form aria-label="Schedule and limit" className="flex flex-col divide-y divide-app-rule"
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate(formPayload(f, { opens_at: fromLocalInput(draft.opens), closes_at: fromLocalInput(draft.closes), max_responses: draft.max ? Number(draft.max) : null }));
+          save.mutate({ base: f, patch: { opens_at: fromLocalInput(draft.opens), closes_at: fromLocalInput(draft.closes), max_responses: draft.max ? Number(draft.max) : null } });
         }}>
         <div className={cn(pad, "grid gap-5 py-5 sm:grid-cols-2")}>
           <Field id={id("opens")} label="Opens" hint="Your computer’s time. Before this, visitors see when it opens.">
