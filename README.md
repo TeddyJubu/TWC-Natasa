@@ -443,9 +443,9 @@ still shows on admin pages and says Eve isn't set up; nothing else changes. To t
 3. `mkdir -p /opt/twc-natasa/eve/.eve && chown -R www-data /opt/twc-natasa/eve/.eve`, install `deploy/eve/twc-eve.service`,
    enable it, and restart `twc-natasa.service`.
 
-The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself (Eve calls
-`http://172.18.0.1:8788` from the host, so it arrives from that same address); Caddy's container, and so everyone on
-the internet, gets a 404. To check after a deploy, on the server:
+The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself: a peer whose address is on
+one of the server's own interfaces (Eve calls `http://172.18.0.1:8788` from the host and arrives from the host's public
+address, which is the server's own); Caddy's container, any other container, and so everyone on the internet, gets a 404. To check after a deploy, on the server:
 `curl -s -o /dev/null -w '%{http_code}\n' -X POST http://172.18.0.1:8788/api/eve-tools` prints `401` (the route
 answered: no token), and the same against `https://new.thewomenscollective.club/api/eve-tools` from anywhere prints
 `404`. If Eve reports "The app answered 404", the first command tells whether this is why.
