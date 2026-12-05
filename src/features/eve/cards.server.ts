@@ -263,7 +263,9 @@ export function changeCard(i: In, { before, after, current, emailed }: cal.Chang
     emails: emailed ? `${plural(emailed, "person", "people")}: everyone Going or Maybe, and everyone on its waitlist, with the new time or place` : "",
     notes: [
       ONLY_LISTED,
-      !moved ? "Its time and place stay as they are: no guest is emailed." : emailed === 0 && "No guest is emailed: it has ended or is cancelled, or nobody has answered or is waiting.",
+      !moved ? (next.timeZone !== before.timeZone
+        ? "It starts and ends at the same moment as now, shown in another time zone: no guest is emailed."
+        : "Its time and place stay as they are: no guest is emailed.") : emailed === 0 && "No guest is emailed: it has ended or is cancelled, or nobody has answered or is waiting.",
       // saveAdminEvent asks alertOpenSpot after every change, whatever it changed.
       "If it then has a free place while people are waiting, the admins are emailed.",
     ],

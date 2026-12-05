@@ -364,6 +364,15 @@ describe("events and appointments", () => {
     expect(db.prepare("select version from event_settings where event_uid = 'e1'").get()).toEqual({ version: 1 });
   });
 
+  it("a new time zone alone shows the same moment in that zone and says no guest is emailed", async () => {
+    const zoned = await cardFor("update_event", { uid: "e1", version: 0, event: { timeZone: "Europe/London" } });
+    expect(zoned).toMatchObject({
+      rows: [{ label: "When", before: expect.stringMatching(/\(America\/New_York\)$/), after: expect.stringMatching(/\(Europe\/London\)$/) }],
+      emails: "",
+      notes: ["Only what is listed changes: everything else stays as it is.", "It starts and ends at the same moment as now, shown in another time zone: no guest is emailed.", "If it then has a free place while people are waiting, the admins are emailed."],
+    });
+  });
+
   it("a new place names everyone it emails, and a cleared field shows going to none", async () => {
     const moved = await cardFor("update_event", { uid: "e1", version: 0, event: { location: "The garden", capacity: null } });
     expect(moved).toMatchObject({
