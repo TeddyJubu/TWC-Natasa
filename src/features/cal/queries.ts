@@ -182,6 +182,76 @@ export function lastRsvp(eventUid: string): LastRsvp | undefined {
   }
 }
 
+/**
+ * What this device keeps for an event (her RSVP's uid, her last answer, her call link, her waitlist address) lasts
+ * until the event ends: `keepUntil` records the end before anything is kept (nothing is kept when it can't be), the
+ * event's own page refreshes it (`refreshKeep`, so a moved event keeps its answer), `forgetEndedRsvps` drops every
+ * event a week past it (`SWEEP_GRACE_MS`), and `forgetRsvp` drops one event's at once ("Not you? Forget this device", or an event seen ended),
+ * so a shared device doesn't keep showing the last guest's name, address and link. What was kept before there was an
+ * end to record is given `LEGACY_KEEP_MS` from the first sweep that finds it.
+ */
+const ENDS = "twc-rsvp-ends:";
+const LEGACY_KEEP_MS = 30 * 86_400_000;
+/**
+ * How long past its recorded end another event's page waits before dropping it: an event moved later keeps its answer
+ * for a week, while its own page (which knows the new end) refreshes the date or drops it the moment it ends.
+ */
+const SWEEP_GRACE_MS = 7 * 86_400_000;
+/** How often this tab saw an event's RSVP forgotten, here or in another tab: an answer sent before it stores nothing. */
+const forgets = new Map<string, number>();
+export const forgetCount = (eventUid: string) => forgets.get(eventUid) ?? 0;
+export const noteForgotten = (eventUid: string) => { forgets.set(eventUid, forgetCount(eventUid) + 1); };
+const endsKey = (eventUid: string) => `${ENDS}${eventUid}`;
+const keysOf = (storage: Storage) => Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((k): k is string => k !== null);
+/** The event a kept key belongs to, or null for a key that isn't one of these. */
+export function eventOf(key: string): string | null {
+  for (const prefix of ["twc-rsvp-last:", "twc-rsvp-link:", "twc-waitlist:", ENDS]) if (key.startsWith(prefix)) return key.slice(prefix.length);
+  const rsvp = /^twc-rsvp:([^:]+):/.exec(key);
+  return rsvp ? rsvp[1] : null;
+}
+export function keepUntil(eventUid: string, endTime: string): boolean {
+  try {
+    window.localStorage.setItem(endsKey(eventUid), endTime);
+    return true;
+  } catch {
+    return false;
+  }
+}
+export function refreshKeep(eventUid: string, endTime: string) {
+  try {
+    if (keysOf(window.localStorage).some((key) => eventOf(key) === eventUid)) keepUntil(eventUid, endTime);
+  } catch {
+    // Storage that can't be read kept nothing to refresh.
+  }
+}
+export function forgetRsvp(eventUid: string) {
+  noteForgotten(eventUid);
+  try {
+    const storage = window.localStorage;
+    for (const key of keysOf(storage)) if (eventOf(key) === eventUid) storage.removeItem(key);
+  } catch {
+    // Storage that can't be read kept nothing to forget.
+  }
+}
+export function forgetEndedRsvps(now = Date.now()) {
+  try {
+    const storage = window.localStorage;
+    const events = new Set(keysOf(storage).map(eventOf).filter((uid): uid is string => uid !== null));
+    for (const uid of events) {
+      const kept = storage.getItem(endsKey(uid));
+      if (kept === null) {
+        // A deadline, not an end: the sweep's week is taken off it, so it goes on the day it says.
+        if (!keepUntil(uid, new Date(now + LEGACY_KEEP_MS - SWEEP_GRACE_MS).toISOString())) forgetRsvp(uid);
+        continue;
+      }
+      const ends = Date.parse(kept);
+      if (!Number.isFinite(ends) || ends + SWEEP_GRACE_MS <= now) forgetRsvp(uid);
+    }
+  } catch {
+    // As above.
+  }
+}
+
 /** The email this device put on an event's waitlist, to say so again on the next visit. */
 export function waitlistedHere(eventUid: string): string | undefined {
   try {
