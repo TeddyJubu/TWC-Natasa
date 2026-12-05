@@ -154,17 +154,19 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   /** A site that works: health and the asset answer 200, /join is a page with a nonce and an asset, the post 204. */
   const SITE = ['case "$*" in', "  *api/contact*) printf 204 ;;", "  *-w*) printf 200 ;;", `  *) printf '<script nonce="n0" src="/assets/app-x.js"></script>' ;;`, "esac"].join("\n");
   // The script itself, with every path pointed into the test folder through its TWC_* settings and every command
-  // that would change the machine faked: git, bun, node, flock, the alert, chgrp, chmod, systemctl, curl and sleep. Its PATH is those fakes, then the system's tools (sed, date, ls, sqlite3, ln, mv, cp, find), which touch only
+  // that would change the machine faked: git, bun, node, flock, the alert, chgrp, chmod, systemctl, curl and sleep (and
+  // getent, which says whether Eve's group exists). Its PATH is those fakes, then the system's tools (sed, date, ls, sqlite3, ln, mv, cp, find), which touch only
   // the test folder. This suite also runs as root on the server, in the deploy's own gate, so nothing here may reach
   // the real service.
-  const FAKES = ["git", "bun", "node", "flock", "alert", "chgrp", "chmod", "systemctl", "curl", "sleep"];
-  const deploy = ({ git = GIT, bun = "exit 0", node = "exit 0", curl = SITE, database = false } = {}) => {
+  const FAKES = ["git", "bun", "node", "flock", "alert", "chgrp", "chmod", "systemctl", "curl", "sleep", "getent"];
+  const deploy = ({ git = GIT, bun = "exit 0", node = "exit 0", curl = SITE, database = false, eveGroup = false } = {}) => {
     for (const d of ["repo", "state", "lock", "backups", "data", "releases"]) mkdirSync(join(dir, d), { recursive: true });
     for (const name of FAKES) fake(name);
     fake("git", git);
     fake("bun", bun);
     fake("node", `printf 'COPY %s\\n' "$(ls "$3" 2>/dev/null)" >> "$log"; ${node}`);
     fake("curl", curl);
+    fake("getent", eveGroup ? "echo twc-eve:x:998:" : "exit 2");
     fake("alert", `printf 'SUBJECT %s\\n' "$1" >> "$log"; cat >> "$log"`);
     if (database) fixtureDb(join(dir, "data/twc.db"));
     const env = {
@@ -212,6 +214,42 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       .filter((line) => !line.startsWith("#") && /(^|[\s"'=:-])\/(opt|var|run|usr|etc)\/|http:\/\//.test(line));
     expect(fixed.length).toBeGreaterThan(4);
     expect(fixed.filter((line) => !/\$\{TWC_[A-Z_]+:-/.test(line))).toEqual([]);
+  });
+
+  it("gives the checkout's eve/ to Eve's own group once it exists, and lets others through the checkout only", () => {
+    for (const d of ["eve/.eve", "src", ".git"]) mkdirSync(join(dir, "repo", d), { recursive: true });
+    writeFileSync(join(dir, "repo/package.json"), "{}");
+    const go = deploy({ eveGroup: true });
+    expect(go().status).toBe(0);
+    expect(calls("getent")).toEqual(["group twc-eve"]);
+    const repo = (p: string) => join(dir, "repo", p);
+    expect(calls("chgrp").slice(0, 5)).toEqual([`-R www-data ${repo("package.json")}`, `-R www-data ${repo("src")}`, `-R www-data ${repo(".git")}`, `-R twc-eve ${repo("eve")}`, `www-data ${join(dir, "repo")}`]);
+    expect(calls("chmod").slice(0, 5)).toEqual([`-R g+rX,o-rwx ${repo("package.json")}`, `-R g+rX,o-rwx ${repo("src")}`, `-R g+rX,o-rwx ${repo(".git")}`, `-R g+rX,o-rwx ${repo("eve")}`, `751 ${join(dir, "repo")}`]);
+    // Nothing takes eve/ or the checkout itself back to www-data's group or closes the checkout to others.
+    expect(calls("chgrp")).not.toContain(`-R www-data ${join(dir, "repo")}`);
+    expect(calls("chmod")).not.toContain(`-R g+rX,o-rwx ${join(dir, "repo")}`);
+  });
+
+  it("runs Eve as its own user, outside the app's group, with app.env and the data folder hidden from it", () => {
+    const unit = readFileSync(resolve("deploy/eve/twc-eve.service"), "utf8");
+    const keys = (name: string) => [...unit.matchAll(new RegExp(`^${name}=(.*)$`, "gm"))].map((m) => m[1]);
+    expect(keys("User")).toEqual(["twc-eve"]);
+    expect(keys("Group")).toEqual(["twc-eve"]);
+    expect(keys("SupplementaryGroups")).toEqual([]);
+    expect(unit).not.toMatch(/www-data/);
+    expect(keys("EnvironmentFile")).toEqual(["/etc/twc-natasa/eve.env"]);
+    expect(keys("InaccessiblePaths").join(" ").split(" ")).toEqual(expect.arrayContaining(["-/etc/twc-natasa/app.env", "-/var/lib/twc-natasa"]));
+    expect(keys("WorkingDirectory")).toEqual(["/opt/twc-natasa/eve"]);
+  });
+
+  it("installs Eve's packages as copies, never links into the cache the app's installs share", () => {
+    // A linked file is one inode with the app's copy of that package: the deploy's chgrp of eve/ to twc-eve would take
+    // it from www-data too, or the other way round.
+    const readme = readFileSync(resolve("README.md"), "utf8");
+    const eve = readme.slice(readme.indexOf("### Eve (admin assistant)"), readme.indexOf("### Backup"));
+    const installs = eve.split("\n").filter((line) => line.includes("bun install"));
+    expect(installs.length).toBeGreaterThan(1);
+    for (const line of installs) expect(line).toContain("bun install --frozen-lockfile --backend=copyfile");
   });
 
   it("deploys a release: the gate in its own folder, a snapshot, the rehearsal, the switch, one restart, the smoke", () => {

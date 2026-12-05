@@ -5,8 +5,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=www-data
-Group=www-data
+# Its own user, in no group of the app's (README "Eve"): it reads eve/ and eve.env, never app.env or the app's data.
+User=twc-eve
+Group=twc-eve
 WorkingDirectory=/opt/twc-natasa/eve
 EnvironmentFile=/etc/twc-natasa/eve.env
 Environment=EVE_TELEMETRY_DISABLED=1
@@ -19,6 +20,7 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/opt/twc-natasa/eve/.eve
+InaccessiblePaths=-/etc/twc-natasa/app.env -/var/lib/twc-natasa
 LimitNOFILE=4096
 MemoryHigh=384M
 MemoryMax=512M
