@@ -319,7 +319,9 @@ describe("events and appointments", () => {
     ]);
     expect(shown.notes).toEqual(["A field that was left out stays as it is."]);
     // Sent as null, group seats do go off: only a field left out is kept.
-    expect((await cardFor("save_appointment_type", { eventType: { id: 7, seatsPerSlot: null } })).rows[4]).toEqual({ label: "Seats", before: "4 seats per slot", after: "One booking per slot" });
+    expect((await cardFor("save_appointment_type", { eventType: { id: 7, seatsPerSlot: null } })).rows.slice(4)).toEqual([
+      { label: "Seats", before: "4 seats per slot", after: "One booking per slot" }, { label: "Shows who else booked", before: "Yes", after: "No" }, { label: "Shows seats left", before: "Yes", after: "No" },
+    ]);
     expect((await cardFor("save_appointment_type", { eventType: { title: "Office hours", lengthInMinutes: 20 } })).rows[0]).toEqual({ label: "Title", after: "Office hours" });
     await expect(propose(ctx(), "save_appointment_type", { eventType: { id: 99, title: "Gone", lengthInMinutes: 20 } })).rejects.toThrow("That appointment type wasn’t found.");
   });

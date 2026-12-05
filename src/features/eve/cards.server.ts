@@ -281,7 +281,7 @@ export function appointmentCard(i: In, { now, type: t }: cal.EventTypeChange): E
     row("Length", now && `${now.lengthInMinutes} minutes`, `${t.lengthInMinutes} minutes`),
     row("Seats", now && seats(now.seatsPerSlot), seats(t.seatsPerSlot)),
     row("Shows who else booked", now && yesNo(now.showAttendeeInfo), yesNo(t.seatsPerSlot !== null && t.showAttendeeInfo)),
-    row("Shows seats left", now && yesNo(now.showAvailabilityCount), yesNo(t.showAvailabilityCount)),
+    row("Shows seats left", now && yesNo(now.showAvailabilityCount), yesNo(t.seatsPerSlot !== null && t.showAvailabilityCount)),
     ...business(i),
   ], { notes: [now && "A field that was left out stays as it is."] });
 }
