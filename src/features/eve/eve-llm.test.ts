@@ -10,6 +10,14 @@ let deliveries: string[] = [];
 let open = false;
 const cancels: { url: string; body: unknown }[] = [];
 const reads: number[] = [];
+/** Messages posted to Eve, in order; `hold` keeps a post unanswered until its promise settles. */
+const sent: string[] = [];
+let hold: { delivery?: Promise<void>; cancel?: Promise<void> } = {};
+const later = () => {
+  let release = () => undefined as void;
+  const promise = new Promise<void>((resolve) => { release = resolve; });
+  return { promise, release };
+};
 
 const encoder = new TextEncoder();
 const body = (from: number) => new ReadableStream<Uint8Array>({
@@ -25,10 +33,13 @@ beforeEach(() => {
   open = false;
   cancels.length = 0;
   reads.length = 0;
+  sent.length = 0;
+  hold = {};
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, "https://club.test");
     if (url.pathname.endsWith("/cancel")) {
       cancels.push({ url: url.pathname, body: JSON.parse(String(init?.body ?? "{}")) });
+      await hold.cancel;
       return Response.json({ ok: true, sessionId: "s1", deliveryId: "dc" }, { status: 202 });
     }
     if (url.pathname.endsWith("/stream")) {
@@ -36,6 +47,8 @@ beforeEach(() => {
       reads.push(from);
       return new Response(body(from));
     }
+    sent.push((JSON.parse(String(init?.body)) as { message: string }).message);
+    await hold.delivery;
     return Response.json({ ok: true, sessionId: "s1", deliveryId: deliveries.shift() });
   }));
 });
@@ -87,6 +100,50 @@ describe("Eve's chat client", () => {
     const { events, controller } = await ask(llm, "Hello");
     controller.abort();
     expect(deltas(events)).toEqual(["Done."]);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(cancels).toEqual([]);
+  });
+
+  it("a stop pressed while Eve is still taking the message cancels it once she has", async () => {
+    const posted = later();
+    hold.delivery = posted.promise;
+    const llm = createEveLLM();
+    const controller = new AbortController();
+    const sending = llm.send({ messages: user("Draft a long letter"), threadId: "t1", signal: controller.signal } as never);
+    sending.catch(() => undefined);
+    await vi.waitFor(() => expect(sent).toEqual(["Draft a long letter"]));
+    controller.abort();
+    posted.release();
+    await expect(sending).rejects.toMatchObject({ name: "AbortError" });
+    expect(cancels).toEqual([{ url: "/api/eve/v1/session/s1/cancel", body: {} }]);
+    expect(reads).toEqual([]);
+  });
+
+  it("the next message waits until Eve has taken the stop, so it can't join the stopped turn", async () => {
+    lines = [consumed("d1", "turn_1"), text("turn_1", "Looking that up")];
+    open = true;
+    const taken = later();
+    hold.cancel = taken.promise;
+    const llm = createEveLLM();
+    await ask(llm, "Show upcoming events", 1);
+    await vi.waitFor(() => expect(cancels).toHaveLength(1));
+    const next = llm.send({ messages: user("Which forms are open?"), threadId: "t1", signal: new AbortController().signal } as never);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sent).toEqual(["Show upcoming events"]);
+    taken.release();
+    await next;
+    expect(sent).toEqual(["Show upcoming events", "Which forms are open?"]);
+  });
+
+  it("a stop pressed as Eve refuses the message cancels nothing", async () => {
+    lines = [{ facts: [{ type: "delivery.settled", data: { deliveryId: "d1", outcome: "failed" } }] }];
+    open = true;
+    const llm = createEveLLM();
+    const controller = new AbortController();
+    const response = await llm.send({ messages: user("Hello"), threadId: "t1", signal: controller.signal } as never) as Response;
+    for await (const event of llm.streamProtocol!.parse(response) as AsyncGenerator<AGUIEvent>) {
+      if (event.type === EventType.RUN_ERROR) controller.abort();
+    }
     await new Promise((r) => setTimeout(r, 10));
     expect(cancels).toEqual([]);
   });

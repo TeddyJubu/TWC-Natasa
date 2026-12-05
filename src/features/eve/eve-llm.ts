@@ -50,18 +50,18 @@ const turnOf = (fact: Fact): unknown => fact.scope?.turnId ?? fact.data?.turnId;
 /**
  * "Stop" aborts the browser's read; this also tells Eve, naming the turn it saw so a late stop can't end a newer turn
  * (audit A-36). Before the turn is known, the cancel names none and stops what is running, which is the message just
- * sent. Best effort: a cancel that fails leaves the turn to finish on its own, as before.
+ * sent: Eve takes a session's deliveries in the order it accepted them, so the cancel comes after it. Best effort: a
+ * cancel that fails leaves the turn to finish on its own, as before. Returns the cancel's post, which the next message
+ * waits for, so that message is accepted after the cancel and starts a turn of its own instead of joining the stopped one.
  */
-function cancelOnStop(run: Run) {
-  run.signal.addEventListener("abort", () => {
-    if (run.over || !run.cursor.sessionId) return;
-    run.over = true;
-    void fetch(`${PREFIX}/session/${encodeURIComponent(run.cursor.sessionId)}/cancel`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(run.turnId ? { turnId: run.turnId } : {}),
-    }).catch(() => undefined);
-  }, { once: true });
+function cancel(run: Run): Promise<void> | null {
+  if (run.over || !run.cursor.sessionId) return null;
+  run.over = true;
+  return fetch(`${PREFIX}/session/${encodeURIComponent(run.cursor.sessionId)}/cancel`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(run.turnId ? { turnId: run.turnId } : {}),
+  }).then(() => undefined, () => undefined);
 }
 
 const errorOf = (fact: Fact): string | null => {
@@ -72,9 +72,16 @@ const errorOf = (fact: Fact): string | null => {
 export function createEveLLM(): ChatLLM {
   const cursors = new Map<string, Cursor>();
   let active: Run | null = null;
+  let stopping: Promise<void> | null = null;
+  const stop = (run: Run) => {
+    const posted = cancel(run);
+    if (posted) stopping = posted;
+  };
 
   return {
     async send({ messages, threadId, signal }) {
+      if (stopping) await stopping;
+      stopping = null;
       const cursor = cursors.get(threadId) ?? { line: 0 };
       const latest = [...messages].reverse().find((m) => m.role === "user");
       const path = cursor.sessionId ? `${PREFIX}/session/${encodeURIComponent(cursor.sessionId)}` : `${PREFIX}/session`;
@@ -82,7 +89,7 @@ export function createEveLLM(): ChatLLM {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ message: latest ? textOf(latest).trim() : "" }),
-        signal,
+        // Not aborted by Stop: once Eve has the message, its session and delivery are what the cancel needs.
       });
       if (!delivered.ok) throw await failure(delivered, "Eve couldn’t take that message.");
       const meta = await delivered.json().catch(() => ({})) as { sessionId?: string; deliveryId?: string };
@@ -90,7 +97,12 @@ export function createEveLLM(): ChatLLM {
       if (!sessionId) throw new Error("Eve didn’t start a conversation.");
       const line = cursor.sessionId === sessionId ? cursor.line : 0;
       active = { threadId, cursor: { sessionId, line }, signal, ...(typeof meta.deliveryId === "string" ? { deliveryId: meta.deliveryId } : {}), over: false };
-      cancelOnStop(active);
+      const run = active;
+      if (signal.aborted) {
+        stop(run);
+        throw new DOMException("Stopped.", "AbortError");
+      }
+      signal.addEventListener("abort", () => stop(run), { once: true });
       const stream = await fetch(`${PREFIX}/session/${encodeURIComponent(sessionId)}/stream?startIndex=${line}`, { signal });
       if (!stream.ok || !stream.body) throw await failure(stream, "Eve’s answer was interrupted.");
       return stream;
@@ -132,6 +144,7 @@ export function createEveLLM(): ChatLLM {
                 }
                 if (fact.type === "delivery.settled" && run.deliveryId && fact.data?.deliveryId === run.deliveryId && fact.data.outcome !== "handled" && fact.data.outcome !== "awaiting-input") {
                   finished = true;
+                  run.over = true; // over before anything is yielded, so a stop pressed meanwhile cancels nothing
                   if (fact.data.outcome !== "ignored") yield { type: EventType.RUN_ERROR, message: "Eve couldn’t take that message." } as AGUIEvent;
                   continue;
                 }
@@ -144,10 +157,12 @@ export function createEveLLM(): ChatLLM {
                   yield { type: EventType.TEXT_MESSAGE_CONTENT, messageId, delta: fact.data.value } as AGUIEvent;
                 } else if (fact.type === "turn.settled" || fact.type === "turn.paused") {
                   finished = true;
+                  run.over = true;
                   const message = errorOf(fact);
                   if (message) yield { type: EventType.RUN_ERROR, message } as AGUIEvent;
                 } else if (fact.type === "session.ended") {
                   finished = true;
+                  run.over = true;
                   run.cursor = { line: 0 };
                   const message = errorOf(fact);
                   if (message) yield { type: EventType.RUN_ERROR, message } as AGUIEvent;
