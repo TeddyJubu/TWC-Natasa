@@ -17,7 +17,7 @@ export const Route = createFileRoute("/join")({
   // ?area= skips the area question; an unknown one is dropped, and no area asks it. Not a loader dep: changing area
   // mustn't reload the page, so the form keeps what she has typed.
   validateSearch: (raw: Record<string, unknown>): { area?: string } =>
-    (AREAS.some((a) => a.id === raw.area) ? { area: raw.area as string } : {}),
+    ({ area: AREAS.some((a) => a.id === raw.area) ? (raw.area as string) : undefined }), // undefined, not left out (A-43)
   loader: async () => {
     const [state, copy] = await Promise.all([publicFormStateFn({ data: { kind: "application" } }), loadFormCopy("application")]);
     return { ...state, copy };

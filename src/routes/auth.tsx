@@ -18,10 +18,11 @@ export const Route = createFileRoute("/auth")({
   // string of at most 254 characters, shown nowhere else.
   validateSearch: (search: Record<string, unknown>): { mode?: Mode; reset?: "done"; email?: string } => {
     const email = prefillEmail(search.email);
+    // Every key comes back, undefined when its value is bad: a key left out keeps the raw value (audit A-43).
     return {
-      ...(typeof search.mode === "string" && MODES.includes(search.mode) ? { mode: search.mode as Mode } : {}),
-      ...(search.reset === "done" ? { reset: "done" as const } : {}),
-      ...(email ? { email } : {}),
+      mode: typeof search.mode === "string" && MODES.includes(search.mode) ? (search.mode as Mode) : undefined,
+      reset: search.reset === "done" ? ("done" as const) : undefined,
+      email: email || undefined,
     };
   },
   head: () => ({

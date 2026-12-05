@@ -49,14 +49,14 @@ export const calSlotsFn = createServerFn()
   .validator(pass<SlotsInput>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
-    return serve(() => m.getSlots(data));
+    return serve(() => m.getSlots(data, m.requestClient()));
   });
 
 export const calBookingFn = createServerFn()
   .validator(pass<{ uid: string; seat?: string | null } & Business>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
-    return serve(() => m.getPublicBooking(data.uid, data.seat, data.business));
+    return serve(() => m.getPublicBooking(data.uid, data.seat, data.business, m.requestClient()));
   });
 
 export const adminBusinessesFn = createServerFn().handler(async () => {
