@@ -651,6 +651,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
   const all = [...(members.data ?? []), ...waiting.map((m) => ({ ...m, status: NOT_SIGNED_UP } as const))]
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
   const appFor = React.useMemo(() => newestByUser(apps.data ?? []), [apps.data]);
+  const openAppFor = React.useMemo(() => newestByUser(apps.data ?? [], { open: true }), [apps.data]);
   // The neighborhoods members actually have, so the filter never offers an empty choice.
   const hoods = [...new Set(all.map((m) => m.neighborhood).filter((n): n is string => !!n))].sort((a, b) => a.localeCompare(b));
   const list = all.filter((m) => (!status || m.status === status)
@@ -686,7 +687,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
               </thead>
               <tbody>{page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} /> : (
                 <MemberRow key={m.id} member={m} link={links.data?.[m.id] ?? null} spotlight={spotlightLinks.data?.[m.id] ?? null}
-                  notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decisions={decisions} />
+                  notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decideOn={openAppFor.get(m.id) ?? null} decisions={decisions} />
               )))}</tbody>
             </table>
           </div>
@@ -712,8 +713,10 @@ function ImportedRow({ member }: { member: ImportedMember }) {
   );
 }
 
-function MemberRow({ member, link, spotlight, notes, actions, app, decisions }: {
-  member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[]; app: AdminApplication | null; decisions: Decide<MemberReview>;
+/** `app` is her newest application on file (her Details); `decideOn`, the newest open one, which a decision on her writes to. */
+function MemberRow({ member, link, spotlight, notes, actions, app, decideOn, decisions }: {
+  member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[];
+  app: AdminApplication | null; decideOn: AdminApplication | null; decisions: Decide<MemberReview>;
 }) {
   const name = member.full_name || "Unnamed member";
   return (
@@ -731,7 +734,7 @@ function MemberRow({ member, link, spotlight, notes, actions, app, decisions }: 
             options={reviewOptions(member.status)}
             subject={name}
             pending={decisions.pending}
-            declineTo={{ name: app?.full_name ?? member.full_name, email: app?.email ?? member.email ?? null }}
+            declineTo={{ name: decideOn?.full_name ?? member.full_name, email: decideOn?.email ?? member.email ?? null }}
             onDecide={(status, sendDeclineEmail) => decisions.decide(name, { id: member.id, status, sendDeclineEmail })}
           />
           {member.status === "approved" && <ReviewLink memberId={member.id} name={name} link={link} />}

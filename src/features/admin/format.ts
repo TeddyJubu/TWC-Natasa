@@ -80,12 +80,14 @@ export function applicationOrigin(answers: unknown): string {
   return (isRecord(legacy) && typeof legacy.origin === "string" && legacy.origin.trim()) || "Join form";
 }
 
-/** Each member's newest linked application, by user id. */
-export function newestByUser<A extends { user_id: string | null; created_at: string; closed_as?: string | null }>(apps: A[]): Map<string, A> {
+/**
+ * Each member's newest linked application, by user id. `open` passes closed duplicates by, as setMemberStatus and
+ * the decline email do: the one a decision on her is written to. Without it, the newest on file (her Details).
+ */
+export function newestByUser<A extends { user_id: string | null; created_at: string; closed_as?: string | null }>(apps: A[], { open = false } = {}): Map<string, A> {
   const out = new Map<string, A>();
-  // A closed duplicate is passed by, as setMemberStatus and the decline email pass it by.
   for (const a of apps) {
-    if (a.closed_as) continue;
+    if (open && a.closed_as) continue;
     const seen = a.user_id ? out.get(a.user_id) : undefined;
     if (a.user_id && (!seen || a.created_at > seen.created_at)) out.set(a.user_id, a);
   }
