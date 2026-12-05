@@ -11,6 +11,7 @@ import { checkSize, fileBytes, readForm, respond } from "@/server/request";
 import { prefillProfileFromApplication } from "./prefill-from-application";
 import { toMemberProfile } from "./map";
 import { CARD_COLORS, type CardColor } from "./card-colors";
+import { checkProfileName } from "./profile-name";
 
 export type MembershipStatus = "pending" | "approved" | "declined";
 export type Profile = {
@@ -113,7 +114,11 @@ export function saveProfile({ db, actor }: Ctx, patch: unknown): Profile {
   const sets: string[] = [];
   const values: (string | number | null)[] = [];
   for (const [key, value] of Object.entries(patch)) {
-    if ((TEXT_FIELDS as readonly string[]).includes(key)) values.push(str(value, key, 1000));
+    if (key === "full_name") {
+      const name = checkProfileName(value);
+      if ("error" in name) throw new AccessError(name.error, 400);
+      values.push(name.value);
+    } else if ((TEXT_FIELDS as readonly string[]).includes(key)) values.push(str(value, key, 1000));
     else if ((FLAGS as readonly string[]).includes(key)) {
       if (typeof value !== "boolean") throw bad(key);
       values.push(value ? 1 : 0);

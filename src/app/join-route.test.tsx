@@ -221,7 +221,8 @@ describe("/join", () => {
     expect(field(/^full name$/i).value).toBe("Rosie");
   });
 
-  it("a filled honeypot gets the normal thank-you and never inserts", async () => {
+  it("a filled honeypot is sent to the server, which decides; the page thanks her as usual", async () => {
+    fake.results = [ok];
     renderSignedOut();
     fillMinimum();
     const trap = document.querySelector<HTMLInputElement>('input[name="fax-number"]')!;
@@ -230,9 +231,11 @@ describe("/join", () => {
     expect(trap.closest("[aria-hidden='true']")).not.toBeNull();
     fireEvent.change(trap, { target: { value: "555-0199" } });
     fireEvent.click(submitButton());
-    // A bot's "success" carries no address on.
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/join/thanks" }));
-    expect(fake.calls).toEqual([]);
+    await sentToThanks();
+    expect(inserts()).toHaveLength(1);
+    expect(inserts()[0]![1]).toMatchObject({ honeypot: "555-0199" });
+    // Whoever filled it (a browser's autofill too) keeps her draft: the server stored nothing.
+    expect(localStorage.getItem("twc-join-draft")).not.toBeNull();
   });
 
   it("an empty honeypot inserts as usual", async () => {
@@ -243,6 +246,7 @@ describe("/join", () => {
     await sentToThanks();
     expect(inserts()).toHaveLength(1);
     expect(JSON.stringify(inserts())).not.toMatch(/fax-number/);
+    expect(JSON.stringify(inserts())).not.toMatch(/honeypot/);
   });
 
   it("a required group left empty blocks submit with its error and never inserts", async () => {

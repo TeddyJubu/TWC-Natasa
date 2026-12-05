@@ -4,6 +4,7 @@
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { submitApplication } from "@/features/applications/applications.server";
+import { sampleApplication } from "@/features/applications/fixtures";
 import { adminApplications, approvalEmail, closeAsDuplicate, reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
 import { approveAndWelcome } from "@/features/admin/approve-welcome.server";
 import { claimAll, claimForAccount } from "@/features/members/claim";
@@ -32,7 +33,7 @@ export function world() {
 
   /** Sends an application: signed in as `from`, or signed out. Returns its id. */
   const apply = (email: string, from: string | null = null) => {
-    submitApplication(as(from, email), { email, fullName: "Rosa Diaz", neighborhood: "", answers: {} });
+    submitApplication(as(from, email), sampleApplication(email));
     return get<{ id: string }>("select id from applications where email = ? order by rowid desc limit 1", email).id;
   };
   /** What an admin's decision was refused with, or null when it went through. */
