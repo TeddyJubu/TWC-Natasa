@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { tx, type DB } from "./db.ts";
+import { claimAll } from "../features/members/claim.ts";
 
 export type Row = Record<string, unknown>;
 export type Sources = { applications?: Row[]; members?: Row[]; subscribers?: Row[]; submissions?: Row[]; spotlight?: Row[] };
@@ -296,6 +297,9 @@ export function importLegacy(db: DB, src: Sources, options: Options = {}): Repor
       inbox: importInbox(db, submissions, options.inboxStatus ?? "archived"),
       spotlight: importSpotlight(db, src.spotlight ?? []),
     };
+    // A member who made her account before this import is given her record now (audit A-08): the sign-up triggers
+    // link an imported row only to an account made or verified after it.
+    claimAll(db);
     return report;
   }, options.dryRun ? "rollback" : "commit");
 }

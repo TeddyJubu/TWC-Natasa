@@ -84,6 +84,29 @@ describe("email + password", () => {
       .toEqual({ status: "approved", n: 11 });
   });
 
+  it("signing in gives a verified account an application that was approved after she confirmed her email", async () => {
+    const id = await signUp("rosa@x.test");
+    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    db.prepare(`insert into applications (email, full_name, status) values ('Rosa@x.test', 'Rosa', 'approved')`).run();
+    expect(row<{ status: string }>(`select status from profiles where id = ?`, id).status).toBe("pending");
+
+    expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
+    expect(row<{ user_id: string }>(`select user_id from applications`).user_id).toBe(id);
+    expect(row<{ status: string }>(`select status from profiles where id = ?`, id).status).toBe("approved");
+  });
+
+  it("a claim that fails never fails the sign-in, and logs no address", async () => {
+    await signUp("rosa@x.test");
+    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    db.exec("drop table legacy_members");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("rosa");
+    logged.mockRestore();
+  });
+
 
   it("lands every confirmation link on /verified, and a bad one there with ?error=", async () => {
     await signUp("rosa@x.test");

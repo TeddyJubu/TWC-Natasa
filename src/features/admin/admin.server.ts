@@ -15,6 +15,7 @@ import {
 } from "./format";
 import { sendApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
 import { prefillProfileFromApplication } from "@/features/members/prefill-from-application";
+import { accountFor, claimForAccount } from "@/features/members/claim";
 
 
 export type AdminApplication = {
@@ -100,9 +101,9 @@ function logAction(db: Ctx["db"], actorId: string, action: ActionKind, subject: 
 }
 
 /** The 409 for approving an application that comes from someone who is already an approved member. */
-export const ALREADY_A_MEMBER = "She is already an approved member, so this application can’t be approved: it would send her a second welcome email. Nothing was changed.";
+export const ALREADY_A_MEMBER = "She is already an approved member, so this application can’t be approved: it would send her a second welcome email. No decision was recorded.";
 /** The 409 for declining an application whose account is an approved member's. */
-export const DECLINE_THE_MEMBER = "She is an approved member, and declining an application never ends a membership. Nothing was changed. To end her membership, decline her in All members.";
+export const DECLINE_THE_MEMBER = "She is an approved member, and declining an application never ends a membership. No decision was recorded. To end her membership, decline her in All members.";
 
 /**
  * Reviews an application: its status, this admin as reviewed_by (only a real change writes it), and the linked
@@ -111,6 +112,8 @@ export const DECLINE_THE_MEMBER = "She is an approved member, and declining an a
  * application linked to an approved member (it ended her membership), and approving one that comes from an approved
  * member, by its account or its email (it sent a second welcome). Undo-decline (back to pending) of such an
  * application is allowed and leaves her approved. Ending a membership is setMemberStatus.
+ * An application with no account whose address is a verified account's is linked to it first (claimForAccount), so
+ * approving it approves her, and the two refusals hold for an application she sent signed out.
  * Approving also prefills blank profile fields from that application (private draft; visibility stays off).
  * The applications_review trigger (0027) still timestamps the row and applies the same profile rule, for code from
  * before it; the profile is set here so the trigger can go.
@@ -120,6 +123,12 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
   if (!isObject(input)) throw bad("review");
   const id = str(input.id, "application", 64);
   const status = oneOf(input.status, STATUSES, "status");
+  // An application sent signed out by someone who has a verified account is hers (audit A-08). She is given it
+  // before the decision, in a transaction of its own: it is owed to her whatever this decision turns out to be, and a
+  // refusal below then speaks of the member the admin finds when the page reloads.
+  const unlinked = db.prepare("select email from applications where id = ? and user_id is null").get(id) as { email: string } | undefined;
+  const owner = unlinked && accountFor(db, unlinked.email);
+  if (owner) claimForAccount(db, owner);
   tx(db, () => {
     const app = db.prepare("select user_id, email from applications where id = ?").get(id) as { user_id: string | null; email: string } | undefined;
     if (!app) return;
@@ -142,6 +151,7 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
  * Sets a profile's status directly. Approve, decline and undo-decline (back to pending) also give her newest
  * application the same decision (0004 / CRM-069), recorded as this admin. Approving prefills blank profile fields
  * from that application (private draft; visibility stays off). Undo-decline does not prefill.
+ * Applications and an imported record under her verified address are linked to her first (claimForAccount).
  * Returns that newest application's id (null when she has none), for the welcome email.
  */
 export function setMemberStatus({ db, actor }: Ctx, input: unknown): string | null {
@@ -150,8 +160,15 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown): string | nu
   const id = str(input.id, "member", 64);
   const status = oneOf(input.status, STATUSES, "status");
   return tx(db, () => {
-    const changed = db.prepare("update profiles set status = ? where id = ? and status is not ?").run(status, id, status).changes > 0;
-    if (changed) logAction(db, me.id, status, { member_id: id });
+    const before = (db.prepare("select status from profiles where id = ?").get(id) as { status: string } | undefined)?.status;
+    // Her unlinked rows first (audit A-08), so the newest application below is found even when she sent it signed
+    // out. The claim may move a pending profile; the admin's decision is still the change from what she saw.
+    claimForAccount(db, id);
+    const changed = before !== undefined && before !== status;
+    if (changed) {
+      db.prepare("update profiles set status = ? where id = ?").run(status, id);
+      logAction(db, me.id, status, { member_id: id });
+    }
     const app = db.prepare("select id from applications where user_id = ? order by created_at desc, id desc limit 1").get(id) as { id: string } | undefined;
     if (changed && app) {
       db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, app.id, status);
