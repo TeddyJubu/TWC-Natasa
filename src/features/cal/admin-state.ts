@@ -38,12 +38,15 @@ export function matchCategory(typed: string, known: readonly string[]): string {
 }
 
 const WEEK = 7 * 86_400_000;
+const WALL = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const wallPlus = (wall: string, ms: number) => new Date(Date.parse(`${wall}:00Z`) + ms).toISOString().slice(0, 16);
 /**
  * A duplicate's times: the original's day and time a week on, and on again until it starts after `nowWall` (all wall
  * times in the event's zone, `YYYY-MM-DDTHH:mm`), so copying last month's Coffee Connection lands on the next one.
+ * A time that isn't one ("" from `isoToWall`) leaves both blank for the admin to fill in.
  */
 export function nextWeekly(start: string, end: string, nowWall: string): { start: string; end: string } {
+  if (!WALL.test(start) || !WALL.test(end)) return { start: "", end: "" };
   let weeks = 1;
   while (wallPlus(start, weeks * WEEK) <= nowWall && weeks < 520) weeks++;
   return { start: wallPlus(start, weeks * WEEK), end: wallPlus(end, weeks * WEEK) };

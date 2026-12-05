@@ -34,8 +34,10 @@ describe("the date helpers, given values that aren't dates", () => {
 
   it("a locale Intl refuses keeps the event's own zone", () => {
     const iso = "2027-01-15T23:30:00.000Z";
-    expect(formatTime({ iso, timeZone: "Asia/Dhaka", locale: "en_US" })).toMatch(/5:30/);
-    expect(formatDay({ iso, timeZone: "Asia/Dhaka", locale: "en_US" })).toMatch(/16/);
+    const dhaka = formatTime({ iso, timeZone: "Asia/Dhaka" });
+    expect(formatTime({ iso, timeZone: "Asia/Dhaka", locale: "en_US" })).toBe(dhaka);
+    expect(dhaka).not.toBe(formatTime({ iso, timeZone: "UTC" }));
+    expect(formatDay({ iso, timeZone: "Asia/Dhaka", locale: "en_US" })).toBe(formatDay({ iso, timeZone: "Asia/Dhaka" }));
     expect(() => zoneLabel({ iso, timeZone: "Asia/Dhaka", locale: "en_US" })).not.toThrow();
   });
 

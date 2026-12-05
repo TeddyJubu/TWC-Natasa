@@ -36,6 +36,10 @@ describe("a duplicate's times", () => {
   it("is a week on when that is still ahead", () => {
     expect(nextWeekly("2030-01-08T09:00", "2030-01-08T10:30", "2030-01-01T00:00")).toEqual({ start: "2030-01-15T09:00", end: "2030-01-15T10:30" });
   });
+  it("is blank when the original's time isn't one, so the editor opens for the admin to fill in (audit A-43)", () => {
+    expect(nextWeekly("", "2030-01-08T10:30", "2030-01-01T00:00")).toEqual({ start: "", end: "" });
+    expect(nextWeekly("2030-01-08T09:00", "", "2030-01-01T00:00")).toEqual({ start: "", end: "" });
+  });
   it("moves on by whole weeks past today, keeping the weekday and time", () => {
     const { start, end } = nextWeekly("2030-01-08T09:00", "2030-01-08T10:30", "2030-02-20T12:00");
     expect(start).toBe("2030-02-26T09:00");
