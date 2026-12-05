@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-// T25 + T29: self-hosted Archivo WOFF2 and its preload; homepage photo loading.
+// T25 + T29: self-hosted Archivo WOFF2 and its preload; the serif's preload and every face's Latin Extended file (A-75);
+// homepage photo loading.
 import { readFileSync, statSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { displayFontUrl } from "@/index";
+import { serifFontUrl } from "@/app/fonts";
 import { renderWithQueries } from "@/test/dom";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
@@ -42,11 +44,49 @@ describe("fonts", () => {
     expect(theme).toMatch(/--font-sans: "Archivo"/);
   });
 
-  it("the root preloads the Latin Archivo file (the same URL the @font-face resolves), and no other face", () => {
+  it("the root preloads the Latin Archivo file and the Latin Instrument Serif file (the URLs the @font-face rules resolve), and no other face", () => {
     expect(displayFontUrl).toMatch(/archivo-latin-wdth-normal.*\.woff2$/);
+    expect(serifFontUrl).toMatch(/instrument-serif-latin-400-normal.*\.woff2$/);
     const { links } = (Root.options.head as (ctx: unknown) => { links: Record<string, string>[] })({ matches: [{ pathname: "/" }] });
     const fonts = links.filter((l) => l.rel === "preload" && l.as === "font");
-    expect(fonts).toEqual([{ rel: "preload", href: displayFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" }]);
+    expect(fonts).toEqual([
+      { rel: "preload", href: displayFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
+      { rel: "preload", href: serifFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
+    ]);
+  });
+
+  // Names such as Nataša and Michał are set in the serif and the mono (audit A-75): each face has a Latin Extended file
+  // for the letters past Latin-1, split by unicode-range so a page fetches it only when it uses them.
+  const styles = readFileSync(`${cwd}/src/styles.css`, "utf8");
+  const appFaces = [...styles.matchAll(/@font-face\s*\{([^}]*)\}/g)].map((m) => m[1]!);
+  const covers = (face: string, char: string) => {
+    const code = char.codePointAt(0)!;
+    return face.match(/unicode-range:\s*([^;]+);/)![1]!.split(",").some((part) => {
+      const [from, to = from] = part.trim().replace(/^U\+/, "").split("-");
+      return code >= parseInt(from!, 16) && code <= parseInt(to!, 16);
+    });
+  };
+  it.each([
+    ["Instrument Serif", "font-style: normal"],
+    ["Instrument Serif", "font-style: italic"],
+    ["IBM Plex Mono", "font-weight: 500"],
+    ["IBM Plex Mono", "font-weight: 600"],
+    ["IBM Plex Mono", "font-weight: 700"],
+  ])("%s (%s) has a Latin file and a Latin Extended file, split by unicode-range", (family, style) => {
+    const faces = appFaces.filter((f) => f.includes(`font-family: "${family}"`) && f.includes(style));
+    const latin = faces.find((f) => /-latin-\d/.test(f));
+    const ext = faces.find((f) => /-latin-ext-/.test(f));
+    expect(latin, "Latin").toBeDefined();
+    expect(ext, "Latin Extended").toBeDefined();
+    for (const char of "Natasa") expect(covers(latin!, char)).toBe(true);
+    for (const char of "šłćęőŁ") {
+      expect(covers(ext!, char), char).toBe(true);
+      expect(covers(latin!, char), char).toBe(false);
+    }
+    for (const face of [latin!, ext!]) {
+      const path = face.match(/url\("\.\/([^"]+)"\)/)![1]!;
+      expect(statSync(`${cwd}/src/${path}`).size, path).toBeGreaterThan(0);
+    }
   });
 });
 
