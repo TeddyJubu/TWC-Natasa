@@ -8,6 +8,7 @@ import { coverPath } from "@/server/covers";
 import { appUrl } from "@/server/email";
 import { isAdmin, isMember, requireAdmin, requireMember } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
+import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { cancelledMail, changedFacts, changedMail, cleanNote, sendAll, uniqueRecipients, type Recipient } from "./event-mail.server";
@@ -140,12 +141,30 @@ function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL): Promise
   value.catch(() => cache.delete(key));
   return value;
 }
+/**
+ * Visitors' reads (open times, a manage link's booking), kept apart from the lists for VISITOR_TTL: many different
+ * ones only push out the oldest of their own, never the event list (audit A-13).
+ */
+const visitorCache = new Map<string, { at: number; value: Promise<unknown> }>();
+function visitorCached<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = visitorCache.get(key);
+  if (hit && Date.now() - hit.at < VISITOR_TTL) return hit.value as Promise<T>;
+  visitorCache.delete(key);
+  if (visitorCache.size >= 500) visitorCache.delete(visitorCache.keys().next().value as string);
+  const value = load();
+  visitorCache.set(key, { at: Date.now(), value });
+  value.catch(() => visitorCache.delete(key));
+  return value;
+}
 /** Everything cached for one business, after any change to it. */
 function invalidate(acc: Account) {
   const prefix = `${acc.name ?? ""}:`;
-  for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
+  for (const store of [cache, visitorCache]) for (const key of store.keys()) if (key.startsWith(prefix)) store.delete(key);
 }
-export const clearCalCache = () => cache.clear();
+export const clearCalCache = () => {
+  cache.clear();
+  visitorCache.clear();
+};
 
 export type RawEvent = CalEvent & { hidden?: boolean; showAttendees?: boolean; [key: string]: unknown };
 
@@ -930,16 +949,30 @@ export async function saveEventType(c: Ctx, input: unknown, agreed?: (about: Eve
 // ---- Booking, for visitors ----
 
 const MAX_SLOT_RANGE = 62 * 24 * 60 * 60 * 1000;
+/** Open times and a manage link's booking are each read again after this: a visitor's clicks reach Cal once. */
+const VISITOR_TTL = 30_000;
+// Audit A-13: the visitors' reads of Cal that take no body are limited per client too (the routes with a body have
+// their own limits below). Generous for a person browsing months; a script meets a 429 long before Cal notices it.
+const slotsLimit = rateLimit(120, 10 * 60_000);
+const bookingReadLimit = rateLimit(60, 10 * 60_000);
+/** The client behind the server function being run, for the limits above. */
+export const requestClient = () => clientIp(getRequestHeaders() as unknown as Headers);
 
 export type SlotsInput = { eventTypeId: number; start: string; end: string; timeZone: string; bookingUid?: string; business?: string };
 
 /** Open times by day. A seated slot's `bookingUid` is dropped: that uid is the shared key to the whole session. */
-export async function getSlots(input: SlotsInput): Promise<SlotsByDay> {
+export async function getSlots(input: SlotsInput, client?: string): Promise<SlotsByDay> {
   const start = Date.parse(input.start);
   const end = Date.parse(input.end);
   if (!Number.isInteger(input.eventTypeId) || Number.isNaN(start) || Number.isNaN(end) || end <= start || end - start > MAX_SLOT_RANGE) throw bad("dates");
   if (!isTimeZone(input.timeZone)) throw bad("time zone");
+  if (input.bookingUid !== undefined) uidOf(input.bookingUid);
+  if (client !== undefined && !slotsLimit(client)) throw limited();
   const acc = account(input.business);
+  const key = `${acc.name ?? ""}:slots:${input.eventTypeId}:${new Date(start).toISOString()}:${new Date(end).toISOString()}:${input.timeZone}:${input.bookingUid ?? ""}`;
+  return visitorCached(key, () => readSlots(acc, input, start, end));
+}
+async function readSlots(acc: Account, input: SlotsInput, start: number, end: number): Promise<SlotsByDay> {
   const listed = (await rawEventTypes(acc)).some((t) => t.id === input.eventTypeId && t.hidden !== true);
   if (!listed) {
     const moving = input.bookingUid ? await call<RawBooking>(acc, "bookings", { path: `/${encodeURIComponent(uidOf(input.bookingUid))}` }) : null;
@@ -981,8 +1014,13 @@ export function toPublicBooking(b: RawBooking, attendee: RawAttendee | undefined
   };
 }
 
-export async function getPublicBooking(uid: string, seat?: string | null, business?: string): Promise<PublicBooking> {
+export async function getPublicBooking(uid: string, seat?: string | null, business?: string, client?: string): Promise<PublicBooking> {
+  uidOf(uid);
+  if (client !== undefined && !bookingReadLimit(client)) throw limited();
   const acc = account(business);
+  return visitorCached(`${acc.name ?? ""}:booking:${uid}:${seat ?? ""}`, () => readPublicBooking(acc, uid, seat));
+}
+async function readPublicBooking(acc: Account, uid: string, seat?: string | null): Promise<PublicBooking> {
   const { booking, attendee, seatUid } = await ownBooking(acc, uid, seat);
   const types = await rawEventTypes(acc).catch(() => [] as RawEventType[]);
   return toPublicBooking(booking, attendee, seatUid, types.find((t) => t.id === (booking.eventTypeId ?? booking.eventType?.id)));
@@ -1164,7 +1202,16 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
     if (!emails.length || emails.length > MAX_GUESTS || emails.some((e) => !isEmail(e))) {
       throw new CalError(`Add between 1 and ${MAX_GUESTS} valid guest emails.`, 400, "BAD_REQUEST");
     }
-    await call(acc, "bookings", { path: `${path}/guests`, body: { guests: emails.map((email) => ({ email })) } });
+    // Cal emails each guest, so a booking holds MAX_GUESTS in all, however many times guests are added (audit A-19).
+    const had = new Set((booking.guests ?? []).map((g) => String(g).trim().toLowerCase()));
+    const fresh = [...new Set(emails)].filter((g) => !had.has(g));
+    if (!fresh.length) return unchanged;
+    if (had.size + fresh.length > MAX_GUESTS) {
+      const room = Math.max(0, MAX_GUESTS - had.size);
+      throw new CalError(room ? `This booking has room for ${room} more guest${room === 1 ? "" : "s"}.` : `This booking already has ${MAX_GUESTS} guests.`, 400, "BAD_REQUEST");
+    }
+    await call(acc, "bookings", { path: `${path}/guests`, body: { guests: fresh.map((email) => ({ email })) } });
+    invalidate(acc);
     return unchanged;
   }
   throw bad("request");
