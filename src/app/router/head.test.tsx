@@ -1,0 +1,58 @@
+// @vitest-environment jsdom
+// Merged head tags: the root's tags and the page's, as the router puts them in the document.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { closeApp, openApp, quietConsole, server, settle } from "@/test/app-router";
+
+vi.mock("@/features/forms-state/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
+vi.mock("@/features/form-copy/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
+vi.mock("@/features/applications/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
+
+beforeEach(() => {
+  quietConsole();
+  server.handle("publicFormStateFn", () => ({ closed: false }));
+  server.handle("publicFormCopyFn", () => ({}));
+  server.handle("applicantFn", () => null);
+});
+afterEach(async () => {
+  await closeApp();
+  vi.unstubAllEnvs();
+});
+
+const all = (selector: string) => [...document.querySelectorAll(selector)];
+const meta = (key: string) => all(`meta[name="${key}"], meta[property="${key}"]`).map((m) => m.getAttribute("content"));
+
+const one = (key: string) => {
+  const values = meta(key);
+  expect(values, key).toHaveLength(1);
+  return values[0];
+};
+const canonical = () => all("link[rel=canonical]").map((l) => l.getAttribute("href"));
+
+describe("merged head tags", () => {
+  beforeEach(() => vi.stubEnv("VITE_SITE_URL", "https://example.com"));
+
+  it("the page's tags replace the root's, one of each", async () => {
+    await openApp("/auth");
+    expect(all("title").map((t) => t.textContent)).toEqual(["Member Sign In — The Women’s Collective"]);
+    expect(one("description")).toMatch(/^Sign in or create your account/);
+    expect(one("og:title")).toBe("Member Sign In — The Women’s Collective");
+    expect(one("og:type")).toBe("website");
+    expect(one("twitter:card")).toBe("summary_large_image");
+    expect(canonical()).toEqual(["https://example.com/auth"]);
+    expect(one("og:url")).toBe("https://example.com/auth");
+    expect(meta("charset")).toHaveLength(0);
+    expect(all("meta[charset]")).toHaveLength(1);
+  });
+
+  it("a navigation in the browser moves every tag to the next page, search included, and leaves none behind", async () => {
+    const { router } = await openApp("/verified");
+    expect(one("robots")).toBe("noindex");
+    await router.navigate({ to: "/join", search: { area: "queens" } });
+    await settle();
+    expect(all("title").map((t) => t.textContent)).toEqual(["Join The Women’s Collective — Membership application"]);
+    expect(one("description")).toMatch(/across Queens\.$/);
+    expect(meta("robots")).toEqual([]); // /verified's noindex is gone
+    expect(canonical()).toEqual(["https://example.com/join"]);
+    expect(one("og:url")).toBe("https://example.com/join");
+  });
+});
