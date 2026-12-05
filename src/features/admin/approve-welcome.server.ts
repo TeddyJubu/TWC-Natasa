@@ -34,6 +34,9 @@ export async function approveAndWelcome(c: Ctx, input: unknown): Promise<Approve
     .get(id) as { status: string } | undefined;
   if (!before) throw noSuch(kind);
 
+  // A replay on an approved application changes nothing and is answered as such, before reviewApplication, which
+  // refuses approving one that comes from a member (she is one now, by this very approval).
+  if (kind === "application" && before.status === "approved") return { applicationId: id, welcome: { sent: false, reason: "already-approved" } };
   let applicationId: string | null = id;
   if (kind === "application") reviewApplication(c, { id, status: "approved" });
   else applicationId = setMemberStatus(c, { id, status: "approved" });

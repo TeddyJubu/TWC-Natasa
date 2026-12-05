@@ -1,0 +1,11 @@
+# Inside the Cal host's site block, cal.thewomenscollective.club, in /opt/nbwc/Caddyfile, before the handle for
+# /api/v2 (A-02 on 2026-12-04, A-40 with P-3 on 2026-12-05). Cal's own event pages and its community-events API
+# answer 404 to everyone: they showed every event without the site's PIN, and Cal's RSVP route took a public POST that
+# skips the site's rules. The site reads Cal and sends RSVPs over the private gateway (CAL_API_URL and
+# CAL_WEB_PRIVATE_URL, on 172.18.0.1), never through this host; without CAL_WEB_PRIVATE_URL the site's RSVPs would come
+# here and get this 404. Pasted inline, no import.
+
+	@calevents path /events /events/* /api/community-events /api/community-events/*
+	handle @calevents {
+		respond 404
+	}

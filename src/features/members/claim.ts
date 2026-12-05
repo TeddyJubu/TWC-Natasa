@@ -36,6 +36,8 @@ export function claimForAccount(db: DB, userId: string): Claim {
     const user = db.prepare(`select lower(email) as email from "user" where id = ? and emailVerified = 1`).get(userId) as { email: string } | undefined;
     if (!user) return NOTHING;
     const { email } = user;
+    // Two verified accounts whose addresses differ only by case: whose rows these are is not known, so neither claims.
+    if (accountFor(db, email) !== userId) return NOTHING;
     const imported = Number((db.prepare("select count(*) as n from legacy_members where user_id is null and email = ?").get(email) as { n: number }).n);
     const waiting = (db.prepare("select status from applications where user_id is null and lower(email) = ?").all(email) as { status: string }[]).map((a) => a.status);
     if (!imported && !waiting.length) return NOTHING;
@@ -49,9 +51,11 @@ export function claimForAccount(db: DB, userId: string): Claim {
   });
 }
 
-/** The verified account an address belongs to, if there is one. */
-export const accountFor = (db: DB, email: string) =>
-  (db.prepare(`select id from "user" where lower(email) = lower(?) and emailVerified = 1`).get(email) as { id: string } | undefined)?.id;
+/** The verified account an address belongs to: none when there is none, or more than one differing only by case. */
+export function accountFor(db: DB, email: string): string | undefined {
+  const ids = db.prepare(`select id from "user" where lower(email) = lower(?) and emailVerified = 1 limit 2`).all(email) as { id: string }[];
+  return ids.length === 1 ? ids[0].id : undefined;
+}
 
 export type ClaimReport = { accounts: number; applications: number; imported: number; approved: number; declined: number };
 

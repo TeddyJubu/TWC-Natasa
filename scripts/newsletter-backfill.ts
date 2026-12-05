@@ -2,8 +2,10 @@
 // through the same optInApplicant() as a new application (explicit consent, never an address already known, no
 // reactivation), but quiet: added straight to the list with no Beehiiv confirmation or welcome email (owner's decision,
 // 2026-11-28 — they ticked both boxes already). Prints only a count unless --confirm; never prints an address.
-// Node, not bun (bun has no node:sqlite); tsx resolves the `@/` imports. On the VPS, from /opt/twc-natasa:
-//   sudo -u www-data env $(grep -E '^(DATA_DIR|BEEHIIV_[A-Z_]+)=' /etc/twc-natasa/app.env | xargs) node --import tsx scripts/newsletter-backfill.ts [--confirm]
+// Node, not bun (bun has no node:sqlite); tsx (a devDependency) resolves the `@/` imports. Node reads its settings
+// (DATA_DIR, the Beehiiv key and publication) from app.env itself, as data, so no key is ever in an argument list,
+// where every user of the server could read it. On the VPS, from /opt/twc-natasa:
+//   sudo -u www-data node --env-file=/etc/twc-natasa/app.env --import tsx scripts/newsletter-backfill.ts [--confirm]
 import { dataDir, openDb } from "@/server/db";
 import { missedOptIns, optInApplicant } from "@/features/applications/applications.server";
 

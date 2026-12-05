@@ -1,0 +1,573 @@
+// Server-only: what each of Eve's changes says on its confirm card. Every card is read from the database or the
+// calendar by the stored operation and input, never from the model's words: who or what it acts on, what is stored now
+// and what it becomes, and whom it emails (audit A-11). A describe() mirrors its domain function's reading of the
+// input, so the card names the row the change would really land on; it throws what that function would throw for a
+// target that isn't there, and such a change gets no card.
+import type { Ctx } from "@/server/context.server";
+import type { DB } from "@/server/db";
+import { AccessError } from "@/server/guard";
+import { bad, isObject } from "@/server/validate";
+import { LOGGED_ACTION_KINDS, validateNeighborhood } from "@/features/admin/format";
+import * as cal from "@/features/cal/cal.server";
+import { formatRange } from "@/features/cal/time";
+import { checkEvent, checkEventType, checkRsvp, RSVP_PLACE_NAME, type CheckResult, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
+import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
+import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
+
+/** One value on a card. `before` is what is stored now; without it the value is new. */
+export type CardRow = { label: string; before?: string; after: string };
+export type EveCard = {
+  /** Who or what the change acts on; null for something new. */
+  target: string | null;
+  rows: CardRow[];
+  /** Whom it emails, in words; "" when it is known to email nobody; null when the card can't say (the operation's own warning then stands). */
+  emails: string | null;
+  notes: string[];
+};
+type In = Record<string, unknown>;
+export type Describe = (c: Ctx, input: In) => EveCard | Promise<EveCard>;
+export type CardSpec = {
+  /** Every key the operation takes, nested ones dotted ("rsvp.email"). Anything else is refused. */
+  keys: readonly string[];
+  describe: Describe;
+  /** A rule on the input that holds at Confirm too, for a change stored before the rule. */
+  check?: (input: unknown) => void;
+  /**
+   * The write is synchronous and touches only the database, so before its card is made it is run in a transaction
+   * that is rolled back: whatever the write itself refuses gets no card, with no second copy of its rules here. Never
+   * for a write that emails, calls the calendar or removes a file.
+   */
+  rehearse?: true;
+};
+
+/** Refuses a key the operation doesn't take, so nothing rides along on a card that doesn't show it. */
+export function refuseOtherKeys(input: unknown, keys: readonly string[], prefix = ""): void {
+  if (!isObject(input)) return;
+  for (const [key, value] of Object.entries(input)) {
+    const path = prefix + key;
+    const nested = keys.some((k) => k.startsWith(`${path}.`));
+    if (!nested && !keys.includes(path)) throw new AccessError(`This change doesn’t take “${path}”.`, 400);
+    if (nested && isObject(value)) refuseOtherKeys(value, keys, `${path}.`);
+  }
+}
+
+const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[] } = {}): EveCard =>
+  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n) });
+const missing = (what: string) => new AccessError(`That ${what} wasn’t found.`, 404);
+const idOf = (value: unknown, what: string): string => {
+  if (typeof value !== "string" || !value || value.length > 64) throw bad(what);
+  return value;
+};
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+const yesNo = (on: boolean) => (on ? "Yes" : "No");
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const day = (iso: string) => iso.slice(0, 10);
+const ok = <T,>(result: CheckResult<T>): T => {
+  if (!result.ok) throw new AccessError(Object.values(result.errors)[0] ?? "Some details aren’t valid.", 400);
+  return result.value;
+};
+const who = (name: string | null | undefined, email: string | null | undefined) => [name?.trim() || "No name", email ? `<${email}>` : ""].filter(Boolean).join(" ");
+const NO_EMAIL = "No email is sent by this change.";
+const STATUSES = ["pending", "approved", "declined"];
+const statusOf = (value: unknown): string => {
+  if (typeof value !== "string" || !STATUSES.includes(value)) throw bad("status");
+  return value;
+};
+
+type Member = { name: string | null; email: string | null; status: string; neighborhood: string | null };
+function memberRow(db: DB, id: string): Member {
+  const row = db.prepare(`select p.full_name as name, u.email, p.status, p.neighborhood from profiles p left join "user" u on u.id = p.id where p.id = ?`).get(id) as Member | undefined;
+  if (!row) throw missing("member");
+  return row;
+}
+type Application = { name: string; email: string; status: string; user_id: string | null };
+function applicationRow(db: DB, id: string): Application {
+  const row = db.prepare("select full_name as name, email, status, user_id from applications where id = ?").get(id) as Application | undefined;
+  if (!row) throw missing("application");
+  return row;
+}
+const newestApplication = (db: DB, memberId: string) =>
+  db.prepare("select id, full_name as name, email, status from applications where user_id = ? order by created_at desc, id desc limit 1").get(memberId) as { id: string; name: string; email: string; status: string } | undefined;
+/**
+ * What prefillProfileFromApplication does once `approving` is approved, as a note: nothing for a profile that has had
+ * its draft, otherwise her blank fields from her newest approved application, which need not be the one being
+ * approved. The copy is private only while she isn't listed: a directory choice she saved while pending takes effect
+ * with the approval, and members then see what was copied.
+ */
+function draftNote(db: DB, userId: string, approving: string, name: (source: "this" | "another") => string): string | null {
+  const profile = db.prepare("select application_draft_at as at, directory_visible as listed from profiles where id = ?").get(userId) as { at: string | null; listed: number } | undefined;
+  if (!profile || profile.at) return null;
+  const source = db.prepare("select id from applications where user_id = ? and (status = 'approved' or id = ?) order by created_at desc, id desc limit 1").get(userId, approving) as { id: string } | undefined;
+  if (!source) return null;
+  const filled = `Her profile’s blank fields are filled from ${name(source.id === approving ? "this" : "another")}`;
+  return profile.listed === 1 ? `${filled}. She chose to be listed in the directory, so members see them once she is approved.` : `${filled}, as a private draft.`;
+}
+const memberLabel = (m: Member) => `Member: ${who(m.name, m.email)}`;
+const applicationLabel = (a: Application) => `Application from ${who(a.name, a.email)}`;
+
+/**
+ * The one application or member a new note or logged action goes on. Both at once is refused: the stored row takes
+ * one (the application), and a card that named the other would have the admin confirm it for the wrong person.
+ */
+function oneSubjectOnly(input: unknown): void {
+  if (isObject(input) && input.applicationId !== undefined && input.memberId !== undefined) throw new AccessError("Name an application or a member, not both.", 400);
+}
+function oneSubject(db: DB, input: In, what: string): string {
+  oneSubjectOnly(input);
+  return input.applicationId !== undefined
+    ? applicationLabel(applicationRow(db, idOf(input.applicationId, what)))
+    : memberLabel(memberRow(db, idOf(input.memberId, what)));
+}
+const storedSubject = (db: DB, row: { application_id: string | null; member_id: string | null }) =>
+  row.application_id ? applicationLabel(applicationRow(db, row.application_id)) : memberLabel(memberRow(db, row.member_id ?? ""));
+
+type Logged = { application_id: string | null; member_id: string | null; kind: string; action_date: string; note: string; removed_at: string | null };
+function loggedRow(db: DB, id: unknown): Logged {
+  const row = db.prepare("select application_id, member_id, kind, action_date, note, removed_at from logged_actions where id = ?").get(idOf(id, "action")) as Logged | undefined;
+  if (!row) throw missing("logged action");
+  return row;
+}
+const kindName = (kind: string) => kind.replace(/_/g, " ");
+function loggedFields(input: In) {
+  if (typeof input.kind !== "string" || !(LOGGED_ACTION_KINDS as readonly string[]).includes(input.kind)) throw bad("action");
+  const date = text(input.actionDate ?? input.action_date);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad("date");
+  return { kind: input.kind, date, note: text(input.note) };
+}
+const loggedSummary = (row: Pick<Logged, "kind" | "action_date" | "note">) => `${kindName(row.kind)} on ${row.action_date}${row.note ? `: ${row.note}` : ""}`;
+
+const PURPOSE: Record<string, string> = { review: "Member review form", spotlight: "Weekly Spotlight form" };
+function linkFacts(db: DB, input: In) {
+  const id = idOf(input.member_id, "member");
+  const purpose = input.purpose === undefined ? "review" : String(input.purpose);
+  if (!Object.hasOwn(PURPOSE, purpose)) throw bad("link");
+  const unused = (db.prepare("select count(*) as n from member_links where member_id = ? and purpose = ? and used_at is null and expires_at > ?")
+    .get(id, purpose, new Date().toISOString()) as { n: number }).n;
+  return { member: memberRow(db, id), purpose, unused };
+}
+
+type Form = { name: string; slug: string; open: number; closed_message: string; answers: number };
+function formRow(db: DB, id: unknown): Form {
+  if (typeof id !== "string" || id.length !== 8) throw bad("form");
+  const row = db.prepare("select name, slug, open, closed_message, (select count(*) from custom_form_responses r where r.form_id = f.id) as answers from custom_forms f where id = ?").get(id) as Form | undefined;
+  if (!row) throw missing("form");
+  return row;
+}
+const formLabel = (f: Form) => `Form: ${f.name} (/f/${f.slug}), ${plural(f.answers, "answer")}`;
+/** Open or closed, and the closed words as setFormOpen and setMembershipFormOpen keep them: empty on opening keeps the last. */
+function openRows(input: In, before: { open: boolean; message: string }): CardRow[] {
+  if (input.open !== true && input.open !== false) throw bad("open");
+  const next = input.message === undefined ? undefined : text(input.message);
+  const message = next !== undefined && (next || !input.open) ? next : before.message;
+  const words = (m: string) => m || "The default words";
+  return [
+    { label: "Open", before: yesNo(before.open), after: yesNo(input.open) },
+    { label: "Closed message", before: words(before.message), after: words(message) },
+  ];
+}
+
+const VISIBILITY: Record<EventVisibility, string> = { link: "Only people with its link (a draft)", members: "Members only", public: "Everyone" };
+const ANSWER: Record<RsvpStatus, string> = { GOING: "Going", MAYBE: "Maybe", NOT_GOING: "Can’t go" };
+const business = (input: In): CardRow[] => (typeof input.business === "string" && input.business ? [{ label: "Calendar", after: input.business }] : []);
+const eventLabel = (e: { title: string; startTime: string; endTime: string; timeZone: string; location: string | null }) =>
+  `${e.title}, ${formatRange(e.startTime, e.endTime, e.timeZone)}${e.location ? `, ${e.location}` : ""}`;
+const COPY_FORM: Record<CopyForm, string> = { application: "The Join form", review: "The member review form", contact: "The contact form", partnership: "The partnership form" };
+const seats = (n: number | null) => (n === null ? "One booking per slot" : `${plural(n, "seat")} per slot`);
+const row = (label: string, before: string | undefined | false | null, after: string): CardRow => ({ label, ...(typeof before === "string" ? { before } : {}), after });
+
+/** The cancel card, from what cancelling would do: made for the list, and again from what cancelAdminEvent is about to do. */
+export function cancelCard(i: In, { event, emailed, past }: cal.CancelPreview): EveCard {
+  const cancelled = event.status === "CANCELLED";
+  return card(eventLabel(event), [{ label: "Status", before: cancelled ? "Cancelled" : "Scheduled", after: "Cancelled" }, ...business(i)], {
+    emails: emailed ? `${plural(emailed, "person", "people")}: everyone Going or Maybe, and everyone on its waitlist` : "",
+    notes: [cancelled ? "It is already cancelled: nobody is emailed." : past ? "It has ended: nobody is emailed." : emailed === 0 && "Nobody has answered or is waiting: nobody is emailed.", "Its waitlist is cleared."],
+  });
+}
+
+export const CARDS = {
+  review_application: {
+    rehearse: true,
+    keys: ["id", "status"],
+    describe: ({ db }, i) => {
+      const id = idOf(i.id, "application");
+      const a = applicationRow(db, id);
+      const status = statusOf(i.status);
+      // reviewApplication gives her profile the same decision while it is pending or declined, never once approved.
+      const profile = a.status !== status && a.user_id ? memberRow(db, a.user_id) : null;
+      const moves = profile && profile.status !== "approved" && profile.status !== status;
+      return card(applicationLabel(a), [
+        { label: "Status", before: a.status, after: status },
+        ...(profile && moves ? [{ label: `Her membership, ${who(profile.name, profile.email)}`, before: profile.status, after: status }] : []),
+      ], { notes: [
+        a.status === status ? "It already has this status: nothing changes." : NO_EMAIL,
+        a.status !== status && status === "approved" && a.user_id && draftNote(db, a.user_id, id, (source) => (source === "this" ? "this application" : "her newest approved application, not this one")),
+      ] });
+    },
+  },
+  set_member_status: {
+    rehearse: true,
+    keys: ["id", "status"],
+    describe: ({ db }, i) => {
+      const id = idOf(i.id, "member");
+      const m = memberRow(db, id);
+      const status = statusOf(i.status);
+      const changed = m.status !== status;
+      const newest = newestApplication(db, id);
+      return card(memberLabel(m), [
+        { label: "Status", before: m.status, after: status },
+        // setMemberStatus gives her newest application the same decision.
+        ...(changed && newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: status }] : []),
+      ], { notes: [
+        changed ? NO_EMAIL : "She already has this status: nothing changes.",
+        changed && status === "approved" && newest && draftNote(db, id, newest.id, () => "her newest application"),
+      ] });
+    },
+  },
+  decline_and_email: {
+    keys: ["kind", "id"],
+    describe: ({ db }, i) => {
+      if (i.kind !== "application" && i.kind !== "member") throw bad("kind");
+      const id = idOf(i.id, i.kind);
+      const subject = i.kind === "application" ? applicationRow(db, id) : memberRow(db, id);
+      const label = i.kind === "application" ? applicationLabel(subject as Application) : memberLabel(subject as Member);
+      const rows = [{ label: "Status", before: subject.status, after: "declined" }];
+      if (subject.status === "declined") return card(label, rows, { emails: "", notes: ["Already declined: nothing changes and nobody is emailed."] });
+      // The address declineAndEmail writes to: the application's own, or for a member her newest application's, else her account's.
+      const newest = i.kind === "member" ? newestApplication(db, id) : undefined;
+      const to = newest ?? subject;
+      // For a member, setMemberStatus gives her newest application the same decision.
+      return card(label, [...rows, ...(newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: "declined" }] : [])], {
+        emails: to.email ? `${who(to.name, to.email)}: the decline email` : "",
+        notes: [!to.email && "There is no address on file: she is declined without an email."],
+      });
+    },
+  },
+  send_approval_email: {
+    keys: ["applicationId"],
+    describe: ({ db }, i) => {
+      const a = applicationRow(db, idOf(i.applicationId, "application"));
+      return a.status === "approved"
+        ? card(applicationLabel(a), [], { emails: `${who(a.name, a.email)}: the welcome email, with a link to create her account` })
+        : card(applicationLabel(a), [{ label: "Status", after: a.status }], { emails: "", notes: ["This application isn’t approved, so no email is sent."] });
+    },
+  },
+  set_member_neighborhood: {
+    rehearse: true,
+    keys: ["id", "neighborhood"],
+    describe: ({ db }, i) => {
+      const m = memberRow(db, idOf(i.id, "member"));
+      if (i.neighborhood !== null && typeof i.neighborhood !== "string") throw bad("neighborhood");
+      const name = i.neighborhood || null;
+      if (name && !db.prepare("select 1 from neighborhoods where name = ?").get(name)) throw bad("neighborhood");
+      return card(memberLabel(m), [{ label: "Neighborhood", before: m.neighborhood ?? "None", after: name ?? "None" }], { notes: ["Her application keeps the answer she gave."] });
+    },
+  },
+  add_note: {
+    rehearse: true,
+    keys: ["applicationId", "memberId", "body"],
+    check: oneSubjectOnly,
+    describe: ({ db }, i) => {
+      const subject = oneSubject(db, i, "note");
+      const body = text(i.body);
+      if (!body || body.length > 5000) throw bad("note");
+      return card(subject, [{ label: "Note", after: body }], { notes: ["Private: only admins see it."] });
+    },
+  },
+  delete_note: {
+    rehearse: true,
+    keys: ["id"],
+    describe: ({ db }, i) => {
+      const note = db.prepare("select application_id, member_id, body, created_at from admin_notes where id = ?").get(idOf(i.id, "note")) as
+        | { application_id: string | null; member_id: string | null; body: string; created_at: string } | undefined;
+      if (!note) throw missing("note");
+      return card(storedSubject(db, note), [{ label: "Note", before: note.body, after: "Deleted" }], { notes: [`Written on ${day(note.created_at)}.`] });
+    },
+  },
+  add_logged_action: {
+    rehearse: true,
+    keys: ["applicationId", "memberId", "kind", "actionDate", "action_date", "note"],
+    check: oneSubjectOnly,
+    describe: ({ db }, i) => {
+      const subject = oneSubject(db, i, "action");
+      const f = loggedFields(i);
+      return card(subject, [{ label: "Action", after: kindName(f.kind) }, { label: "Date", after: f.date }, ...(f.note ? [{ label: "Note", after: f.note }] : [])]);
+    },
+  },
+  edit_logged_action: {
+    rehearse: true,
+    keys: ["id", "kind", "actionDate", "action_date", "note"],
+    describe: ({ db }, i) => {
+      const stored = loggedRow(db, i.id);
+      if (stored.removed_at) throw new AccessError("Already removed.", 409);
+      const f = loggedFields(i);
+      return card(storedSubject(db, stored), [
+        { label: "Action", before: kindName(stored.kind), after: kindName(f.kind) },
+        { label: "Date", before: stored.action_date, after: f.date },
+        { label: "Note", before: stored.note || "None", after: f.note || "None" },
+      ]);
+    },
+  },
+  remove_logged_action: {
+    rehearse: true,
+    keys: ["id"],
+    describe: ({ db }, i) => {
+      const stored = loggedRow(db, i.id);
+      if (stored.removed_at) throw new AccessError("Already removed.", 409);
+      return card(storedSubject(db, stored), [{ label: "Logged action", before: loggedSummary(stored), after: "Removed" }], { notes: ["It can be restored."] });
+    },
+  },
+  restore_logged_action: {
+    rehearse: true,
+    keys: ["id"],
+    describe: ({ db }, i) => {
+      const stored = loggedRow(db, i.id);
+      if (!stored.removed_at) throw new AccessError("Nothing changed.", 409);
+      return card(storedSubject(db, stored), [{ label: "Logged action", before: "Removed", after: loggedSummary(stored) }]);
+    },
+  },
+  mint_personal_link: {
+    rehearse: true,
+    keys: ["member_id", "purpose"],
+    describe: ({ db }, i) => {
+      const { member, purpose, unused } = linkFacts(db, i);
+      if (member.status !== "approved") throw new AccessError("Personal links are for approved members.", 400);
+      return card(memberLabel(member), [{ label: "New link", after: PURPOSE[purpose] }], { notes: [
+        unused > 0 && "Her unused link of this kind stops working.",
+        "The link is shown to you once. Nothing is emailed: you send it to her.",
+      ] });
+    },
+  },
+  revoke_personal_link: {
+    rehearse: true,
+    keys: ["member_id", "purpose"],
+    describe: ({ db }, i) => {
+      const { member, purpose, unused } = linkFacts(db, i);
+      return card(memberLabel(member), [{ label: PURPOSE[purpose], before: unused ? plural(unused, "unused link") : "No unused link", after: "No unused link" }], {
+        notes: [unused === 0 && "She has no unused link of this kind: nothing changes."],
+      });
+    },
+  },
+  mark_review_done: {
+    rehearse: true,
+    keys: ["id"],
+    describe: ({ db }, i) => {
+      const review = db.prepare("select member_id, status, created_at from member_reviews where id = ?").get(idOf(i.id, "review")) as { member_id: string; status: string; created_at: string } | undefined;
+      if (!review) throw missing("review");
+      return card(memberLabel(memberRow(db, review.member_id)), [{ label: `Review of ${day(review.created_at)}`, before: review.status, after: "done" }], { notes: ["Her profile isn’t changed by this."] });
+    },
+  },
+  archive_message: {
+    rehearse: true,
+    keys: ["id"],
+    describe: ({ db }, i) => {
+      const message = db.prepare("select kind, name, email, message, status, created_at from inbox_messages where id = ?").get(idOf(i.id, "message")) as
+        | { kind: string; name: string; email: string; message: string; status: string; created_at: string } | undefined;
+      if (!message) throw missing("message");
+      return card(`Message (${message.kind}) from ${who(message.name, message.email)}, ${day(message.created_at)}`, [
+        { label: "Status", before: message.status, after: "archived" }, { label: "Message", after: message.message },
+      ]);
+    },
+  },
+  create_neighborhood: {
+    rehearse: true,
+    keys: ["slug", "name", "color", "sort_order"],
+    describe: (_c, i) => {
+      const n = { name: text(i.name), color: String(i.color ?? ""), slug: String(i.slug ?? ""), sort_order: Number.isInteger(i.sort_order) ? (i.sort_order as number) : 0, active: true };
+      const problem = validateNeighborhood(n);
+      if (problem) throw bad(`neighborhood: ${problem}`);
+      return card(null, [{ label: "Name", after: n.name }, { label: "Web address", after: `/neighborhoods/${n.slug}` }, { label: "Colour", after: n.color }, { label: "Order", after: String(n.sort_order) }]);
+    },
+  },
+  update_neighborhood: {
+    rehearse: true,
+    keys: ["slug", "name", "color", "sort_order", "active"],
+    describe: ({ db }, i) => {
+      const slug = String(i.slug ?? "");
+      const stored = db.prepare("select name, color, sort_order, active from neighborhoods where slug = ?").get(slug) as { name: string; color: string; sort_order: number; active: number } | undefined;
+      if (!stored) throw missing("neighborhood");
+      // As updateNeighborhood reads it: an order left out is 0 and "active" left out is yes, so the card shows that too.
+      const n = { name: text(i.name), color: String(i.color ?? ""), slug: undefined, sort_order: Number.isInteger(i.sort_order) ? (i.sort_order as number) : 0, active: i.active === undefined ? true : i.active === true };
+      const problem = validateNeighborhood(n);
+      if (problem) throw bad(`neighborhood: ${problem}`);
+      const members = (db.prepare("select count(*) as n from profiles where neighborhood = ?").get(stored.name) as { n: number }).n;
+      return card(`Neighborhood: ${stored.name} (/neighborhoods/${slug})`, [
+        { label: "Name", before: stored.name, after: n.name },
+        { label: "Colour", before: stored.color, after: n.color },
+        { label: "Order", before: String(stored.sort_order), after: String(n.sort_order) },
+        { label: "Active", before: yesNo(stored.active === 1), after: yesNo(n.active) },
+      ], { notes: [stored.name !== n.name && members > 0 && `${plural(members, "member profile")} and the events filed under it follow the new name.`] });
+    },
+  },
+  create_event: {
+    keys: ["business", ...["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "capacity", "visibility", "showAttendees", "rsvp", "rsvp.place", "rsvp.url", "rsvp.lumaId"].map((k) => `event.${k}`)],
+    describe: (_c, i) => {
+      const e = ok(checkEvent(i.event));
+      return card(null, [
+        { label: "Title", after: e.title },
+        { label: "When", after: `${formatRange(e.startTime, e.endTime, e.timeZone)} (${e.timeZone})` },
+        { label: "Place", after: e.location ?? "None" },
+        { label: "Category", after: e.category ?? "None" },
+        { label: "Capacity", after: e.capacity === null ? "Unlimited" : String(e.capacity) },
+        { label: "Who can see it", after: VISIBILITY[e.visibility] },
+        { label: "Web address", after: e.slug ? `/events/${e.slug}` : "Made from the title" },
+        { label: "RSVPs", after: e.rsvp ? `${RSVP_PLACE_NAME[e.rsvp.place]}: ${e.rsvp.url}${e.rsvp.lumaId ? ` (${e.rsvp.lumaId})` : ""}` : "On this site" },
+        { label: "Shows who’s coming", after: yesNo(e.showAttendees) },
+        ...(e.description ? [{ label: "Description", after: e.description }] : []),
+        ...(e.coverImageUrl ? [{ label: "Cover image", after: e.coverImageUrl }] : []),
+        ...business(i),
+      ], { notes: ["A new event has no guests yet: nobody is emailed."] });
+    },
+  },
+  cancel_event: {
+    keys: ["uid", "business"],
+    describe: async (c, i) => cancelCard(i, await cal.cancelPreview(c, i)),
+  },
+  add_event_rsvp: {
+    keys: ["uid", "business", "rsvp.name", "rsvp.email", "rsvp.status", "rsvp.plusOnes", "rsvp.note"],
+    describe: async (c, i) => {
+      const r = ok(checkRsvp(i.rsvp));
+      const lookup = { uid: i.uid, ...(i.business === undefined ? {} : { business: i.business }) };
+      const event = await cal.adminEvent(c, lookup);
+      const mine = (await cal.adminRsvps(c, lookup)).find((x) => x.email.trim().toLowerCase() === r.email.trim().toLowerCase());
+      return card(eventLabel(event), [
+        row("Guest", mine && mine.name.trim() !== r.name && who(mine.name, mine.email), who(r.name, r.email)),
+        row("Answer", mine && ANSWER[mine.status], ANSWER[r.status]),
+        row("Plus-ones", mine && String(mine.plusOnes), String(r.plusOnes ?? 0)),
+        ...(mine?.note || r.note ? [row("Note", mine && (mine.note || "None"), r.note || "None")] : []),
+        ...business(i),
+      ], { notes: [
+        mine ? "She has already answered: this replaces her whole answer, her note and plus-ones included." : "She hasn’t answered yet.",
+        event.rsvp && `RSVPs for this event are on ${RSVP_PLACE_NAME[event.rsvp.place]}: this will be refused.`,
+        r.status === "GOING" && "Going takes her off the waitlist.",
+        "If this frees a place while people are waiting, the admins are emailed.",
+      ] });
+    },
+  },
+  save_appointment_type: {
+    keys: ["business", ...["id", "title", "slug", "description", "lengthInMinutes", "seatsPerSlot", "showAttendeeInfo", "showAvailabilityCount"].map((k) => `eventType.${k}`)],
+    describe: async (c, i) => {
+      const t = ok(checkEventType(i.eventType));
+      const now = t.id === undefined ? undefined : (await cal.adminEventTypes(c, i.business === undefined ? {} : { business: i.business })).find((x) => x.id === t.id);
+      if (t.id !== undefined && !now) throw missing("appointment type");
+      return card(now ? `Appointment type: ${now.title}` : null, [
+        row("Title", now?.title, t.title),
+        row("Web address", now && `/book/${now.slug}`, `/book/${t.slug}`),
+        row("Description", now && (now.description || "None"), t.description || "None"),
+        row("Length", now && `${now.lengthInMinutes} minutes`, `${t.lengthInMinutes} minutes`),
+        row("Seats", now && seats(now.seatsPerSlot), seats(t.seatsPerSlot)),
+        row("Shows who else booked", now && yesNo(now.showAttendeeInfo), yesNo(t.seatsPerSlot !== null && t.showAttendeeInfo)),
+        row("Shows seats left", now && yesNo(now.showAvailabilityCount), yesNo(t.showAvailabilityCount)),
+        ...business(i),
+      ], { notes: [now && "Every field is saved as shown: one that was left out is set to its default."] });
+    },
+  },
+  set_headshot_request: {
+    rehearse: true,
+    keys: ["id", "status"],
+    describe: ({ db }, i) => {
+      const request = db.prepare("select user_id, preferred_date, preferred_time, status from headshot_bookings where id = ?").get(idOf(i.id, "booking")) as
+        | { user_id: string; preferred_date: string; preferred_time: string; status: string } | undefined;
+      if (!request) throw missing("headshot request");
+      if (typeof i.status !== "string" || !["requested", "confirmed", "declined"].includes(i.status)) throw bad("status");
+      const m = memberRow(db, request.user_id);
+      return card(`Headshot request from ${who(m.name, m.email)}, ${request.preferred_date} ${request.preferred_time}`, [{ label: "Status", before: request.status, after: i.status }], { notes: [NO_EMAIL] });
+    },
+  },
+  save_form: {
+    rehearse: true,
+    keys: ["name", "slug", "intro", "thanks", "closed_message", "open", "one_per_email", "opens_at", "closes_at", "max_responses", "confirm", "questions"],
+    describe: (_c, i) => {
+      const questions = checkQuestions(i.questions);
+      const said = (label: string, value: unknown): CardRow[] => (text(value) ? [{ label, after: text(value) }] : []);
+      const limit = i.max_responses === undefined || i.max_responses === null || i.max_responses === "" ? "No limit" : String(i.max_responses);
+      const address = questions.find((q) => q.type === "email");
+      return card(null, [
+        { label: "Name", after: text(i.name) },
+        { label: "Web address", after: `/f/${text(i.slug)}` },
+        // As saveAdminForm reads it: a form is open unless it is sent closed.
+        { label: "Open", after: yesNo(i.open === undefined ? true : i.open === true) },
+        { label: "One answer per email", after: yesNo(i.one_per_email === true) },
+        { label: "Opens", after: text(i.opens_at) || "No set time" },
+        { label: "Closes", after: text(i.closes_at) || "No set time" },
+        { label: "Answer limit", after: limit },
+        ...said("Intro", i.intro), ...said("Thank-you words", i.thanks), ...said("Closed message", i.closed_message),
+        ...questions.flatMap((q: Question, n: number): CardRow[] => {
+          const choices = choicesOf(q).map((choice) => choice.label);
+          return [
+            { label: `Question ${n + 1}`, after: `${q.label} (${q.type}, ${q.required ? "required" : "optional"})${choices.length ? `: ${choices.join(" / ")}` : ""}` },
+            ...(q.help ? [{ label: `Question ${n + 1}, help`, after: q.help }] : []),
+          ];
+        }),
+      ], {
+        // submitResponse writes to the address in the form's first email question, and to nobody without one.
+        emails: i.confirm === true && address ? `Everyone who ${address.required ? "answers it" : `gives an address in “${address.label}”`}: a confirmation that names the form` : null,
+        notes: [i.confirm === true && !address && "It asks for a confirmation email but has no email question, so nobody is sent one."],
+      });
+    },
+  },
+  set_form_open: {
+    rehearse: true,
+    keys: ["id", "open", "message"],
+    describe: ({ db }, i) => {
+      const f = formRow(db, i.id);
+      return card(formLabel(f), openRows(i, { open: f.open === 1, message: f.closed_message }));
+    },
+  },
+  delete_form: {
+    rehearse: true,
+    keys: ["id"],
+    describe: ({ db }, i) => {
+      const f = formRow(db, i.id);
+      return card(formLabel(f), [{ label: "Form", before: f.name, after: "Deleted" }, { label: "Answers", before: String(f.answers), after: "Deleted" }], { notes: ["Its old web addresses stop working too."] });
+    },
+  },
+  set_membership_form_open: {
+    rehearse: true,
+    keys: ["kind", "open", "message"],
+    describe: ({ db }, i) => {
+      if (i.kind !== "application" && i.kind !== "review") throw bad("form");
+      const state = db.prepare("select open, message from forms_state where kind = ?").get(i.kind) as { open: number; message: string } | undefined;
+      // No row means open, with the default words.
+      return card(i.kind === "application" ? "The Join form (/join)" : "The member review form (/review)", openRows(i, { open: state ? state.open === 1 : true, message: state?.message ?? "" }));
+    },
+  },
+  save_form_wording: {
+    rehearse: true,
+    keys: ["form", "values"],
+    describe: ({ db }, i) => {
+      if (!isCopyForm(i.form) || !isObject(i.values)) throw bad("wording");
+      const form = i.form;
+      const known = new Set(COPY_FIELDS[form].map((f) => f.text));
+      const stored = new Map((db.prepare("select original, value from form_copy where form = ?").all(form) as { original: string; value: string }[]).map((r) => [r.original, r.value]));
+      const DEFAULT = "The default words";
+      return card(COPY_FORM[form], Object.entries(i.values).map(([original, value]): CardRow => {
+        if (!known.has(original) || typeof value !== "string") throw bad("wording");
+        const next = value.trim();
+        return { label: original, before: stored.get(original) ?? DEFAULT, after: next && next !== original ? next : DEFAULT };
+      }), { notes: ["Each row is named by the default text it replaces."] });
+    },
+  },
+  delete_post: {
+    keys: ["id"],
+    describe: ({ db }, i) => {
+      const post = db.prepare("select p.body, p.photos, p.created_at, a.full_name as name, (select count(*) from feed_replies r where r.post_id = p.id) as replies from feed_posts p left join profiles a on a.id = p.author_id where p.id = ?")
+        .get(idOf(i.id, "post")) as { body: string; photos: string; created_at: string; name: string | null; replies: number } | undefined;
+      if (!post) throw missing("post");
+      let photos = 0;
+      try { photos = (JSON.parse(post.photos) as unknown[]).length; } catch { photos = 0; }
+      return card(`Post by ${post.name?.trim() || "a member"}, ${day(post.created_at)}`, [{ label: "Post", before: post.body || "(photos only)", after: "Deleted" }], {
+        notes: [(post.replies > 0 || photos > 0) && `Deleted with it: ${plural(post.replies, "reply", "replies")} and ${plural(photos, "photo")}.`],
+      });
+    },
+  },
+  delete_reply: {
+    rehearse: true,
+    keys: ["id"],
+    describe: ({ db }, i) => {
+      const reply = db.prepare("select r.body, r.created_at, a.full_name as name from feed_replies r left join profiles a on a.id = r.author_id where r.id = ?").get(idOf(i.id, "reply")) as
+        | { body: string; created_at: string; name: string | null } | undefined;
+      if (!reply) throw missing("reply");
+      return card(`Reply by ${reply.name?.trim() || "a member"}, ${day(reply.created_at)}`, [{ label: "Reply", before: reply.body, after: "Deleted" }]);
+    },
+  },
+} satisfies Record<string, CardSpec>;

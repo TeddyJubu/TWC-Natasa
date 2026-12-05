@@ -1,0 +1,50 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { ProposalCard, type Proposal } from "./ProposalCard";
+
+const proposal: Proposal = {
+  id: "p1", label: "Cancel an event", area: "events", notifies: true, destructive: true, expiresAt: "2099-01-01T00:00:00.000Z",
+  target: "Supper club, Thu 5 Mar 2099 · 6:00 pm – 8:00 pm, The loft",
+  rows: [{ label: "Status", before: "Scheduled", after: "Cancelled" }, { label: "Calendar", after: "Club" }, { label: "Colour", before: "#aa3311", after: "#aa3311" }],
+  emails: "3 people: everyone Going or Maybe, and everyone on its waitlist", notes: ["Its waitlist is cleared."], seen: "abc",
+};
+afterEach(cleanup);
+
+describe("Eve's confirm card", () => {
+  it("shows what it acts on, each value now and after, whom it emails and the notes", () => {
+    const decide = vi.fn();
+    render(<ProposalCard proposal={proposal} busy={false} onDecide={decide} />);
+    const card = screen.getByRole("region", { name: "Confirm: Cancel an event" });
+    expect(card.textContent).toContain("Supper club, Thu 5 Mar 2099");
+    expect(screen.getByText("Status").nextElementSibling!.textContent).toBe("Now: Scheduled → Becomes: Cancelled");
+    expect(screen.getByText("Calendar").nextElementSibling!.textContent).toBe("Club");
+    expect(screen.getByText("Colour").nextElementSibling!.textContent).toBe("#aa3311 (no change)");
+    expect(card.textContent).toContain("Emails 3 people: everyone Going or Maybe, and everyone on its waitlist.");
+    expect(card.textContent).not.toContain("This may email or notify people.");
+    expect(card.textContent).toContain("Its waitlist is cleared.");
+    expect(card.textContent).toContain("This can’t be undone from here.");
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(decide).toHaveBeenCalledWith("confirm");
+  });
+
+  it("keeps the general warning for a change that notifies someone it can't name", () => {
+    render(<ProposalCard proposal={{ ...proposal, emails: null }} busy={false} onDecide={vi.fn()} />);
+    expect(screen.getByText("This may email or notify people.")).toBeTruthy();
+  });
+
+  it("drops that warning when the card knows nobody is emailed", () => {
+    render(<ProposalCard proposal={{ ...proposal, emails: "", notes: ["It has ended: nobody is emailed."] }} busy={false} onDecide={vi.fn()} />);
+    expect(screen.queryByText("This may email or notify people.")).toBeNull();
+    expect(screen.getByText("It has ended: nobody is emailed.")).toBeTruthy();
+  });
+
+  it("a change that can't be shown says why and can only be cancelled", () => {
+    const decide = vi.fn();
+    render(<ProposalCard proposal={{ ...proposal, target: null, rows: [], emails: null, notes: [], problem: "That event wasn’t found." }} busy={false} onDecide={decide} />);
+    expect(screen.getByRole("alert").textContent).toContain("That event wasn’t found.");
+    expect((screen.getByRole("button", { name: "Confirm" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(decide).toHaveBeenCalledWith("cancel");
+  });
+});

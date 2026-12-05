@@ -10,8 +10,10 @@ import { adminFormResponses, deleteAdminForm, saveAdminForm, setFormOpen } from 
 import { adminReviews, markReviewDone, mintReviewLink, reviewLinkStates, revokeReviewLink } from "@/features/member-links/member-links.server";
 import { adminSpotlights } from "@/features/member-links/spotlight.server";
 import { declineAndEmail } from "@/features/admin/decline-email.server";
+import { QUESTION_TYPES } from "@/features/forms/schema";
 import { AccessError } from "@/server/guard";
 import { isObject, str } from "@/server/validate";
+import { cancelCard, CARDS, type CardSpec, type EveCard } from "./cards.server";
 
 export type EveOperation = {
   kind: "read" | "write";
@@ -27,7 +29,15 @@ export type EveOperation = {
   revealResult?: boolean;
   /** Refuses an input this operation never takes, when it is proposed: no card is made for it. */
   check?: (input: unknown) => void;
-  run: (c: Ctx, input: unknown) => unknown;
+  /** Every write has both (cards.server.ts): the keys it takes, and its confirm card read from the database. */
+  keys?: CardSpec["keys"];
+  describe?: CardSpec["describe"];
+  rehearse?: CardSpec["rehearse"];
+  /**
+   * `agreed` is passed at Confirm to a write that reads again what it is about to do after its first `await`: it
+   * hands over the card for that, before writing anything, and the call throws if it isn't the card the admin saw.
+   */
+  run: (c: Ctx, input: unknown, agreed?: (card: EveCard) => void) => unknown;
 };
 
 const read = (area: string, label: string, input: string, run: EveOperation["run"]): EveOperation => ({ kind: "read", area, label, input, run });
@@ -52,9 +62,9 @@ const STATUS = `"pending" | "approved" | "declined"`;
 const BUSINESS = `business?: string`;
 const LOGGED = `kind: "headshot_invite" | "headshot_booked" | "headshot_done" | "email_sent" | "call" | "meeting" | "other", actionDate: "YYYY-MM-DD", note?: string`;
 const EVENT = `{ title, slug?, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, location, capacity: number|null, visibility: "link" | "members" | "public", showAttendees: boolean, rsvp?: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null } (null or left out = on this site) }`;
-const QUESTION = `{ key: lower_snake, type, label, required?, help?, choices?: [{ value, label }] }`;
+const QUESTION = `{ key: lower_snake, type: ${QUESTION_TYPES.map((type) => `"${type}"`).join(" | ")}, label, required?, help?, choices?: [{ value: lower_snake, label }] (dropdown, radio and checkboxes need choices) }`;
 
-export const EVE_OPERATIONS: Record<string, EveOperation> = {
+const OPERATIONS: Record<string, EveOperation> = {
   // People
   list_members: read("people", "List members", "{}", (c) => admin.adminMembers(c)),
   list_imported_members: read("people", "List imported members who have not signed up", "{}", (c) => admin.adminImportedMembers(c)),
@@ -101,7 +111,7 @@ export const EVE_OPERATIONS: Record<string, EveOperation> = {
   // No update_event: a save replaces the whole event, so a field the model left out would be erased and the guests
   // emailed (audit A-03). It comes back as patch-shaped operations; until then an event is changed on its admin page.
   create_event: write("events", "Create an event", `{ event: ${EVENT}, ${BUSINESS} } (new events only: an existing event is changed on its page in Admin, Calendar)`, (c, i) => { newEventOnly(i); return cal.saveAdminEvent(c, isObject(i) ? { ...i, uid: undefined } : i); }, { check: newEventOnly }),
-  cancel_event: write("events", "Cancel an event", `{ uid, ${BUSINESS} }`, (c, i) => cal.cancelAdminEvent(c, i), { notifies: true, destructive: true }),
+  cancel_event: write("events", "Cancel an event", `{ uid, ${BUSINESS} }`, (c, i, agreed) => cal.cancelAdminEvent(c, i, agreed && ((about) => agreed(cancelCard(isObject(i) ? i : {}, about)))), { notifies: true, destructive: true }),
   add_event_rsvp: write("events", "Add or change someone's RSVP", `{ uid, rsvp: { name, email, status: "GOING" | "MAYBE" | "NOT_GOING", plusOnes?, note? }, ${BUSINESS} }`, (c, i) => cal.addAdminRsvp(c, i), { notifies: true }),
   save_appointment_type: write("events", "Create or update an appointment type", `{ eventType: { id?, title, slug, description, lengthInMinutes, seatsPerSlot, showAttendeeInfo, showAvailabilityCount }, ${BUSINESS} }`, (c, i) => cal.saveEventType(c, i)),
   set_headshot_request: write("events", "Confirm or decline a headshot request", `{ id, status: "confirmed" | "declined" }`, (c, i) => admin.setBookingStatus(c, i)),
@@ -124,3 +134,11 @@ export const EVE_OPERATIONS: Record<string, EveOperation> = {
   delete_post: write("feed", "Delete a newsfeed post", `{ id }`, (c, i) => deletePost(c, i), { destructive: true }),
   delete_reply: write("feed", "Delete a newsfeed reply", `{ id }`, (c, i) => deleteReply(c, i), { destructive: true }),
 };
+
+/** A write without a card can't be confirmed knowingly, so there is none: this fails when the module loads. */
+export const EVE_OPERATIONS: Record<string, EveOperation> = Object.fromEntries(Object.entries(OPERATIONS).map(([name, op]) => {
+  if (op.kind === "read") return [name, op];
+  const spec = Object.hasOwn(CARDS, name) ? (CARDS as Record<string, CardSpec>)[name] : undefined;
+  if (!spec) throw new Error(`Eve's ${name} has no confirm card.`);
+  return [name, { ...op, ...spec }];
+}));

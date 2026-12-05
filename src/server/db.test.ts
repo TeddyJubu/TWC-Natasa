@@ -1,9 +1,9 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { NEIGHBORHOOD_SEED } from "@/features/neighborhoods/queries";
-import { migrate, openDb, tx } from "./db";
+import { MIGRATIONS_DIR, migrate, openDb, tx } from "./db";
 
 const one = <T,>(db: ReturnType<typeof openDb>, sql: string, ...args: (string | number | null)[]) => db.prepare(sql).get(...args) as T;
 
@@ -39,34 +39,7 @@ describe("database", () => {
   it("applies only migrations newer than user_version, and rolls back a failing one", () => {
     const db = openDb(":memory:");
     const dir = mkdtempSync(join(tmpdir(), "twc-mig-"));
-    writeFileSync(join(dir, "0001_init.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0002_inbox.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0003_member_links.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0004_legacy_import.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0005_custom_forms.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0006_admin_notes.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0007_admin_actions.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0008_spotlight_answers.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0009_logged_actions.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0010_forms_state.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0011_form_copy.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0012_card_color.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0013_feed.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0014_feed_indexes.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0015_form_schedule.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0016_events_wording.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0017_contact_wording.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0018_north_brooklyn_neighborhoods.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0019_application_draft.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0020_eve.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0021_event_waitlist.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0022_event_spot_alerts.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0023_event_settings.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0024_event_rsvp_place.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0025_calendar_feeds.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0026_event_version.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0027_application_review_guard.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0028_application_closed_as.sql"), "this would fail if it ran again");
+    for (const name of readdirSync(MIGRATIONS_DIR)) copyFileSync(join(MIGRATIONS_DIR, name), join(dir, name));
     writeFileSync(join(dir, "0029_bad.sql"), "create table half (id integer); select * from missing_table;");
     expect(() => migrate(db, dir)).toThrow(/0029_bad\.sql/);
     expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(28);

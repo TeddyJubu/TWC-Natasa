@@ -126,11 +126,19 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 
 SQLite through Node's built-in `node:sqlite` (Node 22.13 or newer). `src/server/db.ts` opens
 `${DATA_DIR:-./data}/twc.db` (WAL, foreign keys on, 5 s busy timeout) and, at startup, applies every
-`db/migrations/NNNN_name.sql` newer than `PRAGMA user_version`, each in its own transaction.
+`db/migrations/NNNN_name.sql` newer than `PRAGMA user_version`, each in its own transaction with its row in the
+`schema_migrations` ledger (number, file name, SHA-256, when). It refuses to start on two files with one number, a
+gap in the numbers, a file changed after the database ran it, or a file at or below the version the database never
+ran; a database newer than the code (a rollback) is logged loudly and left alone. The first start on a database
+with no ledger records every file up to its `user_version` as it is and runs only what is newer.
 
-To change the schema: add `db/migrations/NNNN_short_name.sql` (next number, plain SQLite), never edit an applied
-one, and cover what it changes with a test (access rules go in `src/server/policy.test.ts`). Tests run every
-migration against an in-memory database.
+To change the schema: add `db/migrations/NNNN_short_name.sql` (next number, plain SQLite) and its line in
+`db/migrations.sha256` (`shasum -a 256 NNNN_short_name.sql >> ../migrations.sha256`, run in `db/migrations`), never
+edit an applied one, and cover what it changes with a test (access rules go in `src/server/policy.test.ts`). A
+migration that rebuilds a table starts with the line `-- migrate: foreign_keys off`: it runs with foreign keys off
+(so dropping the old table deletes no child rows) and must pass `pragma foreign_key_check` before it commits.
+`src/server/migrate.test.ts` checks the folder against that list with no database, so the deploy gate stops a bad
+set before a restart; tests run every migration against an in-memory database.
 
 Who may read or write what is **not** in the database: it is the server functions' domain code (the
 `*.server.ts` modules), each starting with `requireSession`, `requireMember` or `requireAdmin` from
@@ -193,8 +201,17 @@ Layout on the VPS:
 container can reach it; nothing else can). Caddy's `thewomenscollective.club` block in `/opt/nbwc/Caddyfile`
 proxies to it; only the CRM's embeddable forms (`/embed.js`, `/f/*`, their assets) and the legal pages (`/privacy`,
 `/terms`, `/code-of-conduct`) are still served from the old static site there. `new.` and `join.…/join` redirect here. Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and the per-IP limit on
-applications) key on `CF-Connecting-IP`, falling back to `X-Forwarded-For`. Someone who reaches Caddy directly
-(bypassing Cloudflare) can spoof that header, which only lets them dodge the rate limits.
+applications) key on `CF-Connecting-IP`, falling back to `X-Forwarded-For`. The `new.thewomenscollective.club` block starts
+with the rule in `deploy/caddy/app-cloudflare-only.caddy`: a request from outside Cloudflare's ranges gets a 403, so nobody
+can skip Cloudflare and send their own `CF-Connecting-IP`. The ranges are a copy of https://www.cloudflare.com/ips/
+read on 2026-12-05; when Cloudflare adds one, add it to that file and to the block. The deploy's health check and Eve
+reach the app on the bridge address and never pass Caddy.
+
+The proxy rules in `deploy/caddy/` are copies of what is pasted into `/opt/nbwc/Caddyfile` (a file shared with other
+projects, so only inside the TWC blocks, inline, no import). To change one: change the file here, then on the server back
+the Caddyfile up with a timestamp, edit the block to match, `caddy validate --config /opt/nbwc/Caddyfile`, and reload
+Caddy. `src/app/caddy-rules.test.ts` checks the files (Cloudflare's list as dated in the file), not the server's copy;
+compare that by hand: `grep -n -A3 '@calevents\|@direct' /opt/nbwc/Caddyfile` shows the same lines.
 
 ### Rollback
 
@@ -217,6 +234,11 @@ While `SITE_PIN` is set in `app.env`, every request — pages, `/api`, `/media`,
 holding a hash of the PIN for 30 days and returns the visitor to the page she asked for (so emailed links still work
 after the PIN). Only the icons, `/healthz` and the forms are open: `/join`, `/review`, `/contact`, `/partnerships`, `/spotlight`, `/f/*`, sign-in, what they post to and the six server functions they call, plus the members' calendar feed `/api/calendar/*`, which calendar apps fetch without a cookie and whose token is checked on every fetch (`src/server/pin-open.ts`). Changing the PIN signs everyone out of the preview; removing
 it (and restarting `twc-natasa.service`) opens the site. The PIN lives only in `app.env`: this repository is public.
+
+Before the PIN, or anything else, reads a path, `server.mjs` refuses one that is not written the way the router reads
+it (`src/server/canonical.ts`): a doubled slash, a `..`, an encoded dot or slash, or a trailing encoded space, as in
+`/f/..%20`, gets a plain `400 Bad request.` A browser never sends such a path for a link on this site; a hand-typed
+`/join//` now gets the 400 where it used to be forwarded to `/join` (a single trailing slash still is).
 **Before removing it, remove the demo members** (below): they share one known password, so the moment the PIN is
 gone anyone could sign in as one and read the members-only directory.
 
@@ -290,6 +312,48 @@ sqlite3 /var/lib/twc-natasa/data/twc.db "select count(*) from \"user\" where ema
 
 The `sqlite3` count is the authoritative cross-check.
 
+### Import and backfill scripts
+
+Three one-off scripts in `scripts/` bring old data into the app's database or finish something a missing setting left
+undone. Each runs on Node (bun has no `node:sqlite`), on the VPS as the service user from `/opt/twc-natasa`, with the
+live server running; each prints counts and never a row's contents, and running one again only does what is still
+left, except that `import-forms` also brings the forms it imported before back to the CRM's definition. Back the database up first:
+
+```sh
+sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-import-$(date +%F).db'"
+cd /opt/twc-natasa
+```
+
+- **`scripts/import-legacy.ts`**: the old site's applications, members, newsletter subscribers, Spotlight answers and
+  form submissions, from the old data folder. `--dry-run` prints the report and changes nothing; `--inbox-new` leaves
+  imported contact messages as new instead of archived; a file missing from `--dir` is skipped with a note.
+
+  ```sh
+  sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
+    node --experimental-strip-types scripts/import-legacy.ts --dir /opt/nbwc/data --dry-run
+  ```
+
+- **`scripts/import-forms.ts`**: the CRM's custom forms and their old answers, so the old `/f/*` links keep working.
+  `--crm-db` is a copy of the CRM's SQLite database; `--published-dir`, `--submissions` and `--held` are optional
+  (the script's header says what each is). `--dry-run` as above; it prints ids, slugs and types, never an answer.
+
+  ```sh
+  sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
+    node --experimental-strip-types scripts/import-forms.ts --crm-db <crm.db> --dry-run
+  ```
+
+- **`scripts/newsletter-backfill.ts`**: sends on to Beehiiv the applicants who opted in to the newsletter while the
+  Beehiiv settings were missing, through the same consent and already-known checks as a new application, with no
+  confirmation or welcome email. Without `--confirm` it only prints how many there are. It needs the Beehiiv key, so
+  Node reads the settings (`DATA_DIR` too) from `app.env` itself (`--env-file`, as data): never put the key on the
+  command line, where `ps` shows it to every user of the server. Node's env-file reader ends a value at an unquoted
+  `#`, so a value holding one must be quoted in `app.env`. `tsx` (a devDependency) resolves the script's `@/` imports.
+
+  ```sh
+  sudo -u www-data node --env-file=/etc/twc-natasa/app.env --import tsx scripts/newsletter-backfill.ts
+  sudo -u www-data node --env-file=/etc/twc-natasa/app.env --import tsx scripts/newsletter-backfill.ts --confirm
+  ```
+
 ### Launch checklist (lifting the preview)
 
 In this order; each step is done (and its check passes) before the next. Steps 1–4 can be done now, behind the PIN.
@@ -342,6 +406,8 @@ In this order; each step is done (and its check passes) before the next. Steps 1
      `permissions-policy`, `referrer-policy`, `x-content-type-options`, `strict-transport-security: max-age=31536000`,
      and no `x-robots-tag`; the same for `/about`. `/members` redirects to `/directory` with `x-robots-tag: noindex`.
    - `curl -sI https://thewomenscollective.club/` has no `x-robots-tag`.
+   - `curl -sI 'https://new.thewomenscollective.club/review?t=x'` (and `/spotlight?t=x`) gives `cache-control: private, no-store`
+     and `x-robots-tag: noindex`; `/robots.txt` no longer disallows either, so crawlers can read that header.
    - A hashed file from the page (`curl -sI https://new.thewomenscollective.club/assets/<name>.js`) has
      `cache-control: public, max-age=31536000, immutable`.
    - `curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip, br' https://new.thewomenscollective.club/ | grep -i content-encoding`
@@ -363,6 +429,13 @@ Gatherings and appointments live in a self-hosted Cal on this VPS, at `https://c
 `/api/v2`). Compose project `cal` in `/opt/cal`: `cal-web`, `cal-api`, `cal-postgres`, `cal-redis`, under 3 GB in all, with
 web and API on `172.18.0.1:3180` and `:3181` only. The compose file is tracked at `deploy/cal/compose.yaml`. Secrets are in
 root-only `/opt/cal/.env`, `/opt/cal/.api-key` and `/opt/cal/.owner-login`. The owner is `twc`; public sign-up is closed.
+
+Cal's own event pages (`/events`, `/events/*`) and its community-events API (`/api/community-events`, with its RSVP route)
+answer 404 on `cal.thewomenscollective.club`: the Cal host's block has the rule in
+`deploy/caddy/cal-host-closed-paths.caddy` before its `/api/v2` handle. The site reads Cal and sends RSVPs over the
+private gateway (`CAL_API_URL`, `CAL_WEB_PRIVATE_URL`), never through that host, so `CAL_WEB_PRIVATE_URL` must stay
+set: without it the site's RSVPs go to the public host and get that 404. To check from outside: `curl -s -o /dev/null -w '%{http_code}\n'
+https://cal.thewomenscollective.club/events` prints 404, and a POST to `/api/community-events/<uid>/rsvp` does too.
 
 | Page | What it is |
 |---|---|
@@ -457,9 +530,9 @@ still shows on admin pages and says Eve isn't set up; nothing else changes. To t
 3. `mkdir -p /opt/twc-natasa/eve/.eve && chown -R www-data /opt/twc-natasa/eve/.eve`, install `deploy/eve/twc-eve.service`,
    enable it, and restart `twc-natasa.service`.
 
-The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself (Eve calls
-`http://172.18.0.1:8788` from the host, so it arrives from that same address); Caddy's container, and so everyone on
-the internet, gets a 404. To check after a deploy, on the server:
+The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself: a peer whose address is on
+one of the server's own interfaces (Eve calls `http://172.18.0.1:8788` from the host and arrives from the host's public
+address, which is the server's own); Caddy's container, any other container, and so everyone on the internet, gets a 404. To check after a deploy, on the server:
 `curl -s -o /dev/null -w '%{http_code}\n' -X POST http://172.18.0.1:8788/api/eve-tools` prints `401` (the route
 answered: no token), and the same against `https://new.thewomenscollective.club/api/eve-tools` from anywhere prints
 `404`. If Eve reports "The app answered 404", the first command tells whether this is why.
@@ -613,13 +686,14 @@ Admins can't be created from the app; the first one is added by hand, once:
 
 ## CI
 
-`.github/workflows/check.yml` runs on pull requests and on every push, `main` included (each commit on `main` keeps its
-own result): `bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
+`.github/workflows/check.yml` runs on pull requests and on every push to `main` (each commit on `main` keeps its own
+result); a branch is checked through its pull request only, so the required check "typecheck, lint, test, build" runs
+once per head and no cancelled duplicate blocks the merge: `bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
 
 The built-server suite (`bun run test:built`, `test-built/`) starts the build the way production runs it
 (`node server.mjs`, `NODE_ENV=production`, a scratch `DATA_DIR`, random secrets) and checks over HTTP what the unit tests
 cannot see: the middleware order, the security headers on pages, static files and refusals, the nonce on every inline
-script, the PIN gate open and closed, the CSRF check, a public server function at its fixed id, a sign-up into a
+script, the refusal of a path the router would read differently, the PIN gate open and closed, the CSRF check, a public server function at its fixed id, a sign-up into a
 freshly migrated database, and `/media`. It runs after the build, so it is not part of `bun run test` and the server's
 deploy does not run it. A defect the audit found and a later task fixes is written as an expected failure (`it.fails`);
 the fix turns it into a plain test.

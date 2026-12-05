@@ -1,0 +1,12 @@
+# The first lines of the app's site block, new.thewomenscollective.club, in /opt/nbwc/Caddyfile (P-1, installed
+# 2026-12-05). Only Cloudflare reaches the app: a request from any other address gets a 403 before it is proxied, so
+# nobody can skip Cloudflare or send their own CF-Connecting-IP to dodge the per-IP rate limits. The deploy's health
+# check and Eve call the app on the Docker bridge (172.18.0.1:8788) and never pass Caddy, so this does not touch them.
+#
+# The ranges are a copy of https://www.cloudflare.com/ips/ (ips-v4 and ips-v6) read on 2026-12-05. When Cloudflare adds
+# a range, add it here and on the server, or requests through it get a 403. The Caddyfile is shared with other
+# projects: this goes inside the app's block only, never in a global option or a firewall rule.
+# Pasted inline at the top of the block (Caddy's container mounts only the Caddyfile, so no import).
+
+	@direct not remote_ip 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+	respond @direct 403
