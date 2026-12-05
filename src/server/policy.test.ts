@@ -345,9 +345,13 @@ describe("access rules (ported from the RLS checks)", () => {
   it("a linked pending application leaves the profile pending", () => expect(status(id("13"))).toBe("pending"));
   it("approval records the reviewing admin", () => expect(app("later@x.test").reviewed_by).toBe(A));
   it("admin cannot rewrite reviewed_by on its own", () => {
-    // She is a member by now, so approving again is refused (0027); either way the forged field never lands.
+    // She is a member by now, so reviewApplication refuses to approve again and nothing lands that way.
     expect(() => reviewApplication(as(A), { id: app("later@x.test").id, status: "approved", reviewed_by: C })).toThrow(ALREADY_A_MEMBER);
     expect(app("later@x.test").reviewed_by).toBe(A);
+    // On a decision that goes through, the reviewer is still the admin who made it.
+    apply(null, "forged-by@x.test", "Forged By");
+    reviewApplication(as(A), { id: app("forged-by@x.test").id, status: "declined", reviewed_by: C });
+    expect(app("forged-by@x.test")).toMatchObject({ status: "declined", reviewed_by: A });
   });
   it("anon cannot pre-fill reviewed_by", () => {
     apply(null, "forged@x.test", "Forged", { reviewed_by: A, status: "approved", reviewed_at: now() });
@@ -393,6 +397,10 @@ describe("access rules (ported from the RLS checks)", () => {
     const before = app("later@x.test").reviewed_at;
     expect(() => reviewApplication(as(A), { id: app("later@x.test").id, status: "approved", reviewed_at: "2000-01-01T00:00:00.000Z" })).toThrow(ALREADY_A_MEMBER);
     expect(app("later@x.test").reviewed_at).toBe(before);
+    // On a decision that goes through, the time is the database's, never the caller's.
+    apply(null, "forged-at@x.test", "Forged At");
+    reviewApplication(as(A), { id: app("forged-at@x.test").id, status: "declined", reviewed_at: "2000-01-01T00:00:00.000Z" });
+    expect(app("forged-at@x.test").reviewed_at).toMatch(/^20[2-9]\d-/);
   });
   it("a status change records the admin, not a forged reviewed_by", () => {
     reviewApplication(as(A), { id: app("forgedreview@x.test").id, status: "declined", reviewed_by: C });
