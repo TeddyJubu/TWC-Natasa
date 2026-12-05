@@ -1,22 +1,33 @@
 // What server.mjs refuses unless the caller is this machine itself. The assistant (Eve) runs on the host and calls
 // its tools route there; that route is open past the preview PIN and trusts one shared secret, so it is not for the
 // internet or for the other containers on the Docker bridge. Only server.mjs can decide this: it sees the socket.
-// Web APIs only, no secrets.
+// No secrets.
+import { networkInterfaces } from "node:os";
 
 /** Lower case, as the router matches them. */
 export const HOST_ONLY = new Set(["/api/eve-tools"]);
 
 const plain = (address: string) => address.toLowerCase().replace(/^::ffff:/, "");
 
+/** Every address configured on this machine's own interfaces, read now (Docker can add a bridge at any time). */
+export function machineAddresses(): string[] {
+  return Object.values(networkInterfaces()).flatMap((list) => (list ?? []).map((entry) => entry.address));
+}
+
 /**
- * True when the peer is this machine: a loopback address, or the very address the connection arrived on. A process on
- * the host that calls the bridge address (Eve, `TWC_APP_URL=http://172.18.0.1:8788`) arrives from that same address;
- * a container on the bridge (Caddy, so everyone on the internet, and Cal) arrives from its own.
+ * True when the peer is this machine: a loopback address, the address the connection arrived on, or any address on
+ * one of this machine's own interfaces. A process on the host that calls the bridge address (Eve,
+ * `TWC_APP_URL=http://172.18.0.1:8788`) does not arrive from the bridge address: measured on the server, it arrives
+ * from the host's public address (the bridge's address stays the local end). A container on the bridge (Caddy, so
+ * everyone on the internet, and Cal) arrives from its own address, which no interface of this machine holds.
+ * A TCP peer cannot claim an address it does not have, so this is decided by the kernel, not by anything sent.
  */
-export function isThisHost(remote: string | undefined, local: string | undefined): boolean {
+export function isThisHost(remote: string | undefined, local: string | undefined, own: Iterable<string> = machineAddresses()): boolean {
   if (!remote) return false;
   const peer = plain(remote);
-  return peer === "::1" || /^127\.\d+\.\d+\.\d+$/.test(peer) || (!!local && peer === plain(local));
+  if (peer === "::1" || /^127\.\d+\.\d+\.\d+$/.test(peer) || (!!local && peer === plain(local))) return true;
+  for (const address of own) if (address && plain(address) === peer) return true;
+  return false;
 }
 
 // The path the router would match: decoded, slashes collapsed, no trailing slash, lower case.

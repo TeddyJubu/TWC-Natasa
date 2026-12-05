@@ -3,12 +3,14 @@ import { readFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { serve } from "srvx";
 import { describe, expect, it } from "vitest";
-import { HOST_ONLY, hostOnly, isThisHost } from "./host-only";
+import { HOST_ONLY, hostOnly, isThisHost, machineAddresses } from "./host-only";
 import { isPinOpen } from "./pin-open";
 
 // Production's addresses: the app listens on the Docker bridge's own address; containers have the others.
 const BRIDGE = "172.18.0.1";
 const CONTAINER = "172.18.0.5";
+/** The host's own public address, from which a process on the host reaches the bridge address. */
+const PUBLIC = "72.61.9.27";
 
 /** A request as srvx's Node adapter hands it to a middleware: the socket hangs off `runtime.node.req`. */
 const from = (path: string, socket?: { remoteAddress?: string; localAddress?: string }, method = "POST") =>
@@ -24,6 +26,32 @@ describe("isThisHost", () => {
     expect(isThisHost(BRIDGE, BRIDGE)).toBe(true);
     expect(isThisHost(`::ffff:${BRIDGE}`, BRIDGE)).toBe(true);
     expect(isThisHost("FE80::1", "fe80::1")).toBe(true);
+  });
+
+  // Production, measured on the server (2026-12-05): Eve on the host calls http://172.18.0.1:8788 and the socket shows
+  // the host's public address as the peer, with the bridge address as the local end. Both are the machine's own.
+  it("is true for a process on the host that arrives from another of the machine's own addresses, as Eve does", () => {
+    const machine = ["127.0.0.1", "::1", PUBLIC, BRIDGE, "fe80::1"];
+    expect(isThisHost(PUBLIC, BRIDGE, machine)).toBe(true);
+    expect(isThisHost(`::ffff:${PUBLIC}`, `::ffff:${BRIDGE}`, machine)).toBe(true);
+    expect(isThisHost(`::FFFF:${PUBLIC}`, BRIDGE, [`::ffff:${PUBLIC}`])).toBe(true);
+    expect(isThisHost("FE80::1", BRIDGE, machine)).toBe(true);
+  });
+
+  it("is false for a container on the bridge, or any address the machine does not hold, whatever the machine holds", () => {
+    const machine = ["127.0.0.1", "::1", PUBLIC, BRIDGE];
+    expect(isThisHost(CONTAINER, BRIDGE, machine)).toBe(false);
+    expect(isThisHost(`::ffff:${CONTAINER}`, `::ffff:${BRIDGE}`, machine)).toBe(false);
+    expect(isThisHost("172.18.0.10", BRIDGE, machine)).toBe(false);
+    expect(isThisHost("72.61.9.2", BRIDGE, machine)).toBe(false);
+    expect(isThisHost("172.19.0.4", BRIDGE, machine)).toBe(false);
+    expect(isThisHost(CONTAINER, BRIDGE, ["", CONTAINER.slice(0, -1)])).toBe(false);
+    expect(isThisHost(undefined, BRIDGE, machine)).toBe(false);
+  });
+
+  it("reads the machine's interfaces itself when not given them", () => {
+    for (const address of machineAddresses()) expect(isThisHost(address, undefined), address).toBe(true);
+    expect(isThisHost("203.0.113.9", undefined)).toBe(machineAddresses().includes("203.0.113.9"));
   });
 
   it("is false for any other peer, and for one it can't see", () => {
@@ -51,6 +79,13 @@ describe("hostOnly", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(hostOnly(from("/api/eve-tools", { remoteAddress: "203.0.113.9", localAddress: BRIDGE }))?.status).toBe(404);
     expect(hostOnly(from("/api/eve-tools", { remoteAddress: CONTAINER, localAddress: BRIDGE }, "GET"))?.status).toBe(404);
+  });
+
+  it("lets Eve through as it really arrives: from the host's public address, to the bridge address", () => {
+    // The test machine does not hold 72.61.9.27, so it stands in with one of its own non-loopback addresses.
+    const own = machineAddresses().find((address) => !/^(127\.|::1$|::ffff:127\.)/i.test(address));
+    if (own) expect(hostOnly(from("/api/eve-tools", { remoteAddress: own, localAddress: BRIDGE }))).toBeNull();
+    expect(hostOnly(from("/api/eve-tools", { remoteAddress: CONTAINER, localAddress: BRIDGE }))?.status).toBe(404);
   });
 
   it("lets Eve through: a process on the host calling the bridge address, or loopback", () => {
