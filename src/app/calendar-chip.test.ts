@@ -24,8 +24,8 @@ describe("the month grid's event chip (.twc-cal .twc-e)", () => {
     expect(declarations(".twc-cal .twc-e__title")).toMatchObject({ "min-width": "0", overflow: "hidden", "text-overflow": "ellipsis" });
   });
 
-  it("keeps a stone chip's category name in view: the title gives way first, the name only past 60%", () => {
-    expect(declarations(".twc-cal .twc-e__kind")).toMatchObject({ flex: "none", "max-width": "60%", overflow: "hidden", "text-overflow": "ellipsis" });
+  it("splits a stone chip fairly: the name stays in view and never takes more than half, so the title always keeps half", () => {
+    expect(declarations(".twc-cal .twc-e__kind")).toMatchObject({ flex: "none", "max-width": "50%", overflow: "hidden", "text-overflow": "ellipsis" });
   });
 
   it("is set small and bold, with room around the words for its colour", () => {
