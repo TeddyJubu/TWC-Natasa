@@ -200,31 +200,40 @@ export function GatheringsPanel() {
   );
 }
 
+/** The editor's fields for an event, a copy of one (`template`: a week on, without its web address), or a blank one. */
+function editorFields(event?: AdminCalEvent, template?: AdminCalEvent) {
+  const source = event ?? template;
+  const zone = source?.timeZone ?? "America/New_York";
+  const start = source ? isoToWall(source.startTime, zone) : "";
+  const end = source ? isoToWall(source.endTime, zone) : "";
+  const times = template && !event ? nextWeekly(start, end, isoToWall(new Date().toISOString(), zone)) : { start, end };
+  return {
+    title: source?.title ?? "", slug: event?.slug ?? "", description: source?.description ?? "", category: source?.category ?? "",
+    coverImageUrl: source?.coverImageUrl ?? "", location: source?.location ?? "", timeZone: zone, ...times,
+    capacity: source?.capacity === null || source?.capacity === undefined ? "" : String(source.capacity),
+    // A new event (or copy) is a draft until it is published.
+    visibility: event?.visibility ?? ("link" as EventVisibility), showAttendees: source?.showAttendees ?? true,
+    // A copy is a new event: its RSVP page elsewhere isn't this one's.
+    rsvpPlace: (event?.rsvp?.place ?? "site") as RsvpPlace | "site", rsvpUrl: event?.rsvp?.url ?? "", lumaId: event?.rsvp?.lumaId ?? "",
+  };
+}
+/** Whether two copies of an event agree on everything the editor holds as typed. Who can see it and where people RSVP aren't here: the form follows those by itself. */
+const DETAILS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "capacity", "showAttendees"] as const;
+const sameDetails = (a: AdminCalEvent, b: AdminCalEvent) => DETAILS.every((key) => a[key] === b[key]);
+
 /**
  * Create, edit or duplicate an event. A new event starts as Link only (a draft) until an admin
  * publishes it; a duplicate (`template`) takes everything but the web address, a week on from the original.
+ * A change is sent with the version of the copy its fields came from (`base`), so one made from an older copy is
+ * refused; when the event's details move on under the form, it says so and offers the latest instead of saving over them.
  */
 export function EventEditorForm({ event, template, business }: { event?: AdminCalEvent; template?: AdminCalEvent; business?: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { toast, toastNode } = useToast();
-  const source = event ?? template;
   const editing = !!event;
-  const zone = source?.timeZone ?? "America/New_York";
-  const [d, setD] = React.useState(() => {
-    const start = source ? isoToWall(source.startTime, zone) : "";
-    const end = source ? isoToWall(source.endTime, zone) : "";
-    const times = template && !event ? nextWeekly(start, end, isoToWall(new Date().toISOString(), zone)) : { start, end };
-    return {
-      title: source?.title ?? "", slug: event?.slug ?? "", description: source?.description ?? "", category: source?.category ?? "",
-      coverImageUrl: source?.coverImageUrl ?? "", location: source?.location ?? "", timeZone: zone, ...times,
-      capacity: source?.capacity === null || source?.capacity === undefined ? "" : String(source.capacity),
-      // A new event (or copy) is a draft until it is published.
-      visibility: event?.visibility ?? ("link" as EventVisibility), showAttendees: source?.showAttendees ?? true,
-      // A copy is a new event: its RSVP page elsewhere isn't this one's.
-      rsvpPlace: (event?.rsvp?.place ?? "site") as RsvpPlace | "site", rsvpUrl: event?.rsvp?.url ?? "", lumaId: event?.rsvp?.lumaId ?? "",
-    };
-  });
+  const [d, setD] = React.useState(() => editorFields(event, template));
+  const [base, setBase] = React.useState(event);
   // The categories in use, offered as the field's suggestions; one typed in another case takes the used spelling.
   const known = useQuery({ ...adminCalEventsQuery({ tab: "upcoming", skip: 0, ...(business ? { business } : {}) }), retry: false }).data?.categories ?? [];
   const listId = React.useId();
@@ -241,17 +250,35 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     if (editing) setD((v) => ({ ...v, rsvpPlace: place ?? "site", rsvpUrl, lumaId: lumaId ?? "" }));
   }, [editing, place, rsvpUrl, lumaId]);
   const save = useMutation({
-    mutationFn: (body: unknown) => saveCalEventFn({ data: { ...(event ? { uid: event.uid } : {}), event: body, ...(business ? { business } : {}) } }),
+    mutationFn: (body: unknown) => saveCalEventFn({ data: { ...(event ? { uid: event.uid, version: (base ?? event).version } : {}), event: body, ...(business ? { business } : {}) } }),
     onSuccess: async (saved) => {
+      // First, so the list that comes back next is the copy these fields are now from.
+      if (event) setBase(saved);
       await invalidateCal(queryClient);
-      // What was kept: a pasted link loses its query.
-      if (event) setD((v) => ({ ...v, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
+      // What was kept: a pasted link loses its query, and a web address is tidied (or stays, when left blank).
+      if (event) setD((v) => ({ ...v, slug: saved.slug, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
       toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved");
       if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid } });
     },
-    onError: () => invalidateCal(queryClient), // it may already be closed here: show who can see it now
+    onError: () => invalidateCal(queryClient), // it may already be closed here, or have changed: show it as it is now
   });
+  // The event as it is now, once that is no longer the copy the fields came from: a later version, or the same one
+  // with other details (a change made in Cal itself, or a copy read while another save was on its way). A change the
+  // form follows by itself (Publish above it, where people RSVP) or one that changed nothing only moves the version
+  // on; a change to what is typed here is the admin's to look at, and nothing is saved over it.
+  const latest = event && base && !save.isPending && (event.version > base.version || (event.version === base.version && !sameDetails(event, base))) ? event : null;
+  const moved = !!latest && !sameDetails(latest, base!);
+  React.useEffect(() => { if (latest && !moved) setBase(latest); }, [latest, moved]);
+  const loadLatest = () => {
+    if (!latest) return;
+    setD(editorFields(latest));
+    setBase(latest);
+    setErrors({});
+    save.reset();
+  };
   const submit = () => {
+    // Enter in a field submits too, whatever the button says.
+    if (moved || save.isPending) return undefined;
     // A copy keeps its title, so its web address gets the new date unless the admin typed one.
     const slug = d.slug || (template && !event ? `${d.title} ${d.start.slice(0, 10)}` : "");
     const raw = {
@@ -335,9 +362,15 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
         </>
       )}
       <Toggle label="Show who’s coming" description="First names on the public page." checked={d.showAttendees} onCheckedChange={(on) => set("showAttendees", on)} />
-      {save.isError && <p role="alert" className="twc-error">{messageOf(save.error)}</p>}
+      {moved && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border border-ink bg-app-pending px-4 py-3 text-ink">
+          <p className="text-sm"><strong>This event changed since you opened it.</strong> What you typed is still here, and saving it would undo that change. Copy anything you want to keep, then load the latest.</p>
+          <button type="button" className={secondaryButton} onClick={loadLatest}>Load the latest</button>
+        </div>
+      )}
+      {save.isError && !moved && <p role="alert" className="twc-error">{messageOf(save.error)}</p>}
       {/* In its own box: a Card's rows take the side padding off a form's direct children, the pill's included. */}
-      <div><button type="submit" className={mainButton} disabled={save.isPending}>{save.isPending ? "Saving…" : event ? "Save changes" : d.visibility === "link" ? "Save draft" : "Create and publish"}</button></div>
+      <div><button type="submit" className={mainButton} disabled={save.isPending || moved}>{save.isPending ? "Saving…" : event ? "Save changes" : d.visibility === "link" ? "Save draft" : "Create and publish"}</button></div>
       {toastNode}
     </form>
   );
@@ -388,22 +421,12 @@ function CoverUpload({ onUploaded }: { onUploaded: (url: string) => void }) {
   );
 }
 
-/** The event as the editor would send it, for one-field changes (publish) that must not touch the rest; where people RSVP is left out, so it stays. */
-const asInput = (e: AdminCalEvent) => ({
-  title: e.title, slug: e.slug, description: e.description ?? "", category: e.category ?? "", coverImageUrl: e.coverImageUrl ?? "",
-  location: e.location ?? "", timeZone: e.timeZone, capacity: e.capacity, visibility: e.visibility, showAttendees: e.showAttendees,
-  startTime: e.startTime, endTime: e.endTime,
-});
-
 /** A Link only, scheduled event is a draft: this says so above the editor and publishes it in one press. */
 export function PublishBar({ event, business }: { event: AdminCalEvent; business?: string }) {
   const queryClient = useQueryClient();
   const publish = useMutation({
-    mutationFn: (visibility: EventVisibility) => {
-      const checked = checkEvent({ ...asInput(event), visibility });
-      if (!checked.ok) throw new Error(Object.values(checked.errors)[0]);
-      return saveCalEventFn({ data: { uid: event.uid, event: checked.value, ...(business ? { business } : {}) } });
-    },
+    // Only who can see it: the server lays it over the event as it is now, so nothing else can be undone from this copy.
+    mutationFn: (visibility: EventVisibility) => saveCalEventFn({ data: { uid: event.uid, version: event.version, event: { visibility }, ...(business ? { business } : {}) } }),
     onSettled: () => invalidateCal(queryClient),
   });
   if (event.visibility !== "link" || event.status === "CANCELLED") return null;

@@ -24,5 +24,9 @@ describe("node runtime", () => {
     // The PIN gate answers before static files or the app, so nothing is served without it (src/server/site-pin.ts).
     expect(server.indexOf("pinGate(request)")).toBeGreaterThan(server.indexOf("withSecurityHeaders(await next())"));
     expect(server.indexOf("pinGate(request)")).toBeLessThan(server.indexOf("staticMiddleware("));
+    // The body limit answers before anything that could read a body, the PIN form included, and gets the headers.
+    expect(server.indexOf("bodyLimit(request)")).toBeGreaterThan(server.indexOf("withSecurityHeaders(await next())"));
+    expect(server.indexOf("bodyLimit(request)")).toBeLessThan(server.indexOf("pinGate(request)"));
+    expect(server).toContain("maxRequestBodySize: MAX_BODY");
   });
 });

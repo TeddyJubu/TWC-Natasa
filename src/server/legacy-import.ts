@@ -9,7 +9,7 @@
 // as history (spotlight_answers, 0008): no link, the old ids kept, never published.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { DB } from "./db";
+import { tx, type DB } from "./db.ts";
 
 export type Row = Record<string, unknown>;
 export type Sources = { applications?: Row[]; members?: Row[]; subscribers?: Row[]; submissions?: Row[]; spotlight?: Row[] };
@@ -285,8 +285,7 @@ function importSpotlight(db: DB, rows: Row[]): Counts {
  * Inbox rows come in `archived` by default: they were already emailed, and 100+ old messages should not look new.
  */
 export function importLegacy(db: DB, src: Sources, options: Options = {}): Report {
-  db.exec("begin immediate");
-  try {
+  return tx(db, () => {
     const subscriberRows = [...(src.subscribers ?? [])];
     const members = importMembers(db, src.members ?? [], subscriberRows);
     const submissions = src.submissions ?? [];
@@ -297,10 +296,6 @@ export function importLegacy(db: DB, src: Sources, options: Options = {}): Repor
       inbox: importInbox(db, submissions, options.inboxStatus ?? "archived"),
       spotlight: importSpotlight(db, src.spotlight ?? []),
     };
-    db.exec(options.dryRun ? "rollback" : "commit");
     return report;
-  } catch (error) {
-    db.exec("rollback");
-    throw error;
-  }
+  }, options.dryRun ? "rollback" : "commit");
 }

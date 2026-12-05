@@ -1,19 +1,22 @@
 // Production server (`bun run start`): the built TanStack Start handler plus dist/client's static files, on
 // HOST:PORT (default 127.0.0.1:8788, where Caddy proxies). Every response, static ones included, gets the
-// security headers from src/app/security-headers.ts, and while SITE_PIN is set every request passes the PIN gate
-// (src/server/site-pin.ts) before anything else answers it. Then (src/server/edge.ts) an old /gatherings address gets a 301 to /events, a page path with a trailing slash
+// security headers from src/app/security-headers.ts. The body limit answers first (bodyLimit in src/server/edge.ts):
+// a body longer than its path allows is refused from its Content-Length, unread. Then, while SITE_PIN is set, every
+// request passes the PIN gate (src/server/site-pin.ts) before anything else answers it. Then (src/server/edge.ts) an old /gatherings address gets a 301 to /events, a page path with a trailing slash
 // gets a 308 to the path without it, hashed /assets/* files are cached for a year, .txt files say UTF-8, and the
 // app's HTML/JSON/XML is gzipped when the client takes it (srvx's static middleware compresses static files itself).
 import { serve } from "srvx";
 import { hostOnly } from "./dist/server/server.js";
 import { staticMiddleware } from "srvx/static";
-import app, { compressResponse, pinGate, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withSecurityHeaders, withTextCharset } from "./dist/server/server.js";
+import app, { MAX_BODY, bodyLimit, compressResponse, pinGate, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withSecurityHeaders, withTextCharset } from "./dist/server/server.js";
 
 serve({
   hostname: process.env.HOST || "127.0.0.1",
   port: Number(process.env.PORT || 8788),
+  maxRequestBodySize: MAX_BODY,
   middleware: [
     async (_request, next) => withSecurityHeaders(await next()),
+    (request, next) => bodyLimit(request) ?? next(),
     async (request, next) => (await pinGate(request)) ?? next(),
     // The assistant's tools route answers this machine only: decided here, from the socket (src/server/host-only.ts).
     (request, next) => hostOnly(request) ?? next(),
