@@ -8,7 +8,7 @@ import { coverPath } from "@/server/covers";
 import { appUrl } from "@/server/email";
 import { isAdmin, isMember, requireAdmin, requireMember } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
-import { checkSize, clientIp, HttpError, publicError, rateLimit } from "@/server/request";
+import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { cancelledMail, changedFacts, changedMail, cleanNote, sendAll, uniqueRecipients, type Recipient } from "./event-mail.server";
 import { claimVersion, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setMembersOnly, setOutsideRsvp } from "./event-settings.server";
@@ -1000,8 +1000,7 @@ async function respondCal(run: () => Promise<unknown>): Promise<Response> {
     return Response.json(await run());
   } catch (error) {
     if (error instanceof CalError) return Response.json({ error: error.message, code: error.code }, { status: error.status });
-    const safe = publicError(error) as Error & { status?: number };
-    return Response.json({ error: safe.message }, { status: safe.status ?? 500 });
+    return refusal(error);
   }
 }
 const readJson = async (request: Request) => {

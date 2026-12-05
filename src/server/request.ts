@@ -1,5 +1,7 @@
 // Helpers for the server routes that take a request body (src/routes/api/{images,neighborhood-logos,applications,contact}.ts).
+import { PUBLIC } from "@/app/refusal";
 import { clientIpHeader } from "./config";
+import { codeFor } from "./errors";
 import { AccessError } from "./guard";
 
 /**
@@ -86,31 +88,45 @@ export function checkSize(request: Request, max: number): void {
 
 /** A refusal with an HTTP status outside AccessError's set. */
 export class HttpError extends Error {
-  constructor(message: string, readonly status: number) {
+  /** A fixed code for the client (errors.ts); the status's own unless given. */
+  readonly code: string;
+  constructor(message: string, readonly status: number, code: string = codeFor(status)) {
     super(message);
+    this.code = code;
   }
 }
 
-/** A database or unexpected error as a message a member can act on; never SQL or internals. */
-export function publicError(error: unknown): Error {
-  if (error instanceof AccessError || error instanceof HttpError) return error;
-  const message = (error as Error | null)?.message ?? "";
-  if (/FOREIGN KEY constraint/.test(message)) return new AccessError("That neighborhood isn’t one we know.", 400);
-  if (/UNIQUE constraint/.test(message)) return new AccessError("That already exists.", 400);
-  if (/CHECK constraint/.test(message)) return new AccessError("Some details aren’t valid. Check the lengths and the website (http:// or https://).", 400);
-  console.error("[server]", error);
-  return new Error("Something went wrong. Please try again.");
+/**
+ * Any error as a refusal the browser may see: a refusal as it was thrown, a database constraint as one of three
+ * fixed ones, anything else logged here and answered 500 INTERNAL; never SQL or internals.
+ */
+export function publicError(error: unknown): AccessError | HttpError {
+  return Object.assign(safeError(error), { [PUBLIC]: true as const });
 }
 
-/** Runs an endpoint: its result as JSON (204 when there is none), any error as `{ error }` with its status. */
+function safeError(error: unknown): AccessError | HttpError {
+  if (error instanceof AccessError || error instanceof HttpError) return error;
+  const message = (error as Error | null)?.message ?? "";
+  if (/FOREIGN KEY constraint/.test(message)) return new AccessError("That neighborhood isn’t one we know.", 400, "UNKNOWN_REFERENCE");
+  if (/UNIQUE constraint/.test(message)) return new AccessError("That already exists.", 400, "DUPLICATE");
+  if (/CHECK constraint/.test(message)) return new AccessError("Some details aren’t valid. Check the lengths and the website (http:// or https://).", 400, "INVALID");
+  console.error("[server]", error);
+  return new HttpError("Something went wrong. Please try again.", 500);
+}
+
+/** A body-taking route's answer to any error: `{ error, code }` with the refusal's status. */
+export function refusal(error: unknown): Response {
+  const { message, status, code } = publicError(error);
+  return Response.json({ error: message, code }, { status });
+}
+
+/** Runs an endpoint: its result as JSON (204 when there is none), any error as `refusal()` answers it. */
 export async function respond(run: () => unknown): Promise<Response> {
   try {
     const result = await run();
     return result === undefined ? new Response(null, { status: 204 }) : Response.json(result);
   } catch (error) {
-    const safe = publicError(error);
-    const status = safe instanceof AccessError || safe instanceof HttpError ? safe.status : 500;
-    return Response.json({ error: safe.message }, { status });
+    return refusal(error);
   }
 }
 

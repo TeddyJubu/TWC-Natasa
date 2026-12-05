@@ -710,10 +710,23 @@ address, which is the server's own); Caddy's container, any other container, and
 answered: no token), and the same against `https://new.thewomenscollective.club/api/eve-tools` from anywhere prints
 `404`. If Eve reports "The app answered 404", the first command tells whether this is why.
 
-Conversations are stored in `eve/.eve/.workflow-data`, so include that folder in the retention and backup decisions.
-Messages and the records Eve reads go to Anthropic to generate answers. The deploy script doesn't rebuild this service:
-after a change under `eve/`, repeat step 2's build (with `--backend=copyfile`) and step 5's `chgrp`/`chmod` of `eve/`, then
-restart `twc-eve.service`.
+Eve keeps its data in one folder only, `/opt/twc-natasa/eve/.eve`, the one path its unit's `ReadWritePaths` opens
+(besides the private `/tmp` and `/var/tmp` of `PrivateTmp`, gone when it stops; the rest of the system is read-only to
+it), owned `twc-eve:twc-eve` as step 5 leaves it; everything else under `eve/` it only reads, through its
+group. Conversations are stored in `eve/.eve/.workflow-data`, so include that folder in the retention and backup decisions.
+Messages and the records Eve reads go to Anthropic to generate answers.
+
+**Deploys rebuild Eve.** Once Eve's unit is installed (`/etc/systemd/system/twc-eve.service`) and enabled (an Eve
+turned off with `systemctl disable --now twc-eve.service` stays off), a deploy whose commit changes `eve/` rebuilds it
+in the checkout after the app's release has passed its smoke: step 2's install (with `--backend=copyfile`) and build,
+the `eve/` group and modes, `eve/.eve` given back to `twc-eve:twc-eve` when that user exists (the build runs as root
+and writes there, so step 5's `chown` again), `systemctl restart twc-eve.service`, an HTTP answer from `127.0.0.1:8790` within 30
+seconds, and the unit still active 10 seconds later. It records the `eve/` tree it built in
+`/var/lib/twc-natasa-deploy/eve-built-tree`; a commit that leaves `eve/` as built leaves Eve running, and the first
+deploy after this is installed rebuilds once. A failed build, or an Eve that doesn't answer or stay up, emails the
+admins ("Eve not updated with …"), leaves the app's deploy standing and forgets the recorded tree, so the next commit,
+whatever it changes, rebuilds; nothing retries before it, so after such an email run step 2's build and step 5's `chown`/`chgrp`/`chmod`
+of `eve/` by hand, then `systemctl restart twc-eve.service`, or leave it to the next commit's deploy.
 
 ### Backup
 

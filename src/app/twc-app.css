@@ -82,9 +82,9 @@
 
 /* ---- Member header (AirShell): the canvas's Programme header — the lockup left, the member nav right, ending on
    her round avatar and dashed flag (the account menu's trigger). Sticky from 1101px; below, the nav wraps under. ---- */
-.air-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: var(--twc-space-24); padding: 18px var(--twc-gut) 16px; background: var(--color-sb-ground); }
+.air-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: var(--twc-space-24); padding: var(--twc-header-pad-top) var(--twc-gut) var(--twc-header-pad-bottom); background: var(--color-sb-ground); }
 .air-brand { display: block; flex-shrink: 0; border-radius: 2px; }
-.air-brand img { display: block; width: auto; height: 81px; }
+.air-brand img { display: block; width: auto; height: var(--twc-header-lockup); }
 .air-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; font-size: 14px; }
 .air-nav > a { min-height: 32px; display: inline-flex; align-items: center; border-radius: 2px; white-space: nowrap; text-decoration: none; }
 .air-nav > a:hover, .air-nav > a[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
@@ -566,7 +566,7 @@ a.air-entry-name:hover { text-decoration: underline; }
 
 /* The map (canvas .twc-map.dmap-wrap): a framed sheet on the hard ink shadow; every colour is a class. */
 .dmap-wrap { margin: 0; padding: 10px; border: 1.5px solid var(--bl-air-navy); background: #fbf8ef; box-shadow: 6px 6px 0 var(--bl-air-navy); }
-@media (min-width: 901px) { .dmap-wrap { position: sticky; top: 132px; } }
+@media (min-width: 901px) { .dmap-wrap { position: sticky; top: calc(var(--twc-header-h) + 17px); } }
 @media (max-width: 900px) { .dir-cols > .dmap-wrap { order: -1; } }
 .dmap-box { position: relative; border: 1.5px solid var(--bl-air-navy); }
 .dmap { display: block; width: 100%; height: auto; aspect-ratio: 600 / 736; }
