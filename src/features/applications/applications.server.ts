@@ -23,7 +23,7 @@ export type Stored = Applicant & { answers: Record<string, unknown> };
 export function submitApplication({ db, actor }: Ctx, input: unknown): Stored | null {
   assertFormOpen(db, "application");
   // Before the check: a bot that fills the hidden field learns nothing from a refusal either.
-  if (isObject(input) && typeof input.honeypot === "string" && input.honeypot.trim()) return null;
+  if (isObject(input) && typeof input.honeypot === "string" && input.honeypot !== "") return null;
   let checked: ApplicationInput;
   try {
     checked = checkApplication(input);

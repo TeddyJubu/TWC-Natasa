@@ -189,6 +189,7 @@ describe("access rules (ported from the RLS checks)", () => {
     for (const full_name of ["", "   ", 5]) expect(() => saveProfile(as(B), { full_name })).toThrow("Please add your name.");
     expect(() => saveProfile(as(B), { full_name: "x".repeat(NAME_MAX + 1) })).toThrow(/under 120 characters/);
     expect(saveProfile(as(B), { full_name: "  Bea Ortiz " }).full_name).toBe("Bea Ortiz");
+    expect(saveProfile(as(B), { full_name: "🌸".repeat(NAME_MAX) }).full_name).toBe("🌸".repeat(NAME_MAX));
     saveProfile(as(B), { full_name: "Bea" });
   });
   it("card colour is one of the palette", () => {

@@ -234,6 +234,8 @@ describe("/join", () => {
     await sentToThanks();
     expect(inserts()).toHaveLength(1);
     expect(inserts()[0]![1]).toMatchObject({ honeypot: "555-0199" });
+    // Whoever filled it (a browser's autofill too) keeps her draft: the server stored nothing.
+    expect(localStorage.getItem("twc-join-draft")).not.toBeNull();
   });
 
   it("an empty honeypot inserts as usual", async () => {

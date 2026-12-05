@@ -36,6 +36,9 @@ export const industryOptions = ["Arts and culture", "Beauty and wellness", "Coac
 export const communityOptions = ["Professional connections", "Friendship and community", "Referrals", "Collaborators", "Clients", "Mentorship", "Education", "Local events", "Speaking opportunities", "Vendor opportunities", "Community resources", "Business visibility"];
 export const supportOptions = ["Give referrals", "Make introductions", "Share knowledge", "Mentor", "Collaborate", "Host an event", "Sponsor an event", "Offer a member benefit", "Volunteer", "Other"];
 export const eventOptions = ["Attend events", "Speak or teach", "Host an event", "Offer a venue", "Sponsor an event", "Provide products or services", "Volunteer"];
+export const coffeeOptions = ["Yes — in person", "Yes — virtually", "Yes — either", "Not at this time"];
+export const contactOptions = ["Email", "Phone", "Text", "WhatsApp", "Instagram", "LinkedIn"];
+export const applicationContactOptions = ["Email", "Phone", "Text", "WhatsApp", "Any of these"];
 export const heardOptions = ["A current member", "An event", "Social media", "Newsletter", "Search", "Word of mouth", "Other"];
 
 /** Mirrors the `applications` table checks in migration 0001; `answersBytes` keeps a margin under the 32 KB jsonb check. */
@@ -134,16 +137,19 @@ const NEWSLETTER_CONSENT = "I consent to receive collective email and understand
 const FINAL_CONFIRMATION = "I have read and agreed to the permissions, statements, and community guidelines in this application.";
 
 const OPTIONAL_TEXT = [
-  "preferredName", "pronouns", "business", "website", "instagram", "linkedin", "otherProfile", "communitySupport", "coffee",
-  "localShoutout", "applicationContact", "heardAbout", "referrer",
+  "preferredName", "pronouns", "business", "website", "instagram", "linkedin", "otherProfile", "communitySupport",
+  "localShoutout", "referrer",
 ] as const;
-const OPTIONAL_LISTS = ["contactPreference", "events"] as const;
+const OPTIONAL_CHOICE = { coffee: coffeeOptions, applicationContact: applicationContactOptions, heardAbout: heardOptions } as const;
+const OPTIONAL_LISTS = { contactPreference: contactOptions, events: eventOptions } as const;
 /** The answers today's form sends. Anything else is refused, not stored (the retired questions included). */
 const ANSWER_KEYS: ReadonlySet<string> = new Set([
-  ...OPTIONAL_TEXT, ...OPTIONAL_LISTS, "phone", "basedIn", "area", "connection", "role", "story", "industry", "otherIndustry",
+  ...OPTIONAL_TEXT, ...Object.keys(OPTIONAL_CHOICE), ...Object.keys(OPTIONAL_LISTS), "phone", "basedIn", "area", "connection", "role", "story", "industry", "otherIndustry",
   "communityGoals", "idealReferral", "memberSupport", "partner", "newsletter", "communityGuidelines", "signature", "date",
   "finalConfirmation",
 ]);
+const PARTNER_KEYS: ReadonlySet<string> = new Set(["choice", "interest"]);
+const NEWSLETTER_KEYS: ReadonlySet<string> = new Set(["subscribe", "emailConsent"]);
 const INPUT_KEYS: ReadonlySet<string> = new Set(["email", "fullName", "neighborhood", "answers", "honeypot"]);
 /** Said for a body no page of ours would send: a wrong type, an unknown key. */
 export const NOT_FROM_THE_FORM = "Some answers didn’t come through as the form sends them. Please reload the page and try again.";
@@ -156,11 +162,18 @@ const onlyKeys = (value: Record<string, unknown>, known: ReadonlySet<string>) =>
   if (Object.keys(value).some((key) => !known.has(key))) fail(NOT_FROM_THE_FORM);
 };
 
-/** A trimmed answer, or undefined when it is blank or absent. */
+/** A trimmed answer, or undefined when it is blank or absent. No answer is longer than the form's longest field. */
 function text(value: unknown): string | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "string") return fail(NOT_FROM_THE_FORM);
-  return value.trim() || undefined;
+  const answer = value.trim();
+  if (answer.length > LIMITS.text) fail(`Please keep each answer under ${LIMITS.text} characters.`);
+  return answer || undefined;
+}
+/** An answer the form offers as a choice: one of `options`, or absent. */
+function oneOf(value: unknown, options: readonly string[]): string | undefined {
+  const answer = text(value);
+  return answer === undefined || options.includes(answer) ? answer : fail(NOT_FROM_THE_FORM);
 }
 const required = (value: unknown, label: string): string => text(value) ?? fail(`Please answer “${label}”.`);
 
@@ -171,8 +184,14 @@ function list(value: unknown): string[] | undefined {
   const values = value.map(text).filter((v): v is string => v !== undefined);
   return values.length ? values : undefined;
 }
-const requiredList = (value: unknown, label: string): string[] =>
-  list(value) ?? fail(`Please choose at least one answer for “${label}”.`);
+/** The ticked boxes of a group, each one of the group's `options`. */
+function choices(value: unknown, options: readonly string[]): string[] | undefined {
+  const values = list(value);
+  if (values?.some((v) => !options.includes(v))) fail(NOT_FROM_THE_FORM);
+  return values;
+}
+const requiredChoices = (value: unknown, options: readonly string[], label: string): string[] =>
+  choices(value, options) ?? fail(`Please choose at least one answer for “${label}”.`);
 
 /** Drops keys whose value is undefined, so optional answers left blank are absent rather than null. */
 const compact = <T extends object>(value: T): T =>
@@ -200,15 +219,17 @@ export function checkApplication(input: unknown): ApplicationInput {
   // The column and the answer are one question.
   if (text(a.basedIn) !== neighborhood) fail(NOT_FROM_THE_FORM);
 
-  const industry = requiredList(a.industry, LABEL.industry);
+  const industry = requiredChoices(a.industry, industryOptions, LABEL.industry);
 
   if (!isRecord(a.partner)) return fail(NOT_FROM_THE_FORM);
+  onlyKeys(a.partner, PARTNER_KEYS);
   const choice = a.partner.choice;
   const partner: ApplicationAnswers["partner"] = choice === "yes" || choice === "maybe"
     ? { choice, interest: required(a.partner.interest, LABEL.partnerInterest) }
     : choice === "no" ? { choice: "no" } : fail(NOT_FROM_THE_FORM);
 
   if (!isRecord(a.newsletter)) return fail(NOT_FROM_THE_FORM);
+  onlyKeys(a.newsletter, NEWSLETTER_KEYS);
   const newsletter: ApplicationAnswers["newsletter"] = a.newsletter.subscribe === true
     ? { subscribe: true, emailConsent: a.newsletter.emailConsent === true ? true : fail(`Please confirm: “${NEWSLETTER_CONSENT}”`) }
     : a.newsletter.subscribe === false ? { subscribe: false } : fail(NOT_FROM_THE_FORM);
@@ -218,14 +239,18 @@ export function checkApplication(input: unknown): ApplicationInput {
   if (date === undefined || date === null || date === "") fail(`Please answer “${LABEL.date}”.`);
   if (!isSigningDate(date)) fail(DATE_ERROR);
 
-  const optional = Object.fromEntries([...OPTIONAL_TEXT.map((k) => [k, text(a[k])]), ...OPTIONAL_LISTS.map((k) => [k, list(a[k])])]);
+  const optional = Object.fromEntries([
+    ...OPTIONAL_TEXT.map((k) => [k, text(a[k])]),
+    ...Object.entries(OPTIONAL_CHOICE).map(([k, options]) => [k, oneOf(a[k], options)]),
+    ...Object.entries(OPTIONAL_LISTS).map(([k, options]) => [k, choices(a[k], options)]),
+  ]);
   const answers: ApplicationAnswers = compact({
     preferredName: optional.preferredName,
     pronouns: optional.pronouns,
     phone: required(a.phone, LABEL.phone),
     basedIn: neighborhood,
     area: area.name,
-    connection: requiredList(a.connection, area.connection),
+    connection: requiredChoices(a.connection, connectionOptions, area.connection),
     business: optional.business,
     role: required(a.role, LABEL.role),
     website: optional.website,
@@ -235,10 +260,10 @@ export function checkApplication(input: unknown): ApplicationInput {
     story: required(a.story, LABEL.story),
     industry,
     otherIndustry: industry.includes("Other") ? required(a.otherIndustry, LABEL.otherIndustry) : undefined,
-    communityGoals: requiredList(a.communityGoals, LABEL.communityGoals),
+    communityGoals: requiredChoices(a.communityGoals, communityOptions, LABEL.communityGoals),
     idealReferral: required(a.idealReferral, LABEL.idealReferral),
     communitySupport: optional.communitySupport,
-    memberSupport: requiredList(a.memberSupport, LABEL.memberSupport),
+    memberSupport: requiredChoices(a.memberSupport, supportOptions, LABEL.memberSupport),
     coffee: optional.coffee,
     contactPreference: optional.contactPreference,
     localShoutout: optional.localShoutout,
@@ -257,7 +282,7 @@ export function checkApplication(input: unknown): ApplicationInput {
   if (new TextEncoder().encode(JSON.stringify(answers)).length > LIMITS.answersBytes) {
     fail("Your answers are a little too long to send. Please shorten your longest answers and try again.");
   }
-  const honeypot = text(input.honeypot);
+  const honeypot = input.honeypot === undefined || typeof input.honeypot === "string" ? input.honeypot : fail(NOT_FROM_THE_FORM);
   return { email, fullName, neighborhood, answers, ...(honeypot ? { honeypot } : {}) };
 }
 

@@ -73,6 +73,29 @@ describe("application-received alert", () => {
     expect(sent.mails).toEqual([]);
   });
 
+  it("a honeypot of only spaces is still filled", async () => {
+    expect((await post({ ...apply(), honeypot: " " }, "203.0.113.24")).status).toBe(204);
+    expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 0 });
+    expect(sent.mails).toEqual([]);
+  });
+
+  it("refuses what the form can't send: a nested key, a choice it doesn't offer, an answer past its limit", async () => {
+    const base = apply();
+    const forged = [
+      { ...base, answers: { ...base.answers, partner: { choice: "no", status: "approved" } } },
+      { ...base, answers: { ...base.answers, newsletter: { subscribe: false, list: "all" } } },
+      { ...base, answers: { ...base.answers, industry: ["Arms dealing"] } },
+      { ...base, answers: { ...base.answers, coffee: "Every day" } },
+    ];
+    for (const [i, body] of forged.entries()) {
+      const res = await post(body, `203.0.113.${30 + i}`);
+      expect([res.status, (await res.json()).error]).toEqual([400, NOT_FROM_THE_FORM]);
+    }
+    const long = await post({ ...base, answers: { ...base.answers, story: "x".repeat(2001) } }, "203.0.113.40");
+    expect([long.status, (await long.json()).error]).toEqual([400, "Please keep each answer under 2000 characters."]);
+    expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 0 });
+  });
+
   it("refuses a forged application: a key the form never sends, or an answer it requires left out", async () => {
     const forged = await post({ ...apply(), status: "approved" }, "203.0.113.22");
     expect([forged.status, (await forged.json()).error]).toEqual([400, NOT_FROM_THE_FORM]);
