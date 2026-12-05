@@ -197,6 +197,14 @@ describe("Eve cannot change an existing event or form", () => {
     expect(listProposals(as(ADMIN))).toEqual([]);
     await expect(decideProposal(as(ADMIN), event, "confirm")).rejects.toThrow(/wasn’t found/);
     expect(statusOf(event).status).toBe("pending");
+
+    // Before, create_event dropped the uid and made a second event: now the calendar is never called.
+    const calendar = vi.fn(async () => Response.json({ status: "success", data: {} }));
+    vi.stubGlobal("fetch", calendar);
+    const copy = leftover("create_event", { uid: "e1", event: { title: "Supper, renamed", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "public" } });
+    expect(await decideProposal(as(ADMIN), copy, "confirm")).toMatchObject({ ok: false, error: expect.stringMatching(/can’t change an existing event/) });
+    expect(statusOf(copy)).toEqual({ status: "failed", input: "{}" });
+    expect(calendar).not.toHaveBeenCalled();
   });
 
   it("still creates a new form", async () => {
