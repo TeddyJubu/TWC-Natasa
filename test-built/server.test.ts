@@ -255,7 +255,7 @@ describe("the built server behind the preview PIN", () => {
     expect((await request(server, "/_serverFn/not-an-open-function", { headers: SERVER_FN })).status).toBe(401);
     const refused = await post(server, "/api/newsletter", SAME_ORIGIN);
     expect(refused.status).toBe(401);
-    expect(await refused.text()).toBe("This site is private.");
+    expect(await refused.text()).toBe("PIN_REQUIRED");
   });
 
   it("leaves the health check, the form pages, their assets, sign-in and the forms' own functions open", async () => {
@@ -291,6 +291,36 @@ describe("the built server behind the preview PIN", () => {
     const opened = await request(server, "/about", { headers: { Cookie: setCookie.split(";")[0] } });
     expect(opened.status).toBe(200);
     expect(nonceProblems(await opened.text(), opened.headers.get("content-security-policy"))).toEqual([]);
+  });
+
+  // Audit A-10 (task S-6): a function or API call is answered with a fixed code the client reads as an error, never
+  // with the PIN page's HTML, which Start's client would take for the function's answer.
+  it("answers a closed function call without the cookie with the fixed code and the gate's header, never the PIN page", async () => {
+    for (const init of [{ headers: SERVER_FN }, { method: "POST", headers: { ...SERVER_FN, ...JSON_BODY }, body: "{}" }]) {
+      const response = await request(server, "/_serverFn/not-an-open-function", init);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-twc-gate")).toBe("pin");
+      const body = await response.text();
+      expect(body).toBe("PIN_REQUIRED");
+      expect(body).not.toContain("<");
+      expectSecurityHeaders(response);
+    }
+    const api = await request(server, "/api/eve-proposals");
+    expect([api.status, api.headers.get("x-twc-gate"), await api.text()]).toEqual([401, "pin", "PIN_REQUIRED"]);
+    // A page being read still gets the page she can type the PIN into.
+    const page = await request(server, "/about");
+    expect(page.headers.get("x-twc-gate")).toBeNull();
+    expect(await page.text()).toContain("Private preview");
+  });
+
+  it("decides the PIN on the path as the router reads it", async () => {
+    expect((await request(server, "/JOIN")).status).toBe(200);
+    expect((await request(server, "/Join/")).status).toBe(308);
+    expect((await request(server, "/_serverFn/OPEN-applicantFn", { headers: SERVER_FN })).status).toBe(401);
+    expect((await request(server, "/ABOUT")).status).toBe(401);
+    expect((await request(server, "/API/Newsletter", { method: "POST", headers: { ...SAME_ORIGIN, ...JSON_BODY }, body: "{}" })).status).toBe(401);
   });
 
   // Audit A-18 (SERVER-3): the gate opens everything under `/f/` on the path as sent, and the router then read
