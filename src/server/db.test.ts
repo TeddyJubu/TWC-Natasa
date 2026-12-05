@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NEIGHBORHOOD_SEED } from "@/features/neighborhoods/queries";
 import { migrate, openDb, tx } from "./db";
 
@@ -150,5 +150,65 @@ describe("database", () => {
     tx(db, () => db.prepare("update catalogue_seq set last = 20").run());
     expect(() => tx(db, () => { db.prepare("update catalogue_seq set last = 99").run(); throw new Error("no"); })).toThrow("no");
     expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(20);
+  });
+
+  it("tx joins a transaction it opened itself", () => {
+    const db = openDb(":memory:");
+    expect(() => tx(db, () => {
+      tx(db, () => db.prepare("update catalogue_seq set last = 30").run());
+      throw new Error("outer");
+    })).toThrow("outer");
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).not.toBe(30);
+    tx(db, () => tx(db, () => db.prepare("update catalogue_seq set last = 31").run()));
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(31);
+  });
+
+  it("tx refuses a transaction it did not open, runs nothing, and works again once that one ends", () => {
+    const db = openDb(":memory:");
+    let called = false;
+    const write = () => { called = true; return db.prepare("update catalogue_seq set last = 40").run(); };
+    db.exec("begin");
+    expect(() => tx(db, write)).toThrow(/did not open/);
+    expect(called).toBe(false);
+    expect(db.isTransaction).toBe(true); // the other transaction is left as it was
+    db.exec("rollback");
+    tx(db, write);
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(40);
+  });
+
+  it("tx refuses a callback that returns a promise and keeps none of its writes", async () => {
+    const db = openDb(":memory:");
+    const before = one<{ last: number }>(db, "select last from catalogue_seq").last;
+    const later = async () => { db.prepare("update catalogue_seq set last = 60").run(); await Promise.resolve(); };
+    // @ts-expect-error an async callback does not typecheck
+    expect(() => tx(db, later)).toThrow(/synchronous/);
+    expect(db.isTransaction).toBe(false);
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(before);
+    // @ts-expect-error nor does one inside another transaction
+    expect(() => tx(db, () => tx(db, later))).toThrow(/synchronous/);
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(before);
+  });
+
+  it("a refused callback that fails after its await doesn't become an unhandled rejection", async () => {
+    const db = openDb(":memory:");
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const failsLater = (async () => { await Promise.resolve(); throw new Error("after the await"); }) as unknown as () => void;
+      expect(() => tx(db, failsLater)).toThrow(/synchronous/);
+      await new Promise((done) => setTimeout(done, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
+  it("tx can run everything and keep nothing, for a dry run, but never inside another transaction", () => {
+    const db = openDb(":memory:");
+    const before = one<{ last: number }>(db, "select last from catalogue_seq").last;
+    expect(tx(db, () => (db.prepare("update catalogue_seq set last = 50").run(), "report"), "rollback")).toBe("report");
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(before);
+    expect(db.isTransaction).toBe(false);
+    expect(() => tx(db, () => tx(db, () => 1, "rollback"))).toThrow(/dry run/);
   });
 });

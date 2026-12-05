@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { DB } from "../../server/db.ts";
+import { tx, type DB } from "../../server/db.ts";
 import { MAX_VALUE, QUESTION_TYPES, type Answers } from "./schema.ts";
 import { saveForm, type FormDefinition } from "./store.ts";
 
@@ -250,8 +250,7 @@ function importResponses(db: DB, input: ImportInput, plans: Map<string, Plan>, i
  * answers, in one transaction (rolled back for `dryRun`). Re-running updates forms by id and adds only new answers.
  */
 export function importForms(db: DB, input: ImportInput, options: { dryRun?: boolean } = {}): FormsReport {
-  db.exec("begin immediate");
-  try {
+  return tx(db, () => {
     const { plans, notes } = plan(input);
     const imported = new Set<string>();
     for (const note of notes) {
@@ -271,10 +270,6 @@ export function importForms(db: DB, input: ImportInput, options: { dryRun?: bool
       }
     }
     const responses = importResponses(db, input, plans, imported);
-    db.exec(options.dryRun ? "rollback" : "commit");
     return { forms: notes, responses };
-  } catch (error) {
-    db.exec("rollback");
-    throw error;
-  }
+  }, options.dryRun ? "rollback" : "commit");
 }

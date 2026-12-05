@@ -2,12 +2,14 @@
 // server functions read the session through src/server/context.server.ts.
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
 import { afterAccountDelete, beforeAccountDelete, hasPassword } from "./account-delete";
 import { getDb, type DB } from "./db";
 import { appUrl, sendEmail } from "./email";
 import { authSecret } from "./secret";
 
 const env = (name: string) => process.env[name] || undefined;
+const NAME_MAX = 120;
 
 const verificationText = (url: string) => `Welcome to The Women’s Collective!
 
@@ -40,7 +42,11 @@ export function createAuth(db: DB) {
   const googleId = env("GOOGLE_CLIENT_ID");
   const googleSecret = env("GOOGLE_CLIENT_SECRET");
   return betterAuth({
-    database: db,
+    // Better Auth shares the app's one connection, so it must never hold a transaction across an `await` (it would
+    // across a password hash): another request's write would join it and be rolled back with a failed sign-up.
+    // Handed the connection itself, the adapter turns transactions on with no way to say no, so it gets the same
+    // dialect it would build, with them off.
+    database: { dialect: new NodeSqliteDialect({ database: db }), type: "sqlite", transaction: false },
     baseURL: base,
     secret: authSecret(),
     // Dev: localhost and 127.0.0.1 are different origins to a browser, so trust APP_URL under both names.
@@ -95,6 +101,11 @@ export function createAuth(db: DB) {
         beforeDelete: async (user) => beforeAccountDelete(db, user),
         afterDelete: async (user) => afterAccountDelete(user),
       },
+    },
+    // profiles.full_name holds 120 characters (0001_init.sql) and user_created copies the name there, so a longer one
+    // from the form or from Google would fail the whole sign-up. Cut by code point, as SQLite's length() counts.
+    databaseHooks: {
+      user: { create: { before: async (user) => ({ data: { ...user, name: [...(user.name ?? "")].slice(0, NAME_MAX).join("") } }) } },
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
