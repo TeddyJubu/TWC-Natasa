@@ -25,9 +25,14 @@ vi.mock("@/features/auth/fns", async () => {
   return { sessionFn: browserFn("session"), viewerFn: browserFn("viewer") };
 });
 // The page behind the guard is a stand-in; the guard, /auth, /verified, the root and the router are the app's own.
+const account = vi.hoisted(() => ({ broken: false }));
 vi.mock("@/routes/_authenticated/account", async () => {
   const { createFileRoute } = await import("@tanstack/react-router");
-  return { Route: createFileRoute("/_authenticated/account")({ component: () => <h1>Her account</h1> }) };
+  const Account = () => {
+    if (account.broken) throw new Error("her account page broke");
+    return <h1>Her account</h1>;
+  };
+  return { Route: createFileRoute("/_authenticated/account")({ component: Account }) };
 });
 
 import { getRouter } from "@/router";
@@ -86,10 +91,11 @@ const signInForm = () => screen.queryByRole("button", { name: "Log in" });
 
 beforeEach(() => {
   Object.assign(world, { pinCookie: "", browserSession: false, serverSession: false, calls: [] });
+  account.broken = false;
   vi.stubGlobal("fetch", gatedFetch);
-  // Expected noise only: the root route draws a whole document inside the test's <div>, and the refused call is
-  // reported by React, the router and the error page (its message is the gate's PIN page).
-  const expected = /cannot be a child of|An empty string|Private preview|The above error occurred|Error in route match|\[route\] render failed/;
+  // Expected noise only: the root route draws a whole document inside the test's <div>, and the refused call (its
+  // message is the gate's PIN page) and the broken page are reported by React, the router and the error page.
+  const expected = /cannot be a child of|An empty string|Private preview|her account page broke|The above error occurred|Error in route match|\[route\] render failed/;
   for (const level of ["error", "warn"] as const) {
     const real = console[level];
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
@@ -168,5 +174,16 @@ describe("the sign-in guard, with the preview gate in front", () => {
     expect(router.state.location.pathname).toBe("/account");
     expect(visits).toEqual(["/auth", "/account"]);
     expect(count("/_serverFn/session")).toBe(1);
+  });
+
+  it("only the guard's own failure is bare: a page behind it that breaks keeps the site's error page and nav", async () => {
+    await enterPin();
+    Object.assign(world, { browserSession: true, serverSession: true });
+    account.broken = true;
+    await open("/account");
+    expect(await errorPage()).toBeTruthy();
+    await quiet();
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+    expect(count("/_serverFn/session")).toBe(1); // the guard let her in; the page failed after it
   });
 });
