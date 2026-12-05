@@ -127,8 +127,7 @@ export const DECLINE_THE_MEMBER = "She is an approved member, and declining an a
  * An application with no account whose address is a verified account's is linked to it first (claimForAccount), so
  * approving it approves her, and the two refusals hold for an application she sent signed out.
  * Approving also prefills blank profile fields from that application (private draft; visibility stays off).
- * The applications_review trigger (0027) still timestamps the row and applies the same profile rule, for code from
- * before it; the profile is set here so the trigger can go.
+ * The applications_review trigger only timestamps the row (0031); the profile is set here, by the same rule.
  */
 export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
   const me = requireAdmin(db, actor);

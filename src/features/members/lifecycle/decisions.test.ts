@@ -121,32 +121,30 @@ describe("what a decision still does", () => {
   });
 });
 
-// The trigger of migration 0027 on its own: what code from before it gets on this database.
+// The applications_review trigger on its own (0031): a status written to an application stamps it and moves no
+// profile; every decision sets the profile in code.
 describe("the applications_review trigger", () => {
   const set = (application: string, status: string) => w.db.prepare("update applications set status = ? where id = ?").run(status, application);
 
-  it("never moves an approved profile", () => {
+  it("stamps the decision and moves no profile, approved or not", () => {
     const rosa = w.signUp("rosa@lifecycle.test");
     const first = w.apply("rosa@lifecycle.test", rosa);
-    const second = w.apply("rosa@lifecycle.test", rosa);
     set(first, "approved");
+    expect(w.member(rosa)).toBe("pending");
+    expect(w.application(first).reviewed_at).not.toBeNull();
+    w.decide(first, "declined");
+    w.decide(first, "approved");
     expect(w.member(rosa)).toBe("approved");
-    set(second, "declined");
     set(first, "declined");
-    set(first, "pending");
     expect(w.member(rosa)).toBe("approved");
-    expect(w.application(second).reviewed_at).not.toBeNull();
   });
 
-  it("still moves a pending or declined one", () => {
+  it("leaves a pending or declined profile where it is", () => {
     const ana = w.signUp("ana@lifecycle.test");
     const application = w.apply("ana@lifecycle.test", ana);
     set(application, "declined");
-    expect(w.member(ana)).toBe("declined");
-    set(application, "pending");
     expect(w.member(ana)).toBe("pending");
-    set(application, "declined");
     set(application, "approved");
-    expect(w.member(ana)).toBe("approved");
+    expect(w.member(ana)).toBe("pending");
   });
 });
