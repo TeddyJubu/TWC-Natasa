@@ -865,6 +865,8 @@ export async function eventTypeChange(c: Ctx, input: unknown): Promise<EventType
   requireAdmin(c.db, c.actor);
   if (!isObject(input)) throw bad("appointment type");
   const sent = isObject(input.eventType) ? input.eventType : {};
+  // A description sent as anything but text (or null, which clears it) is refused, never read as an empty one.
+  if (sent.description !== undefined && sent.description !== null && typeof sent.description !== "string") throw bad("description");
   const id = sent.id === undefined ? undefined : Number(sent.id);
   if (id === undefined) return { now: null, type: checked(checkEventType(sent)) };
   const acc = account(businessOf(input));
