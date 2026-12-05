@@ -615,19 +615,32 @@ needed. While launch step 6 hasn't removed Caddy's own `Referrer-Policy` line, i
 ### Eve (admin assistant)
 
 Eve runs as its own service because it needs Node 24 and the app runs on Node 22. Until it is set up, the Eve button
-still shows on admin pages and says Eve isn't set up; nothing else changes. To turn it on:
+still shows on admin pages and says Eve isn't set up; nothing else changes.
 
-1. Install Node 24 at `/opt/node-24`, then `cd /opt/twc-natasa/eve && bun install --frozen-lockfile && EVE_TELEMETRY_DISABLED=1 /opt/node-24/bin/node node_modules/.bin/eve build`.
-2. Eve's own user, in no group of the app's: `useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin twc-eve`.
-3. Generate one secret (`openssl rand -base64 48`). Put it in `/etc/twc-natasa/app.env` as `EVE_SHARED_SECRET`, and in a
-   new root-owned `/etc/twc-natasa/eve.env` (mode 640, group `twc-eve`) with the same `EVE_SHARED_SECRET`, plus `ANTHROPIC_API_KEY`.
-4. `mkdir -p /opt/twc-natasa/eve/.eve && chown -R twc-eve:twc-eve /opt/twc-natasa/eve/.eve && chgrp -R twc-eve /opt/twc-natasa/eve && chmod -R g+rX,o-rwx /opt/twc-natasa/eve && chmod 751 /opt/twc-natasa`,
-   install `deploy/eve/twc-eve.service`, enable it, and restart `twc-natasa.service`. The deploy keeps this layout:
-   once the group `twc-eve` exists, it gives `eve/` that group and leaves the checkout at 751, and everything else
-   in it to `www-data` with nothing for others.
+Eve runs as its own system user, `twc-eve`, in no group of the app's: it reads `eve/` and `eve.env` and nothing of the
+app's, so not `app.env` (`root:www-data` 640), the data folder or the rest of the checkout, and its unit also hides
+`app.env` and `/var/lib/twc-natasa` from it. Once the group `twc-eve` exists, the deploy gives `eve/` that group,
+keeps the checkout at 751 and gives everything else in it to `www-data`, with nothing for others. Eve's packages are
+installed with `--backend=copyfile`, never bun's default links into its cache: a linked file is the same file as the
+app's copy of that package, and its group would be whichever install the deploy set last, so one of the two
+services could no longer read it.
 
-Eve's user reads `eve/` and `eve.env` and nothing of the app's: not `app.env` (`root:www-data` 640), not the data
-folder, not the rest of the checkout. Its unit hides `app.env` and `/var/lib/twc-natasa` from it as well.
+To turn it on, as root:
+
+1. **Stop deploys and install this deploy** (the installed one predates Eve's user and would take `eve/` back to
+   `www-data`): steps 1 and 2 of "Moving Eve to its own user" below. *Undo:* their undos.
+2. **Build.** Install Node 24 at `/opt/node-24`, then
+   `cd /opt/twc-natasa/eve && bun install --frozen-lockfile --backend=copyfile && EVE_TELEMETRY_DISABLED=1 /opt/node-24/bin/node node_modules/.bin/eve build`.
+   *Undo:* `rm -rf /opt/twc-natasa/eve/node_modules /opt/twc-natasa/eve/.output`.
+3. **The user.** `useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin twc-eve`.
+   *Undo:* `userdel twc-eve`.
+4. **The secret.** Generate one (`openssl rand -base64 48`). Put it in `/etc/twc-natasa/app.env` as `EVE_SHARED_SECRET`,
+   and in a new `/etc/twc-natasa/eve.env` (`root:twc-eve`, 640) with the same `EVE_SHARED_SECRET`, plus `ANTHROPIC_API_KEY`.
+   *Undo:* remove both.
+5. **Files and unit.** `mkdir -p /opt/twc-natasa/eve/.eve && chown -R twc-eve:twc-eve /opt/twc-natasa/eve/.eve && chgrp -R twc-eve /opt/twc-natasa/eve && chmod -R g+rX,o-rwx /opt/twc-natasa/eve && chmod 751 /opt/twc-natasa`,
+   then `install -m 644 /opt/twc-natasa/deploy/eve/twc-eve.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now twc-eve.service && systemctl restart twc-natasa.service`.
+   *Undo:* `systemctl disable --now twc-eve.service`.
+6. **Check and deploys back on:** steps 7 and 8 below.
 
 #### Moving Eve to its own user (once, by hand)
 
@@ -638,31 +651,37 @@ says how to undo it:
 
 1. **Stop deploys and Eve.** `systemctl stop twc-natasa-deploy.timer`, wait until `systemctl is-active twc-natasa-deploy.service`
    prints `inactive`, then `systemctl stop twc-eve.service`. *Undo:* `systemctl start twc-eve.service twc-natasa-deploy.timer`.
-2. **The deploy that keeps the layout.** Keep the installed copies, then install this commit's deploy (until step 3
+2. **The deploy that keeps the layout.** Keep the installed copies, then install this commit's deploy (until step 4
    it does what the old one did):
 
    ```sh
    TS=$(date -u +%Y%m%dT%H%M%SZ)
    cp -p /usr/local/sbin/twc-natasa-deploy /usr/local/sbin/twc-natasa-deploy.before-eve-user-$TS
-   cp -p /etc/systemd/system/twc-eve.service /etc/systemd/system/twc-eve.service.before-eve-user-$TS
+   cp -p /etc/systemd/system/twc-eve.service /etc/systemd/system/twc-eve.service.before-eve-user-$TS  # if Eve is installed
    install -m 755 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-deploy /usr/local/sbin/
    ```
 
    *Undo:* `install -m 755 /usr/local/sbin/twc-natasa-deploy.before-eve-user-$TS /usr/local/sbin/twc-natasa-deploy`.
-3. **The user.** `useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin twc-eve`;
+3. **Eve's own copies of its packages.** Its `node_modules` may be bun's links into the cache the app's installs
+   share; replace them with copies and rebuild:
+   `cd /opt/twc-natasa/eve && rm -rf node_modules .output && bun install --frozen-lockfile --backend=copyfile && EVE_TELEMETRY_DISABLED=1 /opt/node-24/bin/node node_modules/.bin/eve build`,
+   then `find /opt/twc-natasa/eve -path '*/.eve' -prune -o -type f -links +1 -print | head` prints nothing.
+   *Undo:* nothing to undo; Eve runs as before from its copies.
+4. **The user.** `useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin twc-eve`;
    `id twc-eve` lists only the group `twc-eve`. *Undo:* `userdel twc-eve` (its group goes with it).
-4. **Eve's files.** `chown -R twc-eve:twc-eve /opt/twc-natasa/eve/.eve && chgrp -R twc-eve /opt/twc-natasa/eve && chmod -R g+rX,o-rwx /opt/twc-natasa/eve && chmod 751 /opt/twc-natasa && chgrp twc-eve /etc/twc-natasa/eve.env`.
+5. **Eve's files.** `chown -R twc-eve:twc-eve /opt/twc-natasa/eve/.eve && chgrp -R twc-eve /opt/twc-natasa/eve && chmod -R g+rX,o-rwx /opt/twc-natasa/eve && chmod 751 /opt/twc-natasa && chgrp twc-eve /etc/twc-natasa/eve.env`.
    *Undo:* `chown -R www-data:www-data /opt/twc-natasa/eve/.eve && chgrp -R www-data /opt/twc-natasa/eve && chmod 750 /opt/twc-natasa && chgrp www-data /etc/twc-natasa/eve.env`.
-5. **The unit.** `install -m 644 /opt/twc-natasa/deploy/eve/twc-eve.service /etc/systemd/system/ && systemctl daemon-reload && systemctl start twc-eve.service`.
+6. **The unit.** `install -m 644 /opt/twc-natasa/deploy/eve/twc-eve.service /etc/systemd/system/ && systemctl daemon-reload && systemctl start twc-eve.service`.
    *Undo:* `install -m 644 /etc/systemd/system/twc-eve.service.before-eve-user-$TS /etc/systemd/system/twc-eve.service && systemctl daemon-reload`,
-   then undo step 4 and `systemctl restart twc-eve.service`.
-6. **Check.** Each of these must fail with "Permission denied":
+   then undo step 5 and `systemctl restart twc-eve.service`.
+7. **Check.** Each of these must fail with "Permission denied":
    `sudo -u twc-eve cat /etc/twc-natasa/app.env`, `sudo -u twc-eve ls /var/lib/twc-natasa/data`,
    `sudo -u twc-eve cat /opt/twc-natasa/package.json`. If the second one lists the folder, close it to others
    (`chmod o-rwx /var/lib/twc-natasa /var/lib/twc-natasa/data`) and run it again. Then
-   `ps -o user= -p "$(systemctl show -p MainPID --value twc-eve.service)"` prints `twc-eve`, and Eve answers a
-   question on any `/admin` page. *Undo:* steps 5 and 4.
-7. **Deploys back on.** `systemctl start twc-natasa-deploy.timer`; after the next deploy, `stat -c '%a %G' /opt/twc-natasa /opt/twc-natasa/eve`
+   `ps -o user= -p "$(systemctl show -p MainPID --value twc-eve.service)"` prints `twc-eve`, Eve answers a
+   question on any `/admin` page, and `systemctl restart twc-natasa.service` brings `/healthz` back with 200 (the
+   app still reads all of its own packages). *Undo:* steps 6 and 5.
+8. **Deploys back on.** `systemctl start twc-natasa-deploy.timer`; after the next deploy, `stat -c '%a %G' /opt/twc-natasa /opt/twc-natasa/eve`
    prints `751 www-data` and `750 twc-eve`, and Eve still answers. *Undo:* step 1.
 
 The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself: a peer whose address is on
@@ -674,7 +693,8 @@ answered: no token), and the same against `https://new.thewomenscollective.club/
 
 Conversations are stored in `eve/.eve/.workflow-data`, so include that folder in the retention and backup decisions.
 Messages and the records Eve reads go to Anthropic to generate answers. The deploy script doesn't rebuild this service:
-after a change under `eve/`, repeat the build and restart `twc-eve.service`.
+after a change under `eve/`, repeat step 2's build (with `--backend=copyfile`) and step 5's `chgrp`/`chmod` of `eve/`, then
+restart `twc-eve.service`.
 
 ### Backup
 

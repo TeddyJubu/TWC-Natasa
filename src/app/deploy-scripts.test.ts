@@ -242,6 +242,16 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(keys("WorkingDirectory")).toEqual(["/opt/twc-natasa/eve"]);
   });
 
+  it("installs Eve's packages as copies, never links into the cache the app's installs share", () => {
+    // A linked file is one inode with the app's copy of that package: the deploy's chgrp of eve/ to twc-eve would take
+    // it from www-data too, or the other way round.
+    const installs = readFileSync(resolve("README.md"), "utf8")
+      .split("\n")
+      .filter((line) => line.includes("/opt/twc-natasa/eve") && line.includes("bun install"));
+    expect(installs.length).toBeGreaterThan(1);
+    for (const line of installs) expect(line).toContain("bun install --frozen-lockfile --backend=copyfile");
+  });
+
   it("deploys a release: the gate in its own folder, a snapshot, the rehearsal, the switch, one restart, the smoke", () => {
     const go = deploy({ database: true });
     const r = go();
