@@ -389,6 +389,14 @@ describe("a guest's answer on a shared device (audit A-34)", () => {
     expect((screen.getByLabelText(/Your name/) as HTMLInputElement).value).toBe("");
   });
 
+  it("forgets an answer kept under an address with a colon in it", async () => {
+    keep();
+    window.localStorage.setItem("twc-rsvp:evt1:\"a:b\"@x.test", "r2");
+    renderWithQueries(<RsvpPanel event={event} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Not you? Forget this device" }));
+    expect(kept()).toEqual([]);
+  });
+
   it("gives what was kept before an end was recorded 30 days from the first sweep, then drops it", () => {
     keep("legacy");
     renderWithQueries(<RsvpPanel event={{ ...event, uid: "another" }} />);

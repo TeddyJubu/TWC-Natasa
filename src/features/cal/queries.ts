@@ -197,7 +197,7 @@ const keysOf = (storage: Storage) => Array.from({ length: storage.length }, (_, 
 /** The event a kept key belongs to, or null for a key that isn't one of these. */
 function eventOf(key: string): string | null {
   for (const prefix of ["twc-rsvp-last:", "twc-rsvp-link:", "twc-waitlist:", ENDS]) if (key.startsWith(prefix)) return key.slice(prefix.length);
-  const rsvp = /^twc-rsvp:(.+):[^:]*$/.exec(key);
+  const rsvp = /^twc-rsvp:([^:]+):/.exec(key);
   return rsvp ? rsvp[1] : null;
 }
 export function keepUntil(eventUid: string, endTime: string): boolean {
