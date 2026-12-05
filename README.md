@@ -215,6 +215,7 @@ Layout on the VPS:
 /var/lib/twc-natasa/data/twc.db  the database (+ -wal/-shm while running); uploads/ beside it
 /etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, ANTHROPIC_API_KEY (root:twc-eve, 640)
 /etc/twc-natasa/offsite.env      the off-site copy's R2 key and bucket (root:root, 600; shape in deploy/twc-natasa/)
+/etc/twc-natasa/backup.key       the age key the off-site copies are encrypted with (root:root, 600; never backed up)
 /var/backups/twc-natasa/         pre-deploy snapshots, nightly-*.db and uploads-*.tgz (30 days)
 ```
 
@@ -716,11 +717,20 @@ Every night at 04:15 UTC `twc-natasa-backup.timer` runs `/usr/local/sbin/twc-nat
    again from each event's cover address, and `roster/`, the canvas pages' members, which exist nowhere else), and `cal-YYYYMMDD.dump` (Cal's Postgres: `pg_dump -Fc` run inside `cal-postgres` over
    its local socket, so no password is read, kept only once `pg_restore --list` reads it). One of each a day: a rerun
    keeps them and only retries what failed. A failed Cal dump still lets the app's files go off-site, then fails the run.
-2. **Off the VPS**: `rclone copy` of the last 7 days of all three to the `nightly/` folder of a Cloudflare R2 bucket. It copies,
+2. **Encrypted**: each of the last 7 days' files is encrypted with [age](https://age-encryption.org) to the backup key
+   as `<file>.age`, once: the `.age` file is kept beside its plain file with the same date and expires with it, and a
+   rerun never makes it again (age's output differs on every run, so a remade file would no longer match R2's copy).
+3. **Off the VPS**: `rclone copy` of only the `.age` files of the last 7 days to the `nightly/` folder of a Cloudflare R2 bucket. It copies,
    never syncs, so nothing is deleted here or there; `--immutable` refuses to overwrite a different file, and the 7 days
    let a missed night catch up; an `rclone check` then compares each file's size and MD5 with R2's copy (for a file over 200 MiB, the MD5 rclone stored with it). Off-site retention is R2's own: a bucket lock keeps every object under `nightly/` for
    30 days, so not even the VPS's key can delete or overwrite one (a compromised server can't wipe the copies), and a
    lifecycle rule deletes it after 31.
+
+**The backup key** is `/etc/twc-natasa/backup.key` (root-only, 600), on the server and nowhere else unless someone
+copies it: it is outside every backed-up folder, on purpose. **If the server is lost, the key is lost with it, and
+every off-site copy becomes unreadable, unless a copy of the key is kept somewhere else.** On the server,
+`twc-natasa-backup --key` prints where the key is and its public half (`age1…`), and does nothing else; a kept copy
+is the right one when `age-keygen -y <copy>` prints the same public half. The R2 token alone can't read a backup.
 
 Any failure exits non-zero and `OnFailure=` emails the admins (Alerts). The pre-deploy snapshots stay on the VPS only.
 Not in it: `DATA_DIR/demo-cache/` (demo portraits `scripts/seed-demo.ts` downloads again; gone at launch) and Eve's
@@ -734,11 +744,17 @@ By hand: `sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-nat
 
 Restore: `systemctl stop twc-natasa`, copy the backup over `twc.db` (delete `twc.db-wal`/`-shm`), put the uploads
 and the roster back (`tar -C /var/lib/twc-natasa/data -xzf uploads-YYYYMMDD.tgz`), `chown -R www-data:www-data` the data folder,
-`systemctl start twc-natasa`. From off-site, take the files from the restore drill's scratch folder. Cal: Cal
+`systemctl start twc-natasa`. From off-site, the newest night: the restore drill's scratch folder holds it already
+decrypted (keep that folder until the restore is done, then `rm -rf` it). Another night: fetch its files into an empty
+folder, `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone copy "twcr2:$TWC_OFFSITE_BUCKET/nightly" <empty folder>
+--include "*-YYYYMMDD.*.age" --s3-no-check-bucket'`, then decrypt each there:
+`age -d -i /etc/twc-natasa/backup.key -o nightly-YYYYMMDD.db nightly-YYYYMMDD.db.age` (and the same for `uploads-` and
+`cal-`). Cal: Cal
 scheduling → restore.
 
-**Restore drill.** `twc-natasa-restore-drill` (as root on the VPS) downloads the newest `nightly-*.db` and its
-`uploads-*.tgz` and `cal-*.dump` from R2 into a new `/var/tmp/twc-restore-drill.*/download`, restores the first two into
+**Restore drill.** `twc-natasa-restore-drill` (as root on the VPS) downloads the newest `nightly-*.db.age` and its
+`uploads-*.tgz.age` and `cal-*.dump.age` from R2 into a new `/var/tmp/twc-restore-drill.*/download`, decrypts them with
+the backup key (and fails when it can't), restores the first two into
 `…/data`, a scratch `DATA_DIR`, and checks them: the copy is at most 2 days old (`--max-age-days N`, counted in hours
 from 04:15 UTC on its date), `integrity_check` is `ok`, `user_version` is set and not past the code's
 last migration, row counts of `user`, `user_roles`, `profiles`, `applications`, `inbox_messages` and
@@ -749,8 +765,8 @@ and the same night's
 folder inside the live `/var/lib/twc-natasa` or one that isn't empty, and ends with `PASS restore drill` or exits 1 on
 the first `FAIL`. The scratch folder is member data: `rm -rf` it after. Run it after installing, then once a quarter.
 Locally, against a fixture: `TWC_MIGRATIONS=db/migrations deploy/twc-natasa/twc-natasa-restore-drill --from <folder with
-nightly-YYYYMMDD.db, uploads-YYYYMMDD.tgz and cal-YYYYMMDD.dump> <empty folder>` (the test suite does this, with a fake
-`docker`).
+nightly-YYYYMMDD.db, uploads-YYYYMMDD.tgz and cal-YYYYMMDD.dump, each as is or as .age> <empty folder>` (the test suite
+does this, with a fake `docker` and `age`; `TWC_BACKUP_KEY` names the key).
 
 The drill doesn't restore Cal's dump. To prove it end to end (by hand, a few minutes, on the VPS), into a throwaway
 Postgres that is never on Cal's network:
@@ -771,7 +787,9 @@ docker rm -f cal-drill
    `nightly/`, delete objects 31 days after upload).
 3. *Token*: R2 → Manage API tokens → Create API token: Object Read & Write, applied to `twc-natasa-backups` only. Keep
    its Access Key ID and Secret Access Key, and the S3 endpoint `https://ACCOUNT_ID.r2.cloudflarestorage.com`.
-4. *VPS*: `apt-get install -y rclone jq` (`jq` is there already; the drill reads `roster.json` with it), then `install -m 600 -o root -g root deploy/twc-natasa/offsite.env.example
+4. *VPS*: `apt-get install -y rclone jq age` (`jq` is there already; the drill reads `roster.json` with it), make the
+   backup key with `(umask 077; age-keygen -o /etc/twc-natasa/backup.key)` and keep a copy of it off the server (above),
+   then `install -m 600 -o root -g root deploy/twc-natasa/offsite.env.example
    /etc/twc-natasa/offsite.env` from `/opt/twc-natasa` and fill in the values with an editor (never `echo`, which keeps
    them in the shell history). Check: `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsf
    "twcr2:$TWC_OFFSITE_BUCKET" --s3-no-check-bucket'` exits 0.
@@ -788,9 +806,47 @@ docker rm -f cal-drill
 
    Check: the journal ends with `off-site copy: twcr2:twc-natasa-backups/nightly is up to date` and
    `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsl "twcr2:$TWC_OFFSITE_BUCKET/nightly"'` lists the last
-   week's files (`nightly-`, `uploads-` and `cal-`). The lock: `rclone deletefile` of one of them must be refused (if it isn't, the lock rule is missing;
+   week's files (`nightly-`, `uploads-` and `cal-`, each ending `.age`). The lock: `rclone deletefile` of one of them must be refused (if it isn't, the lock rule is missing;
    the next night uploads it again).
 6. *Drill*: `twc-natasa-restore-drill` prints `PASS restore drill`; then `rm -rf /var/tmp/twc-restore-drill.*`.
+
+#### Encrypting the off-site copy (once, by hand)
+
+Until 2026-12 the off-site copies went to R2 unencrypted (audit A-16). On a server set up before then, as root, after
+the pull request that brings this has been deployed (so `/opt/twc-natasa` holds these files). Each step says how to
+undo it:
+
+1. **age.** `apt-get install -y age`; `age --version` prints 1.0 or later. *Undo:* `apt-get remove -y age` (after
+   undoing step 4).
+2. **The key.** `ls /etc/twc-natasa/backup.key` must say it doesn't exist (if it does, stop: a key is already there,
+   and replacing it would make what it encrypted unreadable). Then
+   `(umask 077; age-keygen -o /etc/twc-natasa/backup.key) && chown root:root /etc/twc-natasa/backup.key`;
+   `stat -c '%a %U:%G' /etc/twc-natasa/backup.key` prints `600 root:root`. *Undo:* `rm /etc/twc-natasa/backup.key`,
+   only before step 4: from then on the nightly timer runs the new script, which encrypts with it, so keep it, or what
+   went off-site can't be read.
+3. **A copy off the server.** `twc-natasa-backup --key` (after step 4) names the file; copy it somewhere that isn't this
+   server and check it with `age-keygen -y <copy>`, which prints the same `age1…` line. *Undo:* nothing changes here.
+4. **The scripts.** Keep the installed copies, then install this commit's:
+
+   ```sh
+   TS=$(date -u +%Y%m%dT%H%M%SZ)
+   cp -p /usr/local/sbin/twc-natasa-backup /usr/local/sbin/twc-natasa-backup.before-encryption-$TS
+   cp -p /usr/local/sbin/twc-natasa-restore-drill /usr/local/sbin/twc-natasa-restore-drill.before-encryption-$TS
+   install -m 755 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-backup /opt/twc-natasa/deploy/twc-natasa/twc-natasa-restore-drill /usr/local/sbin/
+   ```
+
+   *Undo:* `install -m 755 /usr/local/sbin/twc-natasa-backup.before-encryption-$TS /usr/local/sbin/twc-natasa-backup`
+   and the same for `twc-natasa-restore-drill`.
+5. **A run.** `systemctl start twc-natasa-backup.service; journalctl -u twc-natasa-backup -n 20 --no-pager` ends with
+   `off-site copy: twcr2:twc-natasa-backups/nightly is up to date`; `ls /var/backups/twc-natasa/*.age` lists the last
+   7 days' files, and `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsl "twcr2:$TWC_OFFSITE_BUCKET/nightly"' | grep '\.age$'`
+   lists them in R2. *Undo:* step 4's undo, then `find /var/backups/twc-natasa -maxdepth 1 -name '*.age*' -delete` (the
+   old script's 30-day cleanup doesn't know them); the `.age` files already in R2 stay until they expire (the lock), which is harmless.
+6. **The drill.** `twc-natasa-restore-drill` prints `ok   nightly-YYYYMMDD.db.age decrypts` (and the same for the other
+   two) and ends with `PASS restore drill`; then `rm -rf /var/tmp/twc-restore-drill.*`. *Undo:* nothing changes here.
+
+The unencrypted copies uploaded before step 5 stay in R2 until the lifecycle rule deletes them, 31 days after each
+upload; the bucket lock keeps anyone, this server included, from deleting them sooner.
 
 ### Alerts
 
