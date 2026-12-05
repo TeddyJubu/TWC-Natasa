@@ -1,4 +1,5 @@
 // Helpers for the server routes that take a request body (src/routes/api/{images,neighborhood-logos,applications,contact}.ts).
+import { PUBLIC } from "@/app/refusal";
 import { codeFor } from "./errors";
 import { AccessError } from "./guard";
 
@@ -63,6 +64,10 @@ export class HttpError extends Error {
  * fixed ones, anything else logged here and answered 500 INTERNAL; never SQL or internals.
  */
 export function publicError(error: unknown): AccessError | HttpError {
+  return Object.assign(safeError(error), { [PUBLIC]: true as const });
+}
+
+function safeError(error: unknown): AccessError | HttpError {
   if (error instanceof AccessError || error instanceof HttpError) return error;
   const message = (error as Error | null)?.message ?? "";
   if (/FOREIGN KEY constraint/.test(message)) return new AccessError("That neighborhood isn’t one we know.", 400, "UNKNOWN_REFERENCE");

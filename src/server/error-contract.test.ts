@@ -157,8 +157,11 @@ describe("serve(): a server function's refusal", () => {
     await expect(serve(() => 42)).resolves.toBe(42);
   });
 
-  it("the adapter takes only an Error with a numeric status and a string code", () => {
+  it("the adapter takes only what publicError() returned, never an error merely shaped like a refusal", () => {
     expect(refusalAdapter.test(new Error("x"))).toBe(false);
+    expect(refusalAdapter.test(new AccessError("Not through publicError."))).toBe(false);
+    expect(refusalAdapter.test(Object.assign(new Error("SQLITE_BUSY at /opt/x.js"), { status: 500, code: "INTERNAL" }))).toBe(false);
+    expect(refusalAdapter.test(publicError(new AccessError("Through publicError.")))).toBe(true);
     expect(refusalAdapter.test({ message: "x", status: 400, code: "BAD_REQUEST" })).toBe(false);
     expect(refusalAdapter.test(Object.assign(new Error("x"), { status: "400", code: "BAD_REQUEST" }))).toBe(false);
   });
