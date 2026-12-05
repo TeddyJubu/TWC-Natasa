@@ -17,7 +17,7 @@ import { monthKey } from "./time";
 import {
   checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, isEmail, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
-  type CalEventDetail, type CalSlot, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
+  type CalEventDetail, type CalSlot, type EventInput, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
   type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
 } from "./types";
 
@@ -620,6 +620,17 @@ async function peopleOn(db: DB, acc: Account, uid: string): Promise<{ people: Re
 }
 const nobody = { people: [] as Recipient[], answered: new Set<string>() };
 
+/** A change's fields laid over the event as stored: what was sent changes, everything else stays. */
+const laidOver = (stored: AdminCalEvent, event: Record<string, unknown>) =>
+  ({ ...storedFields(stored), ...Object.fromEntries(Object.entries(event).filter(([, value]) => value !== undefined)) });
+/** Whether a change moves an upcoming, scheduled event (its time or place): everyone on it is then emailed. */
+const moves = (before: RawEvent, after: Pick<EventInput, "startTime" | "endTime" | "location">) =>
+  before.status === "SCHEDULED" && !isPast(before) && changedFacts(before, { ...before, startTime: after.startTime, endTime: after.endTime, location: after.location });
+const OWN_CALENDAR_ONLY = "Members-only events work only on the club’s own calendar.";
+
+/** What a change to an event would do: the event as stored, its fields after, whether it is made on the stored version, and how many people would be emailed. */
+export type ChangePreview = { before: AdminCalEvent; after: EventInput; current: boolean; emailed: number };
+
 /**
  * Saves an event. When an upcoming, scheduled event moves (time or place), everyone on it is emailed the new details;
  * `notified` says how many, for the admin's toast.
@@ -627,8 +638,12 @@ const nobody = { people: [] as Recipient[], answered: new Set<string>() };
  * A change (`uid`) is laid over the event as Cal has it now: only the fields that were sent change, and Cal still gets
  * the whole record. It names the `version` it was loaded at and is refused with EVENT_CHANGED once the event has moved
  * on; one that names none is refused the same way, since nothing says what it was based on.
+ *
+ * `agreed` is Eve's Confirm on a change: it is shown what is about to happen (the event as stored, its fields after,
+ * and how many people will be emailed) before anything is written, and throws if that is no longer what the admin's
+ * card said. The emails then go to the people that were counted for it.
  */
-export async function saveAdminEvent({ db, actor }: Ctx, input: unknown): Promise<AdminCalEvent & { notified: number }> {
+export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?: (about: ChangePreview) => void): Promise<AdminCalEvent & { notified: number }> {
   requireAdmin(db, actor);
   if (!isObject(input)) throw bad("event");
   const acc = account(businessOf(input));
@@ -636,11 +651,17 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown): Promis
   // A change must say what changes: anything but an object is refused before Cal is asked or a version taken.
   if (uid && !isObject(input.event)) throw bad("event");
   const before = uid ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }) : null;
-  const sent = isObject(input.event) ? Object.fromEntries(Object.entries(input.event).filter(([, value]) => value !== undefined)) : {};
-  const { visibility, rsvp, ...fields } = checked(checkEvent(before ? { ...storedFields(toAdminEvent(db, acc.name)(before)), ...sent } : sent));
+  const stored = before ? toAdminEvent(db, acc.name)(before) : null;
+  const change = checked(checkEvent(stored && isObject(input.event) ? laidOver(stored, input.event) : input.event));
+  const { visibility, rsvp, ...fields } = change;
   const members = visibility === "members";
-  if (members && acc.name !== account().name) throw new CalError("Members-only events work only on the club’s own calendar.", 400, "BAD_REQUEST");
+  if (members && acc.name !== account().name) throw new CalError(OWN_CALENDAR_ONLY, 400, "BAD_REQUEST");
   const body = { ...fields, hidden: visibility !== "public" };
+  let counted: Awaited<ReturnType<typeof peopleOn>> | undefined;
+  if (agreed && uid && before && stored) {
+    counted = moves(before, change) ? await peopleOn(db, acc, uid) : nobody;
+    agreed({ before: stored, after: change, current: eventVersion(db, uid) === input.version, emailed: counted.people.length });
+  }
   // Taken before anything is written, here or in Cal: of two saves made from the same copy, the second stops here.
   const version = uid ? claimVersion(db, uid, Number.isInteger(input.version) ? (input.version as number) : -1) : 0;
   if (version === null) throw new CalError(EVENT_CHANGED, 409, "EVENT_CHANGED");
@@ -664,7 +685,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown): Promis
   const after = { ...(overtaken ? view({ ...readBack, ...body }) : current), version };
   let notified = 0;
   if (before && before.status === "SCHEDULED" && current.status === "SCHEDULED" && !isPast(before) && changedFacts(before, current)) {
-    const { people, answered } = await peopleOn(db, acc, current.uid).catch(() => nobody);
+    const { people, answered } = counted ?? await peopleOn(db, acc, current.uid).catch(() => nobody);
     const forWaiting = <T extends { location: string | null }>(facts: T): T => ({ ...facts, location: publicLocation(facts.location) });
     sendAll(people.map((p) => (answered.has(p.email) ? changedMail(before, current, p) : changedMail(forWaiting(before), forWaiting(current), p))), "event change");
     notified = people.length;
@@ -694,6 +715,21 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
   sendAll(people.map((p) => cancelledMail(event, p, note)), "event cancel");
   return { notified: people.length };
+}
+
+/** What a change to an event would do, for Eve's confirm card: saveAdminEvent's own reading of it, with nothing written. */
+export async function changePreview({ db, actor }: Ctx, input: unknown): Promise<ChangePreview> {
+  requireAdmin(db, actor);
+  if (!isObject(input) || !isObject(input.event)) throw bad("event");
+  const uid = uidOf(input.uid);
+  const acc = account(businessOf(input));
+  await landing.get(landingKey(acc, uid));
+  const raw = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
+  const before = toAdminEvent(db, acc.name)(raw);
+  const after = checked(checkEvent(laidOver(before, input.event)));
+  if (after.visibility === "members" && acc.name !== account().name) throw new CalError(OWN_CALENDAR_ONLY, 400, "BAD_REQUEST");
+  const emailed = moves(raw, after) ? (await peopleOn(db, acc, uid)).people.length : 0;
+  return { before, after, current: eventVersion(db, uid) === input.version, emailed };
 }
 
 /** What cancelling would do, for Eve's confirm card: the event, and how many people cancelAdminEvent would email. */

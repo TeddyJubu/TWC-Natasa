@@ -6,12 +6,14 @@
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { AccessError } from "@/server/guard";
+import { tx } from "@/server/db";
 import { bad, isObject } from "@/server/validate";
 import { LOGGED_ACTION_KINDS, validateNeighborhood } from "@/features/admin/format";
 import * as cal from "@/features/cal/cal.server";
 import { formatRange } from "@/features/cal/time";
 import { checkEvent, checkEventType, checkRsvp, RSVP_PLACE_NAME, type CheckResult, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
 import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
+import { saveAdminForm } from "@/features/forms/forms.server";
 import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
 
 /** One value on a card. `before` is what is stored now; without it the value is new. */
@@ -105,6 +107,19 @@ function draftNote(db: DB, userId: string, approving: string, name: (source: "th
 const memberLabel = (m: Member) => `Member: ${who(m.name, m.email)}`;
 const applicationLabel = (a: Application) => `Application from ${who(a.name, a.email)}`;
 
+/** `update_event` only changes: it names the event, the version it was read at, and at least one field. */
+function existingEventOnly(input: unknown): void {
+  if (!isObject(input) || typeof input.uid !== "string" || !input.uid) throw new AccessError("Name the event to change: send its uid.", 400);
+  if (!Number.isInteger(input.version)) throw new AccessError("Say which version of the event you are changing: send version, as get_event gave it.", 400);
+  if (!isObject(input.event) || Object.keys(input.event).length === 0) throw new AccessError("Say what changes: send event with only the fields to change.", 400);
+}
+const FORM_FIELDS = ["name", "slug", "intro", "thanks", "closed_message", "one_per_email", "opens_at", "closes_at", "max_responses", "confirm", "questions"] as const;
+/** `update_form` only changes: it names the form and at least one field. The version is saveAdminForm's own check. */
+function existingFormOnly(input: unknown): void {
+  if (!isObject(input) || typeof input.id !== "string" || !input.id) throw new AccessError("Name the form to change: send its id.", 400);
+  if (!FORM_FIELDS.some((field) => input[field] !== undefined)) throw new AccessError("Say what changes: send only the fields to change.", 400);
+}
+
 /**
  * The one application or member a new note or logged action goes on. Both at once is refused: the stored row takes
  * one (the application), and a card that named the other would have the admin confirm it for the wrong person.
@@ -153,6 +168,38 @@ function formRow(db: DB, id: unknown): Form {
   if (!row) throw missing("form");
   return row;
 }
+type WholeForm = Form & { intro: string; thanks: string; one_per_email: number; opens_at: string | null; closes_at: string | null; max_responses: number | null; confirm: number; questions: string };
+function wholeForm(db: DB, id: unknown): WholeForm {
+  if (typeof id !== "string" || id.length !== 8) throw bad("form");
+  const row = db.prepare("select f.*, (select count(*) from custom_form_responses r where r.form_id = f.id) as answers from custom_forms f where id = ?").get(id) as WholeForm | undefined;
+  if (!row) throw missing("form");
+  return row;
+}
+/** A form's settings as a card shows them, by the input key that sets each. */
+const FORM_ROWS: { key: (typeof FORM_FIELDS)[number]; label: string; value: (f: WholeForm) => string }[] = [
+  { key: "name", label: "Name", value: (f) => f.name },
+  { key: "slug", label: "Web address", value: (f) => `/f/${f.slug}` },
+  { key: "intro", label: "Intro", value: (f) => f.intro || "None" },
+  { key: "thanks", label: "Thank-you words", value: (f) => f.thanks || "None" },
+  { key: "closed_message", label: "Closed message", value: (f) => f.closed_message || "The default words" },
+  { key: "one_per_email", label: "One answer per email", value: (f) => yesNo(f.one_per_email === 1) },
+  { key: "opens_at", label: "Opens", value: (f) => f.opens_at ?? "No set time" },
+  { key: "closes_at", label: "Closes", value: (f) => f.closes_at ?? "No set time" },
+  { key: "max_responses", label: "Answer limit", value: (f) => (f.max_responses === null ? "No limit" : String(f.max_responses)) },
+  { key: "confirm", label: "Emails a confirmation", value: (f) => yesNo(f.confirm === 1) },
+];
+const questionLine = (q: Question) => {
+  const choices = choicesOf(q).map((choice) => choice.label);
+  return `${q.label} (${q.type}, ${q.required ? "required" : "optional"})${choices.length ? `: ${choices.join(" / ")}` : ""}`;
+};
+/** Whom a form's confirmation goes to: submitResponse writes to the address in its first email question, and to nobody without one. */
+const confirmation = (questions: Question[]) => {
+  const address = questions.find((q) => q.type === "email");
+  return {
+    emails: address ? `Everyone who ${address.required ? "answers it" : `gives an address in “${address.label}”`}: a confirmation that names the form` : null,
+    note: !address && "It asks for a confirmation email but has no email question, so nobody is sent one.",
+  };
+};
 const formLabel = (f: Form) => `Form: ${f.name} (/f/${f.slug}), ${plural(f.answers, "answer")}`;
 /** Open or closed, and the closed words as setFormOpen and setMembershipFormOpen keep them: empty on opening keeps the last. */
 function openRows(input: In, before: { open: boolean; message: string }): CardRow[] {
@@ -174,6 +221,49 @@ const eventLabel = (e: { title: string; startTime: string; endTime: string; time
 const COPY_FORM: Record<CopyForm, string> = { application: "The Join form", review: "The member review form", contact: "The contact form", partnership: "The partnership form" };
 const seats = (n: number | null) => (n === null ? "One booking per slot" : `${plural(n, "seat")} per slot`);
 const row = (label: string, before: string | undefined | false | null, after: string): CardRow => ({ label, ...(typeof before === "string" ? { before } : {}), after });
+
+/** An event's fields as a card shows them, each with the input keys that set it. */
+type EventView = Pick<cal.ChangePreview["after"], "title" | "startTime" | "endTime" | "timeZone" | "location" | "category" | "capacity" | "visibility" | "showAttendees" | "description" | "coverImageUrl" | "slug" | "rsvp">;
+const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => string; onlyIfSet?: (e: EventView) => boolean }[] = [
+  { keys: ["title"], label: "Title", value: (e) => e.title },
+  { keys: ["startTime", "endTime", "timeZone"], label: "When", value: (e) => `${formatRange(e.startTime, e.endTime, e.timeZone)} (${e.timeZone})` },
+  { keys: ["location"], label: "Place", value: (e) => e.location ?? "None" },
+  { keys: ["category"], label: "Category", value: (e) => e.category ?? "None" },
+  { keys: ["capacity"], label: "Capacity", value: (e) => (e.capacity === null ? "Unlimited" : String(e.capacity)) },
+  { keys: ["visibility"], label: "Who can see it", value: (e) => VISIBILITY[e.visibility] },
+  { keys: ["slug"], label: "Web address", value: (e) => (e.slug ? `/events/${e.slug}` : "Made from the title") },
+  { keys: ["rsvp"], label: "RSVPs", value: (e) => (e.rsvp ? `${RSVP_PLACE_NAME[e.rsvp.place]}: ${e.rsvp.url}${e.rsvp.lumaId ? ` (${e.rsvp.lumaId})` : ""}` : "On this site") },
+  { keys: ["showAttendees"], label: "Shows who’s coming", value: (e) => yesNo(e.showAttendees) },
+  { keys: ["description"], label: "Description", value: (e) => e.description ?? "None", onlyIfSet: (e) => !!e.description },
+  { keys: ["coverImageUrl"], label: "Cover image", value: (e) => e.coverImageUrl ?? "None", onlyIfSet: (e) => !!e.coverImageUrl },
+];
+const EVENT_KEYS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "capacity", "visibility", "showAttendees", "rsvp", "rsvp.place", "rsvp.url", "rsvp.lumaId"].map((k) => `event.${k}`);
+export const EVENT_MOVED_ON = "This event has changed since it was read, so this change would be refused. Read the event again (get_event) and make the change on the version it has now.";
+const ONLY_LISTED = "Only what is listed changes: everything else stays as it is.";
+
+/**
+ * The card for a change to an event, from what saveAdminEvent would do: made for the list, and again from what the
+ * save is about to do. Only the fields that were sent are rows, each with what the event holds now.
+ */
+export function changeCard(i: In, { before, after, current, emailed }: cal.ChangePreview): EveCard {
+  if (!current) throw new AccessError(EVENT_MOVED_ON, 409);
+  const sent = new Set(isObject(i.event) ? Object.keys(i.event) : []);
+  // A web address or RSVP place that wasn't sent stays as stored: checkEvent leaves both out of what it returns.
+  const next: EventView = { ...before, ...after };
+  const moved = next.startTime !== before.startTime || next.endTime !== before.endTime || (next.location ?? "") !== (before.location ?? "");
+  return card(eventLabel(before), [
+    ...EVENT_ROWS.filter((r) => r.keys.some((key) => sent.has(key))).map((r) => row(r.label, r.value(before), r.value(next))),
+    ...business(i),
+  ], {
+    emails: emailed ? `${plural(emailed, "person", "people")}: everyone Going or Maybe, and everyone on its waitlist, with the new time or place` : "",
+    notes: [
+      ONLY_LISTED,
+      !moved ? "Its time and place stay as they are: no guest is emailed." : emailed === 0 && "No guest is emailed: it has ended or is cancelled, or nobody has answered or is waiting.",
+      // saveAdminEvent asks alertOpenSpot after every change, whatever it changed.
+      "If it then has a free place while people are waiting, the admins are emailed.",
+    ],
+  });
+}
 
 /** The cancel card, from what cancelling would do: made for the list, and again from what cancelAdminEvent is about to do. */
 export function cancelCard(i: In, { event, emailed, past }: cal.CancelPreview): EveCard {
@@ -399,24 +489,19 @@ export const CARDS = {
     },
   },
   create_event: {
-    keys: ["business", ...["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "capacity", "visibility", "showAttendees", "rsvp", "rsvp.place", "rsvp.url", "rsvp.lumaId"].map((k) => `event.${k}`)],
+    keys: ["business", ...EVENT_KEYS],
     describe: (_c, i) => {
       const e = ok(checkEvent(i.event));
       return card(null, [
-        { label: "Title", after: e.title },
-        { label: "When", after: `${formatRange(e.startTime, e.endTime, e.timeZone)} (${e.timeZone})` },
-        { label: "Place", after: e.location ?? "None" },
-        { label: "Category", after: e.category ?? "None" },
-        { label: "Capacity", after: e.capacity === null ? "Unlimited" : String(e.capacity) },
-        { label: "Who can see it", after: VISIBILITY[e.visibility] },
-        { label: "Web address", after: e.slug ? `/events/${e.slug}` : "Made from the title" },
-        { label: "RSVPs", after: e.rsvp ? `${RSVP_PLACE_NAME[e.rsvp.place]}: ${e.rsvp.url}${e.rsvp.lumaId ? ` (${e.rsvp.lumaId})` : ""}` : "On this site" },
-        { label: "Shows who’s coming", after: yesNo(e.showAttendees) },
-        ...(e.description ? [{ label: "Description", after: e.description }] : []),
-        ...(e.coverImageUrl ? [{ label: "Cover image", after: e.coverImageUrl }] : []),
+        ...EVENT_ROWS.filter((r) => !r.onlyIfSet || r.onlyIfSet(e)).map((r) => ({ label: r.label, after: r.value(e) })),
         ...business(i),
       ], { notes: ["A new event has no guests yet: nobody is emailed."] });
     },
+  },
+  update_event: {
+    keys: ["uid", "version", "business", ...EVENT_KEYS],
+    check: existingEventOnly,
+    describe: async (c, i) => changeCard(i, await cal.changePreview(c, i)),
   },
   cancel_event: {
     keys: ["uid", "business"],
@@ -480,7 +565,7 @@ export const CARDS = {
       const questions = checkQuestions(i.questions);
       const said = (label: string, value: unknown): CardRow[] => (text(value) ? [{ label, after: text(value) }] : []);
       const limit = i.max_responses === undefined || i.max_responses === null || i.max_responses === "" ? "No limit" : String(i.max_responses);
-      const address = questions.find((q) => q.type === "email");
+      const confirm = i.confirm === true ? confirmation(questions) : null;
       return card(null, [
         { label: "Name", after: text(i.name) },
         { label: "Web address", after: `/f/${text(i.slug)}` },
@@ -491,17 +576,41 @@ export const CARDS = {
         { label: "Closes", after: text(i.closes_at) || "No set time" },
         { label: "Answer limit", after: limit },
         ...said("Intro", i.intro), ...said("Thank-you words", i.thanks), ...said("Closed message", i.closed_message),
-        ...questions.flatMap((q: Question, n: number): CardRow[] => {
-          const choices = choicesOf(q).map((choice) => choice.label);
-          return [
-            { label: `Question ${n + 1}`, after: `${q.label} (${q.type}, ${q.required ? "required" : "optional"})${choices.length ? `: ${choices.join(" / ")}` : ""}` },
-            ...(q.help ? [{ label: `Question ${n + 1}, help`, after: q.help }] : []),
-          ];
-        }),
+        ...questions.flatMap((q: Question, n: number): CardRow[] => [
+          { label: `Question ${n + 1}`, after: questionLine(q) },
+          ...(q.help ? [{ label: `Question ${n + 1}, help`, after: q.help }] : []),
+        ]),
+      ], { emails: confirm?.emails ?? null, notes: [confirm?.note] });
+    },
+  },
+  update_form: {
+    keys: ["id", "expected_version", ...FORM_FIELDS],
+    check: existingFormOnly,
+    describe: (c, i) => {
+      const before = wholeForm(c.db, i.id);
+      // The save itself, rolled back: the row it leaves is the card's "after", and a change it refuses (a version
+      // that has moved on, a taken web address, a question it doesn't accept) gets no card.
+      const after = tx(c.db, () => {
+        saveAdminForm(c, i);
+        return wholeForm(c.db, i.id);
+      }, "rollback");
+      const was = JSON.parse(before.questions) as Question[];
+      const now = JSON.parse(after.questions) as Question[];
+      const confirm = after.confirm === 1 && (i.confirm !== undefined || i.questions !== undefined) ? confirmation(now) : null;
+      return card(formLabel(before), [
+        ...FORM_ROWS.filter((r) => i[r.key] !== undefined).map((r) => row(r.label, r.value(before), r.value(after))),
+        ...(i.questions === undefined ? [] : Array.from({ length: Math.max(was.length, now.length) }, (_, n): CardRow[] => [
+          row(`Question ${n + 1}`, was[n] ? questionLine(was[n]) : "None", now[n] ? questionLine(now[n]) : "Removed"),
+          ...(was[n]?.help || now[n]?.help ? [row(`Question ${n + 1}, help`, was[n]?.help || "None", now[n]?.help || "None")] : []),
+        ]).flat()),
       ], {
-        // submitResponse writes to the address in the form's first email question, and to nobody without one.
-        emails: i.confirm === true && address ? `Everyone who ${address.required ? "answers it" : `gives an address in “${address.label}”`}: a confirmation that names the form` : null,
-        notes: [i.confirm === true && !address && "It asks for a confirmation email but has no email question, so nobody is sent one."],
+        emails: confirm?.emails ?? null,
+        notes: [
+          ONLY_LISTED,
+          after.slug !== before.slug && `Its old web address, /f/${before.slug}, forwards to the new one.`,
+          i.questions !== undefined && before.answers > 0 && `The ${plural(before.answers, "answer")} already given ${before.answers === 1 ? "is" : "are"} kept: one to a question removed here shows under that question’s key.`,
+          confirm?.note,
+        ],
       });
     },
   },
