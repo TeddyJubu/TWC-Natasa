@@ -575,11 +575,13 @@ a.air-entry-name:hover { text-decoration: underline; }
 .mnj { fill: #e9e4d6; }
 .mpark { stroke: #3f8f4a; stroke-width: 0.6px; vector-effect: non-scaling-stroke; }
 .mpark-fill { fill: #8fd08f; } .mpark-x { stroke: #3f8f4a; }
-.mcon { cursor: pointer; outline: none; }
+.mcon { cursor: pointer; }
 .mz { stroke: rgb(21 20 20 / 0.55); stroke-width: 0.6px; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
 .mo { fill: none; stroke: var(--bl-air-navy); stroke-width: 1.6px; vector-effect: non-scaling-stroke; }
 .mcon:hover .mz, .mcon:focus-visible .mz { filter: brightness(1.07) saturate(1.2); }
-.mcon:focus-visible .mo, .mcon.is-on .mo { stroke-width: 2.6px; }
+.mcon.is-on .mo { stroke-width: 2.6px; }
+/* Focus is its own mark, not the selected stroke: an ink ring round the area's box, chosen or not */
+.mcon:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 2px; }
 .mz-fill--nb { fill: var(--color-sb-band-lime); } .mz-fill--wq { fill: var(--color-sb-band-purple); } .mz-fill--sb { fill: var(--color-sb-sky); }
 .mz-fill--uptown { fill: var(--color-sb-band-butter); } .mz-fill--downtown { fill: var(--color-sb-band-red); }
 .mz-hatch--nb { fill: #2f9e45; opacity: 0.55; } .mz-hatch--wq { fill: #6e4fc0; opacity: 0.55; } .mz-hatch--sb { fill: #1f6fb0; opacity: 0.55; }

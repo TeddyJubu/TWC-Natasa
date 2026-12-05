@@ -191,6 +191,7 @@
 .twc-arch .twc-arrow, .twc-nav .twc-arrow, .twc-cband__more .twc-btn .twc-arrow { display: none; } /* canvas pills carry no arrow */
 /* Pill on the cobalt arch (canvas .twc-pill.on-cobalt.is-solid): white with cobalt words */
 .twc-btn--on-cobalt { background: var(--color-sb-paper); border-color: var(--color-sb-paper); color: var(--color-sb-cobalt); }
+.twc-btn--on-cobalt:focus-visible { outline-color: var(--color-sb-paper); } /* its ring sits on the cobalt arch, where ink is 2.1:1 */
 @media (max-width: 1100px) { .twc-arch-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding: 0; } }
 @media (max-width: 600px) { .twc-arch-row { grid-template-columns: 1fr; } }
 }
