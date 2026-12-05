@@ -1,0 +1,35 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+// main requires the check "typecheck, lint, test, build". A branch that got a push run beside its pull_request run had
+// two runs of it; the concurrency group cancelled one, and a cancelled run of a required check blocks the merge.
+const workflow = readFileSync(new URL("../../.github/workflows/check.yml", import.meta.url), "utf8");
+const code = workflow
+  .split("\n")
+  .filter((line) => !line.trimStart().startsWith("#"))
+  .join("\n");
+const block = (key: string) => {
+  const match = new RegExp(`^${key}:\\n((?:[ ]+.*\\n?)*)`, "m").exec(code);
+  return match ? match[1] : null;
+};
+
+describe("CI workflow", () => {
+  it("runs on pull requests, and on push only for main", () => {
+    const on = block("on");
+    expect(on).not.toBeNull();
+    expect(on).toMatch(/^ {2}pull_request:\s*$/m);
+    expect(on).toMatch(/^ {2}push:\n {4}branches: \[main\]\s*$/m);
+    expect(on).not.toMatch(/branches-ignore|tags:|workflow_run|pull_request_target/);
+  });
+
+  it("gives each push to main its own group and each pull request one group", () => {
+    const concurrency = block("concurrency");
+    expect(concurrency).toContain("group: check-${{ github.event_name == 'push' && github.run_id || format('pr-{0}', github.event.pull_request.number) }}");
+    expect(concurrency).toMatch(/cancel-in-progress: true/);
+    expect(concurrency).not.toMatch(/head_ref|ref_name/);
+  });
+
+  it("keeps the required job's name", () => {
+    expect(code).toMatch(/^ {4}name: typecheck, lint, test, build$/m);
+  });
+});

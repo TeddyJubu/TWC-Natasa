@@ -53,6 +53,12 @@ const COPY: Record<Mode, { script: string; title: string; lede: string; submit: 
 };
 const TABS = [["signin", "Log in"], ["signup", "Create account"]] as const;
 
+/** True when the sign-in guard put her on this history entry (`signedOut`, set in `_authenticated/route.tsx`). */
+function sentBySignInGuard(): boolean {
+  const state: unknown = window.history.state;
+  return !!state && typeof state === "object" && (state as { signedOut?: unknown }).signedOut === true;
+}
+
 function AuthPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
@@ -96,8 +102,10 @@ function AuthPage() {
     requestAnimationFrame(() => document.getElementById("email")?.focus());
   };
 
-  // Already signed in (e.g. back from Google, or a second visit): straight to the account.
+  // Already signed in (e.g. back from Google, or a second visit): straight to the account. Never when /account's guard
+  // sent her here: the server found no session, whatever this browser's copy says, and sending her back would loop.
   React.useEffect(() => {
+    if (sentBySignInGuard()) return;
     let active = true;
     void getAuthClient()
       .then((auth) => auth.getSession())
