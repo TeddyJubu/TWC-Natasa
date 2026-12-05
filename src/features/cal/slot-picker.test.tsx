@@ -197,12 +197,16 @@ describe("the booking flow (audit A-38)", () => {
     fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
     fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
     const form = screen.getByRole("form", { name: "Your details" });
+    // The throw leaves the submit handler; catch it here so it is checked rather than reported as the run's own.
     const unhandled = vi.fn();
     process.on("unhandledRejection", unhandled);
-    fireEvent.submit(form);
-    await waitFor(() => expect(onBooked).toHaveBeenCalledTimes(1));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    process.off("unhandledRejection", unhandled);
+    try {
+      fireEvent.submit(form);
+      await waitFor(() => expect(onBooked).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(unhandled).toHaveBeenCalledWith(expect.objectContaining({ message: "navigation failed" }), expect.anything()));
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
     fireEvent.submit(form);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(fetcher).toHaveBeenCalledTimes(1);
