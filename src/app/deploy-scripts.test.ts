@@ -159,11 +159,13 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   // the test folder. This suite also runs as root on the server, in the deploy's own gate, so nothing here may reach
   // the real service.
   const FAKES = ["git", "bun", "node", "flock", "alert", "chgrp", "chmod", "systemctl", "curl", "sleep", "getent"];
-  const deploy = ({ git = GIT, bun = "exit 0", node = "exit 0", curl = SITE, database = false, eveGroup = false } = {}) => {
+  const deploy = ({ git = GIT, bun = "exit 0", node = "exit 0", curl = SITE, database = false, eveGroup = false, systemctl = "exit 0", node24 = "exit 0" } = {}) => {
     for (const d of ["repo", "state", "lock", "backups", "data", "releases"]) mkdirSync(join(dir, d), { recursive: true });
     for (const name of FAKES) fake(name);
     fake("git", git);
     fake("bun", bun);
+    fake("systemctl", systemctl);
+    fake("node24", node24);
     fake("node", `printf 'COPY %s\\n' "$(ls "$3" 2>/dev/null)" >> "$log"; ${node}`);
     fake("curl", curl);
     fake("getent", eveGroup ? "echo twc-eve:x:998:" : "exit 2");
@@ -179,6 +181,9 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       TWC_LOCK_DIR: join(dir, "lock"),
       TWC_ALERT: join(dir, "bin/alert"),
       TWC_APP_URL: APP,
+      TWC_EVE_NODE: join(dir, "bin/node24"),
+      TWC_EVE_SETTLE: "0",
+      TWC_EVE_UNIT: join(dir, "twc-eve.service"),
     };
     return () => run("twc-natasa-deploy", [], env);
   };
@@ -228,6 +233,70 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     // Nothing takes eve/ or the checkout itself back to www-data's group or closes the checkout to others.
     expect(calls("chgrp")).not.toContain(`-R www-data ${join(dir, "repo")}`);
     expect(calls("chmod")).not.toContain(`-R g+rX,o-rwx ${join(dir, "repo")}`);
+  });
+
+  describe("Eve with the release", () => {
+    const TREE = "1111111111111111111111111111111111111111";
+    /** The deploy's git, which also names the commit's eve/ tree; Eve's unit installed unless `unit` is false. */
+    const eveDeploy = ({ unit = true, node24 = "exit 0", active = true } = {}) => {
+      mkdirSync(join(dir, "repo/eve"), { recursive: true });
+      if (unit) writeFileSync(join(dir, "twc-eve.service"), "[Service]\n");
+      return deploy({
+        git: ['case "$*" in', `  *"rev-parse ${SHA}:eve") echo ${TREE}; exit 0 ;;`, "esac", GIT].join("\n"),
+        systemctl: ['case "$*" in', `  *is-active*) ${active ? "exit 0" : "exit 3"} ;;`, "esac"].join("\n"),
+        node24,
+      });
+    };
+
+    it("rebuilds eve/ in the checkout and restarts Eve after the app's smoke when the commit changed it", () => {
+      const r = eveDeploy()();
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain(`deployed ${SHA}`);
+      expect(r.out).toContain("Eve rebuilt and restarted");
+      expect(calls("bun")).toEqual(["install --frozen-lockfile", "run typecheck", "run test", "run build", "install --frozen-lockfile --backend=copyfile"]);
+      expect(calls("node24")).toEqual(["node_modules/.bin/eve build"]);
+      expect(calls("systemctl")).toEqual(["restart twc-natasa.service", "restart twc-eve.service", "is-active --quiet twc-eve.service"]);
+      expect(state("eve-built-tree")).toBe(TREE);
+      expect(calls("chgrp")).toContain(`-R www-data ${join(dir, "repo/eve")}`);
+    });
+
+    it("leaves Eve running when the commit leaves eve/ as it was built", () => {
+      mkdirSync(join(dir, "state"), { recursive: true });
+      writeFileSync(join(dir, "state/eve-built-tree"), `${TREE}\n`);
+      const r = eveDeploy()();
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain("eve/ unchanged: Eve left running");
+      expect(calls("node24")).toEqual([]);
+      expect(calls("systemctl")).not.toContain("restart twc-eve.service");
+      expect(calls("bun")).toEqual(["install --frozen-lockfile", "run typecheck", "run test", "run build"]);
+    });
+
+    it("leaves a server without Eve's unit alone", () => {
+      const r = eveDeploy({ unit: false })();
+      expect(r.status, r.out).toBe(0);
+      expect(calls("node24")).toEqual([]);
+      expect(calls("systemctl")).not.toContain("restart twc-eve.service");
+      expect(state("eve-built-tree")).toBeNull();
+    });
+
+    it("emails when Eve's build fails, keeps the app's deploy, restarts nothing and tries again on the next commit", () => {
+      const r = eveDeploy({ node24: "exit 1" })();
+      expect(r.status, r.out).toBe(0);
+      expect(state("deployed-sha")).toBe(SHA);
+      expect(state("failed-sha")).toBeNull();
+      expect(calls("systemctl")).not.toContain("restart twc-eve.service");
+      expect(state("eve-built-tree")).toBeNull();
+      expect(log("alert")).toContain("SUBJECT Eve not updated with 0123456: eve build failed");
+      expect(log("alert")).toContain("the site runs it");
+    });
+
+    it("emails when Eve doesn't stay up after the restart", () => {
+      const r = eveDeploy({ active: false })();
+      expect(r.status, r.out).toBe(0);
+      expect(calls("systemctl")).toContain("restart twc-eve.service");
+      expect(state("eve-built-tree")).toBeNull();
+      expect(log("alert")).toContain("SUBJECT Eve not updated with 0123456: twc-eve.service staying up failed");
+    });
   });
 
   it("runs Eve as its own user, outside the app's group, with app.env and the data folder hidden from it", () => {

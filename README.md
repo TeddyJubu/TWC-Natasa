@@ -702,9 +702,17 @@ answered: no token), and the same against `https://new.thewomenscollective.club/
 `404`. If Eve reports "The app answered 404", the first command tells whether this is why.
 
 Conversations are stored in `eve/.eve/.workflow-data`, so include that folder in the retention and backup decisions.
-Messages and the records Eve reads go to Anthropic to generate answers. The deploy script doesn't rebuild this service:
-after a change under `eve/`, repeat step 2's build (with `--backend=copyfile`) and step 5's `chgrp`/`chmod` of `eve/`, then
-restart `twc-eve.service`.
+Messages and the records Eve reads go to Anthropic to generate answers.
+
+**Deploys rebuild Eve.** Once Eve's unit is installed (`/etc/systemd/system/twc-eve.service`), a deploy whose commit
+changes `eve/` rebuilds it in the checkout after the app's release has passed its smoke: step 2's install (with
+`--backend=copyfile`) and build, the `eve/` group and modes, `systemctl restart twc-eve.service`, and a check that it
+is still active 10 seconds later. It records the `eve/` tree it built in `/var/lib/twc-natasa-deploy/eve-built-tree`; a
+commit that leaves `eve/` as built leaves Eve running, and the first deploy after this is installed rebuilds once. A
+failed build, or an Eve that doesn't stay up, emails the admins ("Eve not updated with …") and leaves the app's deploy
+standing; nothing retries until the next commit, so after such an email run step 2's build and step 5's `chgrp`/`chmod`
+of `eve/` by hand, then `systemctl restart twc-eve.service` (`rm /var/lib/twc-natasa-deploy/eve-built-tree` makes the
+next deploy rebuild it instead).
 
 ### Backup
 
