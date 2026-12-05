@@ -276,7 +276,7 @@ The `sqlite3` count is the authoritative cross-check.
 Three one-off scripts in `scripts/` bring old data into the app's database or finish something a missing setting left
 undone. Each runs on Node (bun has no `node:sqlite`), on the VPS as the service user from `/opt/twc-natasa`, with the
 live server running; each prints counts and never a row's contents, and running one again only does what is still
-left. Back the database up first:
+left, except that `import-forms` also brings the forms it imported before back to the CRM's definition. Back the database up first:
 
 ```sh
 sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-import-$(date +%F).db'"
@@ -304,8 +304,9 @@ cd /opt/twc-natasa
 - **`scripts/newsletter-backfill.ts`**: sends on to Beehiiv the applicants who opted in to the newsletter while the
   Beehiiv settings were missing, through the same consent and already-known checks as a new application, with no
   confirmation or welcome email. Without `--confirm` it only prints how many there are. It needs the Beehiiv key, so
-  Node reads the settings from `app.env` itself (`--env-file`, as data): never put the key on the command line,
-  where `ps` shows it to every user of the server. `tsx` (a devDependency) resolves the script's `@/` imports.
+  Node reads the settings (`DATA_DIR` too) from `app.env` itself (`--env-file`, as data): never put the key on the
+  command line, where `ps` shows it to every user of the server. Node's env-file reader ends a value at an unquoted
+  `#`, so a value holding one must be quoted in `app.env`. `tsx` (a devDependency) resolves the script's `@/` imports.
 
   ```sh
   sudo -u www-data node --env-file=/etc/twc-natasa/app.env --import tsx scripts/newsletter-backfill.ts
