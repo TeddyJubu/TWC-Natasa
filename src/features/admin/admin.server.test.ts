@@ -59,6 +59,12 @@ describe("a write to an id that matches no row says so (404) and changes nothing
     db.prepare("delete from inbox_messages where id = ?").run(id);
   });
 
+  it("reviewApplication", () => {
+    const before = db.prepare("select count(*) as n from admin_actions").get();
+    expect(refusal(() => reviewApplication(admin(), { id: "no-such-application", status: "approved" }))).toEqual(missing("application"));
+    expect(db.prepare("select count(*) as n from admin_actions").get()).toEqual(before);
+  });
+
   it("setBookingStatus", () => {
     const id = (db.prepare("insert into headshot_bookings (user_id, preferred_date, preferred_time) values (?, '2027-01-05', '10:00') returning id").get(ADMIN) as { id: string }).id;
     expect(refusal(() => setBookingStatus(admin(), { id: "no-such-booking", status: "confirmed" }))).toEqual(missing("headshot request"));
