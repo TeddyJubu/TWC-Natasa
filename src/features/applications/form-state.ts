@@ -86,11 +86,12 @@ export function clearDrafts() {
 export const checkErrorKey = (name: unknown, value: unknown) => `${String(name)}:${String(value ?? "on")}`;
 
 function messageFor(el: Control): string | null {
-  if (el.name === "date") return isSigningDate(el.value) ? null : DATE_ERROR;
+  // The signing date: the input's own local-day bounds and the shared rule must both hold.
+  if (el.dataset.signingDate !== undefined) return isSigningDate(el.value) && !el.validity.rangeOverflow && !el.validity.rangeUnderflow ? null : DATE_ERROR;
   if (el.validity.customError) return el.validationMessage;
   if (el.type === "checkbox" && el.validity.valueMissing) return "Tick this box to continue.";
   if (el.validity.valueMissing || (el.required && !el.value.trim())) return "Please answer this question.";
-  if (el.name === "email" && !EMAIL.test(el.value.trim())) return "Enter an email like name@example.com.";
+  if (el.type === "email" && el.value.trim() && !EMAIL.test(el.value.trim())) return "Enter an email like name@example.com.";
   if (el.validity.typeMismatch) return el.type === "email" ? "Enter an email like name@example.com." : "Enter a full web address, starting with https://.";
   return el.validity.valid ? null : el.validationMessage;
 }
@@ -123,7 +124,27 @@ export function collectErrors(form: HTMLFormElement): FieldError[] {
     if (!el.willValidate) return [];
     const message = messageFor(el);
     if (!message) return [];
-    const question = el.closest<HTMLElement>("[data-question]")?.dataset.question ?? el.labels?.[0]?.textContent?.trim() ?? el.name;
-    return [{ key: el.closest(".twc-check") ? checkErrorKey(el.name, el.value) : el.name, targetId: el.id, question, message }];
+    return [{ key: el.closest(".twc-check") ? checkErrorKey(el.name, el.value) : el.name, targetId: el.id, question: questionOf(el), message }];
   });
+}
+
+const questionOf = (el: Control) => el.closest<HTMLElement>("[data-question]")?.dataset.question ?? el.labels?.[0]?.textContent?.trim() ?? el.name;
+
+/**
+ * A shared check's errors (keyed by field name) as the summary lists them, each tied to its field, merged with the
+ * browser's own (`native`, which wins for a field both name) in page order. An error with no field goes last.
+ */
+export function fieldErrorsFrom(form: HTMLFormElement, errors: Record<string, string>, native: FieldError[] = []): FieldError[] {
+  const all = controls(form);
+  const position = (id: string) => {
+    const index = id ? all.findIndex((el) => el.id === id) : -1;
+    return index < 0 ? all.length : index;
+  };
+  const named = new Set(native.map((error) => error.key.split(":")[0]));
+  const shared = Object.entries(errors).filter(([key]) => !named.has(key)).map(([key, message]) => {
+    const el = all.find((control) => control.name === key);
+    return { key, targetId: el?.id ?? "", question: el ? questionOf(el) : "This form", message };
+  });
+  return [...native, ...shared].map((error, order) => ({ error, order, at: position(error.targetId) }))
+    .sort((a, b) => a.at - b.at || a.order - b.order).map((p) => p.error);
 }
