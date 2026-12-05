@@ -13,7 +13,7 @@ import { createEveLLM } from "./eve-llm";
 import { ProposalCard, type Proposal } from "./ProposalCard";
 import "./eve.css";
 
-type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown } };
+type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown }; outcome?: { text: string; ok: boolean } };
 
 const STARTERS = ["What’s waiting on me today?", "Find a member by name", "Show upcoming events", "Which forms are open?"];
 const POLL_MS = 2500;
@@ -106,10 +106,12 @@ function Conversation({ onClose }: { onClose: () => void }) {
     }
     await queryClient.invalidateQueries();
     const url = typeof body.result?.url === "string" ? body.result.url : undefined;
+    // What the change really did (an email that didn't go included), never a bare "Done" over it.
+    const did = body.outcome;
     setNotice(body.ok
-      ? { text: url ? `Done: ${proposal.label}. This link is shown only once.` : `Done: ${proposal.label}.`, url }
+      ? { text: url ? `Done: ${proposal.label}. This link is shown only once.` : did ? did.text : `Done: ${proposal.label}.`, url, error: did ? !did.ok : undefined }
       : { text: body.error ?? "That didn’t work.", error: true });
-    const outcome = body.ok ? "It succeeded." : `It failed: ${body.error ?? "unknown error"}.`;
+    const outcome = !body.ok ? `It failed: ${body.error ?? "unknown error"}.` : did ? `It ran: ${did.text}` : "It succeeded.";
     if (!isRunning) void processMessage({ role: "user", content: `I confirmed “${proposal.label}”. ${outcome}` });
   };
 

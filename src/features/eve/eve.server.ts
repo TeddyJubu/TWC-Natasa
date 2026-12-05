@@ -8,7 +8,7 @@ import { AccessError, requireAdmin, type Actor } from "@/server/guard";
 import { checkSize, HttpError, publicError, rateLimit, respond } from "@/server/request";
 import { isObject } from "@/server/validate";
 import { refuseOtherKeys, type EveCard } from "./cards.server";
-import { EVE_OPERATIONS, type EveOperation } from "./catalog.server";
+import { EVE_OPERATIONS, type EveOperation, type Outcome } from "./catalog.server";
 
 const ISSUER = "twc-app";
 export const SESSION_AUDIENCE = "twc-eve";
@@ -133,8 +133,9 @@ async function cardOf(c: Ctx, op: EveOperation, input: unknown): Promise<EveCard
   const checked = checkInput(op, input);
   if (!op.describe) throw new AccessError("That request wasn’t found.", 404);
   if (op.rehearse) {
+    const rehearse = op.rehearse;
     tx(c.db, () => {
-      const result = op.run(c, checked);
+      const result = rehearse === true ? op.run(c, checked) : rehearse(c, checked);
       if (result instanceof Promise) {
         result.catch(() => undefined);
         throw new Error("A write that isn’t synchronous can’t be rehearsed.");
@@ -190,7 +191,7 @@ export async function listProposals(c: Ctx, now = Date.now()): Promise<ProposalC
  * reads its facts once more after an `await` (a cancel reads who is on the event) puts them to the same card through
  * `agreed`, before it writes.
  */
-export async function decideProposal(c: Ctx, id: unknown, decision: unknown, seen?: unknown, now = Date.now()): Promise<{ ok: boolean; label: string; error?: string; result?: unknown }> {
+export async function decideProposal(c: Ctx, id: unknown, decision: unknown, seen?: unknown, now = Date.now()): Promise<{ ok: boolean; label: string; error?: string; result?: unknown; outcome?: Outcome }> {
   const me = requireAdmin(c.db, c.actor);
   if (typeof id !== "string" || id.length > 64) throw new AccessError("That request wasn’t found.", 404);
   if (decision !== "confirm" && decision !== "cancel") throw new AccessError("Choose confirm or cancel.", 400);
@@ -225,7 +226,8 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, see
   }
   if (current !== seen) throw refused(CARD_CHANGED);
   try {
-    const result = await op.run(c, checkInput(op, input), (card) => {
+    const given = checkInput(op, input);
+    const result = await op.run(c, given, (card) => {
       let made: EveCard;
       try {
         made = card();
@@ -235,7 +237,10 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, see
       if (seenOf(made) !== seen) throw new CardChanged();
     });
     c.db.prepare("update eve_proposals set status = 'done', input = '{}' where id = ?").run(id);
-    return { ok: true, label: op.label, ...(op.revealResult ? { result } : {}) };
+    // What it really did (an email that didn't go included), from what it returned: the admin sees it and Eve is told it.
+    let outcome: Outcome | undefined;
+    try { outcome = op.outcome?.(c, given, result); } catch { outcome = { text: "It ran, but what it did couldn’t be read back. Check the page before trying again.", ok: false }; }
+    return { ok: true, label: op.label, ...(op.revealResult ? { result } : {}), ...(outcome ? { outcome } : {}) };
   } catch (error) {
     if (error instanceof CardChanged) throw refused(error.reason ? `This change can’t be confirmed: ${error.reason}` : CARD_CHANGED);
     return failed(error);
