@@ -3,6 +3,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { clearCalCache } from "@/features/cal/cal.server";
 import { saveAdminForm } from "@/features/forms/forms.server";
+import { COPY_FIELDS } from "@/features/form-copy/manifest";
 import { CARDS, refuseOtherKeys } from "./cards.server";
 import { EVE_OPERATIONS } from "./catalog.server";
 import { decideProposal, listProposals, propose } from "./eve.server";
@@ -24,9 +25,14 @@ let event: Record<string, unknown>;
 const ctx = (): Ctx => ({ db, actor: { id: ADMIN, email: "admin@x.test" } });
 const insert = (sql: string, ...values: (string | number | null)[]) => (db.prepare(`${sql} returning id`).get(...values) as { id: string }).id;
 /** The card an admin would see for one proposed change. */
+const stored = () => JSON.stringify((db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name <> 'eve_proposals' order by name").all() as { name: string }[])
+  .map(({ name }) => [name, db.prepare(`select * from "${name}"`).all()]));
+/** The card an admin would see for one proposed change. Making it, rehearsal included, leaves every table as it was. */
 const cardFor = async (operation: string, input: unknown) => {
+  const before = stored();
   await propose(ctx(), operation, input);
   const cards = await listProposals(ctx());
+  expect(stored()).toBe(before);
   return cards[cards.length - 1];
 };
 const leftover = (operation: string, input: unknown) => {
@@ -121,7 +127,7 @@ describe("people", () => {
     expect(forMember).toMatchObject({ target: "Member: Pia Pending <pia@x.test>", emails: "Pia Applicant <pia.applies@x.test>: the decline email" });
     const forApplication = await cardFor("decline_and_email", { kind: "application", id: APP });
     expect(forApplication.emails).toBe("Pia Applicant <pia.applies@x.test>: the decline email");
-    await decideProposal(ctx(), forMember.id, "confirm");
+    await decideProposal(ctx(), forMember.id, "confirm", forMember.seen);
     expect(send.mock.calls.map((c) => c[0].to)).toEqual(["pia.applies@x.test"]);
     expect(await cardFor("decline_and_email", { kind: "member", id: PIA })).toMatchObject({ emails: null, notes: ["Already declined: nothing changes and nobody is emailed."] });
   });
@@ -216,7 +222,7 @@ describe("neighborhoods", () => {
       ],
       notes: ["1 member profile and the events filed under it follow the new name."],
     });
-    await expect(propose(ctx(), "update_neighborhood", { slug: "nowhere", name: "X", color: "#000000" })).rejects.toThrow("That neighborhood wasn’t found.");
+    await expect(propose(ctx(), "update_neighborhood", { slug: "nowhere", name: "X", color: "#000000" })).rejects.toThrow("We couldn’t find that neighborhood.");
   });
 });
 
@@ -228,7 +234,7 @@ describe("events and appointments", () => {
       emails: "3 people: everyone Going or Maybe, and everyone on its waitlist", notes: ["Its waitlist is cleared."], destructive: true,
     });
     // The count is the one the cancel then emails.
-    expect(await decideProposal(ctx(), shown.id, "confirm")).toMatchObject({ ok: true });
+    expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
     await new Promise((r) => setTimeout(r, 0));
     expect(send.mock.calls.map((c) => c[0].to).sort()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
   });
@@ -330,7 +336,7 @@ describe("forms and the feed", () => {
     });
     expect((await cardFor("set_form_open", { id, open: false, message: "" })).rows[1]).toEqual({ label: "Closed message", before: "We’re full.", after: "The default words" });
     expect(await cardFor("delete_form", { id })).toMatchObject({ rows: [{ label: "Form", before: "Supper RSVP", after: "Deleted" }, { label: "Answers", before: "2", after: "Deleted" }], destructive: true });
-    await expect(propose(ctx(), "delete_form", { id: "aaaaaaaa" })).rejects.toThrow("That form wasn’t found.");
+    await expect(propose(ctx(), "delete_form", { id: "aaaaaaaa" })).rejects.toThrow("Invalid form.");
   });
 
   it("Join and Review, and a built-in form's wording, show what is there now", async () => {
@@ -354,6 +360,26 @@ describe("forms and the feed", () => {
     });
     expect((await cardFor("delete_reply", { id: "r1" })).rows).toEqual([{ label: "Reply", before: "Yes please", after: "Deleted" }]);
     await expect(propose(ctx(), "delete_post", { id: "gone" })).rejects.toThrow("That post wasn’t found.");
+  });
+});
+
+describe("a change the write itself would refuse", () => {
+  it("gets no card: the write is rehearsed and rolled back, so its own rules are the card's", async () => {
+    const refused = (operation: string, input: unknown, why: string) => expect(propose(ctx(), operation, input)).rejects.toThrow(why);
+    await refused("add_logged_action", { memberId: ROSA, kind: "other", actionDate: "2026-03-01" }, "Invalid note.");
+    await refused("add_logged_action", { memberId: ROSA, kind: "call", actionDate: "2026-02-31" }, "Invalid date.");
+    await refused("add_logged_action", { memberId: ROSA, kind: "call", actionDate: "2026-03-01", note: "x".repeat(1001) }, "Invalid note.");
+    await refused("set_membership_form_open", { kind: "application", open: false, message: "x".repeat(1001) }, "Invalid message.");
+    await refused("set_membership_form_open", { kind: "application", open: false, message: 5 }, "Invalid message.");
+    await refused("save_form_wording", { form: "contact", values: { [COPY_FIELDS.contact[0].text]: "x".repeat(2001) } }, "Invalid wording.");
+    await refused("archive_message", { id: "no-such-message" }, "We couldn’t find that message.");
+    expect(await listProposals(ctx())).toEqual([]);
+  });
+
+  it("only writes that touch nothing but the database are rehearsed", () => {
+    const rehearsed = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.rehearse).map(([name]) => name);
+    for (const name of ["decline_and_email", "send_approval_email", "create_event", "cancel_event", "add_event_rsvp", "save_appointment_type", "delete_post"]) expect(rehearsed).not.toContain(name);
+    expect(rehearsed).toHaveLength(22);
   });
 });
 

@@ -7,7 +7,7 @@ const proposal: Proposal = {
   id: "p1", label: "Cancel an event", area: "events", notifies: true, destructive: true, expiresAt: "2099-01-01T00:00:00.000Z",
   target: "Supper club, Thu 5 Mar 2099 · 6:00 pm – 8:00 pm, The loft",
   rows: [{ label: "Status", before: "Scheduled", after: "Cancelled" }, { label: "Calendar", after: "Club" }, { label: "Colour", before: "#aa3311", after: "#aa3311" }],
-  emails: "3 people: everyone Going or Maybe, and everyone on its waitlist", notes: ["Its waitlist is cleared."],
+  emails: "3 people: everyone Going or Maybe, and everyone on its waitlist", notes: ["Its waitlist is cleared."], seen: "abc",
 };
 afterEach(cleanup);
 

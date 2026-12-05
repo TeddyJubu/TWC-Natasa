@@ -90,7 +90,7 @@ function Conversation({ onClose }: { onClose: () => void }) {
     const response = await fetch("/api/eve-proposals", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: proposal.id, decision }),
+      body: JSON.stringify({ id: proposal.id, decision, ...(decision === "confirm" ? { seen: proposal.seen } : {}) }),
     }).catch(() => null);
     const body = await response?.json().catch(() => null) as (Decision & { error?: string }) | null | undefined;
     setBusyId(null);

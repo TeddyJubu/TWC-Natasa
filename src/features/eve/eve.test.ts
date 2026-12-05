@@ -5,7 +5,7 @@ import type { Ctx } from "@/server/context.server";
 import { isPinOpen } from "@/server/pin-open";
 import { saveAdminForm } from "@/features/forms/forms.server";
 import { EVE_OPERATIONS } from "./catalog.server";
-import { decideProposal, eveCatalog, listProposals, propose, proxyEve, redact, shapeRead, signEveToken, SESSION_AUDIENCE, TOOL_AUDIENCE, toolRequest, verifyEveToken } from "./eve.server";
+import { CARD_CHANGED, decideProposal, eveCatalog, listProposals, propose, proxyEve, redact, shapeRead, signEveToken, SESSION_AUDIENCE, TOOL_AUDIENCE, toolRequest, verifyEveToken } from "./eve.server";
 import { isSitePath, safeCssColor, safeCssKey, safeHref, safeImage } from "./genui/safe";
 
 const SECRET = "s".repeat(40);
@@ -15,6 +15,8 @@ const MEMBER = "00000000-0000-4000-8000-00000000000c";
 
 let db: DB;
 const as = (id: string | null): Ctx => ({ db, actor: id ? { id, email: `${id}@x.test` } : null });
+/** The admin's Confirm on the card she is shown. */
+const confirm = async (id: string) => decideProposal(as(ADMIN), id, "confirm", (await listProposals(as(ADMIN))).find((card) => card.id === id)?.seen);
 const statusOf = (id: string) => (db.prepare("select status, input from eve_proposals where id = ?").get(id) as { status: string; input: string });
 const noteCount = () => (db.prepare("select count(*) as n from admin_notes").get() as { n: number }).n;
 const tool = (token: string, body: unknown) => {
@@ -77,7 +79,7 @@ describe("the Eve service calling the app", () => {
     expect(status).toBe("waiting_for_admin");
     expect(noteCount()).toBe(0);
     expect((await listProposals(as(ADMIN)))[0]).toMatchObject({ id: proposalId, label: "Add a private note", target: expect.stringContaining("Rosa Member") });
-    expect(await decideProposal(as(ADMIN), proposalId, "confirm")).toMatchObject({ ok: true });
+    expect(await confirm(proposalId)).toMatchObject({ ok: true });
     expect(noteCount()).toBe(1);
     expect(statusOf(proposalId)).toEqual({ status: "done", input: "{}" });
   });
@@ -85,6 +87,24 @@ describe("the Eve service calling the app", () => {
 
 describe("confirming a proposal", () => {
   const note = async () => (await propose(as(ADMIN), "add_note", { memberId: MEMBER, body: "note" })).proposalId;
+
+  it("runs only while the change would still do what its card said", async () => {
+    const id = (await propose(as(ADMIN), "set_member_status", { id: MEMBER, status: "declined" })).proposalId;
+    const [shown] = await listProposals(as(ADMIN));
+    expect(shown.rows).toEqual([{ label: "Status", before: "approved", after: "declined" }]);
+    // Someone else moves her to pending while the card waits: it no longer says what it said.
+    db.prepare("update profiles set status = 'pending' where id = ?").run(MEMBER);
+    await expect(decideProposal(as(ADMIN), id, "confirm", shown.seen)).rejects.toThrow(CARD_CHANGED);
+    await expect(decideProposal(as(ADMIN), id, "confirm")).rejects.toThrow(CARD_CHANGED);
+    expect(db.prepare("select status from profiles where id = ?").get(MEMBER)).toEqual({ status: "pending" });
+    // It still waits, showing what it would do now, and runs once she confirms that.
+    expect(statusOf(id).status).toBe("pending");
+    const [again] = await listProposals(as(ADMIN));
+    expect(again.rows).toEqual([{ label: "Status", before: "pending", after: "declined" }]);
+    expect(again.seen).not.toBe(shown.seen);
+    expect(await decideProposal(as(ADMIN), id, "confirm", again.seen)).toMatchObject({ ok: true });
+    expect(db.prepare("select status from profiles where id = ?").get(MEMBER)).toEqual({ status: "declined" });
+  });
 
   it("only the admin who asked can decide it", async () => {
     const id = await note();
@@ -97,14 +117,15 @@ describe("confirming a proposal", () => {
 
   it("runs once, however many times it is clicked", async () => {
     const id = await note();
-    const results = await Promise.allSettled([decideProposal(as(ADMIN), id, "confirm"), decideProposal(as(ADMIN), id, "confirm")]);
+    const [{ seen }] = await listProposals(as(ADMIN));
+    const results = await Promise.allSettled([decideProposal(as(ADMIN), id, "confirm", seen), decideProposal(as(ADMIN), id, "confirm", seen)]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(noteCount()).toBe(1);
   });
 
   it("an expired or cancelled one never runs, and its input is cleared", async () => {
     const expired = await note();
-    await expect(decideProposal(as(ADMIN), expired, "confirm", Date.now() + 16 * 60_000)).rejects.toThrow(/expired/);
+    await expect(decideProposal(as(ADMIN), expired, "confirm", undefined, Date.now() + 16 * 60_000)).rejects.toThrow(/expired/);
     const cancelled = await note();
     await decideProposal(as(ADMIN), cancelled, "cancel");
     await expect(decideProposal(as(ADMIN), cancelled, "confirm")).rejects.toThrow(/already handled/);
@@ -136,11 +157,11 @@ describe("confirming a proposal", () => {
 
   it("a personal link goes to the admin's screen only", async () => {
     const id = (await propose(as(ADMIN), "mint_personal_link", { member_id: MEMBER })).proposalId;
-    const decided = await decideProposal(as(ADMIN), id, "confirm");
+    const decided = await confirm(id);
     expect((decided.result as { url: string }).url).toMatch(/\/review\?t=/);
     expect(statusOf(id).input).toBe("{}");
     const other = (await propose(as(ADMIN), "add_note", { memberId: MEMBER, body: "x" })).proposalId;
-    expect((await decideProposal(as(ADMIN), other, "confirm")).result).toBeUndefined();
+    expect((await confirm(other)).result).toBeUndefined();
   });
 });
 
@@ -211,7 +232,7 @@ describe("Eve cannot change an existing event or form", () => {
 
   it("still creates a new form", async () => {
     const proposal = (await propose(as(ADMIN), "save_form", { name: "Coffee chat", slug: "coffee-chat", open: false, questions: [{ key: "name", type: "short", label: "Your name", required: true }, { key: "email", type: "email", label: "Email", required: true }] })).proposalId;
-    expect(await decideProposal(as(ADMIN), proposal, "confirm")).toMatchObject({ ok: true, label: "Create a custom form" });
+    expect(await confirm(proposal)).toMatchObject({ ok: true, label: "Create a custom form" });
     expect(db.prepare("select name, open, version from custom_forms where slug = 'coffee-chat'").get()).toEqual({ name: "Coffee chat", open: 0, version: 1 });
   });
 });

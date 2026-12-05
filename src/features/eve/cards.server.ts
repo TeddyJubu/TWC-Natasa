@@ -6,14 +6,12 @@
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { AccessError } from "@/server/guard";
-import { tx } from "@/server/db";
 import { bad, isObject } from "@/server/validate";
 import { LOGGED_ACTION_KINDS, validateNeighborhood } from "@/features/admin/format";
 import * as cal from "@/features/cal/cal.server";
 import { formatRange } from "@/features/cal/time";
 import { checkEvent, checkEventType, checkRsvp, RSVP_PLACE_NAME, type CheckResult, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
 import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
-import { saveAdminForm } from "@/features/forms/forms.server";
 import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
 
 /** One value on a card. `before` is what is stored now; without it the value is new. */
@@ -34,6 +32,12 @@ export type CardSpec = {
   describe: Describe;
   /** A rule on the input that holds at Confirm too, for a change stored before the rule. */
   check?: (input: unknown) => void;
+  /**
+   * The write is synchronous and touches only the database, so before its card is made it is run in a transaction
+   * that is rolled back: whatever the write itself refuses gets no card, with no second copy of its rules here. Never
+   * for a write that emails, calls the calendar or removes a file.
+   */
+  rehearse?: true;
 };
 
 /** Refuses a key the operation doesn't take, so nothing rides along on a card that doesn't show it. */
@@ -170,6 +174,7 @@ const row = (label: string, before: string | undefined | false | null, after: st
 
 export const CARDS = {
   review_application: {
+    rehearse: true,
     keys: ["id", "status"],
     describe: ({ db }, i) => {
       const id = idOf(i.id, "application");
@@ -184,6 +189,7 @@ export const CARDS = {
     },
   },
   set_member_status: {
+    rehearse: true,
     keys: ["id", "status"],
     describe: ({ db }, i) => {
       const id = idOf(i.id, "member");
@@ -226,6 +232,7 @@ export const CARDS = {
     },
   },
   set_member_neighborhood: {
+    rehearse: true,
     keys: ["id", "neighborhood"],
     describe: ({ db }, i) => {
       const m = memberRow(db, idOf(i.id, "member"));
@@ -236,6 +243,7 @@ export const CARDS = {
     },
   },
   add_note: {
+    rehearse: true,
     keys: ["applicationId", "memberId", "body"],
     check: oneSubjectOnly,
     describe: ({ db }, i) => {
@@ -246,6 +254,7 @@ export const CARDS = {
     },
   },
   delete_note: {
+    rehearse: true,
     keys: ["id"],
     describe: ({ db }, i) => {
       const note = db.prepare("select application_id, member_id, body, created_at from admin_notes where id = ?").get(idOf(i.id, "note")) as
@@ -255,6 +264,7 @@ export const CARDS = {
     },
   },
   add_logged_action: {
+    rehearse: true,
     keys: ["applicationId", "memberId", "kind", "actionDate", "action_date", "note"],
     check: oneSubjectOnly,
     describe: ({ db }, i) => {
@@ -264,6 +274,7 @@ export const CARDS = {
     },
   },
   edit_logged_action: {
+    rehearse: true,
     keys: ["id", "kind", "actionDate", "action_date", "note"],
     describe: ({ db }, i) => {
       const stored = loggedRow(db, i.id);
@@ -277,6 +288,7 @@ export const CARDS = {
     },
   },
   remove_logged_action: {
+    rehearse: true,
     keys: ["id"],
     describe: ({ db }, i) => {
       const stored = loggedRow(db, i.id);
@@ -285,6 +297,7 @@ export const CARDS = {
     },
   },
   restore_logged_action: {
+    rehearse: true,
     keys: ["id"],
     describe: ({ db }, i) => {
       const stored = loggedRow(db, i.id);
@@ -293,6 +306,7 @@ export const CARDS = {
     },
   },
   mint_personal_link: {
+    rehearse: true,
     keys: ["member_id", "purpose"],
     describe: ({ db }, i) => {
       const { member, purpose, unused } = linkFacts(db, i);
@@ -304,6 +318,7 @@ export const CARDS = {
     },
   },
   revoke_personal_link: {
+    rehearse: true,
     keys: ["member_id", "purpose"],
     describe: ({ db }, i) => {
       const { member, purpose, unused } = linkFacts(db, i);
@@ -313,6 +328,7 @@ export const CARDS = {
     },
   },
   mark_review_done: {
+    rehearse: true,
     keys: ["id"],
     describe: ({ db }, i) => {
       const review = db.prepare("select member_id, status, created_at from member_reviews where id = ?").get(idOf(i.id, "review")) as { member_id: string; status: string; created_at: string } | undefined;
@@ -321,6 +337,7 @@ export const CARDS = {
     },
   },
   archive_message: {
+    rehearse: true,
     keys: ["id"],
     describe: ({ db }, i) => {
       const message = db.prepare("select kind, name, email, message, status, created_at from inbox_messages where id = ?").get(idOf(i.id, "message")) as
@@ -332,6 +349,7 @@ export const CARDS = {
     },
   },
   create_neighborhood: {
+    rehearse: true,
     keys: ["slug", "name", "color", "sort_order"],
     describe: (_c, i) => {
       const n = { name: text(i.name), color: String(i.color ?? ""), slug: String(i.slug ?? ""), sort_order: Number.isInteger(i.sort_order) ? (i.sort_order as number) : 0, active: true };
@@ -341,6 +359,7 @@ export const CARDS = {
     },
   },
   update_neighborhood: {
+    rehearse: true,
     keys: ["slug", "name", "color", "sort_order", "active"],
     describe: ({ db }, i) => {
       const slug = String(i.slug ?? "");
@@ -430,6 +449,7 @@ export const CARDS = {
     },
   },
   set_headshot_request: {
+    rehearse: true,
     keys: ["id", "status"],
     describe: ({ db }, i) => {
       const request = db.prepare("select user_id, preferred_date, preferred_time, status from headshot_bookings where id = ?").get(idOf(i.id, "booking")) as
@@ -441,11 +461,9 @@ export const CARDS = {
     },
   },
   save_form: {
+    rehearse: true,
     keys: ["name", "slug", "intro", "thanks", "closed_message", "open", "one_per_email", "opens_at", "closes_at", "max_responses", "confirm", "questions"],
-    describe: (c, i) => {
-      // The save itself, kept from the database: whatever it refuses (a taken web address, a question type it doesn't
-      // know, a closing time before the opening one) gets no card.
-      tx(c.db, () => { saveAdminForm(c, { ...i, id: undefined }); }, "rollback");
+    describe: (_c, i) => {
       const questions = checkQuestions(i.questions);
       const said = (label: string, value: unknown): CardRow[] => (text(value) ? [{ label, after: text(value) }] : []);
       const limit = i.max_responses === undefined || i.max_responses === null || i.max_responses === "" ? "No limit" : String(i.max_responses);
@@ -475,6 +493,7 @@ export const CARDS = {
     },
   },
   set_form_open: {
+    rehearse: true,
     keys: ["id", "open", "message"],
     describe: ({ db }, i) => {
       const f = formRow(db, i.id);
@@ -482,6 +501,7 @@ export const CARDS = {
     },
   },
   delete_form: {
+    rehearse: true,
     keys: ["id"],
     describe: ({ db }, i) => {
       const f = formRow(db, i.id);
@@ -489,6 +509,7 @@ export const CARDS = {
     },
   },
   set_membership_form_open: {
+    rehearse: true,
     keys: ["kind", "open", "message"],
     describe: ({ db }, i) => {
       if (i.kind !== "application" && i.kind !== "review") throw bad("form");
@@ -498,6 +519,7 @@ export const CARDS = {
     },
   },
   save_form_wording: {
+    rehearse: true,
     keys: ["form", "values"],
     describe: ({ db }, i) => {
       if (!isCopyForm(i.form) || !isObject(i.values)) throw bad("wording");
@@ -526,6 +548,7 @@ export const CARDS = {
     },
   },
   delete_reply: {
+    rehearse: true,
     keys: ["id"],
     describe: ({ db }, i) => {
       const reply = db.prepare("select r.body, r.created_at, a.full_name as name from feed_replies r left join profiles a on a.id = r.author_id where r.id = ?").get(idOf(i.id, "reply")) as

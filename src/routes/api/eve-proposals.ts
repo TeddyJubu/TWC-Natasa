@@ -18,8 +18,8 @@ export const Route = createFileRoute("/api/eve-proposals")({
         const c = { db: getDb(), actor: await actorFrom(request.headers) };
         return respond(async () => {
           checkSize(request, 512);
-          const body = await request.json().catch(() => null) as { id?: unknown; decision?: unknown } | null;
-          return decideProposal(c, body?.id, body?.decision);
+          const body = await request.json().catch(() => null) as { id?: unknown; decision?: unknown; seen?: unknown } | null;
+          return decideProposal(c, body?.id, body?.decision, body?.seen);
         });
       },
     },

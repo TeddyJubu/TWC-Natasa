@@ -5,6 +5,8 @@ import { Button } from "./genui/ui/button";
 export type Proposal = {
   id: string; label: string; area: string; notifies: boolean; destructive: boolean; expiresAt: string;
   target: string | null; rows: { label: string; before?: string; after: string }[]; emails: string | null; notes: string[];
+  /** Names what the card says: Confirm sends it back, and the server runs the change only if it would still say the same. */
+  seen: string;
   problem?: string;
 };
 

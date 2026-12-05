@@ -32,6 +32,7 @@ export type EveOperation = {
   /** Every write has both (cards.server.ts): the keys it takes, and its confirm card read from the database. */
   keys?: CardSpec["keys"];
   describe?: CardSpec["describe"];
+  rehearse?: CardSpec["rehearse"];
   run: (c: Ctx, input: unknown) => unknown;
 };
 
