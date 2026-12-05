@@ -49,17 +49,32 @@ export function getDb(): DB {
   return shared;
 }
 
-/** Runs `fn` in one transaction (nested calls join the outer one). */
-export function tx<T>(db: DB, fn: () => T): T {
-  if (db.isTransaction) return fn();
+// Connections on which tx() itself holds the open transaction.
+const ours = new WeakSet<DB>();
+
+/**
+ * Runs `fn` in one transaction: the one way the app opens one. `fn` is synchronous, so no other request runs
+ * inside it, and a nested call joins it. A transaction tx() did not open is never joined: it belongs to code that
+ * holds it across an `await` (a library on this connection), and a write that joined it would be committed or rolled
+ * back with someone else's work. `end: "rollback"` runs everything and keeps nothing (an import's dry run).
+ */
+export function tx<T>(db: DB, fn: () => T, end: "commit" | "rollback" = "commit"): T {
+  if (ours.has(db)) {
+    if (end === "rollback") throw new Error("tx(): a dry run can't be nested in another transaction");
+    return fn();
+  }
+  if (db.isTransaction) throw new Error("tx(): a transaction it did not open is already open on this connection");
   db.exec("begin immediate");
+  ours.add(db);
   try {
     const result = fn();
-    db.exec("commit");
+    db.exec(end);
     return result;
   } catch (error) {
     db.exec("rollback");
     throw error;
+  } finally {
+    ours.delete(db);
   }
 }
 

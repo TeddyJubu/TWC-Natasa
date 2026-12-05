@@ -151,4 +151,35 @@ describe("database", () => {
     expect(() => tx(db, () => { db.prepare("update catalogue_seq set last = 99").run(); throw new Error("no"); })).toThrow("no");
     expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(20);
   });
+
+  it("tx joins a transaction it opened itself", () => {
+    const db = openDb(":memory:");
+    expect(() => tx(db, () => {
+      tx(db, () => db.prepare("update catalogue_seq set last = 30").run());
+      throw new Error("outer");
+    })).toThrow("outer");
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).not.toBe(30);
+    tx(db, () => tx(db, () => db.prepare("update catalogue_seq set last = 31").run()));
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(31);
+  });
+
+  it("tx refuses a transaction it did not open, runs nothing, and works again once that one ends", () => {
+    const db = openDb(":memory:");
+    const write = () => db.prepare("update catalogue_seq set last = 40").run();
+    db.exec("begin");
+    expect(() => tx(db, write)).toThrow(/did not open/);
+    expect(db.isTransaction).toBe(true); // the other transaction is left as it was
+    db.exec("rollback");
+    tx(db, write);
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(40);
+  });
+
+  it("tx can run everything and keep nothing, for a dry run, but never inside another transaction", () => {
+    const db = openDb(":memory:");
+    const before = one<{ last: number }>(db, "select last from catalogue_seq").last;
+    expect(tx(db, () => (db.prepare("update catalogue_seq set last = 50").run(), "report"), "rollback")).toBe("report");
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(before);
+    expect(db.isTransaction).toBe(false);
+    expect(() => tx(db, () => tx(db, () => 1, "rollback"))).toThrow(/dry run/);
+  });
 });
