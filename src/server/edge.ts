@@ -30,7 +30,8 @@ const refusal = (status: number, text: string) =>
 export function bodyLimit(request: Request): Response | null {
   const stated = request.headers.get("content-length");
   if (stated === null) return null;
-  const max = UPLOAD_LIMITS[new URL(request.url).pathname.toLowerCase()] ?? BODY_LIMIT;
+  // The router serves `/API/Feed/` as `/api/feed`, so both get its limit.
+  const max = UPLOAD_LIMITS[new URL(request.url).pathname.toLowerCase().replace(/(.)\/+$/, "$1")] ?? BODY_LIMIT;
   return /^\d+$/.test(stated) && Number(stated) <= max ? null : refusal(413, "That’s too large to send.");
 }
 
@@ -42,7 +43,9 @@ export function trailingSlashRedirect(request: Request): Response | null {
   const { pathname } = url;
   if (pathname.length < 2 || !pathname.endsWith("/") || pathname.startsWith("//")) return null;
   if (/^\/(api|media)(\/|$)/.test(pathname)) return null;
-  return new Response(null, { status: 308, headers: { Location: pathname.replace(/\/+$/, "") + url.search, "Cache-Control": "public, max-age=3600" } });
+  // A query can hold a personal link's token (`/review/?t=…`): that redirect is kept by no one.
+  const cache = url.search ? "private, no-store" : "public, max-age=3600";
+  return new Response(null, { status: 308, headers: { Location: pathname.replace(/\/+$/, "") + url.search, "Cache-Control": cache } });
 }
 
 /** A 301 from the old /gatherings, /embed/gatherings and /admin/gatherings addresses to /events, path and query kept.

@@ -249,12 +249,16 @@ describe("link on sign-up", () => {
     expect(profile(pre, uid)).toMatchObject({ business: "Her Own Studio", status: "approved", role_title: "Ceramicist" });
   });
 
-  it("an import after she has signed up (and verified) is claimed on the next verification, not retroactively", () => {
+  // This case used to pin the gap of audit A-08 ("not retroactively"): the triggers never fire for an account that
+  // is already verified, so she stayed pending with her record unlinked. The import now ends with the claim.
+  it("an import after she has signed up (and verified) is claimed by the import itself; a dry run claims nothing", () => {
     const db = openDb(":memory:");
     const id = addUser(db, "nell.fixture@example.com");
+    const owner = () => get<{ user_id: string | null }>(db, "select user_id from legacy_members where legacy_id = 'fx-mem-nell'")?.user_id;
+    importLegacy(db, sources(), { dryRun: true });
+    expect([profile(db, id).status, owner()]).toEqual(["pending", undefined]);
     importLegacy(db, sources());
-    expect(profile(db, id).status).toBe("pending");           // nothing re-runs for an already-verified account
-    expect(get<{ user_id: string | null }>(db, "select user_id from legacy_members where legacy_id = 'fx-mem-nell'").user_id).toBeNull();
+    expect([profile(db, id).status, owner()]).toEqual(["approved", id]);
   });
 });
 

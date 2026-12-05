@@ -7,6 +7,7 @@ import { afterAccountDelete, beforeAccountDelete, hasPassword } from "./account-
 import { getDb, type DB } from "./db";
 import { appUrl, sendEmail } from "./email";
 import { authSecret } from "./secret";
+import { claimForAccount } from "@/features/members/claim";
 
 const env = (name: string) => process.env[name] || undefined;
 const NAME_MAX = 120;
@@ -35,6 +36,15 @@ ${url}
 
 If it wasn’t you, ignore this email; your password stays the same.
 `;
+
+/** A failed claim never fails the sign-in: she is signed in, and the next sign-in or an admin's decision tries again. */
+function claimAtSignIn(db: DB, userId: string): void {
+  try {
+    claimForAccount(db, userId);
+  } catch (error) {
+    console.error("[claim] failed at sign-in:", error instanceof Error ? error.name : "error");
+  }
+}
 
 export function createAuth(db: DB) {
   const base = appUrl();
@@ -106,6 +116,9 @@ export function createAuth(db: DB) {
     // from the form or from Google would fail the whole sign-up. Cut by code point, as SQLite's length() counts.
     databaseHooks: {
       user: { create: { before: async (user) => ({ data: { ...user, name: [...(user.name ?? "")].slice(0, NAME_MAX).join("") } }) } },
+      // Each sign-in gives a verified account the applications and imported record that reached the database after
+      // it was made (audit A-08); the sign-up triggers only see an account being made or verified.
+      session: { create: { after: async (session) => claimAtSignIn(db, session.userId) } },
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {

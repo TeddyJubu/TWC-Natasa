@@ -317,14 +317,15 @@ describe("robots.txt", () => {
   const rules = () => robots().split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean);
   const values = (field: string) => rules().filter((l) => l.startsWith(`${field}:`)).map((l) => l.slice(field.length + 1).trim());
 
-  it("disallows the showcase, personal links, the API, server functions and the private media buckets", () => {
-    expect(values("Disallow").sort()).toEqual(["/_serverFn/", "/api/", "/colors", "/components", "/media/avatars/", "/media/feed/", "/review", "/spotlight", "/typography"]);
+  it("disallows the showcase, the API, server functions and the private media buckets", () => {
+    expect(values("Disallow").sort()).toEqual(["/_serverFn/", "/api/", "/colors", "/components", "/media/avatars/", "/media/feed/", "/typography"]);
     expect(values("Allow")).toEqual(["/"]);
   });
 
   it("keeps public portraits, neighborhood logos and the signed-in pages' noindex header reachable", () => {
     // A Disallow would hide the signed-in pages' X-Robots-Tag: noindex (security-headers.ts) from crawlers.
-    for (const path of ["/media/public/", "/media/neighborhood-logos/", "/account", "/directory", "/feed", "/admin"]) {
+    // The same holds for the personal links' pages, /review and /spotlight, which answer the header themselves.
+    for (const path of ["/media/public/", "/media/neighborhood-logos/", "/account", "/directory", "/feed", "/admin", "/review", "/spotlight"]) {
       expect(values("Disallow").some((d) => path.startsWith(d))).toBe(false);
     }
   });
