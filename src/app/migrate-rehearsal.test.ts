@@ -41,9 +41,21 @@ describe("scripts/migrate-rehearsal.ts", { timeout: 30_000 }, () => {
     const path = older(readMigrations().length - 2);
     const r = rehearse(path);
     expect(r.status, r.out).toBe(0);
-    expect(r.out.trim()).toBe(`[rehearsal] migrations ran on the copy: user_version ${readMigrations().length}`);
+    expect(r.out.trim()).toBe(`[rehearsal] migrations ran on the copy: user_version ${readMigrations().length - 2} -> ${readMigrations().length}`);
     expect(r.out).not.toContain("ada@example.com");
     expect(version(path)).toBe(readMigrations().length);
+  });
+
+  it("says nothing ran when the copy is already at this code's version, or newer (a rollback)", () => {
+    const path = older(readMigrations().length);
+    expect(rehearse(path).out.trim()).toBe(`[rehearsal] nothing to run on the copy: user_version ${readMigrations().length}`);
+    const db = new DatabaseSync(path);
+    db.exec(`pragma user_version = ${readMigrations().length + 1}`);
+    db.close();
+    const r = rehearse(path);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain(`[rehearsal] nothing to run on the copy: user_version ${readMigrations().length + 1}`);
+    expect(version(path)).toBe(readMigrations().length + 1);
   });
 
   it("fails, running nothing, when the copy's ledger says an applied file changed", () => {

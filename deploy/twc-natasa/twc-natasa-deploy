@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Deploys GitHub main as a release: runs every 5 min (twc-natasa-deploy.timer).
-# The checkout /opt/twc-natasa is fetched and fast-forwarded; the commit is exported into its own folder,
-# /opt/twc-natasa-releases/<sha>, and the gate runs there: frozen install -> typecheck -> tests -> build. A failing gate
-# leaves the running site alone. Install and build get a second try after a pause (a registry hiccup or a killed worker
+# The checkout /opt/twc-natasa is fetched and fast-forwarded; the commit is checked out as a worktree in its own
+# folder, /opt/twc-natasa-releases/<sha>, and the gate runs there: frozen install -> typecheck -> tests -> build.
+# A failing gate leaves the running site alone. Install and build get a second try after a pause (a registry hiccup or a killed worker
 # is not the commit's fault). Then: a database snapshot, the new release's migrations rehearsed on a copy of it, the
 # previous release's recent assets copied in (an open tab still loads its chunks), the `current` link switched, one
 # restart, and a smoke (health, the /join page with its nonce and one asset, the contact form's post). A failed smoke
@@ -10,7 +10,7 @@
 # A failed deploy emails the admins the commit and the failing step (twc-natasa-alert), once per commit.
 #
 # The TWC_* settings exist for the tests (src/app/deploy-scripts.test.ts), which point every path into a scratch
-# folder and put fake git, bun, node, tar, systemctl and curl on TWC_PATH. The timer's unit sets none of them.
+# folder and put fake git, bun, node, systemctl and curl on TWC_PATH. The timer's unit sets none of them.
 set -Eeuo pipefail
 export PATH=${TWC_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
 
@@ -70,7 +70,7 @@ deployed_sha="$(sed -n 1p "$DEPLOYED_SHA_FILE" 2>/dev/null || true)"
 # One heavy job at a time on this small VPS (README: "Adding a project to the VPS").
 exec 8>"$LOCK_DIR/vps-heavy.lock"; flock -w 900 8 || { echo "VPS busy, trying again next run"; exit 0; }
 
-restarted= rolled_back= previous=
+restarted= rolled_back= previous= release=
 # Marks the commit failed and emails the admins; an email that doesn't go out is logged and never hides the failure.
 fail() {
   local site="The running site was not touched: it still serves the last good deploy."
@@ -84,6 +84,11 @@ site may be down: README \"Rollback\"."
   fi
   echo "$remote_sha" > "$FAILED_SHA_FILE"
   echo "deploy of $remote_sha FAILED at: $1" >&2
+  # The copy of the live database and a release that will never run are not kept.
+  rm -f "$STATE_DIR"/rehearsal.db*
+  if [[ -n $release && $(readlink "$RELEASES/current" || true) != "$release" ]]; then
+    rm -rf "$release"; git -C "$REPO" worktree prune || true
+  fi
   "$ALERT" "Deploy of ${remote_sha:0:7} failed: $1" <<EOF || echo "the failure email did not go out" >&2
 The deploy of commit $remote_sha failed on $(hostname).
 https://github.com/teddyjubu/twc-natasa/commit/$remote_sha
@@ -116,19 +121,23 @@ readable() { chgrp -R www-data "$1"; chmod -R g+rX,o-rwx "$1"; }
 git merge --ff-only "origin/$BRANCH"
 readable "$REPO"
 
-# The release: the commit's files only (no .git, nothing left over from an older build), gated where it will run.
+# The release: a worktree of the checkout at the commit (the tests read the commit's file list through git), with
+# nothing left over from an older build, gated where it will run. A release that fails is removed (fail, above).
 mkdir -p "$RELEASES"; chgrp www-data "$RELEASES"; chmod 750 "$RELEASES"
-release="$RELEASES/$remote_sha" building="$RELEASES/.building-$remote_sha"
-rm -rf "$building"; mkdir "$building"
-git archive --format=tar "$remote_sha" | tar -x -C "$building"
-cd "$building"
+release="$RELEASES/$remote_sha"
+# Already running (the deployed-sha file was lost): never rebuild the folder the site runs from.
+if [[ "$(readlink "$RELEASES/current" || true)" == "$release" ]]; then
+  echo "$remote_sha" > "$DEPLOYED_SHA_FILE"; echo "already running $remote_sha"; exit 0
+fi
+rm -rf "$release"; git worktree prune
+git worktree add --detach "$release" "$remote_sha"
+cd "$release"
 twice bun install --frozen-lockfile
 bun run typecheck
 bun run test
 twice bun run build
 ls -1 dist/client/assets > dist/client/.release-assets
 cd "$REPO"
-rm -rf "$release"; mv "$building" "$release"
 readable "$release"
 
 # Migrations run when the server starts, so snapshot the database first (keep the newest 20), then run this release's
@@ -155,7 +164,9 @@ if [[ -n $previous ]]; then
     sed 's|^|./|' "$previous/dist/client/.release-assets" 2>/dev/null || true
     (cd "$previous/dist/client/assets" && find . -maxdepth 1 -type f -mmin "-$KEEP_ASSETS_MIN")
   } | sort -u | while read -r f; do
-    [[ -f $previous/dist/client/assets/$f && ! -e $release/dist/client/assets/$f ]] && cp -p "$previous/dist/client/assets/$f" "$release/dist/client/assets/$f"
+    if [[ -f $previous/dist/client/assets/$f && ! -e $release/dist/client/assets/$f ]]; then
+      cp -p "$previous/dist/client/assets/$f" "$release/dist/client/assets/$f"
+    fi
   done
   readable "$release/dist/client/assets"
 fi
@@ -172,10 +183,11 @@ switch() {
 # Run as "$(smoke)": a subshell, which would otherwise inherit the ERR trap and report a failed check as the deploy's.
 smoke() {
   trap - ERR
-  local i page asset
+  local i page asset deadline=$((SECONDS + 30))
+  # 30 s by the clock, and never more than 30 tries.
   for i in $(seq 1 30); do
-    [[ "$(curl --max-time 5 -s -o /dev/null -w '%{http_code}' "$APP/healthz" || true)" == 200 ]] && break
-    [[ $i == 30 ]] && { echo "GET /healthz did not answer 200 within 30 s"; return 1; }
+    [[ "$(curl --max-time 2 -s -o /dev/null -w '%{http_code}' "$APP/healthz" || true)" == 200 ]] && break
+    [[ $i == 30 || $SECONDS -ge $deadline ]] && { echo "GET /healthz did not answer 200 within 30 s"; return 1; }
     sleep 1
   done
   page="$(curl --max-time 10 -sf "$APP/join")" || { echo "GET /join did not answer 200"; return 1; }
@@ -195,17 +207,24 @@ if problem="$(smoke)"; then
   echo "$remote_sha" > "$DEPLOYED_SHA_FILE"; echo "deployed $remote_sha"
   # Keep this release and the previous one; older ones go (their assets live on in the copies above).
   for old in "$RELEASES"/*; do
-    [[ ${old##*/} =~ ^[0-9a-f]{40}$ && ! -L $old && $old != "$release" && $old != "$previous" ]] && rm -rf "$old"
+    if [[ ${old##*/} =~ ^[0-9a-f]{40}$ && ! -L $old && $old != "$release" && $old != "$previous" ]]; then rm -rf "$old"; fi
   done
+  git worktree prune || true
   exit 0
 fi
 trap - ERR
 echo "smoke failed: $problem" >&2
 systemctl --no-pager --full status twc-natasa.service >&2 || true
+# Each step is guarded: whatever happens here, the commit is marked failed and the email goes out (fail, below).
+# A crash loop may have used up the unit's start limit (50-alert.conf), which would refuse the restart: reset it.
 if [[ -n $previous ]]; then
-  switch "$previous"
-  systemctl restart twc-natasa.service || true
-  if back="$(smoke)"; then rolled_back=1; else echo "the previous release failed its smoke too: $back" >&2; fi
+  if switch "$previous"; then
+    systemctl reset-failed twc-natasa.service || true
+    systemctl restart twc-natasa.service || true
+    if back="$(smoke)"; then rolled_back=1; else echo "the previous release failed its smoke too: $back" >&2; fi
+  else
+    echo "switching the link back to $previous failed" >&2
+  fi
 fi
 fail "smoke ($problem)"
 exit 1
