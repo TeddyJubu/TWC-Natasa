@@ -6,16 +6,20 @@
 
 type Env = Record<string, string | undefined>;
 
+/** The other name of the same loopback address, which a browser treats as another origin. */
+const LOOPBACK: Readonly<Record<string, string>> = { localhost: "127.0.0.1", "127.0.0.1": "localhost" };
+
 /** Outside production, APP_URL's default: the dev server. */
 const DEV_URL = "http://localhost:8080";
 
 /** APP_URL without a trailing slash, or the dev server's address when it is unset. */
 export const appUrl = (env: Env = process.env) => (env.APP_URL || DEV_URL).replace(/\/+$/, "");
 
-/** APP_URL's origin, or null when it is no URL. */
+/** APP_URL's origin, or null when it is no http(s) URL (an opaque one's origin is the string "null"). */
 export function appOrigin(env: Env = process.env): string | null {
   try {
-    return new URL(appUrl(env)).origin;
+    const url = new URL(appUrl(env));
+    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : null;
   } catch {
     return null;
   }
@@ -29,5 +33,8 @@ export function trustedOrigins(env: Env = process.env): string[] {
   const origin = appOrigin(env);
   if (env.NODE_ENV === "production") return origin ? [origin] : [];
   const base = origin ?? DEV_URL;
-  return [...new Set([base, base.replace("//127.0.0.1", "//localhost"), base.replace("//localhost", "//127.0.0.1"), DEV_URL])];
+  const url = new URL(base);
+  const loopback = LOOPBACK[url.hostname];
+  if (loopback) url.hostname = loopback;
+  return [...new Set([base, url.origin, DEV_URL])];
 }

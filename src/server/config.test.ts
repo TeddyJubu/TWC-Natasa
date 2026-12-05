@@ -18,4 +18,17 @@ describe("the site's origin (APP_URL)", () => {
     expect(trustedOrigins({ APP_URL: "http://127.0.0.1:8788" })).toEqual(["http://127.0.0.1:8788", "http://localhost:8788", "http://localhost:8080"]);
     expect(trustedOrigins({})).toEqual(["http://localhost:8080", "http://127.0.0.1:8080"]);
   });
+
+  it("names no origin for a URL that has none, so a request's `Origin: null` is never trusted", () => {
+    for (const APP_URL of ["data:text/html,hi", "file:///tmp/x", "javascript:alert(1)"]) {
+      expect(appOrigin({ APP_URL })).toBeNull();
+      expect(trustedOrigins({ APP_URL })).not.toContain("null");
+      expect(trustedOrigins({ NODE_ENV: "production", APP_URL })).toEqual([]);
+    }
+  });
+
+  it("gives the other loopback name only to a loopback host, never to a lookalike", () => {
+    expect(trustedOrigins({ APP_URL: "https://localhost.example" })).toEqual(["https://localhost.example", "http://localhost:8080"]);
+    expect(trustedOrigins({ APP_URL: "http://127.0.0.1.nip.test:3000" })).toEqual(["http://127.0.0.1.nip.test:3000", "http://localhost:8080"]);
+  });
 });
