@@ -1,0 +1,457 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openDb, type DB } from "@/server/db";
+import type { Ctx } from "@/server/context.server";
+import { clearCalCache } from "@/features/cal/cal.server";
+import { saveAdminForm } from "@/features/forms/forms.server";
+import { COPY_FIELDS } from "@/features/form-copy/manifest";
+import { CARDS, refuseOtherKeys } from "./cards.server";
+import { EVE_OPERATIONS } from "./catalog.server";
+import { CARD_CHANGED, decideProposal, listProposals, propose } from "./eve.server";
+
+// Audit A-11: the confirm card showed the model's keys and one name guessed from them. Each write now has a card read
+// from the database or the calendar: what it acts on, what is stored now and what it becomes, and whom it emails.
+
+const { send } = vi.hoisted(() => ({ send: vi.fn() }));
+vi.mock("@/server/email", async (original) => ({ ...(await original<typeof import("@/server/email")>()), sendEmail: send }));
+
+const ADMIN = "00000000-0000-4000-8000-00000000000a";
+const ROSA = "00000000-0000-4000-8000-00000000000c";
+const PIA = "00000000-0000-4000-8000-00000000000d";
+const APP = "10000000-0000-4000-8000-000000000001";
+const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+
+let db: DB;
+let event: Record<string, unknown>;
+const ctx = (): Ctx => ({ db, actor: { id: ADMIN, email: "admin@x.test" } });
+const insert = (sql: string, ...values: (string | number | null)[]) => (db.prepare(`${sql} returning id`).get(...values) as { id: string }).id;
+/** The card an admin would see for one proposed change. */
+const stored = () => JSON.stringify((db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name <> 'eve_proposals' order by name").all() as { name: string }[])
+  .map(({ name }) => [name, db.prepare(`select * from "${name}"`).all()]));
+/** The card an admin would see for one proposed change. Making it, rehearsal included, leaves every table as it was. */
+const cardFor = async (operation: string, input: unknown) => {
+  const before = stored();
+  await propose(ctx(), operation, input);
+  const cards = await listProposals(ctx());
+  expect(stored()).toBe(before);
+  return cards[cards.length - 1];
+};
+const leftover = (operation: string, input: unknown) => {
+  const id = crypto.randomUUID();
+  db.prepare("insert into eve_proposals (id, actor_id, operation, input, expires_at) values (?, ?, ?, ?, ?)").run(id, ADMIN, operation, JSON.stringify(input), future(0.001));
+  return id;
+};
+
+beforeEach(() => {
+  send.mockReset().mockResolvedValue({ sent: true });
+  vi.stubEnv("CAL_API_KEY", "secret-test-key");
+  vi.stubEnv("CAL_API_URL", "http://cal.test");
+  vi.stubEnv("APP_URL", "https://club.test");
+  clearCalCache();
+  db = openDb(":memory:");
+  const now = new Date().toISOString();
+  for (const [id, email] of [[ADMIN, "admin@x.test"], [ROSA, "rosa@x.test"], [PIA, "pia@x.test"]]) {
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'X', ?, 1, ?, ?)`).run(id, email, now, now);
+  }
+  db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+  db.prepare("update profiles set full_name = 'Rosa Member', status = 'approved', neighborhood = null where id = ?").run(ROSA);
+  db.prepare("update profiles set full_name = 'Pia Pending' where id = ?").run(PIA);
+  db.prepare("insert into applications (id, user_id, email, full_name, answers, status) values (?, ?, 'pia.applies@x.test', 'Pia Applicant', '{}', 'pending')").run(APP, PIA);
+  event = {
+    uid: "e1", slug: "supper", title: "Supper club", description: null, category: null, coverImageUrl: null, startTime: "2099-03-05T23:00:00.000Z", endTime: "2099-03-06T01:00:00.000Z",
+    timeZone: "America/New_York", location: "The loft", capacity: 10, status: "SCHEDULED", host: { name: "Host", username: "twc" }, goingCount: 2, maybeCount: 0, spotsLeft: 8, attendees: [], hidden: false,
+  };
+  db.prepare("insert into event_waitlist (event_uid, email, name) values ('e1', 'dee@x.test', 'Dee')").run();
+  vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+    const url = new URL(String(input));
+    const ok = (data: unknown) => Response.json({ status: "success", data });
+    if (url.pathname.endsWith("/me")) return ok({ username: "twc", name: "TWC" });
+    if (url.pathname.includes("event-types")) return ok([{ id: 7, slug: "intro-call", title: "Intro call", description: "A first chat", lengthInMinutes: 30, seats: { seatsPerTimeSlot: 4, showAttendeeInfo: true, showAvailabilityCount: true } }]);
+    if (url.pathname.endsWith("/rsvps")) return ok([
+      { uid: "r1", name: "Ana Diaz", email: "Ana@X.test", status: "GOING", plusOnes: 1, note: null, createdAt: "", updatedAt: "" },
+      { uid: "r2", name: "Bea", email: "bea@x.test", status: "MAYBE", plusOnes: 0, note: "Nut allergy", createdAt: "", updatedAt: "" },
+      { uid: "r3", name: "Cy", email: "cy@x.test", status: "NOT_GOING", plusOnes: 0, note: null, createdAt: "", updatedAt: "" },
+    ]);
+    if (url.pathname.endsWith("/nope")) return new Response("{}", { status: 404 });
+    return ok(event);
+  }));
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); clearCalCache(); });
+
+describe("every write has a card", () => {
+  it("one per write in the catalogue, and none for anything else", () => {
+    const writes = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.kind === "write").map(([name]) => name).sort();
+    expect(Object.keys(CARDS).sort()).toEqual(writes);
+    for (const name of writes) expect(EVE_OPERATIONS[name]).toMatchObject({ keys: expect.any(Array), describe: expect.any(Function) });
+  });
+});
+
+describe("people", () => {
+  it("a status change names the application or the member, the status now and after, and that no email goes", async () => {
+    expect(await cardFor("review_application", { id: APP, status: "approved" })).toMatchObject({
+      target: "Application from Pia Applicant <pia.applies@x.test>", emails: null,
+      // The decision reaches her profile too, while it is pending.
+      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her membership, Pia Pending <pia@x.test>", before: "pending", after: "approved" }],
+      notes: ["No email is sent by this change.", "Her profile’s blank fields are filled from this application, as a private draft."],
+    });
+    expect(await cardFor("set_member_status", { id: PIA, status: "declined" })).toMatchObject({
+      target: "Member: Pia Pending <pia@x.test>",
+      rows: [{ label: "Status", before: "pending", after: "declined" }, { label: "Her newest application, from Pia Applicant <pia.applies@x.test>", before: "pending", after: "declined" }],
+      notes: ["No email is sent by this change."],
+    });
+    expect((await cardFor("set_member_status", { id: ROSA, status: "approved" })).notes).toEqual(["She already has this status: nothing changes."]);
+  });
+
+  it("an approval promises the profile draft only when the write makes one, and names where it comes from", async () => {
+    const approve = async () => (await cardFor("review_application", { id: APP, status: "approved" })).notes;
+    expect((await cardFor("set_member_status", { id: PIA, status: "approved" })).notes).toEqual([
+      "No email is sent by this change.", "Her profile’s blank fields are filled from her newest application, as a private draft.",
+    ]);
+    // A directory choice she saved while pending takes effect with the approval: what is copied is then not private.
+    db.prepare("update profiles set directory_visible = 1 where id = ?").run(PIA);
+    expect(await approve()).toEqual(["No email is sent by this change.", "Her profile’s blank fields are filled from this application. She chose to be listed in the directory, so members see them once she is approved."]);
+    db.prepare("update profiles set directory_visible = 0 where id = ?").run(PIA);
+    // A newer application of hers that is already approved is the one the draft is read from.
+    db.prepare("insert into applications (id, user_id, email, full_name, answers, status, created_at) values ('10000000-0000-4000-8000-000000000002', ?, 'pia.again@x.test', 'Pia Again', '{}', 'approved', ?)").run(PIA, future(1));
+    expect(await approve()).toEqual(["No email is sent by this change.", "Her profile’s blank fields are filled from her newest approved application, not this one, as a private draft."]);
+    // The draft is made once: a profile that has had it gets nothing more, and the card says nothing of one.
+    db.prepare("update profiles set application_draft_at = ? where id = ?").run(future(0), PIA);
+    expect(await approve()).toEqual(["No email is sent by this change."]);
+    expect(await cardFor("set_member_status", { id: PIA, status: "approved" })).toMatchObject({
+      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her newest application, from Pia Again <pia.again@x.test>", before: "approved", after: "approved" }],
+      notes: ["No email is sent by this change."],
+    });
+    // Both, as the approval itself then behaves.
+    const nameAfterApproval = () => {
+      EVE_OPERATIONS.review_application.run(ctx(), { id: APP, status: "approved" });
+      return (db.prepare("select full_name from profiles where id = ?").get(PIA) as { full_name: string }).full_name;
+    };
+    db.prepare("update profiles set full_name = '' where id = ?").run(PIA);
+    expect(nameAfterApproval()).toBe("");
+    db.prepare("update profiles set application_draft_at = null where id = ?").run(PIA);
+    db.prepare("update applications set status = 'pending' where id = ?").run(APP);
+    db.prepare("update profiles set status = 'pending' where id = ?").run(PIA);
+    expect(nameAfterApproval()).toBe("Pia Again");
+  });
+
+  it("decline and email names the address the email really goes to", async () => {
+    const forMember = await cardFor("decline_and_email", { kind: "member", id: PIA });
+    expect(forMember).toMatchObject({ target: "Member: Pia Pending <pia@x.test>", emails: "Pia Applicant <pia.applies@x.test>: the decline email" });
+    const forApplication = await cardFor("decline_and_email", { kind: "application", id: APP });
+    expect(forApplication.emails).toBe("Pia Applicant <pia.applies@x.test>: the decline email");
+    await decideProposal(ctx(), forMember.id, "confirm", forMember.seen);
+    expect(send.mock.calls.map((c) => c[0].to)).toEqual(["pia.applies@x.test"]);
+    expect(await cardFor("decline_and_email", { kind: "member", id: PIA })).toMatchObject({ emails: "", notes: ["Already declined: nothing changes and nobody is emailed."] });
+  });
+
+  it("the welcome email names its reader, or says that nothing is sent", async () => {
+    expect(await cardFor("send_approval_email", { applicationId: APP })).toMatchObject({ emails: "", notes: ["This application isn’t approved, so no email is sent."] });
+    db.prepare("update applications set status = 'approved' where id = ?").run(APP);
+    expect((await cardFor("send_approval_email", { applicationId: APP })).emails).toBe("Pia Applicant <pia.applies@x.test>: the welcome email, with a link to create her account");
+  });
+
+  it("a neighborhood change shows the one she has and the one she gets", async () => {
+    const name = (db.prepare("select name from neighborhoods order by sort_order limit 1").get() as { name: string }).name;
+    expect(await cardFor("set_member_neighborhood", { id: ROSA, neighborhood: name })).toMatchObject({ target: "Member: Rosa Member <rosa@x.test>", rows: [{ label: "Neighborhood", before: "None", after: name }] });
+    await expect(propose(ctx(), "set_member_neighborhood", { id: ROSA, neighborhood: "Atlantis" })).rejects.toThrow(/neighborhood/);
+  });
+
+  it("the two-id note: a note sent with a member and an application is refused, never shown for one and stored on the other", async () => {
+    await expect(propose(ctx(), "add_note", { memberId: ROSA, applicationId: APP, body: "About Rosa" })).rejects.toThrow("Name an application or a member, not both.");
+    await expect(propose(ctx(), "add_logged_action", { memberId: ROSA, applicationId: APP, kind: "call", actionDate: "2026-12-01" })).rejects.toThrow("Name an application or a member, not both.");
+    expect(await listProposals(ctx())).toEqual([]);
+    // One left from before this rule can't be shown and can't be confirmed into the database.
+    const old = leftover("add_note", { memberId: ROSA, applicationId: APP, body: "About Rosa" });
+    expect((await listProposals(ctx()))[0]).toMatchObject({ id: old, target: null, rows: [], problem: "Name an application or a member, not both." });
+    await expect(decideProposal(ctx(), old, "confirm")).rejects.toThrow("This change can’t be confirmed: Name an application or a member, not both.");
+    expect(db.prepare("select count(*) as n from admin_notes").get()).toEqual({ n: 0 });
+  });
+
+  it("a note shows who it is about and its whole text; deleting one shows what goes", async () => {
+    const long = "A long note. ".repeat(80).trim();
+    expect(await cardFor("add_note", { applicationId: APP, body: long })).toMatchObject({ target: "Application from Pia Applicant <pia.applies@x.test>", rows: [{ label: "Note", after: long }] });
+    expect((await cardFor("add_note", { memberId: ROSA, body: "Met at the salon" })).target).toBe("Member: Rosa Member <rosa@x.test>");
+    const note = insert("insert into admin_notes (member_id, author_id, body) values (?, ?, 'Met at the salon')", ROSA, ADMIN);
+    expect(await cardFor("delete_note", { id: note })).toMatchObject({ target: "Member: Rosa Member <rosa@x.test>", rows: [{ label: "Note", before: "Met at the salon", after: "Deleted" }], destructive: true });
+    await expect(propose(ctx(), "delete_note", { id: "nope" })).rejects.toThrow("That note wasn’t found.");
+  });
+
+  it("logged actions: adding, editing, removing and restoring each show the action itself", async () => {
+    expect(await cardFor("add_logged_action", { memberId: ROSA, kind: "headshot_done", actionDate: "2026-12-01", note: "At the studio" })).toMatchObject({
+      target: "Member: Rosa Member <rosa@x.test>", rows: [{ label: "Action", after: "headshot done" }, { label: "Date", after: "2026-12-01" }, { label: "Note", after: "At the studio" }],
+    });
+    const id = insert("insert into logged_actions (application_id, author_id, kind, action_date, note) values (?, ?, 'call', '2026-11-20', 'Rang her')", APP, ADMIN);
+    expect(await cardFor("edit_logged_action", { id, kind: "meeting", actionDate: "2026-11-21", note: "" })).toMatchObject({
+      target: "Application from Pia Applicant <pia.applies@x.test>",
+      rows: [{ label: "Action", before: "call", after: "meeting" }, { label: "Date", before: "2026-11-20", after: "2026-11-21" }, { label: "Note", before: "Rang her", after: "None" }],
+    });
+    expect((await cardFor("remove_logged_action", { id })).rows).toEqual([{ label: "Logged action", before: "call on 2026-11-20: Rang her", after: "Removed" }]);
+    await expect(propose(ctx(), "restore_logged_action", { id })).rejects.toThrow("Nothing changed.");
+    db.prepare("update logged_actions set removed_at = '2026-11-22T00:00:00.000Z' where id = ?").run(id);
+    expect((await cardFor("restore_logged_action", { id })).rows).toEqual([{ label: "Logged action", before: "Removed", after: "call on 2026-11-20: Rang her" }]);
+  });
+
+  it("personal links: which kind, whose, and what happens to the one she has", async () => {
+    expect(await cardFor("mint_personal_link", { member_id: ROSA, purpose: "spotlight" })).toMatchObject({
+      target: "Member: Rosa Member <rosa@x.test>", rows: [{ label: "New link", after: "Weekly Spotlight form" }], notes: ["The link is shown to you once. Nothing is emailed: you send it to her."],
+    });
+    await expect(propose(ctx(), "mint_personal_link", { member_id: PIA })).rejects.toThrow("Personal links are for approved members.");
+    expect((await cardFor("revoke_personal_link", { member_id: ROSA })).notes).toEqual(["She has no unused link of this kind: nothing changes."]);
+    db.prepare("insert into member_links (member_id, purpose, token_hash, created_by, created_at, expires_at) values (?, 'review', ?, ?, ?, ?)").run(ROSA, "a".repeat(64), ADMIN, future(-1), future(5));
+    expect((await cardFor("revoke_personal_link", { member_id: ROSA })).rows).toEqual([{ label: "Member review form", before: "1 unused link", after: "No unused link" }]);
+    expect((await cardFor("mint_personal_link", { member_id: ROSA })).notes[0]).toBe("Her unused link of this kind stops working.");
+  });
+
+  it("a member review, an inbox message and a headshot request are named by whose they are", async () => {
+    const link = insert("insert into member_links (member_id, purpose, token_hash, created_by, created_at, expires_at) values (?, 'review', ?, ?, ?, ?)", ROSA, "b".repeat(64), ADMIN, future(-1), future(5));
+    const review = insert("insert into member_reviews (link_id, member_id, answers, form_version) values (?, ?, '{}', 1)", link, ROSA);
+    expect(await cardFor("mark_review_done", { id: review })).toMatchObject({ target: "Member: Rosa Member <rosa@x.test>", notes: ["Her profile isn’t changed by this."], rows: [{ before: "new", after: "done" }] });
+    const message = insert("insert into inbox_messages (kind, name, email, topic, message) values ('contact', 'Vera Visitor', 'vera@x.test', 'General', 'Do you have room in March?')");
+    expect(await cardFor("archive_message", { id: message })).toMatchObject({
+      target: expect.stringContaining("Message (contact) from Vera Visitor <vera@x.test>"), rows: [{ label: "Status", before: "new", after: "archived" }, { label: "Message", after: "Do you have room in March?" }],
+    });
+    const booking = insert("insert into headshot_bookings (user_id, preferred_date, preferred_time) values (?, '2026-12-20', 'morning')", ROSA);
+    expect(await cardFor("set_headshot_request", { id: booking, status: "confirmed" })).toMatchObject({
+      target: "Headshot request from Rosa Member <rosa@x.test>, 2026-12-20 morning", rows: [{ label: "Status", before: "requested", after: "confirmed" }], notes: ["No email is sent by this change."],
+    });
+  });
+});
+
+describe("neighborhoods", () => {
+  it("a new one shows what is created; a change shows each value now and after, with the defaults for what was left out", async () => {
+    expect((await cardFor("create_neighborhood", { slug: "red-hook", name: "Red Hook", color: "#aa3311", sort_order: 9 })).rows).toEqual([
+      { label: "Name", after: "Red Hook" }, { label: "Web address", after: "/neighborhoods/red-hook" }, { label: "Colour", after: "#aa3311" }, { label: "Order", after: "9" },
+    ]);
+    const hood = db.prepare("select slug, name, color, sort_order from neighborhoods where sort_order > 0 order by sort_order limit 1").get() as { slug: string; name: string; color: string; sort_order: number };
+    db.prepare("update profiles set neighborhood = ? where id = ?").run(hood.name, ROSA);
+    db.prepare("update neighborhoods set active = 0 where slug = ?").run(hood.slug);
+    // A rename that left out the order and "active": the card shows the order going to 0 and the neighborhood coming back.
+    expect(await cardFor("update_neighborhood", { slug: hood.slug, name: "Renamed", color: hood.color })).toMatchObject({
+      target: `Neighborhood: ${hood.name} (/neighborhoods/${hood.slug})`,
+      rows: [
+        { label: "Name", before: hood.name, after: "Renamed" }, { label: "Colour", before: hood.color, after: hood.color },
+        { label: "Order", before: String(hood.sort_order), after: "0" }, { label: "Active", before: "No", after: "Yes" },
+      ],
+      notes: ["1 member profile and the events filed under it follow the new name."],
+    });
+    await expect(propose(ctx(), "update_neighborhood", { slug: "nowhere", name: "X", color: "#000000" })).rejects.toThrow("We couldn’t find that neighborhood.");
+  });
+});
+
+describe("events and appointments", () => {
+  it("cancelling shows the event's title, date and place, and how many people are emailed", async () => {
+    const shown = await cardFor("cancel_event", { uid: "e1" });
+    expect(shown).toMatchObject({
+      target: expect.stringMatching(/^Supper club, .*2099.*, The loft$/), rows: [{ label: "Status", before: "Scheduled", after: "Cancelled" }],
+      emails: "3 people: everyone Going or Maybe, and everyone on its waitlist", notes: ["Its waitlist is cleared."], destructive: true,
+    });
+    // The count is the one the cancel then emails.
+    expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(send.mock.calls.map((c) => c[0].to).sort()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+  });
+
+  it("a cancel emails only the list its card showed: a guest who answers at the last moment stops it", async () => {
+    const shown = await cardFor("cancel_event", { uid: "e1" });
+    expect(shown.emails).toMatch(/^3 people/);
+    // Confirm reads the card again (still three), then the cancel itself reads who is on the event: by then, four.
+    const calls: string[] = [];
+    const cal = globalThis.fetch;
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      calls.push(`${init?.method ?? "GET"} ${url.pathname}`);
+      if (url.pathname.endsWith("/rsvps") && ++reads > 1) {
+        return Response.json({ status: "success", data: [
+          { uid: "r1", name: "Ana Diaz", email: "ana@x.test", status: "GOING", plusOnes: 1, note: null, createdAt: "", updatedAt: "" },
+          { uid: "r2", name: "Bea", email: "bea@x.test", status: "MAYBE", plusOnes: 0, note: null, createdAt: "", updatedAt: "" },
+          { uid: "r4", name: "Flo", email: "flo@x.test", status: "GOING", plusOnes: 0, note: null, createdAt: "", updatedAt: "" },
+        ] });
+      }
+      return cal(input, init);
+    }));
+    await expect(decideProposal(ctx(), shown.id, "confirm", shown.seen)).rejects.toThrow(CARD_CHANGED);
+    expect(reads).toBe(2);
+    expect(calls.filter((call) => call.startsWith("POST"))).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+    expect(db.prepare("select count(*) as n from event_waitlist").get()).toEqual({ n: 1 });
+    // It waits with the card for four, and runs when she confirms that one.
+    const again = (await listProposals(ctx()))[0];
+    expect(again).toMatchObject({ id: shown.id, emails: expect.stringMatching(/^4 people/) });
+    expect(await decideProposal(ctx(), shown.id, "confirm", again.seen)).toMatchObject({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(send.mock.calls.map((c) => c[0].to).sort()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test", "flo@x.test"]);
+  });
+
+  it("cancelling an ended or cancelled event says nobody is emailed, and an unknown one gets no card", async () => {
+    event = { ...event, startTime: future(-2), endTime: future(-1.9) };
+    expect(await cardFor("cancel_event", { uid: "e1" })).toMatchObject({ emails: "", notes: ["It has ended: nobody is emailed.", "Its waitlist is cleared."] });
+    event = { ...event, status: "CANCELLED" };
+    expect((await cardFor("cancel_event", { uid: "e1" })).notes[0]).toBe("It is already cancelled: nobody is emailed.");
+    await expect(propose(ctx(), "cancel_event", { uid: "nope" })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("an RSVP shows the event, the guest, and the answer she has now", async () => {
+    expect(await cardFor("add_event_rsvp", { uid: "e1", rsvp: { name: "Ana Diaz", email: "ana@x.test", status: "NOT_GOING" } })).toMatchObject({
+      target: expect.stringMatching(/^Supper club, /),
+      rows: [{ label: "Guest", after: "Ana Diaz <ana@x.test>" }, { label: "Answer", before: "Going", after: "Can’t go" }, { label: "Plus-ones", before: "1", after: "0" }],
+      notes: ["She has already answered: this replaces her whole answer, her note and plus-ones included.", "If this frees a place while people are waiting, the admins are emailed."], notifies: true,
+    });
+    // The calendar keeps only what is sent: an answer changed without her note loses it, and the card shows that.
+    expect((await cardFor("add_event_rsvp", { uid: "e1", rsvp: { name: "Beatrice", email: "bea@x.test", status: "GOING" } })).rows).toEqual([
+      { label: "Guest", before: "Bea <bea@x.test>", after: "Beatrice <bea@x.test>" }, { label: "Answer", before: "Maybe", after: "Going" }, { label: "Plus-ones", before: "0", after: "0" },
+      { label: "Note", before: "Nut allergy", after: "None" },
+    ]);
+    expect((await cardFor("add_event_rsvp", { uid: "e1", rsvp: { name: "Bea", email: "bea@x.test", status: "GOING", note: "Nut allergy" } })).rows[3]).toEqual({ label: "Note", before: "Nut allergy", after: "Nut allergy" });
+    const fresh = await cardFor("add_event_rsvp", { uid: "e1", rsvp: { name: "New Guest", email: "new@x.test", status: "GOING", plusOnes: 2, note: "Vegetarian" } });
+    expect(fresh.rows).toEqual([{ label: "Guest", after: "New Guest <new@x.test>" }, { label: "Answer", after: "Going" }, { label: "Plus-ones", after: "2" }, { label: "Note", after: "Vegetarian" }]);
+    expect(fresh.notes).toEqual(["She hasn’t answered yet.", "Going takes her off the waitlist.", "If this frees a place while people are waiting, the admins are emailed."]);
+    await expect(propose(ctx(), "add_event_rsvp", { uid: "e1", rsvp: { name: "No Email", status: "GOING" } })).rejects.toThrow(/valid email/);
+  });
+
+  it("an appointment type shows each field now and after, so one that was left out is seen going to its default", async () => {
+    const shown = await cardFor("save_appointment_type", { eventType: { id: 7, title: "Intro call", slug: "intro-call", lengthInMinutes: 45 } });
+    expect(shown.target).toBe("Appointment type: Intro call");
+    expect(shown.rows).toEqual([
+      { label: "Title", before: "Intro call", after: "Intro call" }, { label: "Web address", before: "/book/intro-call", after: "/book/intro-call" },
+      { label: "Description", before: "A first chat", after: "None" }, { label: "Length", before: "30 minutes", after: "45 minutes" },
+      { label: "Seats", before: "4 seats per slot", after: "One booking per slot" }, { label: "Shows who else booked", before: "Yes", after: "No" },
+      { label: "Shows seats left", before: "Yes", after: "Yes" },
+    ]);
+    expect((await cardFor("save_appointment_type", { eventType: { title: "Office hours", lengthInMinutes: 20 } })).rows[0]).toEqual({ label: "Title", after: "Office hours" });
+    await expect(propose(ctx(), "save_appointment_type", { eventType: { id: 99, title: "Gone", lengthInMinutes: 20 } })).rejects.toThrow("That appointment type wasn’t found.");
+  });
+
+  it("a new event that wouldn't pass the form's own check gets no card", async () => {
+    await expect(propose(ctx(), "create_event", { event: { title: "Supper" } })).rejects.toThrow(/start/i);
+    expect((await cardFor("create_event", { business: "Club", event: { title: "Supper", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "link", capacity: 8 } })).rows)
+      .toEqual(expect.arrayContaining([{ label: "Who can see it", after: "Only people with its link (a draft)" }, { label: "Capacity", after: "8" }, { label: "Calendar", after: "Club" }, { label: "Place", after: "None" }]));
+  });
+});
+
+describe("forms and the feed", () => {
+  const form = () => saveAdminForm(ctx(), {
+    name: "Supper RSVP", slug: "supper-rsvp", closed_message: "We’re full.", open: false,
+    questions: [{ key: "name", type: "short", label: "Your name", required: true }, { key: "email", type: "email", label: "Email", required: true }],
+  }).id;
+
+  it("a new form shows its questions with their help and what its settings will be, with the defaults", async () => {
+    const day = { key: "pick", type: "radio", label: "Which day?", help: "We meet at 8.", choices: [{ value: "a", label: "Monday" }, { value: "b", label: "Friday" }] };
+    const shown = await cardFor("save_form", { name: "Coffee chat", slug: "coffee-chat", confirm: true, questions: [day, { key: "sure", type: "yesno", label: "Sure?", required: true }] });
+    expect(shown.rows).toEqual(expect.arrayContaining([
+      { label: "Name", after: "Coffee chat" }, { label: "Web address", after: "/f/coffee-chat" }, { label: "Open", after: "Yes" }, { label: "Answer limit", after: "No limit" },
+      { label: "Question 1", after: "Which day? (radio, optional): Monday / Friday" }, { label: "Question 1, help", after: "We meet at 8." },
+      { label: "Question 2", after: "Sure? (yesno, required): Yes / No" },
+    ]));
+    // Describing it stored nothing.
+    expect(db.prepare("select count(*) as n from custom_forms").get()).toEqual({ n: 0 });
+  });
+
+  it("a confirmation email is promised only to the people the form can write to", async () => {
+    const base = { name: "Poll", slug: "poll", confirm: true };
+    const anonymous = await cardFor("save_form", { ...base, questions: [{ key: "pick", type: "yesno", label: "Coming?" }] });
+    expect(anonymous).toMatchObject({ emails: null, notes: ["It asks for a confirmation email but has no email question, so nobody is sent one."] });
+    const optional = await cardFor("save_form", { ...base, questions: [{ key: "mail", type: "email", label: "Your email" }] });
+    expect(optional.emails).toBe("Everyone who gives an address in “Your email”: a confirmation that names the form");
+    const required = await cardFor("save_form", { ...base, questions: [{ key: "mail", type: "email", label: "Your email", required: true }] });
+    expect(required.emails).toBe("Everyone who answers it: a confirmation that names the form");
+    expect((await cardFor("save_form", { ...base, confirm: false, questions: [{ key: "mail", type: "email", label: "Your email" }] })).emails).toBeNull();
+  });
+
+  it("a new form the save would refuse gets no card", async () => {
+    const ask = (more: Record<string, unknown>) => propose(ctx(), "save_form", { name: "Coffee chat", slug: "coffee-chat", questions: [{ key: "name", type: "short", label: "Your name" }], ...more });
+    await expect(ask({ questions: [{ key: "pick", type: "choice", label: "Which day?", choices: [{ value: "a", label: "Monday" }] }] })).rejects.toThrow("Question 1 has an unknown type.");
+    await expect(ask({ questions: [{ key: "pick", type: "radio", label: "Which day?" }] })).rejects.toThrow(/needs 1 to 40 choices/);
+    await expect(ask({ opens_at: "2099-03-02T10:00:00.000Z", closes_at: "2099-03-01T10:00:00.000Z" })).rejects.toThrow("The closing time must come after the opening time.");
+    form();
+    await expect(ask({ slug: "supper-rsvp" })).rejects.toThrow("That slug is already taken.");
+    expect(await listProposals(ctx())).toEqual([]);
+    // One whose web address is taken while it waits can only be cancelled.
+    await ask({});
+    saveAdminForm(ctx(), { name: "Other", slug: "coffee-chat", questions: [{ key: "name", type: "short", label: "Your name" }] });
+    expect(await listProposals(ctx())).toMatchObject([{ problem: "That slug is already taken.", rows: [] }]);
+  });
+
+  it("opening, closing and deleting a form name it, with its answers", async () => {
+    const id = form();
+    db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values (?, 1, '{}', 'a@x.test'), (?, 1, '{}', 'b@x.test')").run(id, id);
+    expect(await cardFor("set_form_open", { id, open: true })).toMatchObject({
+      target: "Form: Supper RSVP (/f/supper-rsvp), 2 answers", rows: [{ label: "Open", before: "No", after: "Yes" }, { label: "Closed message", before: "We’re full.", after: "We’re full." }],
+    });
+    expect((await cardFor("set_form_open", { id, open: false, message: "" })).rows[1]).toEqual({ label: "Closed message", before: "We’re full.", after: "The default words" });
+    expect(await cardFor("delete_form", { id })).toMatchObject({ rows: [{ label: "Form", before: "Supper RSVP", after: "Deleted" }, { label: "Answers", before: "2", after: "Deleted" }], destructive: true });
+    await expect(propose(ctx(), "delete_form", { id: "aaaaaaaa" })).rejects.toThrow("Invalid form.");
+  });
+
+  it("Join and Review, and a built-in form's wording, show what is there now", async () => {
+    expect(await cardFor("set_membership_form_open", { kind: "application", open: false, message: "Back in spring." })).toMatchObject({
+      target: "The Join form (/join)", rows: [{ label: "Open", before: "Yes", after: "No" }, { label: "Closed message", before: "The default words", after: "Back in spring." }],
+    });
+    const { COPY_FIELDS } = await import("@/features/form-copy/manifest");
+    const [first, second] = COPY_FIELDS.contact.map((f) => f.text);
+    db.prepare("insert into form_copy (form, original, value, updated_by, updated_at) values ('contact', ?, 'Say hello', ?, ?)").run(first, ADMIN, future(0));
+    expect(await cardFor("save_form_wording", { form: "contact", values: { [first]: "", [second]: "New words" } })).toMatchObject({
+      target: "The contact form", rows: [{ label: first, before: "Say hello", after: "The default words" }, { label: second, before: "The default words", after: "New words" }],
+    });
+    await expect(propose(ctx(), "save_form_wording", { form: "contact", values: { "Not a text on that page": "x" } })).rejects.toThrow(/wording/);
+  });
+
+  it("deleting a post or a reply shows its author, its words and what goes with it", async () => {
+    db.prepare("insert into feed_posts (id, author_id, kind, body, photos) values ('p1', ?, 'update', 'Anyone for a walk on Sunday?', '[]')").run(ROSA);
+    db.prepare("insert into feed_replies (id, post_id, author_id, body) values ('r1', 'p1', ?, 'Yes please')").run(ROSA);
+    expect(await cardFor("delete_post", { id: "p1" })).toMatchObject({
+      target: expect.stringMatching(/^Post by Rosa Member, \d{4}-\d{2}-\d{2}$/), rows: [{ label: "Post", before: "Anyone for a walk on Sunday?", after: "Deleted" }], notes: ["Deleted with it: 1 reply and 0 photos."],
+    });
+    expect((await cardFor("delete_reply", { id: "r1" })).rows).toEqual([{ label: "Reply", before: "Yes please", after: "Deleted" }]);
+    await expect(propose(ctx(), "delete_post", { id: "gone" })).rejects.toThrow("That post wasn’t found.");
+  });
+});
+
+describe("a change the write itself would refuse", () => {
+  it("gets no card: the write is rehearsed and rolled back, so its own rules are the card's", async () => {
+    const refused = (operation: string, input: unknown, why: string) => expect(propose(ctx(), operation, input)).rejects.toThrow(why);
+    await refused("add_logged_action", { memberId: ROSA, kind: "other", actionDate: "2026-03-01" }, "Invalid note.");
+    await refused("add_logged_action", { memberId: ROSA, kind: "call", actionDate: "2026-02-31" }, "Invalid date.");
+    await refused("add_logged_action", { memberId: ROSA, kind: "call", actionDate: "2026-03-01", note: "x".repeat(1001) }, "Invalid note.");
+    await refused("set_membership_form_open", { kind: "application", open: false, message: "x".repeat(1001) }, "Invalid message.");
+    await refused("set_membership_form_open", { kind: "application", open: false, message: 5 }, "Invalid message.");
+    await refused("save_form_wording", { form: "contact", values: { [COPY_FIELDS.contact[0].text]: "x".repeat(2001) } }, "Invalid wording.");
+    await refused("archive_message", { id: "no-such-message" }, "We couldn’t find that message.");
+    expect(await listProposals(ctx())).toEqual([]);
+  });
+
+  it("only writes that touch nothing but the database are rehearsed", () => {
+    const rehearsed = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.rehearse).map(([name]) => name);
+    for (const name of ["decline_and_email", "send_approval_email", "create_event", "cancel_event", "add_event_rsvp", "save_appointment_type", "delete_post"]) expect(rehearsed).not.toContain(name);
+    expect(rehearsed).toHaveLength(22);
+  });
+});
+
+describe("keys an operation doesn't take", () => {
+  it("are refused when the change is proposed, at any depth, and again at Confirm", async () => {
+    await expect(propose(ctx(), "set_member_status", { id: ROSA, status: "declined", memberId: PIA })).rejects.toThrow("This change doesn’t take “memberId”.");
+    await expect(propose(ctx(), "add_event_rsvp", { uid: "e1", rsvp: { name: "Ana", email: "ana@x.test", status: "GOING", rsvpUid: "r3" } })).rejects.toThrow("This change doesn’t take “rsvp.rsvpUid”.");
+    await expect(propose(ctx(), "cancel_event", { uid: "e1", note: "From the model" })).rejects.toThrow("This change doesn’t take “note”.");
+    expect(await listProposals(ctx())).toEqual([]);
+    const old = leftover("set_member_status", { id: ROSA, status: "declined", memberId: PIA });
+    await expect(decideProposal(ctx(), old, "confirm")).rejects.toThrow("This change can’t be confirmed: This change doesn’t take “memberId”.");
+    expect(db.prepare("select status from profiles where id = ?").get(ROSA)).toEqual({ status: "approved" });
+  });
+
+  it("refuseOtherKeys lets through exactly the keys named", () => {
+    const keys = ["uid", "event.title", "event.rsvp", "event.rsvp.url"];
+    expect(() => refuseOtherKeys({ uid: "e", event: { title: "T", rsvp: null } }, keys)).not.toThrow();
+    expect(() => refuseOtherKeys({ uid: "e", event: { title: "T", rsvp: { url: "u" } } }, keys)).not.toThrow();
+    expect(() => refuseOtherKeys({ event: { rsvp: { url: "u", place: "luma" } } }, keys)).toThrow("event.rsvp.place");
+    expect(() => refuseOtherKeys({ event: { hidden: false } }, keys)).toThrow("event.hidden");
+  });
+});
+
+describe("a change that can no longer be described", () => {
+  it("stays on the list with the reason and no details, so it can be cancelled", async () => {
+    const note = insert("insert into admin_notes (member_id, author_id, body) values (?, ?, 'x')", ROSA, ADMIN);
+    const shown = await cardFor("delete_note", { id: note });
+    db.prepare("delete from admin_notes where id = ?").run(note);
+    expect((await listProposals(ctx()))[0]).toMatchObject({ id: shown.id, label: "Delete a private note", target: null, rows: [], problem: "That note wasn’t found." });
+    expect(await decideProposal(ctx(), shown.id, "cancel")).toMatchObject({ ok: false });
+  });
+});
