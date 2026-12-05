@@ -28,6 +28,17 @@ describe("EventsSearch", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
+  it("sends nothing when the URL arrives at what was just typed before the pause ends", () => {
+    vi.useFakeTimers();
+    const onChange = vi.fn();
+    const { rerender } = render(<EventsSearch value={undefined} onChange={onChange} />);
+    fireEvent.change(field(), { target: { value: "coffee" } });
+    rerender(<EventsSearch value="coffee" onChange={onChange} />);
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(field().value).toBe("coffee");
+  });
+
   it("shows a change from elsewhere: Back to another search, and a cleared filter", () => {
     vi.useFakeTimers();
     const onChange = vi.fn();

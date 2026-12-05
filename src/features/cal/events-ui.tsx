@@ -90,6 +90,7 @@ export function EventsSearch({ value, onChange }: { value?: string; onChange: (q
     const next = text.trim();
     if (next === sent.current) return undefined;
     const timer = setTimeout(() => {
+      if (next === sent.current) return;
       sent.current = next;
       latest.current(next || undefined);
     }, 300);
