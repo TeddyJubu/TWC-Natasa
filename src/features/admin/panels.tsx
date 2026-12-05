@@ -21,7 +21,7 @@ import {
 import {
   LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useCreateNeighborhood, useDeleteNote,
   useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
-  useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type NoteInput, type Review,
+  useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
 import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
@@ -86,14 +86,14 @@ function MutationError({ mutation }: { mutation: { isError: boolean; error: unkn
 }
 
 /** What a row needs to make a decision: the card owns the request and shows what came of it. */
-type Decide = { pending: boolean; decide: (name: string, review: Review) => void };
+type Decide<R extends Review = Review> = { pending: boolean; decide: (name: string, review: R) => void };
 
 /**
  * A card's decisions (audit A-12). The request and its outcome live in the card, not the row: a decided row often
  * leaves the list (a status filter, the next page), and "approved, but the email was not sent" must not leave with
  * it. One decision at a time; the outcome stays until the next decision or Dismiss.
  */
-function useDecisions(mutation: UseMutationResult<Decision, Error, Review>): Decide & { outcome: React.ReactNode } {
+function useDecisions<R extends Review>(mutation: UseMutationResult<Decision, Error, R>): Decide<R> & { outcome: React.ReactNode } {
   const [name, setName] = React.useState<string | null>(null);
   return {
     pending: mutation.isPending,
@@ -582,7 +582,8 @@ function ApplicationRow({ app, members, notes, actions, decisions }: {
       {app.closed_as ? (
         <div>
           <button type="button" className={secondaryButton} aria-label={`Reopen ${app.full_name}’s application`} disabled={decisions.pending}
-            onClick={() => decisions.decide(app.full_name, { id: app.id, closed: false })}>
+            onClick={() => void askConfirm(`Reopen ${app.full_name}’s application? It goes back to the pending list and waits on a decision. No email is sent.`, "Reopen")
+              .then((yes) => { if (yes) decisions.decide(app.full_name, { id: app.id, closed: false }); })}>
             Reopen
           </button>
         </div>
@@ -712,7 +713,7 @@ function ImportedRow({ member }: { member: ImportedMember }) {
 }
 
 function MemberRow({ member, link, spotlight, notes, actions, app, decisions }: {
-  member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[]; app: AdminApplication | null; decisions: Decide;
+  member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[]; app: AdminApplication | null; decisions: Decide<MemberReview>;
 }) {
   const name = member.full_name || "Unnamed member";
   return (

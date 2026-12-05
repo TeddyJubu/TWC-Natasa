@@ -31,7 +31,10 @@ describe("a member's second application", () => {
     expect(sent.mails).toEqual([]);
     // Out of what waits: no longer flagged, and listed after the applications that still need a decision.
     const other = w.apply("someone@lifecycle.test");
-    expect(w.listed().map((a) => [a.id, a.duplicate])).toEqual([[other, null], [again, null], [expect.any(String), null]]);
+    const listed = w.listed().map((a) => [a.id, a.duplicate]);
+    expect(listed[0]).toEqual([other, null]);
+    expect(listed.slice(1)).toEqual(expect.arrayContaining([[again, null], [expect.any(String), null]]));
+    expect(listed).toHaveLength(3);
   });
 
   it("sent signed out, or by an imported member who hasn't signed up, closes the same way", () => {
@@ -62,12 +65,24 @@ describe("two applications from one address", () => {
     expect(w.application(first).status).toBe("approved");
   });
 
-  it("a duplicate of an application that was already decided closes too", () => {
+  it("closes exactly what the card flags: not a new application next to a decided one", () => {
     const first = w.apply("nora@lifecycle.test");
     w.decide(first, "approved");
     const again = w.apply("nora@lifecycle.test");
-    expect(w.refused(() => w.close(again))).toBeNull();
-    expect([w.application(first).status, w.application(again).closed_as]).toEqual(["approved", "duplicate"]);
+    expect(w.listed().find((a) => a.id === again)?.duplicate).toBeNull();
+    expect(w.refused(() => w.close(again))).toEqual({ message: NOT_A_DUPLICATE, status: 409 });
+    expect(w.application(again).closed_as).toBeNull();
+  });
+
+  it("the database refuses a decision on a closed one too, as code that doesn't know about closing would make it", () => {
+    w.apply("nora@lifecycle.test");
+    const second = w.apply("nora@lifecycle.test");
+    w.close(second);
+    expect(() => w.db.prepare("update applications set status = 'approved' where id = ?").run(second)).toThrow(/closed as a duplicate takes no decision/);
+    expect(w.application(second)).toMatchObject({ status: "pending", closed_as: "duplicate" });
+    w.reopen(second);
+    w.decide(second, "declined");
+    expect(w.application(second).status).toBe("declined");
   });
 });
 

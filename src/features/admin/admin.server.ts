@@ -41,16 +41,21 @@ const STATUSES = ["pending", "approved", "declined"] as const;
 /** The 404 for a write whose id matches no row: without it the write would report success and change nothing. */
 export const noSuch = (what: string) => new AccessError(`We couldn’t find that ${what}. It may have been removed; reload the page.`, 404);
 
-export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
-  requireAdmin(db, actor);
-  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate"> & { answers: string })[];
+/** The Applications card's "Possible duplicate" flags; closeAsDuplicate closes exactly what they flag. */
+function flagDuplicates<A extends Parameters<typeof duplicatesOf>[0][number]>(db: Ctx["db"], rows: A[]) {
   // Approved members by account, plus imported members who haven't signed up yet (legacy_members, 0004).
   const memberEmails = new Set((db.prepare(
     `select lower(u.email) as email from profiles p join "user" u on u.id = p.id where p.status = 'approved'
      union select email from legacy_members where user_id is null`,
   ).all() as { email: string }[]).map((r) => r.email));
   const memberIds = new Set((db.prepare("select id from profiles where status = 'approved'").all() as { id: string }[]).map((r) => r.id));
-  const duplicates = duplicatesOf(rows, memberEmails, memberIds);
+  return duplicatesOf(rows, memberEmails, memberIds);
+}
+
+export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
+  requireAdmin(db, actor);
+  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate"> & { answers: string })[];
+  const duplicates = flagDuplicates(db, rows);
   return sortApplications(rows.map((row) => ({
     ...row, answers: JSON.parse(row.answers) as { [key: string]: Json }, duplicate: duplicates.get(row.id) ?? null,
   })));
@@ -178,13 +183,9 @@ export function closeAsDuplicate({ db, actor }: Ctx, input: unknown): void {
     }
     if (app.closed_as) return;
     if (app.status !== "pending") throw new AccessError(ONLY_PENDING_CLOSES, 409);
-    const duplicated = db.prepare(
-      `select 1 from applications where id is not :id and closed_as is null and (lower(email) = lower(:email) or user_id = :user)
-       union all select 1 from profiles p join "user" u on u.id = p.id where p.status = 'approved' and (p.id = :user or lower(u.email) = lower(:email))
-       union all select 1 from legacy_members where user_id is null and email = lower(:email)
-       limit 1`,
-    ).get({ id, email: app.email, user: app.user_id });
-    if (!duplicated) throw new AccessError(NOT_A_DUPLICATE, 409);
+    const rows = db.prepare("select id, email, user_id, status, closed_as from applications").all() as
+      { id: string; email: string; user_id: string | null; status: "pending" | "approved" | "declined"; closed_as: string | null }[];
+    if (!flagDuplicates(db, rows).has(id)) throw new AccessError(NOT_A_DUPLICATE, 409);
     db.prepare("update applications set closed_as = 'duplicate', closed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_by = ? where id = ?").run(me.id, id);
   });
 }

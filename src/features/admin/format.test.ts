@@ -221,6 +221,14 @@ describe("newestByUser", () => {
     const byUser = newestByUser(apps);
     expect([...byUser].map(([u, a]) => [u, a.id])).toEqual([["u1", "new"], ["u2", "u2"]]);
   });
+
+  it("passes by an application closed as a duplicate, as the decline email and setMemberStatus do (0028)", () => {
+    const byUser = newestByUser([
+      { id: "open", user_id: "u1", created_at: "2025-01-01", closed_as: null },
+      { id: "closed", user_id: "u1", created_at: "2025-03-01", closed_as: "duplicate" },
+    ]);
+    expect(byUser.get("u1")?.id).toBe("open");
+  });
 });
 
 describe("duplicatesOf (CRM-072/073, by email)", () => {

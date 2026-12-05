@@ -15,8 +15,9 @@ import {
 import type { LoggedActionKind } from "./format";
 
 /** `sendDeclineEmail` is the admin's explicit choice in the decline dialog; nothing else sends it. */
+export type MemberReview = { id: string; status: MembershipStatus; sendDeclineEmail?: boolean };
 export type Review =
-  | { id: string; status: MembershipStatus; sendDeclineEmail?: boolean }
+  | MemberReview
   /** An application only: "Close as duplicate", or Reopen. Not a decision; nothing is sent. */
   | { id: string; closed: boolean };
 export type BookingReview = { id: string; status: "confirmed" | "declined" };
@@ -30,6 +31,7 @@ const invalidate = (qc: QueryClient, keys: QueryKey[]) =>
  */
 async function decide(kind: "application" | "member", review: Review): Promise<Decision> {
   if ("closed" in review) {
+    if (kind !== "application") throw new Error("Only an application can be closed as a duplicate.");
     await closeAsDuplicateFn({ data: review });
     return { did: review.closed ? "closed" : "reopened" };
   }
@@ -46,7 +48,7 @@ async function decide(kind: "application" | "member", review: Review): Promise<D
 
 export const reviewApplication = (review: Review): Promise<Decision> => decide("application", review);
 /** Admins set the profile status directly; the server gives her newest application the same decision. */
-export const setMemberStatus = (review: Review): Promise<Decision> => decide("member", review);
+export const setMemberStatus = (review: MemberReview): Promise<Decision> => decide("member", review);
 
 export const setBookingStatus = ({ id, status }: BookingReview): Promise<void> => setBookingStatusFn({ data: { id, status } });
 

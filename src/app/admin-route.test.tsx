@@ -173,6 +173,8 @@ describe("/admin", () => {
       renderAdmin({ applications: [application("a1", "Pia Baker"), application("a2", "Lu Smith", CLOSED)] }, [], Page);
       const nav = screen.getAllByRole("navigation", { name: "Main" })[0];
       expect(within(nav).getByRole("link", { name: /People/ }).textContent).toBe("People1, 1 waiting");
+      expect(screen.getByRole("status").textContent).toBe("1 application is waiting on you.");
+      expect(within(within(screen.getByRole("main")).getByRole("link", { name: "Applications" }).closest("article")!).getByText("1")).toBeTruthy();
     });
 
     it.each([
@@ -541,9 +543,11 @@ describe("/admin", () => {
     });
 
     it("a closed duplicate reads as closed, waits on nobody, takes no decision and offers only Reopen", async () => {
-      renderAdmin({ applications: [application("a1", "Pia Baker", CLOSED), application("a2", "Lu Smith")] });
+      fake.results = [[application("a1", "Pia Baker", CLOSED), application("a2", "Lu Smith")]];
+      renderAdmin({ applications: FETCH });
+      await within(card("Applications")).findByRole("article", { name: "Pia Baker" });
       const apps = card("Applications");
-      const names = () => within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent);
+      const names = () => within(apps).queryAllByRole("article").map((a) => a.querySelector("h3")!.textContent);
       expect(within(apps).getByText(/1 pending · 2 in total/)).toBeTruthy();
       const pia = () => within(apps).getByRole("article", { name: "Pia Baker" });
       expect(within(pia()).getByText("Closed as duplicate")).toBeTruthy();
@@ -553,10 +557,20 @@ describe("/admin", () => {
       expect(names()).toEqual(["Lu Smith"]);
       chooseValue(within(apps).getByLabelText("Status"), "closed");
       expect(names()).toEqual(["Pia Baker"]);
-      fake.results = [undefined];
+      confirm.mockReturnValueOnce(false);
       fireEvent.click(within(pia()).getByRole("button", { name: "Reopen Pia Baker’s application" }));
+      await settle();
+      expect(fake.calls.some((c) => c[0] === "closeAsDuplicateFn")).toBe(false);
+      fake.results = [undefined, [application("a1", "Pia Baker"), application("a2", "Lu Smith")], members];
+      fireEvent.click(within(pia()).getByRole("button", { name: "Reopen Pia Baker’s application" }));
+      expect(confirm).toHaveBeenLastCalledWith("Reopen Pia Baker’s application? It goes back to the pending list and waits on a decision. No email is sent.");
       await waitFor(() => expect(fake.calls).toContainEqual(["closeAsDuplicateFn", { id: "a1", closed: false }]));
       expect((await within(apps).findByRole("status")).textContent).toBe("Reopened Pia Baker’s application. It is pending again.");
+      // The refreshed list: she has left the closed filter and waits under Pending again.
+      await waitFor(() => expect(names()).toEqual([]));
+      chooseValue(within(apps).getByLabelText("Status"), "pending");
+      expect(names()).toEqual(["Pia Baker", "Lu Smith"]);
+      expect(within(apps).getByText(/2 pending · 2 in total/)).toBeTruthy();
     });
 
     it("a member's Details open on her newsletter state, application count and member-since", () => {

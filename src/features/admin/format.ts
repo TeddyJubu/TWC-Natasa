@@ -4,10 +4,10 @@ import type { ApplicationAnswers } from "@/features/applications/schema";
 
 type Status = "pending" | "approved" | "declined";
 
-/** Pending first, then newest first. */
 /** Waiting on an admin's decision: pending, and not closed as a duplicate (0028). */
 export const isWaiting = (app: { status: Status; closed_as?: string | null }) => app.status === "pending" && !app.closed_as;
 
+/** What waits first (a closed duplicate sorts with the decided ones), then newest first. */
 export function sortApplications<T extends { status: Status; created_at: string; closed_as?: string | null }>(apps: T[]): T[] {
   return [...apps].sort(
     (a, b) => Number(isWaiting(b)) - Number(isWaiting(a)) || b.created_at.localeCompare(a.created_at),
@@ -81,9 +81,11 @@ export function applicationOrigin(answers: unknown): string {
 }
 
 /** Each member's newest linked application, by user id. */
-export function newestByUser<A extends { user_id: string | null; created_at: string }>(apps: A[]): Map<string, A> {
+export function newestByUser<A extends { user_id: string | null; created_at: string; closed_as?: string | null }>(apps: A[]): Map<string, A> {
   const out = new Map<string, A>();
+  // A closed duplicate is passed by, as setMemberStatus and the decline email pass it by.
   for (const a of apps) {
+    if (a.closed_as) continue;
     const seen = a.user_id ? out.get(a.user_id) : undefined;
     if (a.user_id && (!seen || a.created_at > seen.created_at)) out.set(a.user_id, a);
   }
