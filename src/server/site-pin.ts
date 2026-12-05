@@ -5,8 +5,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { gatePath, isPinOpen } from "./pin-open";
 
 export { gatePath };
-import { atCeiling, recordFailure } from "./ceilings";
-import { getDb, type DB } from "./db";
+import type { DB } from "./db";
 import { clientIp, rateLimit } from "./request";
 
 export const PIN_COOKIE = "twc_pin";
@@ -43,7 +42,9 @@ const refusal = () =>
   });
 
 /** The PIN page's response, or null to let the request through. */
-export async function pinGate(request: Request, pin = process.env.SITE_PIN, db: () => DB = getDb): Promise<Response | null> {
+// The database and the ceilings load only for a PIN post: the router suite runs this gate in a browser environment,
+// where node:sqlite can't be bundled.
+export async function pinGate(request: Request, pin = process.env.SITE_PIN, db?: () => DB): Promise<Response | null> {
   if (!pin) return null;
   const url = new URL(request.url);
   const path = gatePath(url.pathname);
@@ -57,10 +58,11 @@ export async function pinGate(request: Request, pin = process.env.SITE_PIN, db: 
     if (!(length <= 4096)) return page("/", "Please try again.", 413);
     const form = await request.formData().catch(() => null);
     const next = safeNext(form?.get("next"));
-    if (!tries(clientIp(request.headers)) || atCeiling(db(), "pin", token(pin))) return page(next, "Too many tries. Please wait a few minutes.", 429);
+    const [{ atCeiling, recordFailure }, store] = await Promise.all([import("./ceilings"), db ? db() : import("./db").then((m) => m.getDb())]);
+    if (!tries(clientIp(request.headers)) || atCeiling(store, "pin", token(pin))) return page(next, "Too many tries. Please wait a few minutes.", 429);
     const given = form?.get("pin");
     if (typeof given !== "string" || !same(token(given.trim()), token(pin))) {
-      recordFailure(db(), "pin", token(pin));
+      recordFailure(store, "pin", token(pin));
       return page(next, "That PIN isn’t right.", 401);
     }
     const secure = url.protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
