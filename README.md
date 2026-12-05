@@ -744,8 +744,12 @@ By hand: `sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-nat
 
 Restore: `systemctl stop twc-natasa`, copy the backup over `twc.db` (delete `twc.db-wal`/`-shm`), put the uploads
 and the roster back (`tar -C /var/lib/twc-natasa/data -xzf uploads-YYYYMMDD.tgz`), `chown -R www-data:www-data` the data folder,
-`systemctl start twc-natasa`. From off-site, take the files from the restore drill's scratch folder, which it has
-already decrypted (keep that folder until the restore is done, then `rm -rf` it; by hand: `age -d -i /etc/twc-natasa/backup.key -o nightly-YYYYMMDD.db nightly-YYYYMMDD.db.age`). Cal: Cal
+`systemctl start twc-natasa`. From off-site, the newest night: the restore drill's scratch folder holds it already
+decrypted (keep that folder until the restore is done, then `rm -rf` it). Another night: fetch its files into an empty
+folder, `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone copy "twcr2:$TWC_OFFSITE_BUCKET/nightly" <empty folder>
+--include "*-YYYYMMDD.*.age" --s3-no-check-bucket'`, then decrypt each there:
+`age -d -i /etc/twc-natasa/backup.key -o nightly-YYYYMMDD.db nightly-YYYYMMDD.db.age` (and the same for `uploads-` and
+`cal-`). Cal: Cal
 scheduling → restore.
 
 **Restore drill.** `twc-natasa-restore-drill` (as root on the VPS) downloads the newest `nightly-*.db.age` and its
