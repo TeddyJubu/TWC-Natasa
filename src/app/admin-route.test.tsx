@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { isRedirect } from "@tanstack/react-router";
 import { chooseValue, renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
+import { FORM_CHANGED, SHEET_CHANGED } from "@/features/forms/patch";
 
 vi.mock("@/features/admin/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
@@ -469,6 +470,19 @@ describe("/admin", () => {
       await settle();
       expect(fake.calls[0]).toEqual(["setMemberNeighborhoodFn", { id: "u1", neighborhood: "Sunnyside" }]);
     });
+
+    it("a member's neighborhood picker follows a refetch, so Save can't put an old copy back", async () => {
+      const hoods = [{ slug: "astoria", name: "Astoria", color: "#ff9a1f", logoUrl: null, active: true }, { slug: "sunnyside", name: "Sunnyside", color: "#9b64ff", logoUrl: null, active: true }];
+      const { queryClient } = renderAdmin({}, [[["neighborhoods"], hoods]]);
+      const details = () => within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!;
+      const picker = () => within(details()).getByLabelText("Neighborhood for Rosa Diaz");
+      expect(picker().textContent).toContain("Astoria");
+      // Another admin (or the assistant) moves her to Sunnyside; the list is read again.
+      act(() => { queryClient.setQueryData(["admin", "members"], [members[0], member("u1", "Rosa Diaz", { email: "rosa@x.test", neighborhood: "Sunnyside" })]); });
+      await waitFor(() => expect(picker().textContent).toContain("Sunnyside"));
+      // Nothing of hers is unsaved, so there is nothing to save: the old "Astoria" is gone from the picker.
+      expect((within(details()).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    });
   });
 
   describe("duplicates, member summary and admin activity (CRM-072/073, CRM-038, 0007)", () => {
@@ -879,7 +893,7 @@ describe("/admin", () => {
       expect(areas.getByText("Why Queens?")).toBeTruthy();
     });
 
-    it("built-in: Save wording sends every text and is off until something changes", async () => {
+    it("built-in: Save wording sends only the texts that changed and is off until something changes", async () => {
       renderFormPage("contact", {}, ["contact", {}]);
       expect(screen.queryByRole("region", { name: "Open or closed" })).toBeNull();
       expect(card("Summary").textContent).toMatch(/Always on/);
@@ -897,10 +911,42 @@ describe("/admin", () => {
       await waitFor(() => expect(fake.calls[0]?.[0]).toBe("saveFormCopyFn"));
       const sent = fake.calls[0][1] as { form: string; values: Record<string, string> };
       expect(sent.form).toBe("contact");
-      expect(sent.values["Say hello, neighbor."]).toBe("Hello, friend.");
-      expect(sent.values["Message received"]).toBe("Got it!");
-      expect(sent.values["Send message"]).toBe("Send message");
+      // Only the two edited texts: a box nobody touched isn't sent, so it can't put back wording a colleague changed.
+      expect(sent.values).toEqual({ "Say hello, neighbor.": "Hello, friend.", "Message received": "Got it!" });
       await waitFor(() => expect(within(card("Wording")).getByRole("status").textContent).toMatch(/Saved/));
+    });
+
+    it("built-in: a colleague's save arriving mid-draft keeps this draft, shows her words, and neither is undone", async () => {
+      const { queryClient } = renderFormPage("contact", {}, ["contact", {}]);
+      const wording = within(card("Wording"));
+      const mine = wording.getByLabelText("Send message") as HTMLInputElement;
+      fireEvent.change(mine, { target: { value: "Send it" } });
+      // A colleague saves another text; the wording is read again while this draft is open.
+      act(() => { queryClient.setQueryData(["admin", "form-copy", "contact"], { "Say hello, neighbor.": "Hi there." }); });
+      await waitFor(() => expect((wording.getByLabelText("Say hello, neighbor.") as HTMLInputElement).value).toBe("Hi there."));
+      // The same box, not a remounted one, still holding the draft.
+      expect(wording.getByLabelText("Send message")).toBe(mine);
+      expect(mine.value).toBe("Send it");
+      expect(wording.getByRole("status").textContent).toBe("1 unsaved change");
+      fake.results = [null, { "Say hello, neighbor.": "Hi there.", "Send message": "Send it" }];
+      fireEvent.click(wording.getByRole("button", { name: "Save wording" }));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveFormCopyFn", { form: "contact", values: { "Send message": "Send it" } }]));
+      await waitFor(() => expect(wording.getByRole("status").textContent).toMatch(/Saved/));
+      expect((wording.getByLabelText("Say hello, neighbor.") as HTMLInputElement).value).toBe("Hi there.");
+    });
+
+    it("built-in: wording typed while a save is on its way stays a draft", async () => {
+      renderFormPage("contact", {}, ["contact", {}]);
+      const wording = within(card("Wording"));
+      fireEvent.change(wording.getByLabelText("Send message"), { target: { value: "Send it" } });
+      let stored!: (value: null) => void;
+      fake.results = [new Promise<null>((resolve) => { stored = resolve; }), { "Send message": "Send it" }];
+      fireEvent.click(wording.getByRole("button", { name: "Save wording" }));
+      fireEvent.change(wording.getByLabelText("Message received"), { target: { value: "Got it!" } });
+      await act(async () => { stored(null); });
+      await waitFor(() => expect(wording.getByRole("status").textContent).toBe("1 unsaved change"));
+      expect((wording.getByLabelText("Message received") as HTMLInputElement).value).toBe("Got it!");
+      expect((wording.getByLabelText("Send message") as HTMLInputElement).value).toBe("Send it");
     });
 
     it("built-in: Discard changes puts the saved wording back", () => {
@@ -999,7 +1045,66 @@ describe("/admin", () => {
       expect((editor.getAllByLabelText("Question")[0] as HTMLInputElement).value).toBe("Full name");
       fake.results = [{ id: "demo0001" }, [rsvp({ open: false, closed_message: "Full." })]];
       fireEvent.click(editor.getByRole("button", { name: "Save changes" }));
-      await waitFor(() => expect(fake.calls.at(-2)).toEqual(["saveAdminFormFn", expect.objectContaining({ id: "demo0001", open: false, closed_message: "Full." })]));
+      // The save carries the sheet's own words and the version they were written over, and nothing about open or closed.
+      await waitFor(() => expect(fake.calls.at(-2)?.[0]).toBe("saveAdminFormFn"));
+      const sent = fake.calls.at(-2)![1] as Record<string, unknown>;
+      expect(Object.keys(sent).sort()).toEqual(["expected_version", "id", "intro", "name", "questions", "thanks"]);
+      expect(sent).toMatchObject({ id: "demo0001", expected_version: 1, name: "Salon RSVP (demo)" });
+    });
+
+    it("your own form: when a colleague changed the same words, the sheet says so, keeps the draft, and loads the latest on request", async () => {
+      renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "questions");
+      const editor = within(screen.getByRole("form", { name: "Questions" }));
+      fireEvent.change(editor.getAllByLabelText("Question")[0], { target: { value: "Full name" } });
+      // This tab never heard of the colleague's save: the server refuses the version, and the latest form is read.
+      const theirs = rsvp({ version: 2, questions: [{ key: "name", type: "short", label: "Name on the door", required: true }] });
+      fake.results = [new Error(FORM_CHANGED), [theirs]];
+      fireEvent.click(editor.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(editor.getByRole("alert").textContent).toBe(SHEET_CHANGED));
+      expect(fake.calls.map((c) => c[0])).toEqual(["saveAdminFormFn", "adminFormResponsesFn"]);
+      expect(fake.calls[0]![1]).toMatchObject({ id: "demo0001", expected_version: 1 });
+      // Her words are still on the sheet to copy, and there is no way to save them over the colleague's.
+      expect((editor.getAllByLabelText("Question")[0] as HTMLInputElement).value).toBe("Full name");
+      expect(editor.queryByRole("button", { name: "Save changes" })).toBeNull();
+      fireEvent.click(editor.getByRole("button", { name: "Load the latest version" }));
+      const latest = () => within(screen.getByRole("form", { name: "Questions" }));
+      await waitFor(() => expect(latest().getAllByLabelText("Question").map((q) => (q as HTMLInputElement).value)).toEqual(["Name on the door"]));
+      expect(latest().queryByRole("alert")).toBeNull();
+      // From the latest version a change saves, on that version.
+      fireEvent.change(latest().getAllByLabelText("Question")[0], { target: { value: "Full name" } });
+      fake.reset();
+      fake.results = [{ id: "demo0001" }, [rsvp({ version: 3, questions: [{ key: "name", type: "short", label: "Full name", required: true }] })]];
+      fireEvent.click(latest().getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", expect.objectContaining({ id: "demo0001", expected_version: 2 })]));
+    });
+
+    it("your own form: the sheet says so as soon as a colleague's change to the same words arrives under a draft", async () => {
+      const { queryClient } = renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "questions");
+      const editor = within(screen.getByRole("form", { name: "Questions" }));
+      fireEvent.change(editor.getByLabelText("Form name"), { target: { value: "Salon" } });
+      act(() => { queryClient.setQueryData(["admin", "form-responses"], [rsvp({ version: 2, intro: "Doors at seven." })]); });
+      await waitFor(() => expect(editor.getByRole("alert").textContent).toBe(SHEET_CHANGED));
+      expect((editor.getByLabelText("Form name") as HTMLTextAreaElement).value).toBe("Salon");
+      expect(editor.queryByRole("button", { name: "Save changes" })).toBeNull();
+    });
+
+    it("your own form: a change elsewhere on the form doesn't stop the sheet saving, and isn't undone by it", async () => {
+      renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "questions");
+      const editor = within(screen.getByRole("form", { name: "Questions" }));
+      fireEvent.change(editor.getByLabelText("Form name"), { target: { value: "Salon" } });
+      // Meanwhile a colleague closed the form and set a limit: version 3, none of the sheet's words touched.
+      const theirs = rsvp({ version: 3, open: false, closed_message: "Full.", max_responses: 20 });
+      fake.results = [new Error(FORM_CHANGED), [theirs], { id: "demo0001" }, [{ ...theirs, version: 4, name: "Salon" }]];
+      fireEvent.click(editor.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(fake.calls).toHaveLength(4));
+      expect(fake.calls.map((c) => c[0])).toEqual(["saveAdminFormFn", "adminFormResponsesFn", "saveAdminFormFn", "adminFormResponsesFn"]);
+      const [first, second] = [fake.calls[0]![1], fake.calls[2]![1]] as Record<string, unknown>[];
+      expect(first.expected_version).toBe(1);
+      // The same words again, now on the version just read; still nothing about open, the closed message or the limit.
+      expect(second).toEqual({ ...first, expected_version: 3 });
+      expect(Object.keys(second).sort()).toEqual(["expected_version", "id", "intro", "name", "questions", "thanks"]);
+      await waitFor(() => expect(within(screen.getByRole("form", { name: "Questions" })).getByRole("status").textContent).toMatch(/Saved/));
+      expect(screen.queryByRole("alert")).toBeNull();
     });
 
     it("your own form: the question editor sends the questions with their keys and choice values kept", async () => {
@@ -1023,7 +1128,8 @@ describe("/admin", () => {
       fireEvent.click(save);
       await waitFor(() => expect(fake.calls[0]?.[0]).toBe("saveAdminFormFn"));
       const sent = fake.calls[0][1] as { questions: { key: string; label: string; choices?: { value: string; label: string }[] }[] } & Record<string, unknown>;
-      expect(sent).toMatchObject({ id: "demo0001", name: "Salon RSVP", slug: "salon-rsvp", intro: "Hi", thanks: "Bye", one_per_email: true, open: true });
+      expect(sent).toMatchObject({ id: "demo0001", expected_version: 2, name: "Salon RSVP", intro: "Hi", thanks: "Bye" });
+      expect(Object.keys(sent).sort()).toEqual(["expected_version", "id", "intro", "name", "questions", "thanks"]);
       expect(sent.questions.map((q) => q.key).slice(0, 2)).toEqual(["coming", "name"]);
       expect(sent.questions[0].choices).toEqual([{ value: "yes", label: "Yes, see you there" }, { value: "no", label: "No" }, { value: "maybe", label: "Maybe" }]);
       expect(sent.questions[2]).toMatchObject({ label: "Anything else?", type: "short" });
@@ -1052,9 +1158,18 @@ describe("/admin", () => {
       fireEvent.click(details.getByRole("switch", { name: /One answer per email/ }));
       fake.results = [{ id: "demo0001" }, []];
       fireEvent.click(details.getByRole("button", { name: "Save link" }));
-      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", expect.objectContaining({
-        id: "demo0001", name: "Salon RSVP (demo)", slug: "salon", one_per_email: true, open: false, closed_message: "Shut.", intro: "Hi",
-      })]));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", { id: "demo0001", expected_version: 1, slug: "salon", one_per_email: true, confirm: false }]));
+    });
+
+    it("your own form: Link says when a colleague changed the link first, and shows hers", async () => {
+      renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "settings");
+      const details = within(screen.getByRole("form", { name: "Link" }));
+      fireEvent.change(details.getByLabelText("Web address"), { target: { value: "salon" } });
+      fake.results = [new Error(FORM_CHANGED), [rsvp({ version: 2, slug: "salon-night" })]];
+      fireEvent.click(details.getByRole("button", { name: "Save link" }));
+      await waitFor(() => expect(details.getByRole("alert").textContent).toBe(FORM_CHANGED));
+      await waitFor(() => expect((details.getByLabelText("Web address") as HTMLInputElement).value).toBe("salon-night"));
+      expect(fake.calls.map((c) => c[0])).toEqual(["saveAdminFormFn", "adminFormResponsesFn"]);
     });
 
     it("your own form: Schedule saves its times as UTC and its limit as a number, keeping everything else", async () => {
@@ -1065,9 +1180,9 @@ describe("/admin", () => {
       fireEvent.change(schedule.getByLabelText("Answer limit"), { target: { value: "40" } });
       fake.results = [{ id: "demo0001" }, []];
       fireEvent.click(schedule.getByRole("button", { name: "Save schedule" }));
-      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", expect.objectContaining({
-        id: "demo0001", open: false, closed_message: "Shut.", opens_at: new Date("2027-01-05T18:30").toISOString(), closes_at: null, max_responses: 40,
-      })]));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", {
+        id: "demo0001", expected_version: 1, opens_at: new Date("2027-01-05T18:30").toISOString(), closes_at: null, max_responses: 40,
+      }]));
     });
 
     it("your own form: a scheduled or full form says so on its ticket, and Link saves the confirmation switch", async () => {
@@ -1078,7 +1193,7 @@ describe("/admin", () => {
       fireEvent.click(details.getByRole("switch", { name: /Email a confirmation/ }));
       fake.results = [{ id: "demo0001" }, []];
       fireEvent.click(details.getByRole("button", { name: "Save link" }));
-      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", expect.objectContaining({ confirm: true, max_responses: 2 })]));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", { id: "demo0001", expected_version: 1, slug: "salon-rsvp", one_per_email: false, confirm: true }]));
     });
 
     it("your own form: Download CSV asks the server for that form's export", async () => {
