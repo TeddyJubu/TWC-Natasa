@@ -2,7 +2,7 @@
 // and gzip for the app's own HTML/JSON/XML when the client takes it.
 import { gunzipSync } from "node:zlib";
 import { serve } from "srvx";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MAX_FEED_REQUEST } from "@/features/feed/feed.server";
 import { MAX_UPLOAD_REQUEST } from "@/features/members/members.server";
 import { BODY_LIMIT, IMMUTABLE, MAX_BODY, UPLOAD_LIMITS, acceptsGzip, bodyLimit, compressResponse, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withBodyLimit, withTextCharset } from "./edge";
@@ -248,11 +248,22 @@ describe("withBodyLimit", () => {
   const chunkedPost = (path: string, size: number, headers: Record<string, string> = {}) =>
     new Request(`https://club.test${path}`, { method: "POST", body: stream(size), headers, duplex: "half" } as RequestInit);
 
-  it("hands a request without a body on as it is", () => {
-    const request = new Request("https://club.test/about");
-    const limited = withBodyLimit(request);
-    expect(limited.request).toBe(request);
+  it("reads a request without a body as one without a body", async () => {
+    const limited = withBodyLimit(new Request("https://club.test/about"));
+    expect(limited.request.body).toBeNull();
+    expect(await limited.request.text()).toBe("");
     expect(limited.tooLarge()).toBe(false);
+  });
+
+  it("asks for nothing of the body until the app does, so Node can still discard one nobody reads", () => {
+    const request = chunkedPost("/api/feed", BODY_LIMIT);
+    const asked = vi.spyOn(request, "body", "get");
+    const limited = withBodyLimit(request);
+    void limited.request.headers.get("content-type");
+    void limited.request.url;
+    expect(asked).not.toHaveBeenCalled();
+    expect(limited.request.body).not.toBeNull();
+    expect(asked).toHaveBeenCalled();
   });
 
   it("reads a body that states no length up to its path's limit", async () => {

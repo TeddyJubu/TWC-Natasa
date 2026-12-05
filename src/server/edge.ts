@@ -29,15 +29,15 @@ const BODY_READS = new Set(["arrayBuffer", "blob", "bytes", "formData", "json", 
 /**
  * The request handed to the app (server.mjs), its body held to its path's limit as it is read, with srvx's own
  * `limitBodyStream`: a body that states no length (chunked) is cut off at the limit instead of at `MAX_BODY`, the read
- * past it fails, and `tooLarge()` says so, so server.mjs answers 413 whatever the reader made of the failure. A request
- * without a body is handed on as it is.
+ * past it fails, and `tooLarge()` says so, so server.mjs answers 413 whatever the reader made of the failure. The body is
+ * not touched until the app asks for it: even asking for `request.body` holds the stream, and Node can no longer discard
+ * a body nobody reads, so the next request on that connection would wait behind it (`test-built/body-limit.test.ts`).
  *
  * Not srvx's `limitRequestBody`, which this follows: it reads the limited stream through a `Response` made without the
  * request's headers, so `formData()` loses the multipart boundary and every upload fails as "Invalid upload."
  * (measured on the built server). Here that `Response` carries the request's Content-Type.
  */
 export function withBodyLimit(request: Request): { request: Request; tooLarge: () => boolean } {
-  if (!request.body) return { request, tooLarge: () => false };
   const state = { exceeded: false };
   return { request: limited(request, limitFor(request), state), tooLarge: () => state.exceeded };
 }
@@ -51,14 +51,19 @@ function limited(request: Request, max: number, state: { exceeded: boolean }): R
   let reader: Response | undefined;
   const body = () => {
     const type = request.headers.get("content-type");
-    return (reader ??= new Response(limitBodyStream(request.body!, max, { createError }), type ? { headers: { "content-type": type } } : undefined));
+    if (!reader) {
+      const source = request.body;
+      if (!source) return undefined;
+      reader = new Response(limitBodyStream(source, max, { createError }), type ? { headers: { "content-type": type } } : undefined);
+    }
+    return reader;
   };
   const initiallyUsed = request.bodyUsed;
   return new Proxy(request, {
     get(target, prop) {
-      if (prop === "body") return body().body;
+      if (prop === "body") return body()?.body ?? null;
       if (prop === "bodyUsed") return initiallyUsed || (reader?.bodyUsed ?? false);
-      if (typeof prop === "string" && BODY_READS.has(prop)) return () => (body() as unknown as Record<string, () => unknown>)[prop]();
+      if (typeof prop === "string" && BODY_READS.has(prop)) return () => ((body() ?? target) as unknown as Record<string, () => unknown>)[prop]();
       if (prop === "clone") return () => limited(target.clone(), max, state);
       const value = Reflect.get(target, prop, target);
       return typeof value === "function" ? value.bind(target) : value;

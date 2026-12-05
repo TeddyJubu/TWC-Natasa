@@ -2,6 +2,8 @@
 // (src/server/edge.ts), so a body that states no length is cut off at its path's limit, not only at srvx's ceiling.
 // What must still work is checked first: sign-up and sign-in, a member's portrait, and a newsfeed post at its limit.
 import { request as httpRequest } from "node:http";
+import { connect } from "node:net";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -39,6 +41,46 @@ function chunked(server: BuiltServer, path: string, size: number, headers: Recor
       req.end('"}');
     };
     pump();
+  });
+}
+
+/** A POST server function's id in this build (its default sha256 id), read from the server's function manifest. */
+function functionId(name: string): string {
+  const manifest = readFileSync(join(process.cwd(), "dist/server/server.js"), "utf8");
+  const id = new RegExp(`"([0-9a-f]{64})": \\{\\s*functionName: "${name}_createServerFn_handler"`).exec(manifest)?.[1];
+  if (!id) throw new Error(`no function ${name} in dist/server/server.js`);
+  return id;
+}
+
+/**
+ * On one keep-alive connection: a 5 MB post to /api/feed with no session, which the route refuses before reading it,
+ * then GET /healthz. Resolves with both status lines, or what arrived before the connection closed or 3 s passed.
+ */
+function refusedThenNext(server: BuiltServer, chunkedBody: boolean) {
+  const { hostname, port } = new URL(server.origin);
+  return new Promise<string[]>((resolve) => {
+    const socket = connect(Number(port), hostname);
+    let seen = "";
+    const statuses = () => [...seen.matchAll(/HTTP\/1\.1 (\d+)/g)].map((m) => m[1]);
+    const done = () => { clearTimeout(timer); socket.destroy(); resolve(statuses()); };
+    const timer = setTimeout(done, 3000);
+    socket.on("error", () => undefined);
+    socket.on("close", done);
+    socket.on("data", (data) => {
+      seen += data.toString("latin1");
+      const got = statuses();
+      if (got.length === 1 && !seen.includes("GET-SENT")) {
+        seen += "GET-SENT";
+        socket.write(`GET /healthz HTTP/1.1\r\nHost: ${hostname}\r\n\r\n`);
+      }
+      if (got.length === 2) done();
+    });
+    const body = Buffer.alloc(5 * MB, 97);
+    socket.write(`POST /api/feed HTTP/1.1\r\nHost: ${hostname}\r\nOrigin: ${APP_ORIGIN}\r\nContent-Type: multipart/form-data; boundary=x\r\n`);
+    if (chunkedBody) socket.write(`Transfer-Encoding: chunked\r\n\r\n${body.length.toString(16)}\r\n`);
+    else socket.write(`Content-Length: ${body.length}\r\n\r\n`);
+    socket.write(body);
+    if (chunkedBody) socket.write("\r\n0\r\n\r\n");
   });
 }
 
@@ -105,10 +147,17 @@ describe("the body limit on the stream", () => {
     const signIn = await chunked(server, "/api/auth/sign-in/email", 2 * MB);
     expect(signIn.status).toBe(413);
     expect(signIn.body).toBe("That’s too large to send.");
-    const fn = await chunked(server, "/_serverFn/open-applicantFn", 2 * MB, { "x-tsr-serverFn": "true", Accept: "application/json" });
+    // A POST function (an admin's, refused only after Start has read its payload), so the body is read.
+    const fn = await chunked(server, `/_serverFn/${functionId("setFormOpenFn")}`, 2 * MB, { "x-tsr-serverFn": "true", Accept: "application/json" });
     expect(fn.status === 0 || fn.status === 413, `status ${fn.status}`).toBe(true);
     // The server is still up and answering.
     expect((await fetch(`${server.origin}/healthz`)).status).toBe(200);
+  });
+
+  it.each([false, true])("leaves a refused, unread body for Node to discard, so the connection's next request is answered (chunked: %s)", async (chunkedBody) => {
+    const [refused, next] = await refusedThenNext(server, chunkedBody);
+    expect(Number(refused)).toBeGreaterThanOrEqual(400);
+    expect(next).toBe("200");
   });
 
   it("still refuses a chunked upload at the route itself, which needs a stated length", async () => {
