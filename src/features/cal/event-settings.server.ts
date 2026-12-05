@@ -1,4 +1,4 @@
-// Server-only: what we keep about a Cal event that Cal has no field for (event_settings, 0023 and 0024).
+// Server-only: what we keep about a Cal event that Cal has no field for (event_settings, 0023, 0024 and 0026).
 import type { DB } from "@/server/db";
 import { outsideLink, type OutsideRsvp } from "./types";
 
@@ -11,6 +11,22 @@ export function setMembersOnly(db: DB, uid: string, on: boolean): void {
     `insert into event_settings (event_uid, members_only) values (?, ?)
      on conflict (event_uid) do update set members_only = excluded.members_only, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
   ).run(uid, on ? 1 : 0);
+}
+
+/** Every saved event's version, in one read. An event without one is at 0. */
+export const eventVersions = (db: DB): ReadonlyMap<string, number> =>
+  new Map((db.prepare("select event_uid, version from event_settings where version > 0").all() as { event_uid: string; version: number }[]).map((r) => [r.event_uid, r.version]));
+
+/**
+ * Takes an event's next version for one save, only while `loaded` is still its version: of two saves made from the
+ * same copy, one gets it. Null when the event has moved on. The number only goes up, also when the save then fails.
+ */
+export function claimVersion(db: DB, uid: string, loaded: number): number | null {
+  db.prepare("insert into event_settings (event_uid) values (?) on conflict (event_uid) do nothing").run(uid);
+  const claimed = db.prepare(
+    "update event_settings set version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where event_uid = ? and version = ?",
+  ).run(uid, loaded);
+  return claimed.changes ? loaded + 1 : null;
 }
 
 /** Where each event with an outside RSVP takes it, in one read. A stored link is checked again before it can be shown. */

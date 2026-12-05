@@ -185,22 +185,27 @@ describe("members-only events (0023)", () => {
     it("closes here first when an event becomes members-only, even if Cal then fails", async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       patchStatus = 502;
-      await expect(saveAdminEvent(as(ADMIN), { uid: "shown", event: body("members") })).rejects.toMatchObject({ status: 503 });
+      await expect(saveAdminEvent(as(ADMIN), { uid: "shown", version: 0, event: body("members") })).rejects.toMatchObject({ status: 503 });
       expect(marked("shown")).toEqual({ members_only: 1 });
     });
     it("stays members-only when Cal fails on the way to public", async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       patchStatus = 502;
-      await expect(saveAdminEvent(as(ADMIN), { uid: "inner", event: body("public") })).rejects.toMatchObject({ status: 503 });
+      await expect(saveAdminEvent(as(ADMIN), { uid: "inner", version: 0, event: body("public") })).rejects.toMatchObject({ status: 503 });
       expect(marked("inner")).toEqual({ members_only: 1 });
     });
     it("opens it once Cal has it public", async () => {
-      expect((await saveAdminEvent(as(ADMIN), { uid: "inner", event: body("public") })).visibility).toBe("public");
+      expect((await saveAdminEvent(as(ADMIN), { uid: "inner", version: 0, event: body("public") })).visibility).toBe("public");
       expect(marked("inner")).toEqual({ members_only: 0 });
     });
-    it("needs one of the three, so an old form can't open an internal event by leaving it out", async () => {
-      await expect(saveAdminEvent(as(ADMIN), { uid: "inner", event: { ...body("public"), visibility: undefined, hidden: false } })).rejects.toThrow(/who can see it/i);
+    it("a new event needs one of the three", async () => {
+      await expect(saveAdminEvent(as(ADMIN), { event: { ...body("public"), visibility: undefined, hidden: false } })).rejects.toThrow(/who can see it/i);
       expect(calls).toEqual([]);
+    });
+    it("a change that leaves it out keeps it, so an old form can't open an internal event that way", async () => {
+      const saved = await saveAdminEvent(as(ADMIN), { uid: "inner", version: 0, event: { ...body("public"), visibility: undefined, hidden: false } });
+      expect(saved.visibility).toBe("members");
+      expect(hiddenInCal).toBe(true);
       expect(marked("inner")).toEqual({ members_only: 1 });
     });
     it("refuses members-only on another connected business", async () => {
@@ -509,7 +514,7 @@ describe("event covers", () => {
     const checked = checkEvent({ ...loaded, title: "New title" });
     if (!checked.ok) throw new Error("the loaded event should pass");
     calls = [];
-    const saved = await saveAdminEvent(ctx, { uid: "e1", event: checked.value });
+    const saved = await saveAdminEvent(ctx, { uid: "e1", version: loaded.version, event: checked.value });
     const patch = calls.find((c) => c.method === "PATCH")!;
     expect((patch.body as Record<string, unknown>).coverImageUrl).toBe(COVER);
     expect(patch.body).not.toHaveProperty("coverSrc");
@@ -520,7 +525,7 @@ describe("event covers", () => {
     const ctx = adminCtx();
     const stored = event("e1", { coverImageUrl: COVER });
     answer = (c) => ok(c.method === "PATCH" ? { ...stored, ...(c.body as object) } : stored);
-    await saveAdminEvent(ctx, { uid: "e1", event: { ...stored, visibility: "public", coverSrc: "/media/covers/other?v=1" } });
+    await saveAdminEvent(ctx, { uid: "e1", version: 0, event: { ...stored, visibility: "public", coverSrc: "/media/covers/other?v=1" } });
     expect(calls.find((c) => c.method === "PATCH")!.body).not.toHaveProperty("coverSrc");
   });
 });
@@ -937,17 +942,17 @@ describe("RSVPs on Partiful or Luma (0024)", () => {
     const stored = async (uid = "busy") => (await adminEvent(as(ADMIN), { uid })).rsvp;
 
     it("keeps it here, sends Cal the real capacity and nothing else, and goes back when cleared", async () => {
-      const saved = await saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ rsvp: LUMA }) });
+      const saved = await saveAdminEvent(as(ADMIN), { uid: "busy", version: 0, event: body({ rsvp: LUMA }) });
       expect(saved).toMatchObject({ rsvp: LUMA, capacity: 5 });
       expect(writes()[0].body).toMatchObject({ capacity: 5 });
       expect(writes()[0].body).not.toHaveProperty("rsvp");
-      await saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ rsvp: null }) });
+      await saveAdminEvent(as(ADMIN), { uid: "busy", version: saved.version, event: body({ rsvp: null }) });
       expect(await stored()).toBeNull();
       expect((await listPublicEvents(db)).events[0]).toMatchObject({ capacity: 5, rsvp: null });
     });
     it("a save that says nothing about it changes nothing, and neither does changing who can see it", async () => {
       setOutsideRsvp(db, "busy", PARTIFUL);
-      await saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ title: "New title", visibility: "members" }) });
+      await saveAdminEvent(as(ADMIN), { uid: "busy", version: 0, event: body({ title: "New title", visibility: "members" }) });
       expect(await stored()).toEqual(PARTIFUL);
     });
     it("a new event can start with one", async () => {
@@ -958,10 +963,11 @@ describe("RSVPs on Partiful or Luma (0024)", () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       setOutsideRsvp(db, "busy", PARTIFUL);
       patchStatus = 502;
-      await expect(saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ rsvp: LUMA }) })).rejects.toMatchObject({ status: 503 });
+      await expect(saveAdminEvent(as(ADMIN), { uid: "busy", version: 0, event: body({ rsvp: LUMA }) })).rejects.toMatchObject({ status: 503 });
       calls = [];
-      await expect(saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ rsvp: { ...LUMA, url: "https://evil.test/a" } }) })).rejects.toThrow(/Luma/);
-      expect(calls).toEqual([]);
+      await expect(saveAdminEvent(as(ADMIN), { uid: "busy", version: 1, event: body({ rsvp: { ...LUMA, url: "https://evil.test/a" } }) })).rejects.toThrow(/Luma/);
+      // A change is checked as laid over the stored event, so Cal is read first; nothing is written.
+      expect(writes()).toEqual([]);
       patchStatus = 200;
       expect(await stored()).toEqual(PARTIFUL);
     });

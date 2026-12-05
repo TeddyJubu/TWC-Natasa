@@ -59,8 +59,14 @@ export function outsideLink(value: string): { place: RsvpPlace; url: string } | 
   if (!place || protocol !== "https:" || port || username || password || !EVENT_PATH[place].test(pathname) || url.length > 500) return null;
   return { place, url };
 }
-/** `waiting`: how many are on its waitlist (event_waitlist), on the admin list and event page. */
-export type AdminCalEvent = CalEvent & { visibility: EventVisibility; showAttendees: boolean; waiting?: number };
+/**
+ * `waiting`: how many are on its waitlist (event_waitlist), on the admin list and event page. `version` counts its
+ * saves from this site (event_settings, 0026): a change names the version it was loaded at, and is refused once the
+ * event has moved on.
+ */
+export type AdminCalEvent = CalEvent & { visibility: EventVisibility; showAttendees: boolean; version: number; waiting?: number };
+/** What a save from an older copy of an event is told. */
+export const EVENT_CHANGED = "This event changed since you opened it. Check it, then save again.";
 export type EventList = { events: CalEvent[]; total: number; categories: string[]; host: string | null };
 export type AdminEventList = { events: AdminCalEvent[]; total: number; categories: string[] };
 export type EventTab = "upcoming" | "past";
