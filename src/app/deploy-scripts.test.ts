@@ -168,8 +168,8 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   /** The body of a fake that fails the first `times` calls whose arguments match `pattern`, then works. */
   const failsFirst = (pattern: string, times: number) =>
     ['case "$*" in', `  ${pattern})`, '    n=$(cat "$0.count" 2>/dev/null || echo 0); echo $((n + 1)) > "$0.count"', `    [ "$n" -lt ${times} ] && exit 1 ;;`, "esac", "exit 0"].join("\n");
-  /** A fake git: the remote's sha, and `worktree add --detach <dir>` leaves the release's files with a built asset. */
-  const GIT = ['case "$1 $2" in', `  "rev-parse "*) echo ${SHA} ;;`, '  "worktree add") mkdir -p "$4/dist/client/assets" "$4/scripts"; echo built > "$4/dist/client/assets/app-$(basename "$4").js" ;;', "esac", "exit 0"].join("\n");
+  /** A fake git: the remote's sha, and `clone -q --no-hardlinks --no-checkout <repo> <dir>` leaves the release's files with a built asset. */
+  const GIT = ['case "$1 $2" in', `  "rev-parse "*) echo ${SHA} ;;`, '  "clone -q") mkdir -p "$6/dist/client/assets" "$6/scripts"; echo built > "$6/dist/client/assets/app-$(basename "$6").js" ;;', "esac", "exit 0"].join("\n");
   /** A site that works: health and the asset answer 200, /join is a page with a nonce and an asset, the post 204. */
   const SITE = ['case "$*" in', "  *api/contact*) printf 204 ;;", "  *-w*) printf 200 ;;", `  *) printf '<script nonce="n0" src="/assets/app-x.js"></script>' ;;`, "esac"].join("\n");
   // The script itself, with every path pointed into the test folder through its TWC_* settings and every command
@@ -177,13 +177,16 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   // getent, which says whether Eve's group exists). Its PATH is those fakes, then the system's tools (sed, date, ls, sqlite3, ln, mv, cp, find), which touch only
   // the test folder. This suite also runs as root on the server, in the deploy's own gate, so nothing here may reach
   // the real service.
-  const FAKES = ["git", "bun", "node", "flock", "alert", "chgrp", "chmod", "chown", "systemctl", "curl", "sleep", "getent"];
-  const deploy = ({ git = GIT, bun = "exit 0", node = "exit 0", curl = SITE, database = false, eveGroup = false, systemctl = "exit 0", node24 = "exit 0" } = {}) => {
+  const FAKES = ["git", "bun", "node", "flock", "alert", "chgrp", "chmod", "chown", "systemctl", "curl", "sleep", "getent", "id", "runuser"];
+  const deploy = ({ git = GIT, bun = "exit 0", node = "exit 0", curl = SITE, database = false, eveGroup = false, systemctl = "exit 0", node24 = "exit 0", buildUser = true } = {}) => {
     for (const d of ["repo", "state", "lock", "backups", "data", "releases"]) mkdirSync(join(dir, d), { recursive: true });
     for (const name of FAKES) fake(name);
     fake("git", git);
     fake("bun", bun);
     fake("systemctl", systemctl);
+    // runuser -u <user> -- <command...>: runs the command, here as whoever runs the tests.
+    fake("runuser", 'shift 3\nexec "$@"');
+    fake("id", buildUser ? 'case "$1" in -nG) echo twc-build ;; *) echo 998 ;; esac' : "echo 'id: twc-build: no such user' >&2; exit 1");
     fake("node24", node24);
     fake("node", `printf 'COPY %s\\n' "$(ls "$3" 2>/dev/null)" >> "$log"; ${node}`);
     fake("curl", curl);
@@ -281,14 +284,14 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(r.status, r.out).toBe(0);
       expect(r.out).toContain(`deployed ${SHA}`);
       expect(r.out).toContain("Eve rebuilt and restarted");
-      expect(calls("bun")).toEqual(["install --frozen-lockfile", "run typecheck", "run test", "run build", "install --frozen-lockfile --backend=copyfile"]);
+      expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build", "install --frozen-lockfile --backend=copyfile"]);
       expect(calls("node24")).toEqual(["node_modules/.bin/eve build"]);
       expect(calls("systemctl")).toEqual(["restart twc-natasa.service", "is-enabled --quiet twc-eve.service", "restart twc-eve.service", "is-active --quiet twc-eve.service"]);
       expect(calls("curl").filter((c) => c.includes("eve.test"))).toEqual(["--max-time 2 -s -o /dev/null -w %{http_code} http://eve.test/"]);
       expect(state("eve-built-tree")).toBe(TREE);
       expect(calls("chgrp")).toContain(`-R www-data ${join(dir, "repo/eve")}`);
       // No Eve user yet: nothing is chowned.
-      expect(calls("chown")).toEqual([]);
+      expect(calls("chown").filter((c) => c.includes("repo/eve"))).toEqual([]);
     });
 
     it("gives eve/.eve back to Eve's own user after the rebuild, which ran as root", () => {
@@ -298,7 +301,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(r.out).toContain("Eve rebuilt and restarted");
       const eve = join(dir, "repo/eve");
       expect(calls("chgrp")).toContain(`-R twc-eve ${eve}`);
-      expect(calls("chown")).toEqual([`-R twc-eve:twc-eve ${eve}/.eve`]);
+      expect(calls("chown").filter((c) => c.includes("repo/eve"))).toEqual([`-R twc-eve:twc-eve ${eve}/.eve`]);
       // Before the restart, so Eve starts able to write its own folder.
       const sys = calls("systemctl");
       expect(sys.indexOf("restart twc-eve.service")).toBeGreaterThan(-1);
@@ -320,7 +323,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(r.out).toContain("eve/ unchanged: Eve left running");
       expect(calls("node24")).toEqual([]);
       expect(calls("systemctl")).not.toContain("restart twc-eve.service");
-      expect(calls("bun")).toEqual(["install --frozen-lockfile", "run typecheck", "run test", "run build"]);
+      expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]);
     });
 
     it("leaves a server without Eve's unit, or with Eve turned off, alone", () => {
@@ -394,17 +397,23 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(r.out).toContain(`deployed ${SHA}`);
     expect(r.status).toBe(0);
     expect(calls("git")).toContain("merge --ff-only origin/main");
-    expect(calls("git")).toContain(`worktree add --detach ${join(dir, "releases", SHA)} ${SHA}`);
-    expect(calls("bun")).toEqual(["install --frozen-lockfile", "run typecheck", "run test", "run build"]);
+    expect(calls("git")).toContain(`clone -q --no-hardlinks --no-checkout ${join(dir, "repo")} ${join(dir, "releases", SHA)}`);
+    expect(calls("git")).toContain(`-C ${join(dir, "releases", SHA)} checkout -q --detach ${SHA}`);
+    expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]);
     expect(releases()).toEqual([SHA, "current"]);
     expect(current()).toBe(join(dir, "releases", SHA));
     expect(readFileSync(join(dir, "releases", SHA, "dist/client/.release-assets"), "utf8")).toBe(`app-${SHA}.js\n`);
     expect(calls("chgrp")).toEqual([`-R www-data ${join(dir, "repo")}`, `www-data ${join(dir, "releases")}`, `-R www-data ${join(dir, "releases", SHA)}`]);
-    expect(calls("chmod")).toEqual([`-R g+rX,o-rwx ${join(dir, "repo")}`, `750 ${join(dir, "releases")}`, `-R g+rX,o-rwx ${join(dir, "releases", SHA)}`]);
+    expect(calls("chmod")).toEqual([`-R g+rX,o-rwx ${join(dir, "repo")}`, `751 ${join(dir, "releases")}`, `-R g+rX,o-rwx ${join(dir, "releases", SHA)}`]);
     expect(snapshots()).toHaveLength(1);
     expect(snapshots()[0]).toMatch(/^pre-deploy-\d{8}T\d{6}Z-0123456\.db$/);
     // The rehearsal ran this release's script on a copy of the snapshot, which is gone afterwards.
-    expect(calls("node")).toEqual([`--experimental-strip-types ${join(dir, "releases", SHA, "scripts/migrate-rehearsal.ts")} ${join(dir, "state/rehearsal.db")}`, `COPY ${join(dir, "state/rehearsal.db")}`]);
+    const copy = join(dir, "state/rehearsal/rehearsal.db");
+    const script = join(dir, "releases", SHA, "scripts/migrate-rehearsal.ts");
+    expect(calls("node")).toEqual([`--experimental-strip-types ${script} ${copy}`, `COPY ${copy}`]);
+    // As the app's own user, never root: the release's code was the build user's to change, so root never runs it.
+    expect(calls("runuser").filter((c) => c.includes(" node "))).toEqual([expect.stringMatching(new RegExp(`^-u www-data -- env -i PATH=\\S+ node --experimental-strip-types ${script} ${copy}$`))]);
+    expect(calls("chown")).toContain(`-R www-data:www-data ${join(dir, "state/rehearsal")}`);
     expect(readdirSync(join(dir, "state")).filter((f) => f.startsWith("rehearsal"))).toEqual([]);
     expect(calls("systemctl")).toEqual(["restart twc-natasa.service"]);
     expect(calls("curl")).toEqual([
@@ -419,6 +428,93 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(log("sleep")).toBe("");
     expect(go().out).toContain(`already deployed ${SHA}`);
     expect(calls("systemctl")).toHaveLength(1);
+  });
+
+  it("runs the gate as the build user, with only its own environment, and hands the release back to root after", () => {
+    const go = deploy();
+    expect(go().status).toBe(0);
+    const release = join(dir, "releases", SHA);
+    const gate = calls("runuser");
+    expect(gate).toHaveLength(4);
+    for (const call of gate) expect(call).toMatch(new RegExp(`^-u twc-build -- env -i PATH=\\S+ HOME=/var/lib/twc-natasa-build XDG_CACHE_HOME=/var/lib/twc-natasa-build/\\.cache bun `));
+    expect(gate.map((c) => c.replace(/^.* bun /, ""))).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]);
+    // The build user owns the release only while the gate runs; root has it back before the asset list and the group.
+    expect(calls("chown")).toEqual([`-R twc-build:twc-build ${release}`, `-R root:root ${release}`]);
+    const order = readFileSync(join(SCRIPTS, "twc-natasa-deploy"), "utf8");
+    expect(order.indexOf(`chown -R root:root "$release"`)).toBeGreaterThan(order.indexOf("twice as_builder bun run build"));
+    expect(order.indexOf(`chown -R root:root "$release"`)).toBeLessThan(order.indexOf(`readable "$release"\n`));
+    // Nothing of the gate runs as root.
+    expect(calls("bun")).toHaveLength(4);
+  });
+
+  it("lets the build user reach its own release by name, without listing the others", () => {
+    expect(deploy()().status).toBe(0);
+    expect(calls("chmod")).toContain(`751 ${join(dir, "releases")}`);
+  });
+
+  for (const [what, make] of [
+    ["a symbolic link outside node_modules", `ln -s ${"${TWC_OUTSIDE}"} dist/client/assets/escape`],
+    ["a hard link to a file outside it", `ln ${"${TWC_OUTSIDE}"}/secret dist/client/assets/secret.js`],
+    ["a hard link to a file outside it, beside one inside", `ln ${"${TWC_OUTSIDE}"}/secret dist/client/assets/a.js && ln dist/client/assets/a.js dist/client/assets/b.js`],
+  ]) {
+    it(`refuses a release the gate left holding ${what}, before root writes into it`, () => {
+      const outside = join(dir, "outside");
+      mkdirSync(outside, { recursive: true });
+      writeFileSync(join(outside, "secret"), "x");
+      const bun = `case "$*" in "run build") ${make.replace("${TWC_OUTSIDE}", outside)} ;; esac`;
+      const r = deploy({ bun })();
+      expect(r.status, r.out).toBe(1);
+      expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: the gate left a link in the release");
+      expect(readdirSync(outside)).toEqual(["secret"]);
+      expect(releases()).toEqual([]);
+      // Root took the tree back and then touched nothing in it: no asset list, no group, no modes.
+      const release = join(dir, "releases", SHA);
+      expect(calls("chown")).toEqual([`-R twc-build:twc-build ${release}`, `-R root:root ${release}`]);
+      expect(calls("chgrp").some((c) => c.includes("releases/"))).toBe(false);
+      expect(calls("chmod").some((c) => c.includes("releases/"))).toBe(false);
+      expect(calls("systemctl")).toEqual([]);
+    });
+  }
+
+  it("refuses a release the gate left holding a file whose name has a newline, which would miscount its links", () => {
+    const r = deploy({ bun: `case "$*" in "run build") touch "$(printf 'dist/client/assets/a\\nb')" ;; esac` })();
+    expect(r.status, r.out).toBe(1);
+    expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: the gate left a link in the release");
+    expect(releases()).toEqual([]);
+  });
+
+  it("writes the asset list as a new file, never through a name the gate linked to another file of the release", () => {
+    const r = deploy({ bun: `case "$*" in "run build") ln "dist/client/assets/app-${SHA}.js" dist/client/.release-assets ;; esac` })();
+    expect(r.status, r.out).toBe(0);
+    expect(readFileSync(join(dir, "releases", SHA, `dist/client/assets/app-${SHA}.js`), "utf8")).toBe("built\n");
+    expect(readFileSync(join(dir, "releases", SHA, "dist/client/.release-assets"), "utf8")).toBe(`app-${SHA}.js\n`);
+  });
+
+  it("keeps a release whose hard links all lie inside it, as esbuild's install leaves its binary", () => {
+    // esbuild's install.js links bin/esbuild to the platform package's binary (seen on the server with drizzle-kit's copy).
+    const pair = ["mkdir -p node_modules/esbuild/bin node_modules/@esbuild/linux-x64/bin", "echo binary > node_modules/@esbuild/linux-x64/bin/esbuild", "ln node_modules/@esbuild/linux-x64/bin/esbuild node_modules/esbuild/bin/esbuild"].join(" && ");
+    const r = deploy({ bun: `case "$*" in install*) ${pair} ;; esac` })();
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain(`deployed ${SHA}`);
+    expect(log("alert")).toBe("");
+  });
+
+  it("refuses a build user that is in a group of the app's, before cloning anything", () => {
+    const go = deploy();
+    fake("id", 'case "$1" in -nG) echo twc-build www-data ;; *) echo 998 ;; esac');
+    const r = go();
+    expect(r.status).toBe(1);
+    expect(log("alert")).toContain('SUBJECT Deploy of 0123456 failed: the build user twc-build (README "The build user")');
+    expect(calls("git").some((c) => c.startsWith("clone"))).toBe(false);
+    expect(calls("bun")).toEqual([]);
+  });
+
+  it("refuses to build without the build user, before cloning anything", () => {
+    const r = deploy({ buildUser: false })();
+    expect(r.status).toBe(1);
+    expect(log("alert")).toContain('SUBJECT Deploy of 0123456 failed: the build user twc-build (README "The build user")');
+    expect(calls("git").some((c) => c.startsWith("clone"))).toBe(false);
+    expect(calls("bun")).toEqual([]);
   });
 
   it("deploys without a snapshot or a rehearsal when there is no database yet", () => {
@@ -627,8 +723,8 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   });
 
   it.each([
-    ["the install", "install*", ["install --frozen-lockfile", "install --frozen-lockfile", "run typecheck", "run test", "run build"]],
-    ["the build", "*build", ["install --frozen-lockfile", "run typecheck", "run test", "run build", "run build"]],
+    ["the install", "install*", ["install --frozen-lockfile --backend=copyfile", "install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]],
+    ["the build", "*build", ["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build", "run build"]],
   ])("tries %s once more after a pause, and deploys when the second try works", (_, pattern, steps) => {
     const r = deploy({ bun: failsFirst(pattern, 1) })();
     expect(r.out).toContain("failed; trying once more in 30s");
@@ -643,8 +739,8 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   it("marks the commit failed when the install fails twice, naming the step and both tries", () => {
     const go = deploy({ bun: failsFirst("install*", 2) });
     expect(go().status).toBe(1);
-    expect(calls("bun")).toEqual(["install --frozen-lockfile", "install --frozen-lockfile"]);
-    expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: bun install --frozen-lockfile (tried twice)");
+    expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "install --frozen-lockfile --backend=copyfile"]);
+    expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: bun install --frozen-lockfile --backend=copyfile (tried twice)");
     expect(log("alert")).toContain("The running site was not touched");
     expect(log("systemctl")).toBe("");
     expect(state("failed-sha")).toBe(SHA);
@@ -653,7 +749,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
 
   it("does not run a failing typecheck or test a second time", () => {
     expect(deploy({ bun: '[ "$2" = typecheck ] && exit 1; exit 0' })().status).toBe(1);
-    expect(calls("bun")).toEqual(["install --frozen-lockfile", "run typecheck"]);
+    expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck"]);
     expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: bun run typecheck\n");
     expect(log("sleep")).toBe("");
   });

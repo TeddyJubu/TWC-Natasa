@@ -16,18 +16,17 @@ const BAD = { not: "a value" };
 
 /**
  * Routes whose validateSearch still leaves a bad value in place. The fix returns every known key, undefined when
- * the value is bad, and takes the route off this list: C-4 for the first group, E-16 for the event routes.
+ * the value is bad, and takes the route off this list (C-4 did the sign-in, form and admin-form routes; E-16 the event routes).
  */
-const STILL_KEEP_BAD_VALUES = new Set([
-  "/auth", "/join", "/verified", "/review", "/spotlight", "/_authenticated/_admin/admin_/forms/$formId",
-]);
+const STILL_KEEP_BAD_VALUES = new Set<string>([]);
 
 const router = getRouter();
 type Route = { id: string; fullPath: string; options: { validateSearch?: (raw: Record<string, unknown>) => Record<string, unknown> } };
 const routes = (Object.values(router.routesById) as Route[]).filter((r) => typeof r.options.validateSearch === "function");
 const pathOf = (route: Route) => route.fullPath.replace(/\$(\w+)/g, "x");
-/** The good value of `key` this route takes, if it knows the key at all. */
-const sampleFor = (route: Route, key: string) => SAMPLES[key]!.find((value) => key in route.options.validateSearch!({ [key]: value }));
+/** The good value of `key` this route takes, if it knows the key at all (a fixed route returns every key, so a key
+ * that comes back undefined was refused). */
+const sampleFor = (route: Route, key: string) => SAMPLES[key]!.find((value) => route.options.validateSearch!({ [key]: value })[key] !== undefined);
 /** The keys a route knows: those its validateSearch returns for a good sample. */
 const knownKeys = (route: Route) => Object.keys(SAMPLES).filter((key) => sampleFor(route, key) !== undefined);
 /** The search a page reads (Route.useSearch, loaderDeps) for this raw search. */

@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SectionHeader } from "@/index";
 import { Shell } from "@/showcase/Shell";
+import { previewOnly } from "@/showcase/preview-only";
 
 export const Route = createFileRoute("/colors")({
+  beforeLoad: () => previewOnly(),
   head: () => ({
     meta: [
       { title: "Colors — The Women’s Collective Design System" },

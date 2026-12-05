@@ -16,7 +16,7 @@ export const Route = createFileRoute("/_authenticated/_admin/admin_/forms/$formI
   }),
   // ?tab= picks a custom form's tab (Answers by default); anything else is dropped.
   validateSearch: (search: Record<string, unknown>): { tab?: FormTab } =>
-    (FORM_TABS.includes(search.tab as FormTab) ? { tab: search.tab as FormTab } : {}),
+    ({ tab: FORM_TABS.includes(search.tab as FormTab) ? (search.tab as FormTab) : undefined }), // undefined, not left out (A-43)
   component: FormPage,
 });
 

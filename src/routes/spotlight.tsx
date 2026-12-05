@@ -11,7 +11,7 @@ import { INVALID_SPOTLIGHT } from "@/features/member-links/spotlight";
  * (a review token included) gets the same 404. Opening never uses the link up.
  */
 export const Route = createFileRoute("/spotlight")({
-  validateSearch: (search: Record<string, unknown>): { t?: string } => (typeof search.t === "string" ? { t: search.t } : {}),
+  validateSearch: (search: Record<string, unknown>): { t?: string } => ({ t: typeof search.t === "string" ? search.t : undefined }), // undefined, not left out (A-43)
   loaderDeps: ({ search }) => ({ t: search.t }),
   loader: async ({ deps }) => {
     const prefill = deps.t ? await openSpotlightFn({ data: { token: deps.t } }) : null;
