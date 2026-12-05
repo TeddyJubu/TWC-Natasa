@@ -3,6 +3,7 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { isRedirect } from "@tanstack/react-router";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { chooseValue, renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 import { FORM_CHANGED, SHEET_CHANGED } from "@/features/forms/patch";
@@ -955,6 +956,19 @@ describe("/admin", () => {
       expect(box().value).toBe("Submit");
     });
 
+    it("built-in: a wording draft stays with its form; another form's page starts clean", () => {
+      const { queryClient, rerender } = renderFormPage("contact", {}, ["contact", {}]);
+      queryClient.setQueryData(["admin", "form-copy", "partnership"], {});
+      // "Email" is a text of both the contact and the partnerships form.
+      fireEvent.change(within(card("Wording")).getByLabelText("Email"), { target: { value: "Your email" } });
+      expect(within(card("Wording")).getByRole("status").textContent).toBe("1 unsaved change");
+      vi.spyOn(FormRoute, "useParams").mockReturnValue({ formId: "partnership" } as never);
+      rerender(<QueryClientProvider client={queryClient}><FormPage /></QueryClientProvider>);
+      expect(within(card("Wording")).getByLabelText("Type of collaboration")).toBeTruthy();
+      expect((within(card("Wording")).getByLabelText("Email") as HTMLInputElement).value).toBe("Email");
+      expect(within(card("Wording")).getByRole("status").textContent).toBe("No unsaved changes");
+    });
+
     it("built-in: wording typed while a save is on its way stays a draft", async () => {
       renderFormPage("contact", {}, ["contact", {}]);
       const wording = within(card("Wording"));
@@ -1096,6 +1110,17 @@ describe("/admin", () => {
       fake.results = [{ id: "demo0001" }, [rsvp({ version: 3, questions: [{ key: "name", type: "short", label: "Full name", required: true }] })]];
       fireEvent.click(latest().getByRole("button", { name: "Save changes" }));
       await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", expect.objectContaining({ id: "demo0001", expected_version: 2 })]));
+    });
+
+    it("your own form: a draft stays with its form; another form's page starts clean", () => {
+      const other = rsvp({ id: "demo0002", name: "Supper club", slug: "supper-club" });
+      const { queryClient, rerender } = renderFormPage("demo0001", { "form-responses": [rsvp(), other] }, undefined, "questions");
+      const name = () => within(screen.getByRole("form", { name: "Questions" })).getByLabelText("Form name") as HTMLTextAreaElement;
+      fireEvent.change(name(), { target: { value: "Salon" } });
+      vi.spyOn(FormRoute, "useParams").mockReturnValue({ formId: "demo0002" } as never);
+      rerender(<QueryClientProvider client={queryClient}><FormPage /></QueryClientProvider>);
+      expect(name().value).toBe("Supper club");
+      expect(within(screen.getByRole("form", { name: "Questions" })).getByRole("status").textContent).toBe("No unsaved changes");
     });
 
     it("your own form: the sheet says so as soon as a colleague's change to the same words arrives under a draft", async () => {

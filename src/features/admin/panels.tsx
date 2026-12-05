@@ -1273,7 +1273,8 @@ function WordingPanel({ form }: { form: CopyForm }) {
   return (
     <Card id="wording" title="Wording" subtitle="Change what visitors read. Clear a box to restore the original. Consent statements, answer choices and notices stay as written.">
       <QueryGate query={current} what="the wording">
-        <WordingForm form={form} current={current.data ?? {}} save={save} />
+        {/* One draft per form: moving to another built-in form's page starts clean; a refetch of this form's wording does not. */}
+        <WordingForm key={form} form={form} current={current.data ?? {}} save={save} />
       </QueryGate>
     </Card>
   );
@@ -1378,7 +1379,8 @@ export function CustomFormPanel({ id, tab, onTab }: { id: string; tab: FormTab; 
   const form = forms.data?.find((f) => f.id === id);
   return (
     <QueryGate query={forms} what="this form">
-      {form ? <FormWorkspace form={form} tab={tab} onTab={onTab} /> : <NotFound />}
+      {/* One workspace per form: its drafts never follow the page to another form's address. */}
+      {form ? <FormWorkspace key={form.id} form={form} tab={tab} onTab={onTab} /> : <NotFound />}
     </QueryGate>
   );
 }
