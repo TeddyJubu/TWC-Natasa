@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { pinCookie } from "../../scripts/smoke-cutover";
 import { publicFnId } from "./pin-open";
-import { PIN_COOKIE, PIN_PATH, pinGate } from "./site-pin";
+import { GATE_HEADER, PIN_COOKIE, PIN_PATH, PIN_REQUIRED, gatePath, pinGate } from "./site-pin";
 
 const PIN = "test-pin";
 const get = (path: string, headers: Record<string, string> = {}) => pinGate(new Request(`http://club.test${path}`, { headers }), PIN);
@@ -47,6 +47,38 @@ describe("pinGate", () => {
     }
     // A dot-dot path is resolved before the gate sees it.
     expect((await get("/f/../admin"))!.status).toBe(401);
+  });
+
+  it("answers a closed function or API call with the fixed code and the gate's header, never the PIN page", async () => {
+    for (const [path, method] of [["/_serverFn/abc123", "GET"], ["/_serverFn/abc123", "POST"], ["/_serverFn/open-adminCsvFn?payload=x", "GET"], ["/api/feed", "POST"],
+      ["/api/newsletter", "POST"], ["/api/eve-proposals", "GET"], ["/api", "GET"], ["/API/Feed", "GET"], ["/media/avatars/a/b.png", "DELETE"], ["/about", "POST"]] as const) {
+      const res = (await pinGate(new Request(`http://club.test${path}`, { method, body: method === "GET" ? undefined : "{}" }), PIN))!;
+      expect(res.status, `${method} ${path}`).toBe(401);
+      expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+      expect(res.headers.get(GATE_HEADER)).toBe("pin");
+      expect(await res.text()).toBe(PIN_REQUIRED);
+    }
+    // A page being read still gets the PIN page, which a person can fill in.
+    for (const path of ["/", "/about", "/media/avatars/a/b.png", "/apix"]) {
+      const res = (await get(path))!;
+      expect(res.headers.get("Content-Type"), path).toBe("text/html; charset=utf-8");
+      expect(res.headers.get(GATE_HEADER)).toBeNull();
+    }
+  });
+
+  it("decides on the path as the router reads it: any case, a trailing slash, but a function's id exactly", async () => {
+    expect(gatePath("/JOIN/")).toBe("/join");
+    expect(gatePath("/F/Salon")).toBe("/f/salon");
+    expect(gatePath("/")).toBe("/");
+    expect(gatePath("/_serverFn/open-applicantFn")).toBe("/_serverFn/open-applicantFn");
+    for (const path of ["/JOIN", "/Join/", "/F/Salon", "/Auth?mode=signup", "/ASSETS/app-abc.js", "/HEALTHZ", "/Api/Calendar/abc.ics"]) expect(await get(path), path).toBeNull();
+    for (const path of ["/API/Applications", "/api/contact/", "/Api/Forms/salon"]) {
+      expect(await pinGate(new Request(`http://club.test${path}`, { method: "POST", body: "{}" }), PIN), path).toBeNull();
+    }
+    // Start finds a function by its exact id, so another case names no function and opens nothing.
+    for (const path of ["/_serverFn/OPEN-applicantFn", "/_serverFn/open-applicantfn", "/_serverfn/open-applicantFn"]) expect((await get(path))!.status, path).toBe(401);
+    for (const path of ["/ACCOUNT", "/Admin/", "/API/Feed"]) expect((await get(path))!.status, path).toBe(401);
   });
 
   it("leaves the members' calendar feed open, since calendar apps send no cookie (its token is checked on every fetch)", async () => {
