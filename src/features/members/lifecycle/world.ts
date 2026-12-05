@@ -5,6 +5,8 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { submitApplication } from "@/features/applications/applications.server";
 import { reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
+import { claimAll, claimForAccount } from "@/features/members/claim";
+import { importLegacy } from "@/server/legacy-import";
 
 export type Status = "pending" | "approved" | "declined";
 type Refusal = { message: string; status: number | undefined };
@@ -44,6 +46,16 @@ export function world() {
     decide: (application: string, status: Status) => reviewApplication(admin(), { id: application, status }),
     /** A decision on a member herself, as the All members card makes it. */
     decideMember: (id: string, status: Status) => setMemberStatus(admin(), { id, status }),
+    /** A sign-in: what the session hook in auth.server.ts runs (auth.test.ts checks that a real sign-in gets there). */
+    signIn: (id: string) => claimForAccount(db, id),
+    /** The old site's import bringing in one member record, as scripts/import-legacy.ts does. */
+    importMember: (email: string, { dryRun = false } = {}) =>
+      importLegacy(db, { members: [{ member_id: `m-${email}`, email, full_name: "Old Member", business_practice: "Corner Shop", approved_at: "2025-01-01T00:00:00Z" }] }, { dryRun }),
+    /** The repair script (scripts/claim-accounts.ts): a dry run unless told to apply. */
+    repair: ({ apply = false } = {}) => claimAll(db, { dryRun: !apply }),
+    /** The imported record under an address: the account it is linked to, or null. */
+    importedOwner: (email: string) => get<{ user_id: string | null } | undefined>("select user_id from legacy_members where email = lower(?)", email)?.user_id ?? null,
+    profile: (id: string) => get<{ status: Status; business: string; member_since: string | null }>("select status, business, member_since from profiles where id = ?", id),
     member: (id: string) => get<{ status: Status }>("select status from profiles where id = ?", id).status,
     application: (id: string) => get<{ status: Status; user_id: string | null; reviewed_at: string | null }>("select status, user_id, reviewed_at from applications where id = ?", id),
   };

@@ -126,16 +126,43 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 
 SQLite through Node's built-in `node:sqlite` (Node 22.13 or newer). `src/server/db.ts` opens
 `${DATA_DIR:-./data}/twc.db` (WAL, foreign keys on, 5 s busy timeout) and, at startup, applies every
-`db/migrations/NNNN_name.sql` newer than `PRAGMA user_version`, each in its own transaction.
+`db/migrations/NNNN_name.sql` newer than `PRAGMA user_version`, each in its own transaction with its row in the
+`schema_migrations` ledger (number, file name, SHA-256, when). It refuses to start on two files with one number, a
+gap in the numbers, a file changed after the database ran it, or a file at or below the version the database never
+ran; a database newer than the code (a rollback) is logged loudly and left alone. The first start on a database
+with no ledger records every file up to its `user_version` as it is and runs only what is newer.
 
-To change the schema: add `db/migrations/NNNN_short_name.sql` (next number, plain SQLite), never edit an applied
-one, and cover what it changes with a test (access rules go in `src/server/policy.test.ts`). Tests run every
-migration against an in-memory database.
+To change the schema: add `db/migrations/NNNN_short_name.sql` (next number, plain SQLite) and its line in
+`db/migrations.sha256` (`shasum -a 256 NNNN_short_name.sql >> ../migrations.sha256`, run in `db/migrations`), never
+edit an applied one, and cover what it changes with a test (access rules go in `src/server/policy.test.ts`). A
+migration that rebuilds a table starts with the line `-- migrate: foreign_keys off`: it runs with foreign keys off
+(so dropping the old table deletes no child rows) and must pass `pragma foreign_key_check` before it commits.
+`src/server/migrate.test.ts` checks the folder against that list with no database, so the deploy gate stops a bad
+set before a restart; tests run every migration against an in-memory database.
 
 Who may read or write what is **not** in the database: it is the server functions' domain code (the
 `*.server.ts` modules), each starting with `requireSession`, `requireMember` or `requireAdmin` from
 `src/server/guard.ts`. The database keeps integrity: foreign keys, CHECK constraints and the triggers that don't
 depend on who acts (see `0001_init.sql`).
+
+### Linking rows to accounts
+
+An application or an imported member record belongs to the verified account with the same address. The app links
+them when the account is made or verified, before an admin decides on the application, at each sign-in and after an import
+(`claimForAccount` in `src/features/members/claim.ts`). Rows that were left unlinked before that existed are linked
+at the member's next sign-in; `scripts/claim-accounts.ts` does it for everyone at once. It prints counts only, never a
+name or an address, and writes nothing without `--apply`. A pending profile becomes approved only where an admin's
+approval or the old site's member record is already on file; an approved or declined profile never moves. It sends
+no email.
+
+On the VPS, after the deploy that brings the script (the live server can keep running):
+
+```sh
+sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-claim-$(date +%F).db'"
+cd /opt/twc-natasa
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/claim-accounts.ts          # dry run: the counts
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/claim-accounts.ts --apply  # then a second run prints zeros
+```
 
 ## Hosting and deploy
 
@@ -280,6 +307,48 @@ sqlite3 /var/lib/twc-natasa/data/twc.db "select count(*) from \"user\" where ema
 
 The `sqlite3` count is the authoritative cross-check.
 
+### Import and backfill scripts
+
+Three one-off scripts in `scripts/` bring old data into the app's database or finish something a missing setting left
+undone. Each runs on Node (bun has no `node:sqlite`), on the VPS as the service user from `/opt/twc-natasa`, with the
+live server running; each prints counts and never a row's contents, and running one again only does what is still
+left, except that `import-forms` also brings the forms it imported before back to the CRM's definition. Back the database up first:
+
+```sh
+sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-import-$(date +%F).db'"
+cd /opt/twc-natasa
+```
+
+- **`scripts/import-legacy.ts`**: the old site's applications, members, newsletter subscribers, Spotlight answers and
+  form submissions, from the old data folder. `--dry-run` prints the report and changes nothing; `--inbox-new` leaves
+  imported contact messages as new instead of archived; a file missing from `--dir` is skipped with a note.
+
+  ```sh
+  sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
+    node --experimental-strip-types scripts/import-legacy.ts --dir /opt/nbwc/data --dry-run
+  ```
+
+- **`scripts/import-forms.ts`**: the CRM's custom forms and their old answers, so the old `/f/*` links keep working.
+  `--crm-db` is a copy of the CRM's SQLite database; `--published-dir`, `--submissions` and `--held` are optional
+  (the script's header says what each is). `--dry-run` as above; it prints ids, slugs and types, never an answer.
+
+  ```sh
+  sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
+    node --experimental-strip-types scripts/import-forms.ts --crm-db <crm.db> --dry-run
+  ```
+
+- **`scripts/newsletter-backfill.ts`**: sends on to Beehiiv the applicants who opted in to the newsletter while the
+  Beehiiv settings were missing, through the same consent and already-known checks as a new application, with no
+  confirmation or welcome email. Without `--confirm` it only prints how many there are. It needs the Beehiiv key, so
+  Node reads the settings (`DATA_DIR` too) from `app.env` itself (`--env-file`, as data): never put the key on the
+  command line, where `ps` shows it to every user of the server. Node's env-file reader ends a value at an unquoted
+  `#`, so a value holding one must be quoted in `app.env`. `tsx` (a devDependency) resolves the script's `@/` imports.
+
+  ```sh
+  sudo -u www-data node --env-file=/etc/twc-natasa/app.env --import tsx scripts/newsletter-backfill.ts
+  sudo -u www-data node --env-file=/etc/twc-natasa/app.env --import tsx scripts/newsletter-backfill.ts --confirm
+  ```
+
 ### Launch checklist (lifting the preview)
 
 In this order; each step is done (and its check passes) before the next. Steps 1–4 can be done now, behind the PIN.
@@ -332,6 +401,8 @@ In this order; each step is done (and its check passes) before the next. Steps 1
      `permissions-policy`, `referrer-policy`, `x-content-type-options`, `strict-transport-security: max-age=31536000`,
      and no `x-robots-tag`; the same for `/about`. `/members` redirects to `/directory` with `x-robots-tag: noindex`.
    - `curl -sI https://thewomenscollective.club/` has no `x-robots-tag`.
+   - `curl -sI 'https://new.thewomenscollective.club/review?t=x'` (and `/spotlight?t=x`) gives `cache-control: private, no-store`
+     and `x-robots-tag: noindex`; `/robots.txt` no longer disallows either, so crawlers can read that header.
    - A hashed file from the page (`curl -sI https://new.thewomenscollective.club/assets/<name>.js`) has
      `cache-control: public, max-age=31536000, immutable`.
    - `curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip, br' https://new.thewomenscollective.club/ | grep -i content-encoding`
@@ -447,9 +518,9 @@ still shows on admin pages and says Eve isn't set up; nothing else changes. To t
 3. `mkdir -p /opt/twc-natasa/eve/.eve && chown -R www-data /opt/twc-natasa/eve/.eve`, install `deploy/eve/twc-eve.service`,
    enable it, and restart `twc-natasa.service`.
 
-The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself (Eve calls
-`http://172.18.0.1:8788` from the host, so it arrives from that same address); Caddy's container, and so everyone on
-the internet, gets a 404. To check after a deploy, on the server:
+The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself: a peer whose address is on
+one of the server's own interfaces (Eve calls `http://172.18.0.1:8788` from the host and arrives from the host's public
+address, which is the server's own); Caddy's container, any other container, and so everyone on the internet, gets a 404. To check after a deploy, on the server:
 `curl -s -o /dev/null -w '%{http_code}\n' -X POST http://172.18.0.1:8788/api/eve-tools` prints `401` (the route
 answered: no token), and the same against `https://new.thewomenscollective.club/api/eve-tools` from anywhere prints
 `404`. If Eve reports "The app answered 404", the first command tells whether this is why.

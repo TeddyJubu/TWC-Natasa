@@ -43,7 +43,9 @@ export function trailingSlashRedirect(request: Request): Response | null {
   const { pathname } = url;
   if (pathname.length < 2 || !pathname.endsWith("/") || pathname.startsWith("//")) return null;
   if (/^\/(api|media)(\/|$)/.test(pathname)) return null;
-  return new Response(null, { status: 308, headers: { Location: pathname.replace(/\/+$/, "") + url.search, "Cache-Control": "public, max-age=3600" } });
+  // A query can hold a personal link's token (`/review/?t=…`): that redirect is kept by no one.
+  const cache = url.search ? "private, no-store" : "public, max-age=3600";
+  return new Response(null, { status: 308, headers: { Location: pathname.replace(/\/+$/, "") + url.search, "Cache-Control": cache } });
 }
 
 /** A 301 from the old /gatherings, /embed/gatherings and /admin/gatherings addresses to /events, path and query kept.
