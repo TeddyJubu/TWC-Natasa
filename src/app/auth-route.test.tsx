@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
@@ -33,6 +33,9 @@ afterEach(() => {
 
 const fill = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const submit = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+/** authCall logs a call that got no answer; this test expects one, so it keeps the console quiet for itself only. */
+const quietWarn = () => { const spy = vi.spyOn(console, "warn").mockImplementation(() => {}); onTestFinished(() => spy.mockRestore()); };
 
 describe("/auth Google sign-in", () => {
   const googleButton = () => screen.queryByRole("button", { name: /continue with google/i });
@@ -95,7 +98,7 @@ describe("/auth", () => {
     ["send reset link", /send reset link/i, () => auth.requestPasswordReset, "forgot"],
   ] as const)("a call that gets no answer (%s) gives the button back and says it couldn't reach the server", async (_, button, fn, mode) => {
     fn().mockRejectedValue(new TypeError("Failed to fetch"));
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    quietWarn();
     search.mockReturnValue(mode === "signup" ? { mode: "signup" } : {});
     renderWithQueries(<Page />);
     if (mode === "forgot") fireEvent.click(screen.getByRole("button", { name: /forgot password/i }));
@@ -113,7 +116,7 @@ describe("/auth", () => {
 
   it("Google that gets no answer says it couldn't reach the server", async () => {
     vi.stubEnv("VITE_GOOGLE_AUTH", "true");
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    quietWarn();
     auth.signIn.social.mockRejectedValue(new TypeError("Failed to fetch"));
     renderWithQueries(<Page />);
     fireEvent.click(screen.getByRole("button", { name: /continue with google/i }));

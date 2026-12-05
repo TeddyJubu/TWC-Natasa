@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
@@ -23,6 +23,9 @@ async function resend(email = "rosa@x.test") {
   fireEvent.change(screen.getByLabelText(/email/i), { target: { value: email } });
   fireEvent.click(screen.getByRole("button", { name: /send a new link/i }));
 }
+
+/** authCall logs a call that got no answer; this test expects one, so it keeps the console quiet for itself only. */
+const quietWarn = () => { const spy = vi.spyOn(console, "warn").mockImplementation(() => {}); onTestFinished(() => spy.mockRestore()); };
 
 describe("/verified", () => {
   it("reads Better Auth's ?error= and nothing else", () => {
@@ -88,7 +91,7 @@ describe("/verified", () => {
   });
   it("a resend that gets no answer gives the button back and says it couldn't reach the server (A-50)", async () => {
     search.mockReturnValue({ error: "INVALID_TOKEN" });
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    quietWarn();
     auth.sendVerificationEmail.mockRejectedValue(new TypeError("Failed to fetch"));
     renderWithQueries(<Page />);
     await resend();
