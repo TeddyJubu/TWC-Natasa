@@ -11,7 +11,7 @@ import { viewerQuery } from "@/features/members/queries";
 // token, signs her in and redirects here; a bad link comes back with ?error=TOKEN_EXPIRED|INVALID_TOKEN|….
 export const Route = createFileRoute("/verified")({
   validateSearch: (search: Record<string, unknown>): { error?: string } =>
-    typeof search.error === "string" && search.error ? { error: search.error } : {},
+    ({ error: typeof search.error === "string" && search.error ? search.error : undefined }), // undefined, not left out (A-43)
   head: () => ({
     meta: [
       { title: "Email Confirmed — The Women’s Collective" },
