@@ -4,9 +4,9 @@
 # folder, /opt/twc-natasa-releases/<sha>, and the gate runs there: frozen install -> typecheck -> tests -> build.
 # A failing gate leaves the running site alone. Install and build get a second try after a pause (a registry hiccup or a killed worker
 # is not the commit's fault). Then: a database snapshot, the new release's migrations rehearsed on a copy of it, the
-# previous release's recent assets copied in (an open tab still loads its chunks), the `current` link switched, one
+# serving release's recent assets copied in (an open tab still loads its chunks), the `current` link switched, one
 # restart, and a smoke (health, the /join page with its nonce and one asset, the contact form's post). A failed smoke
-# switches the link back and restarts the previous release.
+# switches the link back to the last release that passed one (good-releases) and restarts it.
 # A failed deploy emails the admins the commit and the failing step (twc-natasa-alert), once per commit.
 #
 # The TWC_* settings exist for the tests (src/app/deploy-scripts.test.ts), which point every path into a scratch
@@ -17,6 +17,8 @@ export PATH=${TWC_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:
 readonly REPO=${TWC_REPO:-/opt/twc-natasa} BRANCH=main
 readonly STATE_DIR=${TWC_STATE_DIR:-/var/lib/twc-natasa-deploy}
 readonly DEPLOYED_SHA_FILE="$STATE_DIR/deployed-sha" FAILED_SHA_FILE="$STATE_DIR/failed-sha"
+# Every release that passed its smoke, newest last: the only ones the deploy ever switches back to.
+readonly GOOD="$STATE_DIR/good-releases"
 readonly DB=${TWC_DB:-/var/lib/twc-natasa/data/twc.db} BACKUPS=${TWC_BACKUPS:-/var/backups/twc-natasa}
 readonly RELEASES=${TWC_RELEASES:-/opt/twc-natasa-releases}
 readonly APP=${TWC_APP_URL:-http://172.18.0.1:8788}
@@ -75,11 +77,12 @@ restarted= rolled_back= previous= release=
 fail() {
   local site="The running site was not touched: it still serves the last good deploy."
   if [[ -n $rolled_back ]]; then
-    site="The site was switched back to the previous release, ${previous##*/}, and restarted; it answers again.
-The database stays as this commit's migrations left it (the previous release runs on it: migrations only add).
+    site="The site was switched back to the last release that passed its smoke, ${previous##*/}, and restarted; it
+answers again. The database stays as this commit's migrations left it (that release runs on it: migrations only add).
+This commit's release is kept in ${release%/*} until the next good deploy.
 The snapshot taken just before is in $BACKUPS (pre-deploy-*-${remote_sha:0:7}.db)."
   elif [[ -n $restarted ]]; then
-    site="twc-natasa.service was restarted on this commit and could not be brought back on a previous release, so the
+    site="twc-natasa.service was restarted on this commit and could not be brought back on an earlier release, so the
 site may be down: README \"Rollback\"."
   fi
   echo "$remote_sha" > "$FAILED_SHA_FILE"
@@ -161,6 +164,31 @@ switch_back() {
   fi
 }
 
+# The newest release that passed its smoke and is still on disk, other than this commit's; empty if none.
+last_good() {
+  local sha
+  [[ -s $GOOD ]] || return 0
+  while read -r sha; do
+    if [[ $sha != "$remote_sha" && -d $RELEASES/$sha ]]; then echo "$RELEASES/$sha"; return 0; fi
+  done < <(awk '{ line[NR] = $0 } END { for (i = NR; i > 0; i--) print line[i] }' "$GOOD")
+  return 0
+}
+# Removes every release folder but the ones named (the running one is always among them).
+keep_only() {
+  local old
+  for old in "$RELEASES"/*; do
+    if [[ ${old##*/} =~ ^[0-9a-f]{40}$ && ! -L $old ]] && ! printf '%s\n' "$@" | grep -qxF "$old"; then rm -rf "$old"; fi
+  done
+  git -C "$REPO" worktree prune || true
+}
+# The smoke passed: record the release as good and deployed, and keep only it and the last good one before it.
+passed() {
+  touch "$GOOD"
+  { grep -vxF "$remote_sha" "$GOOD" | tail -n 9 || true; echo "$remote_sha"; } > "$GOOD.new"; mv "$GOOD.new" "$GOOD"
+  echo "$remote_sha" > "$DEPLOYED_SHA_FILE"; echo "deployed $remote_sha"
+  keep_only "$release" "$previous"
+}
+
 # The checkout stays on main for the hand-run scripts and Eve, which run from it (README).
 git merge --ff-only "origin/$BRANCH"
 readable "$REPO"
@@ -176,15 +204,18 @@ if [[ "$(readlink "$RELEASES/current" || true)" == "$release" ]]; then
   restarted=1
   systemctl reset-failed twc-natasa.service || true
   systemctl restart twc-natasa.service
-  if problem="$(smoke)"; then echo "$remote_sha" > "$DEPLOYED_SHA_FILE"; echo "deployed $remote_sha"; exit 0; fi
+  previous="$(last_good)"
+  if problem="$(smoke)"; then passed; exit 0; fi
   trap - ERR
   echo "smoke failed: $problem" >&2
-  # Back to the newest other release, if one is left.
-  previous="$(ls -1dt "$RELEASES"/*/ 2>/dev/null | sed 's|/$||' | grep -E '/[0-9a-f]{40}$' | grep -vxF "$release" | head -n 1 || true)"
   switch_back
   fail "smoke ($problem)"
   exit 1
 fi
+# Room for the build: only the running release and the last good one stay (a failed release kept for a hand start
+# goes now), and nothing of an older attempt at this commit.
+previous="$(last_good)"
+keep_only "$(readlink "$RELEASES/current" || true)" "$previous"
 rm -rf "$release"; git worktree prune
 git worktree add --detach "$release" "$remote_sha"
 cd "$release"
@@ -211,34 +242,26 @@ if [[ -f "$DB" ]]; then
   rm -f "$rehearsal"*
 fi
 
-# An open tab asks for the chunks of the build it loaded, so the previous release's assets come along: the ones it
+# An open tab asks for the chunks of the build it loaded, so the serving release's assets come along: the ones it
 # built itself, and the older ones it carried while they are younger than KEEP_ASSETS_MIN. Never over a new file.
-previous="$(readlink "$RELEASES/current" || true)"
-[[ -n $previous && $previous != "$release" && -d $previous/dist/client/assets ]] || previous=
-if [[ -n $previous ]]; then
+serving="$(readlink "$RELEASES/current" || true)"
+[[ -n $serving && $serving != "$release" && -d $serving/dist/client/assets ]] || serving=
+if [[ -n $serving ]]; then
   {
-    sed 's|^|./|' "$previous/dist/client/.release-assets" 2>/dev/null || true
-    (cd "$previous/dist/client/assets" && find . -maxdepth 1 -type f -mmin "-$KEEP_ASSETS_MIN")
+    sed 's|^|./|' "$serving/dist/client/.release-assets" 2>/dev/null || true
+    (cd "$serving/dist/client/assets" && find . -maxdepth 1 -type f -mmin "-$KEEP_ASSETS_MIN")
   } | sort -u | while read -r f; do
-    if [[ -f $previous/dist/client/assets/$f && ! -e $release/dist/client/assets/$f ]]; then
-      cp -p "$previous/dist/client/assets/$f" "$release/dist/client/assets/$f"
+    if [[ -f $serving/dist/client/assets/$f && ! -e $release/dist/client/assets/$f ]]; then
+      cp -p "$serving/dist/client/assets/$f" "$release/dist/client/assets/$f"
     fi
   done
   readable "$release/dist/client/assets"
 fi
 
-restarted=1
 switch "$release"
+restarted=1
 systemctl restart twc-natasa.service
-if problem="$(smoke)"; then
-  echo "$remote_sha" > "$DEPLOYED_SHA_FILE"; echo "deployed $remote_sha"
-  # Keep this release and the previous one; older ones go (their assets live on in the copies above).
-  for old in "$RELEASES"/*; do
-    if [[ ${old##*/} =~ ^[0-9a-f]{40}$ && ! -L $old && $old != "$release" && $old != "$previous" ]]; then rm -rf "$old"; fi
-  done
-  git worktree prune || true
-  exit 0
-fi
+if problem="$(smoke)"; then passed; exit 0; fi
 trap - ERR
 echo "smoke failed: $problem" >&2
 systemctl --no-pager --full status twc-natasa.service >&2 || true

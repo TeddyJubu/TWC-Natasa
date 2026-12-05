@@ -2,7 +2,7 @@
 // curl and rclone on PATH: the alert keeps its token off every command line, the backup never deletes and fails loudly,
 // and the restore drill passes on a good copy and fails on a bad one without touching the live data.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -198,6 +198,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     for (const f of own) utimesSync(join(folder, f), new Date(2026, 0, 1), new Date(2026, 0, 1));
     writeFileSync(join(dir, "releases", sha, "dist/client/.release-assets"), own.join("\n") + "\n");
     symlinkSync(join(dir, "releases", sha), join(dir, "releases/current"));
+    appendFileSync(join(dir, "state/good-releases"), `${sha}\n`);
   };
 
   it("runs with every command that could change the machine faked", () => {
@@ -335,7 +336,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     const mail = log("alert");
     expect(mail.match(/^SUBJECT/gm)).toHaveLength(1);
     expect(mail).toContain(`SUBJECT Deploy of 0123456 failed: smoke (${reason})`);
-    expect(mail).toContain(`The site was switched back to the previous release, ${OLD}, and restarted; it answers again.`);
+    expect(mail).toContain(`The site was switched back to the last release that passed its smoke, ${OLD}, and restarted; it\nanswers again.`);
     expect(mail).not.toContain("may be down");
     expect(go().out).toContain(`skipping failed ${SHA}`);
   });
@@ -345,7 +346,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     let r = go();
     expect(r.status).toBe(1);
     expect(calls("curl")).toHaveLength(30);
-    expect(log("alert")).toContain("could not be brought back on a previous release, so the\nsite may be down");
+    expect(log("alert")).toContain("could not be brought back on an earlier release, so the\nsite may be down");
     expect(current()).toBe(join(dir, "releases", SHA));
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir);
@@ -380,18 +381,43 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(assets(SHA)).toEqual(["app-live.js"]);
   });
 
-  it("switches an already-linked release that fails its smoke back to the newest other release", () => {
+  it("switches an already-linked release that fails its smoke back to the last good release", () => {
     const go = deploy({ curl: [`if readlink ${join(dir, "releases/current")} | grep -q ${SHA}; then case "$*" in *healthz*) printf 503; exit 0 ;; esac; fi`, SITE].join("\n") });
     mkdirSync(join(dir, "releases", OLD), { recursive: true });
+    writeFileSync(join(dir, "state/good-releases"), `${OLD}\n`);
     live(SHA, ["app-live.js"]);
     const r = go();
     expect(r.status).toBe(1);
     expect(current()).toBe(join(dir, "releases", OLD));
-    expect(log("alert")).toContain(`The site was switched back to the previous release, ${OLD}, and restarted; it answers again.`);
+    expect(log("alert")).toContain(`The site was switched back to the last release that passed its smoke, ${OLD}, and restarted; it\nanswers again.`);
     expect(releases()).toEqual([SHA, "current", OLD]);
     expect(calls("systemctl")).toEqual(["reset-failed twc-natasa.service", "restart twc-natasa.service", "reset-failed twc-natasa.service", "restart twc-natasa.service"]);
     expect(state("deployed-sha")).toBeNull();
     expect(state("failed-sha")).toBe(SHA);
+  });
+
+  it("switches back only to a release that passed its smoke, never to a newer one that failed", () => {
+    const FAILED = "a".repeat(40);
+    const go = deploy({ curl: [`if readlink ${join(dir, "releases/current")} | grep -q ${SHA}; then case "$*" in *healthz*) printf 503; exit 0 ;; esac; fi`, SITE].join("\n") });
+    live(OLD, ["app-old.js"]);
+    // A newer release kept after its own failed smoke, then this commit's release linked for a retry.
+    mkdirSync(join(dir, "releases", FAILED), { recursive: true });
+    mkdirSync(join(dir, "releases", SHA, "dist/client/assets"), { recursive: true });
+    rmSync(join(dir, "releases/current"));
+    symlinkSync(join(dir, "releases", SHA), join(dir, "releases/current"));
+    expect(go().status).toBe(1);
+    expect(current()).toBe(join(dir, "releases", OLD));
+    expect(readFileSync(join(dir, "state/good-releases"), "utf8")).toBe(`${OLD}\n`);
+  });
+
+  it("records each release that passed, newest last, and frees a failed one's folder before the next build", () => {
+    const FAILED = "b".repeat(40);
+    const go = deploy();
+    live(OLD, ["app-old.js"]);
+    mkdirSync(join(dir, "releases", FAILED), { recursive: true });
+    expect(go().status).toBe(0);
+    expect(readFileSync(join(dir, "state/good-releases"), "utf8")).toBe(`${OLD}\n${SHA}\n`);
+    expect(releases()).toEqual([SHA, "current", OLD]);
   });
 
   it("removes a release whose gate failed", () => {

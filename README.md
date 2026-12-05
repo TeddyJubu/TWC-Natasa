@@ -186,10 +186,12 @@ so a tab opened before the deploy still loads its chunks. Then it switches the l
 to the new release, restarts `twc-natasa.service` (which starts from that link) and smokes it: `GET /healthz` within
 30 s, `GET /join` (open behind the PIN) with a nonce and one of its `/assets/` files, and a `POST /api/contact` with
 the form's honeypot filled, which goes through the whole write path and answers 204 without storing or sending
-anything. If the smoke fails it switches the link back to the previous release, restarts, smokes that, and emails
+anything. If the smoke fails it switches the link back to the last release that passed its smoke (listed in
+`/var/lib/twc-natasa-deploy/good-releases`), restarts, smokes that, and emails
 the admins what failed and whether the site answers again. Migrations apply themselves when the server starts, so
 after a switch back the database stays migrated (older code runs on it: migrations only add). It keeps the new
-release and the one before it, and removes older ones. Logs: `journalctl -u twc-natasa-deploy` and
+release and the last good one before it; a release that failed its smoke stays until the next deploy, so it
+can be started by hand. Logs: `journalctl -u twc-natasa-deploy` and
 `journalctl -u twc-natasa`.
 
 The deploy and backup scripts and their units are tracked in `deploy/twc-natasa/`; the installed copies in
