@@ -95,9 +95,10 @@ describe("tracked files", () => {
     // A command continued over several lines (a trailing backslash or `&&`) is read as the one line it is.
     const commands = readFileSync("README.md", "utf8").replace(/(?:\\|&&)[ \t]*\n/g, " ").split("\n");
     expect(commands.filter((line) => asArgument.test(line))).toEqual([]);
-    expect(commands.some((line) => line.includes("--preserve-env=") && line.includes("scripts/seed-demo.ts --confirm"))).toBe(true);
+    // The documented way to choose the demo password: read inside the service user's shell, then exported there.
+    expect(commands.some((line) => /^sudo -u www-data bash -c 'read -rs DEMO_PASSWORD && export DEMO_PASSWORD .*scripts\/seed-demo\.ts --confirm'$/.test(line))).toBe(true);
     expect(asArgument.test(`sudo -u www-data env DATA_DIR=/data ${AUTH}=<a secret> node server.mjs`)).toBe(true);
-    expect(asArgument.test(`sudo --preserve-env=${AUTH} -u www-data env DATA_DIR=/data node server.mjs`)).toBe(false);
+    expect(asArgument.test(`sudo -u www-data bash -c 'read -rs ${AUTH} && export ${AUTH} && DATA_DIR=/data node server.mjs'`)).toBe(false);
   });
 
   it(".env holds only public VITE_ values", () => {
