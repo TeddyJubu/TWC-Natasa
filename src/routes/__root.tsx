@@ -15,6 +15,7 @@ import { useRouteFocus } from "@/app/layout/route-focus";
 
 import appCss from "../styles.css?url";
 import { displayFontUrl } from "@/index";
+import { serifFontUrl } from "@/app/fonts";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: ({ matches }) => {
@@ -34,8 +35,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       ],
       links: [
         { rel: "stylesheet", href: appCss },
-        // Archivo is every page's one face (headlines and text); fetch it with the CSS instead of after layout (T25).
+        // Archivo sets every page's text and Instrument Serif nearly every live h1; fetch both with the CSS instead of after
+        // layout (T25, audit A-75). Their Latin Extended files load only when a page uses those letters.
         { rel: "preload", href: displayFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
+        { rel: "preload", href: serifFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
         // The constellation star on a white tile (public/), so it reads on light and dark tabs alike.
         { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
         { rel: "icon", href: "/favicon.png", type: "image/png", sizes: "192x192" },
