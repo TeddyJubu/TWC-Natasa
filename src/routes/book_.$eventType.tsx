@@ -1,6 +1,7 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { loadedOrUnavailable, loadFailed } from "@/app/loader-outcome";
 import { Icon } from "@/app/layout/twc";
 import { BookingFlow } from "@/features/cal/booking-ui";
 import { businessParam } from "@/features/cal/event-state";
@@ -14,13 +15,17 @@ export const Route = createFileRoute("/book_/$eventType")({
   validateSearch: (raw: Record<string, unknown>): Search =>
     ({ business: businessParam(raw.business) }),
   loaderDeps: ({ search }) => ({ business: search.business }),
+  // Cal down: the page says so and offers a retry, and the server answers 503 (audit A-32).
   loader: async ({ context, params, deps }): Promise<PublicEventType | null> => {
-    try {
-      return await context.queryClient.ensureQueryData(calEventTypeQuery(params.eventType, deps.business));
-    } catch (error) {
-      if (/wasn.t found/i.test((error as Error).message ?? "")) throw notFound();
-      return null;
-    }
+    const type = await loadedOrUnavailable(async () => {
+      try {
+        return await context.queryClient.ensureQueryData(calEventTypeQuery(params.eventType, deps.business));
+      } catch (error) {
+        if (/wasn.t found/i.test((error as Error).message ?? "")) throw notFound();
+        throw error;
+      }
+    });
+    return loadFailed(type) ? null : type;
   },
   head: ({ loaderData }) => ({ meta: [{ title: `${loaderData?.title ?? "Book a time"} — The Women’s Collective` }] }),
   component: BookTypePage,
@@ -48,7 +53,7 @@ function BookTypePage() {
         </section>
         <div className="twc-sec">
           {type ? <BookingFlow type={type} business={business} />
-            : query.isError ? <ErrorBanner message="We couldn’t load this appointment right now." onRetry={() => void query.refetch()} />
+            : query.isError || (loaded === null && !query.isFetching) ? <ErrorBanner message="We couldn’t load this appointment right now." onRetry={() => void query.refetch()} />
             : <p role="status" className="text-sb-muted">Loading…</p>}
         </div>
       </main>

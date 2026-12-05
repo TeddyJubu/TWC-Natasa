@@ -102,6 +102,32 @@ describe("a server-function request that fails outside its function", () => {
   });
 });
 
+describe("a page drawn in an outage (audit A-32)", () => {
+  // The route's loader marks the page through `context.page` (loadedOrUnavailable); the answer is applied here.
+  const drawn = (status: number | undefined, response: Response) =>
+    runWith(new Request("https://example.com/events"), "router", async (opts?: unknown) => {
+      const page = (opts as { context: { page: { status?: number } } }).context.page;
+      if (status) page.status = status;
+      return { request: new Request("https://example.com/events"), pathname: "/events", context: {}, response };
+    });
+
+  it("answers 503 with the page as drawn, kept by no cache, with a hint when to ask again", async () => {
+    const res = responseOf(await drawn(503, new Response("<html>We couldn’t load the calendar right now.</html>", { headers: { "Content-Type": "text/html", "Cache-Control": "public, max-age=60" } })));
+    expect(res.status).toBe(503);
+    expect(await res.text()).toContain("couldn’t load the calendar");
+    expect(res.headers.get("Content-Type")).toBe("text/html");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(res.headers.get("Retry-After")).toBe("60");
+    expect(res.headers.get("Content-Security-Policy")).toMatch(/script-src 'self' 'nonce-/); // a page's own policy
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) if (name !== "Content-Security-Policy") expect(res.headers.get(name)).toBe(value);
+  });
+
+  it("leaves an unmarked page, and another answer the router chose, as they are", async () => {
+    expect(responseOf(await drawn(undefined, new Response("ok"))).status).toBe(200);
+    expect(responseOf(await drawn(503, new Response("gone", { status: 404 }))).status).toBe(404);
+  });
+});
+
 describe("content security policy", () => {
   it("is the full enforced policy: same origin, no inline scripts, data:/blob: images and the map tiles", () => {
     expect(contentSecurityPolicy()).toBe(
@@ -194,7 +220,7 @@ describe("security headers", () => {
     vi.stubEnv("DEV", true);
     const dev = responseOf(await run(securityHeadersMiddleware, new Request("https://example.com/"), "router", new Response("ok"), seen));
     expect(dev.headers.get("Content-Security-Policy")).toBe(contentSecurityPolicy({ inline: true }));
-    expect(seen).toEqual([{ context: { nonce: undefined } }, { context: { nonce: undefined } }]);
+    expect(seen).toEqual([{ context: { nonce: undefined, page: {} } }, { context: { nonce: undefined, page: {} } }]);
     vi.unstubAllEnvs();
   });
 

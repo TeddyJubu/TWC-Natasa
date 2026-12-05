@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { loadedOrUnavailable, loadFailed } from "@/app/loader-outcome";
 import { EventTypeList } from "@/features/cal/booking-ui";
 import { businessParam } from "@/features/cal/event-state";
 import { calEventTypesQuery } from "@/features/cal/queries";
@@ -14,15 +15,18 @@ export const Route = createFileRoute("/book")({
   validateSearch: (raw: Record<string, unknown>): Search =>
     ({ business: businessParam(raw.business) }),
   loaderDeps: ({ search }) => ({ business: search.business }),
-  loader: ({ context, deps }): Promise<PublicEventType[] | undefined> =>
-    context.queryClient.ensureQueryData(calEventTypesQuery(deps.business)).catch(() => undefined),
+  // Cal down: the page says so and offers a retry, and the server answers 503 (audit A-32).
+  loader: ({ context, deps }) => loadedOrUnavailable(() => context.queryClient.ensureQueryData(calEventTypesQuery(deps.business))),
   head: () => ({ meta: [{ title: TITLE }, { name: "description", content: "Book a time with The Women’s Collective." }, { property: "og:title", content: TITLE }] }),
   component: BookPage,
 });
 
 function BookPage() {
   const { business } = Route.useSearch();
-  const query = useQuery({ ...calEventTypesQuery(business), initialData: Route.useLoaderData() });
+  const loaded = Route.useLoaderData();
+  const failed = loadFailed(loaded);
+  // The same list for everyone, so the loader's copy may start the query.
+  const query = useQuery({ ...calEventTypesQuery(business), initialData: failed ? undefined : loaded as PublicEventType[] });
   return (
     <AppPage>
       <AppNav />
@@ -36,7 +40,7 @@ function BookPage() {
         </section>
         <section aria-label="What you can book" className="twc-sec">
           {query.data ? <EventTypeList types={query.data} business={business} />
-            : query.isError ? <ErrorBanner message="We couldn’t load the appointments right now." onRetry={() => void query.refetch()} />
+            : query.isError || (failed && !query.isFetching) ? <ErrorBanner message="We couldn’t load the appointments right now." onRetry={() => void query.refetch()} />
             : <p role="status" className="text-sb-muted">Loading…</p>}
         </section>
       </main>

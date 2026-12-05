@@ -1,5 +1,6 @@
 import { createMiddleware } from "@tanstack/react-start";
 import { DOOP_ORIGIN, doopSyncOn } from "./doop-sync";
+import type { PageAnswer } from "./loader-outcome";
 
 /**
  * The enforced CSP. Everything the app loads or fetches is same-origin: pages, server functions, /api/auth and
@@ -110,9 +111,10 @@ const oneLine = (error: Error) => `${error.name}: ${error.message}`.replace(/\s+
 export const securityHeadersMiddleware = createMiddleware().server(async ({ request, pathname, handlerType, next }) => {
   const nonce = handlerType === "router" && !import.meta.env.DEV ? createNonce() : undefined;
   const isFunction = handlerType === "serverFn";
+  const page: PageAnswer = {};
   let result;
   try {
-    result = await next({ context: { nonce } });
+    result = await next({ context: { nonce, page } });
   } catch (error) {
     if (!isFunction || !(error instanceof Error) || request.signal.aborted) throw error;
     console.error(`[server] function request failed (${oneLine(error)})`);
@@ -123,6 +125,11 @@ export const securityHeadersMiddleware = createMiddleware().server(async ({ requ
   else if (isFunction && response.status === 500 && response.headers.has("x-tss-serialized")) {
     void response.body?.cancel().catch(() => undefined);
     response = plain(500, FUNCTION_FAILED);
+  }
+  // A page drawn in an outage (`loadedOrUnavailable`): a 503 that no cache keeps, and a hint when to ask again.
+  if (handlerType === "router" && page.status && response.status === 200) {
+    response = new Response(response.body, { status: page.status, headers: response.headers });
+    response = addHeaders(response, { "Cache-Control": PRIVATE_NO_STORE, "Retry-After": "60" }, true);
   }
   if (handlerType === "router") response = addHeaders(response, { "Content-Security-Policy": contentSecurityPolicy({ nonce, inline: import.meta.env.DEV }) });
   response = withSecurityHeaders(response);
