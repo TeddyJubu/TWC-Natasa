@@ -1,0 +1,39 @@
+// One change Eve has prepared, for the admin to confirm or cancel. Everything on it was read by the server from the
+// stored operation, the database and the calendar (cards.server.ts); nothing here is the model's own wording.
+import { Button } from "./genui/ui/button";
+
+export type Proposal = {
+  id: string; label: string; area: string; notifies: boolean; destructive: boolean; expiresAt: string;
+  target: string | null; rows: { label: string; before?: string; after: string }[]; emails: string | null; notes: string[];
+  problem?: string;
+};
+
+export function ProposalCard({ proposal, busy, onDecide }: { proposal: Proposal; busy: boolean; onDecide: (decision: "confirm" | "cancel") => void }) {
+  return (
+    <section aria-label={`Confirm: ${proposal.label}`} className="eve-card">
+      <h3 className="text-sm font-semibold">{proposal.label}</h3>
+      {proposal.target && <p className="text-sm">{proposal.target}</p>}
+      {proposal.problem && <p role="alert" className="eve-warn">This change can’t be shown, so it can only be cancelled: {proposal.problem}</p>}
+      {proposal.rows.length > 0 && (
+        <dl className="eve-fields">
+          {proposal.rows.map((row, index) => (
+            <div key={`${index}:${row.label}`}>
+              <dt>{row.label}</dt>
+              {row.before === undefined ? <dd>{row.after}</dd>
+                : row.before === row.after ? <dd>{row.after} <span className="eve-same">(no change)</span></dd>
+                : <dd><span className="eve-before"><span className="sr-only">Now: </span>{row.before}</span> <span aria-hidden="true">→</span> <span><span className="sr-only">Becomes: </span>{row.after}</span></dd>}
+            </div>
+          ))}
+        </dl>
+      )}
+      {proposal.notes.length > 0 && <ul className="eve-notes">{proposal.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
+      {proposal.emails ? <p className="eve-warn">Emails {proposal.emails}.</p>
+        : proposal.notifies && <p className="eve-warn">This may email or notify people.</p>}
+      {proposal.destructive && <p className="eve-warn">This can’t be undone from here.</p>}
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => onDecide("cancel")}>Cancel</Button>
+        <Button variant={proposal.destructive ? "destructive" : "default"} size="sm" disabled={busy || !!proposal.problem} onClick={() => onDecide("confirm")}>Confirm</Button>
+      </div>
+    </section>
+  );
+}

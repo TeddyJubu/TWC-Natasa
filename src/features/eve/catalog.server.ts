@@ -12,6 +12,7 @@ import { adminSpotlights } from "@/features/member-links/spotlight.server";
 import { declineAndEmail } from "@/features/admin/decline-email.server";
 import { AccessError } from "@/server/guard";
 import { isObject, str } from "@/server/validate";
+import { CARDS, type CardSpec } from "./cards.server";
 
 export type EveOperation = {
   kind: "read" | "write";
@@ -27,6 +28,9 @@ export type EveOperation = {
   revealResult?: boolean;
   /** Refuses an input this operation never takes, when it is proposed: no card is made for it. */
   check?: (input: unknown) => void;
+  /** Every write has both (cards.server.ts): the keys it takes, and its confirm card read from the database. */
+  keys?: CardSpec["keys"];
+  describe?: CardSpec["describe"];
   run: (c: Ctx, input: unknown) => unknown;
 };
 
@@ -54,7 +58,7 @@ const LOGGED = `kind: "headshot_invite" | "headshot_booked" | "headshot_done" | 
 const EVENT = `{ title, slug?, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, location, capacity: number|null, visibility: "link" | "members" | "public", showAttendees: boolean, rsvp?: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null } (null or left out = on this site) }`;
 const QUESTION = `{ key: lower_snake, type, label, required?, help?, choices?: [{ value, label }] }`;
 
-export const EVE_OPERATIONS: Record<string, EveOperation> = {
+const OPERATIONS: Record<string, EveOperation> = {
   // People
   list_members: read("people", "List members", "{}", (c) => admin.adminMembers(c)),
   list_imported_members: read("people", "List imported members who have not signed up", "{}", (c) => admin.adminImportedMembers(c)),
@@ -124,3 +128,11 @@ export const EVE_OPERATIONS: Record<string, EveOperation> = {
   delete_post: write("feed", "Delete a newsfeed post", `{ id }`, (c, i) => deletePost(c, i), { destructive: true }),
   delete_reply: write("feed", "Delete a newsfeed reply", `{ id }`, (c, i) => deleteReply(c, i), { destructive: true }),
 };
+
+/** A write without a card can't be confirmed knowingly, so there is none: this fails when the module loads. */
+export const EVE_OPERATIONS: Record<string, EveOperation> = Object.fromEntries(Object.entries(OPERATIONS).map(([name, op]) => {
+  if (op.kind === "read") return [name, op];
+  const spec = Object.hasOwn(CARDS, name) ? (CARDS as Record<string, CardSpec>)[name] : undefined;
+  if (!spec) throw new Error(`Eve's ${name} has no confirm card.`);
+  return [name, { ...op, ...spec }];
+}));

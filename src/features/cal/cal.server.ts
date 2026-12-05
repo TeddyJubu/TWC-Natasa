@@ -645,6 +645,16 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown): Prom
   return { notified: people.length };
 }
 
+/** What cancelling would do, for Eve's confirm card: the event, and how many people cancelAdminEvent would email. */
+export async function cancelPreview({ db, actor }: Ctx, input: unknown): Promise<{ event: AdminCalEvent; emailed: number; past: boolean }> {
+  requireAdmin(db, actor);
+  const uid = uidOf(isObject(input) ? input.uid : undefined);
+  const acc = account(businessOf(input));
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
+  const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleOn(db, acc, uid) : nobody;
+  return { event: toAdminEvent(db, acc.name)(event), emailed: people.length, past: isPast(event) };
+}
+
 export async function adminRsvps({ db, actor }: Ctx, input: unknown): Promise<OwnerRsvp[]> {
   requireAdmin(db, actor);
   const uid = uidOf(isObject(input) ? input.uid : undefined);

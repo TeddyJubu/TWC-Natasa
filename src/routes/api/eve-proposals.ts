@@ -9,7 +9,7 @@ export const Route = createFileRoute("/api/eve-proposals")({
           import("@/server/db"), import("@/server/context.server"), import("@/features/eve/eve.server"), import("@/server/request"),
         ]);
         const c = { db: getDb(), actor: await actorFrom(request.headers) };
-        return respond(() => ({ proposals: listProposals(c) }));
+        return respond(async () => ({ proposals: await listProposals(c) }));
       },
       POST: async ({ request }: { request: Request }) => {
         const [{ getDb }, { actorFrom }, { decideProposal }, { checkSize, respond }] = await Promise.all([
