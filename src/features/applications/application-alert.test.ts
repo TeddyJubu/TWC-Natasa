@@ -91,8 +91,8 @@ describe("application-received alert", () => {
       const res = await post(body, `203.0.113.${30 + i}`);
       expect([res.status, (await res.json()).error]).toEqual([400, NOT_FROM_THE_FORM]);
     }
-    const long = await post({ ...base, answers: { ...base.answers, story: "x".repeat(2001) } }, "203.0.113.40");
-    expect([long.status, (await long.json()).error]).toEqual([400, "Please keep each answer under 2000 characters."]);
+    const long = await post({ ...base, answers: { ...base.answers, website: `https://x.test/${"x".repeat(2000)}` } }, "203.0.113.40");
+    expect([long.status, (await long.json()).error]).toEqual([400, "Please keep “Business website” under 2000 characters."]);
     expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 0 });
   });
 

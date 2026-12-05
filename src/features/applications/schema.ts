@@ -132,6 +132,10 @@ const LABEL = {
   otherIndustry: "Describe your industry", communityGoals: "What are you hoping to find through the collective?",
   idealReferral: "Your ideal referral or connection", memberSupport: "How would you like to support other members?",
   partnerInterest: "Describe your interest", signature: "Electronic signature", date: "Date",
+  preferredName: "Preferred name", pronouns: "Pronouns", business: "Business or organization name", website: "Business website",
+  instagram: "Instagram", linkedin: "LinkedIn", otherProfile: "Other social or professional profile",
+  communitySupport: "How can the community support you?",
+  localShoutout: "Shout out a local business, organization, or resource you love", referrer: "Name of the member who referred you",
 } as const;
 const NEWSLETTER_CONSENT = "I consent to receive collective email and understand I can unsubscribe at any time.";
 const FINAL_CONFIRMATION = "I have read and agreed to the permissions, statements, and community guidelines in this application.";
@@ -208,6 +212,13 @@ export function checkApplication(input: unknown): ApplicationInput {
   const a = input.answers;
   if (!isRecord(a)) return fail(NOT_FROM_THE_FORM);
   onlyKeys(a, ANSWER_KEYS);
+  // Name the answer that is too long, so she can find it (the page's single-line fields have no limit of their own).
+  const written: [string, unknown][] = [...Object.entries(a), ["partnerInterest", isRecord(a.partner) ? a.partner.interest : undefined]];
+  for (const [key, value] of written) {
+    if (typeof value === "string" && value.trim().length > LIMITS.text && key in LABEL) {
+      fail(`Please keep “${LABEL[key as keyof typeof LABEL]}” under ${LIMITS.text} characters.`);
+    }
+  }
 
   const fullName = required(input.fullName, LABEL.fullName);
   if (fullName.length > LIMITS.fullName) fail(`Please keep your name under ${LIMITS.fullName} characters.`);
