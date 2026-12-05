@@ -525,13 +525,14 @@ function leaveWaitlist(db: DB, uid: string, email: string) {
  * the same email changes nothing, so nobody can rename someone else's place.
  */
 async function joinWaitlist(db: DB, acc: Account, uid: string, person: { name: string; email: string; userId: string | null }) {
-  // One event, read fresh: whether it is full now decides the place, and the whole list is never fetched for it. The
-  // pages' copy of the list is dropped too, so they don't go on offering an RSVP Cal now calls full.
-  invalidate(acc, true);
+  // One event, read fresh: whether it is full now decides the place, and the whole list is never fetched for it. Once
+  // Cal has answered, the pages' copy of the list is dropped, so they don't go on offering an RSVP Cal now calls full;
+  // a read that fails leaves it, since nothing was learnt.
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch((error: unknown) => {
     const failure = toCalError(error);
     throw failure.status === 404 ? notFound("That event") : failure;
   });
+  invalidate(acc, true);
   if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
   if (event.capacity == null || event.spotsLeft == null || event.spotsLeft > 0) {
     throw new CalError("There are still spots open, so you can RSVP instead.", 409, "SPOTS_OPEN");
@@ -968,7 +969,7 @@ export async function saveEventType(c: Ctx, input: unknown, agreed?: (about: Eve
   const acc = account(businessOf(input as Record<string, unknown>));
   if (id) await call(acc, "event-types", { path: `/${id}`, method: "PATCH", body: { ...fields, seats } });
   else await call(acc, "event-types", { body: { ...fields, ...(seatsPerSlot === null ? {} : { seats }) } });
-  invalidate(acc);
+  invalidate(acc, true); // appointments, not community events: the list's last good copy still holds
 }
 
 // ---- Booking, for visitors ----
@@ -1166,7 +1167,7 @@ export async function createBooking(input: unknown, business?: string): Promise<
       bookingFieldsResponses: { ...answers, ...(allNotes ? { notes: allNotes } : {}) },
     },
   });
-  invalidate(acc);
+  invalidate(acc, true);
   return { uid: booking.uid, seatUid: booking.seatUid ?? null };
 }
 
@@ -1189,7 +1190,7 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
   const unchanged = { uid: booking.uid, seatUid };
   if (input.action === "cancel") {
     await call(acc, "bookings", { path: `${path}/cancel`, body: { cancellationReason: reason || "Cancelled by the attendee", ...(seatUid ? { seatUid } : {}) } });
-    invalidate(acc);
+    invalidate(acc, true);
     return unchanged;
   }
   if (input.action === "reschedule") {
@@ -1199,7 +1200,7 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
       ? { start: new Date(start).toISOString(), seatUid }
       : { start: new Date(start).toISOString(), ...(reason ? { reschedulingReason: reason } : {}) };
     const moved = await call<RawBooking>(acc, "bookings", { path: `${path}/reschedule`, body });
-    invalidate(acc);
+    invalidate(acc, true);
     return { uid: moved.uid, seatUid: moved.seatUid ?? seatUid };
   }
   if (input.action === "guests") {

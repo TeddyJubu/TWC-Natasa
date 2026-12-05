@@ -825,6 +825,33 @@ describe("members on the event page, and waitlists (0021)", () => {
     error.mockRestore();
   });
 
+  it("a waitlist join that Cal fails leaves the pages' list where it was", async () => {
+    await listPublicEvents(db, {});
+    const lists = () => calls.filter((c) => c.url.searchParams.has("period")).length;
+    const read = lists();
+    const before = answer;
+    answer = (c) => (c.url.pathname.endsWith("/community-events/full") ? Response.json({ status: "error" }, { status: 500 }) : before(c));
+    const error = quiet();
+    await expect(setMemberWaitlist(as(BEA), { eventId: "full", on: true })).rejects.toMatchObject({ status: 503 });
+    error.mockRestore();
+    await listPublicEvents(db, {});
+    expect(lists()).toBe(read);
+  });
+
+  it("an appointment booked or changed keeps the event list's last good copy: it changed no event", async () => {
+    expect((await listPublicEvents(db, {})).events.map((e) => e.uid)).toContain("full");
+    const before = answer;
+    answer = (c) => {
+      if (c.url.pathname.endsWith("/bookings/b9")) return ok({ uid: "b9", start: future(3), end: future(3), status: "accepted", attendees: [{ name: "Solo", email: "solo@x.test", timeZone: "UTC" }] });
+      if (c.url.pathname.endsWith("/bookings/b9/cancel")) return ok({});
+      return before(c);
+    };
+    await manageBooking("b9", { action: "cancel" });
+    const error = quiet();
+    expect((await hungRefresh(() => listPublicEvents(db, {}))).events.map((e) => e.uid)).toContain("full");
+    error.mockRestore();
+  });
+
   it("an unknown event's waitlist is Cal's 404, said as before", async () => {
     await expect(setMemberWaitlist(as(BEA), { eventId: "nope", on: true })).rejects.toMatchObject({ status: 404, message: "That event wasn’t found." });
   });
