@@ -6,7 +6,8 @@ import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-diale
 import { afterAccountDelete, beforeAccountDelete, hasPassword } from "./account-delete";
 import { getDb, type DB } from "./db";
 import { appUrl, sendEmail } from "./email";
-import { trustedOrigins } from "./config";
+import { atCeiling, recordFailure } from "./ceilings";
+import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { claimForAccount } from "@/features/members/claim";
 
@@ -47,6 +48,12 @@ function claimAtSignIn(db: DB, userId: string): void {
   }
 }
 
+/** The address a sign-in names, as the ceilings count it (ceilings.ts lower-cases and hashes it). */
+const signInEmail = (body: unknown) => {
+  const email = (body as { email?: unknown } | null)?.email;
+  return typeof email === "string" ? email.slice(0, 320) : "";
+};
+
 export function createAuth(db: DB) {
   const base = appUrl();
   const googleId = env("GOOGLE_CLIENT_ID");
@@ -63,9 +70,9 @@ export function createAuth(db: DB) {
     advanced: {
       // UUIDs, so ids imported from Supabase and new ones look alike.
       database: { generateId: "uuid" },
-      // Behind Cloudflare → Caddy the socket address is Caddy's and x-forwarded-for carries Cloudflare's edge, so
-      // the visitor is cf-connecting-ip; x-forwarded-for (single value) only without Cloudflare.
-      ipAddress: { ipAddressHeaders: ["cf-connecting-ip", "x-forwarded-for"] },
+      // Behind Cloudflare → Caddy the socket address is Caddy's, so the visitor is the one header the proxy sets
+      // (config.ts), never another a sender could write.
+      ipAddress: { ipAddressHeaders: [clientIpHeader()] },
     },
     // ponytail: in-memory counters, one server process; use Better Auth's database storage if that changes.
     // Per client IP: 20 password sign-ins and 10 sign-ups per 10 minutes, not the default 3 per 10 s (~1,000 an hour).
@@ -121,6 +128,9 @@ export function createAuth(db: DB) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/sign-in/email" && atCeiling(db, "sign-in", signInEmail(ctx.body))) {
+          throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many wrong passwords for this account. Please wait 15 minutes, or reset your password." });
+        }
         if (ctx.path !== "/delete-user") return;
         const body = (ctx.body ?? {}) as { password?: unknown; token?: unknown };
         if (body.token !== undefined) throw new APIError("BAD_REQUEST", { code: "TOKEN_NOT_SUPPORTED", message: "Deletion links aren’t used here." });
@@ -129,6 +139,11 @@ export function createAuth(db: DB) {
         if (session && hasPassword(db, session.user.id)) {
           throw new APIError("BAD_REQUEST", { code: "PASSWORD_REQUIRED", message: "Enter your password to delete your account." });
         }
+      }),
+      // A wrong password (or no such account: the same 401) counts against the address typed, from any client.
+      after: createAuthMiddleware(async (ctx) => {
+        const returned = ctx.context.returned;
+        if (ctx.path === "/sign-in/email" && returned instanceof APIError && returned.statusCode === 401) recordFailure(db, "sign-in", signInEmail(ctx.body));
       }),
     },
   });

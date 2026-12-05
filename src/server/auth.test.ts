@@ -25,7 +25,7 @@ let testIp = 0;
 const signIn = (email: string, password: string, ip = `203.0.113.${testIp}`) =>
   auth.handler(new Request(`${APP}/api/auth/sign-in/email`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: APP, "X-Forwarded-For": ip },
+    headers: { "Content-Type": "application/json", Origin: APP, "cf-connecting-ip": ip },
     body: JSON.stringify({ email, password }),
   }));
 
@@ -145,13 +145,14 @@ describe("email + password", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const statuses: number[] = [];
-      for (let i = 0; i < 21; i++) statuses.push((await signIn("nobody@x.test", "wrong password", "198.51.100.7")).status);
+      // A new address each time, so the per-account ceiling (ceilings.ts) is not what refuses.
+      for (let i = 0; i < 21; i++) statuses.push((await signIn(`nobody${i}@x.test`, "wrong password", "198.51.100.7")).status);
       expect(statuses.slice(0, 20)).toEqual(Array(20).fill(401));
       expect(statuses[20]).toBe(429);
       vi.advanceTimersByTime(9 * 60_000);
-      expect((await signIn("nobody@x.test", "wrong password", "198.51.100.7")).status).toBe(429);
+      expect((await signIn("late1@x.test", "wrong password", "198.51.100.7")).status).toBe(429);
       vi.advanceTimersByTime(2 * 60_000);
-      expect((await signIn("nobody@x.test", "wrong password", "198.51.100.7")).status).toBe(401);
+      expect((await signIn("late2@x.test", "wrong password", "198.51.100.7")).status).toBe(401);
     } finally {
       vi.useRealTimers();
     }
@@ -162,7 +163,7 @@ describe("email + password", () => {
     for (let i = 0; i < 11; i++) {
       statuses.push((await auth.handler(new Request(`${APP}/api/auth/sign-up/email`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Origin: APP, "X-Forwarded-For": "198.51.100.8" },
+        headers: { "Content-Type": "application/json", Origin: APP, "cf-connecting-ip": "198.51.100.8" },
         body: JSON.stringify({ email: `new${i}@x.test`, password: "correct horse", name: "New Member" }),
       }))).status);
     }
@@ -217,11 +218,13 @@ describe("one connection, two requests", () => {
 
 describe("rate-limit buckets behind Cloudflare → Caddy", () => {
   // Caddy's x-forwarded-for carries Cloudflare's edge address, shared by many members; cf-connecting-ip is theirs.
+  // A new address each time, so the per-account ceiling (ceilings.ts) is not what refuses.
+  let tried = 0;
   const attempt = (headers: Record<string, string>) =>
     auth.handler(new Request(`${APP}/api/auth/sign-in/email`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: APP, ...headers },
-      body: JSON.stringify({ email: "nobody@x.test", password: "wrong password" }),
+      body: JSON.stringify({ email: `nobody${tried++}@x.test`, password: "wrong password" }),
     })).then((r) => r.status);
   const edge = "172.70.1.1";
 
@@ -233,14 +236,49 @@ describe("rate-limit buckets behind Cloudflare → Caddy", () => {
     expect(await attempt({ "cf-connecting-ip": "198.51.100.21", "x-forwarded-for": "172.70.9.9" })).toBe(429);
   }, 30_000); // every refused attempt still hashes a password
 
-  it("fall back to x-forwarded-for without cf-connecting-ip", async () => {
-    for (let i = 0; i < 20; i++) await attempt({ "x-forwarded-for": "198.51.100.31" });
-    expect(await attempt({ "x-forwarded-for": "198.51.100.31" })).toBe(429);
-    expect(await attempt({ "x-forwarded-for": "198.51.100.32" })).toBe(401);
+  it("never read a sender's x-forwarded-for: a new value earns no new bucket (audit A-05)", async () => {
+    for (let i = 0; i < 20; i++) await attempt({ "cf-connecting-ip": "198.51.100.31", "x-forwarded-for": `198.51.100.${100 + i}` });
+    expect(await attempt({ "cf-connecting-ip": "198.51.100.31", "x-forwarded-for": "192.0.2.1" })).toBe(429);
   }, 30_000); // every refused attempt still hashes a password
 
-  it("are configured to read cf-connecting-ip, then x-forwarded-for", () =>
-    expect(auth.options.advanced?.ipAddress?.ipAddressHeaders).toEqual(["cf-connecting-ip", "x-forwarded-for"]));
+  it("are configured to read only the header CLIENT_IP_HEADER names, cf-connecting-ip unless set", () => {
+    expect(auth.options.advanced?.ipAddress?.ipAddressHeaders).toEqual(["cf-connecting-ip"]);
+    vi.stubEnv("CLIENT_IP_HEADER", "x-real-ip");
+    expect(createAuth(db).options.advanced?.ipAddress?.ipAddressHeaders).toEqual(["x-real-ip"]);
+  });
+});
+
+describe("failed sign-ins per account (audit A-05, migration 0029)", () => {
+  it("refuses an account after 10 wrong passwords from any addresses, the right one too, until 15 minutes have passed", async () => {
+    await signUp("rosa@x.test");
+    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (let i = 0; i < 10; i++) expect((await signIn("rosa@x.test", "wrong password", `192.0.2.${i + 1}`)).status).toBe(401);
+      const refused = await signIn("ROSA@x.test", "correct horse", "192.0.2.50");
+      expect(refused.status).toBe(429);
+      expect(await refused.json()).toMatchObject({ code: "TOO_MANY_ATTEMPTS" });
+      await signUp("ana@x.test", "Ana Ruiz");
+      expect((await signIn("ana@x.test", "wrong password", "192.0.2.51")).status).toBe(401);
+      vi.advanceTimersByTime(15 * 60_000 + 1);
+      expect((await signIn("rosa@x.test", "correct horse", "192.0.2.52")).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 60_000); // every attempt hashes a password
+
+  it("keeps a hash of the address typed, never the address, and counts an unknown one the same way", async () => {
+    expect((await signIn("nobody-here@x.test", "wrong password", "192.0.2.60")).status).toBe(401);
+    const rows = db.prepare("select kind, target from failed_attempts").all() as { kind: string; target: string }[];
+    expect(rows).toEqual([{ kind: "sign-in", target: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
+    expect(db.prepare("select count(*) as n from failed_attempts where target like '%nobody%'").get()).toEqual({ n: 0 });
+  });
+
+  it("counts neither a right password nor an unverified account's refusal", async () => {
+    await signUp("rosa@x.test");
+    expect((await signIn("rosa@x.test", "correct horse", "192.0.2.70")).status).toBe(403);
+    expect(db.prepare("select count(*) as n from failed_attempts").get()).toEqual({ n: 0 });
+  });
 });
 
 describe("configuration", () => {
@@ -293,7 +331,7 @@ describe("delete my account (POST /api/auth/delete-user)", () => {
   const del = async (cookie: string, body: Record<string, unknown>) => {
     const res = await auth.handler(new Request(`${APP}/api/auth/delete-user`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Origin: APP, Cookie: cookie, "X-Forwarded-For": `203.0.113.${testIp}` },
+      headers: { "Content-Type": "application/json", Origin: APP, Cookie: cookie, "cf-connecting-ip": `203.0.113.${testIp}` },
       body: JSON.stringify(body),
     }));
     return { status: res.status, body: (await res.json().catch(() => null)) as { code?: string } | null };
@@ -424,7 +462,7 @@ describe("account settings: password, and no self-serve email change", () => {
   const post = async (path: string, cookie: string, body: Record<string, unknown>) => {
     const res = await auth.handler(new Request(`${APP}/api/auth${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Origin: APP, Cookie: cookie, "X-Forwarded-For": `203.0.113.${testIp}` },
+      headers: { "Content-Type": "application/json", Origin: APP, Cookie: cookie, "cf-connecting-ip": `203.0.113.${testIp}` },
       body: JSON.stringify(body),
     }));
     return { status: res.status, body: (await res.json().catch(() => null)) as { code?: string } | null };

@@ -5,6 +5,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { gatePath, isPinOpen } from "./pin-open";
 
 export { gatePath };
+import { atCeiling, recordFailure } from "./ceilings";
+import { getDb, type DB } from "./db";
 import { clientIp, rateLimit } from "./request";
 
 export const PIN_COOKIE = "twc_pin";
@@ -12,7 +14,8 @@ export const PIN_PATH = "/__pin";
 /** Answered without the PIN: the icons the PIN page shows, and the deploy's health check. */
 const OPEN = new Set(["/favicon.ico", "/favicon.png", "/apple-touch-icon.png", "/healthz"]);
 const MAX_AGE = 60 * 60 * 24 * 30;
-// ponytail: 10 tries per client IP per 10 minutes, in memory (see rateLimit).
+// 10 tries per client IP per 10 minutes, in memory (see rateLimit); and 50 wrong PINs an hour from everyone together,
+// in SQLite (ceilings.ts), so new addresses or a restart earn no more guesses.
 const tries = rateLimit(10, 10 * 60 * 1000);
 
 const token = (pin: string) => createHash("sha256").update(`twc-site-pin:${pin}`).digest("hex");
@@ -40,7 +43,7 @@ const refusal = () =>
   });
 
 /** The PIN page's response, or null to let the request through. */
-export async function pinGate(request: Request, pin = process.env.SITE_PIN): Promise<Response | null> {
+export async function pinGate(request: Request, pin = process.env.SITE_PIN, db: () => DB = getDb): Promise<Response | null> {
   if (!pin) return null;
   const url = new URL(request.url);
   const path = gatePath(url.pathname);
@@ -54,9 +57,12 @@ export async function pinGate(request: Request, pin = process.env.SITE_PIN): Pro
     if (!(length <= 4096)) return page("/", "Please try again.", 413);
     const form = await request.formData().catch(() => null);
     const next = safeNext(form?.get("next"));
-    if (!tries(clientIp(request.headers))) return page(next, "Too many tries. Please wait a few minutes.", 429);
+    if (!tries(clientIp(request.headers)) || atCeiling(db(), "pin", token(pin))) return page(next, "Too many tries. Please wait a few minutes.", 429);
     const given = form?.get("pin");
-    if (typeof given !== "string" || !same(token(given.trim()), token(pin))) return page(next, "That PIN isn’t right.", 401);
+    if (typeof given !== "string" || !same(token(given.trim()), token(pin))) {
+      recordFailure(db(), "pin", token(pin));
+      return page(next, "That PIN isn’t right.", 401);
+    }
     const secure = url.protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
     return new Response(null, {
       status: 303,

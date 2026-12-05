@@ -751,6 +751,18 @@ describe("members on the event page, and waitlists (0021)", () => {
     expect((await waitlistRequest(db, post({ name: "Vi", email: "vi@x.test" }), "open")).status).toBe(409);
   });
 
+  it("C's 40-id run meets a 429: a new event id earns one address no more tries (audit A-13)", async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 40; i++) statuses.push((await waitlistRequest(db, post({ name: "Vi", email: "vi@x.test" }), `made-up-${i}`)).status);
+    expect(statuses.slice(0, 30).every((s) => s !== 429)).toBe(true);
+    expect(statuses.slice(30)).toEqual(Array(10).fill(429));
+  });
+
+  it("refuses a malformed event id before it is counted", async () => {
+    for (let i = 0; i < 40; i++) expect((await waitlistRequest(db, post({ name: "Vi", email: "vi@x.test" }), "not/an id")).status).toBe(400);
+    expect((await waitlistRequest(db, post({ name: "Vi", email: "vi@x.test" }), "full")).status).toBe(200);
+  });
+
   it("a seat after all takes her off the waitlist, through any path", async () => {
     await waitlistRequest(db, post({ name: "Rosa", email: "rosa@x.test" }), "full");
     await waitlistRequest(db, post({ name: "Vi", email: "vi@x.test" }), "full");

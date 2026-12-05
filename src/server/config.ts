@@ -9,6 +9,13 @@ type Env = Record<string, string | undefined>;
 /** The other name of the same loopback address, which a browser treats as another origin. */
 const LOOPBACK: Readonly<Record<string, string>> = { localhost: "127.0.0.1", "127.0.0.1": "localhost" };
 
+/**
+ * The one request header that names the visitor's address: the proxy in front sets it and nothing else may
+ * (Caddy admits only Cloudflare's ranges, deploy/caddy/app-cloudflare-only.caddy). CLIENT_IP_HEADER, lower case;
+ * `cf-connecting-ip` unless set. Read by `clientIp()` and Better Auth's limits.
+ */
+export const clientIpHeader = (env: Env = process.env) => (env.CLIENT_IP_HEADER || "cf-connecting-ip").trim().toLowerCase();
+
 /** Outside production, APP_URL's default: the dev server. */
 const DEV_URL = "http://localhost:8080";
 

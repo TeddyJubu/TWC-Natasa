@@ -133,14 +133,15 @@ export function confirmationEmail({ to, name, form }: Confirmation) {
 
 // ponytail: 10 per visitor per form per 10 minutes, in memory (see rateLimit). The old service counted only stored
 // answers (OPS-479); this counts every POST, which only matters to someone resending a refused form 10 times.
-const limit = rateLimit(10, 10 * 60 * 1000);
+// Per address: 10 answers to any one form, 30 across forms, so a new slug earns no more tries.
+const limit = rateLimit(30, 10 * 60 * 1000, { perResource: 10 });
 
 /** POST /api/forms/<slug> (JSON, ≤ 64 KB, the old MAX_TEXT): slug shape, size and the limit are checked before the body is read. */
 export function formRequest(c: Ctx, request: Request, slug: string): Promise<Response> {
   return respond(async () => {
     if (!SLUG.test(slug)) throw new HttpError("We couldn’t find that form.", 404);
     checkSize(request, 64 * 1024);
-    if (!limit(`${clientIp(request.headers)} ${slug}`)) throw new HttpError("We’ve had several answers from your connection in the last few minutes, so we didn’t save this one. Please wait a few minutes and send it again.", 429);
+    if (!limit(clientIp(request.headers), slug)) throw new HttpError("We’ve had several answers from your connection in the last few minutes, so we didn’t save this one. Please wait a few minutes and send it again.", 429);
     let input: unknown;
     try {
       input = await request.json();
