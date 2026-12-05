@@ -47,6 +47,11 @@ afterEach(() => {
 });
 const eventsApi = (events: RawEvent[]) => (c: Call) => {
   if (c.url.pathname.endsWith("/me")) return ok({ username: "twc", name: "TWC" });
+  const one = /\/community-events\/([^/]+)$/.exec(c.url.pathname);
+  if (one) {
+    const found = events.find((e) => e.uid === decodeURIComponent(one[1]));
+    return found ? ok(found) : Response.json({ status: "error", error: { message: "Not found" } }, { status: 404 });
+  }
   return ok(c.url.searchParams.get("period") === "upcoming" ? events : []);
 };
 
@@ -350,6 +355,55 @@ describe("public events", () => {
   it("searches accents-insensitively, before paging", async () => {
     answer = eventsApi([event("a", { title: "Café social" }), event("b", { title: "Book club" })]);
     expect((await listPublicEvents(plain.db, { q: "cafe" })).events.map((e) => e.uid)).toEqual(["a"]);
+  });
+});
+
+describe("Cal hung (audit A-32)", () => {
+  const hang = () => vi.stubGlobal("fetch", vi.fn((input: string | URL) => {
+    calls.push({ url: new URL(String(input)), method: "GET", body: undefined, headers: new Headers() });
+    return new Promise<Response>(() => undefined);
+  }));
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("serves the last good list while Cal hangs, and asks it again only after a pause", async () => {
+    answer = eventsApi([event("supper")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 61_000);
+    hang();
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const list = listPublicEvents(plain.db, {});
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await list).events.map((e) => e.uid)).toEqual(["supper"]);
+    expect(error).toHaveBeenCalledWith("[cal] refresh failed; serving the last good copy");
+    const asked = calls.length;
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    expect(calls.length).toBe(asked);
+    error.mockRestore();
+  });
+
+  it("with no good copy yet, one hung read fails the requests behind it at once", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    hang();
+    const first = listPublicEvents(plain.db, {});
+    first.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(first).rejects.toThrow();
+    const asked = calls.length;
+    await expect(listPublicEvents(plain.db, {})).rejects.toThrow();
+    expect(calls.length).toBe(asked);
+  });
+
+  it("a good copy older than six hours is not served", async () => {
+    answer = eventsApi([event("supper")]);
+    await listPublicEvents(plain.db, {});
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 6 * 60 * 60_000 + 61_000);
+    hang();
+    const list = listPublicEvents(plain.db, {});
+    list.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(list).rejects.toThrow();
   });
 });
 
@@ -731,7 +785,11 @@ describe("members on the event page, and waitlists (0021)", () => {
 
   it("joins only a full, scheduled, upcoming event, once, and leaves it", async () => {
     await expect(setMemberWaitlist(as(BEA), { eventId: "open", on: true })).rejects.toMatchObject({ code: "SPOTS_OPEN" });
+    calls = [];
     await setMemberWaitlist(as(BEA), { eventId: "full", on: true });
+    // One event read fresh, not the whole list again.
+    expect(calls.some((c) => c.url.pathname.endsWith("/community-events/full"))).toBe(true);
+    expect(calls.some((c) => c.url.searchParams.has("period"))).toBe(false);
     await setMemberWaitlist(as(BEA), { eventId: "full", on: true });
     expect(waiting()).toEqual([{ email: `${BEA}@x.test`, name: "Bea Baker", user_id: BEA }]);
     expect((await memberEventRsvp(as(BEA), { eventId: "full" })).waitlisted).toBe(true);

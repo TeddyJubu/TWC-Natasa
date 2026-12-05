@@ -23,6 +23,10 @@ import {
 
 const REQUEST_TIMEOUT = 10_000;
 const LIST_TTL = 60_000;
+/** How long a failed read is remembered, so a hung or failing Cal costs one request a few seconds, not every request. */
+const FAILURE_TTL = 10_000;
+/** How old the last good copy may be and still be served when a refresh fails (audit A-32). */
+const STALE_MAX = 6 * 60 * 60_000;
 const PAGE = 100;
 // ponytail: reads at most this many of each period into memory; page through the API when a calendar outgrows it.
 const MAX_PAGES = 10;
@@ -130,22 +134,48 @@ async function raw(acc: Account, resource: Resource, options?: Options): Promise
 const call = async <T,>(acc: Account, resource: Resource, options?: Options) => (await raw(acc, resource, options)).data as T;
 
 // ponytail: in memory, one process (like rateLimit); a restart just refetches.
-const cache = new Map<string, { at: number; value: Promise<unknown> }>();
-function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL): Promise<T> {
+const cache = new Map<string, { at: number; ttl: number; value: Promise<unknown> }>();
+/** The last answer that came back, by key, for the reads that may be served stale (`keepLast`). */
+const lastGood = new Map<string, { at: number; value: unknown }>();
+/**
+ * A read shared for `ttl`. A failed one is remembered for FAILURE_TTL, so the requests behind it fail at once instead
+ * of each waiting out a hung Cal; with `keepLast`, the last good answer (at most STALE_MAX old) is served instead of
+ * the failure, until a refresh after FAILURE_TTL brings a new one.
+ */
+function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL, keepLast = false): Promise<T> {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttl) return hit.value as Promise<T>;
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.value as Promise<T>;
   if (cache.size > 500) cache.clear();
-  const value = load();
-  cache.set(key, { at: Date.now(), value });
-  value.catch(() => cache.delete(key));
-  return value;
+  const entry = { at: Date.now(), ttl, value: Promise.resolve() as Promise<unknown> };
+  entry.value = load().then(
+    (value) => {
+      if (keepLast) lastGood.set(key, { at: Date.now(), value });
+      return value;
+    },
+    (error: unknown) => {
+      entry.at = Date.now();
+      entry.ttl = FAILURE_TTL;
+      const good = keepLast ? lastGood.get(key) : undefined;
+      if (good && Date.now() - good.at <= STALE_MAX) {
+        console.error("[cal] refresh failed; serving the last good copy");
+        return good.value;
+      }
+      throw error;
+    },
+  );
+  entry.value.catch(() => undefined);
+  cache.set(key, entry);
+  return entry.value as Promise<T>;
 }
 /** Everything cached for one business, after any change to it. */
 function invalidate(acc: Account) {
   const prefix = `${acc.name ?? ""}:`;
   for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
 }
-export const clearCalCache = () => cache.clear();
+export const clearCalCache = () => {
+  cache.clear();
+  lastGood.clear();
+};
 
 export type RawEvent = CalEvent & { hidden?: boolean; showAttendees?: boolean; [key: string]: unknown };
 
@@ -223,7 +253,7 @@ const allEvents = (acc: Account) =>
     const all = [...new Map([...upcoming, ...past].map((e) => [e.uid, e])).values()];
     if (truncated.has(upcoming) || truncated.has(past)) truncated.add(all);
     return all;
-  });
+  }, LIST_TTL, true);
 
 export const isPast = (e: Pick<CalEvent, "endTime">, now = Date.now()) => Date.parse(e.endTime) <= now;
 
@@ -485,9 +515,8 @@ function leaveWaitlist(db: DB, uid: string, email: string) {
  * the same email changes nothing, so nobody can rename someone else's place.
  */
 async function joinWaitlist(db: DB, acc: Account, uid: string, person: { name: string; email: string; userId: string | null }) {
-  invalidate(acc);
-  const event = (await allEvents(acc)).find((e) => e.uid === uid);
-  if (!event) throw notFound("That event");
+  // One event, read fresh: whether it is full now decides the place, and the whole list is never fetched for it.
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
   if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
   if (event.capacity == null || event.spotsLeft == null || event.spotsLeft > 0) {
     throw new CalError("There are still spots open, so you can RSVP instead.", 409, "SPOTS_OPEN");
