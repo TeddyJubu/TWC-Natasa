@@ -21,11 +21,14 @@ export function machineAddresses(): string[] {
  * from the host's public address (the bridge's address stays the local end). A container on the bridge (Caddy, so
  * everyone on the internet, and Cal) arrives from its own address, which no interface of this machine holds.
  * A TCP peer cannot claim an address it does not have, so this is decided by the kernel, not by anything sent.
+ * Link-local IPv6 addresses are left out of the interface list: the same text can be another host on another link.
  */
 export function isThisHost(remote: string | undefined, local: string | undefined, own: Iterable<string> = machineAddresses()): boolean {
   if (!remote) return false;
   const peer = plain(remote);
   if (peer === "::1" || /^127\.\d+\.\d+\.\d+$/.test(peer) || (!!local && peer === plain(local))) return true;
+  // A link-local address (fe80::/10) names a host only on one link, so another link's peer could share its text.
+  if (/^fe[89ab][0-9a-f]:/i.test(peer)) return false;
   for (const address of own) if (address && plain(address) === peer) return true;
   return false;
 }

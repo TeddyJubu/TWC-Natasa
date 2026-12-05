@@ -35,7 +35,12 @@ describe("isThisHost", () => {
     expect(isThisHost(PUBLIC, BRIDGE, machine)).toBe(true);
     expect(isThisHost(`::ffff:${PUBLIC}`, `::ffff:${BRIDGE}`, machine)).toBe(true);
     expect(isThisHost(`::FFFF:${PUBLIC}`, BRIDGE, [`::ffff:${PUBLIC}`])).toBe(true);
-    expect(isThisHost("FE80::1", BRIDGE, machine)).toBe(true);
+  });
+
+  it("never takes a link-local address from the interface list, since another link can use the same one", () => {
+    expect(isThisHost("fe80::1", BRIDGE, ["fe80::1"])).toBe(false);
+    expect(isThisHost("FE80::1%en0", BRIDGE, ["fe80::1%en0"])).toBe(false);
+    expect(isThisHost("febf::2", BRIDGE, ["febf::2"])).toBe(false);
   });
 
   it("is false for a container on the bridge, or any address the machine does not hold, whatever the machine holds", () => {
@@ -50,7 +55,7 @@ describe("isThisHost", () => {
   });
 
   it("reads the machine's interfaces itself when not given them", () => {
-    for (const address of machineAddresses()) expect(isThisHost(address, undefined), address).toBe(true);
+    for (const address of machineAddresses().filter((a) => !/^fe[89ab][0-9a-f]:/i.test(a))) expect(isThisHost(address, undefined), address).toBe(true);
     expect(isThisHost("203.0.113.9", undefined)).toBe(machineAddresses().includes("203.0.113.9"));
   });
 
@@ -83,7 +88,7 @@ describe("hostOnly", () => {
 
   it("lets Eve through as it really arrives: from the host's public address, to the bridge address", () => {
     // The test machine does not hold 72.61.9.27, so it stands in with one of its own non-loopback addresses.
-    const own = machineAddresses().find((address) => !/^(127\.|::1$|::ffff:127\.)/i.test(address));
+    const own = machineAddresses().find((address) => !/^(127\.|::1$|::ffff:127\.|fe[89ab][0-9a-f]:)/i.test(address));
     if (own) expect(hostOnly(from("/api/eve-tools", { remoteAddress: own, localAddress: BRIDGE }))).toBeNull();
     expect(hostOnly(from("/api/eve-tools", { remoteAddress: CONTAINER, localAddress: BRIDGE }))?.status).toBe(404);
   });
