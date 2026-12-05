@@ -114,8 +114,9 @@ EOF
 }
 # The failing step is the command that failed, or the step a function names for itself.
 step=
-trap 'fail "${step:-${BASH_COMMAND#as_builder }}"' ERR
+trap 'fail "${step:-$BASH_COMMAND}"' ERR
 # Runs a command as the build user, with only its own PATH, home and cache in the environment.
+# Its failure is reported under the step's own name: set by twice, or around the call.
 as_builder() { runuser -u "$BUILD_USER" -- env -i PATH="$PATH" HOME="$BUILD_HOME" XDG_CACHE_HOME="$BUILD_HOME/.cache" "$@"; }
 # Runs a step, and once more after a pause if it fails. Typecheck and tests are not run through this: their answer
 # is about the commit, and a second run would only hide a flaky test.
@@ -293,8 +294,9 @@ git -C "$release" checkout -q --detach "$remote_sha"
 chown -R "$BUILD_USER:$BUILD_USER" "$release"
 cd "$release"
 twice as_builder bun install --frozen-lockfile --backend=copyfile
-as_builder bun run typecheck
-as_builder bun run test
+step="bun run typecheck"; as_builder bun run typecheck
+step="bun run test"; as_builder bun run test
+step=
 twice as_builder bun run build
 cd "$REPO"
 # Root's again before anything reads it, so a later gate (another commit's code) can't change the release the site runs.
