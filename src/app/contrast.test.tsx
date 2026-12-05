@@ -353,9 +353,12 @@ describe("focus rings", () => {
     for (const fill of around) expect(contrast(sb.ink, fill), fill).toBeGreaterThanOrEqual(RING);
   });
 
-  it("the rule that hides the ring on focus targets is in the base layer, so a target's own ring (the feed post) wins", () => {
-    expect(styles).toMatch(/@layer base \{\s*#main \[tabindex="-1"\]:focus \{ outline: none; \}\s*\}/);
-    expect(styles.replace(/@layer base \{[^}]*\}\s*\}/g, "")).not.toMatch(/#main \[tabindex="-1"\]:focus/);
+  it("the rule that hides the ring on focus targets is layered with the kit's rings, so a target's own ring (the feed post) wins", () => {
+    // Components, not base: in base the public kit's `:where(.twc-page) :focus-visible` ring would come back on the
+    // h1 that route focus lands on; in components its id outranks that ring, and the utilities layer outranks it.
+    expect(styles).toMatch(/@layer components \{\s*#main \[tabindex="-1"\]:focus \{ outline: none; \}\s*\}/);
+    expect(styles.replace(/@layer components \{[^}]*\}\s*\}/g, "")).not.toMatch(/#main \[tabindex="-1"\]:focus/);
+    expect(read("app/twc.css")).toMatch(/@layer components \{[\s\S]*:where\(\.twc-page\) :focus-visible \{ outline:/);
     expect(read("features/feed/FeedPost.tsx")).toMatch(/<article ref=\{self\} tabIndex=\{-1\} className=\{cn\("air-entry", ring\)\}/);
   });
 });
