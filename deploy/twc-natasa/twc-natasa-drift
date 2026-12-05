@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Nightly drift check (twc-natasa-drift.timer, 05:15 UTC; README "Drift check"). Compares every file the server runs
+# from this repository with its copy in the checkout /opt/twc-natasa, which the deploy keeps at main: deploy/installed-
+# files lists each one and where it is installed. Reports a file that differs or is missing, a site block of the shared
+# Caddyfile that differs, and a twc-natasa or twc-eve unit, drop-in or script installed but not listed (a `.before-*`
+# copy kept for an undo is not reported). Every finding is printed each night; the admins get an email when the list
+# changes (a merge that waits to be installed shows here until it is). Reads only; writes only its own state.
+set -Eeuo pipefail
+
+readonly REPO=${TWC_REPO:-/opt/twc-natasa} ROOT=${TWC_ROOT:-} STATE_DIR=${TWC_STATE_DIR:-/var/lib/twc-natasa-drift}
+readonly ALERT=${TWC_ALERT:-/usr/local/sbin/twc-natasa-alert}
+readonly MANIFEST="$REPO/deploy/installed-files" REPORTED="$STATE_DIR/reported"
+trap 'echo "drift check FAILED at: $BASH_COMMAND" >&2' ERR
+
+findings="" listed=""
+found() { findings+="$1"$'\n'; }
+# The site block that starts with `first` (the repository file's first line), up to the first line that is only "}".
+site_block() { awk -v first="$1" '$0 == first { on = 1 } on { print } on && $0 == "}" { exit }' "$2"; }
+
+[[ -r $MANIFEST ]] || { echo "can't read $MANIFEST" >&2; exit 1; }
+while read -r kind src dst; do
+  [[ -z $kind || $kind == \#* ]] && continue
+  installed="$ROOT$dst"
+  [[ -r $REPO/$src ]] || { echo "deploy/installed-files names $src, which the checkout doesn't have" >&2; exit 1; }
+  case $kind in
+    file)
+      listed+="$dst"$'\n'
+      if [[ ! -e $installed ]]; then found "not installed: $dst (from $src)"
+      elif ! cmp -s "$REPO/$src" "$installed"; then found "differs: $dst (from $src)"; fi ;;
+    caddy)
+      first="$(head -n 1 "$REPO/$src")"
+      if [[ ! -e $installed ]]; then found "not installed: $dst (for $src)"
+      elif ! site_block "$first" "$installed" | cmp -s "$REPO/$src" -; then found "differs: the block '${first% \{}' in $dst (from $src)"; fi ;;
+    *) echo "deploy/installed-files: unknown kind '$kind'" >&2; exit 1 ;;
+  esac
+done < "$MANIFEST"
+
+# What is installed under this app's names and listed nowhere: a drop-in or unit made by hand on the server.
+while IFS= read -r f; do
+  rel="${f#"$ROOT"}"
+  case $rel in *.before-*) continue ;; esac
+  grep -qxF -- "$rel" <<< "$listed" || found "not tracked: $rel"
+done < <(
+  find "$ROOT/etc/systemd/system" -maxdepth 2 -type f \( -path "$ROOT/etc/systemd/system/twc-natasa*" -o -path "$ROOT/etc/systemd/system/twc-eve*" \) 2>/dev/null
+  find "$ROOT/usr/local/sbin" -maxdepth 1 -type f -name 'twc-natasa*' 2>/dev/null
+)
+
+mkdir -p "$STATE_DIR"
+if [[ -z $findings ]]; then
+  echo "every installed file matches the repository ($MANIFEST)"
+  rm -f "$REPORTED"
+  exit 0
+fi
+findings="$(sort <<< "$findings" | sed '/^$/d')"
+echo "installed files that don't match the repository:"
+echo "$findings"
+if [[ "$(cat "$REPORTED" 2>/dev/null || true)" == "$findings" ]]; then
+  echo "(already emailed; the email goes again when this list changes)"
+  exit 0
+fi
+"$ALERT" "Server files differ from the repository" <<MAIL
+The nightly drift check found installed files that don't match the repository (deploy/installed-files):
+
+$findings
+
+A change merged but not installed yet shows here until it is installed (README "Drift check" says how to read and
+settle each line). Each night's list: journalctl -u twc-natasa-drift
+MAIL
+echo "$findings" > "$REPORTED"

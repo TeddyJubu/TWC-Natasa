@@ -1,0 +1,25 @@
+cal.thewomenscollective.club {
+	tls internal
+	encode zstd gzip
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+	request_body {
+		max_size 8MB
+	}
+	# Cal's own public event pages are closed: the site reads events over the private gateway (audit EVENTS-16).
+	# The RSVP route is closed here too (audit P-3, A-40): the site posts RSVPs over the private gateway,
+	# and the public route skipped the site's own rules and limits.
+	@calevents path /events /events/* /api/community-events /api/community-events/*
+	handle @calevents {
+		respond 404
+	}
+	handle /api/v2/* {
+		reverse_proxy 172.18.0.1:3181
+	}
+	handle {
+		reverse_proxy 172.18.0.1:3180
+	}
+}

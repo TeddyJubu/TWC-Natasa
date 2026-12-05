@@ -1,0 +1,14 @@
+[Unit]
+Description=Check that the server's installed TWC files match the repository
+OnFailure=twc-natasa-alert@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/twc-natasa-drift
+StateDirectory=twc-natasa-drift
+TimeoutStartSec=5min
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
