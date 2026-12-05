@@ -222,7 +222,7 @@ function openRows(input: In, before: { open: boolean; message: string }): CardRo
   ];
 }
 
-const VISIBILITY: Record<EventVisibility, string> = { link: "Only people with its link (a draft)", members: "Members only", public: "Everyone" };
+const VISIBILITY: Record<EventVisibility, string> = { draft: "Only admins (a draft)", link: "Only people with its link", members: "Members only", public: "Everyone" };
 const ANSWER: Record<RsvpStatus, string> = { GOING: "Going", MAYBE: "Maybe", NOT_GOING: "Can’t go" };
 const business = (input: In): CardRow[] => (typeof input.business === "string" && input.business ? [{ label: "Calendar", after: input.business }] : []);
 const eventLabel = (e: { title: string; startTime: string; endTime: string; timeZone: string; location: string | null }) =>

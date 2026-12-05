@@ -9,7 +9,7 @@ import {
   addAdminRsvp, adminEvent, memberFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
 } from "./cal.server";
-import { setMembersOnly, setOutsideRsvp } from "./event-settings.server";
+import { setDraft, setMembersOnly, setOutsideRsvp } from "./event-settings.server";
 import { checkEvent, outsideLink, type OutsideRsvp } from "./types";
 
 /** A visitor, on an empty database. */
@@ -224,6 +224,111 @@ describe("members-only events (0023)", () => {
       const rows = (await adminEvents(as(ADMIN), {})).events;
       expect(Object.fromEntries(rows.map((e) => [e.uid, e.visibility]))).toEqual({ shown: "public", link: "link", inner: "members", leaky: "members" });
     });
+  });
+});
+
+describe("draft events (audit A-39, 0033)", () => {
+  const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
+  const [ADMIN, BEA, PIA] = ["a3", "b3", "c3"].map(id);
+  let db: DB;
+  const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
+  const COVER = "https://images.example/draft.jpg";
+  // `draft` is hidden in Cal as saved; `bare` is a draft here although someone cleared "hidden" inside Cal.
+  const draft = event("draft", { hidden: true, category: "Draft", coverImageUrl: COVER, capacity: 1, spotsLeft: 0, goingCount: 1 });
+  const bare = event("bare", { hidden: false, category: "Bare" });
+  const shown = event("shown", { category: "Supper" });
+  const link = event("link", { hidden: true, coverImageUrl: COVER });
+  const nonAdmins = (): [string, Ctx][] => [["a visitor", as(null)], ["a pending account", as(PIA)], ["a member", as(BEA)]];
+  let hiddenInCal: boolean | undefined;
+  const written = new Set<string>();
+
+  beforeEach(() => {
+    vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-cal-draft-")));
+    written.clear();
+    db = openDb(":memory:");
+    const now = new Date().toISOString();
+    for (const who of [ADMIN, BEA, PIA]) {
+      db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'X', ?, 1, ?, ?)`).run(who, `${who}@x.test`, now, now);
+    }
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    for (const uid of ["draft", "bare"]) setDraft(db, uid, true);
+    hiddenInCal = undefined;
+    const api = eventsApi([shown, link, draft, bare]);
+    answer = (c) => {
+      const uid = /community-events\/([\w-]+)/.exec(c.url.pathname)?.[1] ?? "fresh";
+      // Cal as written: a read of an event this test saved gives back what was saved.
+      if (c.method === "GET" && (hiddenInCal === undefined || !written.has(uid))) return api(c);
+      if (c.method !== "GET") {
+        hiddenInCal = (c.body as { hidden?: boolean }).hidden;
+        written.add(uid);
+      }
+      return ok(event(uid, { hidden: hiddenInCal }));
+    };
+  });
+
+  it("only an admin opens one, by slug or uid; to anyone else its page and cover are an unknown event's", async () => {
+    const unknown = await getPublicEvent(as(null), "nope").catch((e: Error) => e);
+    for (const [who, c] of nonAdmins()) {
+      for (const uid of ["draft", "bare"]) {
+        const refused = await getPublicEvent(c, uid).catch((e: Error) => e);
+        expect(refused, `${who}: ${uid}`).toMatchObject({ message: (unknown as Error).message, status: 404 });
+      }
+      expect(await coverSource(c, "draft"), who).toBeNull();
+      // A link-only event is still open to anyone with its link.
+      expect((await getPublicEvent(c, "link")).uid, who).toBe("link");
+    }
+    expect(await getPublicEvent(as(ADMIN), "draft")).toMatchObject({ uid: "draft", unlisted: true });
+    expect(await coverSource(as(ADMIN), "draft")).toMatchObject({ url: COVER, unlisted: true });
+  });
+
+  it("is on no list, for anyone, even with hidden cleared in Cal", async () => {
+    expect((await listPublicEvents(db, { tab: "all" })).events.map((e) => e.uid)).toEqual(["shown"]);
+    expect((await listPublicEvents(db, { tab: "all", q: "bare" })).events).toEqual([]);
+    expect((await sitemapEvents(db)).map((e) => e.slug)).toEqual(["shown"]);
+    expect((await publicGatherings(db, new Date().toISOString())).map((g) => g.id)).toEqual(["shown"]);
+    for (const c of [as(BEA), as(ADMIN)]) {
+      expect((await listMemberEvents(c, { tab: "all" })).events.map((e) => e.uid)).toEqual(["shown"]);
+      expect((await memberGatherings(c)).map((g) => g.id)).toEqual(["shown"]);
+      expect((await memberFeedEvents(c)).map((e) => e.uid)).toEqual(["shown"]);
+    }
+  });
+
+  it("takes no RSVP or waitlist place from a visitor or a member", async () => {
+    const post = (path: string, body: unknown) => {
+      const text = JSON.stringify(body);
+      return new Request(`http://app.test/api/gatherings/draft/${path}`, {
+        method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": "198.51.100.232" },
+      });
+    };
+    expect((await rsvpRequest(post("rsvp", { name: "Guest", email: "g@x.test", status: "GOING" }), "draft", db)).status).toBe(404);
+    expect((await waitlistRequest(db, post("waitlist", { name: "Guest", email: "g@x.test" }), "draft")).status).toBe(404);
+    await expect(setMemberRsvp(as(BEA), { eventId: "draft", status: "GOING" })).rejects.toMatchObject({ status: 404 });
+    await expect(setMemberWaitlist(as(BEA), { eventId: "draft", on: true })).rejects.toMatchObject({ status: 404 });
+    await expect(memberEventRsvp(as(BEA), { eventId: "draft" })).rejects.toMatchObject({ status: 404 });
+    expect(calls.filter((c) => c.url.pathname.includes("/draft"))).toEqual([]);
+    expect(db.prepare("select count(*) as n from event_waitlist").get()).toEqual({ n: 0 });
+  });
+
+  it("a new event saved as a draft is hidden in Cal and marked here; publishing opens it", async () => {
+    const body = (visibility: string) => ({ title: "Supper", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility, showAttendees: false });
+    const row = (uid: string) => db.prepare("select draft, members_only from event_settings where event_uid = ?").get(uid);
+    const saved = await saveAdminEvent(as(ADMIN), { event: body("draft") });
+    expect(saved.visibility).toBe("draft");
+    expect(hiddenInCal).toBe(true);
+    expect(row("fresh")).toEqual({ draft: 1, members_only: 0 });
+    expect((await saveAdminEvent(as(ADMIN), { uid: "draft", version: 0, event: body("public") })).visibility).toBe("public");
+    expect(hiddenInCal).toBe(false);
+    expect(row("draft")).toMatchObject({ draft: 0 });
+    expect((await adminEvent(as(ADMIN), { uid: "bare" })).visibility).toBe("draft");
+  });
+
+  it("closes here first when an event becomes a draft, even if Cal then fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    answer = (c) => (c.method === "PATCH" ? new Response("down", { status: 502 }) : eventsApi([shown, link, draft, bare])(c));
+    const body = { title: "Supper", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "draft", showAttendees: false };
+    await expect(saveAdminEvent(as(ADMIN), { uid: "shown", version: 0, event: body })).rejects.toMatchObject({ status: 503 });
+    await expect(getPublicEvent(as(null), "shown")).rejects.toMatchObject({ status: 404 });
   });
 });
 

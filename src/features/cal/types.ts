@@ -22,8 +22,8 @@ export type CalEvent = {
 };
 /** A detail page's event; `unlisted` puts `noindex` on the page, `membersOnly` marks an internal event. */
 export type CalEventDetail = CalEvent & { unlisted: boolean; membersOnly: boolean };
-/** Who can see an event: anyone with its link (a draft is this too), approved members and admins, or everyone. */
-export const EVENT_VISIBILITIES = ["link", "members", "public"] as const;
+/** Who can see an event: only admins (a draft, audit A-39), anyone with its link, approved members and admins, or everyone. */
+export const EVENT_VISIBILITIES = ["draft", "link", "members", "public"] as const;
 export type EventVisibility = (typeof EVENT_VISIBILITIES)[number];
 /** Where people RSVP when it isn't on our site. */
 export const RSVP_PLACES = ["partiful", "luma"] as const;
