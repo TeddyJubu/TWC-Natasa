@@ -2,7 +2,7 @@
 // curl and rclone on PATH: the alert keeps its token off every command line, the backup never deletes and fails loudly,
 // and the restore drill passes on a good copy and fails on a bad one without touching the live data.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -144,44 +144,68 @@ describe("twc-natasa-alert", { timeout: 30_000 }, () => {
 
 describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   const SHA = "0123456789abcdef0123456789abcdef01234567";
-  const HEALTH = "http://health.test/healthz";
+  const OLD = "fedcba9876543210fedcba9876543210fedcba98";
+  const APP = "http://app.test";
   /** The body of a fake that fails the first `times` calls whose arguments match `pattern`, then works. */
   const failsFirst = (pattern: string, times: number) =>
     ['case "$*" in', `  ${pattern})`, '    n=$(cat "$0.count" 2>/dev/null || echo 0); echo $((n + 1)) > "$0.count"', `    [ "$n" -lt ${times} ] && exit 1 ;;`, "esac", "exit 0"].join("\n");
+  /** A fake git: the remote's sha, and `worktree add --detach <dir>` leaves the release's files with a built asset. */
+  const GIT = ['case "$1 $2" in', `  "rev-parse "*) echo ${SHA} ;;`, '  "worktree add") mkdir -p "$4/dist/client/assets" "$4/scripts"; echo built > "$4/dist/client/assets/app-$(basename "$4").js" ;;', "esac", "exit 0"].join("\n");
+  /** A site that works: health and the asset answer 200, /join is a page with a nonce and an asset, the post 204. */
+  const SITE = ['case "$*" in', "  *api/contact*) printf 204 ;;", "  *-w*) printf 200 ;;", `  *) printf '<script nonce="n0" src="/assets/app-x.js"></script>' ;;`, "esac"].join("\n");
   // The script itself, with every path pointed into the test folder through its TWC_* settings and every command
-  // that would change the machine faked: git, bun, flock, the alert, chgrp, chmod, systemctl, curl and sleep. Its
-  // PATH is those fakes, then the system's read-only tools (sed, date, ls, sqlite3). This suite also runs as root on
-  // the server, in the deploy's own gate, so nothing here may reach the real service.
-  const FAKES = ["git", "bun", "flock", "alert", "chgrp", "chmod", "systemctl", "curl", "sleep"];
-  const deploy = ({ git = `[ "$1" = rev-parse ] && echo ${SHA}; exit 0`, bun = "exit 0", curl = "printf 200", database = false } = {}) => {
-    for (const d of ["repo", "state", "lock", "backups", "data"]) mkdirSync(join(dir, d), { recursive: true });
+  // that would change the machine faked: git, bun, node, flock, the alert, chgrp, chmod, systemctl, curl and sleep. Its PATH is those fakes, then the system's tools (sed, date, ls, sqlite3, ln, mv, cp, find), which touch only
+  // the test folder. This suite also runs as root on the server, in the deploy's own gate, so nothing here may reach
+  // the real service.
+  const FAKES = ["git", "bun", "node", "flock", "alert", "chgrp", "chmod", "systemctl", "curl", "sleep"];
+  const deploy = ({ git = GIT, bun = "exit 0", node = "exit 0", curl = SITE, database = false } = {}) => {
+    for (const d of ["repo", "state", "lock", "backups", "data", "releases"]) mkdirSync(join(dir, d), { recursive: true });
     for (const name of FAKES) fake(name);
     fake("git", git);
     fake("bun", bun);
+    fake("node", `printf 'COPY %s\\n' "$(ls "$3" 2>/dev/null)" >> "$log"; ${node}`);
     fake("curl", curl);
     fake("alert", `printf 'SUBJECT %s\\n' "$1" >> "$log"; cat >> "$log"`);
     if (database) fixtureDb(join(dir, "data/twc.db"));
     const env = {
       TWC_PATH: `${join(dir, "bin")}:/usr/bin:/bin`,
       TWC_REPO: join(dir, "repo"),
+      TWC_RELEASES: join(dir, "releases"),
       TWC_STATE_DIR: join(dir, "state"),
       TWC_DB: join(dir, "data/twc.db"),
       TWC_BACKUPS: join(dir, "backups"),
       TWC_LOCK_DIR: join(dir, "lock"),
       TWC_ALERT: join(dir, "bin/alert"),
-      TWC_HEALTH_URL: HEALTH,
+      TWC_APP_URL: APP,
     };
     return () => run("twc-natasa-deploy", [], env);
   };
   const state = (name: string) => (existsSync(join(dir, "state", name)) ? readFileSync(join(dir, "state", name), "utf8").trim() : null);
   const calls = (name: string) => log(name).split("\n").filter(Boolean).map((line) => line.replace(/^ARGS /, ""));
   const snapshots = () => readdirSync(join(dir, "backups")).filter((f) => f.startsWith("pre-deploy-")).sort();
+  const releases = () => readdirSync(join(dir, "releases")).sort();
+  const current = () => readlinkSync(join(dir, "releases/current"));
+  const assets = (sha: string) => readdirSync(join(dir, "releases", sha, "dist/client/assets")).sort();
+  /** A release already live: its own build, the file list the deploy keeps beside it, and (when `good`) its line in good-releases. */
+  const live = (sha: string, own: string[], carried: Record<string, Date> = {}, { good = true } = {}) => {
+    const folder = join(dir, "releases", sha, "dist/client/assets");
+    mkdirSync(folder, { recursive: true });
+    for (const f of own) writeFileSync(join(folder, f), "own");
+    for (const [f, when] of Object.entries(carried)) {
+      writeFileSync(join(folder, f), "carried");
+      utimesSync(join(folder, f), when, when);
+    }
+    for (const f of own) utimesSync(join(folder, f), new Date(2026, 0, 1), new Date(2026, 0, 1));
+    writeFileSync(join(dir, "releases", sha, "dist/client/.release-assets"), own.join("\n") + "\n");
+    symlinkSync(join(dir, "releases", sha), join(dir, "releases/current"));
+    if (good) appendFileSync(join(dir, "state/good-releases"), `${sha}\n`);
+  };
 
   it("runs with every command that could change the machine faked", () => {
     const go = deploy();
     for (const name of FAKES) expect(existsSync(join(dir, "bin", name)), name).toBe(true);
     expect(go().status).toBe(0);
-    // Every fixed place the script names (a path on the server, the health address) is only the default of a
+    // Every fixed place the script names (a path on the server, the app's address) is only the default of a
     // TWC_* setting, so the settings above replace all of them.
     const fixed = readFileSync(join(SCRIPTS, "twc-natasa-deploy"), "utf8")
       .split("\n")
@@ -190,20 +214,31 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(fixed.filter((line) => !/\$\{TWC_[A-Z_]+:-/.test(line))).toEqual([]);
   });
 
-  it("deploys: the gate in order, the permissions, a snapshot, one restart, then the health check", () => {
+  it("deploys a release: the gate in its own folder, a snapshot, the rehearsal, the switch, one restart, the smoke", () => {
     const go = deploy({ database: true });
     const r = go();
     expect(r.out).toContain(`deployed ${SHA}`);
     expect(r.status).toBe(0);
-    expect(calls("git").at(-1)).toBe("merge --ff-only origin/main");
+    expect(calls("git")).toContain("merge --ff-only origin/main");
+    expect(calls("git")).toContain(`worktree add --detach ${join(dir, "releases", SHA)} ${SHA}`);
     expect(calls("bun")).toEqual(["install --frozen-lockfile", "run typecheck", "run test", "run build"]);
-    expect(calls("chgrp")).toEqual(["-R www-data ."]);
-    expect(calls("chmod")).toEqual(["-R g+rX,o-rwx ."]);
+    expect(releases()).toEqual([SHA, "current"]);
+    expect(current()).toBe(join(dir, "releases", SHA));
+    expect(readFileSync(join(dir, "releases", SHA, "dist/client/.release-assets"), "utf8")).toBe(`app-${SHA}.js\n`);
+    expect(calls("chgrp")).toEqual([`-R www-data ${join(dir, "repo")}`, `www-data ${join(dir, "releases")}`, `-R www-data ${join(dir, "releases", SHA)}`]);
+    expect(calls("chmod")).toEqual([`-R g+rX,o-rwx ${join(dir, "repo")}`, `750 ${join(dir, "releases")}`, `-R g+rX,o-rwx ${join(dir, "releases", SHA)}`]);
     expect(snapshots()).toHaveLength(1);
     expect(snapshots()[0]).toMatch(/^pre-deploy-\d{8}T\d{6}Z-0123456\.db$/);
-    expect(spawnSync("sqlite3", [join(dir, "backups", snapshots()[0]), 'select email from "user"'], { encoding: "utf8" }).stdout.trim()).toBe("ada@example.com");
+    // The rehearsal ran this release's script on a copy of the snapshot, which is gone afterwards.
+    expect(calls("node")).toEqual([`--experimental-strip-types ${join(dir, "releases", SHA, "scripts/migrate-rehearsal.ts")} ${join(dir, "state/rehearsal.db")}`, `COPY ${join(dir, "state/rehearsal.db")}`]);
+    expect(readdirSync(join(dir, "state")).filter((f) => f.startsWith("rehearsal"))).toEqual([]);
     expect(calls("systemctl")).toEqual(["restart twc-natasa.service"]);
-    expect(calls("curl")).toEqual([`--max-time 5 -s -o /dev/null -w %{http_code} ${HEALTH}`]);
+    expect(calls("curl")).toEqual([
+      `--max-time 2 -s -o /dev/null -w %{http_code} ${APP}/healthz`,
+      `--max-time 10 -sf ${APP}/join`,
+      `--max-time 10 -s -o /dev/null -w %{http_code} ${APP}/assets/app-x.js`,
+      `--max-time 10 -s -o /dev/null -w %{http_code} -X POST -H content-type: application/json -H sec-fetch-site: same-origin -H cf-connecting-ip: 127.0.0.1 --data {"honeypot":"deploy-smoke"} ${APP}/api/contact`,
+    ]);
     expect(state("deployed-sha")).toBe(SHA);
     expect(state("failed-sha")).toBeNull();
     expect(log("alert")).toBe("");
@@ -212,9 +247,10 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(calls("systemctl")).toHaveLength(1);
   });
 
-  it("deploys without a snapshot when there is no database yet", () => {
+  it("deploys without a snapshot or a rehearsal when there is no database yet", () => {
     expect(deploy()().status).toBe(0);
     expect(snapshots()).toEqual([]);
+    expect(log("node")).toBe("");
     expect(state("deployed-sha")).toBe(SHA);
   });
 
@@ -232,31 +268,188 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(snapshots()).toContain("pre-deploy-20260122T000000Z-aaaaaaa.db");
   });
 
-  it("waits for the health check: a site that answers on the fourth try is deployed", () => {
-    const go = deploy({ curl: 'n=$(cat "$0.count" 2>/dev/null || echo 0); echo $((n + 1)) > "$0.count"; [ "$n" -lt 3 ] && { printf 000; exit 7; }; printf 200' });
+  it("stops before the switch when the migrations fail on the copy: the site and the link are untouched", () => {
+    const go = deploy({ database: true, node: "echo 'migration 0028_x.sql failed: no such table' >&2; exit 1" });
+    live(OLD, ["app-old.js"]);
+    const r = go();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain("migration 0028_x.sql failed");
+    expect(current()).toBe(join(dir, "releases", OLD));
+    expect(log("systemctl")).toBe("");
+    expect(log("curl")).toBe("");
+    // Neither the copy of the live database nor the release that will never run is kept.
+    expect(readdirSync(join(dir, "state")).filter((f) => f.startsWith("rehearsal"))).toEqual([]);
+    expect(releases()).toEqual(["current", OLD]);
+    const mail = log("alert");
+    expect(mail).toContain("SUBJECT Deploy of 0123456 failed: migration rehearsal on a copy of the database");
+    expect(mail).toContain("The running site was not touched");
+    expect(state("failed-sha")).toBe(SHA);
+  });
+
+  it("carries the previous release's own assets and its recent carried ones, never an old one or over a new file", () => {
+    const go = deploy();
+    const now = new Date();
+    live(OLD, ["app-old.js", `app-${SHA}.js`], { "app-recent.js": new Date(now.getTime() - 3_600_000), "app-stale.js": new Date(now.getTime() - 3 * 86_400_000) });
     expect(go().status).toBe(0);
-    expect(calls("curl")).toHaveLength(4);
+    expect(assets(SHA)).toEqual([`app-${SHA}.js`, "app-old.js", "app-recent.js"]);
+    expect(readFileSync(join(dir, "releases", SHA, `dist/client/assets/app-${SHA}.js`), "utf8")).toBe("built\n");
+    expect(readFileSync(join(dir, "releases", SHA, "dist/client/.release-assets"), "utf8")).toBe(`app-${SHA}.js\n`);
+    expect(calls("chgrp")).toContain(`-R www-data ${join(dir, "releases", SHA, "dist/client/assets")}`);
+  });
+
+  it("keeps only the new release and the one before it", () => {
+    const go = deploy();
+    mkdirSync(join(dir, "releases/1111111111111111111111111111111111111111"), { recursive: true });
+    live(OLD, ["app-old.js"]);
+    expect(go().status).toBe(0);
+    expect(releases()).toEqual([SHA, "current", OLD]);
+  });
+
+  it("waits for the health check: a site that answers on the fourth try is deployed", () => {
+    const go = deploy({ curl: ['case "$*" in', '  *healthz*) n=$(cat "$0.count" 2>/dev/null || echo 0); echo $((n + 1)) > "$0.count"; [ "$n" -lt 3 ] && { printf 000; exit 7; }; printf 200; exit 0 ;;', "esac", SITE].join("\n") });
+    expect(go().status).toBe(0);
+    expect(calls("curl").filter((c) => c.includes("healthz"))).toHaveLength(4);
     expect(calls("sleep")).toEqual(["1", "1", "1"]);
     expect(state("deployed-sha")).toBe(SHA);
     expect(log("alert")).toBe("");
   });
 
-  it("a failed health check: 30 tries, then an email saying the site was restarted and may be down", () => {
-    const go = deploy({ curl: "printf 503" });
+  it.each([
+    ["the health check", "*healthz*) printf 503 ;;", "GET /healthz did not answer 200 within 30 s"],
+    ["a page without its nonce", "*-sf*) printf '<script src=\"/assets/app-x.js\"></script>' ;;", "GET /join has no nonce"],
+    ["the page's asset", "*assets*) printf 404 ;;", "GET /assets/app-x.js did not answer 200"],
+    ["the post", "*api/contact*) printf 403 ;;", "POST /api/contact did not answer 204"],
+  ])("a failed smoke (%s) switches back to the previous release, restarts it and says so", (_, broken, reason) => {
+    // Broken only while the new release is linked: the previous one answers.
+    const go = deploy({ curl: [`if readlink ${join(dir, "releases/current")} | grep -q ${SHA}; then case "$*" in ${broken.replace(/ ;;$/, "; exit 0 ;;")} esac; fi`, SITE].join("\n") });
+    live(OLD, ["app-old.js"]);
     const r = go();
     expect(r.status).toBe(1);
-    expect(r.out).toContain(`deploy of ${SHA} FAILED at: health check`);
-    expect(calls("curl")).toHaveLength(30);
-    expect(calls("systemctl")).toEqual(["restart twc-natasa.service", "--no-pager --full status twc-natasa.service"]);
+    expect(r.out).toContain(`deploy of ${SHA} FAILED at: smoke (${reason})`);
+    expect(current()).toBe(join(dir, "releases", OLD));
+    // The start limit a crash loop may have used up is reset before the previous release starts.
+    expect(calls("systemctl")).toEqual(["restart twc-natasa.service", "--no-pager --full status twc-natasa.service", "reset-failed twc-natasa.service", "restart twc-natasa.service"]);
+    // The release that ran stays until the next good deploy, so it can still be started by hand.
+    expect(releases()).toEqual([SHA, "current", OLD]);
     expect(state("deployed-sha")).toBeNull();
     expect(state("failed-sha")).toBe(SHA);
     const mail = log("alert");
     expect(mail.match(/^SUBJECT/gm)).toHaveLength(1);
-    expect(mail).toContain("SUBJECT Deploy of 0123456 failed: health check (GET /healthz did not answer 200 within 30 s)");
-    expect(mail).toContain("twc-natasa.service was restarted on this commit, so the site may be down");
-    expect(mail).not.toContain("The running site was not touched");
+    expect(mail).toContain(`SUBJECT Deploy of 0123456 failed: smoke (${reason})`);
+    expect(mail).toContain(`The site was switched back to the last release that passed its smoke, ${OLD}, and restarted; it\nanswers again.`);
+    expect(mail).not.toContain("may be down");
     expect(go().out).toContain(`skipping failed ${SHA}`);
-    expect(calls("systemctl")).toHaveLength(2);
+  });
+
+  it("with no previous release, or one that fails too, the email says the site may be down", () => {
+    let go = deploy({ curl: "printf 503" });
+    let r = go();
+    expect(r.status).toBe(1);
+    expect(calls("curl")).toHaveLength(30);
+    expect(log("alert")).toContain("could not be brought back on an earlier release, so the\nsite may be down");
+    expect(current()).toBe(join(dir, "releases", SHA));
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir);
+    go = deploy({ curl: "printf 503" });
+    live(OLD, ["app-old.js"]);
+    r = go();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain("the previous release failed its smoke too");
+    expect(current()).toBe(join(dir, "releases", OLD));
+    expect(log("alert")).toContain("site may be down");
+  });
+
+  it("never rebuilds the linked release: restarts and smokes it, and records it only when it passes", () => {
+    let go = deploy({ curl: "printf 503" });
+    live(SHA, ["app-live.js"], {}, { good: false });
+    // Already linked with no deployed-sha record, and its smoke still fails: not recorded.
+    let r = go();
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(`${SHA} is already the current release`);
+    expect(assets(SHA)).toEqual(["app-live.js"]);
+    expect(log("bun")).toBe("");
+    expect(calls("systemctl")).toEqual(["reset-failed twc-natasa.service", "restart twc-natasa.service"]);
+    expect(state("deployed-sha")).toBeNull();
+    expect(log("alert")).toContain("may be down");
+    expect(current()).toBe(join(dir, "releases", SHA));
+    // Once it answers, it is recorded.
+    writeFileSync(join(dir, "state/failed-sha"), "");
+    go = deploy();
+    r = go();
+    expect(r.status).toBe(0);
+    expect(state("deployed-sha")).toBe(SHA);
+    expect(assets(SHA)).toEqual(["app-live.js"]);
+  });
+
+  it("switches an already-linked release that fails its smoke back to the last good release", () => {
+    const go = deploy({ curl: [`if readlink ${join(dir, "releases/current")} | grep -q ${SHA}; then case "$*" in *healthz*) printf 503; exit 0 ;; esac; fi`, SITE].join("\n") });
+    mkdirSync(join(dir, "releases", OLD), { recursive: true });
+    writeFileSync(join(dir, "state/good-releases"), `${OLD}\n`);
+    live(SHA, ["app-live.js"], {}, { good: false });
+    const r = go();
+    expect(r.status).toBe(1);
+    expect(current()).toBe(join(dir, "releases", OLD));
+    expect(log("alert")).toContain(`The site was switched back to the last release that passed its smoke, ${OLD}, and restarted; it\nanswers again.`);
+    expect(releases()).toEqual([SHA, "current", OLD]);
+    expect(calls("systemctl")).toEqual(["reset-failed twc-natasa.service", "restart twc-natasa.service", "reset-failed twc-natasa.service", "restart twc-natasa.service"]);
+    expect(state("deployed-sha")).toBeNull();
+    expect(state("failed-sha")).toBe(SHA);
+  });
+
+  it("switches back only to a release that passed its smoke, never to a newer one that failed", () => {
+    const FAILED = "a".repeat(40);
+    const go = deploy({ curl: [`if readlink ${join(dir, "releases/current")} | grep -q ${SHA}; then case "$*" in *healthz*) printf 503; exit 0 ;; esac; fi`, SITE].join("\n") });
+    live(OLD, ["app-old.js"]);
+    // A newer release kept after its own failed smoke, then this commit's release linked for a retry.
+    mkdirSync(join(dir, "releases", FAILED), { recursive: true });
+    mkdirSync(join(dir, "releases", SHA, "dist/client/assets"), { recursive: true });
+    rmSync(join(dir, "releases/current"));
+    symlinkSync(join(dir, "releases", SHA), join(dir, "releases/current"));
+    expect(go().status).toBe(1);
+    expect(current()).toBe(join(dir, "releases", OLD));
+    expect(readFileSync(join(dir, "state/good-releases"), "utf8")).toBe(`${OLD}\n`);
+  });
+
+  it("records each release that passed, newest last, and frees a failed one's folder before the next build", () => {
+    const FAILED = "b".repeat(40);
+    const go = deploy();
+    live(OLD, ["app-old.js"]);
+    mkdirSync(join(dir, "releases", FAILED), { recursive: true });
+    expect(go().status).toBe(0);
+    expect(readFileSync(join(dir, "state/good-releases"), "utf8")).toBe(`${OLD}\n${SHA}\n`);
+    expect(releases()).toEqual([SHA, "current", OLD]);
+  });
+
+  it("goes back to the release an admin switched to by hand, not the newer good one she left", () => {
+    const NEWER = "c".repeat(40);
+    const go = deploy({ curl: [`if readlink ${join(dir, "releases/current")} | grep -q ${SHA}; then case "$*" in *healthz*) printf 503; exit 0 ;; esac; fi`, SITE].join("\n") });
+    live(OLD, ["app-old.js"]);
+    mkdirSync(join(dir, "releases", NEWER), { recursive: true });
+    appendFileSync(join(dir, "state/good-releases"), `${NEWER}\n`);
+    expect(go().status).toBe(1);
+    expect(current()).toBe(join(dir, "releases", OLD));
+  });
+
+  it("keeps the serving release and one good one besides it while it builds, even when the gate then fails", () => {
+    const NEWER = "c".repeat(40);
+    const go = deploy({ bun: '[ "$2" = test ] && exit 1; exit 0' });
+    mkdirSync(join(dir, "releases", OLD), { recursive: true });
+    writeFileSync(join(dir, "state/good-releases"), `${OLD}\n`);
+    live(NEWER, ["app-new.js"]);
+    expect(go().status).toBe(1);
+    expect(releases()).toEqual([NEWER, "current", OLD]);
+  });
+
+  it("removes a release whose gate failed", () => {
+    expect(deploy({ bun: '[ "$2" = test ] && exit 1; exit 0' })().status).toBe(1);
+    expect(releases()).toEqual([]);
+  });
+
+  it("carries a shared asset without failing when the last one is already in the new build", () => {
+    const go = deploy();
+    live(OLD, [`app-${SHA}.js`]);
+    expect(go().status).toBe(0);
+    expect(assets(SHA)).toEqual([`app-${SHA}.js`]);
   });
 
   it.each([

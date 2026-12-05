@@ -159,7 +159,7 @@ On the VPS, after the deploy that brings the script (the live server can keep ru
 
 ```sh
 sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-claim-$(date +%F).db'"
-cd /opt/twc-natasa
+cd /opt/twc-natasa-releases/current
 sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/claim-accounts.ts          # dry run: the counts
 sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/claim-accounts.ts --apply  # then a second run prints zeros
 ```
@@ -169,27 +169,46 @@ sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip
 The site runs on our VPS (Ubuntu 24.04, Node 22): Caddy terminates TLS and proxies to the Node server at
 `172.18.0.1:8788` (the Docker bridge address, so Caddy's container can reach it).
 
-**Deploying is merging to `main`.** Every 5 minutes `twc-natasa-deploy.timer` runs `/usr/local/sbin/twc-natasa-deploy`:
-it fast-forwards `/opt/twc-natasa` to `origin/main`, then `bun install --frozen-lockfile`, typecheck, tests and build.
-The install and the build get a second try after 30 seconds, since a registry hiccup or a killed worker is not the
-commit's fault; typecheck and tests run once. Any failure stops there and the running site is untouched (a failed
-commit is tried once; the next push retries, and so does `rm /var/lib/twc-natasa-deploy/failed-sha`), and
-the admins get an email naming the commit and the failing step (Alerts, below).
-On success it snapshots the database to `/var/backups/twc-natasa/pre-deploy-*.db` (newest 20 kept) and restarts
-`twc-natasa.service`, then checks the site answers (`GET /healthz`, which opens the database and is the one page
-open behind the PIN); a failed check emails the admins too, saying the site may be down. Migrations apply themselves
-when the server starts. Logs: `journalctl -u twc-natasa-deploy` and `journalctl -u twc-natasa`.
+**Deploying is merging to `main`.** Every 5 minutes `twc-natasa-deploy.timer` runs `/usr/local/sbin/twc-natasa-deploy`.
+It fast-forwards the checkout `/opt/twc-natasa` to `origin/main` (the hand-run scripts' installs and Eve use it),
+then checks the commit out as a worktree in its own release folder, `/opt/twc-natasa-releases/<sha>`, and runs the
+gate there: `bun install --frozen-lockfile`, typecheck, tests and build. The install and the build get a second try
+after 30 seconds, since a registry hiccup or a killed worker is not the commit's fault; typecheck and tests run once.
+Any failure stops there, removes that release and leaves the running site untouched (a failed commit is tried once;
+the next push retries, and so does `rm /var/lib/twc-natasa-deploy/failed-sha`), and the admins get an email naming
+the commit and the failing step (Alerts, below).
+
+On a good gate it snapshots the database to `/var/backups/twc-natasa/pre-deploy-*.db` (newest 20 kept) and runs the
+new release's migrations on a copy of that snapshot (`scripts/migrate-rehearsal.ts`): a migration that fails, or one
+the runner refuses (an applied file changed or gone), stops the deploy there, with the site untouched. It copies the
+previous release's built assets into the new one (and the older ones it carried, while they are less than a day old),
+so a tab opened before the deploy still loads its chunks. Then it switches the link `/opt/twc-natasa-releases/current`
+to the new release, restarts `twc-natasa.service` (which starts from that link) and smokes it: `GET /healthz` within
+30 s, `GET /join` (open behind the PIN) with a nonce and one of its `/assets/` files, and a `POST /api/contact` with
+the form's honeypot filled, which goes through the whole write path and answers 204 without storing or sending
+anything. If the smoke fails it switches the link back to the release that was serving, when that one once passed its
+smoke, else to the newest that did (listed in `/var/lib/twc-natasa-deploy/good-releases`), restarts, smokes it,
+and emails
+the admins what failed and whether the site answers again. Migrations apply themselves when the server starts, so
+after a switch back the database stays migrated (older code runs on it: migrations only add). It keeps the new
+release and the last good one before it; a release that failed its smoke stays until the next deploy, so it
+can be started by hand. Logs: `journalctl -u twc-natasa-deploy` and
+`journalctl -u twc-natasa`.
 
 The deploy and backup scripts and their units are tracked in `deploy/twc-natasa/`; the installed copies in
 `/usr/local/sbin` and `/etc/systemd/system` are what runs, and the deploy doesn't update them, so a change goes in
 through the repo and is then installed by hand (Backup → Install). `src/app/deploy-scripts.test.ts` runs them against
-fixtures with a fake `curl` and `rclone`, and the deploy's whole run (gate, retry, snapshot, restart, health check)
-with a fake `git`, `bun` and `systemctl` and every path pointed into a scratch folder by its `TWC_*` settings.
+fixtures with a fake `curl` and `rclone`, and the deploy's whole run (gate, retry, snapshot, rehearsal, assets, switch,
+restart, smoke, switch back) with a fake `git`, `bun`, `node` and `systemctl` and every path pointed into a
+scratch folder by its `TWC_*` settings. The app's unit is tracked too (`deploy/twc-natasa/twc-natasa.service`); its
+memory drop-in `90-vps-budget.conf` is still only on the server.
 
 Layout on the VPS:
 
 ```
-/opt/twc-natasa                  checkout of main (the service's working directory)
+/opt/twc-natasa                  checkout of main: the hand-run scripts' installs, Eve (eve/), the restore drill's migrations
+/opt/twc-natasa-releases/<sha>   a release: the commit's files, installed and built (the newest two are kept)
+/opt/twc-natasa-releases/current the running release (a link; the service's working directory)
 /etc/twc-natasa/app.env          server env: APP_URL, DATA_DIR, BETTER_AUTH_SECRET, CF_EMAIL_*, EMAIL_FROM, HOST,
                                  PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, CAL_*, GOOGLE_*, BEEHIIV_* (root:www-data, 640)
 /var/lib/twc-natasa/data/twc.db  the database (+ -wal/-shm while running); uploads/ beside it
@@ -213,13 +232,79 @@ the Caddyfile up with a timestamp, edit the block to match, `caddy validate --co
 Caddy. `src/app/caddy-rules.test.ts` checks the files (Cloudflare's list as dated in the file), not the server's copy;
 compare that by hand: `grep -n -A3 '@calevents\|@direct' /opt/nbwc/Caddyfile` shows the same lines.
 
+### Installing releases (once, by hand)
+
+The deploy that builds releases (`twc-natasa-deploy`) and the app's unit that starts from them
+(`twc-natasa.service`) go in together, with the timer stopped. Each step says how to undo it. As root, after the
+pull request that brings them has been deployed by the old deploy (so `/opt/twc-natasa` holds these files):
+
+1. **Room on the disk.** `df -h /opt /var/cache` shows at least 2 GB free on `/opt`. A release holds its own
+   `node_modules` (about 650 MB, less where bun hard-links from its cache on the same disk) and two are kept, plus
+   one while it builds. *Undo:* nothing changed.
+2. **Stop deploys.** `systemctl stop twc-natasa-deploy.timer`, then wait until
+   `systemctl is-active twc-natasa-deploy.service` prints `inactive`. *Undo:* `systemctl start twc-natasa-deploy.timer`.
+3. **Keep the installed copies.**
+
+   ```sh
+   TS=$(date -u +%Y%m%dT%H%M%SZ)
+   cp -p /usr/local/sbin/twc-natasa-deploy /usr/local/sbin/twc-natasa-deploy.before-releases-$TS
+   cp -p /etc/systemd/system/twc-natasa-deploy.service /etc/systemd/system/twc-natasa-deploy.service.before-releases-$TS
+   cp -p /etc/systemd/system/twc-natasa.service /etc/systemd/system/twc-natasa.service.before-releases-$TS
+   ```
+
+   *Undo:* nothing to undo; these are the copies every later undo uses.
+4. **Install the deploy and make the first release.** The app keeps running from the checkout through this step (its
+   unit is still the old one), so the deploy's restart and smoke run the same code as now.
+
+   ```sh
+   cd /opt/twc-natasa
+   install -m 755 deploy/twc-natasa/twc-natasa-deploy /usr/local/sbin/
+   install -m 644 deploy/twc-natasa/twc-natasa-deploy.service /etc/systemd/system/
+   systemctl daemon-reload
+   rm /var/lib/twc-natasa-deploy/deployed-sha      # deploy the current commit again, as a release
+   systemctl start twc-natasa-deploy.service; journalctl -u twc-natasa-deploy -n 40 --no-pager
+   ```
+
+   The journal shows `[rehearsal] nothing to run on the copy` and ends with `deployed <sha>`, and
+   `readlink /opt/twc-natasa-releases/current` names that sha. *Undo:* put the two `.before-releases-$TS` copies back
+   (`cp -p … /usr/local/sbin/twc-natasa-deploy`, `cp -p … /etc/systemd/system/twc-natasa-deploy.service`),
+   `systemctl daemon-reload`, `git -C /opt/twc-natasa rev-parse HEAD > /var/lib/twc-natasa-deploy/deployed-sha`
+   (the checkout is still built), `rm -rf /opt/twc-natasa-releases` and `git -C /opt/twc-natasa worktree prune`.
+5. **Start the app from the release.**
+
+   ```sh
+   install -m 644 deploy/twc-natasa/twc-natasa.service /etc/systemd/system/
+   systemctl daemon-reload && systemctl restart twc-natasa
+   systemctl show -p WorkingDirectory twc-natasa      # /opt/twc-natasa-releases/current
+   curl -s -o /dev/null -w '%{http_code}\n' http://172.18.0.1:8788/healthz   # 200
+   curl -s http://172.18.0.1:8788/join | grep -c 'nonce="'                   # 1 or more
+   ```
+
+   Then open the site through Cloudflare and sign in. *Undo:* `cp -p` the unit's `.before-releases-$TS` copy back,
+   `systemctl daemon-reload && systemctl restart twc-natasa`; the app runs from the checkout again, which step 4 left
+   built. Then step 4's undo.
+6. **Deploys back on.** `systemctl start twc-natasa-deploy.timer`. *Undo:* step 2.
+7. **Watch the first real one.** On the next merge to main, `journalctl -u twc-natasa-deploy -f` shows the gate in
+   `/opt/twc-natasa-releases/<sha>`, the rehearsal, `deployed <sha>`; `ls /opt/twc-natasa-releases` holds
+   the two newest releases and `current`.
+8. **One forced rollback.** Point `current` back at the older release and restart, as Rollback → "Faster, on the
+   VPS" says, check `/join`, then point it forward again the same way and restart. (The deploy's own switch-back on
+   a failed smoke is covered by `src/app/deploy-scripts.test.ts`.)
+
+After step 6 the checkout's `node_modules` and `dist/` are no longer rebuilt; run the hand-run scripts from
+`/opt/twc-natasa-releases/current` (the sections above say so). To go back to the old deploy for good after step 6:
+stop the timer, put all three `.before-releases-$TS` copies back, `systemctl daemon-reload`,
+`rm /var/lib/twc-natasa-deploy/deployed-sha` and `systemctl start twc-natasa-deploy.service`, which rebuilds the
+checkout before it restarts the app from there; then start the timer again.
+
 ### Rollback
 
 - **A bad deploy:** `git revert` the commit on `main` and push; the timer deploys the revert like any commit (a
-  revert is a fast-forward). While it builds, the old build keeps running, since a failed deploy never restarts.
-- **Faster, on the VPS:** `cd /opt/twc-natasa && git reset --hard <good sha> && bun install --frozen-lockfile && bun
-  run build && systemctl restart twc-natasa`, then push the matching revert to `main` — otherwise the next deploy
-  puts the bad commit back.
+  revert is a fast-forward). While it builds, the old release keeps running, since a failed gate never restarts.
+- **Faster, on the VPS:** point the link back at the previous release and restart:
+  `ls -1t /opt/twc-natasa-releases` names it (the other sha folder), then
+  `ln -sfn /opt/twc-natasa-releases/<good sha> /opt/twc-natasa-releases/current.new && mv -T /opt/twc-natasa-releases/current.new /opt/twc-natasa-releases/current && systemctl restart twc-natasa`.
+  Then push the matching revert to `main`; the next run deploys it (until then it sees the bad commit as deployed).
 - **Data:** every deploy snapshots the database first (`/var/backups/twc-natasa/pre-deploy-*.db`, newest 20) and
   there are nightly copies. Migrations only add, so older code runs on a newer database; restore a snapshot only to
   undo bad data: stop `twc-natasa`, keep the current file aside, copy the snapshot to `twc.db` (remove `-wal`/`-shm`),
@@ -279,7 +364,7 @@ On the VPS (as the service user, so uploads and cache belong to it; the live ser
 
 ```sh
 sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-demo-$(date +%F).db'"
-cd /opt/twc-natasa
+cd /opt/twc-natasa-releases/current
 sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data \
   node --experimental-strip-types scripts/seed-demo.ts --confirm            # add --dry-run to see the plan first
 ```
@@ -309,7 +394,7 @@ Locally: `DATA_DIR=./.dev-data node --experimental-strip-types scripts/seed-demo
 refuse a database that doesn't exist, so a missing `DATA_DIR` fails instead of checking an empty one):
 
 ```sh
-cd /opt/twc-natasa
+cd /opt/twc-natasa-releases/current
 sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/seed-demo.ts --remove --confirm
 sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/seed-demo.ts --check  # exit 0
 sqlite3 /var/lib/twc-natasa/data/twc.db "select count(*) from \"user\" where email like '%@demo.twc.invalid'"  # 0
@@ -320,13 +405,14 @@ The `sqlite3` count is the authoritative cross-check.
 ### Import and backfill scripts
 
 Three one-off scripts in `scripts/` bring old data into the app's database or finish something a missing setting left
-undone. Each runs on Node (bun has no `node:sqlite`), on the VPS as the service user from `/opt/twc-natasa`, with the
+undone. Each runs on Node (bun has no `node:sqlite`), on the VPS as the service user from the running release
+(`/opt/twc-natasa-releases/current`, which has the installed packages), with the
 live server running; each prints counts and never a row's contents, and running one again only does what is still
 left, except that `import-forms` also brings the forms it imported before back to the CRM's definition. Back the database up first:
 
 ```sh
 sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-import-$(date +%F).db'"
-cd /opt/twc-natasa
+cd /opt/twc-natasa-releases/current
 ```
 
 - **`scripts/import-legacy.ts`**: the old site's applications, members, newsletter subscribers, Spotlight answers and
