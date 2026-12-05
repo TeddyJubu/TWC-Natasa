@@ -24,8 +24,9 @@ describe("CI workflow", () => {
 
   it("gives each push to main its own group and each pull request one group", () => {
     const concurrency = block("concurrency");
-    expect(concurrency).toContain("group: check-${{ github.event_name == 'push' && github.run_id || github.head_ref }}");
+    expect(concurrency).toContain("group: check-${{ github.event_name == 'push' && github.run_id || format('pr-{0}', github.event.pull_request.number) }}");
     expect(concurrency).toMatch(/cancel-in-progress: true/);
+    expect(concurrency).not.toMatch(/head_ref|ref_name/);
   });
 
   it("keeps the required job's name", () => {

@@ -11,11 +11,12 @@ on:
 permissions:
   contents: read
 
-# One run per pull request: a newer push to it cancels the run of the older head. A push to main gets a group of its
+# One run per pull request, keyed by its number (two forks can share a branch name): a newer push to it cancels the
+# run of the older head. A push to main gets a group of its
 # own (its run id): a shared group holds one running and one waiting run, so a third merge would drop the second's
 # check, and every merged commit keeps its own result.
 concurrency:
-  group: check-${{ github.event_name == 'push' && github.run_id || github.head_ref }}
+  group: check-${{ github.event_name == 'push' && github.run_id || format('pr-{0}', github.event.pull_request.number) }}
   cancel-in-progress: true
 
 jobs:
