@@ -23,7 +23,7 @@ export const Route = createFileRoute("/join")({
     const [state, copy] = await Promise.all([publicFormStateFn({ data: { kind: "application" } }), loadFormCopy("application")]);
     return { ...state, copy };
   }),
-  head: ({ match, loaderData }) => {
+  head: ({ match }) => {
     const where = areaById(match.search.area)?.name ?? "North Brooklyn and Queens";
     return { meta: [
       { title: "Join The Women’s Collective — Membership application" },
@@ -32,7 +32,6 @@ export const Route = createFileRoute("/join")({
       { property: "og:description", content: `Tell us about you, your work, and how you hope to take part in our ${where} community.` },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      ...(loadFailed(loaderData) ? [{ name: "robots", content: "noindex" }] : []), // a failed load is never indexed
     ] };
   },
   component: JoinRoute,

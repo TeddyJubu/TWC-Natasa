@@ -12,6 +12,8 @@ vi.mock("@/features/forms-state/fns", async (orig) => (await import("@/test/app-
 vi.mock("@/features/form-copy/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 vi.mock("@/features/applications/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 vi.mock("@/features/forms/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
+vi.mock("@/features/member-links/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
+vi.mock("@/features/members/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 
 beforeEach(() => {
   quietConsole(/\[loader\] read failed/);
@@ -27,6 +29,12 @@ describe("loaded()", () => {
     expect(outcome).toEqual({ failed: true });
     expect(loadFailed(outcome)).toBe(true);
     expect(loadFailed({ failed: true, name: "a form" })).toBe(false);
+  });
+
+  it("on the server, lets a failed read throw, so the page answers 500 as the deploy's smoke expects", async () => {
+    vi.stubEnv("SSR", true);
+    await expect(loaded(async () => { throw new Error("server down"); })).rejects.toThrow("server down");
+    vi.unstubAllEnvs();
   });
 
   it("lets a not-found and a redirect through", async () => {
@@ -46,19 +54,27 @@ describe("a page whose loader fails", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/that page didn.t load/i);
     expect(screen.getByText(/couldn.t reach the server for this page/i)).toBeTruthy(); // not the router's error page
     expect(screen.getByRole("main")).toBeTruthy();
-    expect(document.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe("noindex"); // never indexed
 
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
     expect(await screen.findByRole("heading", { level: 1, name: /your place in the constellation/i })).toBeTruthy();
-    await settle();
-    expect(document.querySelector('meta[name="robots"]')).toBeNull();
   });
 
   it("keeps a missing form a not-found, not a failure", async () => {
     server.handle("openFormFn", () => null);
     await openApp("/f/no-such-form");
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/couldn.t find that page/i);
+  });
+
+  it.each([
+    ["/spotlight?t=token", "openSpotlightFn"],
+    ["/f/a-form/thanks", "openFormFn"],
+    ["/members/rosa-diaz-12", "memberPageFn"],
+  ])("%s says it didn't load when its read fails", async (path, fn) => {
+    server.handle(fn, () => { throw new Error("server down"); });
+    await openApp(path);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/that page didn.t load/i);
+    expect(screen.getByText(/couldn.t reach the server for this page/i)).toBeTruthy();
   });
 
   it("says a form didn't load when its read fails", async () => {
@@ -79,7 +95,7 @@ describe("the root's pending line", () => {
     expect(status().textContent).toBe("");
 
     void router.navigate({ to: "/join" });
-    await settle(5);
+    await settle(PENDING_DELAY_MS / 8); // about half the delay
     expect(status().hasAttribute("data-shown")).toBe(false); // a quick navigation shows nothing
     await waitFor(() => expect(status().textContent).toBe("Loading the page…"), { timeout: PENDING_DELAY_MS * 4 });
     expect(status().hasAttribute("data-shown")).toBe(true);
