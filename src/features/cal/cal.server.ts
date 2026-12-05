@@ -137,6 +137,8 @@ const call = async <T,>(acc: Account, resource: Resource, options?: Options) => 
 const cache = new Map<string, { at: number; ttl: number; value: Promise<unknown> }>();
 /** The last answer that came back, by key, for the reads that may be served stale (`keepLast`). */
 const lastGood = new Map<string, { at: number; value: unknown }>();
+/** Answers handed out from `lastGood` because a refresh failed: fine for a page, never for the members' feed. */
+const servedStale = new WeakSet<object>();
 /**
  * A read shared for `ttl`. A failed one is remembered for FAILURE_TTL, so the requests behind it fail at once instead
  * of each waiting out a hung Cal; with `keepLast`, the last good answer (at most STALE_MAX old) is served instead of
@@ -149,7 +151,8 @@ function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL, keepLast
   const entry = { at: Date.now(), ttl, value: Promise.resolve() as Promise<unknown> };
   entry.value = load().then(
     (value) => {
-      if (keepLast) lastGood.set(key, { at: Date.now(), value });
+      // Only the read still in the cache may set it: one dropped by a write, or overtaken, is already out of date.
+      if (keepLast && cache.get(key) === entry) lastGood.set(key, { at: Date.now(), value });
       return value;
     },
     (error: unknown) => {
@@ -158,6 +161,7 @@ function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL, keepLast
       const good = keepLast ? lastGood.get(key) : undefined;
       if (good && Date.now() - good.at <= STALE_MAX) {
         console.error("[cal] refresh failed; serving the last good copy");
+        if (good.value && typeof good.value === "object") servedStale.add(good.value);
         return good.value;
       }
       throw error;
@@ -167,10 +171,14 @@ function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL, keepLast
   cache.set(key, entry);
   return entry.value as Promise<T>;
 }
-/** Everything cached for one business, after any change to it. */
-function invalidate(acc: Account) {
+/**
+ * Everything cached for one business, after any change to it, with its last good copies: a copy from before a write
+ * (an event hidden, its attendees turned off) is never served again. `keepLast` is for a refresh that changed nothing.
+ */
+function invalidate(acc: Account, keepLast = false) {
   const prefix = `${acc.name ?? ""}:`;
   for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
+  if (!keepLast) for (const key of lastGood.keys()) if (key.startsWith(prefix)) lastGood.delete(key);
 }
 export const clearCalCache = () => {
   cache.clear();
@@ -342,6 +350,8 @@ export async function memberFeedEvents({ db, actor }: Ctx, now = Date.now()): Pr
     console.error("[cal] the members' feed needs every event, and Cal has more than MAX_PAGES pages");
     throw unavailable();
   }
+  // A stale copy would replace members' newer copies; a 503 lets their calendar apps keep what they have.
+  if (servedStale.has(events)) throw unavailable();
   const show = forMembers(membersOnlyUids(db));
   const outside = outsideRsvps(db);
   const from = now - FEED_DAYS * 86_400_000;
@@ -515,8 +525,13 @@ function leaveWaitlist(db: DB, uid: string, email: string) {
  * the same email changes nothing, so nobody can rename someone else's place.
  */
 async function joinWaitlist(db: DB, acc: Account, uid: string, person: { name: string; email: string; userId: string | null }) {
-  // One event, read fresh: whether it is full now decides the place, and the whole list is never fetched for it.
-  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
+  // One event, read fresh: whether it is full now decides the place, and the whole list is never fetched for it. The
+  // pages' copy of the list is dropped too, so they don't go on offering an RSVP Cal now calls full.
+  invalidate(acc, true);
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch((error: unknown) => {
+    const failure = toCalError(error);
+    throw failure.status === 404 ? notFound("That event") : failure;
+  });
   if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
   if (event.capacity == null || event.spotsLeft == null || event.spotsLeft > 0) {
     throw new CalError("There are still spots open, so you can RSVP instead.", 409, "SPOTS_OPEN");
