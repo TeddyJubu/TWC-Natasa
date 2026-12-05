@@ -391,6 +391,24 @@ describe("the browser's proxy to Eve", () => {
     expect((await proxyEve(as(ADMIN), post("v1/session/session-old/cancel"), "v1/session/session-old/cancel")).status).toBe(404);
   });
 
+  it("a stalled Eve can't hold the 410: ending gives up after 5 s and keeps the conversation for the sweep (audit A-37)", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ sessionId: "session-stuck" })));
+    await proxyEve(as(ADMIN), post("v1/session"), "v1/session");
+    db.prepare("update eve_sessions set created_at = ? where session_id = 'session-stuck'").run(new Date(Date.now() - 31 * 86_400_000).toISOString());
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("Timed out.", "AbortError")));
+    })));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const answer = proxyEve(as(ADMIN), post("v1/session/session-stuck"), "v1/session/session-stuck");
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect((await answer).status).toBe(410);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(db.prepare("select session_id from eve_sessions where session_id = 'session-stuck'").get()).toEqual({ session_id: "session-stuck" });
+  });
+
   it("ends every conversation past 30 days, at most once an hour, keeping one Eve couldn't end (audit A-37)", async () => {
     const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
     db.prepare("insert into eve_sessions (session_id, actor_id, created_at) values ('old-a', ?, ?), ('old-b', ?, ?), ('new-c', ?, ?)").run(ADMIN, old, OTHER_ADMIN, old, ADMIN, new Date().toISOString());

@@ -57,11 +57,17 @@ export function uncountMessage(db: DB, actorId: string, day: string): void {
 const END_TIMEOUT_MS = 5_000;
 /** Ends one conversation at Eve, as its owner. True once Eve has ended it, or says it was no longer active. */
 async function endSession(sessionId: string, actorId: string, secret: string): Promise<boolean> {
-  const ended = await fetch(`${eveUrl()}/eve/v1/session/${encodeURIComponent(sessionId)}/end`, {
-    method: "POST", body: JSON.stringify({ reason: "30 days old" }), signal: AbortSignal.timeout(END_TIMEOUT_MS),
-    headers: { authorization: `Bearer ${signEveToken(actorId, SESSION_AUDIENCE, secret)}`, "content-type": "application/json" },
-  }).catch(() => null);
-  return !!ended && (ended.ok || ended.status === 409);
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), END_TIMEOUT_MS);
+  try {
+    const ended = await fetch(`${eveUrl()}/eve/v1/session/${encodeURIComponent(sessionId)}/end`, {
+      method: "POST", body: JSON.stringify({ reason: "30 days old" }), signal: stop.signal,
+      headers: { authorization: `Bearer ${signEveToken(actorId, SESSION_AUDIENCE, secret)}`, "content-type": "application/json" },
+    }).catch(() => null);
+    return !!ended && (ended.ok || ended.status === 409);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 /**
  * Ends every conversation past its 30 days and forgets it here (audit A-37), so one nobody returns to, or one paused
