@@ -97,6 +97,9 @@ the decline dialog, which shows the exact message; **Decline without email** and
 failed send keeps the decline and tells the admin the person hasn’t been told. Without the two `CF_EMAIL_*` values
 nothing is sent and `/admin` says so ("Approved — email not sent (email isn’t set up)"). Every admin also gets an email when a contact message, a
 partnership inquiry or a member review arrives (the review alert names the member and their choice, never the answers).
+A send gets 10 seconds; one that fails or runs out of time leaves one line in the server's log,
+`[email] send failed (status 403, code 10001)` (the HTTP status and the error code, or `timeout`; never an address):
+`journalctl -u twc-natasa | grep 'email\] send failed'`.
 
 Newsletter: `subscribeIfConsented()` (`src/server/beehiiv.ts`) is the only way to Beehiiv. It needs an explicit `true`,
 skips any address already in `newsletter_subscribers` (the imported list has `consent` null and is never re-sent) and
