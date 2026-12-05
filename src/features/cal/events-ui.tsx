@@ -71,17 +71,30 @@ export function CategoryFilter({ categories, value, onChange }: { categories: st
   );
 }
 
-/** Writes to the URL a moment after typing stops, so each keystroke doesn't fetch. */
+/**
+ * Writes to the URL a moment after typing stops, so each keystroke doesn't fetch. The field owns its text (audit A-53):
+ * its own write coming back as `value` never replaces what has been typed since, and only a change from elsewhere (Back,
+ * a link, a cleared filter) does.
+ */
 export function EventsSearch({ value, onChange }: { value?: string; onChange: (q?: string) => void }) {
   const [text, setText] = React.useState(value ?? "");
   const latest = React.useRef(onChange);
+  const sent = React.useRef(value ?? "");
   React.useEffect(() => { latest.current = onChange; });
-  React.useEffect(() => { setText(value ?? ""); }, [value]);
   React.useEffect(() => {
-    if (text.trim() === (value ?? "")) return undefined;
-    const timer = setTimeout(() => latest.current(text.trim() || undefined), 300);
+    if ((value ?? "") === sent.current) return;
+    sent.current = value ?? "";
+    setText(value ?? "");
+  }, [value]);
+  React.useEffect(() => {
+    const next = text.trim();
+    if (next === sent.current) return undefined;
+    const timer = setTimeout(() => {
+      sent.current = next;
+      latest.current(next || undefined);
+    }, 300);
     return () => clearTimeout(timer);
-  }, [text, value]);
+  }, [text]);
   return (
     <div className="twc-field max-w-90 flex-1">
       <label htmlFor="gatherings-search">Search</label>
