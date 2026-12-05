@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// The sign-in guard under the app's real router and route tree, with the real preview gate (pinGate) in front of
+// The sign-in and admin guards under the app's real router and route tree, with the real preview gate (pinGate) in front of
 // every request the browser makes. The audit's A-10: a newly confirmed applicant, signed in by her emailed link in a
 // browser without the PIN, pressed "Open my account" and looped between /account and /auth (51 refused function calls
 // and 100 session reads in six seconds on a built server).
 import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { pinGate } from "@/server/site-pin";
 import { installDomStubs } from "@/test/dom";
@@ -37,10 +37,14 @@ vi.mock("@/routes/_authenticated/account", async () => {
 
 import { getRouter } from "@/router";
 
+// The whole app per test is slow on a loaded machine: wait longer for a page, never shorter (see src/test/app-router.tsx).
+configure({ asyncUtilTimeout: 5_000 });
+vi.setConfig({ testTimeout: 30_000 });
+
 const PIN = "made-up-for-this-test"; // the gate only needs a PIN to be set
 const USER = { id: "u1", email: "rosa@x.test", name: "Rosa" };
 /** The browser and the server behind the gate. `browserSession` is Better Auth's answer, `serverSession` the app's. */
-const world = { pinCookie: "", browserSession: false, serverSession: false, calls: [] as string[] };
+const world = { pinCookie: "", browserSession: false, serverSession: false, viewerFails: false, calls: [] as string[] };
 const RUNAWAY = 200;
 
 /** fetch as this browser sees it: the gate first, then a server that answers the three calls these pages make. */
@@ -56,6 +60,7 @@ async function gatedFetch(input: RequestInfo | URL, init?: RequestInit): Promise
   const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   if (url.pathname === "/api/auth/get-session") return json(world.browserSession ? { session: { id: "s1", userId: USER.id }, user: USER } : null);
   if (url.pathname === "/_serverFn/session") return json({ result: world.serverSession ? USER : null });
+  if (url.pathname === "/_serverFn/viewer" && world.viewerFails) return new Response("Server error", { status: 500, headers: { "content-type": "text/plain" } });
   if (url.pathname === "/_serverFn/viewer") return json({ result: { signedIn: world.serverSession, member: false, admin: false, declined: false } });
   return new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
 }
@@ -90,7 +95,7 @@ const count = (call: string) => world.calls.filter((c) => c === call).length;
 const signInForm = () => screen.queryByRole("button", { name: "Log in" });
 
 beforeEach(() => {
-  Object.assign(world, { pinCookie: "", browserSession: false, serverSession: false, calls: [] });
+  Object.assign(world, { pinCookie: "", browserSession: false, serverSession: false, viewerFails: false, calls: [] });
   account.broken = false;
   vi.stubGlobal("fetch", gatedFetch);
   // Expected noise only: the root route draws a whole document inside the test's <div>, and the refused call (its
@@ -185,5 +190,27 @@ describe("the sign-in guard, with the preview gate in front", () => {
     await quiet();
     expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
     expect(count("/_serverFn/session")).toBe(1); // the guard let her in; the page failed after it
+  });
+
+  it.each([
+    ["a signed-in member who is not an admin", false],
+    ["an admin check that fails", true],
+  ])("/admin sends %s to her account, never to sign-in", async (_label, fails) => {
+    await enterPin();
+    Object.assign(world, { browserSession: true, serverSession: true, viewerFails: fails });
+    await open("/admin");
+    expect(await screen.findByRole("heading", { level: 1, name: "Her account" })).toBeTruthy();
+    await quiet();
+    expect(visits).toEqual(["/admin", "/account"]);
+    expect(count("/_serverFn/session")).toBe(2); // the sign-in guard, once per address
+  });
+
+  it("/admin signed out goes to sign-in, as every page behind the guard does", async () => {
+    await enterPin();
+    await open("/admin");
+    expect(await screen.findByRole("button", { name: "Log in" })).toBeTruthy();
+    await quiet();
+    expect(visits).toEqual(["/admin", "/auth"]);
+    expect(count("/_serverFn/viewer")).toBe(0); // the admin guard never ran
   });
 });

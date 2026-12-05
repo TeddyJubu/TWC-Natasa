@@ -74,7 +74,7 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 
 | Variable | Required | What it does |
 |---|---|---|
-| `APP_URL` | Yes | The public origin, e.g. `https://thewomenscollective.club`. Links in emails use it, and Better Auth trusts it as the only origin (plus `http://localhost:8080` outside production). In production the server refuses to start unless it is an `https://` origin. |
+| `APP_URL` | Yes | The public origin, e.g. `https://new.thewomenscollective.club`. Links in emails use it, and Better Auth and the CSRF check trust it as the only origin (plus `http://localhost:8080` and the same address under `localhost`/`127.0.0.1` outside production): a browser that sends no `Sec-Fetch-Site` (Safari before 16.4) is judged by its `Origin` against it. In production the server refuses to start unless it is an `https://` origin. |
 | `BETTER_AUTH_SECRET` | Yes | **Secret**, at least 32 characters: `openssl rand -base64 32`. Signs sessions and tokens; the server refuses to start without it (in every environment, tests included). Changing it signs everyone out. |
 | `DATA_DIR` | No | Where `twc.db` and `uploads/` live; default `./data`. |
 | `NODE_ENV` | On the server | `production`: without Cloudflare email settings, emails are skipped (not printed) and the server warns once at startup. |
@@ -219,10 +219,14 @@ Layout on the VPS:
 /var/backups/twc-natasa/         pre-deploy snapshots, nightly-*.db and uploads-*.tgz (30 days)
 ```
 
-`twc-natasa.service` runs `node server.mjs` as `www-data` on `172.18.0.1:8788` (the Docker bridge, so Caddy's
-container can reach it; nothing else can). Caddy's `thewomenscollective.club` block in `/opt/nbwc/Caddyfile`
-proxies to it; only the CRM's embeddable forms (`/embed.js`, `/f/*`, their assets) and the legal pages (`/privacy`,
-`/terms`, `/code-of-conduct`) are still served from the old static site there. `new.` and `join.…/join` redirect here. Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and the per-IP limit on
+`twc-natasa.service` runs `node server.mjs` as `www-data` on `172.18.0.1:8788`, the Docker bridge, so Caddy's
+container can reach it; so can any other container on that bridge, which is why `/api/eve-tools` answers this machine
+only and srvx's `trustProxy` is never set (it would let any of them name the request's host). Caddy's
+`new.thewomenscollective.club` block in `/opt/nbwc/Caddyfile` proxies to it, and that host is the site's one origin,
+`APP_URL` in `app.env`: emailed links, Better Auth and the CSRF check all use it (`src/server/config.ts`). The apex
+`thewomenscollective.club` block serves the static coming-soon page (`deploy/apex-coming-soon/`) and its
+redirects to `new.*`, not the app. Moving the site to another host means changing
+`APP_URL` and the tracked `.env`'s `VITE_SITE_URL` to the same origin in one release. Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and the per-IP limit on
 applications) key on `CF-Connecting-IP`, falling back to `X-Forwarded-For`. The `new.thewomenscollective.club` block starts
 with the rule in `deploy/caddy/app-cloudflare-only.caddy`: a request from outside Cloudflare's ranges gets a 403, so nobody
 can skip Cloudflare and send their own `CF-Connecting-IP`. The ranges are a copy of https://www.cloudflare.com/ips/

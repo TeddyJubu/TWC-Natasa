@@ -504,28 +504,53 @@ const waitingCount = (db: DB, uid: string) =>
   (db.prepare("select count(*) as n from event_waitlist where event_uid = ?").get(uid) as { n: number }).n;
 
 /**
- * After any change that can free a seat (an RSVP, a capacity raise): if a full event with people waiting now has a
- * spot, the admins hear it once (event_spot_alerts, 0022) and can add the first person from the event page. Never
- * fails the change that called it.
+ * After any change that can free or take a seat (an RSVP, a capacity change): if a full event with people waiting now
+ * has a spot, the admins hear it once (event_spot_alerts, 0022) and can add the first person from the event page; once
+ * it is seen full again, the next spot is news again. Never fails the change that called it. One check at a time per
+ * event, each reading Cal after the one before it has set or cleared the marker, so an older read that saw the event
+ * full can't clear a newer opening's marker and send the alert twice; the email goes out after the queue moves on, so
+ * a slow send never holds back the next check.
  */
 async function alertOpenSpot(db: DB, acc: Account, uid: string): Promise<void> {
+  const check = (spotChecks.get(uid) ?? Promise.resolve()).then(() => openSpotNews(db, acc, uid));
+  const done = check.then(() => undefined);
+  spotChecks.set(uid, done);
+  void done.then(() => { if (spotChecks.get(uid) === done) spotChecks.delete(uid); });
+  const mail = await check;
+  if (!mail) return;
+  try {
+    await notifyAdmins(db, mail);
+  } catch (error) {
+    console.error("[cal] spot alert:", (error as Error).message);
+  }
+}
+const spotChecks = new Map<string, Promise<void>>();
+
+/** Reads the event and sets or clears its marker; the alert to send when this is a new opening. Never throws. */
+async function openSpotNews(db: DB, acc: Account, uid: string): Promise<{ subject: string; text: string } | null> {
   try {
     const waiting = waitingCount(db, uid);
-    if (!waiting || outsideRsvps(db).has(uid)) return;
+    if (!waiting || outsideRsvps(db).has(uid)) return null;
     const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-    if (event.status !== "SCHEDULED" || isPast(event) || event.capacity == null || event.spotsLeft == null || event.spotsLeft <= 0) return;
-    if (!db.prepare("insert into event_spot_alerts (event_uid) values (?) on conflict do nothing").run(uid).changes) return;
+    if (event.status !== "SCHEDULED" || isPast(event) || event.capacity == null || event.spotsLeft == null) return null;
+    // Seen full again (the open spot was taken): the next spot that opens is news again (audit A-31).
+    if (event.spotsLeft <= 0) {
+      db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
+      return null;
+    }
+    if (!db.prepare("insert into event_spot_alerts (event_uid) values (?) on conflict do nothing").run(uid).changes) return null;
     const spots = event.spotsLeft === 1 ? "1 spot" : `${event.spotsLeft} spots`;
-    await notifyAdmins(db, {
+    return {
       subject: oneLine(`A spot opened: ${event.title}`),
       text: `${oneLine(event.title)} has ${spots} open and ${waiting} ${waiting === 1 ? "person" : "people"} on the waitlist.
 
 `
         + `Add the first in line from the event's page: ${appUrl()}/admin/events/${encodeURIComponent(uid)}
 `,
-    });
+    };
   } catch (error) {
     console.error("[cal] spot alert:", (error as Error).message);
+    return null;
   }
 }
 

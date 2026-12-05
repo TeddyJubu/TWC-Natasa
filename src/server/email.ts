@@ -2,6 +2,9 @@
 // Cloudflare Email Sending API. Without CF_EMAIL_ACCOUNT_ID / CF_EMAIL_API_TOKEN nothing is sent: in development
 // the email (and its link) is printed to the server console instead; in production it is simply not-configured.
 
+
+import { appUrl } from "./config";
+
 export type Email = { to: string; subject: string; text: string };
 /** Fixed codes, never upstream text, so no secret or provider message reaches a browser. */
 export type EmailResult = { sent: true } | { sent: false; reason: "not-configured" | "send-failed" };
@@ -11,7 +14,7 @@ const env = (name: string) => process.env[name] || undefined;
 const isProduction = () => env("NODE_ENV") === "production";
 
 /** The public origin for links in emails (server env APP_URL), without a trailing slash. */
-export const appUrl = () => (env("APP_URL") ?? "http://localhost:8080").replace(/\/+$/, "");
+export { appUrl };
 
 /**
  * /auth opened on Create account with her address filled in, for the applicant's emails (most have no account yet).

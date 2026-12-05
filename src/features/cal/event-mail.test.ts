@@ -174,6 +174,66 @@ describe("a spot opening on a full event", () => {
     expect(alerts()).toHaveLength(2);
   });
 
+  it("tells them again when the open spot is taken and another opens, with nobody new on the waitlist", async () => {
+    current = stored({ spotsLeft: 1 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(1);
+    // Someone not on the waitlist takes the spot: the event is full again.
+    current = stored({ spotsLeft: 0 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "GOING" } });
+    expect(alerts()).toHaveLength(1);
+    // She can't come after all: a spot is open again, and the admins hear it.
+    current = stored({ spotsLeft: 1 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(2);
+  });
+
+  it("sends one alert when a spot opens while an earlier check's read, which saw the event full, is still on its way", async () => {
+    const fake = vi.mocked(fetch).getMockImplementation()!;
+    let release!: () => void;
+    const slow = new Promise<void>((r) => { release = r; });
+    const reads: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const seen = current;
+      if ((init?.method ?? "GET") !== "GET" || !new URL(String(input)).pathname.endsWith("/e1")) return fake(input, init);
+      reads.push(`read ${seen.spotsLeft}`);
+      if (reads.length === 1) await slow;
+      reads.push(`answer ${seen.spotsLeft}`);
+      return Response.json({ status: "success", data: seen });
+    }));
+    // Flo takes the last spot; Cal's answer to that check, "full", is slow to arrive.
+    current = stored({ spotsLeft: 0 });
+    const taken = addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "GOING" } });
+    await vi.waitFor(() => expect(reads).toEqual(["read 0"]));
+    // She cancels at once: a spot is open while the first read is still on its way.
+    current = stored({ spotsLeft: 1 });
+    const freed = addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "NOT_GOING" } });
+    for (let n = 0; n < 5; n += 1) await settled();
+    release();
+    await Promise.all([taken, freed]);
+    // The second check read Cal only after the first had its answer and acted on it.
+    expect(reads).toEqual(["read 0", "answer 0", "read 1", "answer 1"]);
+    // Nothing changed since: the spot is still the same open spot, and the admins heard about it once.
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(1);
+  });
+
+  it("tells them about a second opening that comes while the first alert is still being sent", async () => {
+    let deliver!: () => void;
+    send.mockImplementationOnce(() => new Promise((r) => { deliver = () => r({ sent: true }); }));
+    current = stored({ spotsLeft: 1 });
+    const first = addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
+    await vi.waitFor(() => expect(alerts()).toHaveLength(1));
+    // While that email is on its way, Flo takes the spot and then gives it back.
+    current = stored({ spotsLeft: 0 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "GOING" } });
+    current = stored({ spotsLeft: 1 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "NOT_GOING" } });
+    deliver();
+    await first;
+    expect(alerts()).toHaveLength(2);
+  });
+
   it("says nothing while the event is full, or when nobody waits", async () => {
     current = stored({ spotsLeft: 0 });
     await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "MAYBE" } });

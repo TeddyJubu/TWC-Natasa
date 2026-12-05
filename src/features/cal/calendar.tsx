@@ -24,7 +24,7 @@ export function CalendarEventPill({ event, locale, tabbable, business, going, ki
       to="/events/$slug" params={{ slug: event.slug }} {...(business ? { search: { business } } : {})} tabIndex={tabbable ? 0 : -1}
       className={cn("twc-e", kindClass(event.category, kinds), event.status === "CANCELLED" && "line-through")}
     >
-      <span className="sr-only">{event.status === "CANCELLED" ? "Cancelled: " : ""}{going ? "You’re going: " : ""}</span>{going && <span aria-hidden>✓ </span>}{time} {event.title}
+      <span className="sr-only">{event.status === "CANCELLED" ? "Cancelled: " : ""}{going ? "You’re going: " : ""}</span><span className="twc-e__title">{going && <span aria-hidden>✓ </span>}{time} {event.title}</span>
       {sharesNeutral(event.category, kinds) && <span className="twc-e__kind"> · {event.category!.trim()}</span>}
     </Link>
   );
