@@ -1,4 +1,4 @@
-// Server-only: what we keep about a Cal event that Cal has no field for (event_settings, 0023, 0024, 0026 and 0033).
+// Server-only: what we keep about a Cal event that Cal has no field for (event_settings, 0023, 0024, 0026 and 0034).
 import type { DB } from "@/server/db";
 import { outsideLink, type OutsideRsvp } from "./types";
 

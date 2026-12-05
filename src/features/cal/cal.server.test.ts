@@ -227,7 +227,7 @@ describe("members-only events (0023)", () => {
   });
 });
 
-describe("draft events (audit A-39, 0033)", () => {
+describe("draft events (audit A-39, 0034)", () => {
   const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
   const [ADMIN, BEA, PIA] = ["a3", "b3", "c3"].map(id);
   let db: DB;
