@@ -117,10 +117,12 @@ describe("over real HTTP", () => {
 describe("server.mjs", () => {
   it("asks hostOnly before static files or the app answer", () => {
     const server = readFileSync("server.mjs", "utf8");
-    expect(server).toContain("hostOnly(request) ?? next()");
-    expect(server.indexOf("hostOnly(request)")).toBeGreaterThan(server.indexOf("withSecurityHeaders(await next())"));
-    expect(server.indexOf("hostOnly(request)")).toBeLessThan(server.indexOf("renamedPageRedirect(request)"));
-    expect(server.indexOf("hostOnly(request)")).toBeLessThan(server.indexOf("staticMiddleware("));
+    const gate = "(request, next) => hostOnly(request) ?? next()";
+    expect(server.split(gate)).toHaveLength(2);
+    expect(server.split("hostOnly(request)")).toHaveLength(2);
+    expect(server.indexOf(gate)).toBeGreaterThan(server.indexOf("withSecurityHeaders(await next())"));
+    expect(server.indexOf(gate)).toBeLessThan(server.indexOf("renamedPageRedirect(request)"));
+    expect(server.indexOf(gate)).toBeLessThan(server.indexOf("staticMiddleware("));
     // The peer must be the socket's: with srvx's trustProxy a forwarded header could stand in for it.
     expect(server).not.toContain("trustProxy");
   });
