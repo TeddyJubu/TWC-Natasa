@@ -148,7 +148,10 @@ async function cardOf(c: Ctx, op: EveOperation, input: unknown): Promise<EveCard
 const seenOf = (card: EveCard) => createHash("sha256").update(JSON.stringify([card.target, card.rows, card.emails, card.notes])).digest("hex").slice(0, 32);
 export const CARD_CHANGED = "What this change would do is no longer what its card said. Read the card again, then confirm.";
 /** Thrown by a write that was handed a different card than the one confirmed, before it wrote anything. */
-class CardChanged extends Error {}
+class CardChanged extends Error {
+  /** `reason` is set when the card couldn't be made at all (a version that moved on between the two reads). */
+  constructor(readonly reason?: string) { super(reason ?? CARD_CHANGED); }
+}
 
 export type ProposalCard = {
   id: string; label: string; area: string; notifies: boolean; destructive: boolean; expiresAt: string;
@@ -223,12 +226,18 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, see
   if (current !== seen) throw refused(CARD_CHANGED);
   try {
     const result = await op.run(c, checkInput(op, input), (card) => {
-      if (seenOf(card) !== seen) throw new CardChanged();
+      let made: EveCard;
+      try {
+        made = card();
+      } catch (error) {
+        throw new CardChanged(publicError(error).message.slice(0, 300));
+      }
+      if (seenOf(made) !== seen) throw new CardChanged();
     });
     c.db.prepare("update eve_proposals set status = 'done', input = '{}' where id = ?").run(id);
     return { ok: true, label: op.label, ...(op.revealResult ? { result } : {}) };
   } catch (error) {
-    if (error instanceof CardChanged) throw refused(CARD_CHANGED);
+    if (error instanceof CardChanged) throw refused(error.reason ? `This change can’t be confirmed: ${error.reason}` : CARD_CHANGED);
     return failed(error);
   }
 }

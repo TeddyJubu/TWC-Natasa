@@ -185,9 +185,9 @@ describe("confirming a proposal", () => {
   });
 });
 
-// Audit A-03: a save replaces the whole record, so Eve has no way to change an existing event or custom form until
-// patch-shaped operations exist. A field the model left out would be erased (an event) or reset to its default (a form).
-describe("Eve cannot change an existing event or form", () => {
+// Audit A-03: a save that replaced the whole record let a field the model left out be erased (an event) or reset to its
+// default (a form). The whole-record operations now only create; a change is a patch made on the version it names.
+describe("Eve changes an existing event or form only as a patch on a version", () => {
   const closedForm = () => {
     const { id } = saveAdminForm(as(ADMIN), {
       name: "Supper RSVP", slug: "supper-rsvp", intro: "Come along.", thanks: "See you there.", closed_message: "We’re full.",
@@ -196,58 +196,81 @@ describe("Eve cannot change an existing event or form", () => {
     });
     return id;
   };
-  const formRow = (id: string) => db.prepare("select name, slug, open, one_per_email, confirm, max_responses, closes_at, closed_message, version from custom_forms where id = ?").get(id);
+  const formRow = (id: string) => db.prepare("select * from custom_forms where id = ?").get(id) as Record<string, unknown>;
 
-  it("has no update_event, and no operation asks the model to send every field", () => {
-    expect(Object.hasOwn(EVE_OPERATIONS, "update_event")).toBe(false);
-    expect(eveCatalog().map((op) => op.name)).not.toContain("update_event");
+  it("the creating operations take no id, the changing ones name a version, and none asks the model to send every field", () => {
     for (const op of eveCatalog()) expect(op.input).not.toMatch(/every field/i);
     expect(EVE_OPERATIONS.save_form.label).toBe("Create a custom form");
     expect(EVE_OPERATIONS.save_form.input).not.toMatch(/\bid\b/);
+    expect(EVE_OPERATIONS.create_event.input).not.toMatch(/\buid\b/);
+    expect(EVE_OPERATIONS.update_event).toMatchObject({ kind: "write", label: "Change an event", notifies: true, input: expect.stringMatching(/^\{ uid, version, event: \{ only the fields that change/) });
+    expect(EVE_OPERATIONS.update_form).toMatchObject({ kind: "write", label: "Change a custom form", input: expect.stringMatching(/^\{ id, expected_version, name\?/) });
+    // Opening and closing stay with set_form_open.
+    expect(EVE_OPERATIONS.update_form.keys).not.toContain("open");
   });
 
-  it("refuses to propose a change to an event, by its old name or through create_event with a uid", async () => {
+  it("the versions Eve needs are in what it reads", async () => {
+    const id = closedForm();
     const token = signEveToken(ADMIN, TOOL_AUDIENCE, SECRET);
-    const renamed = { uid: "e1", event: { title: "Supper, renamed", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "public" } };
-    expect((await tool(token, { action: "propose", operation: "update_event", input: renamed })).status).toBe(400);
-    const viaCreate = await tool(token, { action: "propose", operation: "create_event", input: renamed });
-    expect(viaCreate.status).toBe(400);
-    expect(await viaCreate.json()).toMatchObject({ error: expect.stringMatching(/can’t change an existing event/) });
-    expect(await listProposals(as(ADMIN))).toEqual([]);
+    const forms = await (await tool(token, { action: "read", operation: "list_forms", input: {} })).json() as { result: { id: string; version: number }[] };
+    expect(JSON.stringify(forms)).toContain(`"id":"${id}"`);
+    expect(JSON.stringify(forms)).toContain(`"version":1`);
   });
 
-  it("refuses to propose a change to a form, so a rename can't reopen it or clear its limit and closing time", async () => {
+  it("a rename through Eve leaves every other field of a form as stored", async () => {
+    const id = closedForm();
+    const before = formRow(id);
+    const proposal = (await propose(as(ADMIN), "update_form", { id, expected_version: 1, name: "Supper RSVP (new name)" })).proposalId;
+    expect(formRow(id)).toEqual(before);
+    expect(await confirm(proposal)).toMatchObject({ ok: true, label: "Change a custom form" });
+    const { updated_at: _was, ...kept } = before;
+    const { updated_at: _is, ...after } = formRow(id);
+    // Still closed, still one answer per email, its limit, closing time, words and questions untouched.
+    expect(after).toEqual({ ...kept, name: "Supper RSVP (new name)", version: 2 });
+    expect(after).toMatchObject({ open: 0, one_per_email: 1, confirm: 1, max_responses: 12, closes_at: "2099-01-01T00:00:00.000Z", closed_message: "We’re full." });
+  });
+
+  it("a whole record can't be sent in a change's place: save_form refuses an id, create_event a uid, and a change names its version", async () => {
     const id = closedForm();
     const before = formRow(id);
     const token = signEveToken(ADMIN, TOOL_AUDIENCE, SECRET);
-    const rename = { id, name: "Supper RSVP (new name)", slug: "supper-rsvp", questions: [{ key: "name", type: "short", label: "Your name", required: true }] };
-    const answer = await tool(token, { action: "propose", operation: "save_form", input: rename });
-    expect(answer.status).toBe(400);
-    expect(await answer.json()).toMatchObject({ error: expect.stringMatching(/can’t change an existing form/) });
+    const refused = async (operation: string, input: unknown, why: RegExp) => {
+      const answer = await tool(token, { action: "propose", operation, input });
+      expect(answer.status).toBe(400);
+      expect(await answer.json()).toMatchObject({ error: expect.stringMatching(why) });
+    };
+    const event = { title: "Supper, renamed", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "public" };
+    await refused("save_form", { id, name: "Supper RSVP (new name)", slug: "supper-rsvp", questions: [{ key: "name", type: "short", label: "Your name", required: true }] }, /use update_form/);
+    await refused("create_event", { uid: "e1", event }, /use update_event/);
+    await refused("update_event", { uid: "e1", event }, /Say which version of the event/);
+    await refused("update_event", { version: 0, event }, /Name the event to change/);
+    await refused("update_event", { uid: "e1", version: 0, event: {} }, /Say what changes/);
+    await refused("update_form", { id, name: "New name" }, /Say which version of the form/);
+    await refused("update_form", { id, expected_version: 1 }, /Say what changes/);
+    await refused("update_form", { id, expected_version: 1, name: "New name", open: true }, /doesn’t take “open”/);
+    await refused("update_form", { expected_version: 1, name: "New name" }, /Name the form to change/);
     expect(await listProposals(as(ADMIN))).toEqual([]);
     expect(formRow(id)).toEqual(before);
   });
 
-  it("a change waiting from before this rule never runs", async () => {
+  it("a change waiting from before these rules never runs", async () => {
     const id = closedForm();
     const before = formRow(id);
-    const form = leftover("save_form", { id, name: "Supper RSVP (new name)", slug: "supper-rsvp", questions: [{ key: "name", type: "short", label: "Your name", required: true }] });
-    await expect(decideProposal(as(ADMIN), form, "confirm")).rejects.toThrow(/can’t change an existing form/);
-    expect(statusOf(form).status).toBe("pending");
-    expect(formRow(id)).toEqual(before);
-
-    // An operation that no longer exists isn't listed at all; the form change waits with its reason until it is cancelled or expires.
-    const event = leftover("update_event", { uid: "e1", event: { title: "Supper, renamed" } });
-    expect(await listProposals(as(ADMIN))).toMatchObject([{ id: form, rows: [], problem: expect.stringMatching(/can’t change an existing form/) }]);
-    await expect(decideProposal(as(ADMIN), event, "confirm")).rejects.toThrow(/wasn’t found/);
-    expect(statusOf(event).status).toBe("pending");
-
-    // Before, create_event dropped the uid and made a second event: now the calendar is never called.
+    // Before, create_event dropped the uid and made a second event, and update_event sent a whole record: the calendar is never called for either.
     const calendar = vi.fn(async () => Response.json({ status: "success", data: {} }));
     vi.stubGlobal("fetch", calendar);
-    const copy = leftover("create_event", { uid: "e1", event: { title: "Supper, renamed", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "public" } });
-    await expect(decideProposal(as(ADMIN), copy, "confirm")).rejects.toThrow(/can’t change an existing event/);
-    expect(statusOf(copy).status).toBe("pending");
+    const event = { title: "Supper, renamed", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "public" };
+    const waiting: [string, RegExp][] = [
+      [leftover("save_form", { id, name: "Supper RSVP (new name)", slug: "supper-rsvp", questions: [{ key: "name", type: "short", label: "Your name", required: true }] }), /use update_form/],
+      [leftover("update_event", { uid: "e1", event }), /Say which version of the event/],
+      [leftover("create_event", { uid: "e1", event }), /use update_event/],
+    ];
+    expect(await listProposals(as(ADMIN))).toMatchObject(waiting.map(([proposal, why]) => ({ id: proposal, rows: [], problem: expect.stringMatching(why) })));
+    for (const [proposal, why] of waiting) {
+      await expect(decideProposal(as(ADMIN), proposal, "confirm")).rejects.toThrow(why);
+      expect(statusOf(proposal).status).toBe("pending");
+    }
+    expect(formRow(id)).toEqual(before);
     expect(calendar).not.toHaveBeenCalled();
   });
 

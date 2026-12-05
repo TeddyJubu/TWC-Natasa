@@ -326,6 +326,166 @@ describe("events and appointments", () => {
     expect((await cardFor("create_event", { business: "Club", event: { title: "Supper", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "link", capacity: 8 } })).rows)
       .toEqual(expect.arrayContaining([{ label: "Who can see it", after: "Only people with its link (a draft)" }, { label: "Capacity", after: "8" }, { label: "Calendar", after: "Club" }, { label: "Place", after: "None" }]));
   });
+
+  /** Every write the calendar is asked for, with its body; a PATCH is kept, as the calendar keeps it. */
+  const writes = () => {
+    const sent: { method: string; path: string; body: Record<string, unknown> }[] = [];
+    const cal = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (init?.method && init.method !== "GET") {
+        const body = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
+        sent.push({ method: init.method, path: new URL(String(input)).pathname, body });
+        if (init.method === "PATCH") event = { ...event, ...body };
+      }
+      return cal(input, init);
+    }));
+    return sent;
+  };
+
+  it("a change to an event shows only what it changes, now and after, and a rename through Eve leaves every other field as stored", async () => {
+    // The version it names is the one Eve reads.
+    expect(await EVE_OPERATIONS.get_event.run(ctx(), { uid: "e1" })).toMatchObject({ uid: "e1", version: 0 });
+    const shown = await cardFor("update_event", { uid: "e1", version: 0, event: { title: "Supper club, upstairs" } });
+    expect(shown).toMatchObject({
+      label: "Change an event", target: expect.stringMatching(/^Supper club, .*, The loft$/),
+      rows: [{ label: "Title", before: "Supper club", after: "Supper club, upstairs" }], emails: "", notifies: true,
+      notes: ["Only what is listed changes: everything else stays as it is.", "Its time and place stay as they are: no guest is emailed.", "If it then has a free place while people are waiting, the admins are emailed."],
+    });
+    const sent = writes();
+    expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ method: "PATCH", path: expect.stringMatching(/\/e1$/) });
+    expect(sent[0].body).toMatchObject({
+      title: "Supper club, upstairs", startTime: event.startTime, endTime: event.endTime, timeZone: "America/New_York", location: "The loft", capacity: 10, slug: "supper", hidden: false,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    // No guest; only the admins, about the free places and the waitlist, as the card said.
+    expect(send.mock.calls.map((c) => c[0].to)).toEqual(["admin@x.test"]);
+    expect(db.prepare("select version from event_settings where event_uid = 'e1'").get()).toEqual({ version: 1 });
+  });
+
+  it("a new time zone alone shows the same moment in that zone and says no guest is emailed", async () => {
+    const zoned = await cardFor("update_event", { uid: "e1", version: 0, event: { timeZone: "Europe/London" } });
+    expect(zoned).toMatchObject({
+      rows: [{ label: "When", before: expect.stringMatching(/\(America\/New_York\)$/), after: expect.stringMatching(/\(Europe\/London\)$/) }],
+      emails: "",
+      notes: ["Only what is listed changes: everything else stays as it is.", "It starts and ends at the same moment as now, shown in another time zone: no guest is emailed.", "If it then has a free place while people are waiting, the admins are emailed."],
+    });
+  });
+
+  it("a new place names everyone it emails, and a cleared field shows going to none", async () => {
+    const moved = await cardFor("update_event", { uid: "e1", version: 0, event: { location: "The garden", capacity: null } });
+    expect(moved).toMatchObject({
+      rows: [{ label: "Place", before: "The loft", after: "The garden" }, { label: "Capacity", before: "10", after: "Unlimited" }],
+      emails: "3 people: everyone Going or Maybe, and everyone on its waitlist, with the new time or place",
+      notes: ["Only what is listed changes: everything else stays as it is.", "If it then has a free place while people are waiting, the admins are emailed."],
+    });
+    const sent = writes();
+    expect(await decideProposal(ctx(), moved.id, "confirm", moved.seen)).toMatchObject({ ok: true });
+    expect(sent[0].body).toMatchObject({ location: "The garden", capacity: null, title: "Supper club" });
+    await new Promise((r) => setTimeout(r, 0));
+    const guests = send.mock.calls.map((c) => c[0].to).filter((to) => to !== "admin@x.test").sort();
+    expect(guests).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+  });
+
+  it("a change made on an older version gets no card, and one overtaken while it waits runs nothing", async () => {
+    db.prepare("insert into event_settings (event_uid, version) values ('e1', 2)").run();
+    await expect(propose(ctx(), "update_event", { uid: "e1", version: 1, event: { title: "Old copy" } })).rejects.toThrow("This event has changed since it was read");
+    const shown = await cardFor("update_event", { uid: "e1", version: 2, event: { title: "New title" } });
+    // Someone saves the event on its page while the card waits.
+    db.prepare("update event_settings set version = 3 where event_uid = 'e1'").run();
+    const sent = writes();
+    await expect(decideProposal(ctx(), shown.id, "confirm", shown.seen)).rejects.toThrow("This change can’t be confirmed: This event has changed since it was read");
+    expect(sent).toEqual([]);
+    expect(db.prepare("select status from eve_proposals where id = ?").get(shown.id)).toEqual({ status: "pending" });
+
+    // The version moves on between Confirm's read of the card and the save's own read: still nothing runs, and it waits.
+    const again = (await listProposals(ctx())).find((card) => card.id !== shown.id) ?? await cardFor("update_event", { uid: "e1", version: 3, event: { title: "Newer title" } });
+    const cal = globalThis.fetch;
+    let reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if ((init?.method ?? "GET") === "GET" && new URL(String(input)).pathname.endsWith("/e1") && ++reads === 2) db.prepare("update event_settings set version = 4 where event_uid = 'e1'").run();
+      return cal(input, init);
+    }));
+    await expect(decideProposal(ctx(), again.id, "confirm", again.seen)).rejects.toThrow("This change can’t be confirmed: This event has changed since it was read");
+    expect(db.prepare("select status from eve_proposals where id = ?").get(again.id)).toEqual({ status: "pending" });
+    expect(sent).toEqual([]);
+  });
+
+  it("a guest who withdraws while a move is confirmed is not sent its new place", async () => {
+    const moved = await cardFor("update_event", { uid: "e1", version: 0, event: { location: "The garden" } });
+    expect(moved.emails).toMatch(/^3 people/);
+    const cal = globalThis.fetch;
+    let rsvpReads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (init?.method === "PATCH") event = { ...event, ...JSON.parse(String(init.body)) };
+      // Confirm reads the guests twice before the write (its card, then the save's own); after it, Bea has said no.
+      if (url.pathname.endsWith("/rsvps") && ++rsvpReads > 2) {
+        return Response.json({ status: "success", data: [{ uid: "r1", name: "Ana Diaz", email: "ana@x.test", status: "GOING", plusOnes: 1, note: null, createdAt: "", updatedAt: "" }] });
+      }
+      return cal(input, init);
+    }));
+    expect(await decideProposal(ctx(), moved.id, "confirm", moved.seen)).toMatchObject({ ok: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(send.mock.calls.map((c) => c[0].to).filter((to) => to !== "admin@x.test").sort()).toEqual(["ana@x.test", "dee@x.test"]);
+  });
+
+  it("a question or choice that stops being what its answers are stored under shows, with what that does to them", async () => {
+    const { id } = saveAdminForm(ctx(), {
+      name: "Supper RSVP", slug: "supper-rsvp",
+      questions: [{ key: "day", type: "radio", label: "Which day?", choices: [{ value: "mon", label: "Monday" }, { value: "fri", label: "Friday" }] }],
+    });
+    db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values (?, 1, '{\"day\":\"fri\"}', null)").run(id);
+    // Only the wording, the key and a choice's value both changed too.
+    const shown = await cardFor("update_form", { id, expected_version: 1, questions: [{ key: "preferred_day", type: "radio", label: "Which day works best?", choices: [{ value: "mon", label: "Monday" }, { value: "friday", label: "Friday" }] }] });
+    expect(shown.rows).toEqual([{ label: "Question 1", before: "Which day? (radio, optional; key day): Monday [mon] / Friday [fri]", after: "Which day works best? (radio, optional; key preferred_day): Monday [mon] / Friday [friday]" }]);
+    expect(shown.notes).toEqual([
+      "Only what is listed changes: everything else stays as it is.",
+      "The 1 answer already given is kept as stored.",
+      "No question keeps “Which day?” (key day): answers to it show only under the old key, outside the form’s columns.",
+    ]);
+    // Keeping the key but dropping a value names the choice.
+    const values = await cardFor("update_form", { id, expected_version: 1, questions: [{ key: "day", type: "radio", label: "Which day?", choices: [{ value: "mon", label: "Monday" }] }] });
+    expect(values.notes).toContain("No choice keeps “Friday” [fri] of “Which day?”: answers that picked it show the stored value, not a label.");
+  });
+
+  it("get_form gives update_form the form's version and questions without its answers", async () => {
+    const { id } = saveAdminForm(ctx(), { name: "Supper RSVP", slug: "supper-rsvp", questions: [{ key: "name", type: "paragraph", label: "Tell us" }] });
+    const insert = db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values (?, 1, ?, null)");
+    for (let n = 0; n < 100; n++) insert.run(id, JSON.stringify({ name: "x".repeat(700) }));
+    const form = EVE_OPERATIONS.get_form.run(ctx(), { id }) as Record<string, unknown>;
+    expect(form).toMatchObject({ id, version: 1, total: 100, questions: [{ key: "name" }] });
+    expect(form).not.toHaveProperty("responses");
+    expect(JSON.stringify(form).length).toBeLessThan(2000);
+    expect(() => EVE_OPERATIONS.get_form.run(ctx(), { id: "nothere" })).toThrow("That form wasn’t found.");
+  });
+
+  it("a change to a form shows only what it changes, and is the save itself, version and all", async () => {
+    const { id } = saveAdminForm(ctx(), {
+      name: "Supper RSVP", slug: "supper-rsvp", open: false, max_responses: 12,
+      questions: [{ key: "name", type: "short", label: "Your name", required: true }, { key: "email", type: "email", label: "Email", required: true }],
+    });
+    const renamed = await cardFor("update_form", { id, expected_version: 1, name: "Supper RSVP (spring)", slug: "spring-supper" });
+    expect(renamed).toMatchObject({
+      label: "Change a custom form", target: "Form: Supper RSVP (/f/supper-rsvp), 0 answers",
+      rows: [{ label: "Name", before: "Supper RSVP", after: "Supper RSVP (spring)" }, { label: "Web address", before: "/f/supper-rsvp", after: "/f/spring-supper" }],
+      notes: ["Only what is listed changes: everything else stays as it is.", "Its old web address, /f/supper-rsvp, forwards to the new one."],
+    });
+    const asked = await cardFor("update_form", { id, expected_version: 1, confirm: true, questions: [{ key: "name", type: "short", label: "Your name", required: true, help: "As on your card." }] });
+    expect(asked.rows).toEqual([
+      { label: "Emails a confirmation", before: "No", after: "Yes" },
+      { label: "Question 1", before: "Your name (short, required; key name)", after: "Your name (short, required; key name)" },
+      { label: "Question 1, help", before: "None", after: "As on your card." },
+      { label: "Question 2", before: "Email (email, required; key email)", after: "Removed" },
+    ]);
+    expect(asked).toMatchObject({ emails: null, notes: ["Only what is listed changes: everything else stays as it is.", "It asks for a confirmation email but has no email question, so nobody is sent one."] });
+    await expect(propose(ctx(), "update_form", { id, expected_version: 0, name: "Old copy" })).rejects.toThrow("This form changed since you opened it");
+    expect(await decideProposal(ctx(), renamed.id, "confirm", renamed.seen)).toMatchObject({ ok: true });
+    expect(db.prepare("select name, slug, open, max_responses, version from custom_forms where id = ?").get(id)).toEqual({ name: "Supper RSVP (spring)", slug: "spring-supper", open: 0, max_responses: 12, version: 2 });
+    // The other card was made on version 1: it can't be confirmed now.
+    await expect(decideProposal(ctx(), asked.id, "confirm", asked.seen)).rejects.toThrow("This change can’t be confirmed: This form changed since you opened it");
+  });
 });
 
 describe("forms and the feed", () => {
