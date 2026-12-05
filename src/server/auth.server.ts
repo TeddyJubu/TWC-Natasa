@@ -6,11 +6,12 @@ import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-diale
 import { afterAccountDelete, beforeAccountDelete, hasPassword } from "./account-delete";
 import { getDb, type DB } from "./db";
 import { appUrl, sendEmail } from "./email";
+import { trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { claimForAccount } from "@/features/members/claim";
+import { NAME_MAX } from "@/features/members/profile-name";
 
 const env = (name: string) => process.env[name] || undefined;
-const NAME_MAX = 120;
 
 const verificationText = (url: string) => `Welcome to The Women’s Collective!
 
@@ -48,7 +49,6 @@ function claimAtSignIn(db: DB, userId: string): void {
 
 export function createAuth(db: DB) {
   const base = appUrl();
-  const production = env("NODE_ENV") === "production";
   const googleId = env("GOOGLE_CLIENT_ID");
   const googleSecret = env("GOOGLE_CLIENT_SECRET");
   return betterAuth({
@@ -59,8 +59,7 @@ export function createAuth(db: DB) {
     database: { dialect: new NodeSqliteDialect({ database: db }), type: "sqlite", transaction: false },
     baseURL: base,
     secret: authSecret(),
-    // Dev: localhost and 127.0.0.1 are different origins to a browser, so trust APP_URL under both names.
-    trustedOrigins: production ? [base] : [...new Set([base, base.replace("//127.0.0.1", "//localhost"), base.replace("//localhost", "//127.0.0.1"), "http://localhost:8080"])],
+    trustedOrigins: trustedOrigins(),
     advanced: {
       // UUIDs, so ids imported from Supabase and new ones look alike.
       database: { generateId: "uuid" },

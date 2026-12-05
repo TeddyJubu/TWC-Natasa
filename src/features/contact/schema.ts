@@ -27,7 +27,7 @@ export type ContactInput = Person & { topic: Topic };
 export type PartnershipInput = Person & { business: string; collaboration_type: CollaborationType };
 export type ContactField = keyof ContactInput;
 export type ContactErrors = Partial<Record<ContactField, string>>;
-export type PartnershipErrors = Partial<Record<keyof PartnershipInput, string>>;
+export type PartnershipErrors = Partial<Record<keyof PartnershipInput | "form", string>>;
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 /** A checkbox sends "on" in a form post; JSON callers send true. */
@@ -59,16 +59,27 @@ export function checkContact(input: Record<string, unknown>): { value: ContactIn
     : { value: { name, email, topic: topic as Topic, message, consent } };
 }
 
-/** The trimmed inquiry, or the problems with it, one per field (in form order). Business is optional. */
+/** Every key the /partnerships form sends: its fields, the honeypot and the wire's `kind`. */
+const PARTNERSHIP_KEYS = new Set(["kind", "name", "email", "business", "collaboration_type", "message", "consent", "honeypot"]);
+export const NOT_FROM_THE_FORM = "Some answers didn’t come through as the form sends them. Please reload the page and try again.";
+
+/**
+ * The trimmed inquiry, or the problems with it, one per field (in form order). The page and the server run this one
+ * check; a key the form never sends (or a `kind` other than "partnership") is refused as `form`.
+ */
 export function checkPartnership(input: Record<string, unknown>): { value: PartnershipInput } | { errors: PartnershipErrors } {
+  if (Object.keys(input).some((k) => !PARTNERSHIP_KEYS.has(k)) || (input.kind !== undefined && input.kind !== "partnership")) {
+    return { errors: { form: NOT_FROM_THE_FORM } };
+  }
   const errors: PartnershipErrors = {};
   const { name, email, message, consent } = checkPerson(input, errors);
   const business = text(input.business);
   const type = text(input.collaboration_type);
-  if (business.length > LIMITS.business) errors.business = `Please keep your business name under ${LIMITS.business} characters.`;
+  if (!business) errors.business = "Please tell us the name of your business.";
+  else if (business.length > LIMITS.business) errors.business = `Please keep your business name under ${LIMITS.business} characters.`;
   if (!COLLABORATION_TYPES.includes(type as CollaborationType)) errors.collaboration_type = "Please choose how you’d like to work with us.";
   return Object.keys(errors).length
-    ? { errors: order(errors, ["name", "business", "email", "collaboration_type", "message", "consent"]) }
+    ? { errors: order(errors, ["name", "email", "business", "collaboration_type", "message", "consent"]) }
     : { value: { name, email, business, collaboration_type: type as CollaborationType, message, consent } };
 }
 

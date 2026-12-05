@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Icon } from "@/app/layout/twc";
 import { useCopy } from "@/features/form-copy/use-copy";
-import { GUIDELINES, LIMITS, communityOptions, connectionOptions, eventOptions, heardOptions, industryOptions, parseApplication, supportOptions, type ApplicationInput, type Area } from "./schema";
+import { GUIDELINES, HONEYPOT, LIMITS, applicationContactOptions, coffeeOptions, communityOptions, contactOptions, connectionOptions, eventOptions, heardOptions, industryOptions, parseApplication, supportOptions, type ApplicationInput, type Area } from "./schema";
 import { ApplicationProgress } from "./ApplicationProgress";
 import { FieldErrors, applyDraft, canStoreDrafts, clearDrafts, collectDraft, collectErrors, readDraft, saveDraft, type DraftValues, type FieldError } from "./form-state";
 import { Check, Choices, Field, Input, LongAnswer, Notice, Section, Select } from "./twc-fields";
@@ -31,15 +31,12 @@ export interface ApplicationFormProps {
   resettable?: boolean;
   /**
    * Called instead of showing the in-place confirmation (the live /join moves on to /join/thanks), with the email she
-   * applied with; a honeypot "success" passes none.
+   * applied with. The honeypot is sent with the rest; the server decides, and thanks a bot like anyone.
    */
-  onSent?: (email?: string) => void;
+  onSent?: (email: string) => void;
   /** The area she chose: its neighborhoods and its question. */
   area: Area;
 }
-
-/** Name of the hidden anti-spam field; deliberately not a real application field. */
-const HONEYPOT = "fax-number";
 
 /** `invalid`: the parser rejected the answers (clears on the next edit). `send`: the insert failed (offers Retry). */
 type Failure = { kind: "invalid" | "send"; message: string };
@@ -54,14 +51,12 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
   const [round, setRound] = React.useState(0);
   // A ref, not state: a second submit can arrive before the "sending" render lands.
   const inFlight = React.useRef(false);
-  const sent = (email?: string) => (onSent ? onSent(email) : setStatus("sent"));
+  const sent = (email: string) => (onSent ? onSent(email) : setStatus("sent"));
 
   // Submit and Retry both land here, so every attempt re-reads the current answers and re-runs validation.
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (inFlight.current) return;
-    // Honeypot: only bots fill the hidden field. They get the normal success state and nothing is saved.
-    if (new FormData(event.currentTarget).get(HONEYPOT)) return sent();
     const found = collectErrors(event.currentTarget);
     setErrors(found);
     if (found.length) {
@@ -82,7 +77,8 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
     setFailure((current) => (current?.kind === "send" ? current : null));
     try {
       await submit(application);
-      clearDrafts();
+      // A filled hidden field is thrown away by the server, so a person whose browser filled it keeps her draft.
+      if (!application.honeypot) clearDrafts();
       sent(application.email);
     } catch {
       setFailure({ kind: "send", message: "We couldn’t send your application. Your answers are still here, so please try again." });
@@ -305,8 +301,8 @@ function ApplicationFields({ area, initial, busy, failure, errors, attempt, clea
             <Field id="community-support" label="How can the community support you?" optional><LongAnswer name="community-support" /></Field>
           </div>
           <Choices name="member-support" legend="How would you like to support other members?" options={supportOptions} required />
-          <Choices type="radio" name="coffee" legend="Are you open to one-to-one meetings or coffee chats?" optional options={["Yes — in person", "Yes — virtually", "Yes — either", "Not at this time"]} />
-          <Choices name="contact-preference" legend="How do you prefer members to contact you?" optional options={["Email", "Phone", "Text", "WhatsApp", "Instagram", "LinkedIn"]} />
+          <Choices type="radio" name="coffee" legend="Are you open to one-to-one meetings or coffee chats?" optional options={coffeeOptions} />
+          <Choices name="contact-preference" legend="How do you prefer members to contact you?" optional options={contactOptions} />
           <Field id="local-shoutout" label="Shout out a local business, organization, or resource you love" optional><LongAnswer name="local-shoutout" /></Field>
         </Section>
 
@@ -319,7 +315,7 @@ function ApplicationFields({ area, initial, busy, failure, errors, attempt, clea
         <Section index="05 — Communication" title="Stay in the loop." description="Choose what reaches your inbox.">
           <Choices type="radio" name="newsletter" legend="Receive news, event invitations, opportunities, and updates?" optional onValueChange={([value]) => setNewsletter(value)} options={yesNo} />
           {newsletter === "yes" && <Check name="newsletter-consent" label="I consent to receive collective email and understand I can unsubscribe at any time." required />}
-          <Choices type="radio" name="application-contact" legend="May we contact you directly about your application?" optional options={["Email", "Phone", "Text", "WhatsApp", "Any of these"]} />
+          <Choices type="radio" name="application-contact" legend="May we contact you directly about your application?" optional options={applicationContactOptions} />
         </Section>
 
         <Section index="06 — Community guidelines" title="Keep it generous." description="Confirm each commitment before submitting.">

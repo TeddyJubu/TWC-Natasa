@@ -227,6 +227,21 @@ describe("the built server", () => {
       expect(response.status).toBe(403);
     });
 
+    // Audit A-20 (task S-10): a browser that sends no Sec-Fetch-Site (Safari before 16.4) is judged by its Origin, which
+    // must be APP_URL's. The request arrives on the listener's own address, as it does behind Caddy, so Start's default
+    // (Origin against the request's own origin) refused every form and function from such a browser.
+    it("judges a request without Sec-Fetch-Site by APP_URL's origin, not the address it arrived on", async () => {
+      const reached = await post(server, "/api/contact", { Origin: APP_ORIGIN });
+      expect(reached.status).toBe(400);
+      expect(await reached.json()).toHaveProperty("error");
+      const fn = await request(server, "/_serverFn/open-applicantFn", { headers: { "x-tsr-serverFn": "true", Accept: "application/json", Origin: APP_ORIGIN } });
+      expect(fn.status).toBe(200);
+      expect((await post(server, "/api/contact", { Origin: "https://evil.example" })).status).toBe(403);
+      expect((await post(server, "/api/contact", { Origin: server.origin })).status).toBe(403);
+      expect((await post(server, "/api/contact", { Referer: `${APP_ORIGIN}/contact` })).status).toBe(400);
+      expect((await post(server, "/api/contact", { Referer: `${server.origin}/contact` })).status).toBe(403);
+    });
+
     // Audit A-18 (SERVER-2): the router serves `/api/feed//` as `/api/feed`, but the CSRF filter's path list did not
     // match it, so the handler ran (401 "Please sign in"). The door refuses the path now (task S-4).
     it("refuses a cross-site post to a body route written with a doubled trailing slash", async () => {

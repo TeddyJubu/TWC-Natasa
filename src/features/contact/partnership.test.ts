@@ -1,6 +1,7 @@
 // /partnerships form check (client contract). Server storage is covered in contact.test.ts via inboxRequest.
 import { describe, expect, it } from "vitest";
 import { checkPartnership, COLLABORATIONS, PARTNERSHIP_LIMITS } from "./partnership";
+import { LIMITS, NOT_FROM_THE_FORM } from "./schema";
 
 const good = { name: " Rosa Diaz ", email: "rosa@x.test", business: "Rosa’s Ceramics", collaboration_type: "host", message: "A room.", consent: "on", honeypot: "" };
 
@@ -25,6 +26,14 @@ describe("checkPartnership (form)", () => {
     expect(checkPartnership({ ...good, message: "x".repeat(PARTNERSHIP_LIMITS.message + 1) })).toHaveProperty("errors.message");
     expect(checkPartnership({ ...good, name: 5 })).toHaveProperty("errors.name");
     expect(checkPartnership({ ...good, consent: "yes" })).toHaveProperty("errors.consent");
+  });
+
+  it("runs the server's check, with the limits the inbox table holds (migration 0002)", () => {
+    expect(PARTNERSHIP_LIMITS).toBe(LIMITS);
+    expect([PARTNERSHIP_LIMITS.business, PARTNERSHIP_LIMITS.message]).toEqual([120, 5000]);
+    expect(checkPartnership({ ...good, business: "x".repeat(121) })).toHaveProperty("errors.business");
+    expect(checkPartnership({ ...good, message: "x".repeat(5000) })).toHaveProperty("value");
+    expect(checkPartnership({ ...good, extra: "1" })).toEqual({ errors: { form: NOT_FROM_THE_FORM } });
   });
 
   it("keeps a honeypot value so the server can drop the bot", () => {

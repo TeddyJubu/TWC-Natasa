@@ -34,6 +34,7 @@ readonly BUILD_USER=${TWC_BUILD_USER:-twc-build} BUILD_HOME=${TWC_BUILD_HOME:-/v
 # Eve (README "Eve"): its Node, the eve/ tree it was last built from, and how long it must stay up after a restart.
 readonly EVE_NODE=${TWC_EVE_NODE:-/opt/node-24/bin/node} EVE_BUILT="$STATE_DIR/eve-built-tree"
 readonly EVE_SETTLE=${TWC_EVE_SETTLE:-10} EVE_UNIT=${TWC_EVE_UNIT:-/etc/systemd/system/twc-eve.service}
+readonly EVE_URL=${TWC_EVE_URL:-http://127.0.0.1:8790}
 
 umask 027
 mkdir -p "$STATE_DIR"
@@ -213,7 +214,8 @@ passed() {
 # leaves Eve running, and a server without Eve's unit is left alone. A failed rebuild or an Eve that doesn't stay up
 # emails the admins and leaves the app's deploy standing (Eve is not the site); the next commit tries again.
 eve_update() {
-  [[ -e $EVE_UNIT ]] || return 0
+  # Installed and enabled: an Eve someone turned off (systemctl disable --now) stays off.
+  [[ -e $EVE_UNIT ]] && systemctl is-enabled --quiet twc-eve.service || return 0
   local tree built eve_step=
   tree="$(git -C "$REPO" rev-parse "$remote_sha:eve" || true)"
   if [[ -z $tree ]]; then echo "can't read eve/ at $remote_sha: Eve left as it is" >&2; return 0; fi
@@ -224,10 +226,14 @@ eve_update() {
     && eve_step="eve build" && (cd "$REPO/eve" && EVE_TELEMETRY_DISABLED=1 "$EVE_NODE" node_modules/.bin/eve build) \
     && eve_step="eve/ permissions" && eve_readable \
     && eve_step="restart twc-eve.service" && systemctl restart twc-eve.service \
+    && eve_step="Eve answering on $EVE_URL" && eve_answers \
     && eve_step="twc-eve.service staying up" && sleep "$EVE_SETTLE" && systemctl is-active --quiet twc-eve.service; then
     echo "$tree" > "$EVE_BUILT"; echo "Eve rebuilt and restarted"
     return 0
   fi
+  # Its files may already be the new ones: forget the built tree, so whatever commit comes next rebuilds it, even one
+  # that goes back to the tree it was built from.
+  rm -f "$EVE_BUILT"
   echo "Eve was not updated: $eve_step failed" >&2
   "$ALERT" "Eve not updated with ${remote_sha:0:7}: $eve_step failed" <<EOF || echo "the Eve email did not go out" >&2
 The deploy of commit $remote_sha on $(hostname) passed, and the site runs it. Its change to eve/ did not reach Eve:
@@ -237,8 +243,25 @@ What happened: journalctl -u twc-natasa-deploy -n 200
 By hand: README "Eve", the build, then systemctl restart twc-eve.service. The next commit tries again.
 EOF
 }
+# Every command must work: in an && chain, readable's own `;` would hide a failed chgrp. eve/.eve is the one folder
+# Eve writes (its unit's ReadWritePaths: conversations and the build's records); the build, run as root, adds to it, so
+# it goes back to Eve's own user when there is one, as README "Eve" step 5 leaves it.
 eve_readable() {
-  if getent group twc-eve > /dev/null; then readable "$REPO/eve" twc-eve; else readable "$REPO/eve"; fi
+  local group=www-data
+  if getent group twc-eve > /dev/null; then group=twc-eve; fi
+  chgrp -R "$group" "$REPO/eve" && chmod -R g+rX,o-rwx "$REPO/eve" || return 1
+  if getent passwd twc-eve > /dev/null; then
+    mkdir -p "$REPO/eve/.eve" && chown -R twc-eve:twc-eve "$REPO/eve/.eve" || return 1
+  fi
+}
+# Any HTTP answer within 30 s means Eve is listening (systemd calls a Type=simple unit active as soon as it starts).
+eve_answers() {
+  local i
+  for i in $(seq 1 15); do
+    [[ "$(curl --max-time 2 -s -o /dev/null -w '%{http_code}' "$EVE_URL/" || true)" =~ ^[1-5][0-9][0-9]$ ]] && return 0
+    sleep 2
+  done
+  return 1
 }
 
 # The checkout stays on main for the hand-run scripts and Eve, which run from it (README).

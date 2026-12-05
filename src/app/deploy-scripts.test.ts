@@ -190,7 +190,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     fake("node24", node24);
     fake("node", `printf 'COPY %s\\n' "$(ls "$3" 2>/dev/null)" >> "$log"; ${node}`);
     fake("curl", curl);
-    fake("getent", eveGroup ? "echo twc-eve:x:998:" : "exit 2");
+    fake("getent", eveGroup ? 'case "$1" in group) echo twc-eve:x:998: ;; passwd) echo twc-eve:x:998:998::/nonexistent:/usr/sbin/nologin ;; esac' : "exit 2");
     fake("alert", `printf 'SUBJECT %s\\n' "$1" >> "$log"; cat >> "$log"`);
     if (database) fixtureDb(join(dir, "data/twc.db"));
     const env = {
@@ -206,6 +206,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       TWC_EVE_NODE: join(dir, "bin/node24"),
       TWC_EVE_SETTLE: "0",
       TWC_EVE_UNIT: join(dir, "twc-eve.service"),
+      TWC_EVE_URL: "http://eve.test",
     };
     return () => run("twc-natasa-deploy", [], env);
   };
@@ -259,32 +260,64 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
 
   describe("Eve with the release", () => {
     const TREE = "1111111111111111111111111111111111111111";
-    /** The deploy's git, which also names the commit's eve/ tree; Eve's unit installed unless `unit` is false. */
-    const eveDeploy = ({ unit = true, node24 = "exit 0", active = true } = {}) => {
+    const OLD_TREE = "2222222222222222222222222222222222222222";
+    const built = (tree: string) => {
+      mkdirSync(join(dir, "state"), { recursive: true });
+      writeFileSync(join(dir, "state/eve-built-tree"), `${tree}\n`);
+    };
+    /** The deploy's git, which also names the commit's eve/ tree; Eve's unit installed and enabled unless told otherwise. */
+    const eveDeploy = ({ unit = true, enabled = true, node24 = "exit 0", active = true, answers = true, eveGroup = false } = {}) => {
       mkdirSync(join(dir, "repo/eve"), { recursive: true });
       if (unit) writeFileSync(join(dir, "twc-eve.service"), "[Service]\n");
       return deploy({
         git: ['case "$*" in', `  *"rev-parse ${SHA}:eve") echo ${TREE}; exit 0 ;;`, "esac", GIT].join("\n"),
-        systemctl: ['case "$*" in', `  *is-active*) ${active ? "exit 0" : "exit 3"} ;;`, "esac"].join("\n"),
+        systemctl: ['case "$*" in', `  *is-enabled*) ${enabled ? "exit 0" : "exit 1"} ;;`, `  *is-active*) ${active ? "exit 0" : "exit 3"} ;;`, "esac"].join("\n"),
+        curl: answers ? SITE : ['case "$*" in', "  *eve.test*) printf 000; exit 7 ;;", "esac", SITE].join("\n"),
         node24,
+        eveGroup,
       });
     };
 
     it("rebuilds eve/ in the checkout and restarts Eve after the app's smoke when the commit changed it", () => {
+      built(OLD_TREE);
       const r = eveDeploy()();
       expect(r.status, r.out).toBe(0);
       expect(r.out).toContain(`deployed ${SHA}`);
       expect(r.out).toContain("Eve rebuilt and restarted");
       expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build", "install --frozen-lockfile --backend=copyfile"]);
       expect(calls("node24")).toEqual(["node_modules/.bin/eve build"]);
-      expect(calls("systemctl")).toEqual(["restart twc-natasa.service", "restart twc-eve.service", "is-active --quiet twc-eve.service"]);
+      expect(calls("systemctl")).toEqual(["restart twc-natasa.service", "is-enabled --quiet twc-eve.service", "restart twc-eve.service", "is-active --quiet twc-eve.service"]);
+      expect(calls("curl").filter((c) => c.includes("eve.test"))).toEqual(["--max-time 2 -s -o /dev/null -w %{http_code} http://eve.test/"]);
       expect(state("eve-built-tree")).toBe(TREE);
       expect(calls("chgrp")).toContain(`-R www-data ${join(dir, "repo/eve")}`);
+      // No Eve user yet: nothing is chowned.
+      expect(calls("chown").filter((c) => c.includes("repo/eve"))).toEqual([]);
+    });
+
+    it("gives eve/.eve back to Eve's own user after the rebuild, which ran as root", () => {
+      built(OLD_TREE);
+      const r = eveDeploy({ eveGroup: true })();
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain("Eve rebuilt and restarted");
+      const eve = join(dir, "repo/eve");
+      expect(calls("chgrp")).toContain(`-R twc-eve ${eve}`);
+      expect(calls("chown").filter((c) => c.includes("repo/eve"))).toEqual([`-R twc-eve:twc-eve ${eve}/.eve`]);
+      // Before the restart, so Eve starts able to write its own folder.
+      const sys = calls("systemctl");
+      expect(sys.indexOf("restart twc-eve.service")).toBeGreaterThan(-1);
+      const order = readFileSync(join(SCRIPTS, "twc-natasa-deploy"), "utf8");
+      expect(order.indexOf('eve_step="eve/ permissions" && eve_readable')).toBeLessThan(order.indexOf('eve_step="restart twc-eve.service"'));
+    });
+
+    it("rebuilds once on the first deploy, with no tree recorded yet", () => {
+      const r = eveDeploy()();
+      expect(r.status, r.out).toBe(0);
+      expect(r.out).toContain("Eve rebuilt and restarted");
+      expect(state("eve-built-tree")).toBe(TREE);
     });
 
     it("leaves Eve running when the commit leaves eve/ as it was built", () => {
-      mkdirSync(join(dir, "state"), { recursive: true });
-      writeFileSync(join(dir, "state/eve-built-tree"), `${TREE}\n`);
+      built(TREE);
       const r = eveDeploy()();
       expect(r.status, r.out).toBe(0);
       expect(r.out).toContain("eve/ unchanged: Eve left running");
@@ -293,30 +326,45 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]);
     });
 
-    it("leaves a server without Eve's unit alone", () => {
-      const r = eveDeploy({ unit: false })();
-      expect(r.status, r.out).toBe(0);
-      expect(calls("node24")).toEqual([]);
-      expect(calls("systemctl")).not.toContain("restart twc-eve.service");
-      expect(state("eve-built-tree")).toBeNull();
+    it("leaves a server without Eve's unit, or with Eve turned off, alone", () => {
+      for (const [options, scratch] of [[{ unit: false }, "a"], [{ enabled: false }, "b"]] as const) {
+        rmSync(join(dir, "state"), { recursive: true, force: true });
+        rmSync(join(dir, "systemctl.log"), { force: true });
+        rmSync(join(dir, "node24.log"), { force: true });
+        rmSync(join(dir, "releases"), { recursive: true, force: true });
+        rmSync(join(dir, "twc-eve.service"), { force: true });
+        const r = eveDeploy(options)();
+        expect(r.status, `${scratch}: ${r.out}`).toBe(0);
+        expect(calls("node24")).toEqual([]);
+        expect(calls("systemctl")).not.toContain("restart twc-eve.service");
+        expect(state("eve-built-tree")).toBeNull();
+      }
     });
 
-    it("emails when Eve's build fails, keeps the app's deploy, restarts nothing and tries again on the next commit", () => {
+    it("emails when Eve's build fails, keeps the app's deploy, restarts nothing and forgets the built tree", () => {
+      built(OLD_TREE);
       const r = eveDeploy({ node24: "exit 1" })();
       expect(r.status, r.out).toBe(0);
       expect(state("deployed-sha")).toBe(SHA);
       expect(state("failed-sha")).toBeNull();
       expect(calls("systemctl")).not.toContain("restart twc-eve.service");
+      // Its files may be half new: the next commit rebuilds, even one back on the old tree.
       expect(state("eve-built-tree")).toBeNull();
       expect(log("alert")).toContain("SUBJECT Eve not updated with 0123456: eve build failed");
       expect(log("alert")).toContain("the site runs it");
     });
 
-    it("emails when Eve doesn't stay up after the restart", () => {
-      const r = eveDeploy({ active: false })();
-      expect(r.status, r.out).toBe(0);
+    it("emails when Eve doesn't answer after the restart, or doesn't stay up", () => {
+      const silent = eveDeploy({ answers: false })();
+      expect(silent.status, silent.out).toBe(0);
       expect(calls("systemctl")).toContain("restart twc-eve.service");
       expect(state("eve-built-tree")).toBeNull();
+      expect(log("alert")).toContain("SUBJECT Eve not updated with 0123456: Eve answering on http://eve.test failed");
+
+      rmSync(join(dir, "state/deployed-sha"));
+      rmSync(join(dir, "releases"), { recursive: true, force: true });
+      const down = eveDeploy({ active: false })();
+      expect(down.status, down.out).toBe(0);
       expect(log("alert")).toContain("SUBJECT Eve not updated with 0123456: twc-eve.service staying up failed");
     });
   });
