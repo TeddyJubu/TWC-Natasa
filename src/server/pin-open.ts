@@ -34,8 +34,18 @@ export const publicFnId = ({ filename, functionName }: { filename: string; funct
   return PUBLIC_FNS.has(`${filename.replace(/^\//, "")}--${name}`) ? `open-${name}` : undefined;
 };
 
-/** True when this path needs no PIN. A trailing slash is ignored (it only redirects). */
+/**
+ * The path as the router reads it, which is what the gate decides on (audit A-18): server.mjs's door has already
+ * refused anything it would decode or re-read, so what is left is case, which the router ignores, and a trailing
+ * slash, which it trims. A server function's id is matched exactly by Start, so it keeps its case.
+ */
+export function gatePath(pathname: string): string {
+  const path = pathname.startsWith("/_serverFn/") ? pathname : pathname.toLowerCase();
+  return path.length > 1 ? path.replace(/\/+$/, "") || "/" : path;
+}
+
+/** True when this path needs no PIN, read as the router reads it (`gatePath`), so the gate and the status pages agree. */
 export function isPinOpen(pathname: string): boolean {
-  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const path = gatePath(pathname);
   return OPEN_PAGES.has(path) || OPEN_APIS.has(path) || OPEN_FNS.has(path) || OPEN_PREFIXES.some((p) => path.startsWith(p));
 }

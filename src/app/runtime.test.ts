@@ -35,5 +35,8 @@ describe("node runtime", () => {
     }
     expect(server.indexOf("bodyLimit(request)")).toBeLessThan(server.indexOf("pinGate(request)"));
     expect(server).toContain("maxRequestBodySize: MAX_BODY");
+    // The app reads every body through the per-path limit, chunked ones included (task S-2b).
+    expect(server).toContain("await app.fetch(limited.request)");
+    expect(server).not.toContain("app.fetch(request)");
   });
 });
