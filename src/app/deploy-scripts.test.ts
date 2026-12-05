@@ -245,9 +245,9 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   it("installs Eve's packages as copies, never links into the cache the app's installs share", () => {
     // A linked file is one inode with the app's copy of that package: the deploy's chgrp of eve/ to twc-eve would take
     // it from www-data too, or the other way round.
-    const installs = readFileSync(resolve("README.md"), "utf8")
-      .split("\n")
-      .filter((line) => line.includes("/opt/twc-natasa/eve") && line.includes("bun install"));
+    const readme = readFileSync(resolve("README.md"), "utf8");
+    const eve = readme.slice(readme.indexOf("### Eve (admin assistant)"), readme.indexOf("### Backup"));
+    const installs = eve.split("\n").filter((line) => line.includes("bun install"));
     expect(installs.length).toBeGreaterThan(1);
     for (const line of installs) expect(line).toContain("bun install --frozen-lockfile --backend=copyfile");
   });
