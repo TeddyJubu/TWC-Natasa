@@ -476,6 +476,20 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     });
   }
 
+  it("refuses a release the gate left holding a file whose name has a newline, which would miscount its links", () => {
+    const r = deploy({ bun: `case "$*" in "run build") touch "$(printf 'dist/client/assets/a\\nb')" ;; esac` })();
+    expect(r.status, r.out).toBe(1);
+    expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: the gate left a link in the release");
+    expect(releases()).toEqual([]);
+  });
+
+  it("writes the asset list as a new file, never through a name the gate linked to another file of the release", () => {
+    const r = deploy({ bun: `case "$*" in "run build") ln "dist/client/assets/app-${SHA}.js" dist/client/.release-assets ;; esac` })();
+    expect(r.status, r.out).toBe(0);
+    expect(readFileSync(join(dir, "releases", SHA, `dist/client/assets/app-${SHA}.js`), "utf8")).toBe("built\n");
+    expect(readFileSync(join(dir, "releases", SHA, "dist/client/.release-assets"), "utf8")).toBe(`app-${SHA}.js\n`);
+  });
+
   it("keeps a release whose hard links all lie inside it, as esbuild's install leaves its binary", () => {
     // esbuild's install.js links bin/esbuild to the platform package's binary (seen on the server with drizzle-kit's copy).
     const pair = ["mkdir -p node_modules/esbuild/bin node_modules/@esbuild/linux-x64/bin", "echo binary > node_modules/@esbuild/linux-x64/bin/esbuild", "ln node_modules/@esbuild/linux-x64/bin/esbuild node_modules/esbuild/bin/esbuild"].join(" && ");
