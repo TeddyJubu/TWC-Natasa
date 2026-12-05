@@ -18,6 +18,15 @@ describe("postApi", () => {
     expect(fetchMock.mock.calls[1]).toEqual(["/api/applications", { method: "POST", body: '{"a":1}', headers: { "Content-Type": "application/json" } }]);
   });
 
+  it("adds a caller's headers to the JSON content type", async () => {
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await postApi("/api/applications", { a: 1 }, { "Idempotency-Key": "k-1" });
+    expect(fetchMock.mock.calls[0]).toEqual(["/api/applications", {
+      method: "POST", body: '{"a":1}', headers: { "Content-Type": "application/json", "Idempotency-Key": "k-1" },
+    }]);
+  });
+
   it("throws the server's message, or a generic one", async () => {
     vi.stubGlobal("fetch", fetchMock);
     fetchMock.mockResolvedValueOnce(Response.json({ error: "Too many applications from here." }, { status: 429 }))

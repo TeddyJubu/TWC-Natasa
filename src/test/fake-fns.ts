@@ -26,10 +26,13 @@ export async function fakeFns(importOriginal: () => Promise<unknown>) {
   );
 }
 
-/** `vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi)`: records [path, body] in the same queue. */
+/**
+ * `vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi)`: records [path, body], or
+ * [path, body, headers] when a call adds headers, in the same queue.
+ */
 export const fakeApi = {
-  postApi: async (path: string, body: unknown) => {
-    fake.calls.push([path, body]);
+  postApi: async (path: string, body: unknown, headers?: Record<string, string>) => {
+    fake.calls.push(headers ? [path, body, headers] : [path, body]);
     const result = await fake.results.shift();
     if (result instanceof Error) throw result;
     return result ?? undefined;

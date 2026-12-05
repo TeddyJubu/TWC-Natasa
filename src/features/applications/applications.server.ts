@@ -15,12 +15,30 @@ export type Applicant = { email: string; fullName: string };
 
 export type Stored = Applicant & { answers: Record<string, unknown> };
 
+/** The form's key for one draft (`crypto.randomUUID()`); anything else in the header is refused. */
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{16,64}$/;
+
+/** The Idempotency-Key header: undefined when absent (a page from before migration 0033), else checked. */
+export function idempotencyKey(headers: Headers): string | undefined {
+  const key = headers.get("idempotency-key");
+  if (key === null) return undefined;
+  if (!IDEMPOTENCY_KEY.test(key)) throw new HttpError("Invalid idempotency key.", 400);
+  return key;
+}
+
+/** Has a send with this key been stored? */
+const replayed = (db: DB, key: string | undefined) =>
+  key !== undefined && db.prepare("select 1 from applications where idempotency_key = ?").get(key) !== undefined;
+
 /**
  * Stores the application; returns what was stored so the caller can act on it (the newsletter opt-in and admin alert),
- * or null for a filled honeypot, which is thanked like anyone and stores nothing. The form's own check
+ * or null for a filled honeypot, which is thanked like anyone and stores nothing, and for a replay: a send whose
+ * `key` is already stored (audit A-26) is answered as the first one was and stores and sends nothing, whatever its
+ * body now says, so a retry after an answer that never arrived can't make a second application. The form's own check
  * (checkApplication) decides what is stored: its first problem is the 400's message.
  */
-export function submitApplication({ db, actor }: Ctx, input: unknown): Stored | null {
+export function submitApplication({ db, actor }: Ctx, input: unknown, key?: string): Stored | null {
+  if (replayed(db, key)) return null;
   assertFormOpen(db, "application");
   // Before the check: a bot that fills the hidden field learns nothing from a refusal either.
   if (isObject(input) && typeof input.honeypot === "string" && input.honeypot !== "") return null;
@@ -31,9 +49,11 @@ export function submitApplication({ db, actor }: Ctx, input: unknown): Stored | 
     throw new AccessError((error as Error).message, 400);
   }
   const { email, fullName, neighborhood, answers } = checked;
-  db.prepare("insert into applications (email, full_name, neighborhood, answers, user_id) values (?, ?, ?, ?, ?)").run(
-    email, fullName, neighborhood, JSON.stringify(answers), actor?.id ?? null,
+  const stored = db.prepare(`insert into applications (email, full_name, neighborhood, answers, user_id, idempotency_key)
+    values (?, ?, ?, ?, ?, ?) on conflict (idempotency_key) do nothing`).run(
+    email, fullName, neighborhood, JSON.stringify(answers), actor?.id ?? null, key ?? null,
   );
+  if (stored.changes === 0) return null;
   return { email, fullName, answers: answers as unknown as Record<string, unknown> };
 }
 
@@ -122,10 +142,16 @@ export function applicant({ db, actor }: Ctx): Applicant | null {
 /** 5 applications per client IP per 10 minutes. */
 const allow = rateLimit(5, 10 * 60 * 1000);
 
-/** POST /api/applications (JSON, ≤ 64 KB): size and the per-IP limit are checked before the body is read. */
+/**
+ * POST /api/applications (JSON, ≤ 64 KB): size and the per-IP limit are checked before the body is read. The
+ * Idempotency-Key header makes a repeat of one send a replay (`submitApplication`), answered before the limit counts
+ * it, so a retry of a stored send never meets a 429 that says it failed.
+ */
 export function submitApplicationRequest(c: Ctx, request: Request): Promise<Response> {
   return respond(async () => {
     checkSize(request, 64 * 1024);
+    const key = idempotencyKey(request.headers);
+    if (replayed(c.db, key)) return;
     if (!allow(clientIp(request.headers))) throw new HttpError("Too many applications from here. Please try again later.", 429);
     let input: unknown;
     try {
@@ -133,7 +159,7 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
     } catch {
       throw bad("application");
     }
-    const stored = submitApplication(c, input);
+    const stored = submitApplication(c, input, key);
     if (!stored) return;
     await optInApplicant(c.db, stored);
     await alertApplication(c.db, stored);

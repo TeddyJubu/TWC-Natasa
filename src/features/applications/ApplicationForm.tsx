@@ -12,12 +12,19 @@ const yesNo = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
 /** A date as `<input type="date">` wants it, in the applicant's own time zone. */
 const localDay = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 
+/** A draft's idempotency key: a UUID, or 32 random hex digits where `randomUUID` is missing (a page not on https). */
+const newKey = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+
 /** Conditional follow-up questions sit in a tinted panel under the answer that opened them. */
 const followUp = "twc-ffollow motion-panel-in";
 
 export interface ApplicationFormProps {
-  /** Sends the parsed application; reject to show the inline error with Retry. */
-  submit: (application: ApplicationInput) => Promise<void>;
+  /**
+   * Sends the parsed application with the draft's idempotency key (the same on every attempt until the draft is
+   * cleared or sent, so a retry the server already stored is not stored twice); reject to show the inline error
+   * with Retry.
+   */
+  submit: (application: ApplicationInput, key: string) => Promise<void>;
   /** Prefills name and email (e.g. for a signed-in applicant) without overwriting anything already typed. */
   initial?: { fullName?: string; email?: string };
   /** Offer "Review another application" after success (showcase demo only). */
@@ -42,8 +49,22 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
   const [attempt, setAttempt] = React.useState(0);
   const [cleared, setCleared] = React.useState(false);
   const [round, setRound] = React.useState(0);
-  // A ref, not state: a second submit can arrive before the "sending" render lands.
+  // A ref, not state: a second submit can arrive before the "sending" render lands. It reopens only after a failed
+  // send or "Review another application", never after a stored one (audit A-41: the page may stay mounted).
   const inFlight = React.useRef(false);
+  // One key per draft and address (audit A-26): minted on the first send under an address, kept for every retry
+  // under it, forgotten with the draft. A replay keeps the first send's answers, so a retry under another address is
+  // another application, the address handed to /join/thanks is always the one stored, and going back to an earlier
+  // address goes back to its key.
+  const keys = React.useRef(new Map<string, string>());
+  const keyFor = (email: string) => {
+    const address = email.trim().toLowerCase();
+    const known = keys.current.get(address);
+    if (known) return known;
+    const minted = newKey();
+    keys.current.set(address, minted);
+    return minted;
+  };
   const sent = (email: string) => (onSent ? onSent(email) : setStatus("sent"));
 
   // Submit and Retry both land here, so every attempt re-reads the current answers and re-runs validation.
@@ -69,16 +90,16 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
     // Keep a send failure (and its Retry button, which may hold focus) on screen while retrying.
     setFailure((current) => (current?.kind === "send" ? current : null));
     try {
-      await submit(application);
-      // A filled hidden field is thrown away by the server, so a person whose browser filled it keeps her draft.
-      if (!application.honeypot) clearDrafts();
-      sent(application.email);
+      await submit(application, keyFor(application.email));
     } catch {
       setFailure({ kind: "send", message: "We couldn’t send your application. Your answers are still here, so please try again." });
       setStatus("idle");
-    } finally {
       inFlight.current = false;
+      return;
     }
+    // A filled hidden field is thrown away by the server, so a person whose browser filled it keeps her draft.
+    if (!application.honeypot) clearDrafts();
+    sent(application.email);
   };
 
   const onEdit = (form: HTMLFormElement) => {
@@ -93,14 +114,24 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
   };
 
   const onClear = () => {
+    // While a send is out, or after one was stored, the answers on screen are the ones it sent: keep them.
+    if (inFlight.current) return;
     clearDrafts();
+    keys.current.clear();
     setFailure(null);
     setErrors([]);
     setCleared(true);
     setRound((r) => r + 1);
   };
 
-  if (status === "sent") return <Received onReset={resettable ? () => { setRound((r) => r + 1); setStatus("idle"); } : undefined} />;
+  const onReset = () => {
+    keys.current.clear();
+    inFlight.current = false;
+    setRound((r) => r + 1);
+    setStatus("idle");
+  };
+
+  if (status === "sent") return <Received onReset={resettable ? onReset : undefined} />;
 
   return (
     <ApplicationFields
