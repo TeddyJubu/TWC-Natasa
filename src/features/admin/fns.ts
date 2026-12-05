@@ -43,6 +43,14 @@ export const setMemberStatusFn = createServerFn({ method: "POST" })
     return serve((c) => m.setMemberStatus(c, data));
   });
 
+/** Approve and send the welcome, as one command (audit A-12). */
+export const approveAndWelcomeFn = createServerFn({ method: "POST" })
+  .validator(pass<{ kind: "application" | "member"; id: string }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./approve-welcome.server")]);
+    return serve((c) => m.approveAndWelcome(c, data));
+  });
+
 /** Declines and sends the kind email, only when the admin chose to send it. */
 export const declineAndEmailFn = createServerFn({ method: "POST" })
   .validator(pass<{ kind: "application" | "member"; id: string }>)

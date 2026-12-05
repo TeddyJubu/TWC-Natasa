@@ -3,11 +3,12 @@
 import { useMutation, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import type { MembershipStatus } from "@/features/members/members.server";
 import { checkLogo, validateNeighborhood } from "./format";
-import { emailApproval, type ApprovalNotice } from "./approval-email";
+import { emailApproval } from "./approval-email";
+import type { Decision } from "./decision";
 import { postApi } from "@/app/api";
 import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
-  addLoggedActionFn, addNoteFn, adminCsvFn, archiveMessageFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
+  addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
   editLoggedActionFn, removeLoggedActionFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
   setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn,
 } from "./fns";
@@ -16,47 +17,28 @@ import type { LoggedActionKind } from "./format";
 /** `sendDeclineEmail` is the admin's explicit choice in the decline dialog; nothing else sends it. */
 export type Review = { id: string; status: MembershipStatus; sendDeclineEmail?: boolean };
 export type BookingReview = { id: string; status: "confirmed" | "declined" };
-/** What /admin shows after a decline with the email; `ok` is false when the person still hasn't been told. */
-export type DeclineNotice = { decline: true; ok: boolean; message: string };
-
-const DECLINE_MESSAGES: Record<"sent" | "already-declined" | "no-address" | "not-configured" | "send-failed", string> = {
-  sent: "Declined. The email was sent.",
-  "already-declined": "Already declined, so no email was sent.",
-  "no-address": "Declined, but there’s no email address on file, so this person hasn’t been told.",
-  "not-configured": "Declined, but email isn’t set up, so this person hasn’t been told.",
-  "send-failed": "Declined, but the email failed to send, so this person hasn’t been told.",
-};
-
-async function declineWithEmail(kind: "application" | "member", id: string): Promise<DeclineNotice> {
-  const result = await declineAndEmailFn({ data: { kind, id } });
-  const key = result.sent ? "sent" : result.reason;
-  return { decline: true, ok: key === "sent" || key === "already-declined", message: DECLINE_MESSAGES[key] };
-}
-
 const invalidate = (qc: QueryClient, keys: QueryKey[]) =>
   Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
 
 /**
- * The server syncs the linked profile and records reviewed_at / reviewed_by.
- * An approval then sends the welcome email. A decline sends only on the admin's explicit choice; undo-decline
- * (back to pending) sends nothing.
+ * One decision, by the command that makes it: approving is "approve and welcome" (one server command, audit A-12);
+ * declining sends the email only on the admin's explicit choice; undo-decline (back to pending) sends nothing.
+ * Each answers with what it did, for the card's outcome line.
  */
-export async function reviewApplication({ id, status, sendDeclineEmail }: Review): Promise<ApprovalNotice | DeclineNotice | null> {
-  if (status === "declined" && sendDeclineEmail) return declineWithEmail("application", id);
-  await reviewApplicationFn({ data: { id, status } });
-  return status === "approved" ? emailApproval(id) : null;
+async function decide(kind: "application" | "member", { id, status, sendDeclineEmail }: Review): Promise<Decision> {
+  if (status === "approved") return { did: "approved", ...(await approveAndWelcomeFn({ data: { kind, id } })) };
+  if (status === "declined" && sendDeclineEmail) {
+    const result = await declineAndEmailFn({ data: { kind, id } });
+    return { did: "declined", email: result.sent ? "sent" : result.reason };
+  }
+  // The server syncs the linked profile (or her newest application) and records reviewed_at / reviewed_by.
+  await (kind === "application" ? reviewApplicationFn : setMemberStatusFn)({ data: { id, status } });
+  return status === "declined" ? { did: "declined", email: "not-asked" } : { did: "pending" };
 }
 
-/**
- * Admins set the profile status directly; the server gives the newest application the same decision
- * (approve / decline / undo-decline → pending) and returns its id, so an approval can email that applicant.
- */
-export async function setMemberStatus({ id, status, sendDeclineEmail }: Review): Promise<ApprovalNotice | DeclineNotice | null> {
-  if (status === "declined" && sendDeclineEmail) return declineWithEmail("member", id);
-  const newest = await setMemberStatusFn({ data: { id, status } });
-  if (status !== "approved") return null;
-  return newest ? emailApproval(newest) : { sent: false, reason: "no application on file" };
-}
+export const reviewApplication = (review: Review): Promise<Decision> => decide("application", review);
+/** Admins set the profile status directly; the server gives her newest application the same decision. */
+export const setMemberStatus = (review: Review): Promise<Decision> => decide("member", review);
 
 export const setBookingStatus = ({ id, status }: BookingReview): Promise<void> => setBookingStatusFn({ data: { id, status } });
 
@@ -193,6 +175,8 @@ export async function downloadCsv(kind: "applications" | "members"): Promise<voi
 
 export const useReviewApplication = () => useMutation(reviewApplicationMutation(useQueryClient()));
 export const useSetMemberStatus = () => useMutation(setMemberStatusMutation(useQueryClient()));
+/** "Send it again" for a welcome that did not go: the welcome on its own, to an approved application. */
+export const useResendWelcome = () => useMutation({ mutationFn: emailApproval });
 export const useSetMemberNeighborhood = () => useMutation(setMemberNeighborhoodMutation(useQueryClient()));
 export const useSetBookingStatus = () => useMutation(setBookingStatusMutation(useQueryClient()));
 export const useCreateNeighborhood = () => useMutation(createNeighborhoodMutation(useQueryClient()));

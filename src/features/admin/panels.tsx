@@ -2,7 +2,7 @@
 import * as React from "react";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { askConfirm } from "@/app/layout/confirm";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseMutationResult } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn, constellationLogoSrcSet, initials, SelectControl } from "@/index";
 import { fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
@@ -20,13 +20,13 @@ import {
 } from "./queries";
 import {
   LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useCreateNeighborhood, useDeleteNote,
-  useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useRestoreLoggedAction, useReviewApplication,
-  useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type DeclineNotice, type LoggedActionInput, type NoteInput,
+  useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
+  useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type NoteInput, type Review,
 } from "./mutations";
+import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
 import { useWaiting } from "./waiting";
 import { AREAS } from "@/features/applications/schema";
-import type { ApprovalNotice } from "./approval-email";
 import {
   applicationOrigin, checkLogo, describeAction, DUPLICATE_TEXT, formatAnswers, formatDate, formatDay, humanizeKey,
   LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, matchesSearch, newestByUser, newsletterLabel, subscriberConsentLabel,
@@ -85,16 +85,48 @@ function MutationError({ mutation }: { mutation: { isError: boolean; error: unkn
   return mutation.isError ? <p role="alert" className="text-sm text-danger">{errorMessage(mutation.error)}</p> : null;
 }
 
-/** After an approval: whether the welcome email went out. After a decline with the email: the same, as an alert if it failed. */
-function EmailNotice({ notice }: { notice: ApprovalNotice | DeclineNotice | null | undefined }) {
-  if (!notice) return null;
-  if ("decline" in notice) {
-    return <p role={notice.ok ? "status" : "alert"} className={cn("text-sm", notice.ok ? "text-app-muted" : "text-danger")}>{notice.message}</p>;
-  }
+/** What a row needs to make a decision: the card owns the request and shows what came of it. */
+type Decide = { pending: boolean; decide: (name: string, review: Review) => void };
+
+/**
+ * A card's decisions (audit A-12). The request and its outcome live in the card, not the row: a decided row often
+ * leaves the list (a status filter, the next page), and "approved, but the email was not sent" must not leave with
+ * it. One decision at a time; the outcome stays until the next decision or Dismiss.
+ */
+function useDecisions(mutation: UseMutationResult<Decision, Error, Review>): Decide & { outcome: React.ReactNode } {
+  const [name, setName] = React.useState<string | null>(null);
+  return {
+    pending: mutation.isPending,
+    decide: (subject, review) => { setName(subject); mutation.mutate(review); },
+    outcome: name !== null && (mutation.isSuccess || mutation.isError)
+      ? <DecisionOutcome key={mutation.submittedAt} name={name} decision={mutation.data} error={mutation.error} onDismiss={() => setName(null)} />
+      : null,
+  };
+}
+
+/** The outcome line: what the decision did, as an alert when the person still hasn't been told or it was refused. */
+function DecisionOutcome({ name, decision, error, onDismiss }: { name: string; decision: Decision | undefined; error: unknown; onDismiss: () => void }) {
+  const resend = useResendWelcome();
+  const ref = React.useRef<HTMLDivElement>(null);
+  // The button that was pressed may be gone with its row, so the answer is brought into view.
+  React.useEffect(() => { ref.current?.scrollIntoView?.({ block: "nearest" }); }, []);
+  const said = decision ? decisionText(name, decision) : { text: `${name}: ${errorMessage(error)}`, ok: false, resend: null };
+  const again = resend.data ?? (resend.isError ? { sent: false } : null);
+  const ok = again ? again.sent : said.ok;
+  const application = said.resend;
   return (
-    <p role="status" className="text-sm text-app-muted">
-      {notice.sent ? "Welcome email sent" : `Approved — email not sent (${notice.reason})`}
-    </p>
+    <div ref={ref} className={cn(pad, "flex scroll-mt-28 flex-wrap items-center gap-2.5 border-b border-app-rule py-3.5")}>
+      <p role={ok ? "status" : "alert"} className={cn("min-w-0 flex-1 basis-64 text-sm", ok ? "text-ink" : "text-danger")}>
+        {again ? resendText(name, again.sent) : said.text}
+      </p>
+      {application && !again?.sent && (
+        <button type="button" className={secondaryButton} disabled={resend.isPending} aria-label={`Send the welcome email to ${name} again`}
+          onClick={() => resend.mutate(application)}>
+          Send it again
+        </button>
+      )}
+      <button type="button" className={secondaryButton} aria-label="Dismiss this message" onClick={onDismiss}>Dismiss</button>
+    </div>
   );
 }
 
@@ -481,9 +513,11 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const pending = all.filter((a) => a.status === "pending").length;
   const duplicates = all.filter((a) => a.duplicate).length;
   const page = usePage(list);
+  const decisions = useDecisions(useReviewApplication());
   return (
     <Card id="applications" title="Applications" action={<CsvButton kind="applications" />}
       subtitle={apps.data ? `${shownOf(list.length, all.length)}${pending} pending${duplicates ? ` · ${duplicates} possible ${duplicates === 1 ? "duplicate" : "duplicates"}` : ""} · ${all.length} in total` : "Who has asked to join"}>
+      {decisions.outcome}
       <QueryGate query={apps} what="applications">
         <div className={cn(pad, "py-4")}>
           <FilterSelect id="applications-status" label="Status" value={status} options={APPLICATION_FILTER} onChange={setStatus} />
@@ -495,7 +529,7 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
           ? <Empty>{all.length ? "No applications match." : "No applications yet."}</Empty>
           : page.rows.map((app) => (
             <ApplicationRow key={app.id} app={app} members={members.data ?? []} notes={notesFor(notes.data, "application_id", app.id)}
-              actions={actionsFor(logged.data, "application_id", app.id)} />
+              actions={actionsFor(logged.data, "application_id", app.id)} decisions={decisions} />
           ))}
         {page.more}
       </QueryGate>
@@ -503,10 +537,9 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   );
 }
 
-function ApplicationRow({ app, members, notes, actions }: {
-  app: AdminApplication; members: AdminMember[]; notes: AdminNote[]; actions: LoggedAction[];
+function ApplicationRow({ app, members, notes, actions, decisions }: {
+  app: AdminApplication; members: AdminMember[]; notes: AdminNote[]; actions: LoggedAction[]; decisions: Decide;
 }) {
-  const review = useReviewApplication();
   const by = reviewerName(app.reviewed_by, members);
   const answers = formatAnswers(app.answers);
   return (
@@ -533,15 +566,13 @@ function ApplicationRow({ app, members, notes, actions }: {
       )}
       <Notes subject={{ applicationId: app.id }} name={app.full_name} notes={notes} />
       <LoggedActions subject={{ applicationId: app.id }} name={app.full_name} actions={actions} />
-      <MutationError mutation={review} />
-      <EmailNotice notice={review.data} />
       <Decisions
         current={app.status}
         options={reviewOptions(app.status)}
         subject={app.full_name}
-        pending={review.isPending}
+        pending={decisions.pending}
         declineTo={{ name: app.full_name, email: app.email }}
-        onDecide={(status, sendDeclineEmail) => review.mutate({ id: app.id, status, sendDeclineEmail })}
+        onDecide={(status, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, sendDeclineEmail })}
       />
     </Item>
   );
@@ -583,6 +614,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
   const apps = useQuery(adminApplicationsQuery);
   const [status, setStatus] = React.useState("");
   const [hood, setHood] = React.useState("");
+  const decisions = useDecisions(useSetMemberStatus());
   const waiting = imported.data ?? [];
   const all = [...(members.data ?? []), ...waiting.map((m) => ({ ...m, status: NOT_SIGNED_UP } as const))]
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
@@ -596,6 +628,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
   return (
     <Card id="members" title="All members" action={<CsvButton kind="members" />}
       subtitle={members.data ? `${shownOf(list.length, all.length)}${members.data.length} profiles${waiting.length ? ` · ${waiting.length} not signed up yet` : ""} · approve or decline directly` : "Every member profile"}>
+      {decisions.outcome}
       <QueryGate query={members} what="members">
         <div className={cn(pad, "flex flex-wrap gap-4 py-4")}>
           <FilterSelect id="members-status" label="Status" value={status} options={MEMBER_FILTER} onChange={setStatus} />
@@ -621,7 +654,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
               </thead>
               <tbody>{page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} /> : (
                 <MemberRow key={m.id} member={m} link={links.data?.[m.id] ?? null} spotlight={spotlightLinks.data?.[m.id] ?? null}
-                  notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} />
+                  notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decisions={decisions} />
               )))}</tbody>
             </table>
           </div>
@@ -647,10 +680,9 @@ function ImportedRow({ member }: { member: ImportedMember }) {
   );
 }
 
-function MemberRow({ member, link, spotlight, notes, actions, app }: {
-  member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[]; app: AdminApplication | null;
+function MemberRow({ member, link, spotlight, notes, actions, app, decisions }: {
+  member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[]; app: AdminApplication | null; decisions: Decide;
 }) {
-  const setStatus = useSetMemberStatus();
   const name = member.full_name || "Unnamed member";
   return (
     <tr className="border-b border-app-rule align-top last:border-0">
@@ -666,12 +698,10 @@ function MemberRow({ member, link, spotlight, notes, actions, app }: {
             current={member.status}
             options={reviewOptions(member.status)}
             subject={name}
-            pending={setStatus.isPending}
+            pending={decisions.pending}
             declineTo={{ name: app?.full_name ?? member.full_name, email: app?.email ?? member.email ?? null }}
-            onDecide={(status, sendDeclineEmail) => setStatus.mutate({ id: member.id, status, sendDeclineEmail })}
+            onDecide={(status, sendDeclineEmail) => decisions.decide(name, { id: member.id, status, sendDeclineEmail })}
           />
-          <MutationError mutation={setStatus} />
-          <EmailNotice notice={setStatus.data} />
           {member.status === "approved" && <ReviewLink memberId={member.id} name={name} link={link} />}
           {member.status === "approved" && <ReviewLink purpose="spotlight" memberId={member.id} name={name} link={spotlight} />}
           <MemberDetails member={member} name={name} app={app} actions={actions} />
