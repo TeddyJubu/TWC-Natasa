@@ -10,8 +10,8 @@ import { isEnded, isFull } from "./event-state";
 import { CapacityBar, EventLocation } from "./events-ui";
 import { setMemberWaitlistFn } from "./fns";
 import {
-  CalRequestError, invalidateCal, joinWaitlist, lastRsvp, memberEventRsvpQuery, rememberWaitlist, sendRsvp, storedRsvp, storeRsvp,
-  waitlistedHere, type LastRsvp,
+  CalRequestError, eventOf, forgetCount, forgetEndedRsvps, forgetRsvp, invalidateCal, noteForgotten, joinWaitlist, keepUntil, lastRsvp, memberEventRsvpQuery, refreshKeep,
+  rememberWaitlist, sendRsvp, storedRsvp, storeRsvp, waitlistedHere, type LastRsvp,
 } from "./queries";
 import { checkRsvp, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
 import { AddToCalendar, FormField, OutsideRsvpLink } from "./ui";
@@ -153,11 +153,18 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
     setBusy(true);
     try {
       const rsvpUid = storedRsvp(event.uid, checked.value.email);
+      // "Not you? Forget this device", here or in another tab, while it sends: nothing comes back to this device.
+      // Leaving the page meanwhile is no forget, so the answer is still kept for her to change.
+      const asked = forgetCount(event.uid);
       const saved = await sendRsvp(event.uid, { ...checked.value, ...(rsvpUid ? { rsvpUid } : {}), ...(business ? { business } : {}) });
       const rsvp: LastRsvp = { email: checked.value.email, name: checked.value.name, status: saved.status, plusOnes: saved.plusOnes ?? 0 };
-      storeRsvp(event.uid, rsvp, saved.uid);
+      if (forgetCount(event.uid) !== asked) return;
       const link = saved.status !== "NOT_GOING" && saved.location && saved.joinKey ? { link: saved.location, key: saved.joinKey } : undefined;
-      storeLink(event.uid, link);
+      // The end first: nothing is kept on a device that can't also keep when to forget it.
+      if (keepUntil(event.uid, event.endTime)) {
+        storeRsvp(event.uid, rsvp, saved.uid);
+        storeLink(event.uid, link);
+      }
       void invalidateCal(queryClient);
       onSaved(rsvp, CONFIRMED[saved.status], link);
     } catch (error) {
@@ -185,8 +192,10 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
     setProblem(null);
     setBusy(true);
     try {
+      const asked = forgetCount(event.uid);
       await joinWaitlist(event.uid, { name: checked.value.name, email: checked.value.email, ...(business ? { business } : {}) });
-      rememberWaitlist(event.uid, checked.value.email);
+      if (forgetCount(event.uid) !== asked) return;
+      if (keepUntil(event.uid, event.endTime)) rememberWaitlist(event.uid, checked.value.email);
       void invalidateCal(queryClient);
       onWaitlisted?.(checked.value.email);
     } catch (error) {
@@ -208,8 +217,14 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       <FormField label="Your name" required error={errors.name}>
         {(p) => <input {...p} className="twc-input" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />}
       </FormField>
-      <FormField label="Email" required error={errors.email} hint="Only the host sees this.">
-        {(p) => <input {...p} type="email" className="twc-input" autoComplete="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />}
+      {/* A changed address would be a second guest, not this answer changed (audit A-34): it stays as it was sent. */}
+      <FormField label="Email" required error={errors.email} hint={initial ? "Your answer stays with this address. Not you? Forget this device below." : "Only the host sees this."}>
+        {(p) => (
+          <input
+            {...p} type="email" className="twc-input" autoComplete="email" maxLength={254} value={email} readOnly={!!initial}
+            onChange={(e) => { if (!initial) setEmail(e.target.value); }}
+          />
+        )}
       </FormField>
       {status === "GOING" && (
         <FormField label="Guests you’re bringing" error={errors.plusOnes}>
@@ -262,6 +277,13 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
   // A form (or a tapped answer) that turns into the outside button takes focus with it: keep the reader in the panel.
   const panel = React.useRef<HTMLElement>(null);
   const elsewhere = !!event.rsvp;
+  // What a guest's device kept for an event goes once the event is over, this one and any other (audit A-34).
+  const ended = isEnded(event);
+  React.useEffect(() => {
+    if (ended) forgetRsvp(event.uid);
+    else refreshKeep(event.uid, event.endTime);
+    forgetEndedRsvps();
+  }, [event.uid, event.endTime, ended]);
   const was = React.useRef(elsewhere);
   React.useEffect(() => {
     if (elsewhere && !was.current && document.activeElement === document.body) panel.current?.focus({ preventScroll: true });
@@ -325,6 +347,35 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
     // The one in hand stays while it is still right (also where storage is blocked and nothing could be kept).
     setJoin((now) => (now && (now.key === event.joinKey || ("at" in now && now.at === (event.joinKey ?? null))) ? now : storedLink({ uid: event.uid, joinKey: event.joinKey })));
   }, [event.uid, event.joinKey]);
+  const [resets, setResets] = React.useState(0);
+  // Forgotten in another tab: this one lets go of what it shows too, and of any answer still on its way.
+  React.useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && (e.newValue !== null || eventOf(e.key) !== event.uid)) return;
+      if (lastRsvp(event.uid) || waitlistedHere(event.uid)) return;
+      noteForgotten(event.uid);
+      setSaved(undefined);
+      setWaiting(undefined);
+      setJoin(undefined);
+      setEditing(false);
+      setResets((n) => n + 1); // a form left open starts empty, not with what was typed into it
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [event.uid]);
+  const forget = () => {
+    forgetRsvp(event.uid);
+    setSaved(undefined);
+    setWaiting(undefined);
+    setJoin(undefined);
+    setEditing(false);
+    setAnnounce("This device no longer keeps your RSVP.");
+    setForgot((n) => n + 1);
+  };
+  // The button goes with what it forgot: focus moves to the empty form's name field.
+  const fresh = React.useRef<HTMLDivElement>(null);
+  const [forgot, setForgot] = React.useState(0);
+  React.useEffect(() => { if (forgot) fresh.current?.querySelector<HTMLElement>("input:not([type='radio'])")?.focus(); }, [forgot]);
   const link = join && (join.key === event.joinKey || ("at" in join && join.at === (event.joinKey ?? null))) ? join.link : undefined;
   const full = isFull(event);
   return (
@@ -343,15 +394,18 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
           <RsvpConfirmation event={event} rsvp={saved} link={link} onChange={() => { setEditing(true); setAnnounce(""); }} />
         </div>
       ) : (
-        <>
+        <div ref={fresh} className="contents">
           {memberHint && <p className="text-sm">Member? <Link to="/auth" className="twc-link">Log in</Link> to answer in one tap.</p>}
           {full && !saved && <p className="text-sm">This event is full. Join the waitlist, or say maybe.</p>}
           <RsvpForm
-            key={saved ? `${saved.email}-${saved.status}` : "new"} event={event} initial={saved} business={business}
+            key={`${saved ? `${saved.email}-${saved.status}` : "new"}-${resets}`} event={event} initial={saved} business={business}
             onSaved={(rsvp, message, given) => { setSaved(rsvp); setJoin(given && { ...given, at: event.joinKey ?? null }); setEditing(false); setAnnounce(message); setSent((n) => n + 1); }}
             onWaitlisted={(email) => { setWaiting(email); setEditing(false); setAnnounce(WAITLISTED); setSent((n) => n + 1); }}
           />
-        </>
+        </div>
+      )}
+      {(saved || waiting) && (
+        <button type="button" className="twc-link w-fit text-sm" onClick={forget}>Not you? Forget this device</button>
       )}
       <p role="status" aria-live="polite" className="sr-only">{announce}</p>
     </>

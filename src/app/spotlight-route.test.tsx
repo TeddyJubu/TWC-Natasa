@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { expectTied } from "@/test/field-errors";
 import { isNotFound } from "@tanstack/react-router";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
@@ -57,7 +58,16 @@ describe("/spotlight", () => {
     expect((screen.getByLabelText("Your name") as HTMLInputElement).value).toBe("Rosa Diaz");
     expect((screen.getByLabelText(/^Neighborhood/) as HTMLInputElement).value).toBe("Astoria");
     fireEvent.submit(screen.getByRole("button", { name: /Send my Spotlight answers/ }).closest("form")!);
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/Please answer: What inspired you/));
+    // Every unanswered question at once, each tied to its field and linked from one focused summary (audit A-52).
+    const summary = await screen.findByRole("alert");
+    expect(summary.textContent).toMatch(/Please fix 4 answers before sending/);
+    expect(document.activeElement).toBe(summary);
+    for (const question of [/What inspired you/, /working on right now/, /most proud of/, /might not know/]) {
+      const field = screen.getByLabelText(question);
+      expectTied(field, /Please answer this question/);
+      fireEvent.click(within(summary).getByRole("link", { name: question }));
+      expect(document.activeElement).toBe(field);
+    }
     answer(/What inspired you/, "Bread.");
     answer(/working on right now/, "A bakery.");
     answer(/most proud of/, "The starter.");
