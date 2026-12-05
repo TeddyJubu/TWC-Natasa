@@ -156,4 +156,50 @@ describe("the booking flow (audit A-38)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
     expect(document.activeElement).toBe(screen.getByLabelText(/Your name/));
   });
+
+  it("a booking on its way stays the only one, even after another day and time are picked meanwhile", async () => {
+    await open("UTC");
+    fireEvent.click(times()[0]);
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    const fetcher = vi.fn(() => new Promise<Response>(() => undefined));
+    vi.stubGlobal("fetch", fetcher);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".grid-cols-7 button:not([disabled])")!);
+    expect(screen.queryByLabelText(/Your name/)).toBeNull();
+    fireEvent.click(times()[1]);
+    const button = screen.getByRole("button", { name: "Booking…" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.submit(screen.getByRole("form", { name: "Your details" }));
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an extra-emails box as typed, comma and all, across a taken time", async () => {
+    const withCc: PublicEventType = { ...type, fields: [{ slug: "cc", type: "multiemail", label: "Also notify", required: false, placeholder: null, options: [] }] };
+    zone.now = "UTC";
+    slotsFn.mockReset();
+    slotsFn.mockResolvedValue({ [todayIn("UTC")]: later("UTC", 0) });
+    renderWithQueries(<BookingFlow type={withCc} />);
+    await waitFor(() => expect(document.querySelector(".grid-cols-7 button:not([disabled])")).toBeTruthy());
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".grid-cols-7 button:not([disabled])")!);
+    fireEvent.click(times()[0]);
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    fireEvent.change(screen.getByLabelText("Also notify"), { target: { value: "one@example.com," } });
+    posts.push(Response.json({ error: "That time was just taken.", code: "SLOT_TAKEN" }, { status: 409 }));
+    stubBooking();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
+    await screen.findByText("That time was just taken. Please pick another.");
+    fireEvent.click(times()[1]);
+    expect((screen.getByLabelText("Also notify") as HTMLInputElement).value).toBe("one@example.com,");
+  });
+
+  it("puts focus on an unanswered required choice too", () => {
+    const withChoice: PublicEventType = { ...type, fields: [{ slug: "size", type: "radio", label: "Table size", required: true, placeholder: null, options: ["Two", "Four"] }] };
+    renderWithQueries(<BookingForm type={withChoice} start="2026-12-01T15:00:00.000Z" timeZone="UTC" onBooked={() => undefined} onSlotTaken={() => undefined} />);
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Two" }));
+  });
 });
