@@ -146,6 +146,20 @@ smoke() {
     "$APP/api/contact" || true)" == 204 ]] || { echo "POST /api/contact did not answer 204"; return 1; }
 }
 
+# After a failed smoke, with the ERR trap off: back to $previous, if there is one. Each step is guarded, so whatever
+# happens here the commit is still marked failed and the email goes out (fail). A crash loop may have used up the
+# unit's start limit (50-alert.conf), which would refuse the restart: reset it first.
+switch_back() {
+  [[ -n $previous ]] || return 0
+  if switch "$previous"; then
+    systemctl reset-failed twc-natasa.service || true
+    systemctl restart twc-natasa.service || true
+    if back="$(smoke)"; then rolled_back=1; else echo "the previous release failed its smoke too: $back" >&2; fi
+  else
+    echo "switching the link back to $previous failed" >&2
+  fi
+}
+
 # The checkout stays on main for the hand-run scripts and Eve, which run from it (README).
 git merge --ff-only "origin/$BRANCH"
 readable "$REPO"
@@ -163,6 +177,10 @@ if [[ "$(readlink "$RELEASES/current" || true)" == "$release" ]]; then
   systemctl restart twc-natasa.service
   if problem="$(smoke)"; then echo "$remote_sha" > "$DEPLOYED_SHA_FILE"; echo "deployed $remote_sha"; exit 0; fi
   trap - ERR
+  echo "smoke failed: $problem" >&2
+  # Back to the newest other release, if one is left.
+  previous="$(ls -1dt "$RELEASES"/*/ 2>/dev/null | sed 's|/$||' | grep -E '/[0-9a-f]{40}$' | grep -vxF "$release" | head -n 1 || true)"
+  switch_back
   fail "smoke ($problem)"
   exit 1
 fi
@@ -223,16 +241,6 @@ fi
 trap - ERR
 echo "smoke failed: $problem" >&2
 systemctl --no-pager --full status twc-natasa.service >&2 || true
-# Each step is guarded: whatever happens here, the commit is marked failed and the email goes out (fail, below).
-# A crash loop may have used up the unit's start limit (50-alert.conf), which would refuse the restart: reset it.
-if [[ -n $previous ]]; then
-  if switch "$previous"; then
-    systemctl reset-failed twc-natasa.service || true
-    systemctl restart twc-natasa.service || true
-    if back="$(smoke)"; then rolled_back=1; else echo "the previous release failed its smoke too: $back" >&2; fi
-  else
-    echo "switching the link back to $previous failed" >&2
-  fi
-fi
+switch_back
 fail "smoke ($problem)"
 exit 1

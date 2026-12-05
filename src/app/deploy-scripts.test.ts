@@ -360,7 +360,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   it("never rebuilds the linked release: restarts and smokes it, and records it only when it passes", () => {
     let go = deploy({ curl: "printf 503" });
     live(SHA, ["app-live.js"]);
-    // A first release that failed its smoke, with failed-sha cleared by hand: still down, so not recorded.
+    // Already linked with no deployed-sha record, and its smoke still fails: not recorded.
     let r = go();
     expect(r.status).toBe(1);
     expect(r.out).toContain(`${SHA} is already the current release`);
@@ -377,6 +377,18 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(r.status).toBe(0);
     expect(state("deployed-sha")).toBe(SHA);
     expect(assets(SHA)).toEqual(["app-live.js"]);
+  });
+
+  it("switches an already-linked release that fails its smoke back to the newest other release", () => {
+    const go = deploy({ curl: [`if readlink ${join(dir, "releases/current")} | grep -q ${SHA}; then case "$*" in *healthz*) printf 503; exit 0 ;; esac; fi`, SITE].join("\n") });
+    mkdirSync(join(dir, "releases", OLD), { recursive: true });
+    live(SHA, ["app-live.js"]);
+    const r = go();
+    expect(r.status).toBe(1);
+    expect(current()).toBe(join(dir, "releases", OLD));
+    expect(log("alert")).toContain(`The site was switched back to the previous release, ${OLD}, and restarted; it answers again.`);
+    expect(releases()).toEqual(["current", OLD]);
+    expect(state("deployed-sha")).toBeNull();
   });
 
   it("removes a release whose gate failed", () => {
