@@ -135,7 +135,9 @@
 .twc-cal__num { display: inline-grid; min-width: 26px; height: 26px; place-items: center; margin-bottom: 4px; font: 400 22px/1 var(--font-serif); }
 .twc-cal__num.is-today { border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); }
 /* A chip is one line (MAX_PILLS in calendar.tsx counts lines): small, bold, cut with an ellipsis, its colour from .twc-kind */
-.twc-cal .twc-e { display: block; overflow: hidden; margin-top: 2px; padding: 3px 6px; font-size: 11px; font-weight: 600; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+.twc-cal .twc-e { display: flex; overflow: hidden; margin-top: 2px; padding: 3px 6px; font-size: 11px; font-weight: 600; line-height: 1.3; white-space: nowrap; text-decoration: none; }
+.twc-cal .twc-e__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.twc-cal .twc-e__kind { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .twc-cal .twc-e:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 1px; }
 .twc-cal__more { margin-top: 2px; border: 0; padding: 0; background: none; color: inherit; font: 600 11px var(--font-sans); text-decoration: underline; cursor: pointer; }
 @media (max-width: 600px) { .twc-cal td { height: 64px; padding: 4px; } .twc-cal th { padding: 6px 4px; } .twc-cal__num { font-size: 18px; } }

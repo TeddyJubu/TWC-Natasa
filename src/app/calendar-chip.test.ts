@@ -19,8 +19,13 @@ function declarations(selector: string): Record<string, string> {
 describe("the month grid's event chip (.twc-cal .twc-e)", () => {
   const chip = declarations(".twc-cal .twc-e");
 
-  it("is one line, cut with an ellipsis, so two chips and a \"more\" fit a day", () => {
-    expect(chip).toMatchObject({ display: "block", overflow: "hidden", "white-space": "nowrap", "text-overflow": "ellipsis" });
+  it("is one line, its title cut with an ellipsis, so two chips and a \"more\" fit a day", () => {
+    expect(chip).toMatchObject({ display: "flex", overflow: "hidden", "white-space": "nowrap" });
+    expect(declarations(".twc-cal .twc-e__title")).toMatchObject({ "min-width": "0", overflow: "hidden", "text-overflow": "ellipsis" });
+  });
+
+  it("keeps a stone chip's category name in view: the title gives way first, the name only past 60%", () => {
+    expect(declarations(".twc-cal .twc-e__kind")).toMatchObject({ flex: "none", "max-width": "60%", overflow: "hidden", "text-overflow": "ellipsis" });
   });
 
   it("is set small and bold, with room around the words for its colour", () => {
