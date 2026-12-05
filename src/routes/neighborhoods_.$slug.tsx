@@ -3,6 +3,8 @@ import { Link, createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { MemberDialog, cn, initials, memberDialogActionClass, type MemberProfile } from "@/index";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { LoadFailedPage } from "@/app/layout/StatusPages";
+import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { Icon, JoinButton } from "@/app/layout/twc";
 import { directoryQuery, memberSlug, viewerQuery } from "@/features/members/queries";
 import { eventsQuery } from "@/features/events/queries";
@@ -16,12 +18,13 @@ import { breadcrumbLd, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/s
 
 export const Route = createFileRoute("/neighborhoods_/$slug")({
   // Unknown or inactive slugs are a real 404. No member data: her neighbors are members-only, loaded in the browser.
-  loader: async ({ context, params }) => {
+  loader: ({ context, params }) => loaded(async () => {
     const hood = (await fetchNeighborhoods(context.queryClient)).find((n) => n.slug === params.slug && n.active);
     if (!hood) throw notFound();
     return { hood };
-  },
-  head: ({ loaderData }) => {
+  }),
+  head: ({ loaderData: outcome }) => {
+    const loaderData = outcome && !loadFailed(outcome) ? outcome : undefined;
     const name = loaderData?.hood.name;
     const title = `${name ?? "Neighborhood"} — The Women’s Collective`;
     const description = `The Women’s Collective in ${name ?? "your neighborhood"}: one corner of our constellation, with events close to home.`;
@@ -38,6 +41,7 @@ export const Route = createFileRoute("/neighborhoods_/$slug")({
         { property: "og:type", content: "website" },
         { name: "twitter:card", content: "summary_large_image" },
         ...canonical.meta,
+        ...(loadFailed(outcome) ? [{ name: "robots", content: "noindex" }] : []), // a failed load is never indexed
       ],
       links: canonical.links,
       scripts: site && path && name
@@ -45,13 +49,18 @@ export const Route = createFileRoute("/neighborhoods_/$slug")({
         : [],
     };
   },
-  component: NeighborhoodPage,
+  component: NeighborhoodRoute,
 });
 
 const MAX_EVENTS = 3;
 
+/** The page, or the line that says it couldn't load (audit A-44). */
+function NeighborhoodRoute() {
+  return loadFailed(Route.useLoaderData()) ? <LoadFailedPage /> : <NeighborhoodPage />;
+}
+
 function NeighborhoodPage() {
-  const { hood } = Route.useLoaderData();
+  const { hood } = loadedData(Route.useLoaderData());
   const [open, setOpen] = React.useState<MemberProfile | null>(null);
   const openSlug = open ? memberSlug(open) : undefined;
   const colored = hasColor(hood.color);

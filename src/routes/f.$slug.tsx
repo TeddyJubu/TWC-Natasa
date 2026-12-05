@@ -1,6 +1,7 @@
 import { createFileRoute, notFound, redirect, useNavigate } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
-import { StatusPage } from "@/app/layout/StatusPages";
+import { LoadFailedPage, StatusPage } from "@/app/layout/StatusPages";
+import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { doopSyncScripts } from "@/app/doop-sync";
 import { CustomForm } from "@/features/forms/CustomForm";
 import { openFormFn } from "@/features/forms/fns";
@@ -11,23 +12,28 @@ import { paragraphs } from "@/features/forms/schema";
  * (OPS-425), a closed form shows its closed words (OPS-241), and an unknown name is the site's 404.
  */
 export const Route = createFileRoute("/f/$slug")({
-  loader: async ({ params }) => {
+  loader: ({ params }) => loaded(async () => {
     const form = await openFormFn({ data: { slug: params.slug } });
     if (!form) throw notFound();
     if (form.moved) throw redirect({ to: "/f/$slug", params: { slug: form.slug }, statusCode: 301 });
     return form;
-  },
+  }),
   head: ({ loaderData }) => ({
     // ponytail: every form is noindex until the CRM's "listed" switch (and the /forms list, OPS-426) is rebuilt.
-    meta: [{ title: `${loaderData?.name ?? "Page not found"} — The Women’s Collective` }, { name: "robots", content: "noindex" }],
+    meta: [{ title: `${loadFailed(loaderData) ? "That page didn’t load" : (loaderData?.name ?? "Page not found")} — The Women’s Collective` }, { name: "robots", content: "noindex" }],
     // Design sync, only in a VITE_DOOP_SYNC=true build (src/app/doop-sync.ts); the CSP allows its origin only then.
     scripts: doopSyncScripts(),
   }),
-  component: FormPage,
+  component: FormRoute,
 });
 
+/** The page, or the line that says it couldn't load (audit A-44). */
+function FormRoute() {
+  return loadFailed(Route.useLoaderData()) ? <LoadFailedPage /> : <FormPage />;
+}
+
 function FormPage() {
-  const form = Route.useLoaderData();
+  const form = loadedData(Route.useLoaderData());
   const navigate = useNavigate();
   if (form.closed) {
     const [first = "", ...rest] = paragraphs(form.closed);
