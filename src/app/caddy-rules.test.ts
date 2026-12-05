@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
 import { describe, expect, it } from "vitest";
 
 // deploy/caddy/ holds copies of the rules pasted into the server's shared Caddyfile (O-8: A-02, A-05, A-40, A-59), so a
@@ -6,6 +7,12 @@ import { describe, expect, it } from "vitest";
 const read = (name: string) => readFileSync(`deploy/caddy/${name}`, "utf8");
 const lines = (text: string) => text.split("\n").filter((line) => line.trim() && !line.startsWith("#"));
 const readme = readFileSync("README.md", "utf8");
+const CLOUDFLARE_2026_12_05 = [
+  "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18",
+  "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+  "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+  "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+];
 
 describe("the app's block admits only Cloudflare", () => {
   const rule = lines(read("app-cloudflare-only.caddy"));
@@ -15,14 +22,20 @@ describe("the app's block admits only Cloudflare", () => {
     expect(rule).toEqual([expect.stringMatching(/^\t@direct not remote_ip /), "\trespond @direct 403"]);
   });
 
-  it("lists every range once, each a well-formed v4 or v6 block, with both families present", () => {
-    const v4 = ranges.filter((r) => /^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(r));
-    const v6 = ranges.filter((r) => /^[0-9a-f:]+::\/\d{2,3}$/.test(r));
+  it("is exactly Cloudflare's published list as read on 2026-12-05: none missing, none added", () => {
+    // https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6. When Cloudflare changes the list,
+    // change this, the rule file and the server's block together.
+    expect([...ranges].sort()).toEqual([...CLOUDFLARE_2026_12_05].sort());
     expect(new Set(ranges).size).toBe(ranges.length);
-    expect(v4.length + v6.length).toBe(ranges.length);
-    expect(v4.length).toBeGreaterThan(0);
-    expect(v6.length).toBeGreaterThan(0);
-    for (const r of v4) expect(r.split("/")[0].split(".").every((o) => Number(o) <= 255)).toBe(true);
+  });
+
+  it("writes every range as a valid block: each address parses, each prefix fits its family", () => {
+    for (const r of ranges) {
+      const [address, bits] = r.split("/");
+      const family = isIP(address);
+      expect(family, r).not.toBe(0);
+      expect(/^\d{1,3}$/.test(bits) && Number(bits) >= 8 && Number(bits) <= (family === 4 ? 32 : 128), r).toBe(true);
+    }
   });
 
   it("never admits a private or loopback range, which would let a direct request through", () => {
