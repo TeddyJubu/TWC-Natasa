@@ -1,12 +1,13 @@
 // Server-only: the bridge between the admin's browser, the Eve service and the app. Three rules hold here:
 // every call acts as a real admin (requireAdmin), the model can only *propose* a change, and only that admin's own
 // signed-in request can run it.
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
-import type { DB } from "@/server/db";
+import { tx, type DB } from "@/server/db";
 import { AccessError, requireAdmin, type Actor } from "@/server/guard";
 import { checkSize, HttpError, publicError, rateLimit, respond } from "@/server/request";
 import { isObject } from "@/server/validate";
+import { refuseOtherKeys, type EveCard } from "./cards.server";
 import { EVE_OPERATIONS, type EveOperation } from "./catalog.server";
 
 const ISSUER = "twc-app";
@@ -98,11 +99,17 @@ const operation = (name: unknown, kind: EveOperation["kind"]): EveOperation => {
 export const eveCatalog = () => Object.entries(EVE_OPERATIONS).map(([name, { kind, area, label, input, notifies, destructive }]) =>
   ({ name, kind, area, label, input, ...(notifies ? { notifies } : {}), ...(destructive ? { destructive } : {}) }));
 
-export function propose({ db, actor }: Ctx, name: unknown, input: unknown, now = Date.now()): { proposalId: string; status: "waiting_for_admin" } {
-  const me = requireAdmin(db, actor);
-  operation(name, "write").check?.(input);
+/**
+ * Stores a change for the admin to confirm. One that can't be put on a card is refused here instead: a key the
+ * operation doesn't take, input its own check refuses, or a target that isn't there.
+ */
+export async function propose(c: Ctx, name: unknown, input: unknown, now = Date.now()): Promise<{ proposalId: string; status: "waiting_for_admin" }> {
+  const { db } = c;
+  const me = requireAdmin(db, c.actor);
+  const op = operation(name, "write");
   const text = JSON.stringify(input ?? {});
   if (text.length > MAX_INPUT) throw new AccessError("That change is too large.", 400);
+  await cardOf(c, op, input ?? {});
   const id = randomUUID();
   db.prepare("insert into eve_proposals (id, actor_id, operation, input, expires_at) values (?, ?, ?, ?, ?)")
     .run(id, me.id, name as string, text, new Date(now + PROPOSAL_MS).toISOString());
@@ -111,49 +118,76 @@ export function propose({ db, actor }: Ctx, name: unknown, input: unknown, now =
 
 type ProposalRow = { id: string; operation: string; input: string; expires_at: string };
 
-/** Who a change is about, read from the database rather than from anything the model wrote. */
-function subjectOf(db: DB, input: Record<string, unknown>): string | null {
-  for (const key of ["id", "member_id", "memberId", "applicationId"]) {
-    const id = input[key];
-    if (typeof id !== "string") continue;
-    const row = (db.prepare("select full_name as name from profiles where id = ?").get(id)
-      ?? db.prepare("select full_name || ' <' || email || '>' as name from applications where id = ?").get(id)) as { name: string } | undefined;
-    if (row?.name) return row.name;
-  }
-  return null;
+/** What a write's input may be: an object of only the keys it takes, that passes its own check. */
+function checkInput(op: EveOperation, input: unknown): Record<string, unknown> {
+  if (!isObject(input)) throw new AccessError("Invalid request.", 400);
+  op.check?.(input);
+  refuseOtherKeys(input, op.keys ?? []);
+  return input;
 }
+/**
+ * The confirm card for one change, read from the database and the calendar by its operation (cards.server.ts). A write
+ * that only touches the database is run first and rolled back, so a change it would refuse has no card.
+ */
+async function cardOf(c: Ctx, op: EveOperation, input: unknown): Promise<EveCard> {
+  const checked = checkInput(op, input);
+  if (!op.describe) throw new AccessError("That request wasn’t found.", 404);
+  if (op.rehearse) {
+    tx(c.db, () => {
+      const result = op.run(c, checked);
+      if (result instanceof Promise) {
+        result.catch(() => undefined);
+        throw new Error("A write that isn’t synchronous can’t be rehearsed.");
+      }
+      return null;
+    }, "rollback");
+  }
+  return op.describe(c, checked);
+}
+/** What a card says, as one value: Confirm sends it back, so the change runs only if it would still say the same. */
+const seenOf = (card: EveCard) => createHash("sha256").update(JSON.stringify([card.target, card.rows, card.emails, card.notes])).digest("hex").slice(0, 32);
+export const CARD_CHANGED = "What this change would do is no longer what its card said. Read the card again, then confirm.";
+/** Thrown by a write that was handed a different card than the one confirmed, before it wrote anything. */
+class CardChanged extends Error {}
 
-const displayValue = (value: unknown) => {
-  const text = typeof value === "string" ? value : JSON.stringify(value);
-  return text.length > 400 ? `${text.slice(0, 400)}…` : text;
-};
-/** One row per field; an event's own fields (and where its RSVPs go) get theirs, so no long text can push one out of sight. */
-const displayFields = (input: Record<string, unknown>, prefix = ""): { key: string; value: string }[] =>
-  Object.entries(input).filter(([, v]) => v !== undefined).flatMap(([k, v]) => {
-    const key = prefix + k;
-    return isObject(v) && (key === "event" || key === "event.rsvp") ? displayFields(v, `${key}.`) : [{ key, value: displayValue(v) }];
-  });
+export type ProposalCard = {
+  id: string; label: string; area: string; notifies: boolean; destructive: boolean; expiresAt: string;
+  /** Names what this card says; Confirm sends it back. Empty for a card with a problem. */
+  seen: string;
+  /** Set when the change can no longer be described (its target is gone, the calendar is down): it can only be cancelled. */
+  problem?: string;
+} & EveCard;
 
-/** This admin's waiting changes, described from the stored operation and input (never the model's own summary). */
-export function listProposals({ db, actor }: Ctx, now = Date.now()) {
-  const me = requireAdmin(db, actor);
+/** This admin's waiting changes, each described from the stored operation and input (never the model's own summary). */
+export async function listProposals(c: Ctx, now = Date.now()): Promise<ProposalCard[]> {
+  const { db } = c;
+  const me = requireAdmin(db, c.actor);
   const iso = new Date(now).toISOString();
   db.prepare("update eve_proposals set status = 'expired', input = '{}', decided_at = ? where actor_id = ? and status = 'pending' and expires_at <= ?").run(iso, me.id, iso);
   const rows = db.prepare("select id, operation, input, expires_at from eve_proposals where actor_id = ? and status = 'pending' order by created_at").all(me.id) as ProposalRow[];
-  return rows.flatMap((row) => {
+  // Side by side: a card that waits on the calendar doesn't hold up the others.
+  const cards = await Promise.all(rows.map(async (row): Promise<ProposalCard | null> => {
     const op = Object.hasOwn(EVE_OPERATIONS, row.operation) ? EVE_OPERATIONS[row.operation] : undefined;
-    if (!op) return [];
-    const input = JSON.parse(row.input) as unknown;
-    const fields = isObject(input) ? displayFields(input) : [];
-    return [{
-      id: row.id, label: op.label, area: op.area, notifies: !!op.notifies, destructive: !!op.destructive,
-      subject: isObject(input) ? subjectOf(db, input) : null, fields, expiresAt: row.expires_at,
-    }];
-  });
+    if (!op || op.kind !== "write") return null;
+    const head = { id: row.id, label: op.label, area: op.area, notifies: !!op.notifies, destructive: !!op.destructive, expiresAt: row.expires_at };
+    try {
+      const card = await cardOf(c, op, JSON.parse(row.input));
+      return { ...head, ...card, seen: seenOf(card) };
+    } catch (error) {
+      return { ...head, target: null, rows: [], emails: null, notes: [], seen: "", problem: publicError(error).message.slice(0, 300) };
+    }
+  }));
+  return cards.filter((card) => card !== null);
 }
 
-/** Runs or cancels one waiting change. Claiming the row first means a double click can't run it twice. */
-export async function decideProposal(c: Ctx, id: unknown, decision: unknown, now = Date.now()): Promise<{ ok: boolean; label: string; error?: string; result?: unknown }> {
+/**
+ * Runs or cancels one waiting change. Claiming the row first means a double click can't run it twice. A confirm names
+ * the card it was shown (`seen`): the card is read again, and if it can't be, or no longer says the same (a guest
+ * answered, someone else changed the row), nothing runs and the change waits for her to read it again. A write that
+ * reads its facts once more after an `await` (a cancel reads who is on the event) puts them to the same card through
+ * `agreed`, before it writes.
+ */
+export async function decideProposal(c: Ctx, id: unknown, decision: unknown, seen?: unknown, now = Date.now()): Promise<{ ok: boolean; label: string; error?: string; result?: unknown }> {
   const me = requireAdmin(c.db, c.actor);
   if (typeof id !== "string" || id.length > 64) throw new AccessError("That request wasn’t found.", 404);
   if (decision !== "confirm" && decision !== "cancel") throw new AccessError("Choose confirm or cancel.", 400);
@@ -168,14 +202,34 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, now
     .run(next, iso, id, me.id, iso);
   if (!claimed.changes) throw new AccessError("That request expired or was already handled.", 409);
   if (decision === "cancel") return { ok: false, label: op.label };
-  try {
-    const result = await op.run(c, JSON.parse(row.input));
-    c.db.prepare("update eve_proposals set status = 'done', input = '{}' where id = ?").run(id);
-    return { ok: true, label: op.label, ...(op.revealResult ? { result } : {}) };
-  } catch (error) {
+  const failed = (error: unknown) => {
     const message = publicError(error).message.slice(0, 300);
     c.db.prepare("update eve_proposals set status = 'failed', input = '{}', error = ? where id = ?").run(message, id);
     return { ok: false, label: op.label, error: message };
+  };
+  // Nothing ran: the change goes back to waiting, where its card says what is the matter and it can be cancelled.
+  const refused = (message: string) => {
+    c.db.prepare("update eve_proposals set status = 'pending', decided_at = null where id = ? and status = 'running'").run(id);
+    return new AccessError(message, 409);
+  };
+  let input: unknown;
+  let current: string;
+  try {
+    input = JSON.parse(row.input);
+    current = seenOf(await cardOf(c, op, input));
+  } catch (error) {
+    throw refused(`This change can’t be confirmed: ${publicError(error).message.slice(0, 300)}`);
+  }
+  if (current !== seen) throw refused(CARD_CHANGED);
+  try {
+    const result = await op.run(c, checkInput(op, input), (card) => {
+      if (seenOf(card) !== seen) throw new CardChanged();
+    });
+    c.db.prepare("update eve_proposals set status = 'done', input = '{}' where id = ?").run(id);
+    return { ok: true, label: op.label, ...(op.revealResult ? { result } : {}) };
+  } catch (error) {
+    if (error instanceof CardChanged) throw refused(CARD_CHANGED);
+    return failed(error);
   }
 }
 
