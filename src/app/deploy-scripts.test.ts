@@ -34,6 +34,25 @@ const fakeDocker = (dumpFails = false) => fake("docker", [
   '  *"pg_restore --list"*) grep -q PGDMP || exit 1; echo "215; 1259 16390 TABLE DATA public users cal" ;;',
   "esac",
 ].join("\n"));
+/** Fake age and age-keygen for the backup key: -e writes a header naming the recipient, then the file; -d needs the
+ * fixture key and that header. The key's own text decides, so a different key fails as age's would. */
+const AGE_KEY = "AGE-SECRET-KEY-FIXTURE";
+const AGE_HEADER = "age-encrypted-for age1fixture";
+const fakeAge = () => {
+  fake("age-keygen", `[ "$1" = -y ] && grep -qx ${AGE_KEY} "$2" && echo age1fixture`);
+  fake("age", [
+    "mode= out= key= recipient=",
+    'while [ $# -gt 1 ]; do case $1 in -e) mode=e; shift ;; -d) mode=d; shift ;; -r) recipient=$2; shift 2 ;; -i) key=$2; shift 2 ;; -o) out=$2; shift 2 ;; *) break ;; esac; done',
+    `if [ "$mode" = e ]; then [ "$recipient" = age1fixture ] || exit 1; { echo "${AGE_HEADER}"; cat "$1"; } > "$out"; exit 0; fi`,
+    `grep -qx ${AGE_KEY} "$key" && head -n 1 "$1" | grep -qx "${AGE_HEADER}" || { echo "age: error: no identity matched any of the recipients" >&2; exit 1; }`,
+    'tail -n +2 "$1" > "$out"',
+  ].join("\n"));
+};
+/** `file` encrypted the way the fake age does it, as `file.age`, and the plain file gone. */
+const encrypt = (file: string) => {
+  writeFileSync(`${file}.age`, Buffer.concat([Buffer.from(`${AGE_HEADER}\n`), readFileSync(file)]));
+  rmSync(file);
+};
 const log = (name: string) => (existsSync(join(dir, `${name}.log`)) ? readFileSync(join(dir, `${name}.log`), "utf8") : "");
 
 function run(script: string, args: string[], env: Record<string, string> = {}, input = "") {
@@ -646,10 +665,12 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     writeFileSync(join(data, "demo-cache/d.webp"), "d");
     fixtureDb(join(data, "twc.db"));
     writeFileSync(join(dir, "offsite.env"), "TWC_OFFSITE_BUCKET=bucket\n");
-    return { backups, env: { TWC_DATA_DIR: data, TWC_BACKUPS: backups, TWC_OFFSITE_ENV: join(dir, "offsite.env") } };
+    writeFileSync(join(dir, "backup.key"), `${AGE_KEY}\n`);
+    fakeAge();
+    return { backups, env: { TWC_DATA_DIR: data, TWC_BACKUPS: backups, TWC_OFFSITE_ENV: join(dir, "offsite.env"), TWC_BACKUP_KEY: join(dir, "backup.key") } };
   };
 
-  it("makes tonight's copies, then copies (never syncs) the last week off-site", () => {
+  it("makes tonight's copies, then copies (never syncs) the last week off-site, encrypted", () => {
     fake("rclone");
     fakeDocker();
     const { backups, env } = setup();
@@ -667,14 +688,29 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     expect(log("docker")).toContain("ARGS exec cal-postgres pg_dump -U cal -d cal -Fc");
     const call = log("rclone");
     expect(call).toMatch(/^ARGS copy \S+backups twcr2:bucket\/nightly /);
-    for (const flag of ["--immutable", "--checksum", "--s3-no-head", "--max-age 7d", "--include nightly-*.db", "--include uploads-*.tgz", "--include cal-*.dump"]) expect(call).toContain(flag);
+    for (const flag of ["--immutable", "--checksum", "--s3-no-head", "--max-age 7d", "--include nightly-*.db.age", "--include uploads-*.tgz.age", "--include cal-*.dump.age"]) expect(call).toContain(flag);
     expect(call).not.toMatch(/sync|delete|move/);
     expect(call).toMatch(/^ARGS check \S+backups twcr2:bucket\/nightly .*--one-way/m);
+    // Only the encrypted files leave the server: every include, in the copy and the check, names an .age file.
+    const includes = [...call.matchAll(/--include (\S+)/g)].map((m) => m[1]);
+    expect(includes).toHaveLength(6);
+    for (const pattern of includes) expect(pattern).toMatch(/\.age$/);
+    // Each encrypted file holds its plain file and carries its date.
+    for (const file of [db, tgz, join(backups, `cal-${today}.dump`)]) {
+      const sealed = readFileSync(`${file}.age`);
+      expect(sealed.subarray(0, AGE_HEADER.length).toString()).toBe(AGE_HEADER);
+      expect(sealed.subarray(AGE_HEADER.length + 1).equals(readFileSync(file))).toBe(true);
+      expect(statSync(`${file}.age`).mtimeMs).toBe(statSync(file).mtimeMs);
+    }
+    expect(log("age").match(/^ARGS -e -r age1fixture /gm)).toHaveLength(3);
 
-    // A rerun keeps tonight's files as they are and only retries the copy.
+    // A rerun keeps tonight's files, plain and encrypted, as they are and only retries the copy.
     const before = statSync(db).mtimeMs;
+    const sealed = statSync(`${db}.age`).ino;
     expect(run("twc-natasa-backup", [], env).status).toBe(0);
     expect(statSync(db).mtimeMs).toBe(before);
+    expect(statSync(`${db}.age`).ino).toBe(sealed);
+    expect(log("age").match(/^ARGS -e/gm)).toHaveLength(3);
     expect(log("rclone").match(/^ARGS copy/gm)).toHaveLength(2);
   });
 
@@ -691,6 +727,58 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     const missing = run("twc-natasa-backup", [], { ...env, TWC_OFFSITE_ENV: join(dir, "none.env") });
     expect(missing.status).toBe(1);
     expect(missing.out).toContain("off-site copy not set up");
+  });
+
+  it("sends nothing off-site without the backup key, and keeps the local copies", () => {
+    fake("rclone");
+    fakeDocker();
+    const { backups, env } = setup();
+    const r = run("twc-natasa-backup", [], { ...env, TWC_BACKUP_KEY: join(dir, "none.key") });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(`can't read the backup key ${join(dir, "none.key")}`);
+    expect(log("rclone")).toBe("");
+    expect(existsSync(join(backups, `nightly-${today}.db`))).toBe(true);
+    expect(readdirSync(backups).filter((f) => f.endsWith(".age"))).toEqual([]);
+  });
+
+  it("encrypts a missed night once, and expires an encrypted file with its plain one", () => {
+    fake("rclone");
+    fakeDocker();
+    const { backups, env } = setup();
+    const missed = join(backups, "nightly-20260101.db"), expired = join(backups, "cal-20250101.dump");
+    for (const [file, days] of [[missed, 3], [expired, 40]] as const) {
+      writeFileSync(file, "old");
+      const when = new Date(Date.now() - days * 86400_000);
+      utimesSync(file, when, when);
+      if (days > 30) { writeFileSync(`${file}.age`, "sealed"); utimesSync(`${file}.age`, when, when); }
+    }
+    expect(run("twc-natasa-backup", [], env).status).toBe(0);
+    expect(existsSync(`${missed}.age`)).toBe(true);
+    expect(existsSync(expired)).toBe(false);
+    expect(existsSync(`${expired}.age`)).toBe(false);
+  });
+
+  it("--key prints where the key is and its public half, and does nothing else", () => {
+    fake("rclone");
+    fakeDocker();
+    const { backups, env } = setup();
+    const r = run("twc-natasa-backup", ["--key"], env);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain(`backup key: ${join(dir, "backup.key")}`);
+    expect(r.out).toContain("public key: age1fixture");
+    expect(r.out).not.toContain(AGE_KEY);
+    expect(readdirSync(backups)).toEqual([]);
+    expect(log("rclone") + log("docker") + log("age")).toBe("");
+  });
+
+  it("--key fails, and says so, when the key can't be read", () => {
+    fake("rclone");
+    fakeDocker();
+    const { env } = setup();
+    const r = run("twc-natasa-backup", ["--key"], { ...env, TWC_BACKUP_KEY: join(dir, "none.key") });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain(`can't read the backup key ${join(dir, "none.key")}`);
+    expect(r.out).not.toContain("public key:");
   });
 
   it("still copies the app's backup off-site when Cal's dump fails, then exits non-zero", () => {
@@ -714,10 +802,16 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     const tgz = join(backups, `uploads-${today}.tgz`), db = join(backups, `nightly-${today}.db`);
     expect(spawnSync("tar", ["-C", env.TWC_DATA_DIR, "-czf", tgz, "uploads"]).status).toBe(0);
     writeFileSync(db, "old pair");
+    writeFileSync(`${tgz}.age`, "old sealed archive");
+    writeFileSync(`${db}.age`, "old sealed pair");
     expect(run("twc-natasa-backup", [], env).status).toBe(0);
     expect(spawnSync("tar", ["-tzf", tgz], { encoding: "utf8" }).stdout).toContain("roster/roster.json");
     expect(existsSync(`${tgz}.before-roster`)).toBe(true);
     expect(readFileSync(`${db}.before-roster`, "utf8")).toBe("old pair");
+    // The old encrypted pair goes aside with it, and the new pair is encrypted afresh: what goes off-site has the roster.
+    expect(readFileSync(`${tgz}.age.before-roster`, "utf8")).toBe("old sealed archive");
+    expect(readFileSync(`${db}.age.before-roster`, "utf8")).toBe("old sealed pair");
+    expect(readFileSync(`${tgz}.age`).subarray(AGE_HEADER.length + 1).equals(readFileSync(tgz))).toBe(true);
     expect(spawnSync("sqlite3", [db, "pragma quick_check"], { encoding: "utf8" }).stdout.trim()).toBe("ok");
   });
 
@@ -754,8 +848,55 @@ describe("twc-natasa-restore-drill", { timeout: 30_000 }, () => {
     if (cal) writeFileSync(join(from, `cal-${day}.dump`), "PGDMP fixture");
     return from;
   };
-  const drill = (from: string, scratch: string) =>
-    run("twc-natasa-restore-drill", ["--from", from, scratch], { TWC_MIGRATIONS: MIGRATIONS, TWC_LIVE_DATA_DIR: join(dir, "live") });
+  const drill = (from: string, scratch: string, key = join(dir, "backup.key")) =>
+    run("twc-natasa-restore-drill", ["--from", from, scratch], { TWC_MIGRATIONS: MIGRATIONS, TWC_LIVE_DATA_DIR: join(dir, "live"), TWC_BACKUP_KEY: key });
+  beforeEach(() => {
+    fakeAge();
+    writeFileSync(join(dir, "backup.key"), `${AGE_KEY}\n`);
+  });
+  /** The copy as the off-site bucket holds it: every file encrypted. */
+  const sealed = (from = copy()) => {
+    for (const f of readdirSync(from)) encrypt(join(from, f));
+    return from;
+  };
+
+  it("decrypts the off-site copy with the backup key, and fails without it or with another", () => {
+    const r = drill(sealed(), join(dir, "scratch"));
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain(`ok   nightly-${today}.db.age decrypts`);
+    expect(r.out).toContain(`ok   uploads-${today}.tgz.age decrypts`);
+    expect(r.out).toContain(`ok   cal-${today}.dump.age decrypts`);
+    expect(r.out).toContain("ok   1 admin account(s)");
+    expect(r.out).toContain("PASS restore drill");
+    expect(readdirSync(join(dir, "scratch/download")).sort()).toEqual([`cal-${today}.dump`, `nightly-${today}.db`, `uploads-${today}.tgz`]);
+
+    const noKey = drill(sealed(), join(dir, "scratch2"), join(dir, "none.key"));
+    expect(noKey.status).toBe(1);
+    expect(noKey.out).toContain("can't read the backup key");
+
+    writeFileSync(join(dir, "other.key"), "AGE-SECRET-KEY-OTHER\n");
+    const other = drill(sealed(), join(dir, "scratch3"), join(dir, "other.key"));
+    expect(other.status).toBe(1);
+    expect(other.out).toContain(`.age doesn't decrypt with ${join(dir, "other.key")}`);
+  });
+
+  it("downloads only the newest night's encrypted files from R2", () => {
+    const bucket = sealed();
+    writeFileSync(join(bucket, "nightly-20200101.db.age"), "older");
+    writeFileSync(join(dir, "offsite.env"), "TWC_OFFSITE_BUCKET=bucket\n");
+    fake("rclone", [
+      'case "$1" in',
+      `  lsf) ls -1 "${bucket}" | grep '^nightly-.*\\.db\\.age$' ;;`,
+      `  copy) for f in "${bucket}"/*-${today}.*.age; do cp "$f" "$3"/; done ;;`,
+      "esac",
+    ].join("\n"));
+    const r = run("twc-natasa-restore-drill", [join(dir, "scratch")], { TWC_MIGRATIONS: MIGRATIONS, TWC_LIVE_DATA_DIR: join(dir, "live"), TWC_BACKUP_KEY: join(dir, "backup.key"), TWC_OFFSITE_ENV: join(dir, "offsite.env") });
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("PASS restore drill");
+    const calls = log("rclone");
+    expect(calls).toContain("ARGS lsf twcr2:bucket/nightly --include nightly-*.db.age");
+    expect(calls).toContain(`--include nightly-${today}.db.age --include uploads-${today}.tgz.age --include cal-${today}.dump.age`);
+  });
 
   it("restores the newest copy into the scratch DATA_DIR and checks it", () => {
     const r = drill(copy(), join(dir, "scratch"));
