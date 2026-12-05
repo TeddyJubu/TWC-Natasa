@@ -766,9 +766,18 @@ describe("slots and booking", () => {
     await listPublicEvents(plain.db, {});
     const lists = () => calls.filter((c) => c.url.searchParams.has("period")).length;
     const read = lists();
-    for (let day = 0; day < 520; day++) await getSlots({ eventTypeId: 7, start: future(day + 1), end: future(day + 2), timeZone: "UTC" });
+    const days = Array.from({ length: 520 }, (_, day) => ({ eventTypeId: 7, start: future(day + 1), end: future(day + 2), timeZone: "UTC" }));
+    const slotsAt = (day: number) => days[day];
+    const slotReads = () => calls.filter((c) => c.url.pathname.endsWith("/slots")).length;
+    for (let day = 0; day < 520; day++) await getSlots(slotsAt(day));
     await listPublicEvents(plain.db, {});
     expect(lists()).toBe(read);
+    // The oldest open times went (read from Cal again); the newest stayed.
+    const before = slotReads();
+    await getSlots(slotsAt(519));
+    expect(slotReads()).toBe(before);
+    await getSlots(slotsAt(0));
+    expect(slotReads()).toBe(before + 1);
   });
   it("a time Cal just called taken is read again, not served from the cache", async () => {
     let taken = false;
