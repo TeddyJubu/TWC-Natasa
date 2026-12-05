@@ -1,7 +1,7 @@
 // The real-router suite's harness (src/app/router/): the app's own router (getRouter) and route tree in jsdom, with
 // every server function a page calls answered by the test, and the browser's other requests by \`server.fetch\`.
 // Route tests elsewhere stub the router (src/test/dom.tsx); this one is for what only the router shows: loaders,
-// guards, search validation, merged head tags and how often a page mounts.
+// guards, search validation, merged head tags and whether a held navigation tears a page down or draws it twice.
 //
 // In a test file, answer a feature's functions by name:
 //   vi.mock("@/features/forms-state/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
