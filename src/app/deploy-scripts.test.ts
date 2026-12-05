@@ -186,8 +186,8 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   const releases = () => readdirSync(join(dir, "releases")).sort();
   const current = () => readlinkSync(join(dir, "releases/current"));
   const assets = (sha: string) => readdirSync(join(dir, "releases", sha, "dist/client/assets")).sort();
-  /** A release already live: its own build, and the file list the deploy keeps beside it. */
-  const live = (sha: string, own: string[], carried: Record<string, Date> = {}) => {
+  /** A release already live: its own build, the file list the deploy keeps beside it, and (when `good`) its line in good-releases. */
+  const live = (sha: string, own: string[], carried: Record<string, Date> = {}, { good = true } = {}) => {
     const folder = join(dir, "releases", sha, "dist/client/assets");
     mkdirSync(folder, { recursive: true });
     for (const f of own) writeFileSync(join(folder, f), "own");
@@ -198,7 +198,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     for (const f of own) utimesSync(join(folder, f), new Date(2026, 0, 1), new Date(2026, 0, 1));
     writeFileSync(join(dir, "releases", sha, "dist/client/.release-assets"), own.join("\n") + "\n");
     symlinkSync(join(dir, "releases", sha), join(dir, "releases/current"));
-    appendFileSync(join(dir, "state/good-releases"), `${sha}\n`);
+    if (good) appendFileSync(join(dir, "state/good-releases"), `${sha}\n`);
   };
 
   it("runs with every command that could change the machine faked", () => {
@@ -361,7 +361,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
 
   it("never rebuilds the linked release: restarts and smokes it, and records it only when it passes", () => {
     let go = deploy({ curl: "printf 503" });
-    live(SHA, ["app-live.js"]);
+    live(SHA, ["app-live.js"], {}, { good: false });
     // Already linked with no deployed-sha record, and its smoke still fails: not recorded.
     let r = go();
     expect(r.status).toBe(1);
@@ -385,7 +385,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     const go = deploy({ curl: [`if readlink ${join(dir, "releases/current")} | grep -q ${SHA}; then case "$*" in *healthz*) printf 503; exit 0 ;; esac; fi`, SITE].join("\n") });
     mkdirSync(join(dir, "releases", OLD), { recursive: true });
     writeFileSync(join(dir, "state/good-releases"), `${OLD}\n`);
-    live(SHA, ["app-live.js"]);
+    live(SHA, ["app-live.js"], {}, { good: false });
     const r = go();
     expect(r.status).toBe(1);
     expect(current()).toBe(join(dir, "releases", OLD));
@@ -418,6 +418,26 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(go().status).toBe(0);
     expect(readFileSync(join(dir, "state/good-releases"), "utf8")).toBe(`${OLD}\n${SHA}\n`);
     expect(releases()).toEqual([SHA, "current", OLD]);
+  });
+
+  it("goes back to the release an admin switched to by hand, not the newer good one she left", () => {
+    const NEWER = "c".repeat(40);
+    const go = deploy({ curl: [`if readlink ${join(dir, "releases/current")} | grep -q ${SHA}; then case "$*" in *healthz*) printf 503; exit 0 ;; esac; fi`, SITE].join("\n") });
+    live(OLD, ["app-old.js"]);
+    mkdirSync(join(dir, "releases", NEWER), { recursive: true });
+    appendFileSync(join(dir, "state/good-releases"), `${NEWER}\n`);
+    expect(go().status).toBe(1);
+    expect(current()).toBe(join(dir, "releases", OLD));
+  });
+
+  it("keeps the serving release and one good one besides it while it builds, even when the gate then fails", () => {
+    const NEWER = "c".repeat(40);
+    const go = deploy({ bun: '[ "$2" = test ] && exit 1; exit 0' });
+    mkdirSync(join(dir, "releases", OLD), { recursive: true });
+    writeFileSync(join(dir, "state/good-releases"), `${OLD}\n`);
+    live(NEWER, ["app-new.js"]);
+    expect(go().status).toBe(1);
+    expect(releases()).toEqual([NEWER, "current", OLD]);
   });
 
   it("removes a release whose gate failed", () => {

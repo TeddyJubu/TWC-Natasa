@@ -164,14 +164,22 @@ switch_back() {
   fi
 }
 
-# The newest release that passed its smoke and is still on disk, other than this commit's; empty if none.
-last_good() {
+# The newest release that passed its smoke and is still on disk, other than the folders named; empty if none.
+good_except() {
   local sha
   [[ -s $GOOD ]] || return 0
   while read -r sha; do
-    if [[ $sha != "$remote_sha" && -d $RELEASES/$sha ]]; then echo "$RELEASES/$sha"; return 0; fi
+    if [[ -d $RELEASES/$sha ]] && ! printf '%s\n' "$@" | grep -qxF "$RELEASES/$sha"; then echo "$RELEASES/$sha"; return 0; fi
   done < <(awk '{ line[NR] = $0 } END { for (i = NR; i > 0; i--) print line[i] }' "$GOOD")
   return 0
+}
+# Where a failed smoke goes back to: the release that was serving, when it once passed its own smoke (also after a
+# switch by hand), else the newest one that did.
+rollback_target() {
+  local serving
+  serving="$(readlink "$RELEASES/current" || true)"
+  if [[ -n $serving && $serving != "$release" && -s $GOOD ]] && grep -qxF "${serving##*/}" "$GOOD"; then echo "$serving"; return 0; fi
+  good_except "$release"
 }
 # Removes every release folder but the ones named (the running one is always among them).
 keep_only() {
@@ -204,7 +212,7 @@ if [[ "$(readlink "$RELEASES/current" || true)" == "$release" ]]; then
   restarted=1
   systemctl reset-failed twc-natasa.service || true
   systemctl restart twc-natasa.service
-  previous="$(last_good)"
+  previous="$(rollback_target)"
   if problem="$(smoke)"; then passed; exit 0; fi
   trap - ERR
   echo "smoke failed: $problem" >&2
@@ -212,10 +220,12 @@ if [[ "$(readlink "$RELEASES/current" || true)" == "$release" ]]; then
   fail "smoke ($problem)"
   exit 1
 fi
-# Room for the build: only the running release and the last good one stay (a failed release kept for a hand start
-# goes now), and nothing of an older attempt at this commit.
-previous="$(last_good)"
-keep_only "$(readlink "$RELEASES/current" || true)" "$previous"
+# Room for the build: the running release and one good release besides it stay, for a switch back by hand even if
+# this build fails its gate (a failed release kept for a start by hand goes now), and nothing of an older attempt at
+# this commit.
+serving="$(readlink "$RELEASES/current" || true)"
+keep_only "$serving" "$(good_except "$serving" "$release")"
+previous="$(rollback_target)"
 rm -rf "$release"; git worktree prune
 git worktree add --detach "$release" "$remote_sha"
 cd "$release"
