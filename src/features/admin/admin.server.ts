@@ -151,7 +151,7 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
  * Sets a profile's status directly. Approve, decline and undo-decline (back to pending) also give her newest
  * application the same decision (0004 / CRM-069), recorded as this admin. Approving prefills blank profile fields
  * from that application (private draft; visibility stays off). Undo-decline does not prefill.
- * Applications and an imported record under her verified address are linked to her first (claimForAccount).
+ * It claims nothing: an application she sent signed out is linked at her next sign-in, or by deciding on it.
  * Returns that newest application's id (null when she has none), for the welcome email.
  */
 export function setMemberStatus({ db, actor }: Ctx, input: unknown): string | null {
@@ -160,15 +160,11 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown): string | nu
   const id = str(input.id, "member", 64);
   const status = oneOf(input.status, STATUSES, "status");
   return tx(db, () => {
-    const before = (db.prepare("select status from profiles where id = ?").get(id) as { status: string } | undefined)?.status;
-    // Her unlinked rows first (audit A-08), so the newest application below is found even when she sent it signed
-    // out. The claim may move a pending profile; the admin's decision is still the change from what she saw.
-    claimForAccount(db, id);
-    const changed = before !== undefined && before !== status;
-    if (changed) {
-      db.prepare("update profiles set status = ? where id = ?").run(status, id);
-      logAction(db, me.id, status, { member_id: id });
-    }
+    // No claim here (audit A-08 is claimed before an application decision, at sign-in and after an import): a decision
+    // on her acts on what the admin sees, so the status saved is the one she chose, the decline email goes where its
+    // preview said, and an application the admin never looked at is never approved, or copied into her profile, by it.
+    const changed = db.prepare("update profiles set status = ? where id = ? and status is not ?").run(status, id, status).changes > 0;
+    if (changed) logAction(db, me.id, status, { member_id: id });
     const app = db.prepare("select id from applications where user_id = ? order by created_at desc, id desc limit 1").get(id) as { id: string } | undefined;
     if (changed && app) {
       db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, app.id, status);

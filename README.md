@@ -140,7 +140,7 @@ depend on who acts (see `0001_init.sql`).
 ### Linking rows to accounts
 
 An application or an imported member record belongs to the verified account with the same address. The app links
-them when the account is made or verified, before an admin decides on one, at each sign-in and after an import
+them when the account is made or verified, before an admin decides on the application, at each sign-in and after an import
 (`claimForAccount` in `src/features/members/claim.ts`). Rows that were left unlinked before that existed are linked
 at the member's next sign-in; `scripts/claim-accounts.ts` does it for everyone at once. It prints counts only, never a
 name or an address, and writes nothing without `--apply`. A pending profile becomes approved only where an admin's

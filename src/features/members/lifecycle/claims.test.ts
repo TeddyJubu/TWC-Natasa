@@ -45,13 +45,26 @@ describe("an application sent signed out by someone who already has an account",
     expect(w.member(vera)).toBe("pending");
   });
 
-  it("approving her in All members finds it: it is approved with her, and returned for the welcome", () => {
+  it("a decision on her in All members claims nothing: it acts on what the admin sees, and her sign-in links it", () => {
     const vera = w.signUp("vera@lifecycle.test");
     const application = w.apply("vera@lifecycle.test");
 
-    expect(w.decideMember(vera, "approved")).toBe(application);
+    // Anyone can send an application under her address; a decision on her never approves one nobody looked at.
+    expect(w.decideMember(vera, "approved")).toBeNull();
     expect(w.member(vera)).toBe("approved");
-    expect(w.application(application)).toMatchObject({ status: "approved", user_id: vera });
+    expect(w.application(application)).toMatchObject({ status: "pending", user_id: null });
+    w.signIn(vera);
+    expect(w.application(application)).toMatchObject({ status: "pending", user_id: vera });
+  });
+
+  it("the status an admin chooses for her is the one saved, whatever her unlinked rows say", () => {
+    const vera = w.signUp("vera@lifecycle.test");
+    decidedBefore(w.apply("vera@lifecycle.test"), "approved");
+
+    w.decideMember(vera, "pending");
+    expect(w.member(vera)).toBe("pending");
+    w.decideMember(vera, "declined");
+    expect(w.member(vera)).toBe("declined");
   });
 
   it("is hers when she is already a member: it can't be declined or approved, and she stays approved", () => {
@@ -64,15 +77,6 @@ describe("an application sent signed out by someone who already has an account",
     expect(w.member(vera)).toBe("approved");
     // The link is kept through the refusal, so the page shows whose application it is.
     expect(w.application(again)).toMatchObject({ status: "pending", user_id: vera, reviewed_at: null });
-  });
-
-  it("an admin's decision in All members is recorded even when the claim had already moved her", () => {
-    const vera = w.signUp("vera@lifecycle.test");
-    decidedBefore(w.apply("vera@lifecycle.test"), "approved");
-
-    w.decideMember(vera, "declined");
-    expect(w.member(vera)).toBe("declined");
-    expect(w.db.prepare("select action from admin_actions where member_id = ?").all(vera)).toEqual([{ action: "declined" }]);
   });
 
   it("an unverified account is given nothing: the application stays unlinked until she confirms her email", () => {
