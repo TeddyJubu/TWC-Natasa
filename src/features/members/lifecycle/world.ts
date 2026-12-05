@@ -54,7 +54,7 @@ export function world() {
     /** The repair script (scripts/claim-accounts.ts): a dry run unless told to apply. */
     repair: ({ apply = false } = {}) => claimAll(db, { dryRun: !apply }),
     /** The imported record under an address: the account it is linked to, or null. */
-    importedOwner: (email: string) => get<{ user_id: string | null }>("select user_id from legacy_members where email = ?", email).user_id,
+    importedOwner: (email: string) => get<{ user_id: string | null } | undefined>("select user_id from legacy_members where email = lower(?)", email)?.user_id ?? null,
     profile: (id: string) => get<{ status: Status; business: string; member_since: string | null }>("select status, business, member_since from profiles where id = ?", id),
     member: (id: string) => get<{ status: Status }>("select status from profiles where id = ?", id).status,
     application: (id: string) => get<{ status: Status; user_id: string | null; reviewed_at: string | null }>("select status, user_id, reviewed_at from applications where id = ?", id),
