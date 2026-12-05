@@ -5,14 +5,25 @@
 # cal-YYYYMMDD.dump (pg_dump -Fc of Cal's database, through the cal-postgres container's own local socket, so no
 # password is read here; kept only once pg_restore --list reads it). Left out of DATA_DIR: demo-cache/ (seed-demo.ts
 # downloads it again; it goes at launch). A failed Cal dump doesn't stop the app's copies or the off-site copy; the
-# script still exits non-zero. Then off the VPS: `rclone copy` of the last 7 days of all three to
+# script still exits non-zero. Then off the VPS, encrypted: each of the last 7 days' files is encrypted once with age
+# to the key in /etc/twc-natasa/backup.key (root-only, on this server only, outside everything backed up) as
+# <file>.age, kept beside it with its date until both expire, and never made again (age's output differs on every run,
+# so a remade file would no longer match the one R2 holds). `rclone copy` of only those .age files to
 # R2 (twcr2:<bucket>/nightly/), which never deletes anything here or there; R2's bucket lock keeps each object 30 days
 # and its lifecycle rule removes it after 31 (README "Backup"). Credentials: only /etc/twc-natasa/offsite.env.
 # Any failure exits non-zero, so OnFailure= emails the admins (twc-natasa-alert@.service).
+#   twc-natasa-backup --key   prints where the backup key is and its public half, and does nothing else.
 set -Eeuo pipefail
 
 readonly DATA=${TWC_DATA_DIR:-/var/lib/twc-natasa/data} BACKUPS=${TWC_BACKUPS:-/var/backups/twc-natasa}
 readonly OFFSITE_ENV=${TWC_OFFSITE_ENV:-/etc/twc-natasa/offsite.env} CAL_CONTAINER=${TWC_CAL_CONTAINER:-cal-postgres}
+readonly KEY=${TWC_BACKUP_KEY:-/etc/twc-natasa/backup.key}
+if [[ ${1:-} == --key ]]; then
+  echo "backup key: $KEY (root-only; without a copy elsewhere, a lost server loses every off-site backup)"
+  recipient=$(age-keygen -y "$KEY") || { echo "can't read the backup key $KEY" >&2; exit 1; }
+  echo "public key: $recipient"
+  exit 0
+fi
 trap 'echo "backup FAILED at: $BASH_COMMAND" >&2' ERR
 umask 077
 
@@ -22,10 +33,11 @@ day=$(date -u +%Y%m%d)
 db="$BACKUPS/nightly-$day.db" uploads="$BACKUPS/uploads-$day.tgz"
 
 # Today's pair from the unit before this one (no roster, never sent off-site) is set aside, database and archive
-# together, so the pair made now matches. grep reads the whole listing, so tar never dies on a closed pipe.
+# together and their encrypted copies with them, so the pair made now matches and is encrypted afresh. grep reads the whole listing, so tar never dies on a closed pipe.
 if [[ -e $uploads && -e $DATA/roster/roster.json ]] && ! tar -tzf "$uploads" | grep -x 'roster/roster.json' > /dev/null; then
   mv "$uploads" "$uploads.before-roster"
   [[ -e $db ]] && mv "$db" "$db.before-roster"
+  for f in "$uploads" "$db"; do if [[ -e $f.age ]]; then mv "$f.age" "$f.age.before-roster"; fi; done
 fi
 # One of each a day: a rerun (after a failed off-site copy) retries only the copy, so an uploaded file never changes.
 if [[ ! -e $db ]]; then
@@ -52,12 +64,23 @@ dump_cal() {
 cal_ok=1
 dump_cal || { cal_ok=; rm -f "$cal.tmp"; echo "Cal database dump FAILED ($CAL_CONTAINER); the app's backup goes on" >&2; }
 
-find "$BACKUPS" -maxdepth 1 \( -name 'nightly-*.db' -o -name 'uploads-*.tgz' -o -name '*.before-roster' -o -name 'cal-*.dump' \) -mtime +30 -delete
+find "$BACKUPS" -maxdepth 1 \( -name 'nightly-*.db' -o -name 'uploads-*.tgz' -o -name '*.before-roster' -o -name 'cal-*.dump' -o -name '*.age' \) -mtime +30 -delete
 echo "local backup: $db, $uploads${cal_ok:+, $cal}"
 
 [[ -r $OFFSITE_ENV ]] || { echo "off-site copy not set up: can't read $OFFSITE_ENV" >&2; exit 1; }
 set -a; . "$OFFSITE_ENV"; set +a
 : "${TWC_OFFSITE_BUCKET:?TWC_OFFSITE_BUCKET is missing from $OFFSITE_ENV}"
+[[ -r $KEY ]] || { echo "off-site copy not set up: can't read the backup key $KEY" >&2; exit 1; }
+recipient=$(age-keygen -y "$KEY")
+# Each file once: an .age that exists is never made again, and it takes its file's date, so the 7 days below and the
+# 30-day expiry above treat the two alike.
+while IFS= read -r -d '' file; do
+  [[ -e $file.age ]] && continue
+  age -e -r "$recipient" -o "$file.age.tmp" "$file"
+  touch -r "$file" "$file.age.tmp"
+  mv "$file.age.tmp" "$file.age"
+done < <(find "$BACKUPS" -maxdepth 1 \( -name 'nightly-*.db' -o -name 'uploads-*.tgz' -o -name 'cal-*.dump' \) -mtime -7 -print0)
+
 # copy, never sync: nothing is deleted. --immutable fails on a changed file instead of overwriting it; --checksum
 # compares content, not times; --max-age 7d catches up missed nights without re-sending what R2 has expired.
 # --s3-no-head: on a locked bucket R2 answers rclone's check after each upload (HEAD ?versionId=) with 501 Not
@@ -65,10 +88,10 @@ set -a; . "$OFFSITE_ENV"; set +a
 # file's size and MD5 with R2's copy instead (the listing's ETag, or for a multipart upload the MD5 rclone stored in
 # its metadata, read by a plain HEAD, which R2 does answer), whatever rclone version the VPS has.
 rclone copy "$BACKUPS" "twcr2:$TWC_OFFSITE_BUCKET/nightly" \
-  --include 'nightly-*.db' --include 'uploads-*.tgz' --include 'cal-*.dump' --max-age 7d \
+  --include 'nightly-*.db.age' --include 'uploads-*.tgz.age' --include 'cal-*.dump.age' --max-age 7d \
   --checksum --immutable --s3-no-check-bucket --s3-no-head --retries 3 --stats-one-line --stats 0 -v
 rclone check "$BACKUPS" "twcr2:$TWC_OFFSITE_BUCKET/nightly" \
-  --include 'nightly-*.db' --include 'uploads-*.tgz' --include 'cal-*.dump' --max-age 7d \
+  --include 'nightly-*.db.age' --include 'uploads-*.tgz.age' --include 'cal-*.dump.age' --max-age 7d \
   --one-way --s3-no-check-bucket
 echo "off-site copy: twcr2:$TWC_OFFSITE_BUCKET/nightly is up to date"
 [[ -n $cal_ok ]] || { echo "backup FAILED: no Cal database dump tonight" >&2; exit 1; }
