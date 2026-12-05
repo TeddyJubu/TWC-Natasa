@@ -203,7 +203,7 @@ function AuthPage() {
           <form onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
             {!signedUp && (
               <>
-                {mode === "signup" && field("name", "Full name", { autoComplete: "name" })}
+                {mode === "signup" && field("name", "Full name", { autoComplete: "name", maxLength: 120 })}
                 {field("email", "Email", { type: "email", autoComplete: "email" })}
                 {mode !== "forgot" && field(
                   "password", "Password",
