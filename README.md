@@ -217,6 +217,11 @@ While `SITE_PIN` is set in `app.env`, every request — pages, `/api`, `/media`,
 holding a hash of the PIN for 30 days and returns the visitor to the page she asked for (so emailed links still work
 after the PIN). Only the icons, `/healthz` and the forms are open: `/join`, `/review`, `/contact`, `/partnerships`, `/spotlight`, `/f/*`, sign-in, what they post to and the six server functions they call, plus the members' calendar feed `/api/calendar/*`, which calendar apps fetch without a cookie and whose token is checked on every fetch (`src/server/pin-open.ts`). Changing the PIN signs everyone out of the preview; removing
 it (and restarting `twc-natasa.service`) opens the site. The PIN lives only in `app.env`: this repository is public.
+
+Before the PIN, or anything else, reads a path, `server.mjs` refuses one that is not written the way the router reads
+it (`src/server/canonical.ts`): a doubled slash, a `..`, an encoded dot or slash, or a trailing encoded space, as in
+`/f/..%20`, gets a plain `400 Bad request.` A browser never sends such a path for a link on this site; a hand-typed
+`/join//` now gets the 400 where it used to be forwarded to `/join` (a single trailing slash still is).
 **Before removing it, remove the demo members** (below): they share one known password, so the moment the PIN is
 gone anyone could sign in as one and read the members-only directory.
 
@@ -457,9 +462,9 @@ still shows on admin pages and says Eve isn't set up; nothing else changes. To t
 3. `mkdir -p /opt/twc-natasa/eve/.eve && chown -R www-data /opt/twc-natasa/eve/.eve`, install `deploy/eve/twc-eve.service`,
    enable it, and restart `twc-natasa.service`.
 
-The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself (Eve calls
-`http://172.18.0.1:8788` from the host, so it arrives from that same address); Caddy's container, and so everyone on
-the internet, gets a 404. To check after a deploy, on the server:
+The app answers Eve's own route, `/api/eve-tools`, only to a caller on the server itself: a peer whose address is on
+one of the server's own interfaces (Eve calls `http://172.18.0.1:8788` from the host and arrives from the host's public
+address, which is the server's own); Caddy's container, any other container, and so everyone on the internet, gets a 404. To check after a deploy, on the server:
 `curl -s -o /dev/null -w '%{http_code}\n' -X POST http://172.18.0.1:8788/api/eve-tools` prints `401` (the route
 answered: no token), and the same against `https://new.thewomenscollective.club/api/eve-tools` from anywhere prints
 `404`. If Eve reports "The app answered 404", the first command tells whether this is why.
@@ -613,13 +618,14 @@ Admins can't be created from the app; the first one is added by hand, once:
 
 ## CI
 
-`.github/workflows/check.yml` runs on pull requests and on every push, `main` included (each commit on `main` keeps its
-own result): `bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
+`.github/workflows/check.yml` runs on pull requests and on every push to `main` (each commit on `main` keeps its own
+result); a branch is checked through its pull request only, so the required check "typecheck, lint, test, build" runs
+once per head and no cancelled duplicate blocks the merge: `bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
 
 The built-server suite (`bun run test:built`, `test-built/`) starts the build the way production runs it
 (`node server.mjs`, `NODE_ENV=production`, a scratch `DATA_DIR`, random secrets) and checks over HTTP what the unit tests
 cannot see: the middleware order, the security headers on pages, static files and refusals, the nonce on every inline
-script, the PIN gate open and closed, the CSRF check, a public server function at its fixed id, a sign-up into a
+script, the refusal of a path the router would read differently, the PIN gate open and closed, the CSRF check, a public server function at its fixed id, a sign-up into a
 freshly migrated database, and `/media`. It runs after the build, so it is not part of `bun run test` and the server's
 deploy does not run it. A defect the audit found and a later task fixes is written as an expected failure (`it.fails`);
 the fix turns it into a plain test.
