@@ -6,12 +6,15 @@
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { AccessError } from "@/server/guard";
+import { tx } from "@/server/db";
 import { bad, isObject } from "@/server/validate";
 import { LOGGED_ACTION_KINDS, validateNeighborhood } from "@/features/admin/format";
 import * as cal from "@/features/cal/cal.server";
 import { formatRange } from "@/features/cal/time";
 import { checkEvent, checkEventType, checkRsvp, RSVP_PLACE_NAME, type CheckResult, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
 import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
+import { saveAdminForm } from "@/features/forms/forms.server";
+import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
 
 /** One value on a card. `before` is what is stored now; without it the value is new. */
 export type CardRow = { label: string; before?: string; after: string };
@@ -80,7 +83,18 @@ function applicationRow(db: DB, id: string): Application {
   return row;
 }
 const newestApplication = (db: DB, memberId: string) =>
-  db.prepare("select full_name as name, email from applications where user_id = ? order by created_at desc, id desc limit 1").get(memberId) as { name: string; email: string } | undefined;
+  db.prepare("select id, full_name as name, email from applications where user_id = ? order by created_at desc, id desc limit 1").get(memberId) as { id: string; name: string; email: string } | undefined;
+/**
+ * What prefillProfileFromApplication does once `approving` is approved: nothing for a profile that has had its draft,
+ * otherwise her blank fields from her newest approved application, which need not be the one being approved.
+ */
+function draftSource(db: DB, userId: string, approving: string): "this" | "another" | null {
+  const profile = db.prepare("select application_draft_at as at from profiles where id = ?").get(userId) as { at: string | null } | undefined;
+  if (!profile || profile.at) return null;
+  const source = db.prepare("select id from applications where user_id = ? and (status = 'approved' or id = ?) order by created_at desc, id desc limit 1").get(userId, approving) as { id: string } | undefined;
+  return source ? (source.id === approving ? "this" : "another") : null;
+}
+const DRAFT = "Her profile’s blank fields are filled from";
 const memberLabel = (m: Member) => `Member: ${who(m.name, m.email)}`;
 const applicationLabel = (a: Application) => `Application from ${who(a.name, a.email)}`;
 
@@ -158,11 +172,14 @@ export const CARDS = {
   review_application: {
     keys: ["id", "status"],
     describe: ({ db }, i) => {
-      const a = applicationRow(db, idOf(i.id, "application"));
+      const id = idOf(i.id, "application");
+      const a = applicationRow(db, id);
       const status = statusOf(i.status);
+      const approved = a.status !== status && status === "approved" && a.user_id ? draftSource(db, a.user_id, id) : null;
       return card(applicationLabel(a), [{ label: "Status", before: a.status, after: status }], { notes: [
         a.status === status ? "It already has this status: nothing changes." : NO_EMAIL,
-        a.status !== status && status === "approved" && a.user_id && "Her profile’s blank fields are filled from this application, as a private draft.",
+        approved === "this" && `${DRAFT} this application, as a private draft.`,
+        approved === "another" && `${DRAFT} her newest approved application, not this one, as a private draft.`,
       ] });
     },
   },
@@ -172,9 +189,12 @@ export const CARDS = {
       const id = idOf(i.id, "member");
       const m = memberRow(db, id);
       const status = statusOf(i.status);
+      const changed = m.status !== status;
+      const newest = newestApplication(db, id);
       return card(memberLabel(m), [{ label: "Status", before: m.status, after: status }], { notes: [
         m.status === status ? "She already has this status: nothing changes." : NO_EMAIL,
-        m.status !== status && newestApplication(db, id) && "Her newest application gets the same decision.",
+        changed && newest && "Her newest application gets the same decision.",
+        changed && status === "approved" && newest && draftSource(db, id, newest.id) && `${DRAFT} her newest application, as a private draft.`,
       ] });
     },
   },
@@ -378,13 +398,13 @@ export const CARDS = {
       const event = await cal.adminEvent(c, lookup);
       const mine = (await cal.adminRsvps(c, lookup)).find((x) => x.email.trim().toLowerCase() === r.email.trim().toLowerCase());
       return card(eventLabel(event), [
-        { label: "Guest", after: who(r.name, r.email) },
+        row("Guest", mine && mine.name.trim() !== r.name && who(mine.name, mine.email), who(r.name, r.email)),
         row("Answer", mine && ANSWER[mine.status], ANSWER[r.status]),
         row("Plus-ones", mine && String(mine.plusOnes), String(r.plusOnes ?? 0)),
-        ...(r.note ? [{ label: "Note", after: r.note }] : []),
+        ...(mine?.note || r.note ? [row("Note", mine && (mine.note || "None"), r.note || "None")] : []),
         ...business(i),
       ], { notes: [
-        mine ? "She has already answered: this replaces her answer." : "She hasn’t answered yet.",
+        mine ? "She has already answered: this replaces her whole answer, her note and plus-ones included." : "She hasn’t answered yet.",
         event.rsvp && `RSVPs for this event are on ${RSVP_PLACE_NAME[event.rsvp.place]}: this will be refused.`,
         r.status === "GOING" && "Going takes her off the waitlist.",
         "If this frees a place while people are waiting, the admins are emailed.",
@@ -422,11 +442,14 @@ export const CARDS = {
   },
   save_form: {
     keys: ["name", "slug", "intro", "thanks", "closed_message", "open", "one_per_email", "opens_at", "closes_at", "max_responses", "confirm", "questions"],
-    describe: (_c, i) => {
-      if (!text(i.name)) throw bad("name");
-      if (!Array.isArray(i.questions)) throw bad("questions");
+    describe: (c, i) => {
+      // The save itself, kept from the database: whatever it refuses (a taken web address, a question type it doesn't
+      // know, a closing time before the opening one) gets no card.
+      tx(c.db, () => { saveAdminForm(c, { ...i, id: undefined }); }, "rollback");
+      const questions = checkQuestions(i.questions);
       const said = (label: string, value: unknown): CardRow[] => (text(value) ? [{ label, after: text(value) }] : []);
       const limit = i.max_responses === undefined || i.max_responses === null || i.max_responses === "" ? "No limit" : String(i.max_responses);
+      const address = questions.find((q) => q.type === "email");
       return card(null, [
         { label: "Name", after: text(i.name) },
         { label: "Web address", after: `/f/${text(i.slug)}` },
@@ -437,12 +460,18 @@ export const CARDS = {
         { label: "Closes", after: text(i.closes_at) || "No set time" },
         { label: "Answer limit", after: limit },
         ...said("Intro", i.intro), ...said("Thank-you words", i.thanks), ...said("Closed message", i.closed_message),
-        ...i.questions.map((q: unknown, n: number): CardRow => {
-          const question = isObject(q) ? q : {};
-          const choices = Array.isArray(question.choices) ? question.choices.map((choice: unknown) => text(isObject(choice) ? choice.label : choice)).filter(Boolean) : [];
-          return { label: `Question ${n + 1}`, after: `${text(question.label)} (${[text(question.type), question.required === true ? "required" : "optional"].join(", ")})${choices.length ? `: ${choices.join(" / ")}` : ""}` };
+        ...questions.flatMap((q: Question, n: number): CardRow[] => {
+          const choices = choicesOf(q).map((choice) => choice.label);
+          return [
+            { label: `Question ${n + 1}`, after: `${q.label} (${q.type}, ${q.required ? "required" : "optional"})${choices.length ? `: ${choices.join(" / ")}` : ""}` },
+            ...(q.help ? [{ label: `Question ${n + 1}, help`, after: q.help }] : []),
+          ];
         }),
-      ], { emails: i.confirm === true ? "Everyone who answers it: a confirmation that names the form" : null });
+      ], {
+        // submitResponse writes to the address in the form's first email question, and to nobody without one.
+        emails: i.confirm === true && address ? `Everyone who ${address.required ? "answers it" : `gives an address in “${address.label}”`}: a confirmation that names the form` : null,
+        notes: [i.confirm === true && !address && "It asks for a confirmation email but has no email question, so nobody is sent one."],
+      });
     },
   },
   set_form_open: {

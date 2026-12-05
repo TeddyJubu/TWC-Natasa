@@ -10,6 +10,7 @@ import { adminFormResponses, deleteAdminForm, saveAdminForm, setFormOpen } from 
 import { adminReviews, markReviewDone, mintReviewLink, reviewLinkStates, revokeReviewLink } from "@/features/member-links/member-links.server";
 import { adminSpotlights } from "@/features/member-links/spotlight.server";
 import { declineAndEmail } from "@/features/admin/decline-email.server";
+import { QUESTION_TYPES } from "@/features/forms/schema";
 import { AccessError } from "@/server/guard";
 import { isObject, str } from "@/server/validate";
 import { CARDS, type CardSpec } from "./cards.server";
@@ -56,7 +57,7 @@ const STATUS = `"pending" | "approved" | "declined"`;
 const BUSINESS = `business?: string`;
 const LOGGED = `kind: "headshot_invite" | "headshot_booked" | "headshot_done" | "email_sent" | "call" | "meeting" | "other", actionDate: "YYYY-MM-DD", note?: string`;
 const EVENT = `{ title, slug?, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, location, capacity: number|null, visibility: "link" | "members" | "public", showAttendees: boolean, rsvp?: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null } (null or left out = on this site) }`;
-const QUESTION = `{ key: lower_snake, type, label, required?, help?, choices?: [{ value, label }] }`;
+const QUESTION = `{ key: lower_snake, type: ${QUESTION_TYPES.map((type) => `"${type}"`).join(" | ")}, label, required?, help?, choices?: [{ value: lower_snake, label }] (dropdown, radio and checkboxes need choices) }`;
 
 const OPERATIONS: Record<string, EveOperation> = {
   // People

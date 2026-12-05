@@ -62,7 +62,7 @@ beforeEach(() => {
     if (url.pathname.includes("event-types")) return ok([{ id: 7, slug: "intro-call", title: "Intro call", description: "A first chat", lengthInMinutes: 30, seats: { seatsPerTimeSlot: 4, showAttendeeInfo: true, showAvailabilityCount: true } }]);
     if (url.pathname.endsWith("/rsvps")) return ok([
       { uid: "r1", name: "Ana Diaz", email: "Ana@X.test", status: "GOING", plusOnes: 1, note: null, createdAt: "", updatedAt: "" },
-      { uid: "r2", name: "Bea", email: "bea@x.test", status: "MAYBE", plusOnes: 0, note: null, createdAt: "", updatedAt: "" },
+      { uid: "r2", name: "Bea", email: "bea@x.test", status: "MAYBE", plusOnes: 0, note: "Nut allergy", createdAt: "", updatedAt: "" },
       { uid: "r3", name: "Cy", email: "cy@x.test", status: "NOT_GOING", plusOnes: 0, note: null, createdAt: "", updatedAt: "" },
     ]);
     if (url.pathname.endsWith("/nope")) return new Response("{}", { status: 404 });
@@ -90,6 +90,30 @@ describe("people", () => {
       notes: ["No email is sent by this change.", "Her newest application gets the same decision."],
     });
     expect((await cardFor("set_member_status", { id: ROSA, status: "approved" })).notes).toEqual(["She already has this status: nothing changes."]);
+  });
+
+  it("an approval promises the profile draft only when the write makes one, and names where it comes from", async () => {
+    const approve = async () => (await cardFor("review_application", { id: APP, status: "approved" })).notes;
+    expect((await cardFor("set_member_status", { id: PIA, status: "approved" })).notes).toEqual([
+      "No email is sent by this change.", "Her newest application gets the same decision.", "Her profile’s blank fields are filled from her newest application, as a private draft.",
+    ]);
+    // A newer application of hers that is already approved is the one the draft is read from.
+    db.prepare("insert into applications (id, user_id, email, full_name, answers, status, created_at) values ('10000000-0000-4000-8000-000000000002', ?, 'pia.again@x.test', 'Pia Again', '{}', 'approved', ?)").run(PIA, future(1));
+    expect(await approve()).toEqual(["No email is sent by this change.", "Her profile’s blank fields are filled from her newest approved application, not this one, as a private draft."]);
+    // The draft is made once: a profile that has had it gets nothing more, and the card says nothing of one.
+    db.prepare("update profiles set application_draft_at = ? where id = ?").run(future(0), PIA);
+    expect(await approve()).toEqual(["No email is sent by this change."]);
+    expect((await cardFor("set_member_status", { id: PIA, status: "approved" })).notes).toEqual(["No email is sent by this change.", "Her newest application gets the same decision."]);
+    // Both, as the approval itself then behaves.
+    const nameAfterApproval = () => {
+      EVE_OPERATIONS.review_application.run(ctx(), { id: APP, status: "approved" });
+      return (db.prepare("select full_name from profiles where id = ?").get(PIA) as { full_name: string }).full_name;
+    };
+    db.prepare("update profiles set full_name = '' where id = ?").run(PIA);
+    expect(nameAfterApproval()).toBe("");
+    db.prepare("update profiles set application_draft_at = null where id = ?").run(PIA);
+    db.prepare("update applications set status = 'pending' where id = ?").run(APP);
+    expect(nameAfterApproval()).toBe("Pia Again");
   });
 
   it("decline and email names the address the email really goes to", async () => {
@@ -221,8 +245,14 @@ describe("events and appointments", () => {
     expect(await cardFor("add_event_rsvp", { uid: "e1", rsvp: { name: "Ana Diaz", email: "ana@x.test", status: "NOT_GOING" } })).toMatchObject({
       target: expect.stringMatching(/^Supper club, /),
       rows: [{ label: "Guest", after: "Ana Diaz <ana@x.test>" }, { label: "Answer", before: "Going", after: "Can’t go" }, { label: "Plus-ones", before: "1", after: "0" }],
-      notes: ["She has already answered: this replaces her answer.", "If this frees a place while people are waiting, the admins are emailed."], notifies: true,
+      notes: ["She has already answered: this replaces her whole answer, her note and plus-ones included.", "If this frees a place while people are waiting, the admins are emailed."], notifies: true,
     });
+    // The calendar keeps only what is sent: an answer changed without her note loses it, and the card shows that.
+    expect((await cardFor("add_event_rsvp", { uid: "e1", rsvp: { name: "Beatrice", email: "bea@x.test", status: "GOING" } })).rows).toEqual([
+      { label: "Guest", before: "Bea <bea@x.test>", after: "Beatrice <bea@x.test>" }, { label: "Answer", before: "Maybe", after: "Going" }, { label: "Plus-ones", before: "0", after: "0" },
+      { label: "Note", before: "Nut allergy", after: "None" },
+    ]);
+    expect((await cardFor("add_event_rsvp", { uid: "e1", rsvp: { name: "Bea", email: "bea@x.test", status: "GOING", note: "Nut allergy" } })).rows[3]).toEqual({ label: "Note", before: "Nut allergy", after: "Nut allergy" });
     const fresh = await cardFor("add_event_rsvp", { uid: "e1", rsvp: { name: "New Guest", email: "new@x.test", status: "GOING", plusOnes: 2, note: "Vegetarian" } });
     expect(fresh.rows).toEqual([{ label: "Guest", after: "New Guest <new@x.test>" }, { label: "Answer", after: "Going" }, { label: "Plus-ones", after: "2" }, { label: "Note", after: "Vegetarian" }]);
     expect(fresh.notes).toEqual(["She hasn’t answered yet.", "Going takes her off the waitlist.", "If this frees a place while people are waiting, the admins are emailed."]);
@@ -255,13 +285,41 @@ describe("forms and the feed", () => {
     questions: [{ key: "name", type: "short", label: "Your name", required: true }, { key: "email", type: "email", label: "Email", required: true }],
   }).id;
 
-  it("a new form shows its questions and what its settings will be, with the defaults", async () => {
-    const shown = await cardFor("save_form", { name: "Coffee chat", slug: "coffee-chat", confirm: true, questions: [{ key: "pick", type: "choice", label: "Which day?", choices: [{ value: "a", label: "Monday" }, { value: "b", label: "Friday" }] }] });
+  it("a new form shows its questions with their help and what its settings will be, with the defaults", async () => {
+    const day = { key: "pick", type: "radio", label: "Which day?", help: "We meet at 8.", choices: [{ value: "a", label: "Monday" }, { value: "b", label: "Friday" }] };
+    const shown = await cardFor("save_form", { name: "Coffee chat", slug: "coffee-chat", confirm: true, questions: [day, { key: "sure", type: "yesno", label: "Sure?", required: true }] });
     expect(shown.rows).toEqual(expect.arrayContaining([
       { label: "Name", after: "Coffee chat" }, { label: "Web address", after: "/f/coffee-chat" }, { label: "Open", after: "Yes" }, { label: "Answer limit", after: "No limit" },
-      { label: "Question 1", after: "Which day? (choice, optional): Monday / Friday" },
+      { label: "Question 1", after: "Which day? (radio, optional): Monday / Friday" }, { label: "Question 1, help", after: "We meet at 8." },
+      { label: "Question 2", after: "Sure? (yesno, required): Yes / No" },
     ]));
-    expect(shown.emails).toBe("Everyone who answers it: a confirmation that names the form");
+    // Describing it stored nothing.
+    expect(db.prepare("select count(*) as n from custom_forms").get()).toEqual({ n: 0 });
+  });
+
+  it("a confirmation email is promised only to the people the form can write to", async () => {
+    const base = { name: "Poll", slug: "poll", confirm: true };
+    const anonymous = await cardFor("save_form", { ...base, questions: [{ key: "pick", type: "yesno", label: "Coming?" }] });
+    expect(anonymous).toMatchObject({ emails: null, notes: ["It asks for a confirmation email but has no email question, so nobody is sent one."] });
+    const optional = await cardFor("save_form", { ...base, questions: [{ key: "mail", type: "email", label: "Your email" }] });
+    expect(optional.emails).toBe("Everyone who gives an address in “Your email”: a confirmation that names the form");
+    const required = await cardFor("save_form", { ...base, questions: [{ key: "mail", type: "email", label: "Your email", required: true }] });
+    expect(required.emails).toBe("Everyone who answers it: a confirmation that names the form");
+    expect((await cardFor("save_form", { ...base, confirm: false, questions: [{ key: "mail", type: "email", label: "Your email" }] })).emails).toBeNull();
+  });
+
+  it("a new form the save would refuse gets no card", async () => {
+    const ask = (more: Record<string, unknown>) => propose(ctx(), "save_form", { name: "Coffee chat", slug: "coffee-chat", questions: [{ key: "name", type: "short", label: "Your name" }], ...more });
+    await expect(ask({ questions: [{ key: "pick", type: "choice", label: "Which day?", choices: [{ value: "a", label: "Monday" }] }] })).rejects.toThrow("Question 1 has an unknown type.");
+    await expect(ask({ questions: [{ key: "pick", type: "radio", label: "Which day?" }] })).rejects.toThrow(/needs 1 to 40 choices/);
+    await expect(ask({ opens_at: "2099-03-02T10:00:00.000Z", closes_at: "2099-03-01T10:00:00.000Z" })).rejects.toThrow("The closing time must come after the opening time.");
+    form();
+    await expect(ask({ slug: "supper-rsvp" })).rejects.toThrow("That slug is already taken.");
+    expect(await listProposals(ctx())).toEqual([]);
+    // One whose web address is taken while it waits can only be cancelled.
+    await ask({});
+    saveAdminForm(ctx(), { name: "Other", slug: "coffee-chat", questions: [{ key: "name", type: "short", label: "Your name" }] });
+    expect(await listProposals(ctx())).toMatchObject([{ problem: "That slug is already taken.", rows: [] }]);
   });
 
   it("opening, closing and deleting a form name it, with its answers", async () => {
