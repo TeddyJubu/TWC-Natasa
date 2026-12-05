@@ -186,7 +186,7 @@ export function lastRsvp(eventUid: string): LastRsvp | undefined {
  * What this device keeps for an event (her RSVP's uid, her last answer, her call link, her waitlist address) lasts
  * until the event ends: `keepUntil` records the end before anything is kept (nothing is kept when it can't be), the
  * event's own page refreshes it (`refreshKeep`, so a moved event keeps its answer), `forgetEndedRsvps` drops every
- * event past it, and `forgetRsvp` drops one event's at once ("Not you? Forget this device", or an event seen ended),
+ * event a week past it (`SWEEP_GRACE_MS`), and `forgetRsvp` drops one event's at once ("Not you? Forget this device", or an event seen ended),
  * so a shared device doesn't keep showing the last guest's name, address and link. What was kept before there was an
  * end to record is given `LEGACY_KEEP_MS` from the first sweep that finds it.
  */
@@ -240,7 +240,8 @@ export function forgetEndedRsvps(now = Date.now()) {
     for (const uid of events) {
       const kept = storage.getItem(endsKey(uid));
       if (kept === null) {
-        if (!keepUntil(uid, new Date(now + LEGACY_KEEP_MS).toISOString())) forgetRsvp(uid);
+        // A deadline, not an end: the sweep's week is taken off it, so it goes on the day it says.
+        if (!keepUntil(uid, new Date(now + LEGACY_KEEP_MS - SWEEP_GRACE_MS).toISOString())) forgetRsvp(uid);
         continue;
       }
       const ends = Date.parse(kept);

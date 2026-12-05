@@ -417,6 +417,18 @@ describe("a guest's answer on a shared device (audit A-34)", () => {
     expect(screen.queryByRole("button", { name: "Not you? Forget this device" })).toBeNull();
   });
 
+  it("forgotten in another tab, a waitlist editor left open there starts empty", async () => {
+    window.localStorage.setItem("twc-waitlist:evt1", "rosa@x.test");
+    renderWithQueries(<RsvpPanel event={{ ...event, goingCount: 10, spotsLeft: 0 }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change my RSVP" }));
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    window.localStorage.removeItem("twc-waitlist:evt1");
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key: "twc-waitlist:evt1", oldValue: "rosa@x.test", newValue: null })); });
+    expect((screen.getByLabelText(/Your name/) as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText(/Email/) as HTMLInputElement).value).toBe("");
+  });
+
   it("forgets an answer kept under an address with a colon in it", async () => {
     keep();
     window.localStorage.setItem("twc-rsvp:evt1:\"a:b\"@x.test", "r2");
@@ -427,11 +439,12 @@ describe("a guest's answer on a shared device (audit A-34)", () => {
 
   it("gives what was kept before an end was recorded 30 days from the first sweep, then drops it", () => {
     keep("legacy");
+    const first = Date.now();
     renderWithQueries(<RsvpPanel event={{ ...event, uid: "another" }} />);
-    const until = Date.parse(window.localStorage.getItem("twc-rsvp-ends:legacy")!);
-    expect(until - Date.now()).toBeGreaterThan(29 * 86_400_000);
     expect(kept("legacy")).toHaveLength(5);
-    forgetEndedRsvps(until + 7 * 86_400_000 + 1);
+    forgetEndedRsvps(first + 29 * 86_400_000);
+    expect(kept("legacy")).toHaveLength(5);
+    forgetEndedRsvps(first + 30 * 86_400_000 + 1000);
     expect(kept("legacy")).toEqual([]);
   });
 });

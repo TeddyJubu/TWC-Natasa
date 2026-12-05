@@ -347,6 +347,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
     // The one in hand stays while it is still right (also where storage is blocked and nothing could be kept).
     setJoin((now) => (now && (now.key === event.joinKey || ("at" in now && now.at === (event.joinKey ?? null))) ? now : storedLink({ uid: event.uid, joinKey: event.joinKey })));
   }, [event.uid, event.joinKey]);
+  const [resets, setResets] = React.useState(0);
   // Forgotten in another tab: this one lets go of what it shows too, and of any answer still on its way.
   React.useEffect(() => {
     const onStorage = (e: StorageEvent) => {
@@ -357,6 +358,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
       setWaiting(undefined);
       setJoin(undefined);
       setEditing(false);
+      setResets((n) => n + 1); // a form left open starts empty, not with what was typed into it
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -396,7 +398,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
           {memberHint && <p className="text-sm">Member? <Link to="/auth" className="twc-link">Log in</Link> to answer in one tap.</p>}
           {full && !saved && <p className="text-sm">This event is full. Join the waitlist, or say maybe.</p>}
           <RsvpForm
-            key={saved ? `${saved.email}-${saved.status}` : "new"} event={event} initial={saved} business={business}
+            key={`${saved ? `${saved.email}-${saved.status}` : "new"}-${resets}`} event={event} initial={saved} business={business}
             onSaved={(rsvp, message, given) => { setSaved(rsvp); setJoin(given && { ...given, at: event.joinKey ?? null }); setEditing(false); setAnnounce(message); setSent((n) => n + 1); }}
             onWaitlisted={(email) => { setWaiting(email); setEditing(false); setAnnounce(WAITLISTED); setSent((n) => n + 1); }}
           />
