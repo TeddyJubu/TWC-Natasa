@@ -101,10 +101,13 @@ describe("email + password", () => {
     db.exec("drop table legacy_members");
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
-    expect(logged).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(logged.mock.calls)).not.toContain("rosa");
-    logged.mockRestore();
+    try {
+      expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(logged.mock.calls).toLowerCase()).not.toContain("rosa");
+    } finally {
+      logged.mockRestore();
+    }
   });
 
 
