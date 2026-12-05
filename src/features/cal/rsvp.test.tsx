@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 import { EventList } from "./events-ui";
+import { forgetEndedRsvps } from "./queries";
 import { RsvpPanel } from "./rsvp";
 import type { CalEvent } from "./types";
 
@@ -275,6 +276,176 @@ describe("an online event's call link, for a guest", () => {
     send();
     await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
     expect(screen.queryByText("Where to join")).toBeNull();
+  });
+});
+
+describe("a guest's answer on a shared device (audit A-34)", () => {
+  const keep = (uid = "evt1") => {
+    window.localStorage.setItem(`twc-rsvp-last:${uid}`, JSON.stringify({ email: "rosa@x.test", name: "Rosa", status: "GOING", plusOnes: 0 }));
+    window.localStorage.setItem(`twc-rsvp:${uid}:rosa@x.test`, "r1");
+    window.localStorage.setItem(`twc-rsvp-link:${uid}`, JSON.stringify({ link: "https://zoom.us/j/1", key: "k1" }));
+    window.localStorage.setItem(`twc-waitlist:${uid}`, "rosa@x.test");
+  };
+  const kept = (uid = "evt1") => Object.keys(window.localStorage).filter((k) => k.includes(`:${uid}`)).sort();
+
+  it("\"Not you? Forget this device\" drops everything kept for the event and leaves an empty form, focused", async () => {
+    keep();
+    keep("other");
+    renderWithQueries(<RsvpPanel event={event} />);
+    await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
+    fireEvent.click(screen.getByRole("button", { name: "Not you? Forget this device" }));
+    expect(kept()).toEqual([]);
+    expect(kept("other")).toHaveLength(5); // its four, and the end the sweep gave them
+    const name = screen.getByLabelText(/Your name/) as HTMLInputElement;
+    expect(name.value).toBe("");
+    expect((screen.getByLabelText(/Email/) as HTMLInputElement).value).toBe("");
+    expect(document.activeElement).toBe(name);
+    expect(screen.queryByText("Rosa · rosa@x.test")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Not you? Forget this device" })).toBeNull();
+    expect(statusText()).toMatch(/no longer keeps your RSVP/);
+  });
+
+  it("keeps her address while she changes her answer, so a change is never a second seat", async () => {
+    keep();
+    window.localStorage.removeItem("twc-waitlist:evt1");
+    replies = [saved("MAYBE", "r1")];
+    renderWithQueries(<RsvpPanel event={event} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change my RSVP" }));
+    const email = screen.getByLabelText(/Email/) as HTMLInputElement;
+    expect(email.readOnly).toBe(true);
+    fireEvent.change(email, { target: { value: "someone@else.test" } });
+    expect(email.value).toBe("rosa@x.test");
+    expect(screen.getByText(/Not you\? Forget this device below/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Maybe" }));
+    send();
+    await screen.findByText("You’re down as a maybe.", { selector: "p.font-display" });
+    expect(posts[0].body).toMatchObject({ email: "rosa@x.test", rsvpUid: "r1" });
+  });
+
+  it("a first answer's address is typed freely", () => {
+    renderWithQueries(<RsvpPanel event={event} />);
+    expect((screen.getByLabelText(/Email/) as HTMLInputElement).readOnly).toBe(false);
+  });
+
+  it("is kept until the event ends, then dropped: this event's on its ended page, any other's on the next event page", async () => {
+    replies = [saved("GOING", "r1")];
+    const first = renderWithQueries(<RsvpPanel event={event} />);
+    fill();
+    send();
+    await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
+    expect(window.localStorage.getItem("twc-rsvp-ends:evt1")).toBe(event.endTime);
+    first.unmount();
+    // An event that ended since, kept before this change (no end recorded): its own page drops it.
+    keep("past");
+    renderWithQueries(<RsvpPanel event={{ ...event, uid: "past", startTime: future(-3), endTime: future(-2) }} />);
+    expect(kept("past")).toEqual([]);
+    cleanup();
+    // One that ended over a week ago, with its end recorded, goes when any event page opens; one still to come stays,
+    // and so does one that ended a day ago, which may have moved later (only its own page knows).
+    keep("gone");
+    window.localStorage.setItem("twc-rsvp-ends:gone", future(-8));
+    keep("lately");
+    window.localStorage.setItem("twc-rsvp-ends:lately", future(-1));
+    renderWithQueries(<RsvpPanel event={{ ...event, uid: "another" }} />);
+    expect(kept("gone")).toEqual([]);
+    expect(kept("lately")).toHaveLength(5);
+    expect(window.localStorage.getItem("twc-rsvp-last:evt1")).not.toBeNull();
+  });
+
+  it("keeps the answer for an event that moved later, when its page opens after the old end", () => {
+    keep("moved");
+    window.localStorage.setItem("twc-rsvp-ends:moved", future(-1));
+    const ends = future(5);
+    renderWithQueries(<RsvpPanel event={{ ...event, uid: "moved", endTime: ends }} />);
+    expect(window.localStorage.getItem("twc-rsvp-last:moved")).not.toBeNull();
+    expect(window.localStorage.getItem("twc-rsvp:moved:rosa@x.test")).toBe("r1");
+    expect(window.localStorage.getItem("twc-rsvp-ends:moved")).toBe(ends);
+  });
+
+  it("keeps nothing on a device that can't also keep when to forget it", async () => {
+    const setItem = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key.startsWith("twc-rsvp-ends:")) throw new DOMException("full", "QuotaExceededError");
+      setItem.call(this, key, value);
+    });
+    replies = [saved("GOING", "r1")];
+    renderWithQueries(<RsvpPanel event={event} />);
+    fill();
+    send();
+    await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
+    spy.mockRestore();
+    expect(kept()).toEqual([]);
+  });
+
+  it("an answer still on its way when she forgets the device stores and shows nothing", async () => {
+    keep();
+    window.localStorage.removeItem("twc-waitlist:evt1");
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => { answer = r; })));
+    renderWithQueries(<RsvpPanel event={event} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change my RSVP" }));
+    send();
+    fireEvent.click(screen.getByRole("button", { name: "Not you? Forget this device" }));
+    answer(saved("MAYBE", "r1") as Response);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(kept()).toEqual([]);
+    expect(screen.queryByText("You’re down as a maybe.", { selector: "p.font-display" })).toBeNull();
+    expect((screen.getByLabelText(/Your name/) as HTMLInputElement).value).toBe("");
+  });
+
+  it("an answer still on its way when she leaves the page is kept, so she can still change it", async () => {
+    let answer!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => { answer = r; })));
+    const { unmount } = renderWithQueries(<RsvpPanel event={event} />);
+    fill();
+    send();
+    unmount();
+    answer(saved("GOING", "r1") as Response);
+    await vi.waitFor(() => expect(window.localStorage.getItem("twc-rsvp:evt1:rosa@x.test")).toBe("r1"));
+    expect(window.localStorage.getItem("twc-rsvp-ends:evt1")).toBe(event.endTime);
+  });
+
+  it("forgotten in another tab, this tab shows it no more", async () => {
+    keep();
+    renderWithQueries(<RsvpPanel event={event} />);
+    await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
+    for (const key of kept()) window.localStorage.removeItem(key);
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key: "twc-rsvp-last:evt1", oldValue: "{}", newValue: null })); });
+    expect(screen.queryByText("You’re going. See you there!", { selector: "p.font-display" })).toBeNull();
+    expect(screen.queryByText(/zoom\.us/)).toBeNull();
+    expect((screen.getByLabelText(/Your name/) as HTMLInputElement).value).toBe("");
+    expect(screen.queryByRole("button", { name: "Not you? Forget this device" })).toBeNull();
+  });
+
+  it("forgotten in another tab, a waitlist editor left open there starts empty", async () => {
+    window.localStorage.setItem("twc-waitlist:evt1", "rosa@x.test");
+    renderWithQueries(<RsvpPanel event={{ ...event, goingCount: 10, spotsLeft: 0 }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change my RSVP" }));
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    window.localStorage.removeItem("twc-waitlist:evt1");
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key: "twc-waitlist:evt1", oldValue: "rosa@x.test", newValue: null })); });
+    expect((screen.getByLabelText(/Your name/) as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText(/Email/) as HTMLInputElement).value).toBe("");
+  });
+
+  it("forgets an answer kept under an address with a colon in it", async () => {
+    keep();
+    window.localStorage.setItem("twc-rsvp:evt1:\"a:b\"@x.test", "r2");
+    renderWithQueries(<RsvpPanel event={event} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Not you? Forget this device" }));
+    expect(kept()).toEqual([]);
+  });
+
+  it("gives what was kept before an end was recorded 30 days from the first sweep, then drops it", () => {
+    keep("legacy");
+    const first = Date.now();
+    renderWithQueries(<RsvpPanel event={{ ...event, uid: "another" }} />);
+    expect(kept("legacy")).toHaveLength(5);
+    forgetEndedRsvps(first + 29 * 86_400_000);
+    expect(kept("legacy")).toHaveLength(5);
+    forgetEndedRsvps(first + 30 * 86_400_000 + 1000);
+    expect(kept("legacy")).toEqual([]);
   });
 });
 

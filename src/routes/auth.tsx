@@ -3,6 +3,7 @@ import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { getAuthClient } from "@/app/auth-client";
+import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
 import { AuthFrame, authAlert, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
 import { prefillEmail, readHandoffEmail } from "@/features/applications/handoff";
@@ -120,28 +121,30 @@ function AuthPage() {
     const email = String(f.get("email") ?? "");
     const password = String(f.get("password") ?? "");
     setBusy(true); setError(null); setNotice(null);
-    const auth = await getAuthClient();
     if (mode === "signin") {
-      const { error } = await auth.signIn.email({ email, password });
-      if (error) setError(SIGN_IN_FAILED);
+      const { error } = await authCall((auth) => auth.signIn.email({ email, password }));
+      if (unreachable(error)) setError(UNREACHABLE_TEXT);
+      else if (error) setError(SIGN_IN_FAILED);
       else {
         emitAuthEvent("SIGNED_IN");
         navigate({ to: "/account" });
       }
     } else if (mode === "signup") {
       // The emailed link lands on /verified whatever this says (auth.server.ts); kept in step for clarity.
-      const { error } = await auth.signUp.email({ email, password, name: String(f.get("name") ?? ""), callbackURL: "/verified" });
+      const { error } = await authCall((auth) => auth.signUp.email({ email, password, name: String(f.get("name") ?? ""), callbackURL: "/verified" }));
       // An existing email gets the same notice as a new one: no account disclosure.
-      if (!error || ALREADY_EXISTS.includes(error.code ?? "")) {
+      if (unreachable(error)) setError(UNREACHABLE_TEXT);
+      else if (!error || ALREADY_EXISTS.includes(error.code ?? "")) {
         setSignedUp(email);
         sent(SIGNUP_SENT);
       }
       else if (PASSWORD_RULES.includes(error.code ?? "")) setError(error.message ?? "Please choose a password of 8 to 128 characters."); // the password rule, nothing about the email
       else setError("We couldn’t create your account right now. Please try again in a minute.");
     } else {
-      const { error } = await auth.requestPasswordReset({ email, redirectTo: "/reset-password" });
+      const { error } = await authCall((auth) => auth.requestPasswordReset({ email, redirectTo: "/reset-password" }));
       // Rate limits are per address, so reporting one would confirm the account exists.
-      if (!error || error.status === 429) sent(RESET_SENT);
+      if (unreachable(error)) setError(UNREACHABLE_TEXT);
+      else if (!error || error.status === 429) sent(RESET_SENT);
       else setError("We couldn’t send a link right now. Please try again in a minute.");
     }
     setBusy(false);
@@ -152,16 +155,18 @@ function AuthPage() {
   async function resend() {
     if (!signedUp) return;
     setBusy(true); setError(null);
-    const { error } = await (await getAuthClient()).sendVerificationEmail({ email: signedUp, callbackURL: "/verified" });
-    if (!error || error.status === 429) sent(SIGNUP_RESENT);
+    const { error } = await authCall((auth) => auth.sendVerificationEmail({ email: signedUp, callbackURL: "/verified" }));
+    if (unreachable(error)) setError(UNREACHABLE_TEXT);
+    else if (!error || error.status === 429) sent(SIGNUP_RESENT);
     else setError("We couldn’t send a link right now. Please try again in a minute.");
     setBusy(false);
   }
 
   async function google() {
     setError(null);
-    const { error } = await (await getAuthClient()).signIn.social({ provider: "google", callbackURL: "/account", errorCallbackURL: "/auth" });
-    if (error) setError("Google sign-in didn’t work. Please try again.");
+    const { error } = await authCall((auth) => auth.signIn.social({ provider: "google", callbackURL: "/account", errorCallbackURL: "/auth" }));
+    if (unreachable(error)) setError(UNREACHABLE_TEXT);
+    else if (error) setError("Google sign-in didn’t work. Please try again.");
   }
 
   const copy = COPY[mode];
@@ -170,7 +175,7 @@ function AuthPage() {
   const field = (id: string, label: string, input: React.InputHTMLAttributes<HTMLInputElement>, extra?: React.ReactNode, hint?: string) => (
     <div className="twc-field">
       {extra ? <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><label htmlFor={id} className="twc-label">{label}</label>{extra}</div> : <label htmlFor={id}>{label}</label>}
-      <input id={id} name={id} required className="twc-input" aria-invalid={error ? true : undefined}
+      <input id={id} name={id} required className="twc-input" aria-invalid={error && error !== UNREACHABLE_TEXT ? true : undefined}
         aria-describedby={[hint && `${id}-hint`, errorId].filter(Boolean).join(" ") || undefined} {...input} />
       {hint && <span id={`${id}-hint`} className="twc-hint">{hint}</span>}
     </div>

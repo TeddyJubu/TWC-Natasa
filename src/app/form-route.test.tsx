@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { expectTied } from "@/test/field-errors";
 import { isNotFound, isRedirect } from "@tanstack/react-router";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
@@ -107,6 +108,21 @@ describe("/f/$slug", () => {
     expect(fake.calls).toEqual([["/api/forms/salon-rsvp", {
       answers: { name: "Rosa Diaz", email: "Rosa@X.test", coming: "maybe", diet: ["vegan", "no-nuts"] }, honeypot: "",
     }]]);
+  });
+
+  it("lists every problem at once, each tied to its question, and sends nothing", async () => {
+    show(rsvp);
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "rosa@x" } });
+    fireEvent.submit(screen.getByRole("button", { name: /Send/ }).closest("form")!);
+    const summary = await screen.findByRole("alert");
+    expect(summary.textContent).toMatch(/Please fix 3 answers before sending/);
+    expect(document.activeElement).toBe(summary);
+    expectTied(screen.getByLabelText("Your name"), /Please answer this question/);
+    expectTied(screen.getByLabelText("Email"), /Enter an email like name@example.com/);
+    expectTied(screen.getByRole("group", { name: "Are you coming?" }), /Choose one option/);
+    fireEvent.click(within(summary).getByRole("link", { name: "Email" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Email"));
+    expect(fake.calls).toEqual([]);
   });
 
   it("shows the server's refusal and stays on the form", async () => {
