@@ -35,7 +35,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       ],
       links: [
         { rel: "stylesheet", href: appCss },
-        // Archivo sets every page's text and Instrument Serif every live h1; fetch both with the CSS instead of after
+        // Archivo sets every page's text and Instrument Serif nearly every live h1; fetch both with the CSS instead of after
         // layout (T25, audit A-75). Their Latin Extended files load only when a page uses those letters.
         { rel: "preload", href: displayFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
         { rel: "preload", href: serifFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },

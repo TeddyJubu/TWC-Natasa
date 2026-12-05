@@ -24,7 +24,7 @@ The public pages (`/`, `/about`, `/events`, `/neighborhoods`, `/faq`, `/contact`
 
 ## Setup
 - Import `src/design-system/styles/theme.css` right after `@import "tailwindcss";`.
-- Fonts are self-hosted in `src/design-system/assets/fonts` (Archivo variable, Latin + Latin Extended + Latin italic, SIL OFL, from `@fontsource-variable/archivo` 5.3.0) and loaded by the canonical theme file; the root preloads the Latin file. The live site's Instrument Serif and IBM Plex Mono (`src/assets/fonts/`, `src/styles.css`) have the same Latin / Latin Extended split by `unicode-range`, so a name like Nataša stays in its face; the root preloads the serif's Latin normal file too (`serifFontUrl` in `src/app/fonts.ts`), since every live `h1` is set in it.
+- Fonts are self-hosted in `src/design-system/assets/fonts` (Archivo variable, Latin + Latin Extended + Latin italic, SIL OFL, from `@fontsource-variable/archivo` 5.3.0) and loaded by the canonical theme file; the root preloads the Latin file. The live site's Instrument Serif and IBM Plex Mono (`src/assets/fonts/`, `src/styles.css`) have the same Latin / Latin Extended split by `unicode-range`, so a name like Nataša stays in its face; the root preloads the serif's Latin normal file too (`serifFontUrl` in `src/app/fonts.ts`), since nearly every live `h1` is set in it (a neighborhood page's `h1` is Archivo, `.twc-hood-hero h1`).
 - Dark mode: add `dark` to `<html>`. Any block can go dark locally with `Section tone="night"` or the `tone-night` class — all tokens invert inside it.
 - Import from the barrel only.
 
