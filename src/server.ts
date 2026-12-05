@@ -5,6 +5,7 @@ import { authSecret, checkProductionEnv } from "@/server/secret";
 import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 
+export { hostOnly } from "@/server/host-only";
 export { withSecurityHeaders } from "@/app/security-headers";
 export { pinGate } from "@/server/site-pin";
 export { compressResponse, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withTextCharset } from "@/server/edge";
