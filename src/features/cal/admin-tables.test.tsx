@@ -22,7 +22,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
 const event: AdminCalEvent = {
   uid: "evt1", slug: "coffee-connection", title: "Coffee Connection", description: null, category: "Coffee", coverImageUrl: null, coverSrc: null,
   startTime: "2099-01-08T14:00:00.000Z", endTime: "2099-01-08T15:30:00.000Z", timeZone: "America/New_York", location: "Café", capacity: 12,
-  status: "SCHEDULED", host: { name: "Host", username: "twc" }, goingCount: 3, maybeCount: 2, spotsLeft: 9, waiting: 1, attendees: [], visibility: "public", showAttendees: true,
+  status: "SCHEDULED", host: { name: "Host", username: "twc" }, goingCount: 3, maybeCount: 2, spotsLeft: 9, waiting: 1, attendees: [], visibility: "public", showAttendees: true, version: 0,
 };
 const late = { ...event, uid: "evt2", slug: "late-supper", title: "Late Supper", startTime: "2099-01-09T03:00:00.000Z", endTime: "2099-01-09T06:00:00.000Z" };
 const rsvp = (n: number, plusOnes: number, note: string | null = null) => ({

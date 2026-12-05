@@ -79,7 +79,7 @@ export const adminCalEventFn = createServerFn()
   });
 
 export const saveCalEventFn = createServerFn({ method: "POST" })
-  .validator(pass<{ uid?: string; event: unknown } & Business>)
+  .validator(pass<{ uid?: string; version?: number; event: unknown } & Business>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
     return serve((c) => m.saveAdminEvent(c, data));

@@ -38,7 +38,7 @@ function EditGathering() {
                   </div>
                   <RsvpTable event={event} business={business} />
                   <WaitlistCard event={event} business={business} />
-                  <Card title="Details"><EventEditorForm key={`${event.uid}:${event.slug}`} event={event} business={business} /></Card>
+                  <Card title="Details"><EventEditorForm key={event.uid} event={event} business={business} /></Card>
                 </>
               )}
           </div>
