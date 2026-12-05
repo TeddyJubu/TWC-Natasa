@@ -174,6 +174,20 @@ describe("a spot opening on a full event", () => {
     expect(alerts()).toHaveLength(2);
   });
 
+  it("tells them again when the open spot is taken and another opens, with nobody new on the waitlist", async () => {
+    current = stored({ spotsLeft: 1 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(1);
+    // Someone not on the waitlist takes the spot: the event is full again.
+    current = stored({ spotsLeft: 0 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "GOING" } });
+    expect(alerts()).toHaveLength(1);
+    // She can't come after all: a spot is open again, and the admins hear it.
+    current = stored({ spotsLeft: 1 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(2);
+  });
+
   it("says nothing while the event is full, or when nobody waits", async () => {
     current = stored({ spotsLeft: 0 });
     await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "MAYBE" } });
