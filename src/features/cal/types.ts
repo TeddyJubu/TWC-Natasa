@@ -65,7 +65,7 @@ export function outsideLink(value: string): { place: RsvpPlace; url: string } | 
  * event has moved on.
  */
 export type AdminCalEvent = CalEvent & { visibility: EventVisibility; showAttendees: boolean; version: number; waiting?: number };
-/** What a save from an older copy of an event is told. */
+/** What a change is told when it comes from an older copy of the event, or names no version at all (nothing says what it was based on). */
 export const EVENT_CHANGED = "This event changed since you opened it. Check it, then save again.";
 export type EventList = { events: CalEvent[]; total: number; categories: string[]; host: string | null };
 export type AdminEventList = { events: AdminCalEvent[]; total: number; categories: string[] };

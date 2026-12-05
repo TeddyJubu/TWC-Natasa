@@ -585,10 +585,25 @@ export async function adminEvents({ db, actor }: Ctx, input: unknown): Promise<A
   };
 }
 
+/**
+ * Changes on their way to Cal, by event. Between a save taking its version and Cal having its fields, a read would
+ * pair the new version with the old fields, and a save from that copy would pass as current; so the event's own page
+ * waits for the change to land (or fail) first. In memory: the app is one process.
+ */
+const landing = new Map<string, Promise<void>>();
+const landingKey = (acc: Account, uid: string) => `${acc.name ?? ""}:${uid}`;
+function underWay<T>(acc: Account, uid: string, change: Promise<T>): Promise<T> {
+  const key = landingKey(acc, uid);
+  const done = change.then(() => undefined, () => undefined).finally(() => { if (landing.get(key) === done) landing.delete(key); });
+  landing.set(key, done);
+  return change;
+}
+
 export async function adminEvent({ db, actor }: Ctx, input: unknown): Promise<AdminCalEvent> {
   requireAdmin(db, actor);
   const uid = uidOf(isObject(input) ? input.uid : undefined);
   const acc = account(businessOf(input));
+  await landing.get(landingKey(acc, uid));
   const view = toAdminEvent(db, acc.name);
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
   return { ...view(event), waiting: waitingCount(db, uid) };
@@ -618,6 +633,8 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown): Promis
   if (!isObject(input)) throw bad("event");
   const acc = account(businessOf(input));
   const uid = input.uid === undefined ? null : uidOf(input.uid);
+  // A change must say what changes: anything but an object is refused before Cal is asked or a version taken.
+  if (uid && !isObject(input.event)) throw bad("event");
   const before = uid ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }) : null;
   const sent = isObject(input.event) ? Object.fromEntries(Object.entries(input.event).filter(([, value]) => value !== undefined)) : {};
   const { visibility, rsvp, ...fields } = checked(checkEvent(before ? { ...storedFields(toAdminEvent(db, acc.name)(before)), ...sent } : sent));
@@ -630,7 +647,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown): Promis
   // Closing happens here before Cal, opening after it: a failure on the way leaves the event restricted.
   if (uid && members) setMembersOnly(db, uid, true);
   const saved = uid
-    ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body })
+    ? await underWay(acc, uid, call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body }))
     : await call<RawEvent>(acc, "community-events", { body });
   if (!uid || !members) setMembersOnly(db, saved.uid, members);
   if (rsvp !== undefined) setOutsideRsvp(db, saved.uid, rsvp);
@@ -640,13 +657,16 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown): Promis
   // If someone saved after this one (the version has moved on again), what was read back may already be theirs: this
   // save then answers with what it wrote, so its editor meets their change as a change instead of taking it for its own.
   const overtaken = uid !== null && eventVersion(db, uid) !== version;
+  const view = toAdminEvent(db, acc.name);
+  // Guests are told about the event as it is now, also when a later save has already moved it on again.
+  const current = view(readBack);
   // With the version this save took, not one read back: a later save's number must not sit on these fields.
-  const after = { ...toAdminEvent(db, acc.name)(overtaken ? { ...readBack, ...body } : readBack), version };
+  const after = { ...(overtaken ? view({ ...readBack, ...body }) : current), version };
   let notified = 0;
-  if (before && before.status === "SCHEDULED" && after.status === "SCHEDULED" && !isPast(before) && changedFacts(before, after)) {
-    const { people, answered } = await peopleOn(db, acc, after.uid).catch(() => nobody);
+  if (before && before.status === "SCHEDULED" && current.status === "SCHEDULED" && !isPast(before) && changedFacts(before, current)) {
+    const { people, answered } = await peopleOn(db, acc, current.uid).catch(() => nobody);
     const forWaiting = <T extends { location: string | null }>(facts: T): T => ({ ...facts, location: publicLocation(facts.location) });
-    sendAll(people.map((p) => (answered.has(p.email) ? changedMail(before, after, p) : changedMail(forWaiting(before), forWaiting(after), p))), "event change");
+    sendAll(people.map((p) => (answered.has(p.email) ? changedMail(before, current, p) : changedMail(forWaiting(before), forWaiting(current), p))), "event change");
     notified = people.length;
   }
   if (uid) await alertOpenSpot(db, acc, uid);

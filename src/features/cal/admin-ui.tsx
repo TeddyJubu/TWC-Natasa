@@ -262,10 +262,11 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     },
     onError: () => invalidateCal(queryClient), // it may already be closed here, or have changed: show it as it is now
   });
-  // The event as it is now, once that is a later version than the fields came from. A change the form follows by
-  // itself (Publish above it, where people RSVP) or one that changed nothing only moves the version on; a change to
-  // what is typed here is the admin's to look at, and nothing is saved over it.
-  const latest = event && base && event.version > base.version && !save.isPending ? event : null;
+  // The event as it is now, once that is no longer the copy the fields came from: a later version, or the same one
+  // with other details (a change made in Cal itself, or a copy read while another save was on its way). A change the
+  // form follows by itself (Publish above it, where people RSVP) or one that changed nothing only moves the version
+  // on; a change to what is typed here is the admin's to look at, and nothing is saved over it.
+  const latest = event && base && !save.isPending && (event.version > base.version || (event.version === base.version && !sameDetails(event, base))) ? event : null;
   const moved = !!latest && !sameDetails(latest, base!);
   React.useEffect(() => { if (latest && !moved) setBase(latest); }, [latest, moved]);
   const loadLatest = () => {

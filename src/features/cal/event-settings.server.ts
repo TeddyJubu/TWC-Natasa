@@ -26,7 +26,8 @@ export const eventVersion = (db: DB, uid: string): number =>
  * same copy, one gets it. Null when the event has moved on. The number only goes up, also when the save then fails.
  */
 export function claimVersion(db: DB, uid: string, loaded: number): number | null {
-  db.prepare("insert into event_settings (event_uid) values (?) on conflict (event_uid) do nothing").run(uid);
+  // An event has no row until its first save here, which is the only one that may make it: a refused save writes nothing.
+  if (loaded === 0) db.prepare("insert into event_settings (event_uid) values (?) on conflict (event_uid) do nothing").run(uid);
   const claimed = db.prepare(
     "update event_settings set version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where event_uid = ? and version = ?",
   ).run(uid, loaded);

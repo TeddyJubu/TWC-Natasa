@@ -213,6 +213,17 @@ describe("an event that changed since it was opened", () => {
     expect(value(/^Description/)).toBe("My draft");
   });
 
+  it("a copy that comes back with the same version and other details is a change too", async () => {
+    // Made in Cal itself, or read while another save was still on its way there.
+    renderWithQueries(<Reloaded next={{ ...event, slug: "renamed-meanwhile" }} />);
+    fireEvent.change(screen.getByLabelText(/^Description/), { target: { value: "My draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "reload" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("This event changed since you opened it.");
+    fireEvent.click(screen.getByRole("button", { name: "Load the latest" }));
+    expect(value(/^Web address/)).toBe("renamed-meanwhile");
+    expect(notice()).toBeNull();
+  });
+
   it("moves on without a word for a change it follows by itself: Publish above it, or where people RSVP", async () => {
     save.mockResolvedValue({ ...event, version: 5 });
     renderWithQueries(<Reloaded next={{ ...event, visibility: "members", rsvp: { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null }, version: 4 }} />);
