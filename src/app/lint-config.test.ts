@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 const eslint = new ESLint();
 const PROMISE_RULES = ["@typescript-eslint/no-floating-promises", "@typescript-eslint/no-misused-promises", "@typescript-eslint/await-thenable"];
 
-describe("lint's promise rules", () => {
+// The first call loads ESLint's whole configuration, typescript-eslint included: seconds on a busy machine.
+describe("lint's promise rules", { timeout: 30_000 }, () => {
   it.each(["src/routes/auth.tsx", "src/server/db.ts", "src/features/eve/genui/components/button.tsx", "scripts/seed-manifest.ts", "eve/agent/instructions/openui.ts"])(
     "are errors with type information for %s",
     async (file) => {
