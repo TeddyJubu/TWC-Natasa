@@ -1,7 +1,7 @@
 # 0001. Stay on TanStack Start + Router
 
 - Status: accepted (owner, 2026-11-16)
-- Versions: `@tanstack/react-start` 1.169.4, `@tanstack/react-router` 1.170.46, `@tanstack/react-query` 5.107.1 (exact pins in `package.json`)
+- Versions: `@tanstack/react-start` 1.170.0, `@tanstack/react-router` 1.170.46, `@tanstack/react-query` 5.108.4 (exact pins in `package.json`)
 
 ## Context
 
