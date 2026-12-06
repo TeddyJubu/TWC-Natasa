@@ -113,7 +113,8 @@ export function RsvpConfirmation({ event, rsvp, link, onChange }: { event: CalEv
   );
 }
 
-type Problem = { code: string; message: string };
+/** A refusal to show; `waitlist` when it answered a waitlist sign-up, so Try again joins again instead of sending an RSVP. */
+type Problem = { code: string; message: string; waitlist?: true };
 
 export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
   event: CalEvent; initial?: LastRsvp; business?: string; onSaved: (rsvp: LastRsvp, message: string, link?: JoinLink) => void;
@@ -201,7 +202,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       onWaitlisted?.(checked.value.email);
     } catch (error) {
       const failure = error instanceof Refusal ? error : new Refusal("Something went wrong. Please try again.", 0, "UNAVAILABLE");
-      setProblem({ code: failure.code, message: failure.message });
+      setProblem({ code: failure.code, message: failure.message, waitlist: true });
       if (failure.code === "RSVP_ELSEWHERE") void invalidateCal(queryClient);
     } finally {
       setBusy(false);
@@ -248,7 +249,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
             <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void submit("GOING")}>RSVP as going</button>
           )}
           {(problem.code === "NETWORK" || problem.code === "UNAVAILABLE" || problem.code === "INTERNAL") && (
-            <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void submit(status)}>Try again</button>
+            <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void (problem.waitlist ? waitlist() : submit(status))}>Try again</button>
           )}
         </div>
       )}
