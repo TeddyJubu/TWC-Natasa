@@ -1,6 +1,6 @@
 // The public gatherings pages' URL state and small event rules, shared by their components.
 import { dayKey, isMonth, monthKey } from "./time";
-import { CALL_HOST, type CalEvent, type EventMode } from "./types";
+import { CALL_HOST, LINK_TEXT, type CalEvent, type EventMode } from "./types";
 
 export type GatheringsView = "grid" | "list" | "calendar";
 export type GatheringsSearch = { tab?: "past"; view?: "list" | "calendar"; category?: string; month?: string; q?: string; business?: string };
@@ -63,7 +63,7 @@ export function upcomingSpan(events: readonly Pick<CalEvent, "startTime" | "time
 export function locationKind(location: string): "place" | "url" | "online" {
   const text = location.trim();
   if (/^https?:\/\/\S+$/i.test(text)) return "url";
-  if (/^integrations:|:\/\/|^www\.|\b[\w-]+(\.[\w-]+)+\/\S|^[\w-]+(\.[\w-]+)*\.(com|org|net|us|io|co|me|app|live|tv|gg|ly|club|video|team)$/i.test(text) || CALL_HOST.test(text) || /\b(zoom|online|virtual|google meet|ms teams|microsoft teams|webinar|livestream)\b/i.test(text)) return "online";
+  if (LINK_TEXT.test(text) || /^[\w-]+(\.[\w-]+)*\.(com|org|net|us|io|co|me|app|live|tv|gg|ly|club|video|team)$/i.test(text) || CALL_HOST.test(text) || /\b(zoom|online|virtual|google meet|ms teams|microsoft teams|webinar|livestream)\b/i.test(text)) return "online";
   return "place";
 }
 

@@ -407,6 +407,8 @@ describe("events and appointments", () => {
     const at = { title: "Call", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "link" };
     expect((await cardFor("create_event", { event: { ...at, mode: "hybrid", location: "The loft", joinDetails: "Dial in 646-555-0100" } })).rows)
       .toEqual(expect.arrayContaining([{ label: "Place", after: "In person and online: The loft" }, { label: "Joining details", after: "Dial in 646-555-0100" }]));
+    expect((await cardFor("create_event", { event: { ...at, mode: "online", joinDetails: "https://zoom.us/j/1" } })).rows)
+      .toEqual(expect.arrayContaining([{ label: "Place", after: "Online" }, { label: "Joining details", after: "https://zoom.us/j/1" }]));
   });
 
   /** Every write the calendar is asked for, with its body; a PATCH is kept, as the calendar keeps it. */

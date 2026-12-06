@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { placeName } from "@/app/canvas/program";
 import { gatheringsLd } from "@/features/events/structured-data";
+import { linkIn } from "./events-ui";
 import type { CalEvent } from "./types";
 import { CANVAS_KINDS, comesOnline, placeText, isOnline, KIND_COLOURS, KIND_EXTRAS, kindClass, kindClasses, locationKind, mapSearchUrl, openingMonth, publicLocation, sharesNeutral, upcomingSpan, whereOf } from "./event-state";
 
@@ -240,11 +241,13 @@ describe("a stored mode decides, never the text (audit A-35, task E-9: C's sampl
 });
 
 describe("linkIn (the joining details' link)", () => {
-  it("finds the call's link in what was typed, with or without its scheme, and leaves a dial-in as text", async () => {
-    const { linkIn } = await import("./events-ui");
+  it("finds the call's link in what was typed, with or without its scheme, and leaves a dial-in as text", () => {
     expect(linkIn("https://zoom.us/j/1 passcode 4411")).toBe("https://zoom.us/j/1");
     expect(linkIn("Join at zoom.us/j/555, code 42")).toBe("https://zoom.us/j/555");
     expect(linkIn("Dial in 646-555-0100 PIN 4411")).toBeNull();
     expect(linkIn("javascript:alert(1)")).toBeNull();
+    // A link typed on its own is kept exactly; one in brackets without a scheme is still found.
+    expect(linkIn("https://meet.example/j?pwd=ab!")).toBe("https://meet.example/j?pwd=ab!");
+    expect(linkIn("Call (zoom.us/j/777)")).toBe("https://zoom.us/j/777");
   });
 });

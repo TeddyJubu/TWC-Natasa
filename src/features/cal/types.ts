@@ -35,8 +35,9 @@ export const CALL_HOST = /(?:^|[^a-z0-9])(zoom\.us|zoom\.com|meet\.google\.com|t
  * `integrations:*` value. An address is shown to everyone, so the editor refuses it, and the server never shows a
  * location like this as one (a copy of Cal's text from before a save, read in the moment the stored mode changed).
  */
-export const notAnAddress = (text: string) =>
-  /:\/\/|^www\.|^integrations:|\b[\w-]+(\.[\w-]+)+\/\S/i.test(text.trim()) || CALL_HOST.test(text);
+export const notAnAddress = (text: string) => LINK_TEXT.test(text.trim()) || CALL_HOST.test(text);
+/** A link in text: a scheme, `www.`, a host with a path, or Cal's `integrations:*`. Shared with `locationKind`. */
+export const LINK_TEXT = /^integrations:|:\/\/|^www\.|\b[\w-]+(\.[\w-]+)+\/\S/i;
 /** In person (an address), online (a call) or both. */
 export const EVENT_MODES = ["in_person", "online", "hybrid"] as const;
 export type EventMode = (typeof EVENT_MODES)[number];
