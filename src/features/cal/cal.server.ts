@@ -901,12 +901,13 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   if (uid && members) setMembersOnly(db, uid, true);
   if (uid && draft) setDraft(db, uid, true);
   // The place is kept before Cal is sent "Online" in place of a call's link, so an answer that never comes (Cal may
-  // have saved it all the same) can't lose the link; Cal's own refusal puts back what was kept.
+  // have saved it all the same) can't lose the link; a save that failed is then settled by placeAfterFailure.
   const place = mode ? { mode, joinDetails: mode === "in_person" ? null : joinDetails ?? null } : undefined;
   if (uid && place) setPlace(db, uid, place);
   const saved = uid
     ? await underWay(acc, uid, call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body })).catch(async (error: unknown) => {
-      if (place) await unkeepIfUnsaved(db, acc, uid, version, body.location, before?.location ?? null, keptBefore);
+      const landed = place && before ? await placeAfterFailure(db, acc, uid, version, error, body.location, before, keptBefore) : undefined;
+      if (landed) return landed;
       throw error;
     })
     : await created(db, acc, body, { members, draft, place });
@@ -952,19 +953,28 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
 }
 
 /**
- * A failed save puts back the place kept before it, so a retry is still a change and still tells the people on the
- * event: unless a later save has taken the event on (its place stands), Cal, read again, did take a new location this
- * save sent (a stored event moved online would otherwise have neither its address nor its link), or Cal can't be read.
- * An event saved before E-9 keeps its new place whatever happened: its link was in Cal's text, which a write that
- * timed out here may still replace with "Online", so the link is never left nowhere.
+ * Settles the place a failed save kept before writing to Cal (E-9). Cal is read again: when it holds the new location
+ * this save sent, the write landed and only its answer was lost (a PATCH lands whole), so the save goes on as saved,
+ * guests told. Otherwise, unless a later save has taken the event on, the place goes back, so a retry is still a change
+ * that tells the guests: a place kept before as it was (its call's details were only ever here); for an event saved
+ * before E-9, whose link was in Cal's text, Cal's own refusal clears it, and anything else (a write that timed out may
+ * still land and replace the text with "Online") keeps the reading it had, so its link is never left nowhere.
  */
-async function unkeepIfUnsaved(db: DB, acc: Account, uid: string, version: number, sent: string | null, was: string | null, kept: KeptPlace | undefined) {
-  if (!kept) return;
+async function placeAfterFailure(
+  db: DB, acc: Account, uid: string, version: number, error: unknown, sent: string | null, before: RawEvent, kept: KeptPlace | undefined,
+): Promise<RawEvent | undefined> {
   const now = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
-  if (!now || eventVersion(db, uid) !== version) return;
+  if (eventVersion(db, uid) !== version) return undefined;
   const location = (value: string | null | undefined) => value?.trim() || null;
-  if (location(sent) !== location(was) && location(now.location) === location(sent)) return;
-  restorePlace(db, uid, kept);
+  if (now && location(sent) !== location(before.location) && location(now.location) === location(sent)) return now;
+  if (kept) restorePlace(db, uid, kept);
+  else if (error instanceof CalError && error.status >= 400 && error.status < 500) restorePlace(db, uid, undefined);
+  else {
+    const was = eventPlace(before);
+    if (was.mode) setPlace(db, uid, { mode: was.mode, joinDetails: was.joinDetails });
+    else restorePlace(db, uid, undefined);
+  }
+  return undefined;
 }
 
 /**
