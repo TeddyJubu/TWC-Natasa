@@ -4,6 +4,8 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
 const navigate = vi.hoisted(() => vi.fn());
+const emitted = vi.hoisted(() => [] as string[]);
+vi.mock("@/app/auth-events", async (orig) => ({ ...(await orig<object>()), emitAuthEvent: (e: string) => emitted.push(e) }));
 vi.mock("@tanstack/react-router", async (orig) => ({
   ...(await orig<object>()),
   ...(await import("@/test/dom")).routerStubs,
@@ -19,6 +21,7 @@ const fetchMock = vi.fn();
 beforeEach(() => {
   window.history.replaceState(null, "", "/confirm-email#token=tok-123");
   vi.stubGlobal("fetch", fetchMock);
+  emitted.length = 0;
 });
 afterEach(() => {
   cleanup();
@@ -48,6 +51,7 @@ describe("/confirm-email", () => {
     renderWithQueries(<Page />);
     await confirmWith("correct horse");
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/verified" }));
+    expect(emitted).toEqual(["SIGNED_IN"]);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/confirm-email");
     expect(sentBody()).toEqual({ token: "tok-123", password: "correct horse" });
   });

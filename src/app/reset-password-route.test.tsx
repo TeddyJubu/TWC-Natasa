@@ -5,7 +5,9 @@ import { renderWithQueries } from "@/test/dom";
 
 const auth = vi.hoisted(() => ({ resetPassword: vi.fn(), getSession: vi.fn() }));
 const navigate = vi.hoisted(() => vi.fn());
+const emitted = vi.hoisted(() => [] as string[]);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
+vi.mock("@/app/auth-events", async (orig) => ({ ...(await orig<object>()), emitAuthEvent: (e: string) => emitted.push(e) }));
 vi.mock("@tanstack/react-router", async (orig) => ({
   ...(await orig<object>()),
   ...(await import("@/test/dom")).routerStubs,
@@ -20,6 +22,7 @@ const Page = Route.options.component as React.ComponentType;
 beforeEach(() => {
   window.history.replaceState(null, "", "/reset-password");
   auth.getSession.mockResolvedValue({ data: null, error: null });
+  emitted.length = 0;
 });
 afterEach(() => {
   cleanup();
@@ -75,16 +78,18 @@ describe("/reset-password", () => {
     renderWithQueries(<Page />);
     await save();
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/auth", search: { reset: "done" } }));
+    expect(emitted).toEqual([]);
     expect(auth.resetPassword).toHaveBeenCalledWith({ newPassword: "a-new-password", token: "tok-123" });
   });
 
-  it("a reset that confirmed her address signed her in: on to her account (\"I don't know it\", A-09)", async () => {
+  it("a reset that confirmed her address signed her in: other tabs hear it, and she lands on the open /verified (\"I don't know it\", A-09)", async () => {
     withToken();
     auth.resetPassword.mockResolvedValue({ data: { status: true }, error: null });
     auth.getSession.mockResolvedValue({ data: { user: { id: "u1" }, session: {} }, error: null });
     renderWithQueries(<Page />);
     await save();
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/account" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/verified" }));
+    expect(emitted).toEqual(["SIGNED_IN"]);
   });
 
   it("treats an invalid token on save as an expired link", async () => {
