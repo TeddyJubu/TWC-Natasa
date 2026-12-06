@@ -101,6 +101,14 @@ describe("admin second factor (audit A-23)", () => {
     expect(viewer({ db, actor })).toMatchObject({ admin: true, secondFactor: "on" });
   });
 
+  it("turning it on long after signing in still gives 12 hours from the code, not from the sign-in", async () => {
+    const ada = await admin();
+    const cookie = await ada.signIn();
+    db.prepare("update session set createdAt = ? where userId = ?").run(new Date(Date.now() - ADMIN_SESSION_MS - 60_000).toISOString(), ada.id);
+    const actor = await actorOf((await enroll(cookie)).cookie);
+    expect(actor).toEqual({ id: ada.id, email: "ada@x.test" });
+  });
+
   it("once it is on, a password sign-in makes no session until the code; a backup code works once", async () => {
     const ada = await admin();
     const { backupCodes } = await enroll(await ada.signIn());
