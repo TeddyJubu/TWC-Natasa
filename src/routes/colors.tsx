@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SectionHeader } from "@/index";
 import { Shell } from "@/showcase/Shell";
-import { previewOnly } from "@/showcase/preview-only";
+import { previewHead, previewOnly } from "@/showcase/preview-only";
 
 export const Route = createFileRoute("/colors")({
   beforeLoad: () => previewOnly(),
-  head: () => ({
-    meta: [
+  head: () =>
+    previewHead([
       { title: "Colors — The Women’s Collective Design System" },
       { name: "robots", content: "noindex" },
       { name: "description", content: "The Women’s Collective color tokens, including seven neighborhood colors." },
@@ -14,8 +14,7 @@ export const Route = createFileRoute("/colors")({
       { property: "og:description", content: "Editorial foundations and neighborhood constellation colors." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+    ]),
   component: Colors,
 });
 
