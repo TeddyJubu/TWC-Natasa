@@ -54,6 +54,7 @@ describe("/sitemap.xml", () => {
 
   it("is announced in robots.txt, on the origin the server runs with (APP_URL, audit A-20)", () => {
     expect(siteText("robots.txt", "https://club.test")).toMatch(/^Sitemap: https:\/\/club\.test\/sitemap\.xml$/m);
+    expect(siteText("robots.txt", "https://club.test/$&")).toContain("Sitemap: https://club.test/$&/sitemap.xml"); // as written, never a pattern
   });
 
   it("names no host of its own in robots.txt or the llms files, and no static copy shadows their routes", () => {

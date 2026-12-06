@@ -132,10 +132,10 @@ describe("the built server", () => {
 
   it("serves canonicals, JSON-LD, robots.txt and the llms files on the origin it was started with, APP_URL (A-20)", async () => {
     const about = await (await request(server, "/about")).text();
-    expect(about).toMatch(new RegExp(`<link rel="canonical" href="${APP_ORIGIN}/about"`));
+    expect(about).toContain(`<link rel="canonical" href="${APP_ORIGIN}/about"`);
     const home = await (await request(server, "/")).text();
     expect(home).toContain(`"url":"${APP_ORIGIN}/"`);
-    expect(await (await request(server, "/robots.txt")).text()).toMatch(new RegExp(`^Sitemap: ${APP_ORIGIN}/sitemap\\.xml$`, "m"));
+    expect((await (await request(server, "/robots.txt")).text()).split("\n")).toContain(`Sitemap: ${APP_ORIGIN}/sitemap.xml`);
     for (const path of ["/llms.txt", "/llms-full.txt"]) {
       const text = await (await request(server, path)).text();
       expect(text, path).toContain(`](${APP_ORIGIN}/`);
