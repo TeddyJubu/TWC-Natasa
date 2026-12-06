@@ -119,7 +119,7 @@ export function feed(c: Ctx, input: unknown): FeedPage {
   const options = isObject(input) ? input : {};
   const filter = oneOf(options.filter ?? "all", FEED_FILTERS, "filter");
   const cursor = options.cursor == null ? null : parseCursor(options.cursor);
-  const admin = isAdmin(db, me.id);
+  const admin = isAdmin(db, me);
   const hood = (db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined)?.neighborhood ?? null;
 
   const where = [ACTIVE];
@@ -210,7 +210,7 @@ export function reply(c: Ctx, input: unknown): FeedReply[] {
   const body = str(input.body, "reply", MAX_REPLY).trim();
   if (!body) throw new AccessError("Write a reply first.", 400);
   c.db.prepare("insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, ?)").run(randomUUID(), postId, me.id, body);
-  return repliesOf(c, me.id, isAdmin(c.db, me.id), [postId]).get(postId)!;
+  return repliesOf(c, me.id, isAdmin(c.db, me), [postId]).get(postId)!;
 }
 
 /** Her own post, or any post for an admin; its loves, replies and photos go with it. */
@@ -219,7 +219,7 @@ export function deletePost(c: Ctx, input: unknown): void {
   const id = str(isObject(input) ? input.id : undefined, "post", 64);
   const row = c.db.prepare("select author_id, photos from feed_posts where id = ?").get(id) as { author_id: string; photos: string } | undefined;
   if (!row) throw GONE();
-  if (row.author_id !== me.id && !isAdmin(c.db, me.id)) throw new AccessError("You can only delete your own posts.");
+  if (row.author_id !== me.id && !isAdmin(c.db, me)) throw new AccessError("You can only delete your own posts.");
   c.db.prepare("delete from feed_posts where id = ?").run(id);
   // After the delete: a failed delete never loses a photo the post still shows.
   for (const p of JSON.parse(row.photos) as { name: string }[]) removeMedia("feed", p.name);
@@ -231,7 +231,7 @@ export function deleteReply(c: Ctx, input: unknown): FeedReply[] {
   const id = str(isObject(input) ? input.id : undefined, "reply", 64);
   const row = c.db.prepare("select author_id, post_id from feed_replies where id = ?").get(id) as { author_id: string; post_id: string } | undefined;
   if (!row) throw new AccessError("That reply has been removed.", 404);
-  const admin = isAdmin(c.db, me.id);
+  const admin = isAdmin(c.db, me);
   if (row.author_id !== me.id && !admin) throw new AccessError("You can only delete your own replies.");
   c.db.prepare("delete from feed_replies where id = ?").run(id);
   return repliesOf(c, me.id, admin, [row.post_id]).get(row.post_id)!;

@@ -18,7 +18,8 @@ async function isAdmin(queryClient: QueryClient): Promise<boolean> {
 // UX only: every admin read and write is checked again by requireAdmin in its server function.
 export const Route = createFileRoute("/_authenticated/_admin")({
   beforeLoad: async ({ context }) => {
-    if (!(await isAdmin(context.queryClient))) throw redirect({ to: "/account" });
+    // An admin whose session hasn't passed her second factor lands on its row in Account settings (audit A-23).
+    if (!(await isAdmin(context.queryClient))) throw redirect({ to: "/account", hash: "settings" });
   },
   component: () => <><Outlet /><EveLauncher /></>,
 });

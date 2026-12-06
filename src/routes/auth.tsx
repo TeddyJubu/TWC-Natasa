@@ -7,6 +7,7 @@ import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
 import { AuthFrame, authAlert, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
 import { prefillEmail, readHandoffEmail } from "@/features/applications/handoff";
+import { SecondFactorStep } from "@/features/auth/SecondFactor";
 import { signInNext } from "@/app/same-site-path";
 
 type Mode = "signin" | "signup" | "forgot";
@@ -80,6 +81,8 @@ function AuthPage() {
   );
   const [mode, setModeState] = React.useState<Mode>(search.mode ?? "signin");
   const [busy, setBusy] = React.useState(false);
+  // Her password was right and two-step sign-in is on: the code comes next (audit A-23).
+  const [secondStep, setSecondStep] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<{ title: string; text: string } | null>(
     search.reset === "done" && (search.mode ?? "signin") === "signin" ? { title: "Password changed", text: PASSWORD_CHANGED } : null,
@@ -147,11 +150,13 @@ function AuthPage() {
     const password = String(f.get("password") ?? "");
     setBusy(true); setError(null); setNotice(null);
     if (mode === "signin") {
-      const { error } = await authCall((auth) => auth.signIn.email({ email, password }));
+      const { data, error } = await authCall((auth) => auth.signIn.email({ email, password }));
       if (unreachable(error)) fail(UNREACHABLE_TEXT);
       else if (error?.code === "EMAIL_NOT_VERIFIED") fail(NOT_CONFIRMED);
       else if (error?.status === 429) fail(TOO_MANY_TRIES);
       else if (error) fail(SIGN_IN_FAILED);
+      // Two-step sign-in is on: no session yet, until the code (audit A-23).
+      else if ((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) setSecondStep(true);
       else {
         emitAuthEvent("SIGNED_IN");
         void goOn();
@@ -207,6 +212,23 @@ function AuthPage() {
       {hint && <span id={`${id}-hint`} className="twc-hint">{hint}</span>}
     </div>
   );
+
+  if (secondStep) {
+    return (
+      <AuthFrame>
+        <div className={authCard}>
+          <div className="flex flex-col gap-3 pt-2">
+            <p className={authEyebrow}>two-step sign-in</p>
+            <h1 className={authH}>Enter your code</h1>
+          </div>
+          <SecondFactorStep
+            onSignedIn={() => { emitAuthEvent("SIGNED_IN"); void goOn(); }}
+            onRestart={() => { setSecondStep(false); setError(null); }}
+          />
+        </div>
+      </AuthFrame>
+    );
+  }
 
   return (
     <AuthFrame>

@@ -1,10 +1,14 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
 import { getAuthClient } from "@/app/auth-client";
 import { fieldClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Letter } from "@/app/layout/app-ui";
 import { DeleteAccount } from "./DeleteAccount";
+import { useSignOut } from "@/app/layout/sign-out";
+import { TwoStepSettings } from "@/features/auth/SecondFactor";
+import { viewerQuery } from "@/features/members/queries";
 
 /**
  * Account settings, near the page's end: the email she signs in with (changing it goes through the club: an address
@@ -12,6 +16,9 @@ import { DeleteAccount } from "./DeleteAccount";
  * account". A declined account sees this card too: it is about her account, not her membership.
  */
 export function AccountSettings({ email, no }: { email?: string; no: number }) {
+  // Admin accounts only: two-step sign-in, which admin tools need (audit A-23).
+  const secondFactor = useQuery(viewerQuery).data?.secondFactor;
+  const { signOut, error: signOutError } = useSignOut();
   return (
     <Letter id="settings" no={no} title="Account settings" subtitle="How you sign in, and your account">
       <div className="air-rule">
@@ -25,6 +32,7 @@ export function AccountSettings({ email, no }: { email?: string; no: number }) {
           </div>
         )}
         <ChangePassword />
+        {secondFactor && <TwoStepSettings state={secondFactor} email={email} onSignOut={() => void signOut()} signOutError={signOutError} />}
         <DeleteAccount />
       </div>
     </Letter>
