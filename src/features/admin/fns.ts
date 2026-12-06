@@ -113,6 +113,14 @@ export const adminInboxFn = createServerFn().handler(async () => {
   return serve(m.adminInbox);
 });
 
+/** Delete an inbox message for good (audit A-28, task M-9d); the page confirms and sends `confirm: true`. */
+export const removeMessageFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; confirm: true }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./remove-message.server")]);
+    return serve((c) => m.removeMessage(c, data));
+  });
+
 export const archiveMessageFn = createServerFn({ method: "POST" })
   .validator(pass<{ id: string }>)
   .handler(async ({ data }) => {

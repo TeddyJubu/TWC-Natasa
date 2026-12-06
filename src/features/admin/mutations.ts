@@ -8,7 +8,7 @@ import type { Decision } from "./decision";
 import { postApi } from "@/app/api";
 import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
-  addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
+  addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, removeMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
   editLoggedActionFn, removeLoggedActionFn, removeMemberFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
   setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn,
 } from "./fns";
@@ -172,6 +172,11 @@ export const archiveMessageMutation = (qc: QueryClient) => ({
   onSuccess: () => invalidate(qc, [["admin", "inbox"]]),
 });
 
+export const removeMessageMutation = (qc: QueryClient) => ({
+  mutationFn: (id: string) => removeMessageFn({ data: { id, confirm: true } }),
+  onSuccess: () => invalidate(qc, [["admin", "inbox"]]),
+});
+
 export type NoteInput = { applicationId: string; body: string } | { memberId: string; body: string };
 
 export const addNoteMutation = (qc: QueryClient) => ({
@@ -206,6 +211,7 @@ export const useSetBookingStatus = () => useMutation(setBookingStatusMutation(us
 export const useCreateNeighborhood = () => useMutation(createNeighborhoodMutation(useQueryClient()));
 export const useUpdateNeighborhood = () => useMutation(updateNeighborhoodMutation(useQueryClient()));
 export const useArchiveMessage = () => useMutation(archiveMessageMutation(useQueryClient()));
+export const useRemoveMessage = () => useMutation(removeMessageMutation(useQueryClient()));
 export const useAddNote = () => useMutation(addNoteMutation(useQueryClient()));
 export const useDeleteNote = () => useMutation(deleteNoteMutation(useQueryClient()));
 export const useDownloadCsv = () => useMutation({ mutationFn: downloadCsv });
