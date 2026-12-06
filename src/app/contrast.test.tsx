@@ -355,14 +355,10 @@ describe("focus rings", () => {
     expect(contrast(sb.paper, sb.cobalt)).toBeGreaterThanOrEqual(RING);
   });
 
-  it("a directory map area's focus is an ink ring of its own, not the selected stroke, on every colour round it", () => {
-    expect(app).not.toMatch(/\.mcon \{[^}]*outline: none/);
-    expect(app).not.toMatch(/\.mcon:focus-visible \.mo/);
-    expect(app).toMatch(/\.mcon:focus-visible \{ outline: 2px solid var\(--color-sb-ink\); outline-offset: 2px; \}/);
-    const literal = (cls: string) => app.match(new RegExp(`\\.${cls} \\{ fill: (#[0-9a-f]{6});`))![1]!;
-    const around = [literal("mwater"), literal("mland"), literal("mnj"), literal("mpark-fill"),
-      ...["band-lime", "band-purple", "sky", "band-butter", "band-red"].map((t) => sb[t]!)];
-    for (const fill of around) expect(contrast(sb.ink, fill), fill).toBeGreaterThanOrEqual(RING);
+  // Audit A-49, owner's answer to question 26: nothing on the directory map takes focus (the select and the cards are
+  // the keyboard path; directory-route.test.tsx), so it keeps no focus style that would suggest otherwise.
+  it("a directory map area, callout or star has no focus style, since none of them takes focus", () => {
+    expect(app).not.toMatch(/\.(mcon|mcall|mk)\b[^{},]*:focus/);
   });
 
   it("the rule that hides the ring on focus targets is layered with the kit's rings, so a target's own ring (the feed post) wins", () => {
