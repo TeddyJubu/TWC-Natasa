@@ -780,19 +780,21 @@ async function peopleToTell(db: DB, acc: Account, uid: string) {
   }
 }
 
-/** What an event's mails are stored under in the outbox (migration 0036), so a later change can retire them. */
-const mailTopic = (uid: string) => `event:${uid}`;
+/**
+ * What a move's mails are stored under in the outbox (migration 0036), so a cancel, a later move or a withdrawal can
+ * retire them. A cancel's mails carry none: nothing that comes after a cancel takes its notice back.
+ */
+const moveTopic = (uid: string) => `event:${uid}`;
 
 /**
- * The mails for one change, stored in the outbox in one transaction (audit section 4.4); the worker sends them. Each
- * replaces any unsent mail of this event to the same person: the newest details are the ones she gets (a cancel
- * retires all of the event's mails first, cancelAdminEvent).
+ * The mails for one change, stored in the outbox in one transaction (audit section 4.4); the worker sends them. With a
+ * topic, each replaces any unsent mail under it to the same person: the newest details are the ones she gets.
  */
-function enqueueAll(db: DB, uid: string, mails: { to: string; subject: string; text: string }[]): number {
+function enqueueAll(db: DB, mails: { to: string; subject: string; text: string }[], topic?: string): number {
   return tx(db, () => {
     for (const mail of mails) {
-      retireEmails(db, mailTopic(uid), mail.to);
-      enqueueEmail(db, { ...mail, topic: mailTopic(uid) });
+      if (topic) retireEmails(db, topic, mail.to);
+      enqueueEmail(db, { ...mail, topic });
     }
     return mails.length;
   });
@@ -800,7 +802,7 @@ function enqueueAll(db: DB, uid: string, mails: { to: string; subject: string; t
 
 /** She said she can't go: an event mail still waiting for her (which may hold the call's link) is never sent. */
 function withdrawn(db: DB, uid: string, email: string) {
-  retireEmails(db, mailTopic(uid), email);
+  retireEmails(db, moveTopic(uid), email);
 }
 
 /** A change's fields laid over the event as stored: what was sent changes, everything else stays. */
@@ -884,7 +886,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
     const people = agreedTo ? fresh.people.filter((p) => agreedTo.has(p.email.trim().toLowerCase())) : fresh.people;
     const { answered } = fresh;
     const forWaiting = <T extends { location: string | null }>(facts: T): T => ({ ...facts, location: publicLocation(facts.location) });
-    notified = enqueueAll(db, current.uid, people.map((p) => (answered.has(p.email) ? changedMail(before, current, p) : changedMail(forWaiting(before), forWaiting(current), p))));
+    notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(before, current, p) : changedMail(forWaiting(before), forWaiting(current), p))), moveTopic(current.uid));
   }
   if (uid) await alertOpenSpot(db, acc, uid);
   return { ...after, notified, waiting: waitingCount(db, after.uid) };
@@ -939,12 +941,13 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} });
   invalidate(acc);
   // The waitlist goes with the cancel, and the mails to everyone on it are stored in the same transaction, in place of
-  // any of the event's mails not yet sent (a move's details must never follow its cancel).
+  // any move mail not yet sent (a move's details must never follow its cancel). The cancel's own mails carry no topic,
+  // so neither a repeat cancel nor a guest's Can't go takes them back.
   const notified = tx(db, () => {
     db.prepare("delete from event_waitlist where event_uid = ?").run(uid);
     db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
-    retireEmails(db, mailTopic(uid));
-    return enqueueAll(db, uid, people.map((p) => cancelledMail(event, p, note)));
+    retireEmails(db, moveTopic(uid));
+    return enqueueAll(db, people.map((p) => cancelledMail(event, p, note)));
   });
   return { notified };
 }
