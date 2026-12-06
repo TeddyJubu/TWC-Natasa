@@ -17,6 +17,9 @@ let calls: Call[] = [];
 let events: RawEvent[] = [];
 let answers: Record<string, Answer[]> = {};
 let down = false;
+let postsLeft = Infinity;
+let endless = false;
+let byHost: Record<string, RawEvent[]> | null = null;
 const ok = (data: unknown) => Response.json({ status: "success", data });
 
 beforeEach(() => {
@@ -24,6 +27,9 @@ beforeEach(() => {
   events = [];
   answers = {};
   down = false;
+  postsLeft = Infinity;
+  endless = false;
+  byHost = null;
   vi.stubEnv("CAL_API_KEY", "secret-test-key");
   vi.stubEnv("CAL_API_URL", "http://cal.test");
   vi.stubEnv("CAL_WEB_URL", "https://cal.example");
@@ -36,6 +42,7 @@ beforeEach(() => {
     if (down) return new Response("down", { status: 502 });
     if (c.url.pathname.endsWith("/me")) return ok({ username: "twc", name: "TWC" });
     const rsvps = /\/community-events\/([^/]+)\/rsvps$/.exec(c.url.pathname);
+    if (rsvps && c.method === "POST" && postsLeft-- <= 0) return new Response("down", { status: 502 });
     if (rsvps) return c.method === "POST" ? ok({ uid: "r1", ...(c.body as object) }) : ok((answers[rsvps[1]] ?? []).map((a, n) => ({ uid: `r${n}`, createdAt: "", updatedAt: "", ...a })));
     const one = /\/community-events\/([^/]+)$/.exec(c.url.pathname);
     if (one) {
@@ -43,7 +50,9 @@ beforeEach(() => {
       return found ? ok(found) : Response.json({ status: "error", error: { message: "Not found" } }, { status: 404 });
     }
     const period = c.url.searchParams.get("period");
-    return ok(period === "upcoming" ? events.filter((e) => Date.parse(e.endTime) > Date.now()) : period === "past" ? events.filter((e) => Date.parse(e.endTime) <= Date.now()) : []);
+    if (endless) return ok(Array.from({ length: 100 }, (_, n) => event(`e${c.url.searchParams.get("skip")}-${n}`)));
+    const list = byHost ? byHost[c.url.host] ?? [] : events;
+    return ok(period === "upcoming" ? list.filter((e) => Date.parse(e.endTime) > Date.now()) : period === "past" ? list.filter((e) => Date.parse(e.endTime) <= Date.now()) : []);
   }));
 });
 afterEach(() => {
@@ -75,6 +84,47 @@ describe("eraseFromCal", () => {
     events = [event("supper")];
     down = true;
     await expect(eraseFromCal(openDb(":memory:"), "rosa@x.test")).rejects.toBeTruthy();
+  });
+
+  it("reads every calendar before writing, so one that can't be read changes nothing on the others", async () => {
+    vi.stubEnv("CAL_API_KEY", "");
+    vi.stubEnv("CAL_ACCOUNTS", JSON.stringify({ Club: { apiKey: "k1", apiUrl: "http://club.test" }, Shop: { apiKey: "k2", apiUrl: "http://shop.test" } }));
+    vi.stubEnv("CAL_DEFAULT_ACCOUNT", "Club");
+    clearCalCache();
+    byHost = { "club.test": [event("supper")], "shop.test": [event("fair")] };
+    answers = { supper: [{ email: "rosa@x.test", name: "Rosa", status: "GOING", plusOnes: 0, note: null }], fair: [{ email: "rosa@x.test", name: "Rosa", status: "MAYBE", plusOnes: 0, note: null }] };
+    expect(await eraseFromCal(openDb(":memory:"), "rosa@x.test")).toBe(2);
+    expect(calls.filter((c) => c.method === "POST").map((c) => [c.url.host, c.url.pathname.split("/").at(-2)])).toEqual([["club.test", "supper"], ["shop.test", "fair"]]);
+
+    calls = [];
+    clearCalCache();
+    byHost = { "club.test": [event("supper")] };
+    vi.stubEnv("CAL_ACCOUNTS", JSON.stringify({ Club: { apiKey: "k1", apiUrl: "http://club.test" }, Shop: { apiKey: "k2", apiUrl: "http://down.test" } }));
+    clearCalCache();
+    const fetchOk = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) =>
+      new URL(String(input)).host === "down.test" ? new Response("down", { status: 502 }) : fetchOk(input, init)));
+    await expect(eraseFromCal(openDb(":memory:"), "rosa@x.test")).rejects.toBeTruthy();
+    expect(posted()).toEqual([]);
+  });
+
+  it("refuses, with nothing written, when a calendar's list is cut short", async () => {
+    endless = true;
+    await expect(eraseFromCal(openDb(":memory:"), "rosa@x.test")).rejects.toMatchObject({ status: 503 });
+    expect(posted()).toEqual([]);
+  });
+
+  it("a write that fails after others landed throws; the next try skips what changed and finishes", async () => {
+    events = [event("supper"), event("walk")];
+    answers = { supper: [{ email: "rosa@x.test", name: "Rosa", status: "GOING", plusOnes: 0, note: null }], walk: [{ email: "rosa@x.test", name: "Rosa", status: "GOING", plusOnes: 0, note: null }] };
+    postsLeft = 1;
+    await expect(eraseFromCal(openDb(":memory:"), "rosa@x.test")).rejects.toBeTruthy();
+    answers.supper[0].status = "NOT_GOING";
+    postsLeft = Infinity;
+    calls = [];
+    clearCalCache();
+    expect(await eraseFromCal(openDb(":memory:"), "rosa@x.test")).toBe(1);
+    expect(posted().map(([uid]) => uid)).toEqual(["walk"]);
   });
 
   it("does nothing, and asks nothing, where Cal isn't set up", async () => {

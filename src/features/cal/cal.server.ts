@@ -1622,28 +1622,34 @@ function everyAccount(): Account[] {
 /**
  * Her answers to upcoming events, on every calendar, become "can't go" with no guests, through the owner endpoint, so
  * no host counts on her and no event mail goes to her. Cal has no way to delete an answer: its row (her name, address
- * and note) stays in Cal, as the account page says. A spot she frees tells the admins, as any withdrawal does. Throws
- * when Cal can't be read, so an erasure never runs half-way; the count is how many answers changed.
+ * and note) stays in Cal, as the account page says. A spot she frees tells the admins, as any withdrawal does. Every
+ * calendar is read in full before anything is written, so a calendar that can't be read, or a list cut short at
+ * MAX_PAGES, throws with nothing changed. Cal has no transaction: a write that fails after others landed throws too,
+ * and the answers already changed stay "can't go" (she asked to leave); her next try skips them and finishes the rest.
+ * The count is how many answers changed.
  */
 export async function eraseFromCal(db: DB, email: string): Promise<number> {
   const address = email.trim().toLowerCase();
-  let changed = 0;
+  const todo: { acc: Account; uid: string; hers: OwnerRsvp }[] = [];
   for (const acc of everyAccount()) {
-    for (const event of await period(acc, "upcoming")) {
+    const upcoming = await period(acc, "upcoming");
+    if (truncated.has(upcoming)) throw unavailable();
+    for (const event of upcoming) {
       if (event.status !== "SCHEDULED" || isPast(event)) continue;
       const rsvps = await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(event.uid)}/rsvps` });
       const hers = rsvps.find((r) => r.email.trim().toLowerCase() === address);
-      if (!hers || hers.status === "NOT_GOING") continue;
-      await call(acc, "community-events", {
-        path: `/${encodeURIComponent(event.uid)}/rsvps`,
-        body: { name: hers.name, email: hers.email, status: "NOT_GOING", plusOnes: 0 },
-      });
-      changed += 1;
-      invalidate(acc);
-      await alertOpenSpot(db, acc, event.uid).catch(() => undefined);
+      if (hers && hers.status !== "NOT_GOING") todo.push({ acc, uid: event.uid, hers });
     }
   }
-  return changed;
+  for (const { acc, uid, hers } of todo) {
+    await call(acc, "community-events", {
+      path: `/${encodeURIComponent(uid)}/rsvps`,
+      body: { name: hers.name, email: hers.email, status: "NOT_GOING", plusOnes: 0 },
+    });
+    invalidate(acc);
+    await alertOpenSpot(db, acc, uid).catch(() => undefined);
+  }
+  return todo.length;
 }
 
 /** How long a waitlist is kept after its event ends (owner's answer to question 36). */
