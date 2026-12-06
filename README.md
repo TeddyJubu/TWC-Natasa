@@ -584,13 +584,16 @@ the service:
 scp -r roster/ vps:/var/lib/twc-natasa/data/ && ssh vps 'chown -R www-data: /var/lib/twc-natasa/data/roster'
 ```
 
-**Server step for M-13 (before deploying the release that keys entries, or the canvas pages show no members until it is done):**
+**Server step for M-13 (after deploying the release that keys entries; until it is done the canvas pages show no
+members). Never upload the keyed file before that deploy: the release before it sends every field of an entry but the
+file name, so members would receive each other's sign-in addresses.**
 
-1. On a machine with the roster files, add `"email": "<her account's address>"` to each entry in `roster/roster.json`
+1. Deploy the release that keys entries, and confirm it is live (`/healthz`).
+2. On a machine with the roster files, add `"email": "<her account's address>"` to each entry in `roster/roster.json`
    (the address she signs in with; an admin finds it in All members).
-2. Copy the folder up with the `scp` line above.
-3. After the deploy, open `/constellations` as an approved member: each member who is listed in the directory shows;
-   one who is not is missing, as intended.
+3. Copy the folder up with the `scp` line above.
+4. Open `/constellations` as an approved member: each member who is listed in the directory shows; one who is not is
+   missing, as intended.
 
 ### Demo data (preview only)
 

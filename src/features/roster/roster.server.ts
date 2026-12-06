@@ -47,12 +47,16 @@ function listedEmails(db: DB): Set<string> {
     where p.status = 'approved' and p.directory_visible = 1`).all() as { email: string }[]).map((r) => r.email));
 }
 
-/** The file's entries that follow a listed member, and the leads among them; a lead who isn't shown is a taken seat (""). */
+/** The file's entries that follow a listed member, and the leads among them. A lead is named by name, so she is named
+ *  only while no entry left out carries that name: a listed namesake never names a lead who switched off. Otherwise
+ *  her seat is only taken (""). */
 function shown(db: DB, s: Stored): { entries: NonNullable<Stored["members"]>; leads: Roster["leads"] } {
   const listed = listedEmails(db);
-  const entries = (s.members ?? []).filter((m) => FILE.test(m.file) && typeof m.email === "string" && listed.has(m.email.trim().toLowerCase()));
+  const all = s.members ?? [];
+  const entries = all.filter((m) => FILE.test(m.file) && typeof m.email === "string" && listed.has(m.email.trim().toLowerCase()));
   const names = new Set(entries.map((m) => m.name));
-  return { entries, leads: Object.fromEntries(Object.entries(s.leads ?? {}).map(([con, name]) => [con, name && names.has(name) ? name : ""])) };
+  const hidden = new Set(all.filter((m) => !entries.includes(m)).map((m) => m.name));
+  return { entries, leads: Object.fromEntries(Object.entries(s.leads ?? {}).map(([con, name]) => [con, name && names.has(name) && !hidden.has(name) ? name : ""])) };
 }
 
 export function readRoster(db: DB, s = stored()): Roster {
@@ -84,7 +88,7 @@ export function serveRosterPhoto(db: DB, actor: Actor, pathname: string, headers
   let stat;
   try { stat = statSync(file); } catch { return notFound(); }
   const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
-  const base = { "Cache-Control": "private, max-age=3600", ETag: etag, "Last-Modified": stat.mtime.toUTCString() };
+  const base = { "Cache-Control": "private, no-cache", ETag: etag, "Last-Modified": stat.mtime.toUTCString() };
   if (headers && notModified(headers, etag, stat.mtimeMs)) return new Response(null, { status: 304, headers: base });
   return new Response(readFileSync(file), { headers: { ...base, "Content-Type": "image/webp" } });
 }

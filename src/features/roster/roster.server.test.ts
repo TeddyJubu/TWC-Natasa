@@ -76,9 +76,9 @@ describe("the roster (real members) lives on the server and is for members only"
     expect(serveRosterPhoto(db, null, FOUNDER.photo).status).toBe(404);
   });
 
-  it("serves a member the photos, privately cached", () => {
+  it("serves a member the photos, privately cached and asked for again each time, so an unlisted member's photo stops at once", () => {
     const res = serveRosterPhoto(db, actor(MEMBER), PHOTO);
-    expect([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")]).toEqual([200, "image/webp", "private, max-age=3600"]);
+    expect([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")]).toEqual([200, "image/webp", "private, no-cache"]);
   });
 
   it("with the PIN lifted, approved members still see it", () => {
@@ -137,5 +137,27 @@ describe("an entry follows her account: approved and listed, or not shown", () =
     } finally {
       set(FAY, "approved", 1);
     }
+  });
+
+  it("a listed namesake never names a lead who switched off", () => {
+    writeFileSync(join(dir, "roster", "roster.json"), JSON.stringify({
+      leads: { NB: "Fay Example" },
+      members: [
+        { name: "Fay Example", hood: "Williamsburg", constellation: "NB", file: "fay.webp", founder: true, email: "fay@x.test" },
+        { name: "Fay Example", hood: "Greenpoint", constellation: "NB", file: "ann.webp", email: "ann@x.test" },
+      ],
+    }));
+    set(FAY, "approved", 0);
+    try {
+      expect(roster({ db, actor: actor(MEMBER) }).leads.NB).toBe("");
+    } finally {
+      set(FAY, "approved", 1);
+    }
+  });
+
+  it("an unlisted member's photo is not given back from a revalidation either", () => {
+    const first = serveRosterPhoto(db, actor(MEMBER), PHOTO);
+    set(ANN, "approved", 0);
+    expect(serveRosterPhoto(db, actor(MEMBER), PHOTO, new Headers({ "If-None-Match": first.headers.get("ETag")! })).status).toBe(404);
   });
 });
