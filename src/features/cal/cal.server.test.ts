@@ -346,7 +346,7 @@ describe("draft events (audit A-39, 0034)", () => {
     const twin = event("twin", { title: "Supper", startTime: start });
     answer = (c) => (c.method === "POST" ? Response.json({ status: "error", error: { message: "slug taken" } }, { status: 400 }) : eventsApi([shown, twin])(c));
     const body = { title: "Supper", startTime: start, endTime: future(5), timeZone: "America/New_York", visibility: "draft", showAttendees: false };
-    await expect(saveAdminEvent(as(ADMIN), { event: body })).rejects.toBeTruthy();
+    await expect(saveAdminEvent(as(ADMIN), { event: body })).rejects.toMatchObject({ status: 400 });
     expect((await getPublicEvent(as(null), "twin")).uid).toBe("twin");
   });
 
