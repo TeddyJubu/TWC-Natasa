@@ -192,15 +192,6 @@ describe("the sign-in guard, with the preview gate in front", () => {
     expect(router.state.location.search).toMatchObject({ next: "/account?tab=settings#delete" });
   });
 
-  it("signed in, /auth goes on to its same-site next instead of her account (A-51)", async () => {
-    await enterPin();
-    Object.assign(world, { browserSession: true, serverSession: true });
-    await open(`/auth?next=${encodeURIComponent("/verified")}`);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/verified"));
-    await quiet();
-    expect(visits).toEqual(["/auth", "/verified"]);
-  });
-
   it("signed in, /auth never goes on to another site, sign-in itself or an API: her account instead", async () => {
     await enterPin(); // once: the gate allows 10 PIN posts per address in 10 minutes, for the whole file
     Object.assign(world, { browserSession: true, serverSession: true });

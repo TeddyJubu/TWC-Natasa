@@ -72,6 +72,12 @@ function AuthPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
   const onward = search.next ?? "/account";
+  // In place of /auth, so Back never reopens it (whose check would send her on again). A `next` loads from the server:
+  // /auth needs no PIN, and the gate must see the page she goes on to (a page drawn in the browser would skip it).
+  const goOn = React.useCallback(
+    () => (search.next ? navigate({ href: search.next, replace: true, reloadDocument: true }) : navigate({ to: "/account", replace: true })),
+    [navigate, search.next],
+  );
   const [mode, setModeState] = React.useState<Mode>(search.mode ?? "signin");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -130,9 +136,9 @@ function AuthPage() {
     let active = true;
     void getAuthClient()
       .then((auth) => auth.getSession())
-      .then(({ data }) => { if (active && data) navigate({ href: onward }); }, () => {});
+      .then(({ data }) => { if (active && data) void goOn(); }, () => {});
     return () => { active = false; };
-  }, [navigate, onward]);
+  }, [goOn]);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -143,12 +149,12 @@ function AuthPage() {
     if (mode === "signin") {
       const { error } = await authCall((auth) => auth.signIn.email({ email, password }));
       if (unreachable(error)) fail(UNREACHABLE_TEXT);
-      else if (error?.status === 403 || error?.code === "EMAIL_NOT_VERIFIED") fail(NOT_CONFIRMED);
+      else if (error?.code === "EMAIL_NOT_VERIFIED") fail(NOT_CONFIRMED);
       else if (error?.status === 429) fail(TOO_MANY_TRIES);
       else if (error) fail(SIGN_IN_FAILED);
       else {
         emitAuthEvent("SIGNED_IN");
-        navigate({ href: onward });
+        void goOn();
       }
     } else if (mode === "signup") {
       // The emailed link lands on /verified whatever this says (auth.server.ts); kept in step for clarity.

@@ -19,7 +19,7 @@ export const routerStubs = {
     <a href={`${fill(to ?? "", params)}${search ? `?${new URLSearchParams(search)}` : ""}${hash ? `#${hash}` : ""}`} data-state={state ? JSON.stringify(state) : undefined} {...rest}>{children}</a>
   ),
   useNavigate: () => () => undefined,
-  useLocation: () => ({ pathname: window.location.pathname }),
+  useLocation: () => ({ pathname: window.location.pathname, href: `${window.location.pathname}${window.location.search}${window.location.hash}` }),
   // No router, so nothing to block (/account's unsaved-changes guard; account-route.test.tsx checks its options).
   useBlocker: () => ({ status: "idle" }),
 };

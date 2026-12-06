@@ -31,7 +31,7 @@ describe("NotFound", () => {
   });
 
   it("under /events says the same line for every address, so it tells nobody which events exist; signing in comes back to it (A-51)", () => {
-    for (const path of ["/events/inner-circle", "/events/never-existed"]) {
+    for (const path of ["/events/inner-circle", "/events/never-existed?business=rosa-studio"]) {
       window.history.replaceState(null, "", path);
       try {
         renderWithQueries(<NotFound />);

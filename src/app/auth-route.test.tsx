@@ -111,9 +111,10 @@ describe("/auth", () => {
   // per-IP limit (429), counted for every address typed, so neither tells a stranger which emails have accounts.
   it.each([
     ["an unconfirmed address (the right password)", { status: 403, code: "EMAIL_NOT_VERIFIED", message: "Email not verified" }, /confirm your email first\. We’ve just sent a new link/],
+    ["any other refusal (a 403 that isn't about the address)", { status: 403, code: "INVALID_ORIGIN", message: "Invalid origin" }, /didn’t match/],
     ["too many wrong passwords for the address", { status: 429, code: "TOO_MANY_ATTEMPTS", message: "Too many wrong passwords for this account." }, /too many tries for now\. Please wait 15 minutes/i],
     ["too many sign-ins from one place", { status: 429, message: "Too many requests. Please try again later." }, /too many tries for now/i],
-  ])("says so for %s", async (_label, error, sentence) => {
+  ])("says the right thing for %s", async (_label, error, sentence) => {
     auth.signIn.email.mockResolvedValue({ data: null, error });
     renderWithQueries(<Page />);
     fill(/email/i, "a@x.test");
@@ -121,7 +122,6 @@ describe("/auth", () => {
     submit(/^log in$/i);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(sentence);
-    expect(alert.textContent).not.toMatch(/didn’t match/);
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -132,7 +132,8 @@ describe("/auth", () => {
     fill(/email/i, "a@x.test");
     fill(/password/i, "rightpass");
     submit(/^log in$/i);
-    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ href: "/events/supper?business=x" }));
+    // From the server, so the PIN gate sees it, and in place of /auth, so Back never reopens it.
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ href: "/events/supper?business=x", replace: true, reloadDocument: true }));
   });
 
   it.each([
@@ -152,7 +153,7 @@ describe("/auth", () => {
     submit(/^log in$/i);
     await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
     expect(auth.signIn.email).toHaveBeenCalledWith({ email: "a@x.test", password: "rightpass" });
-    expect(navigate).toHaveBeenCalledWith({ href: "/account" });
+    expect(navigate).toHaveBeenCalledWith({ to: "/account", replace: true });
   });
 
   // Audit A-50: Better Auth's client rejects when the request never gets an answer (offline, or its chunk is gone
