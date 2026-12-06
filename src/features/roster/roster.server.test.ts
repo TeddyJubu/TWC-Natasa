@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,6 +79,26 @@ describe("the roster (real members) lives on the server and is for members only"
   it("serves a member the photos, privately cached and asked for again each time, so an unlisted member's photo stops at once", () => {
     const res = serveRosterPhoto(db, actor(MEMBER), PHOTO);
     expect([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")]).toEqual([200, "image/webp", "private, no-cache"]);
+  });
+
+  it("types a photo by its bytes, never its name, with nosniff, as /media does: a named file that is no image is a 404", async () => {
+    vi.stubEnv("SITE_PIN", "1234");
+    const res = serveRosterPhoto(db, actor(MEMBER), PHOTO);
+    expect([res.headers.get("Content-Type"), res.headers.get("X-Content-Type-Options"), res.headers.get("Content-Length")]).toEqual(["image/webp", "nosniff", "12"]);
+    expect(await res.text()).toBe("RIFF0000WEBP");
+    writeFileSync(join(dir, "roster", "ann.webp"), "<script>alert(1)</script>");
+    try {
+      expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(404);
+      // A revalidation of it is a 404 too, even with the validator its own bytes would match (a copy cached earlier).
+      const html = statSync(join(dir, "roster", "ann.webp"));
+      const own = `W/"${html.size.toString(16)}-${Math.floor(html.mtimeMs).toString(16)}"`;
+      const stale = serveRosterPhoto(db, actor(MEMBER), PHOTO, new Headers({ "If-None-Match": own }));
+      expect(stale.status).toBe(404);
+      writeFileSync(join(dir, "roster", "ann.webp"), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]));
+      expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).headers.get("Content-Type")).toBe("image/png");
+    } finally {
+      writeFileSync(join(dir, "roster", "ann.webp"), "RIFF0000WEBP");
+    }
   });
 
   it("with the PIN lifted, approved members still see it", () => {
