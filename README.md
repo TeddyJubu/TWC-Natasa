@@ -129,7 +129,8 @@ the outcome on the row. A send cut off by a restart is sent again once its two-m
 case a mail can arrive twice. Caps (audit A-19): at most 10 mails to one address in 24 hours (the rest are `capped`,
 never sent, and logged as `outbox.capped`) and 200 in all per hour (the rest wait); the server settings
 `OUTBOX_PER_RECIPIENT_DAY` and `OUTBOX_PER_HOUR` change them. Finished rows go 30 days after they finish, and deleting
-an account deletes the rows to her address. The event change and cancel mails are on it (E-15a); the application,
+an account deletes the rows to her address. The event change and cancel mails are on it (E-15a), under the topic `event:<uid>` (migration
+0036): a cancel retires the event's unsent mails, a later move replaces each person's, and a "can't go" retires hers; the application,
 contact, form and newsletter sends move onto it in M-7a, the decision mails in M-7b.
 
 `GET /status/mail` is its deep check for an outside monitor: `200 ok`, or `503 stuck` when a mail has waited unsent

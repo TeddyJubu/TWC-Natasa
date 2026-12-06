@@ -179,6 +179,64 @@ describe("who to tell can't be read (audit A-06, task E-15a)", () => {
   });
 });
 
+describe("a stored mail that no longer holds is never sent (audit A-06, task E-15a)", () => {
+  const ZOOM = "https://zoom.us/j/5550001111";
+  const later = () => Date.now() + 86_400_000;
+  const failing = () => { send.mockResolvedValue({ sent: false, reason: "send-failed" }); vi.spyOn(console, "error").mockImplementation(() => undefined); };
+  const moveFailed = async (over: Partial<RawEvent>, version = 0) => {
+    await saveAdminEvent(ctx(), { uid: "e1", version, event: input(over) });
+    await runOutbox(db, { production: true });
+  };
+  const waiting = () => db.prepare("select recipient, subject from outbox where status = 'pending' order by recipient").all();
+
+  it("a cancel retires the event's unsent move mails: nobody reads it still stands after it was cancelled", async () => {
+    failing();
+    await moveFailed({ startTime: future(3), endTime: future(3.1) });
+    send.mockReset().mockResolvedValue({ sent: true });
+    await cancelAdminEvent(ctx(), { uid: "e1" });
+    await runOutbox(db, { production: true, now: later });
+    expect(send.mock.calls.map((c) => c[0].subject)).toEqual(Array(3).fill("Cancelled: Supper club"));
+  });
+
+  it("a second move replaces the first one's unsent mail, so each person gets the newest details once", async () => {
+    failing();
+    await moveFailed({ startTime: future(3), endTime: future(3.1) });
+    await moveFailed({ startTime: future(4), endTime: future(4.1) }, 1);
+    expect(waiting()).toHaveLength(3);
+    send.mockReset().mockResolvedValue({ sent: true });
+    await runOutbox(db, { production: true, now: later });
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+  });
+
+  it("a guest who says she can't go is never sent the call's link stored for her", async () => {
+    current = stored({ location: "https://zoom.us/j/1110002222" });
+    failing();
+    await moveFailed({ location: ZOOM });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Ana Diaz", email: "ana@x.test", status: "NOT_GOING" } });
+    expect(waiting().map((r) => (r as { recipient: string }).recipient)).toEqual(["bea@x.test", "dee@x.test"]);
+    send.mockReset().mockResolvedValue({ sent: true });
+    await runOutbox(db, { production: true, now: later });
+    expect(recipients()).toEqual(["bea@x.test", "dee@x.test"]);
+  });
+
+  it("when the read after the write fails, the people read before are told without the call's link", async () => {
+    current = stored({ location: "https://zoom.us/j/1110002222" });
+    const fake = vi.mocked(fetch).getMockImplementation()!;
+    let patched = false;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method === "PATCH") patched = true;
+      return patched && new URL(String(input)).pathname.endsWith("/rsvps") ? new Response("down", { status: 502 }) : fake(input, init);
+    });
+    expect((await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ location: ZOOM }) })).notified).toBe(3);
+    await settled();
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+    for (const [mail] of send.mock.calls) {
+      expect(mail.text).toContain("Where: Online");
+      expect(mail.text).not.toContain("zoom.us");
+    }
+  });
+});
+
 describe("cancelling an event", () => {
   it("emails everyone on it with the admin's note, and clears the waitlist", async () => {
     const result = await cancelAdminEvent(ctx(), { uid: "e1", note: "Rain\u0007 — see you next week." });

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { beforeAccountDelete } from "./account-delete";
 import { openDb, tx, type DB } from "./db";
 import type { Email, EmailResult } from "./email";
-import { enqueueEmail, KEEP_MS, LEASE_MS, MAX_ATTEMPTS, outboxHealth, RETRY_AFTER_MS, runOutbox, STUCK_MS, type OutboxCaps } from "./outbox";
+import { enqueueEmail, KEEP_MS, retireEmails, LEASE_MS, MAX_ATTEMPTS, outboxHealth, RETRY_AFTER_MS, runOutbox, STUCK_MS, type OutboxCaps } from "./outbox";
 
 const T0 = Date.UTC(2026, 11, 6, 12);
 const CAPS: OutboxCaps = { perRecipientDay: 10, perHour: 200 };
@@ -35,6 +35,36 @@ describe("enqueueEmail", () => {
     expect(db.prepare("select count(*) as n from outbox").get()).toEqual({ n: 0 });
     const id = tx(db, () => enqueueEmail(db, mail(" Two@X.test "), T0));
     expect(row(db, id)).toMatchObject({ status: "pending", attempts: 0, next_at: T0, recipient: "two@x.test" });
+  });
+});
+
+describe("retireEmails (migration 0036)", () => {
+  it("deletes only the topic's unsent rows, all of them or one address's, and never one already sent", async () => {
+    const db = openDb(":memory:");
+    const sent = enqueueEmail(db, { ...mail("ana@x.test"), topic: "event:e1" }, T0);
+    await run(db, provider().send, T0);
+    const ana = enqueueEmail(db, { ...mail("Ana@X.test"), topic: "event:e1" }, T0);
+    const bea = enqueueEmail(db, { ...mail("bea@x.test"), topic: "event:e1" }, T0);
+    const other = enqueueEmail(db, { ...mail("ana@x.test"), topic: "event:e2" }, T0);
+    const plain = enqueueEmail(db, mail("ana@x.test"), T0);
+    expect(retireEmails(db, "event:e1", " ANA@x.test ")).toBe(1);
+    expect(row(db, ana)).toBeUndefined();
+    expect(retireEmails(db, "event:e1")).toBe(1);
+    expect(row(db, bea)).toBeUndefined();
+    expect([row(db, sent)?.status, row(db, other)?.status, row(db, plain)?.status]).toEqual(["sent", "pending", "pending"]);
+  });
+
+  it("takes a row being sent too: its failure is never retried, and its settle finds nothing to record", async () => {
+    const db = openDb(":memory:");
+    const id = enqueueEmail(db, { ...mail(), topic: "event:e1" }, T0);
+    const send = vi.fn(async () => {
+      retireEmails(db, "event:e1");
+      return { sent: false, reason: "send-failed" } as EmailResult;
+    });
+    await run(db, send, T0);
+    expect(row(db, id)).toBeUndefined();
+    await run(db, send, T0 + 86_400_000);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });
 

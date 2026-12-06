@@ -8,7 +8,7 @@ import { coverPath } from "@/server/covers";
 import { appUrl } from "@/server/email";
 import { isAdmin, isMember, requireAdmin, requireMember } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
-import { enqueueEmail } from "@/server/outbox";
+import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
@@ -582,6 +582,7 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   });
   invalidate(acc);
   if (status === "GOING") leaveWaitlist(db, uid, who.email);
+  if (status === "NOT_GOING") withdrawn(db, uid, who.email);
   await alertOpenSpot(db, acc, uid);
 }
 
@@ -779,12 +780,27 @@ async function peopleToTell(db: DB, acc: Account, uid: string) {
   }
 }
 
-/** The mails for one change, stored in the outbox in one transaction (audit section 4.4); the worker sends them. */
-function enqueueAll(db: DB, mails: { to: string; subject: string; text: string }[]): number {
+/** What an event's mails are stored under in the outbox (migration 0036), so a later change can retire them. */
+const mailTopic = (uid: string) => `event:${uid}`;
+
+/**
+ * The mails for one change, stored in the outbox in one transaction (audit section 4.4); the worker sends them. Each
+ * replaces any unsent mail of this event to the same person: the newest details are the ones she gets (a cancel
+ * retires all of the event's mails first, cancelAdminEvent).
+ */
+function enqueueAll(db: DB, uid: string, mails: { to: string; subject: string; text: string }[]): number {
   return tx(db, () => {
-    for (const mail of mails) enqueueEmail(db, mail);
+    for (const mail of mails) {
+      retireEmails(db, mailTopic(uid), mail.to);
+      enqueueEmail(db, { ...mail, topic: mailTopic(uid) });
+    }
     return mails.length;
   });
+}
+
+/** She said she can't go: an event mail still waiting for her (which may hold the call's link) is never sent. */
+function withdrawn(db: DB, uid: string, email: string) {
+  retireEmails(db, mailTopic(uid), email);
 }
 
 /** A change's fields laid over the event as stored: what was sent changes, everything else stays. */
@@ -861,13 +877,14 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   const moved = counted ? counted.people.length > 0 : changedFacts(before ?? readBack, current);
   // A draft is no one's business but the admins': its new time or place, or a call's link, goes to nobody (A-39).
   if (before && !draft && before.status === "SCHEDULED" && current.status === "SCHEDULED" && !isPast(before) && moved) {
-    const fresh = await peopleOn(db, acc, current.uid).catch(() => toTell);
     // Read again after the write, so nobody who withdrew meanwhile gets the call link; never anyone the card didn't count.
+    // If that read fails, the people read before are told without the link: whether each still comes isn't known.
+    const fresh = await peopleOn(db, acc, current.uid).catch(() => ({ people: toTell.people, answered: new Set<string>() }));
     const agreedTo = counted && new Set(counted.people.map((p) => p.email.trim().toLowerCase()));
     const people = agreedTo ? fresh.people.filter((p) => agreedTo.has(p.email.trim().toLowerCase())) : fresh.people;
     const { answered } = fresh;
     const forWaiting = <T extends { location: string | null }>(facts: T): T => ({ ...facts, location: publicLocation(facts.location) });
-    notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(before, current, p) : changedMail(forWaiting(before), forWaiting(current), p))));
+    notified = enqueueAll(db, current.uid, people.map((p) => (answered.has(p.email) ? changedMail(before, current, p) : changedMail(forWaiting(before), forWaiting(current), p))));
   }
   if (uid) await alertOpenSpot(db, acc, uid);
   return { ...after, notified, waiting: waitingCount(db, after.uid) };
@@ -921,11 +938,13 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   agreed?.({ event: toAdminEvent(db, acc.name)(event), emailed: people.length, past: isPast(event) });
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} });
   invalidate(acc);
-  // The waitlist goes with the cancel, and the mails to everyone on it are stored in the same transaction.
+  // The waitlist goes with the cancel, and the mails to everyone on it are stored in the same transaction, in place of
+  // any of the event's mails not yet sent (a move's details must never follow its cancel).
   const notified = tx(db, () => {
     db.prepare("delete from event_waitlist where event_uid = ?").run(uid);
     db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
-    return enqueueAll(db, people.map((p) => cancelledMail(event, p, note)));
+    retireEmails(db, mailTopic(uid));
+    return enqueueAll(db, uid, people.map((p) => cancelledMail(event, p, note)));
   });
   return { notified };
 }
@@ -972,6 +991,7 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body });
   invalidate(acc);
   if (body.status === "GOING") leaveWaitlist(db, uid, body.email);
+  if (body.status === "NOT_GOING") withdrawn(db, uid, body.email);
   await alertOpenSpot(db, acc, uid);
 }
 
@@ -1265,6 +1285,8 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     const result = await sendRsvp(uid, input, ip, businessOf(input));
     // A seat after all: her waiting place is no longer needed.
     if (result.status === "GOING" && isObject(input) && typeof input.email === "string") leaveWaitlist(db, uidOf(uid), input.email);
+    // Can't go: an event mail still waiting for her, with the call's link in it, is never sent.
+    if (result.status === "NOT_GOING" && isObject(input) && typeof input.email === "string") withdrawn(db, uidOf(uid), input.email);
     await alertOpenSpot(db, account(businessOf(input)), uidOf(uid));
     return { ...result, ...(await callLink(account(businessOf(input)), uidOf(uid), result.status)) };
   });
