@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
+import { runOutbox } from "@/server/outbox";
 import { addAdminRsvp, adminEvents, cancelAdminEvent, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
 import { cancelledMail, changedFacts, changedMail, cleanNote, uniqueRecipients } from "./event-mail.server";
 import { setOutsideRsvp } from "./event-settings.server";
@@ -46,7 +47,8 @@ beforeEach(() => {
   }));
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); clearCalCache(); });
-const settled = () => new Promise((r) => setTimeout(r, 0));
+// The mails are outbox rows (task E-15a): one run of its worker sends them, through the mocked sendEmail.
+const settled = () => runOutbox(db);
 const recipients = () => send.mock.calls.map((c) => c[0].to).sort();
 const input = (over: Partial<RawEvent>) => {
   const checked = checkEvent({ ...current, visibility: "public", ...over });
@@ -122,6 +124,61 @@ describe("moving an event", () => {
   });
 });
 
+describe("who to tell can't be read (audit A-06, task E-15a)", () => {
+  const rsvpsDown = () => {
+    const fake = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      new URL(String(input)).pathname.endsWith("/rsvps") ? new Response("down", { status: 502 }) : fake(input, init));
+  };
+  const outbox = () => db.prepare("select recipient, status from outbox order by id").all();
+
+  it("a move is refused before anything is written, never saved and sent to nobody", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    rsvpsDown();
+    const moved = { startTime: future(3), endTime: future(3.1) };
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input(moved) })).rejects.toMatchObject({ status: 503, message: /nothing was changed/ });
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+    expect(current.startTime).not.toBe(moved.startTime);
+    expect(outbox()).toEqual([]);
+    // A change that tells nobody (a new title) still goes through.
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ title: "Supper club II" }) })).resolves.toMatchObject({ notified: 0 });
+    error.mockRestore();
+  });
+
+  it("a cancel is refused before Cal hears of it, and the waitlist stays", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    rsvpsDown();
+    await expect(cancelAdminEvent(ctx(), { uid: "e1" })).rejects.toMatchObject({ status: 503 });
+    expect(current.status).toBe("SCHEDULED");
+    expect(db.prepare("select count(*) n from event_waitlist where event_uid = 'e1'").get()).toEqual({ n: 2 });
+    expect(outbox()).toEqual([]);
+    error.mockRestore();
+  });
+
+  it("when only the read after the write fails, the people read before it are told: a true count", async () => {
+    const fake = vi.mocked(fetch).getMockImplementation()!;
+    let patched = false;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method === "PATCH") patched = true;
+      return patched && new URL(String(input)).pathname.endsWith("/rsvps") ? new Response("down", { status: 502 }) : fake(input, init);
+    });
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
+    expect(result.notified).toBe(3);
+    expect(outbox()).toHaveLength(3);
+  });
+
+  it("the save answers once the mails are stored: none is sent from the request", async () => {
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
+    expect(result.notified).toBe(3);
+    expect(send).not.toHaveBeenCalled();
+    expect(outbox()).toEqual([
+      { recipient: "ana@x.test", status: "pending" }, { recipient: "bea@x.test", status: "pending" }, { recipient: "dee@x.test", status: "pending" },
+    ]);
+    await settled();
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+  });
+});
+
 describe("cancelling an event", () => {
   it("emails everyone on it with the admin's note, and clears the waitlist", async () => {
     const result = await cancelAdminEvent(ctx(), { uid: "e1", note: "Rain\u0007 — see you next week." });
@@ -140,11 +197,13 @@ describe("cancelling an event", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("a failed send never undoes the cancel", async () => {
+  it("a failed send never undoes the cancel, and is kept to retry", async () => {
     send.mockResolvedValue({ sent: false, reason: "send-failed" });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(cancelAdminEvent(ctx(), { uid: "e1" })).resolves.toEqual({ notified: 3 });
     expect(current.status).toBe("CANCELLED");
+    await runOutbox(db, { production: true });
+    expect(db.prepare("select status, last_error from outbox").all()).toEqual(Array(3).fill({ status: "pending", last_error: "send-failed" }));
   });
 });
 

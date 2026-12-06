@@ -129,8 +129,8 @@ the outcome on the row. A send cut off by a restart is sent again once its two-m
 case a mail can arrive twice. Caps (audit A-19): at most 10 mails to one address in 24 hours (the rest are `capped`,
 never sent, and logged as `outbox.capped`) and 200 in all per hour (the rest wait); the server settings
 `OUTBOX_PER_RECIPIENT_DAY` and `OUTBOX_PER_HOUR` change them. Finished rows go 30 days after they finish, and deleting
-an account deletes the rows to her address. Nothing is on it yet: the application, contact, form and newsletter sends
-move onto it in M-7a, the decision mails in M-7b, the event mails in E-15a.
+an account deletes the rows to her address. The event change and cancel mails are on it (E-15a); the application,
+contact, form and newsletter sends move onto it in M-7a, the decision mails in M-7b.
 
 `GET /status/mail` is its deep check for an outside monitor: `200 ok`, or `503 stuck` when a mail has waited unsent
 more than 15 minutes or one failed for good within the last day. It says nothing else, is open past the site PIN, and
@@ -738,7 +738,7 @@ https://cal.thewomenscollective.club/events` prints 404, and a POST to `/api/com
 | `/embed/events` | A bare list for framing. Same-site only until a partner origin is added to `frame-ancestors`. |
 | `/book`, `/book/<type>` | Pick a time and book. |
 | `/booking/<uid>?seat=` | The attendee's private manage link: reschedule, cancel, add guests. Never server-rendered, always `noindex`. |
-| `/admin/events`, `/new`, `/<uid>` | Create (as a Draft, which only admins can open, until published to everyone, to members or to anyone with its link), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting (a draft's move emails nobody); a spot opening on a full event with a waitlist emails the admins. |
+| `/admin/events`, `/new`, `/<uid>` | Create (as a Draft, which only admins can open, until published to everyone, to members or to anyone with its link), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting through the outbox (a draft's move emails nobody; if who that is can't be read from Cal, the change is refused and nothing changes); a spot opening on a full event with a waitlist emails the admins. |
 | `/admin/appointments` | Cal bookings and appointment types. Headshot requests stay in `/admin/bookings`. |
 | `/calendar.ics` | The club's public calendar feed, which `/events`' "Subscribe to our calendar" offers (below). |
 | `/api/calendar/<token>.ics` | A member's private calendar feed (below). |
