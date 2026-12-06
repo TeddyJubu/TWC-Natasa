@@ -1,6 +1,7 @@
 import { createMiddleware } from "@tanstack/react-start";
 import { DOOP_ORIGIN, doopSyncOn } from "./doop-sync";
 import type { PageAnswer } from "./loader-outcome";
+import { appUrl } from "@/server/config";
 
 /**
  * The enforced CSP. Everything the app loads or fetches is same-origin: pages, server functions, /api/auth and
@@ -99,7 +100,7 @@ const oneLine = (error: Error) => `${error.name}: ${error.message}`.replace(/\s+
 /**
  * Request middleware: every page and server-function response Start produces gets the headers. A page (router)
  * request gets its own nonce, passed on as `context.nonce` for the router's SSR scripts and named in its CSP; the dev
- * server keeps 'unsafe-inline' instead.
+ * server keeps 'unsafe-inline' instead. It also gets the site's origin, APP_URL, as `context.site` (src/app/site-url.ts).
  *
  * A server-function request can also fail outside its function, where publicError() never sees it: an address that
  * names no function, a body Start can't read. Start answers those with its own error text, and a call made without
@@ -114,7 +115,7 @@ export const securityHeadersMiddleware = createMiddleware().server(async ({ requ
   const page: PageAnswer = {};
   let result;
   try {
-    result = await next({ context: { nonce, page } });
+    result = await next({ context: { nonce, page, ...(handlerType === "router" ? { site: appUrl() } : {}) } });
   } catch (error) {
     if (!isFunction || !(error instanceof Error) || request.signal.aborted) throw error;
     console.error(`[server] function request failed (${oneLine(error)})`);

@@ -85,7 +85,6 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 
 | Variable | What it does |
 |---|---|
-| `VITE_SITE_URL` | The site's public origin, e.g. `https://example.com`. When set, every page gets an absolute `og:image` (`public/og-image.jpg`, a 1200×630 crop of the home hero, with its size and alt), and the indexable public pages (`/`, `/about`, `/join`, `/auth`; the list is in `src/app/seo.ts`) and each active neighborhood get an absolute canonical and `og:url`, and the JSON-LD that needs absolute URLs. Unset or invalid means none of them, never a guessed URL. |
 | `VITE_GOOGLE_AUTH` | `true` shows "Continue with Google" on `/auth`. Anything else, or unset, hides it. Set the two `GOOGLE_*` server values first. |
 
 **Server (never in a tracked file):** set them in the service's environment or in `.env.local` at the repo root
@@ -93,7 +92,7 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 
 | Variable | Required | What it does |
 |---|---|---|
-| `APP_URL` | Yes | The public origin, e.g. `https://new.thewomenscollective.club`. Links in emails use it, and Better Auth and the CSRF check trust it as the only origin (plus `http://localhost:8080` and the same address under `localhost`/`127.0.0.1` outside production): a browser that sends no `Sec-Fetch-Site` (Safari before 16.4) is judged by its `Origin` against it. In production the server refuses to start unless it is an `https://` origin. |
+| `APP_URL` | Yes | The public origin, e.g. `https://new.thewomenscollective.club`. Links in emails use it, and Better Auth and the CSRF check trust it as the only origin (plus `http://localhost:8080` and the same address under `localhost`/`127.0.0.1` outside production): a browser that sends no `Sec-Fetch-Site` (Safari before 16.4) is judged by its `Origin` against it. In production the server refuses to start unless it is an `https://` origin. Pages read it at run time too (`src/app/site-url.ts`, audit A-20): every page's absolute `og:image` (`public/og-image.jpg`, a 1200×630 crop of the home hero, with its size and alt), the canonical and `og:url` of the indexable public pages (`/`, `/about`, `/join`, `/auth`; the list is in `src/app/seo.ts`) and of each active neighborhood and event, the JSON-LD that needs absolute URLs, `/events`' subscribe links, `/sitemap.xml`, and `robots.txt`, `llms.txt` and `llms-full.txt` (`src/server/site-text/`, where `{{APP_URL}}` stands for it). When it is not an http(s) origin, pages leave out those absolute tags and the text files use relative addresses; no URL is guessed. |
 | `BETTER_AUTH_SECRET` | Yes | **Secret**, at least 32 characters: `openssl rand -base64 32`. Signs sessions and tokens; the server refuses to start without it (in every environment, tests included). Changing it signs everyone out. |
 | `DATA_DIR` | No | Where `twc.db` and `uploads/` live; default `./data`. |
 | `CLIENT_IP_HEADER` | No | The one request header that names the visitor's address for every rate limit; default `cf-connecting-ip`, which Cloudflare sets. Set it only if the proxy in front changes. |
@@ -158,12 +157,13 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 | `bun run dev` | Dev server on http://localhost:8080 |
 | `bun run typecheck` | `tsc --noEmit` over three programs, one after the other: the app (`tsconfig.json`), the admin chat's Eve client (`tsconfig.eve.json`) and the scripts, `e2e/` and `playwright.config.ts` (`tsconfig.scripts.json`) |
 | `bun run typecheck:eve` | `tsc --noEmit` over Eve itself (`eve/tsconfig.json`, `eve/agent`); needs `bun install` in `eve/` first. CI runs it in its own job |
-| `bun run lint` | ESLint |
+| `bun run lint` | ESLint with type information (the promise rules), failing on any warning |
 | `bun run test` | Vitest: unit, route, server-function and access-rule tests (in-memory SQLite) |
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
 | `bun run start` | Production server (`node server.mjs`) on `HOST:PORT` |
 | `bun run test:built` | The built-server suite (`test-built/`): starts `node server.mjs` over `dist/` on a scratch `DATA_DIR` and checks it over HTTP. Needs `bun run build` first |
-| `bun run check` | typecheck + lint + test + build + test:built (CI runs the same) |
+| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
+| `bun run check` | typecheck + lint + test + build + test:built + test:browser (CI runs the same) |
 
 ## Database
 
@@ -241,10 +241,10 @@ The site runs on our VPS (Ubuntu 24.04, Node 22): Caddy terminates TLS and proxi
 It fast-forwards the checkout `/opt/twc-natasa` to `origin/main` (the hand-run scripts' installs and Eve use it),
 then clones the commit into its own release folder, `/opt/twc-natasa-releases/<sha>`, and runs the gate there as the
 build user `twc-build` (below), which can read neither `app.env` nor the data and isn't root: `bun install
---frozen-lockfile --backend=copyfile`, typecheck, tests and build. The release is the build user's only while the gate
+--frozen-lockfile --backend=copyfile`, typecheck, lint, tests and build. The release is the build user's only while the gate
 runs, then root's again, before anything reads it, and a release it left holding a symbolic link outside
 `node_modules` or a hard link to a file with a link outside the release is refused there. The install and the build get a second try
-after 30 seconds, since a registry hiccup or a killed worker is not the commit's fault; typecheck and tests run once.
+after 30 seconds, since a registry hiccup or a killed worker is not the commit's fault; typecheck, lint and tests run once.
 Any failure stops there, removes that release and leaves the running site untouched (a failed commit is tried once;
 the next push retries, and so does `rm /var/lib/twc-natasa-deploy/failed-sha`), and the admins get an email naming
 the commit and the failing step (Alerts, below).
@@ -301,7 +301,8 @@ only and srvx's `trustProxy` is never set (it would let any of them name the req
 `APP_URL` in `app.env`: emailed links, Better Auth and the CSRF check all use it (`src/server/config.ts`). The apex
 `thewomenscollective.club` block serves the static coming-soon page (`deploy/apex-coming-soon/`) and its
 redirects to `new.*`, not the app. Moving the site to another host means changing
-`APP_URL` and the tracked `.env`'s `VITE_SITE_URL` to the same origin in one release. Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and every per-IP limit) key on
+`APP_URL` and restarting: canonicals, JSON-LD, `robots.txt`, `sitemap.xml` and the llms files follow it, with no rebuild
+(a browser or crawler may keep its copy of the sitemap and the text files for up to the hour they are cached). Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and every per-IP limit) key on
 `CF-Connecting-IP` alone, or the header `CLIENT_IP_HEADER` names; a sender's `X-Forwarded-For` is never read, and a
 request without the header (Eve, which reaches the app on the bridge) shares one `unknown` bucket. Wrong PINs (50 an hour from everyone)
 and failed sign-ins per account (10 in 15 minutes) are also counted in the database (`failed_attempts`,
@@ -452,7 +453,8 @@ rehearsal, as `www-data`, passes through it). *Undo:* `userdel -r twc-build`.
 ### Gate memory (once, by hand)
 
 The gate's typecheck gives each `tsc` run a 2 GiB heap (`--max-old-space-size=2048` in `package.json`'s `typecheck`;
-the two runs, the app's and Eve's, one after the other, never together). On 2026-12-06 the app's run kept about 1.0 GiB
+the runs one after the other, never together), and so does its lint, which reads the same three programs for its
+promise rules (about 2 GiB resident on a Mac in December 2026). On 2026-12-06 the app's run kept about 1.0 GiB
 live, at the old 1 GiB cap, and died there on the server ("Ineffective mark-compacts near heap limit") while the next
 commit passed; Eve's needs about 0.4 GiB. The deploy unit's drop-in
 (`deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf`) gives the whole gate `MemoryHigh=2560M` and
@@ -815,8 +817,8 @@ With `E2E_BASE_URL` (and `E2E_PIN_COOKIE` behind the PIN) it clicks on that depl
 
 `bun run test:cal-contract` (`cal-contract/`) runs the app's own Cal code against a sandbox Cal, with nothing stubbed: it
 saves a public event, reads it back and lists it, RSVPs to it, lists the RSVP, reads an unknown event as not found, reads
-the event types, and cancels the event. The unit tests fake Cal's answers; this is what checks that the fork still gives
-them, so it is run against each release of the fork before that release replaces the live Cal (audit O-17). It needs the
+the event types, and cancels the event, which stays listed, marked cancelled. The unit tests fake Cal's answers; this
+is what checks that the fork still gives them, so it is run against each release of the fork before that release replaces the live Cal (audit O-17). It needs the
 sandbox's `CAL_CONTRACT_API_URL` (Cal's API origin, without `/v2`), `CAL_CONTRACT_WEB_URL` (its web, for RSVPs) and
 `CAL_CONTRACT_API_KEY`, and skips itself without them. It fails, rather than skipping, on any `thewomenscollective.club`
 host and the live Cal's gateway ports (`172.18.0.1:3180`, `:3181`), since it writes events and RSVPs and Cal emails its
@@ -1242,3 +1244,13 @@ script, the refusal of a path the router would read differently, the PIN gate op
 freshly migrated database, and `/media`. It runs after the build, so it is not part of `bun run test` and the server's
 deploy does not run it. A defect the audit found and a later task fixes is written as an expected failure (`it.fails`);
 the fix turns it into a plain test.
+
+The browser pass (`bun run test:browser`, `e2e/browser-pass.spec.ts`, audit O-16) starts the same build, against a
+stand-in Cal API (`e2e/fake-cal.ts`: two events on one evening three days ahead, nothing fetched from anywhere else; the month view opens on their month), and opens it in headless
+Chrome: the home page, `/join`, the events' month view and signing in on `/auth` to `/account`, with an account made
+in the scratch database. Each page fails on a console error, an uncaught error, a failed request or a Content Security
+Policy violation, and a self-check proves the watch sees a blocked inline script. It also holds the computed-style
+checks the stylesheet tests can't make: the month grid's chip is 11px, one line (A-45), and the page's
+`scroll-padding-top` is the sticky header's height, full and compact (A-46). The server's APP_URL stays
+`https://built.test`, as production requires https, so the sign-in call is replayed from the test with that Origin.
+It runs last in `bun run check` and in CI, never in the server's deploy, which has no browser.

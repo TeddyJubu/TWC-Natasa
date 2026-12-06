@@ -7,7 +7,8 @@ import { Refusal } from "@/app/refusal";
 import { calSlotsQuery, invalidateCal, manageBooking, sendBooking } from "./queries";
 import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones } from "./time";
 import { checkBooking, isEmail, MAX_GUESTS, type BookingField, type CalSlot, type PublicBooking, type PublicEventType, type SlotsByDay } from "./types";
-import { AddToCalendar, ConfirmDialog, ErrorBanner, FormField, StatusBadge, useVisitorLocale } from "./ui";
+import { useVisitorLocale } from "./locale";
+import { AddToCalendar, ConfirmDialog, ErrorBanner, FormField, StatusBadge } from "./ui";
 
 const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";

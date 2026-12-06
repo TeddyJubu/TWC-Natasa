@@ -16,6 +16,7 @@ import { ErrorBanner } from "@/features/cal/ui";
 import type { viewerFn } from "@/features/auth/fns";
 import { gatheringsLd } from "@/features/events/structured-data";
 import { viewerQuery } from "@/features/members/queries";
+import { siteUrl } from "@/app/site-url";
 
 type Search = { business?: string };
 const SITE = "The Women’s Collective";
@@ -59,8 +60,8 @@ export const Route = createFileRoute("/events_/$slug")({
     const when = formatRange(e.startTime, e.endTime, e.timeZone, "en-US");
     const where = placeText(e); // never a call's link, even in a member's copy of the page
     const description = `${when}${where ? ` · ${where}` : ""}${e.description ? `. ${e.description.slice(0, 140)}` : ""}`;
-    const seo = e.unlisted ? { meta: [], links: [] } : canonicalTags(import.meta.env.VITE_SITE_URL as string | undefined, `/events/${params.slug}`);
-    const site = parseSiteUrl(import.meta.env.VITE_SITE_URL as string | undefined);
+    const seo = e.unlisted ? { meta: [], links: [] } : canonicalTags(siteUrl(), `/events/${params.slug}`);
+    const site = parseSiteUrl(siteUrl());
     const image = absoluteHttps(site, e.coverSrc);
     // schema.org Event for a listed event only: an unlisted one stays out of search entirely.
     const ld = site && !e.unlisted ? gatheringsLd(site, [e]) : undefined;

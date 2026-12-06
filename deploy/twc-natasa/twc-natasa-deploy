@@ -2,7 +2,7 @@
 # Deploys GitHub main as a release: runs every 5 min (twc-natasa-deploy.timer).
 # The checkout /opt/twc-natasa is fetched and fast-forwarded; the commit is cloned into its own folder,
 # /opt/twc-natasa-releases/<sha>, and the gate runs there as the build user (twc-build, which can read neither app.env
-# nor the data): frozen install -> typecheck -> tests -> build. Then the folder is root's again.
+# nor the data): frozen install -> typecheck -> lint -> tests -> build. Then the folder is root's again.
 # A failing gate leaves the running site alone. Install and build get a second try after a pause (a registry hiccup or a killed worker
 # is not the commit's fault). Then: a database snapshot, the new release's migrations rehearsed on a copy of it, the
 # serving release's recent assets copied in (an open tab still loads its chunks), the `current` link switched, one
@@ -354,6 +354,7 @@ chown -R "$BUILD_USER:$BUILD_USER" "$release"
 cd "$release"
 twice as_builder bun install --frozen-lockfile --backend=copyfile
 step="bun run typecheck"; as_builder bun run typecheck
+step="bun run lint"; as_builder bun run lint
 step="bun run test"; as_builder bun run test
 step=
 twice as_builder bun run build

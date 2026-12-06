@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 
 import { Route } from "@/routes/__root";
+import { rememberSiteUrl } from "@/app/site-url";
+
+afterEach(() => rememberSiteUrl(undefined)); // the origin the router hands a page (APP_URL), set per test
 
 type Tag = Record<string, string>;
 const head = (pathnames: string[]) =>
@@ -18,7 +21,7 @@ afterEach(() => {
 
 describe("root head", () => {
   it("sets a real default title and description, and no @Lovable twitter:site", () => {
-    vi.stubEnv("VITE_SITE_URL", "");
+    rememberSiteUrl("");
     const { meta } = head(["/"]);
     expect(meta.find((m) => "title" in m)?.title).toBe("The Women’s Collective — North Brooklyn and Queens");
     expect(metaContent(meta, "description")).toBe(
@@ -27,24 +30,24 @@ describe("root head", () => {
     expect(metaContent(meta, "twitter:site")).toBeUndefined();
   });
 
-  it("emits no canonical, og:url or og:image when VITE_SITE_URL is unset", () => {
-    vi.stubEnv("VITE_SITE_URL", "");
+  it("emits no canonical, og:url or og:image when APP_URL is unset", () => {
+    rememberSiteUrl("");
     const { meta, links } = head(["/", "/about"]);
     expect(links.find((l) => l.rel === "canonical")).toBeUndefined();
     expect(metaContent(meta, "og:url")).toBeUndefined();
     expect(metaContent(meta, "og:image")).toBeUndefined();
   });
 
-  it("emits nothing when VITE_SITE_URL is invalid", () => {
-    vi.stubEnv("VITE_SITE_URL", "thewomenscollective.nyc");
+  it("emits nothing when APP_URL is invalid", () => {
+    rememberSiteUrl("thewomenscollective.nyc");
     const { meta, links } = head(["/", "/about"]);
     expect(links.find((l) => l.rel === "canonical")).toBeUndefined();
     expect(metaContent(meta, "og:url")).toBeUndefined();
     expect(metaContent(meta, "og:image")).toBeUndefined();
   });
 
-  it("emits absolute canonical, og:url and og:image for the current path when VITE_SITE_URL is set", () => {
-    vi.stubEnv("VITE_SITE_URL", "https://example.com/");
+  it("emits absolute canonical, og:url and og:image for the current path when APP_URL is set", () => {
+    rememberSiteUrl("https://example.com/");
     const { meta, links } = head(["/", "/about"]);
     expect(links.find((l) => l.rel === "canonical")?.href).toBe("https://example.com/about");
     expect(metaContent(meta, "og:url")).toBe("https://example.com/about");
@@ -57,7 +60,7 @@ describe("root head", () => {
   });
 
   it("names the site and its locale on every page", () => {
-    vi.stubEnv("VITE_SITE_URL", "");
+    rememberSiteUrl("");
     const { meta } = head(["/"]);
     expect(metaContent(meta, "og:site_name")).toBe("The Women’s Collective");
     expect(metaContent(meta, "og:locale")).toBe("en_US");

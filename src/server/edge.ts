@@ -154,7 +154,7 @@ export function withAssetCaching(pathname: string, response: Response): Response
   return setHeaders(response, { "Cache-Control": IMMUTABLE });
 }
 
-/** srvx serves .txt as bare `text/plain`; robots.txt and llms.txt are UTF-8 (curly quotes, "Nataša"), so say so. */
+/** srvx serves a static .txt as bare `text/plain`; ours are UTF-8 (curly quotes, "Nataša"), so say so. */
 export function withTextCharset(response: Response): Response {
   if ((response.headers.get("Content-Type") ?? "").trim().toLowerCase() !== "text/plain") return response;
   return setHeaders(response, { "Content-Type": "text/plain; charset=utf-8" });

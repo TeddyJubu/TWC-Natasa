@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { placeName } from "@/app/canvas/program";
 import { gatheringsLd } from "@/features/events/structured-data";
-import { linkIn } from "./events-ui";
+import { linkIn } from "./link-in";
 import type { CalEvent } from "./types";
 import { CANVAS_KINDS, comesOnline, placeText, isOnline, KIND_COLOURS, KIND_EXTRAS, kindClass, kindClasses, locationKind, mapSearchUrl, openingMonth, publicLocation, sharesNeutral, upcomingSpan, whereOf } from "./event-state";
 
@@ -249,5 +249,7 @@ describe("linkIn (the joining details' link)", () => {
     // A link typed on its own is kept exactly; one in brackets without a scheme is still found.
     expect(linkIn("https://meet.example/j?pwd=ab!")).toBe("https://meet.example/j?pwd=ab!");
     expect(linkIn("Call (zoom.us/j/777)")).toBe("https://zoom.us/j/777");
+    expect(linkIn("zoom.us/j/1")).toBe("https://zoom.us/j/1");
+    expect(linkIn("meet.example/j?pwd=ab!")).toBe("https://meet.example/j?pwd=ab!");
   });
 });

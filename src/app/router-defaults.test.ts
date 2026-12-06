@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { getRouter } from "@/router";
 import { ErrorPage, NotFound } from "@/app/layout/StatusPages";
+import { rememberSiteUrl } from "@/app/site-url";
+
+afterEach(() => rememberSiteUrl(undefined)); // the origin the router hands a page (APP_URL), set per test
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -33,7 +36,7 @@ describe("getRouter", () => {
   });
 
   it("a real 404 gets no canonical or og:url, while a real page does", async () => {
-    vi.stubEnv("VITE_SITE_URL", "https://example.com");
+    rememberSiteUrl("https://example.com");
     // Prefer a page without a DB-backed loader (/join now loads forms_state).
     const page = await rootHeadAt("/about");
     expect(page.links.find((l) => l.rel === "canonical")?.href).toBe("https://example.com/about");

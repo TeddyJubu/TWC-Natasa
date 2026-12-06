@@ -313,7 +313,7 @@ describe("account-access pages use the site chrome", () => {
 });
 
 describe("robots.txt", () => {
-  const robots = () => readFileSync(resolve(process.cwd(), "public/robots.txt"), "utf8");
+  const robots = () => readFileSync(resolve(process.cwd(), "src/server/site-text/robots.txt"), "utf8");
   const rules = () => robots().split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean);
   const values = (field: string) => rules().filter((l) => l.startsWith(`${field}:`)).map((l) => l.slice(field.length + 1).trim());
 

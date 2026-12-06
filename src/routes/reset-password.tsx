@@ -51,7 +51,7 @@ function ResetPassword() {
     const signedIn = !error && !!(await authCall((auth) => auth.getSession())).data;
     setBusy(false);
     if (signedIn) emitAuthEvent("SIGNED_IN");
-    if (!error) navigate(signedIn ? { to: "/verified" } : { to: "/auth", search: { reset: "done" } });
+    if (!error) void navigate(signedIn ? { to: "/verified" } : { to: "/auth", search: { reset: "done" } });
     else if (unreachable(error)) setError(UNREACHABLE_TEXT);
     else if (error.code === "INVALID_TOKEN") setStatus("expired");
     else setError(error.code?.startsWith("PASSWORD_TOO") && error.message ? error.message : SAVE_FAILED); // the rule, or one safe line

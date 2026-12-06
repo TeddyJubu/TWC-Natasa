@@ -6,7 +6,7 @@ import { byEventDay, kindClass, kindClasses, sharesNeutral } from "./event-state
 import { KindLegend } from "./events-ui";
 import { browserTimeZone, dayKey, firstWeekday, formatTime, monthCells, monthKey, shiftMonth } from "./time";
 import type { CalEvent } from "./types";
-import { useVisitorLocale } from "./ui";
+import { useVisitorLocale } from "./locale";
 
 const MAX_PILLS = 2;
 const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
