@@ -81,6 +81,21 @@ describe("the roster (real members) lives on the server and is for members only"
     expect([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")]).toEqual([200, "image/webp", "private, no-cache"]);
   });
 
+  it("types a photo by its bytes, never its name, with nosniff, as /media does: a named file that is no image is a 404", async () => {
+    vi.stubEnv("SITE_PIN", "1234");
+    const res = serveRosterPhoto(db, actor(MEMBER), PHOTO);
+    expect([res.headers.get("Content-Type"), res.headers.get("X-Content-Type-Options"), res.headers.get("Content-Length")]).toEqual(["image/webp", "nosniff", "12"]);
+    expect(await res.text()).toBe("RIFF0000WEBP");
+    writeFileSync(join(dir, "roster", "ann.webp"), "<script>alert(1)</script>");
+    try {
+      expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(404);
+      writeFileSync(join(dir, "roster", "ann.webp"), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]));
+      expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).headers.get("Content-Type")).toBe("image/png");
+    } finally {
+      writeFileSync(join(dir, "roster", "ann.webp"), "RIFF0000WEBP");
+    }
+  });
+
   it("with the PIN lifted, approved members still see it", () => {
     vi.stubEnv("SITE_PIN", "");
     expect(roster({ db, actor: actor(MEMBER) }).members).toHaveLength(2);

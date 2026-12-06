@@ -576,7 +576,8 @@ the entry shows, with its photo, only while that account is an approved member l
 unlisted, deleted or with no `email`, she is off every chart, card and strip, and a lead's seat says only that it is
 taken; nothing in the file needs editing when she leaves. The email itself never leaves the server. It is
 member data, so it is **never committed** (this repository is public) and never under `public/` or `src/`: on the
-VPS it lives beside the database, and its photos are served only by `/media/roster/<file>`. Only approved
+VPS it lives beside the database, and its photos are served only by `/media/roster/<file>`, typed by their bytes
+with `nosniff` as uploads are (a file that is no PNG, JPEG or WebP is a 404). Only approved
 members and admins see it, PIN or no PIN; anyone else gets only the names of the founder and leads listed in
 `consent`: add a full name, exactly as in `leads`/`members`, once that person agrees, and remove it if they change their
 mind. Without it their seat says "Name kept private" (`src/features/roster/`). Without the folder the pages show open seats. Copy it up (from a machine with the files) and keep it readable by
