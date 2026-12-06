@@ -301,18 +301,24 @@ describe("what waits on an admin, counted (the sidebar's badges, audit A-44)", (
   it("counts by the lists' own rules: new messages, open pending applications, new reviews, requested bookings", () => {
     const base = adminCounts(admin());
     const msg = db.prepare("insert into inbox_messages (kind, name, email, topic, message, status) values ('contact', 'Vi', 'vi@x.test', 'Hi', 'Hi', ?)");
-    msg.run("new"); msg.run("archived");
     const app = db.prepare("insert into applications (email, full_name, neighborhood, answers, status, closed_as) values (?, 'C', '', '{}', ?, ?)");
-    app.run("c1@x.test", "pending", null); app.run("c2@x.test", "pending", "duplicate"); app.run("c3@x.test", "declined", null);
-    const counts = adminCounts(admin());
-    expect(counts.inbox - base.inbox).toBe(1);
-    expect(counts.applications - base.applications).toBe(1);
-    expect(counts).toEqual({
-      inbox: adminInbox(admin()).filter((m) => m.status === "new").length,
-      applications: adminApplications(admin()).filter((a) => a.status === "pending" && !a.closed_as).length,
-      reviews: adminReviews(admin()).length,
-      bookings: adminBookings(admin()).filter((b) => b.status === "requested").length,
-    });
+    try {
+      msg.run("new"); msg.run("archived");
+      app.run("c1@x.test", "pending", null); app.run("c2@x.test", "pending", "duplicate"); app.run("c3@x.test", "declined", null);
+      const counts = adminCounts(admin());
+      expect(counts.inbox - base.inbox).toBe(1);
+      expect(counts.applications - base.applications).toBe(1);
+      expect(counts).toEqual({
+        inbox: adminInbox(admin()).filter((m) => m.status === "new").length,
+        applications: adminApplications(admin()).filter((a) => a.status === "pending" && !a.closed_as).length,
+        reviews: adminReviews(admin()).length,
+        bookings: adminBookings(admin()).filter((b) => b.status === "requested").length,
+      });
+    } finally {
+      db.prepare("delete from inbox_messages where email = 'vi@x.test'").run();
+      db.prepare("delete from applications where email in ('c1@x.test', 'c2@x.test', 'c3@x.test')").run();
+    }
+    expect(adminCounts(admin())).toEqual(base);
   });
 
   it("is an admin's only", () => {

@@ -186,6 +186,14 @@ describe("/admin", () => {
       expect(screen.getByRole("button", { name: /sign out/i })).toBeTruthy();
     });
 
+    it("the badge is the server's counts, read on their own and not from the lists on the page", async () => {
+      fake.results = [{ inbox: 0, applications: 3, reviews: 0, bookings: 0 }];
+      renderAdmin({ applications: [application("a1", "Pia Baker")], counts: FETCH }, [], Page);
+      const nav = screen.getAllByRole("navigation", { name: "Main" })[0];
+      expect(await within(nav).findByRole("link", { name: /3 waiting/ })).toBeTruthy();
+      expect(fake.calls).toEqual([["adminCountsFn"]]);
+    });
+
     it("an application closed as a duplicate waits on nobody: it is not in the badge or on Home's count", () => {
       renderAdmin({ applications: [application("a1", "Pia Baker"), application("a2", "Lu Smith", CLOSED)] }, [], Page);
       const nav = screen.getAllByRole("navigation", { name: "Main" })[0];
