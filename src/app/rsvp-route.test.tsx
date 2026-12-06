@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+// A guest's own link, /rsvp#token=… (task E-15b): it shows her answer and, while she is coming, how to join; a change
+// uses the link and says a new one is on its way; a used or wrong link says so.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithQueries } from "@/test/dom";
+import type { CalEvent, GuestRsvpView } from "@/features/cal/types";
+
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
+
+import { Route } from "@/routes/rsvp";
+
+const Page = Route.options.component as React.ComponentType;
+const fetchMock = vi.fn();
+const ZOOM = "https://zoom.us/j/5550001111";
+const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+const event: CalEvent = {
+  uid: "evt1", slug: "money-talk", title: "Money talk", description: null, category: null, coverImageUrl: null, startTime: future(2), endTime: future(3),
+  timeZone: "America/New_York", location: "Online", mode: "online", capacity: 10, status: "SCHEDULED", host: { name: "Host", username: "twc" },
+  goingCount: 1, maybeCount: 0, spotsLeft: 9, attendees: [],
+};
+const view = (over: Partial<GuestRsvpView> = {}): GuestRsvpView => ({ event, business: null, rsvp: { name: "Vi", status: "GOING", plusOnes: 0 }, joinDetails: ZOOM, ...over });
+const answer = (status: number, body: object) => fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+const sent = (n: number) => ({ url: fetchMock.mock.calls[n][0], body: JSON.parse(fetchMock.mock.calls[n][1].body as string) });
+const meta = () => (Route.options.head as unknown as () => { meta: Record<string, string>[] })().meta;
+
+beforeEach(() => {
+  window.history.replaceState(null, "", "/rsvp#token=tok-123");
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("/rsvp", () => {
+  it("is kept out of search", () => {
+    expect(meta()).toContainEqual({ name: "robots", content: "noindex" });
+  });
+
+  it("reads her answer with the fragment's token, and shows how to join while she is coming", async () => {
+    answer(200, view());
+    renderWithQueries(<Page />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Money talk" })).toBeTruthy();
+    expect(screen.getByText("You’re going.")).toBeTruthy();
+    expect(screen.getByText("Where to join")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /zoom\.us\/j\/5550001111/ }).getAttribute("href")).toBe(ZOOM);
+    expect(sent(0)).toEqual({ url: "/api/gatherings/manage", body: { token: "tok-123" } });
+  });
+
+  it("changes her answer once, and says a new link is in her email", async () => {
+    answer(200, view());
+    answer(200, { status: "NOT_GOING", emailed: true });
+    renderWithQueries(<Page />);
+    const change = await screen.findByRole("button", { name: "Change my RSVP" });
+    expect((change as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "Can’t go" }));
+    fireEvent.click(change);
+    expect(await screen.findByText("We’ve emailed you a confirmation with a new link; this one is used.")).toBeTruthy();
+    expect(sent(1)).toEqual({ url: "/api/gatherings/manage", body: { token: "tok-123", status: "NOT_GOING" } });
+    expect(screen.queryByText("Where to join")).toBeNull();
+  });
+
+  it("shows a refused change beside the form, and keeps it", async () => {
+    answer(200, view({ rsvp: { name: "Vi", status: "MAYBE", plusOnes: 0 } }));
+    answer(409, { error: "This event is full.", code: "EVENT_FULL" });
+    renderWithQueries(<Page />);
+    fireEvent.click(await screen.findByRole("radio", { name: "Going" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This event is full.");
+    expect(screen.getByRole("button", { name: "Change my RSVP" })).toBeTruthy();
+  });
+
+  it("says so for a used or expired link, and for one with no token, without asking", async () => {
+    answer(404, { error: "This link has been used or has expired.", code: "NOT_FOUND" });
+    renderWithQueries(<Page />);
+    expect((await screen.findByRole("alert")).textContent).toBe("This link has been used or has expired.");
+    cleanup();
+    window.history.replaceState(null, "", "/rsvp");
+    renderWithQueries(<Page />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/isn’t complete/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

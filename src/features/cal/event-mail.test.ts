@@ -258,10 +258,15 @@ describe("a stored mail that no longer holds is never sent (audit A-06, task E-1
     failing();
     await moveFailed({ location: ZOOM });
     await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Ana Diaz", email: "ana@x.test", status: "NOT_GOING" } });
-    expect(waiting().map((r) => (r as { recipient: string }).recipient)).toEqual(["bea@x.test", "dee@x.test"]);
+    // Her move mail is retired; what waits for her is the confirmation of her answer (task E-15b), with no call in it.
+    expect(waiting()).toEqual([
+      { recipient: "ana@x.test", subject: "You can’t make it: Supper club" }, { recipient: "bea@x.test", subject: "New details: Supper club" }, { recipient: "dee@x.test", subject: "New details: Supper club" },
+    ]);
     send.mockReset().mockResolvedValue({ sent: true });
     await runOutbox(db, { production: true, now: later });
-    expect(recipients()).toEqual(["bea@x.test", "dee@x.test"]);
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+    const hers = send.mock.calls.map((c) => c[0]).find((m) => m.to === "ana@x.test")!;
+    expect(hers.text).not.toContain("zoom.us");
   });
 
   it("when the read after the write fails, the people read before are told without the call's link", async () => {
@@ -386,8 +391,9 @@ describe("a spot opening on a full event", () => {
     for (let n = 0; n < 5; n += 1) await settled();
     release();
     await Promise.all([taken, freed]);
-    // The second check read Cal only after the first had its answer and acted on it.
-    expect(reads).toEqual(["read 0", "answer 0", "read 1", "answer 1"]);
+    // The second check read Cal only after the first had its answer and acted on it. Each add also reads the event once
+    // more for the guest's confirmation (task E-15b), after its check: Flo's first, then the second check and its own.
+    expect(reads).toEqual(["read 0", "answer 0", "read 1", "answer 1", "read 1", "answer 1", "read 1", "answer 1"]);
     // Nothing changed since: the spot is still the same open spot, and the admins heard about it once.
     await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
     expect(alerts()).toHaveLength(1);

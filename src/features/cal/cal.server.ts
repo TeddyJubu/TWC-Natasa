@@ -1,6 +1,5 @@
 // Server-only: everything that talks to Cal. The API key stays here; what leaves is built field by field (toPublicEvent,
 // toPublicBooking), so attendee emails, notes and hidden events can't reach a public page by accident.
-import { createHmac, randomBytes } from "node:crypto";
 import { CalAccounts, clientFromEnv, type CalClient } from "@teddyjubu/cal-agent-tools";
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
@@ -9,10 +8,11 @@ import { appUrl } from "@/server/email";
 import { isAdmin, isMember, requireAdmin, requireMember } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { guestLink, mintGuestLink, useGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
-import { cancelledMail, changedFacts, changedMail, cleanNote, uniqueRecipients, type Recipient } from "./event-mail.server";
+import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients, type Recipient } from "./event-mail.server";
 import {
   claimVersion, draftUids, eventPlaces, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setDraft, setMembersOnly, setOutsideRsvp, restorePlace, setPlace,
   settledUids, type KeptPlace,
@@ -23,7 +23,7 @@ import {
   checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
   type CalEventDetail, type CalSlot, type EventInput, type EventMode, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventTypeInput, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
-  type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
+  type GuestRsvpView, type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
 } from "./types";
 
 const REQUEST_TIMEOUT = 10_000;
@@ -239,13 +239,12 @@ export type RawEvent = CalEvent & { hidden?: boolean; showAttendees?: boolean; [
  * `coverImageUrl` stays the real address (the admin form saves it back to Cal); pages show `coverSrc`, our own copy.
  * With `rsvp` (people answer on Partiful or Luma) our counts, places and names would be wrong, so none of them leave.
  * A video call's link is never public (owner's decision, 2026-12-04): unless `insider` (an approved member or admin
- * asked), a location that isn't a physical place leaves as "Online" (`publicLocation`); a guest gets the link only in
- * the answer to her Going or Maybe (`rsvpRequest`).
+ * asked), a location that isn't a physical place leaves as "Online" (`publicLocation`); a guest gets the link only by
+ * email, with her Going or Maybe (`confirmGuest`, task E-15b), and on her own link's page.
  */
 export function toPublicEvent(e: RawEvent, business?: string | null, rsvp: OutsideRsvp | null = null, insider = false, kept?: KeptPlace): CalEvent {
   const ours = rsvp === null;
   const place = eventPlace(e, kept);
-  const joinKey = joinKeyOf(e.uid, place.joinDetails);
   return {
     uid: e.uid, slug: e.slug, title: e.title, description: e.description ?? null, category: e.category ?? null,
     coverImageUrl: e.coverImageUrl ?? null, coverSrc: coverPath(e.uid, e.coverImageUrl, business), startTime: e.startTime, endTime: e.endTime, timeZone: e.timeZone,
@@ -254,7 +253,6 @@ export function toPublicEvent(e: RawEvent, business?: string | null, rsvp: Outsi
     goingCount: ours ? e.goingCount ?? 0 : 0, maybeCount: ours ? e.maybeCount ?? 0 : 0, spotsLeft: ours ? e.spotsLeft ?? null : null,
     attendees: !ours || e.showAttendees === false ? [] : (e.attendees ?? []).map((name) => String(name).trim().split(/\s+/)[0]).filter(Boolean),
     rsvp,
-    ...(joinKey ? { joinKey } : {}),
   };
 }
 
@@ -279,16 +277,6 @@ export function eventPlace(e: Pick<RawEvent, "location">, kept?: KeptPlace): { m
   return { mode: online ? "online" : "in_person", shown, joinDetails: online && shown !== text && !/^integrations:/i.test(text) ? text : null };
 }
 
-const processKey = randomBytes(32);
-/**
- * Names an event's current call link without giving it away: a keyed hash (the auth secret, else a key that lasts as
- * long as this process), so a guest's browser can tell that the link it kept from her RSVP is still the event's, and
- * drop it once the admin changes the place. Nothing for a physical place or a link-free "Online".
- */
-function joinKeyOf(uid: string, joinDetails: string | null): string | null {
-  if (!joinDetails) return null;
-  return createHmac("sha256", process.env.BETTER_AUTH_SECRET || processKey).update(`${uid}\n${joinDetails}`).digest("hex").slice(0, 16);
-}
 /** The admin's view keeps the real numbers, whoever takes the RSVPs: the form saves the capacity back to Cal. */
 const toAdminEvent = (db: DB, business?: string | null) => {
   const inner = membersOnlyUids(db);
@@ -816,8 +804,8 @@ async function peopleToTell(db: DB, acc: Account, uid: string) {
 }
 
 /**
- * What a move's mails are stored under in the outbox (migration 0036), so a cancel, a later move or a withdrawal can
- * retire them. A cancel's mails carry none: nothing that comes after a cancel takes its notice back.
+ * What a move's mails and a guest's confirmations (`confirmGuest`) are stored under in the outbox (migration 0036), so
+ * a cancel, a later move or a withdrawal can retire them. A cancel's mails carry none: nothing that comes after a cancel takes its notice back.
  */
 const moveTopic = (uid: string) => `event:${uid}`;
 
@@ -1086,6 +1074,8 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
   if (body.status === "GOING") leaveWaitlist(db, uid, body.email);
   if (body.status === "NOT_GOING") withdrawn(db, uid, body.email);
   await alertOpenSpot(db, acc, uid);
+  // Whoever an admin adds (a waitlisted guest given a seat) is told, with her own link to change it (task E-15b).
+  await confirmGuest(db, acc, uid, businessOf(input), body);
 }
 
 const BOOKING_FILTERS: readonly BookingStatusFilter[] = ["upcoming", "past", "cancelled", "unconfirmed"];
@@ -1373,7 +1363,7 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     const ip = clientIp(request.headers);
     if (!rsvpLimit(ip, uidOf(uid))) throw limited();
     const input = await readJson(request);
-    checked(checkRsvp(input)); // before the event is looked up: a bad form gets one answer, whatever the address
+    const who = checked(checkRsvp(input)); // before the event is looked up: a bad form gets one answer, whatever the address
     openToVisitors(db, uid);
     const result = await sendRsvp(uid, input, ip, businessOf(input));
     // A seat after all: her waiting place is no longer needed.
@@ -1381,21 +1371,111 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     // Can't go: an event mail still waiting for her, with the call's link in it, is never sent.
     if (result.status === "NOT_GOING" && isObject(input) && typeof input.email === "string") withdrawn(db, uidOf(uid), input.email);
     await alertOpenSpot(db, account(businessOf(input)), uidOf(uid));
-    return { ...result, ...(await callLink(db, account(businessOf(input)), uidOf(uid), result.status)) };
+    // The call's details go only by email now, with her link to change her answer (task E-15b), never in this answer.
+    const emailed = await confirmGuest(db, account(businessOf(input)), uidOf(uid), businessOf(input), { name: who.name, email: who.email, status: result.status });
+    return { ...result, emailed };
+  });
+}
+
+// ---- A guest's confirmation and her own link (migration 0039; audit A-34, task E-15b; owner's answer to question 10) ----
+
+const manageUrl = (token: string) => `${appUrl()}/rsvp#token=${token}`;
+const GUEST_LINK_GONE = "This link has been used or has expired. Your newest email from us has a fresh one, or ask for one on the event's page.";
+
+/**
+ * Emails a guest what she answered, with her link to change it, and the call's details when she is Going or Maybe:
+ * the one way a guest is given them (owner's answer, question 10), stored in the outbox, whose caps limit what any
+ * one address is sent. It is stored under the event's topic, as a move's mails are: her newer answer replaces it
+ * unsent, and so do a move (whose mail has the new details) and a cancel, so an old call's link is never sent. Nothing
+ * for an event that can't be read or isn't scheduled: her answer stands, and the event's page sends her link again.
+ */
+async function confirmGuest(db: DB, acc: Account, uid: string, business: string | undefined, who: { name: string; email: string; status: RsvpStatus }): Promise<boolean> {
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
+  if (!event || event.status !== "SCHEDULED" || isPast(event)) return false;
+  const facts = factsOf(event, eventPlaces(db).get(uid));
+  tx(db, () => {
+    const token = mintGuestLink(db, uid, business, who.email, Date.parse(event.endTime));
+    enqueueAll(db, [rsvpMail(facts, { name: who.name, email: who.email.trim().toLowerCase() }, who.status, manageUrl(token))], moveTopic(uid));
+  });
+  return true;
+}
+
+
+/** What a guest's link opens and changes: one limit for both, per client. */
+const guestLinkLimit = rateLimit(30, 10 * 60_000);
+
+/**
+ * A guest's link (`/rsvp#<token>`): `{ token }` reads her answer, the event and, while she is Going or Maybe, the
+ * call's details; `{ token, status }` changes her answer through the owner endpoint, as an admin's does, which uses
+ * the link (every link she holds for the event goes) and emails her a fresh one. Going is refused when the event has no
+ * room for her and her guests, as Cal refuses it on the event's page.
+ */
+export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
+  return respondCal(async () => {
+    if (!guestLinkLimit(clientIp(request.headers))) throw limited();
+    const input = await readJson(request);
+    const link = guestLink(db, isObject(input) ? input.token : undefined);
+    if (!link) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
+    const uid = link.event_uid;
+    const business = link.business ?? undefined;
+    openToVisitors(db, uid);
+    const acc = account(business);
+    const [event, rsvps] = await Promise.all([
+      call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }),
+      call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` }),
+    ]);
+    const mine = rsvps.find((r) => r.email.trim().toLowerCase() === link.email);
+    const status = isObject(input) ? input.status : undefined;
+    if (status === undefined) {
+      const coming = !!mine && mine.status !== "NOT_GOING" && event.status === "SCHEDULED";
+      return {
+        event: toPublicEvent(event, acc.name, outsideRsvps(db).get(uid), false, eventPlaces(db).get(uid)), business: link.business,
+        rsvp: mine ? { name: mine.name, status: mine.status, plusOnes: mine.plusOnes ?? 0 } : null,
+        joinDetails: coming ? eventPlace(event, eventPlaces(db).get(uid)).joinDetails : null,
+      } satisfies GuestRsvpView;
+    }
+    if (!RSVP_STATUSES.includes(status as RsvpStatus)) throw bad("RSVP");
+    if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has ended or was cancelled, so its answers can’t change.", 400, "BAD_REQUEST");
+    if (outsideRsvps(db).has(uid)) throw new CalError("RSVPs for this event are taken elsewhere now.", 409, "RSVP_ELSEWHERE");
+    const plusOnes = status === "GOING" ? mine?.plusOnes ?? 0 : 0;
+    const seats = (mine?.status === "GOING" ? 1 + (mine.plusOnes ?? 0) : 0);
+    if (status === "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft + seats < 1 + plusOnes) {
+      throw new CalError("This event is full.", 409, "EVENT_FULL");
+    }
+    if (!useGuestLink(db, link)) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
+    const name = mine?.name ?? link.email;
+    await call(acc, "community-events", {
+      path: `/${encodeURIComponent(uid)}/rsvps`,
+      body: { name, email: link.email, status, ...(plusOnes ? { plusOnes } : {}), ...(mine?.note ? { note: mine.note } : {}) },
+    });
+    invalidate(acc);
+    if (status === "GOING") leaveWaitlist(db, uid, link.email);
+    if (status === "NOT_GOING") withdrawn(db, uid, link.email);
+    await alertOpenSpot(db, acc, uid);
+    const emailed = await confirmGuest(db, acc, uid, business, { name, email: link.email, status: status as RsvpStatus });
+    return { status, emailed };
   });
 }
 
 /**
- * The call's link for a guest who has just answered Going or Maybe: the one place a visitor is given it (the page
- * itself says "Online"). Nothing for Can't go or a physical place; a failed read only leaves it out, the RSVP stands.
+ * "Email me my link" (RSVP_EXISTS: this address answered from another browser). Sends her link only to an address
+ * that has an answer on the event, and says the same whatever the address, so it tells nobody who has answered.
  */
-async function callLink(db: DB, acc: Account, uid: string, status: RsvpStatus): Promise<{ location?: string; joinKey?: string }> {
-  if (status === "NOT_GOING") return {};
-  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
-  if (event?.status !== "SCHEDULED") return {};
-  const { joinDetails } = eventPlace(event, eventPlaces(db).get(uid));
-  const joinKey = joinKeyOf(uid, joinDetails);
-  return joinDetails && joinKey ? { location: joinDetails, joinKey } : {};
+export function guestLinkAgainRequest(request: Request, uid: string, db: DB): Promise<Response> {
+  return respondCal(async () => {
+    const ip = clientIp(request.headers);
+    if (!rsvpLimit(ip, uidOf(uid))) throw limited();
+    const input = await readJson(request);
+    const email = isObject(input) && typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+    if (!isEmail(email)) throw bad("email");
+    openToVisitors(db, uid);
+    const business = businessOf(input);
+    const acc = account(business);
+    const rsvps = await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uidOf(uid))}/rsvps` });
+    const mine = rsvps.find((r) => r.email.trim().toLowerCase() === email);
+    if (mine) await confirmGuest(db, acc, uidOf(uid), business, { name: mine.name, email, status: mine.status });
+    return { sent: true };
+  });
 }
 
 /** A visitor joins a full event's waitlist: the RSVP route's limit and size check, then name and email only. */

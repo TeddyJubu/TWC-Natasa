@@ -738,13 +738,15 @@ https://cal.thewomenscollective.club/events` prints 404, and a POST to `/api/com
 | `/events`, `/events/<slug>` | Public list, month calendar, event page and RSVP. An event is a Draft (admins only, until published), Link only (opens only by link, with `noindex`), Members only (approved members and admins, signed in) or Public. |
 | `/embed/events` | A bare list for framing. Same-site only until a partner origin is added to `frame-ancestors`. |
 | `/book`, `/book/<type>` | Pick a time and book. |
+| `/rsvp#token=` | A guest's own link to her RSVP, emailed with each answer she gives: her answer, how to join while she is Going or Maybe, and one change (the change emails a fresh link). `noindex`. |
 | `/booking/<uid>?seat=` | The attendee's private manage link: reschedule, cancel, add guests. Never server-rendered, always `noindex`. |
 | `/admin/events`, `/new`, `/<uid>` | Create (as a Draft, which only admins can open, until published to everyone, to members or to anyone with its link), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting through the outbox (a draft's move emails nobody; if who that is can't be read from Cal, the change is refused and nothing changes); a spot opening on a full event with a waitlist emails the admins. |
 | `/admin/appointments` | Cal bookings and appointment types. Headshot requests stay in `/admin/bookings`. |
 | `/calendar.ics` | The club's public calendar feed, which `/events`' "Subscribe to our calendar" offers (below). |
 | `/api/calendar/<token>.ics` | A member's private calendar feed (below). |
 
-Posts go through `/api/gatherings/<uid>/rsvp`, `/api/book` and `/api/booking/<uid>`, each CSRF-checked and rate-limited. Cal
+Posts go through `/api/gatherings/<uid>/rsvp`, `/api/gatherings/<uid>/rsvp-link`, `/api/gatherings/manage`, `/api/book` and `/api/booking/<uid>`, each CSRF-checked and rate-limited. A guest's RSVP
+emails her a confirmation through the outbox, with her link and, for Going or Maybe, how to join: the page never shows a call's link. Cal
 has no API to delete a community event: cancel it, and remove a test one from Cal's database by its exact slug.
 
 Event covers are served from `/media/covers/<uid>`: the app downloads the https address saved on the event once, checks it

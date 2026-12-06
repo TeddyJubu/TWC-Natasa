@@ -17,8 +17,6 @@ export type CalEvent = {
   goingCount: number; maybeCount: number; spotsLeft: number | null; attendees: string[];
   /** Set when people RSVP elsewhere; our counts and names are then left out. */
   rsvp?: OutsideRsvp | null;
-  /** Names the call link a visitor isn't shown, without revealing it: the link a guest kept from her RSVP is shown only while this still matches. */
-  joinKey?: string;
   /**
    * How people come (audit A-35, task E-9): the admin's stored answer, or for an event saved before it, the server's
    * reading of Cal's text. `location` is then only ever where to go (a place's address) or "Online", never a link.
@@ -97,8 +95,12 @@ export type OwnerRsvp = {
   uid: string; name: string; email: string; status: RsvpStatus; plusOnes: number; note: string | null;
   createdAt: string; updatedAt: string;
 };
-/** `location` is an online event's call link (with its `joinKey`), sent only with a guest's own Going or Maybe; the page itself says "Online". */
-export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; location?: string; joinKey?: string };
+/** What a guest's own link (`/rsvp`, task E-15b) shows: the event, her answer, and how to join while she is coming. */
+export type GuestRsvpView = {
+  event: CalEvent; business: string | null; rsvp: { name: string; status: RsvpStatus; plusOnes: number } | null; joinDetails: string | null;
+};
+/** `emailed`: a confirmation with her own link (and the call's details, when she is coming) is on its way (task E-15b). */
+export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; emailed?: boolean };
 export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE";
 /** A signed-in member's own answer for one event, and whether she is waiting for a place (event_waitlist, 0021). */
 export type MemberEventRsvp = { status: RsvpStatus | null; plusOnes: number; waitlisted: boolean };
