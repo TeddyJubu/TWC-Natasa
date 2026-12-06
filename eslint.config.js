@@ -33,7 +33,7 @@ export default tseslint.config(
     },
   },
   // The three promise rules need type information: each file is read through the TypeScript program that checks it, the
-  // three `bun run typecheck` runs. Not eve/: the app's gate and CI job never install its packages, so its SDK calls would
+  // three tsc projects `bun run typecheck` checks. Not eve/: the app's gate and CI job never install its packages, so its SDK calls would
   // read as untyped and the rules would pass them by; Eve is checked by its own `typecheck:eve` job.
   {
     files: ["**/*.{ts,tsx}"],

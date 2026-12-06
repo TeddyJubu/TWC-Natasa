@@ -249,5 +249,6 @@ describe("linkIn (the joining details' link)", () => {
     // A link typed on its own is kept exactly; one in brackets without a scheme is still found.
     expect(linkIn("https://meet.example/j?pwd=ab!")).toBe("https://meet.example/j?pwd=ab!");
     expect(linkIn("Call (zoom.us/j/777)")).toBe("https://zoom.us/j/777");
+    expect(linkIn("zoom.us/j/1")).toBe("https://zoom.us/j/1");
   });
 });

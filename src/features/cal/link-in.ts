@@ -8,7 +8,7 @@ export function linkIn(details: string): string | null {
   const found = /^https?:\/\/\S+$/i.test(whole) ? whole
     : /\bhttps?:\/\/[^\s<>"]+/i.exec(details)?.[0] ?? /(?:^|[\s(])((?:[\w-]+\.)+[a-z]{2,}\/[^\s<>"]*)/i.exec(details)?.[1];
   if (!found) return null;
-  const url = found === whole ? whole : (/^https?:\/\//i.test(found) ? found : `https://${found}`).replace(/[.,;:!?)\]]+$/, "");
+  const url = found === whole && /^https?:\/\//i.test(found) ? whole : (/^https?:\/\//i.test(found) ? found : `https://${found}`).replace(/[.,;:!?)\]]+$/, "");
   try {
     return new URL(url).protocol.startsWith("http") ? url : null;
   } catch {
