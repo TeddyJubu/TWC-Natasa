@@ -1425,7 +1425,7 @@ describe("twc-natasa-cal-contract", { timeout: 30_000 }, () => {
     const r = contract({ suite: 1 });
     expect(r.status).toBe(1);
     expect(r.out).toContain("the Cal contract FAILED");
-    expect(composeCalls().at(-1)).toBe("down -v --remove-orphans");
+    expect(composeCalls().slice(-2)).toEqual(["logs --no-color --tail=200 api web", "down -v --remove-orphans"]);
     expect(existsSync(join(dir, "sandbox/.env"))).toBe(false);
   });
 
