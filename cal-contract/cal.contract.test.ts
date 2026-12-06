@@ -102,11 +102,14 @@ describe.skipIf("skip" in target)(`the Cal contract${"skip" in target ? ` (${tar
     for (const t of types) expect(t).toMatchObject({ slug: expect.any(String), title: expect.any(String) });
   });
 
-  it("cancels the event, which then reads as cancelled", async () => {
+  // A cancelled event stays on the list, marked cancelled (events-ui's CancelledBadge; E-11 keeps it in the feed), so
+  // the people who planned on it see that it is off rather than find it gone.
+  it("cancels the event, which then reads as cancelled, on its own and on the list", async () => {
     await cancelAdminEvent(admin(), { uid });
     clearCalCache();
+    expect(await getPublicEvent(visitor(), uid)).toMatchObject({ uid, status: "CANCELLED" });
     const list = await listPublicEvents(db, { tab: "upcoming", q: title });
-    expect(list.events.map((e) => e.uid)).not.toContain(uid);
+    expect(list.events.filter((e) => e.uid === uid).map((e) => e.status)).toEqual(["CANCELLED"]);
     uid = "";
   });
 });
