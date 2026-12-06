@@ -3,7 +3,8 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { MultiSelectControl, SelectControl } from "@/index";
-import { calSlotsQuery, CalRequestError, invalidateCal, manageBooking, sendBooking } from "./queries";
+import { Refusal } from "@/app/refusal";
+import { calSlotsQuery, invalidateCal, manageBooking, sendBooking } from "./queries";
 import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones } from "./time";
 import { checkBooking, isEmail, MAX_GUESTS, type BookingField, type CalSlot, type PublicBooking, type PublicEventType, type SlotsByDay } from "./types";
 import { AddToCalendar, ConfirmDialog, ErrorBanner, FormField, StatusBadge, useVisitorLocale } from "./ui";
@@ -318,7 +319,7 @@ export function BookingForm({ type, start, timeZone, business, state, onBooked, 
       latch.current = "idle";
       setPhase("idle");
       setProblem(messageOf(error));
-      if (error instanceof CalRequestError && error.code === "SLOT_TAKEN") onSlotTaken();
+      if (error instanceof Refusal && error.code === "SLOT_TAKEN") onSlotTaken();
       return;
     }
     // Booked: nothing after this point opens the form again, even if it throws.

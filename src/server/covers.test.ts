@@ -123,6 +123,12 @@ describe("visibility and caching", () => {
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
   });
 
+  it("a draft's cover, which only an admin is shown, is never stored by any cache (A-39)", async () => {
+    const url = fresh();
+    const res = await serve(url, async () => TINY.jpg, async () => ({ url, unlisted: true, draft: true }));
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
   it("the same file is public for a listed event and private for an unlisted one", async () => {
     const url = fresh();
     expect((await serve(url, async () => TINY.jpg)).headers.get("Cache-Control")).toContain("public");

@@ -97,12 +97,30 @@ describe("the built server", () => {
     expect(nonceOf(response)).toBeUndefined();
   });
 
+  it("serves the public calendar feed at /calendar.ics: with no Cal, a 503 that is never stored (audit A-33)", async () => {
+    const response = await request(server, "/calendar.ics");
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("retry-after")).toBe("600");
+    expectSecurityHeaders(response);
+  });
+
   it("serves a static text file as UTF-8 with the security headers", async () => {
     const response = await request(server, "/robots.txt");
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
     expectSecurityHeaders(response);
     expect(await response.text()).toContain("Disallow:");
+  });
+
+  // Audit A-32 (task E-6b): this server has no Cal, as in an outage. The event pages are drawn, say so, and answer 503.
+  it.each(["/events", "/events?view=calendar", "/events/supper", "/embed/events", "/book", "/book/coffee"])("%s answers 503 in a Cal outage, with the page's own words, never stored", async (path) => {
+    const response = await request(server, path);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("retry-after")).toBe("60");
+    expect(await response.text()).toMatch(/We couldn’t load (the calendar|this event|the appointments|this appointment) right now/);
+    expectSecurityHeaders(response);
   });
 
   it("answers an unknown page with a 404 that still carries the headers", async () => {
@@ -350,6 +368,7 @@ describe("the built server behind the preview PIN", () => {
 
   it("stands in front of static files, media, the API and server functions", async () => {
     expect((await request(server, "/robots.txt")).status).toBe(401);
+    expect((await request(server, "/calendar.ics")).status).toBe(401); // the public feed is the preview's, like its pages (A-33)
     expect((await request(server, "/media/avatars/nobody/avatar.jpg")).status).toBe(401);
     expect((await request(server, "/_serverFn/not-an-open-function", { headers: SERVER_FN })).status).toBe(401);
     const refused = await post(server, "/api/newsletter", SAME_ORIGIN);

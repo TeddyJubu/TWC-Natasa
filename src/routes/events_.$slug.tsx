@@ -1,6 +1,7 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { loadedOrUnavailable, loadFailed } from "@/app/loader-outcome";
 import { NotFound } from "@/app/layout/StatusPages";
 import { absoluteHttps, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
 import {
@@ -19,7 +20,10 @@ import { viewerQuery } from "@/features/members/queries";
 type Search = { business?: string };
 const SITE = "The Women’s Collective";
 type Viewer = Awaited<ReturnType<typeof viewerFn>>;
-/** The event (null while Cal is down) and who is looking (null if that check failed: the guest form then). */
+/**
+ * The event (null when it couldn't be read: Cal is down, and the server's answer is a 503) and who is looking (null if
+ * that check failed: the guest form then).
+ */
 export type EventPageData = { event: CalEventDetail | null; viewer: Viewer | null };
 
 export const Route = createFileRoute("/events_/$slug")({
@@ -29,20 +33,24 @@ export const Route = createFileRoute("/events_/$slug")({
   // Who is looking is asked here too, so the server's HTML already holds the right RSVP panel, not "Loading…".
   loader: async ({ context, params, deps }): Promise<EventPageData> => {
     const viewer = context.queryClient.ensureQueryData(viewerQuery).catch(() => null);
-    try {
-      return { event: await context.queryClient.ensureQueryData(calEventQuery(params.slug, deps.business)), viewer: await viewer };
-    } catch (error) {
-      if (isEventNotFound(error)) throw notFound();
-      return { event: null, viewer: await viewer }; // Cal is down: the page renders and offers a retry.
-    }
+    // Cal down: the page renders and offers a retry, and the server answers 503 (audit A-32).
+    const event = await loadedOrUnavailable(async () => {
+      try {
+        return await context.queryClient.ensureQueryData(calEventQuery(params.slug, deps.business));
+      } catch (error) {
+        if (isEventNotFound(error)) throw notFound();
+        throw error;
+      }
+    });
+    return { event: loadFailed(event) ? null : event, viewer: await viewer };
   },
-  // This page's HTML can hold an internal event, or a call's link only a member or admin is sent, so no browser may
+  // This page's HTML can hold an internal event or a draft, or a call's link only a member or admin is sent, so no browser may
   // keep it for Back or a reopened tab.
   headers: ({ loaderData }) => {
     const e = loaderData?.event;
     // Read from the event itself, not from who was looking: that check can fail while the event still holds the link.
     const link = !!e && publicLocation(e.location) !== (e.location?.trim() || null);
-    return e?.membersOnly || link ? { "Cache-Control": "private, no-store" } : undefined;
+    return e?.membersOnly || e?.draft || link ? { "Cache-Control": "private, no-store" } : undefined;
   },
   head: ({ loaderData, params }) => {
     const e = loaderData?.event;
@@ -79,16 +87,20 @@ function GatheringPage() {
   const { slug } = Route.useParams();
   const { business } = Route.useSearch();
   const loaded = Route.useLoaderData();
-  // A members-only event, or a member's copy that holds a call's link, is drawn from the loader but never becomes the
+  // A members-only event or a draft, or a member's copy that holds a call's link, is drawn from the loader but never becomes the
   // query's starting data: a reset (signing out) would put it back, and the loader, run again, would believe it.
   const first = loaded?.event ?? undefined;
-  const held = !!first && (first.membersOnly || publicLocation(first.location) !== (first.location?.trim() || null));
+  const held = !!first && (first.membersOnly || first.draft || publicLocation(first.location) !== (first.location?.trim() || null));
   const query = useQuery({ ...calEventQuery(slug, business), initialData: held ? undefined : first });
   const latest = query.data ?? first;
   // Approved members (and admins) answer as themselves; a failed check falls back to the guest form. The loader's
-  // answer is the first one, so the server's HTML and the first browser render show the same panel.
-  const viewer = useQuery({ ...viewerQuery, retry: false, initialData: loaded?.viewer ?? undefined });
-  const member = !!(viewer.data?.member || viewer.data?.admin);
+  // answer is drawn until the query has its own, so the server's HTML and the first browser render show the same panel;
+  // it is never the query's starting data (audit A-72): a sign-out resets the query, and a reset would put a member's
+  // answer straight back. The loader, run again on the sign-out, then has the visitor's. A read that failed once the
+  // query asked for itself leaves the guest form, never the loader's member.
+  const viewer = useQuery({ ...viewerQuery, retry: false });
+  const who = viewer.data ?? (viewer.isError ? undefined : loaded?.viewer ?? undefined);
+  const member = !!(who?.member || who?.admin);
   // Whatever copy is on hand, someone who isn't a member or admin is never drawn a call's link.
   const event = latest && !member ? { ...latest, location: publicLocation(latest.location) } : latest;
   // The server has the last word, whatever an old copy of this page was loaded with.
@@ -100,7 +112,9 @@ function GatheringPage() {
         {!event ? (
           <div className="twc-phd flex flex-col items-stretch gap-6">
             <h1 className="twc-display">Event</h1>
-            {query.isError ? <ErrorBanner message="We couldn’t load this event right now." onRetry={() => void query.refetch()} /> : <EventsSkeleton />}
+            {query.isError || loaded?.event === null
+              ? <ErrorBanner message="We couldn’t load this event right now." onRetry={() => void query.refetch()} />
+              : <EventsSkeleton />}
           </div>
         ) : (
           <>
@@ -113,7 +127,7 @@ function GatheringPage() {
                 <AttendeeList names={event.attendees} />
                 <div><ShareButton title={event.title} path={`/events/${encodeURIComponent(event.slug)}`} /></div>
               </div>
-              <RsvpPanel event={event} business={business} member={member} checking={viewer.isPending} signedIn={viewer.data?.signedIn} />
+              <RsvpPanel event={event} business={business} member={member} checking={!who && viewer.isPending} signedIn={who?.signedIn} />
             </div>
           </>
         )}

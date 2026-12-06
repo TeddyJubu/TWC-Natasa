@@ -114,8 +114,10 @@ export const STATIC_HOSTS = [
 ];
 
 /** SHA-256 (hex, of the trimmed body) of the inline scripts the apex's static pages carry themselves (no nonce there):
- * the dark-theme snippet and the inlined `assets/js/site.js` of index.html and of 404.html. */
+ * the dark-theme snippet and the inlined `assets/js/site.js` of index.html and of 404.html, and the theme snippet of the
+ * coming-soon index.html the server has now (`deploy/apex-coming-soon/index.html`). */
 export const STATIC_SCRIPTS = [
+  "435c2577c269d0b81a17a271f3ee0105a1f1d2ef6c3ab385a08af5d52dcf653c",
   "3d02471ef86e1f4d290926d0496f37e7b51147e40290f0e46526ded480fe80e6",
   "549c764e45f2ef38c800bca82db57786e8f8587e338e109e7c460a2611916671",
   "03b2e7a3fcfb9a48f53bd2f7f4aff7ba75a42f55c31a765e20465b8643afd3bf",

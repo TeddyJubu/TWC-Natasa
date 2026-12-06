@@ -134,7 +134,8 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 | Script | What it does |
 |---|---|
 | `bun run dev` | Dev server on http://localhost:8080 |
-| `bun run typecheck` | `tsc --noEmit` |
+| `bun run typecheck` | `tsc --noEmit` over three programs, one after the other: the app (`tsconfig.json`), the admin chat's Eve client (`tsconfig.eve.json`) and the scripts, `e2e/` and `playwright.config.ts` (`tsconfig.scripts.json`) |
+| `bun run typecheck:eve` | `tsc --noEmit` over Eve itself (`eve/tsconfig.json`, `eve/agent`); needs `bun install` in `eve/` first. CI runs it in its own job |
 | `bun run lint` | ESLint |
 | `bun run test` | Vitest: unit, route, server-function and access-rule tests (in-memory SQLite) |
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
@@ -224,8 +225,10 @@ The deploy and backup scripts and their units are tracked in `deploy/twc-natasa/
 through the repo and is then installed by hand (Backup → Install). `src/app/deploy-scripts.test.ts` runs them against
 fixtures with a fake `curl` and `rclone`, and the deploy's whole run (gate, retry, snapshot, rehearsal, assets, switch,
 restart, smoke, switch back) with a fake `git`, `bun`, `node` and `systemctl` and every path pointed into a
-scratch folder by its `TWC_*` settings. The app's unit is tracked too (`deploy/twc-natasa/twc-natasa.service`); its
-memory drop-in `90-vps-budget.conf` is still only on the server.
+scratch folder by its `TWC_*` settings. The app's unit is tracked too (`deploy/twc-natasa/twc-natasa.service`), and so
+are both units' memory drop-ins `90-vps-budget.conf` (the deploy's: "Gate memory" below); `deploy/installed-files`
+lists every file the server installs (Drift check, below). Rebuilding the server from the repository and the off-site
+backup, in order: `docs/REBUILD.md`.
 
 Layout on the VPS:
 
@@ -269,6 +272,25 @@ file) here, then on the server back the Caddyfile up with a timestamp, paste the
 `caddy validate --config /opt/nbwc/Caddyfile`, and reload Caddy. `src/app/caddy-rules.test.ts` checks the files
 (Cloudflare's list as dated in the file, each rule inside its block); the nightly drift check compares the server's
 blocks with them (below).
+
+### Upload size at the door (once, by hand)
+
+The app's block caps a request body at `max_size 21MiB`, at least the app's own largest limit (`MAX_BODY` in
+`src/server/edge.ts`: a newsfeed post, four 5 MiB photos and 64 KiB of text), so the app's limit is the one that
+applies and Caddy only stops what is bigger; `src/app/caddy-rules.test.ts` holds the two together. Until this is
+installed the server's block says `8MB`, which refuses a feed post over 8 MB before the app sees it, and the drift
+check reports the block as differing. As root, after the pull request that brings it has been deployed (so
+`/opt/twc-natasa` holds the block file):
+
+1. **Keep the Caddyfile.** `TS=$(date -u +%Y%m%dT%H%M%SZ); cp -p /opt/nbwc/Caddyfile /opt/nbwc/Caddyfile.before-max-size-$TS`.
+   *Undo:* nothing to undo; this is the copy the later undos use.
+2. **Paste the block.** Replace the `new.thewomenscollective.club { … }` block in `/opt/nbwc/Caddyfile` with
+   `/opt/twc-natasa/deploy/caddy/new.thewomenscollective.club.caddy` (only that block; the file is shared with other
+   projects), then `diff /opt/nbwc/Caddyfile.before-max-size-$TS /opt/nbwc/Caddyfile` shows only the comment and the
+   `max_size` line. *Undo:* `cp -p /opt/nbwc/Caddyfile.before-max-size-$TS /opt/nbwc/Caddyfile`.
+3. **Check and reload.** `caddy validate --config /opt/nbwc/Caddyfile`, then reload Caddy as for any block change
+   above. `systemctl start twc-natasa-drift.service` then reports no `differs` line for the block, and a newsfeed post
+   with photos over 8 MB in all goes through. *Undo:* step 2's undo, then validate and reload again.
 
 ### Installing releases (once, by hand)
 
@@ -380,6 +402,38 @@ rehearsal, as `www-data`, passes through it). *Undo:* `userdel -r twc-build`.
    `ls -ld /var/lib/twc-natasa-build/.cache` shows `twc-build` as its owner (the gate's cache). If the gate fails
    there for a reason the commit doesn't explain, undo step 4 and send the journal.
 
+### Gate memory (once, by hand)
+
+The gate's typecheck gives each `tsc` run a 2 GiB heap (`--max-old-space-size=2048` in `package.json`'s `typecheck`;
+the two runs, the app's and Eve's, one after the other, never together). On 2026-12-06 the app's run kept about 1.0 GiB
+live, at the old 1 GiB cap, and died there on the server ("Ineffective mark-compacts near heap limit") while the next
+commit passed; Eve's needs about 0.4 GiB. The deploy unit's drop-in
+(`deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf`) gives the whole gate `MemoryHigh=2560M` and
+`MemoryMax=3G`, room for that heap and node's own memory beside it; `src/app/gate-memory.test.ts` holds the two
+together. `twc-natasa-deploy.timer` fires every 5 minutes, so stop it **before** the pull request that brings the
+drop-in is merged; otherwise the merged commit's gate can run under the old `MemoryMax=1400M` before the new drop-in is
+in. Then merge, install, and resume. As root:
+
+1. **Stop deploys, before merging.** `systemctl stop twc-natasa-deploy.timer`, then wait until `systemctl is-active
+   twc-natasa-deploy.service` prints `inactive`. Merge the pull request only after this. *Undo:* `systemctl start
+   twc-natasa-deploy.timer`.
+2. **Keep the installed copy.** `cp -p /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf /root/90-vps-budget.conf.before-gate-memory-$(date -u +%Y%m%dT%H%M%SZ)`.
+   *Undo:* nothing to undo; this is the copy step 3's undo uses.
+3. **Install the drop-in, from the merged commit** (once the pull request is merged).
+
+   ```sh
+   git -C /opt/twc-natasa fetch -q origin main
+   git -C /opt/twc-natasa show origin/main:deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf > /root/90-vps-budget.conf.new
+   grep -x 'MemoryMax=3G' /root/90-vps-budget.conf.new && install -m 644 /root/90-vps-budget.conf.new /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf
+   systemctl daemon-reload
+   ```
+
+   `systemctl show twc-natasa-deploy.service -p MemoryHigh -p MemoryMax` prints `MemoryHigh=2684354560` and
+   `MemoryMax=3221225472`. *Undo:* copy step 2's file back over it and `systemctl daemon-reload`.
+4. **Deploys back on.** `systemctl start twc-natasa-deploy.timer`; the next run deploys the merged commit.
+   `journalctl -u twc-natasa-deploy -n 80` ends with `deployed <sha>`, and no line says `heap out of memory`; the next
+   drift check reports nothing for the drop-in. *Undo:* step 1.
+
 ### Drift check
 
 Every file the server runs from this repository is listed in `deploy/installed-files`, with where it is installed: the
@@ -406,7 +460,8 @@ Each line, and how to settle it:
 The two memory budgets are on the server already. A new server gets them, before the units start, with
 `install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa.service.d/90-vps-budget.conf && install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf && systemctl daemon-reload`
 (*undo:* `rm` both and `systemctl daemon-reload`); the order of a whole rebuild is the rebuild runbook's. The apex
-coming-soon page (`deploy/apex-coming-soon/`, its README says how it is installed) is listed too.
+coming-soon page's `index.html` and its Archivo font are listed too; there the server's copy leads, and a change is
+brought back into `deploy/apex-coming-soon/` (its README).
 
 Not checked: `/etc/systemd/system/service.d/10-vps-default.conf` (the server's default for every service, not this
 app's), the env files and keys (secrets, never in the repository), and the server's other projects.
@@ -658,12 +713,13 @@ https://cal.thewomenscollective.club/events` prints 404, and a POST to `/api/com
 
 | Page | What it is |
 |---|---|
-| `/events`, `/events/<slug>` | Public list, month calendar, event page and RSVP. An event is Link only (opens only by link, with `noindex`), Members only (approved members and admins, signed in) or Public. |
+| `/events`, `/events/<slug>` | Public list, month calendar, event page and RSVP. An event is a Draft (admins only, until published), Link only (opens only by link, with `noindex`), Members only (approved members and admins, signed in) or Public. |
 | `/embed/events` | A bare list for framing. Same-site only until a partner origin is added to `frame-ancestors`. |
 | `/book`, `/book/<type>` | Pick a time and book. |
 | `/booking/<uid>?seat=` | The attendee's private manage link: reschedule, cancel, add guests. Never server-rendered, always `noindex`. |
-| `/admin/events`, `/new`, `/<uid>` | Create (as a Link only draft until published to everyone or to members), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting; a spot opening on a full event with a waitlist emails the admins. |
+| `/admin/events`, `/new`, `/<uid>` | Create (as a Draft, which only admins can open, until published to everyone, to members or to anyone with its link), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting (a draft's move emails nobody); a spot opening on a full event with a waitlist emails the admins. |
 | `/admin/appointments` | Cal bookings and appointment types. Headshot requests stay in `/admin/bookings`. |
+| `/calendar.ics` | The club's public calendar feed, which `/events`' "Subscribe to our calendar" offers (below). |
 | `/api/calendar/<token>.ics` | A member's private calendar feed (below). |
 
 Posts go through `/api/gatherings/<uid>/rsvp`, `/api/book` and `/api/booking/<uid>`, each CSRF-checked and rate-limited. Cal
@@ -702,13 +758,23 @@ create a listed test event and event type, then
 `E2E_SANDBOX_CAL=yes E2E_ATTENDEE_EMAIL=… E2E_BASE_URL=… E2E_PIN_COOKIE=… E2E_EVENT_SLUG=… E2E_EVENT_TITLE=… E2E_TYPE_SLUG=… E2E_TYPE_TITLE=… bun run test:e2e`.
 It skips itself for any `thewomenscollective.club` site or attendee. Remove the test data afterward.
 
+### Public calendar feed
+
+`/events` offers "Subscribe to our calendar": Google (`calendar/render?cid=<webcal>`) and Apple or Outlook (`webcal://`)
+subscribe to `https://<site>/calendar.ics`, our own feed (audit A-33; the owner's answer to question 21: no Google sync,
+so the hand-kept Google calendar the buttons used to open is no longer linked). The server builds it from Cal on each
+fetch: the listed events from 30 days back, cancelled ones marked cancelled, each with its page as its link; never a
+members-only, Link only or draft event, and a call's link is "Online". It is behind the site PIN like every public page,
+`public, max-age=300` (`private` while the PIN is on); if Cal can't be read, or only a stale copy or a list cut short
+(more than 1,000 events in a period) is at hand, it answers 503 rather than an empty or partial calendar.
+
 ### Members' calendar feed
 
 On `/account` (the Members' calendar card) and `/calendar`, an approved member or admin can "Subscribe to the members'
 calendar": the site makes her a private link, `https://<site>/api/calendar/<token>.ics`, shows it once with buttons for Google
 and for Apple or Outlook, and keeps only its SHA-256 (`calendar_feeds`, migration 0025). "Get a new link" replaces it and
 "Turn off" deletes it; deleting her account deletes it too. The feed holds public and members-only events from 30 days
-back, cancelled ones marked cancelled, never a Link only one. Every fetch checks that the link's owner is still an
+back, cancelled ones marked cancelled, never a Link only one or a draft. Every fetch checks that the link's owner is still an
 approved member or admin, so it stops the moment she isn't; any link that doesn't open gets the same 404. If Cal can't be
 read, or would list more than 1,000 events in a period, the feed answers 503, so calendar apps keep their last copy
 instead of losing events. It shares the pages' one-minute cache, so a change can take a minute longer to reach it. Google refreshes a subscribed
@@ -1067,7 +1133,16 @@ Admins can't be created from the app; the first one is added by hand, once:
 `.github/workflows/check.yml` runs on pull requests and on every push to `main` (each commit on `main` keeps its own
 result); a branch is checked through its pull request only, so the required check "typecheck, lint, test, build" runs
 once per head and no cancelled duplicate blocks the merge: Node from `.node-version` and bun 1.3.4 (Toolchain, above),
-`bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
+`bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite. A second job, "eve
+typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`. Eve's prompt spec
+(`eve/agent/generated/spec.json`) is checked against the component library it comes from by
+`src/features/eve/genui/spec.test.ts`; after a component change, `WRITE_EVE_SPEC=1 bunx vitest run
+src/features/eve/genui/spec.test.ts` rewrites it.
+A third job,
+"dependency audit", writes `bun audit` for the app and for `eve/` into the run's summary; it is a report: what it
+finds never fails the run, and it is not a required check. Dependabot (`.github/dependabot.yml`) opens one grouped update a month each for the app, `eve/` and
+the workflow's actions, checked and reviewed like any other pull request (its alerts don't read `bun.lock`, which
+is why the report is here).
 
 The built-server suite (`bun run test:built`, `test-built/`) starts the build the way production runs it
 (`node server.mjs`, `NODE_ENV=production`, a scratch `DATA_DIR`, random secrets) and checks over HTTP what the unit tests

@@ -1,4 +1,4 @@
-import { generateSystemPrompt } from "@openuidev/lang-core";
+import { generateSystemPrompt, type SystemPromptSpec } from "@openuidev/lang-core";
 import { defineInstructions } from "eve/instructions";
 import librarySpec from "../generated/spec.json" with { type: "json" };
 
@@ -11,5 +11,5 @@ For a short answer, reply in plain markdown. Use the component language below on
 `;
 
 export default defineInstructions({
-  content: `${WHEN}\n${generateSystemPrompt({ library, promptOptions } as Parameters<typeof generateSystemPrompt>[0])}`,
+  content: `${WHEN}\n${generateSystemPrompt({ library, promptOptions } as SystemPromptSpec)}`,
 });

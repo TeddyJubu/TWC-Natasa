@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BookRouteImport } from './routes/book'
+import { Route as CalendarDoticsRouteImport } from './routes/calendar[.]ics'
 import { Route as ColorsRouteImport } from './routes/colors'
 import { Route as ComponentsRouteImport } from './routes/components'
 import { Route as ConfirmEmailRouteImport } from './routes/confirm-email'
@@ -101,6 +102,11 @@ const AuthRoute = AuthRouteImport.update({
 const BookRoute = BookRouteImport.update({
   id: '/book',
   path: '/book',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CalendarDoticsRoute = CalendarDoticsRouteImport.update({
+  id: '/calendar.ics',
+  path: '/calendar.ics',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ColorsRoute = ColorsRouteImport.update({
@@ -435,6 +441,7 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/auth': typeof AuthRoute
   '/book': typeof BookRoute
+  '/calendar.ics': typeof CalendarDoticsRoute
   '/colors': typeof ColorsRoute
   '/components': typeof ComponentsRoute
   '/confirm-email': typeof ConfirmEmailRoute
@@ -504,6 +511,7 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/auth': typeof AuthRoute
   '/book': typeof BookRoute
+  '/calendar.ics': typeof CalendarDoticsRoute
   '/colors': typeof ColorsRoute
   '/components': typeof ComponentsRoute
   '/confirm-email': typeof ConfirmEmailRoute
@@ -575,6 +583,7 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/auth': typeof AuthRoute
   '/book': typeof BookRoute
+  '/calendar.ics': typeof CalendarDoticsRoute
   '/colors': typeof ColorsRoute
   '/components': typeof ComponentsRoute
   '/confirm-email': typeof ConfirmEmailRoute
@@ -647,6 +656,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/auth'
     | '/book'
+    | '/calendar.ics'
     | '/colors'
     | '/components'
     | '/confirm-email'
@@ -716,6 +726,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/auth'
     | '/book'
+    | '/calendar.ics'
     | '/colors'
     | '/components'
     | '/confirm-email'
@@ -786,6 +797,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/auth'
     | '/book'
+    | '/calendar.ics'
     | '/colors'
     | '/components'
     | '/confirm-email'
@@ -858,6 +870,7 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   AuthRoute: typeof AuthRoute
   BookRoute: typeof BookRoute
+  CalendarDoticsRoute: typeof CalendarDoticsRoute
   ColorsRoute: typeof ColorsRoute
   ComponentsRoute: typeof ComponentsRoute
   ConfirmEmailRoute: typeof ConfirmEmailRoute
@@ -948,6 +961,13 @@ declare module '@tanstack/react-router' {
       path: '/book'
       fullPath: '/book'
       preLoaderRoute: typeof BookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/calendar.ics': {
+      id: '/calendar.ics'
+      path: '/calendar.ics'
+      fullPath: '/calendar.ics'
+      preLoaderRoute: typeof CalendarDoticsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/colors': {
@@ -1454,6 +1474,7 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   AuthRoute: AuthRoute,
   BookRoute: BookRoute,
+  CalendarDoticsRoute: CalendarDoticsRoute,
   ColorsRoute: ColorsRoute,
   ComponentsRoute: ComponentsRoute,
   ConfirmEmailRoute: ConfirmEmailRoute,

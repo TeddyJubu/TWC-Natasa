@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { describe, expect, it } from "vitest";
+import { MAX_BODY, UPLOAD_LIMITS } from "@/server/edge";
 
 // deploy/caddy/ holds copies of the rules pasted into the server's shared Caddyfile (O-8: A-02, A-05, A-40, A-59), so a
 // rebuilt server gets them back. This checks the copies' shape and the README's pointers, never the server's file.
@@ -83,6 +84,17 @@ describe("the site blocks as the server has them (README \"Drift check\" compare
       expect(inside(lines(read(rule)), block(host)), rule).toBe(true);
     });
   }
+
+  it("lets the app's own body limits apply: the app block's max_size is at least the largest, and not far over it", () => {
+    // Caddy reads a size as go-humanize does: kB/MB are powers of 1000, KiB/MiB powers of 1024.
+    const UNITS: Record<string, number> = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, KIB: 1024, MIB: 1024 ** 2, GIB: 1024 ** 3 };
+    const sizes = block("new.thewomenscollective.club").flatMap((line) => line.match(/^\t\tmax_size (\d+)([A-Za-z]+)$/) ?? []);
+    expect(sizes, "one max_size line").toHaveLength(3);
+    const bytes = Number(sizes[1]) * (UNITS[sizes[2].toUpperCase()] ?? Number.NaN);
+    expect(MAX_BODY).toBe(UPLOAD_LIMITS["/api/feed"]);
+    expect(bytes).toBeGreaterThanOrEqual(MAX_BODY);
+    expect(bytes).toBeLessThan(2 * MAX_BODY);
+  });
 
   it("sends the app to its bridge address and Cal's web and API to theirs", () => {
     expect(block("new.thewomenscollective.club")).toContain("\treverse_proxy 172.18.0.1:8788");

@@ -57,7 +57,7 @@ describe("the event editor", () => {
     fireEvent.change(screen.getByLabelText(/^Ends/), { target: { value: "2030-03-01T21:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(sent().event.visibility).toBe("link");
+    expect(sent().event.visibility).toBe("draft");
   });
 
   it("creates an event straight for members when that is chosen", async () => {
@@ -95,14 +95,14 @@ describe("the event editor", () => {
     await waitFor(() => expect(save).toHaveBeenCalled());
     const body = sent();
     expect(body.uid).toBeUndefined();
-    expect(body.event).toMatchObject({ title: "Coffee Connection", slug: "coffee-connection-2020-01-15", visibility: "link", capacity: 12, location: "Café", category: "Coffee" });
+    expect(body.event).toMatchObject({ title: "Coffee Connection", slug: "coffee-connection-2020-01-15", visibility: "draft", capacity: 12, location: "Café", category: "Coffee" });
   });
 });
 
 describe("publishing", () => {
   it("puts a draft on the calendar and changes nothing else", async () => {
     save.mockResolvedValue(event);
-    renderWithQueries(<PublishBar event={{ ...event, visibility: "link" }} />);
+    renderWithQueries(<PublishBar event={{ ...event, visibility: "draft" }} />);
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     // Only who can see it, with the version it was read at: the server lays it over the event as it is now.
@@ -111,7 +111,7 @@ describe("publishing", () => {
 
   it("can go to members only, in one press", async () => {
     save.mockResolvedValue(event);
-    renderWithQueries(<PublishBar event={{ ...event, visibility: "link" }} />);
+    renderWithQueries(<PublishBar event={{ ...event, visibility: "draft" }} />);
     fireEvent.click(screen.getByRole("button", { name: "Publish to members only" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(sent()).toEqual({ uid: "evt1", version: 3, event: { visibility: "members" } });
@@ -128,7 +128,7 @@ describe("publishing", () => {
     list.mockResolvedValue({ events: [], total: 0, categories: [] });
     save.mockResolvedValue(event);
     function Reloaded() {
-      const [visibility, setVisibility] = React.useState<EventVisibility>("link");
+      const [visibility, setVisibility] = React.useState<EventVisibility>("draft");
       return <><button type="button" onClick={() => setVisibility("members")}>reload</button><EventEditorForm event={{ ...event, visibility }} /></>;
     }
     renderWithQueries(<Reloaded />);
@@ -141,7 +141,7 @@ describe("publishing", () => {
   it("reads the event again after a failed save: it may already be closed here", async () => {
     list.mockResolvedValue({ events: [], total: 0, categories: [] });
     save.mockRejectedValue(new Error("The calendar isn’t responding."));
-    const { queryClient } = renderWithQueries(<><EventEditorForm event={event} /><PublishBar event={{ ...event, visibility: "link" }} /></>);
+    const { queryClient } = renderWithQueries(<><EventEditorForm event={event} /><PublishBar event={{ ...event, visibility: "draft" }} /></>);
     const again = vi.spyOn(queryClient, "invalidateQueries");
     for (const name of ["Save changes", "Publish to members only"]) {
       again.mockClear();
@@ -151,8 +151,8 @@ describe("publishing", () => {
     }
   });
 
-  it("shows nothing for a published or cancelled event", () => {
-    const { container } = renderWithQueries(<><PublishBar event={event} /><PublishBar event={{ ...event, visibility: "link", status: "CANCELLED" }} /></>);
+  it("shows nothing for a published, link-only or cancelled event", () => {
+    const { container } = renderWithQueries(<><PublishBar event={event} /><PublishBar event={{ ...event, visibility: "link" }} /><PublishBar event={{ ...event, visibility: "draft", status: "CANCELLED" }} /></>);
     expect(container.textContent).toBe("");
   });
 });
@@ -333,7 +333,7 @@ describe("where people RSVP", () => {
     expect(screen.getByText(/Anyone with the Partiful link can open it there/)).toBeTruthy();
   });
   it("Publish says nothing about it; a duplicate starts without one", async () => {
-    const { unmount } = renderWithQueries(<PublishBar event={{ ...event, visibility: "link", rsvp: luma }} />);
+    const { unmount } = renderWithQueries(<PublishBar event={{ ...event, visibility: "draft", rsvp: luma }} />);
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(sent().event).not.toHaveProperty("rsvp");

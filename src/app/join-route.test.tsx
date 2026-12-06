@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
 import { fake } from "@/test/fake-fns";
+import { Refusal } from "@/app/refusal";
 
 vi.mock("@/features/applications/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
@@ -160,6 +161,43 @@ describe("/join", () => {
     await sentToThanks();
     const [first, second] = inserts();
     expect(second).toEqual(first);
+  });
+
+  describe("a refusal (audit A-25): the server's sentence, and Retry only where sending again can work", () => {
+    it.each([
+      [410, "CLOSED", "Applications are closed right now."],
+      [413, "TOO_LARGE", "That’s more than we can take in one application."],
+      [429, "RATE_LIMITED", "Too many applications from here. Please try again later."],
+      [400, "INVALID", "Some details aren’t valid."],
+    ])("%i %s: says so, keeps her answers, and offers no Retry", async (status, code, sentence) => {
+      fake.results = [new Refusal(sentence, status, code)];
+      renderSignedOut();
+      fillMinimum();
+      fireEvent.click(submitButton());
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(sentence);
+      expect(alert.textContent).toMatch(/your answers are still here/i);
+      expect(within(alert).queryByRole("button", { name: /retry/i })).toBeNull();
+      expect(field(/^email address$/i).value).toBe("rosa@x.test");
+      expect(submitButton().disabled).toBe(false); // she can change what was refused and send again
+      expect(thanks()).toBeNull();
+    });
+
+    it.each([
+      [0, "NETWORK", "We couldn’t reach the server. Check your connection and try again.", /couldn’t reach the server/i],
+      [500, "INTERNAL", "Something went wrong. Please try again.", /couldn’t send your application/i],
+      [502, "UNAVAILABLE", "Something went wrong. Please try again.", /couldn’t send your application/i],
+    ])("%i %s: offers Retry, which sends again", async (status, code, sentence, shown) => {
+      fake.results = [new Refusal(sentence, status, code), ok];
+      renderSignedOut();
+      fillMinimum();
+      fireEvent.click(submitButton());
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toMatch(shown);
+      fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
+      await sentToThanks();
+      expect(inserts()).toHaveLength(2);
+    });
   });
 
   it("Retry re-reads the form, so an edit made after the failure is what gets sent", async () => {

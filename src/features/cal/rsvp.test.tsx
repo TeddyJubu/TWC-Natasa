@@ -453,6 +453,19 @@ describe("a full event's waitlist (guests)", () => {
   const full: CalEvent = { ...event, goingCount: 10, spotsLeft: 0 };
   const joined = () => Response.json({ waitlisted: true });
 
+  it.each([
+    ["no answer", () => new TypeError("Failed to fetch")],
+    ["a bare 500", () => new Response("<html>", { status: 500 })],
+  ])("after %s, Try again joins the waitlist again, never sends an RSVP", async (_label, failure) => {
+    replies = [failure(), joined()];
+    renderWithQueries(<RsvpPanel event={full} />);
+    fill();
+    fireEvent.click(screen.getByRole("button", { name: "Join the waitlist" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("You’re on the waitlist.", { selector: "p.font-display" })).toBeTruthy();
+    expect(posts.map((p) => p.url)).toEqual(["/api/gatherings/evt1/waitlist", "/api/gatherings/evt1/waitlist"]);
+  });
+
   it("offers the waitlist next to Send, posts only name and email, and says so on return", async () => {
     replies = [joined()];
     const { unmount } = renderWithQueries(<RsvpPanel event={full} />);

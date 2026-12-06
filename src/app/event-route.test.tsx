@@ -2,7 +2,7 @@
 // One event's page (/events/<slug>): its schema.org Event for search, who is looking asked in the loader (so the
 // server's HTML holds the right RSVP panel), and the place linked to a map search.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
@@ -96,6 +96,40 @@ describe("/events/<slug>", () => {
     failing.setQueryData(["cal", "event", "supper", null], detail());
     fake.results = [new Error("down")];
     expect((await load({ context: { queryClient: failing }, params: { slug: "supper" }, deps: {} })).viewer).toBeNull();
+  });
+
+  it("Cal down: the loader's outcome is a failed event, not an error page (audit A-32)", async () => {
+    const failing = new QueryClient();
+    fake.results = [{ signedIn: false, member: false, admin: false, declined: false }, new Error("The calendar isn’t responding.")];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const load = Route.options.loader as (c: unknown) => Promise<EventPageData>;
+    loaderData = await load({ context: { queryClient: failing }, params: { slug: "supper" }, deps: {} });
+    expect(loaderData.event).toBeNull();
+    warn.mockRestore();
+    // The server's HTML and its 503 are the built suite's (test-built/server.test.ts): only there does a query not fetch.
+  });
+
+  it("signing out on an open event page never draws the member's panel again, even if the check then fails (audit A-72)", async () => {
+    loaderData = { event: detail(), viewer: { ...signedOut, signedIn: true, member: true } };
+    fake.results = [{ ...signedOut, signedIn: true, member: true }];
+    const { queryClient, rerender } = renderWithQueries(<Page />);
+    expect(screen.queryByLabelText(/Your name/)).toBeNull(); // a member answers as herself
+    // The sign-out resets who is looking; the check fails, and the loader, run again, finds no one.
+    fake.results = [new Error("down")];
+    await queryClient.resetQueries({ queryKey: ["viewer"] }).catch(() => undefined);
+    loaderData = { event: detail(), viewer: null };
+    rerender(<QueryClientProvider client={queryClient}><Page /></QueryClientProvider>);
+    expect(await screen.findByLabelText(/Your name/)).toBeTruthy();
+  });
+
+  it("a failed check after a sign-out draws the guest form, even before the loader runs again (audit A-72)", async () => {
+    loaderData = { event: detail(), viewer: { ...signedOut, signedIn: true, member: true } };
+    fake.results = [{ ...signedOut, signedIn: true, member: true }];
+    const { queryClient } = renderWithQueries(<Page />);
+    expect(screen.queryByLabelText(/Your name/)).toBeNull();
+    fake.results = [new Error("down")];
+    await queryClient.resetQueries({ queryKey: ["viewer"] }).catch(() => undefined);
+    expect(await screen.findByLabelText(/Your name/)).toBeTruthy();
   });
 
   it("renders the loader's panel at once: a signed-out visitor gets the form and the members' way in, no Loading…", () => {
