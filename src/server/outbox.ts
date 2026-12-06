@@ -8,6 +8,10 @@
 // go twice. `outboxHealth` is the deep check's reading (src/routes/status.mail.ts). A row of kind 'newsletter'
 // (migration 0040, task M-7a) is a Beehiiv subscribe instead of a mail, sent by `sendSubscription` with the same
 // retries and outside both caps; when it fails for good the address's claim in `newsletter_subscribers` is released.
+// It waits as `queued` and is in flight as `posting` (an email: `pending`, `sending`), so a release from before 0040
+// running after a rollback never takes it for a mail. A confirmation to an address someone typed into a public form
+// has the topic CONFIRMATION: it counts towards her day's cap, but other mail to her never counts it, so a stranger's
+// form posts can't use up what her event mails are allowed.
 import { logAudit } from "./audit-log";
 import { sendSubscription, type SubscriptionRequest } from "./beehiiv";
 import { tx, type DB } from "./db";
@@ -46,6 +50,12 @@ export type OutboxCaps = ReturnType<typeof outboxCaps>;
 
 const normalized = (address: string) => address.trim().toLowerCase();
 
+/** The topic of a submitter's confirmation (notify.ts): outside the day's cap for her other mail. */
+export const CONFIRMATION = "confirmation";
+/** A row's waiting and in-flight status, by kind. */
+const WAITING = "case kind when 'email' then 'pending' else 'queued' end";
+const IN_FLIGHT = "case kind when 'email' then 'sending' else 'posting' end";
+
 /**
  * Stores one email to send, inside the caller's transaction: it leaves only if the change it announces is committed.
  * Returns the row's id; the worker is woken to send it once this transaction has ended.
@@ -61,7 +71,7 @@ export function enqueueEmail(db: DB, email: Email & { topic?: string }, now = Da
 /** Stores one Beehiiv subscribe for `address`, inside the caller's transaction, for the worker to send. */
 export function enqueueSubscription(db: DB, address: string, request: SubscriptionRequest, now = Date.now()): number {
   const row = tx(db, () => db.prepare(
-    "insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('newsletter', ?, 'newsletter', ?, ?, ?, ?) returning id",
+    "insert into outbox (kind, recipient, subject, body, status, next_at, created_at, updated_at) values ('newsletter', ?, 'newsletter', ?, 'queued', ?, ?, ?) returning id",
   ).get(normalized(address), JSON.stringify(request), now, now, now) as { id: number });
   wake();
   return row.id;
@@ -94,14 +104,14 @@ const releaseClaim = (db: DB, address: string) =>
  */
 function takeBackExpired(db: DB, at: number) {
   tx(db, () => {
-    const lost = db.prepare("select id, kind, recipient, attempts from outbox where status = 'sending' and claimed_at <= ?").all(at - LEASE_MS) as Pick<Row, "id" | "kind" | "recipient" | "attempts">[];
+    const lost = db.prepare("select id, kind, recipient, attempts from outbox where status in ('sending', 'posting') and claimed_at <= ?").all(at - LEASE_MS) as Pick<Row, "id" | "kind" | "recipient" | "attempts">[];
     for (const { id, kind, recipient, attempts } of lost) {
       if (attempts >= MAX_ATTEMPTS) {
         db.prepare("update outbox set status = 'failed', claimed_at = null, last_error = 'lease-expired', updated_at = ? where id = ?").run(at, id);
         logAudit(db, { actor: null, kind: "outbox.failed", subject: { type: "outbox", id: String(id) }, detail: { attempts, code: "lease-expired" } });
         if (kind === "newsletter") releaseClaim(db, recipient);
       } else {
-        db.prepare("update outbox set status = 'pending', claimed_at = null, next_at = ?, last_error = 'lease-expired', updated_at = ? where id = ?").run(at, at, id);
+        db.prepare(`update outbox set status = ${WAITING}, claimed_at = null, next_at = ?, last_error = 'lease-expired', updated_at = ? where id = ?`).run(at, at, id);
       }
     }
   });
@@ -113,7 +123,7 @@ function takeBackExpired(db: DB, at: number) {
  */
 function claim(db: DB, id: number, at: number, caps: OutboxCaps): Row | "wait" | null {
   return tx(db, () => {
-    const row = db.prepare("select id, kind, recipient, subject, body, attempts from outbox where id = ? and status = 'pending' and next_at <= ?").get(id, at) as Omit<Row, "claimed_at"> | undefined;
+    const row = db.prepare("select id, kind, recipient, subject, body, topic, attempts from outbox where id = ? and status in ('pending', 'queued') and next_at <= ?").get(id, at) as (Omit<Row, "claimed_at"> & { topic: string | null }) | undefined;
     if (!row) return null;
     const mail = row.kind === "email";
     const lastHour = db.prepare("select count(*) as n from outbox where kind = 'email' and ((status = 'sent' and updated_at > ?) or status = 'sending')").get(at - HOUR_MS) as { n: number };
@@ -121,21 +131,23 @@ function claim(db: DB, id: number, at: number, caps: OutboxCaps): Row | "wait" |
       db.prepare("update outbox set next_at = ?, updated_at = ? where id = ?").run(at + 60_000, at, id);
       return "wait";
     }
-    const toHer = db.prepare("select count(*) as n from outbox where kind = 'email' and recipient = ? and ((status = 'sent' and updated_at > ?) or status = 'sending')").get(row.recipient, at - DAY_MS) as { n: number };
+    const others = row.topic === CONFIRMATION ? "" : `and (topic is null or topic <> '${CONFIRMATION}')`;
+    const toHer = db.prepare(`select count(*) as n from outbox where kind = 'email' and recipient = ? ${others} and ((status = 'sent' and updated_at > ?) or status = 'sending')`).get(row.recipient, at - DAY_MS) as { n: number };
     if (mail && toHer.n >= caps.perRecipientDay) {
       db.prepare("update outbox set status = 'capped', last_error = 'recipient-cap', updated_at = ? where id = ?").run(at, id);
       logAudit(db, { actor: null, kind: "outbox.capped", subject: { type: "outbox", id: String(id) }, detail: { cap: caps.perRecipientDay } });
       return null;
     }
-    const taken = db.prepare("update outbox set status = 'sending', claimed_at = ?, attempts = attempts + 1, updated_at = ? where id = ? and status = 'pending'").run(at, at, id);
-    return taken.changes ? { ...row, attempts: row.attempts + 1, claimed_at: at } : null;
+    const taken = db.prepare(`update outbox set status = ${IN_FLIGHT}, claimed_at = ?, attempts = attempts + 1, updated_at = ? where id = ? and status in ('pending', 'queued')`).run(at, at, id);
+    const { topic: _topic, ...claimed } = row;
+    return taken.changes ? { ...claimed, attempts: row.attempts + 1, claimed_at: at } : null;
   });
 }
 
 /** Records a send's outcome on the row it claimed, unless the claim was taken back meanwhile (then that run's outcome stands). */
 function settle(db: DB, row: Row, result: EmailResult, at: number, production: boolean) {
   tx(db, () => {
-    const mine = "where id = ? and status = 'sending' and claimed_at = ?";
+    const mine = "where id = ? and status in ('sending', 'posting') and claimed_at = ?";
     // Outside production nothing can send: sendEmail prints the mail to the console, which is its delivery there.
     if (result.sent || row.kind === "email" && !production && result.reason === "not-configured") {
       db.prepare(`update outbox set status = 'sent', claimed_at = null, last_error = null, updated_at = ? ${mine}`).run(at, row.id, row.claimed_at);
@@ -149,7 +161,7 @@ function settle(db: DB, row: Row, result: EmailResult, at: number, production: b
       return;
     }
     const pause = RETRY_AFTER_MS[Math.min(row.attempts, RETRY_AFTER_MS.length) - 1];
-    db.prepare(`update outbox set status = 'pending', claimed_at = null, next_at = ?, last_error = ?, updated_at = ? ${mine}`).run(at + pause, result.reason, at, row.id, row.claimed_at);
+    db.prepare(`update outbox set status = ${WAITING}, claimed_at = null, next_at = ?, last_error = ?, updated_at = ? ${mine}`).run(at + pause, result.reason, at, row.id, row.claimed_at);
   });
 }
 
@@ -163,11 +175,11 @@ export async function runOutbox(db: DB, { send = sendEmail, subscribe = sendSubs
     lastCleanup.set(db, start);
     db.prepare("delete from outbox where status in ('sent', 'failed', 'capped') and updated_at <= ?").run(start - KEEP_MS);
   }
-  const due = db.prepare("select id from outbox where status = 'pending' and next_at <= ? order by next_at, id limit ?").all(start, BATCH) as { id: number }[];
+  const due = db.prepare("select id from outbox where status in ('pending', 'queued') and next_at <= ? order by next_at, id limit ?").all(start, BATCH) as { id: number }[];
   for (const { id } of due) {
+    // A mail held back by the hour's total waits a minute; the rows after it (an opt-in, outside the caps) still go.
     const row = claim(db, id, now(), caps);
-    if (row === "wait") break;
-    if (!row) continue;
+    if (!row || row === "wait") continue;
     let result: EmailResult;
     try {
       result = row.kind === "newsletter"
@@ -182,7 +194,7 @@ export async function runOutbox(db: DB, { send = sendEmail, subscribe = sendSubs
 
 /** The deep check's reading: `stuck` when a row has waited unsent past STUCK_MS, or one failed for good within a day. */
 export function outboxHealth(db: DB, now = Date.now()): "ok" | "stuck" {
-  const late = db.prepare("select 1 from outbox where status in ('pending', 'sending') and created_at <= ? limit 1").get(now - STUCK_MS);
+  const late = db.prepare("select 1 from outbox where status in ('pending', 'sending', 'queued', 'posting') and created_at <= ? limit 1").get(now - STUCK_MS);
   const failed = db.prepare("select 1 from outbox where status = 'failed' and updated_at > ? limit 1").get(now - DAY_MS);
   return late || failed ? "stuck" : "ok";
 }

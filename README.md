@@ -670,7 +670,7 @@ cd /opt/twc-natasa-releases/current
 - **`scripts/newsletter-backfill.ts`**: sends on to Beehiiv the applicants who opted in to the newsletter while the
   Beehiiv settings were missing, through the same consent and already-known checks as a new application, with no
   confirmation or welcome email. Without `--confirm` it only prints how many there are; with it, it queues them in the
-  outbox and the running app sends them within a minute (each one's row shows `sent` or, after six tries, `failed`,
+  outbox and the running app sends them asynchronously (each one's row shows `sent` or, after six tries, `failed`,
   which frees the address for a later run). It needs the Beehiiv key, so
   Node reads the settings (`DATA_DIR` too) from `app.env` itself (`--env-file`, as data): never put the key on the
   command line, where `ps` shows it to every user of the server. Node's env-file reader ends a value at an unquoted

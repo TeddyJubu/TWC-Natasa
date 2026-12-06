@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { beforeAccountDelete } from "./account-delete";
 import { openDb, tx, type DB } from "./db";
 import type { Email, EmailResult } from "./email";
-import { enqueueEmail, enqueueSubscription, KEEP_MS, retireEmails, LEASE_MS, MAX_ATTEMPTS, outboxHealth, RETRY_AFTER_MS, runOutbox, STUCK_MS, type OutboxCaps } from "./outbox";
+import { CONFIRMATION, enqueueEmail, enqueueSubscription, KEEP_MS, retireEmails, LEASE_MS, MAX_ATTEMPTS, outboxHealth, RETRY_AFTER_MS, runOutbox, STUCK_MS, type OutboxCaps } from "./outbox";
 
 const T0 = Date.UTC(2026, 11, 6, 12);
 const CAPS: OutboxCaps = { perRecipientDay: 10, perHour: 200 };
@@ -166,6 +166,27 @@ describe("the worker", () => {
     expect(subscribe.mock.calls).toEqual([["ana@x.test", { utm, quiet: false }], ["bo@x.test", { utm, quiet: true }]]);
     expect(sent.map((m) => m.to)).toEqual(["ana@x.test"]);
     expect([first, ...subs, second].map((id) => row(db, id)!.status)).toEqual(["sent", "sent", "sent", "pending"]);
+  });
+
+  it("a newsletter row behind a mail held back by the hour's total still goes", async () => {
+    const db = openDb(":memory:");
+    const caps = { ...CAPS, perHour: 1 };
+    enqueueEmail(db, mail("a@x.test"), T0);
+    const held = enqueueEmail(db, mail("b@x.test"), T0);
+    const sub = enqueueSubscription(db, "c@x.test", { utm: { source: "s", medium: "m", campaign: "c" }, quiet: false }, T0);
+    const subscribe = vi.fn(async () => ({ sent: true }) as const);
+    await runOutbox(db, { send: provider().send, subscribe, now: () => T0, caps, production: true });
+    expect([row(db, held)!.status, row(db, sub)!.status]).toEqual(["pending", "sent"]);
+  });
+
+  it("a stranger's form confirmations to an address never use up her day's cap for other mail, and are capped themselves", async () => {
+    const db = openDb(":memory:");
+    const caps = { ...CAPS, perRecipientDay: 2 };
+    const confirmations = [1, 2, 3].map(() => enqueueEmail(db, { ...mail("ana@x.test"), topic: CONFIRMATION }, T0));
+    const event = enqueueEmail(db, { ...mail("ana@x.test", "Moved"), topic: "event:e1" }, T0);
+    await run(db, provider().send, T0, caps);
+    expect(confirmations.map((id) => row(db, id)!.status)).toEqual(["sent", "sent", "capped"]);
+    expect(row(db, event)!.status).toBe("sent");
   });
 
   it("two runs at once never send one row twice", async () => {

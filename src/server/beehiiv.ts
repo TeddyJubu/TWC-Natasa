@@ -10,7 +10,7 @@
 //      sendSubscription() with its retries, and releases the claim if it fails for good.
 // Env names: BEEHIIV_API_KEY, BEEHIIV_PUBLICATION_ID. Without them nothing is queued and nothing is recorded; they are
 // read again at send time, so the key is never stored in the outbox.
-import type { DB } from "./db";
+import { tx, type DB } from "./db";
 import type { EmailResult } from "./email";
 import { enqueueSubscription } from "./outbox";
 
@@ -51,6 +51,11 @@ export function queueSubscription(db: DB, { email, name = "", consent, utm, quie
   const address = email.trim().toLowerCase();
   if (address.length > 254 || !EMAIL.test(address)) return { queued: false, reason: "invalid-email" };
   if (!settings()) return { queued: false, reason: "not-configured" };
+  // The claim and its row commit together (the caller's transaction when there is one), so no claim is left without a send.
+  return tx(db, (): QueueResult => claimAndQueue(db, address, name, { utm, quiet }));
+}
+
+function claimAndQueue(db: DB, address: string, name: string, { utm, quiet }: SubscriptionRequest): QueueResult {
   const claimed = db.prepare("insert into newsletter_subscribers (email, full_name, source, consent) values (?, ?, 'website', 1) on conflict(email) do nothing")
     .run(address, name.trim().slice(0, 120)).changes;
   if (!claimed) return { queued: false, reason: "already-known" };

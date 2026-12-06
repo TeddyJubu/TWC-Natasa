@@ -6,7 +6,7 @@
 // (DATA_DIR, the Beehiiv key and publication) from app.env itself, as data, so no key is ever in an argument list,
 // where every user of the server could read it. On the VPS, from /opt/twc-natasa:
 //   sudo -u www-data node --env-file=/etc/twc-natasa/app.env --import tsx scripts/newsletter-backfill.ts [--confirm]
-// Each opt-in is queued in the outbox (migration 0040); the running app's outbox worker sends it within a minute.
+// Each opt-in is queued in the outbox (migration 0040), its claim and row together; the running app's outbox worker sends it.
 import { dataDir, openDb } from "@/server/db";
 import { missedOptIns, optInApplicant } from "@/features/applications/applications.server";
 

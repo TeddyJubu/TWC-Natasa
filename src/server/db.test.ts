@@ -67,7 +67,13 @@ describe("database", () => {
     expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before);
     expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
       .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);
-    db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('newsletter', 'a@x.test', 'newsletter', '{}', 1, 1, 1)").run();
+    db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, created_at, updated_at) values ('newsletter', 'a@x.test', 'newsletter', '{}', 'queued', 1, 1, 1)").run();
+    // A release from before 0040 reads only `pending` and `sending`: a newsletter row can never be either, so after a
+    // rollback it is never taken for a mail; and a mail is never `queued`.
+    for (const [kind, status] of [["newsletter", "pending"], ["newsletter", "sending"], ["email", "queued"], ["email", "posting"]]) {
+      expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, claimed_at, created_at, updated_at) values (?, 'a@x.test', 's', 'b', ?, 1, 1, 1, 1)").run(kind, status)).toThrow(/CHECK/);
+    }
+    expect(db.prepare("select count(*) as n from outbox where status = 'pending' and kind = 'newsletter'").get()).toEqual({ n: 0 });
     expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('sms', 'a@x.test', 's', 'b', 1, 1, 1)").run()).toThrow(/CHECK/);
     expect(db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', 'd@x.test', 's', 'b', 1, 1, 1) returning id").get()).toEqual({ id: 14 });
   });

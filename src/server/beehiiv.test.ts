@@ -35,7 +35,7 @@ describe("queueSubscription", () => {
     expect(queueSubscription(db, optin())).toEqual({ queued: true });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(rows()).toEqual([{ email: "rosa@x.test", source: "website", consent: 1 }]);
-    expect(queue()).toEqual([{ kind: "newsletter", recipient: "rosa@x.test", body: JSON.stringify({ utm, quiet: false }), status: "pending", attempts: 0, last_error: null }]);
+    expect(queue()).toEqual([{ kind: "newsletter", recipient: "rosa@x.test", body: JSON.stringify({ utm, quiet: false }), status: "queued", attempts: 0, last_error: null }]);
     await deliver();
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api.beehiiv.com/v2/publications/pub_test-1/subscriptions");
@@ -45,6 +45,20 @@ describe("queueSubscription", () => {
       utm_source: "nbwc.site", utm_medium: "membership", utm_campaign: "membership-optin",
     });
     expect(queue()).toMatchObject([{ status: "sent", attempts: 1 }]);
+  });
+
+  it("the claim and its row commit together: a row that can't be stored leaves no claim", () => {
+    db.exec("create trigger no_newsletter before insert on outbox when new.kind = 'newsletter' begin select raise(abort, 'refused'); end");
+    expect(() => queueSubscription(db, optin())).toThrow(/refused/);
+    expect(rows()).toEqual([]);
+  });
+
+  it("deleting her account before the opt-in is sent gives the address back, so she can opt in again", async () => {
+    const { beforeAccountDelete } = await import("./account-delete");
+    queueSubscription(db, optin());
+    beforeAccountDelete(db, { id: "u-1", email: "Rosa@X.test" });
+    expect([rows(), queue()]).toEqual([[], []]);
+    expect(queueSubscription(db, optin())).toEqual({ queued: true });
   });
 
   it("never stores the key in the outbox", () => {
@@ -104,7 +118,7 @@ describe("queueSubscription", () => {
     queueSubscription(db, optin());
     let at = NOW;
     await deliver(at);
-    expect(queue()).toMatchObject([{ status: "pending", attempts: 1, last_error: "send-failed" }]);
+    expect(queue()).toMatchObject([{ status: "queued", attempts: 1, last_error: "send-failed" }]);
     expect(rows()).toHaveLength(1);
     fetchMock.mockRejectedValueOnce(new Error("boom"));
     for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
@@ -122,7 +136,7 @@ describe("queueSubscription", () => {
 
   it("an imported address is never released by a failure", async () => {
     db.prepare("insert into newsletter_subscribers (legacy_id, email, source, consent) values ('newsletter-2', 'rosa@x.test', 'beehiiv', null)").run();
-    db.prepare("insert into outbox (kind, recipient, subject, body, status, attempts, next_at, created_at, updated_at) values ('newsletter', 'rosa@x.test', 'newsletter', ?, 'pending', ?, ?, ?, ?)")
+    db.prepare("insert into outbox (kind, recipient, subject, body, status, attempts, next_at, created_at, updated_at) values ('newsletter', 'rosa@x.test', 'newsletter', ?, 'queued', ?, ?, ?, ?)")
       .run(JSON.stringify({ utm, quiet: false }), MAX_ATTEMPTS - 1, NOW, NOW, NOW);
     fetchMock.mockResolvedValue(new Response("", { status: 500 }));
     await deliver();

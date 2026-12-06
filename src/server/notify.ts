@@ -5,7 +5,7 @@
 // and never fails the request.
 import type { DB } from "./db";
 import type { Email } from "./email";
-import { enqueueEmail } from "./outbox";
+import { CONFIRMATION, enqueueEmail } from "./outbox";
 
 /** Header-safe: no CR/LF, other control characters or Unicode line breaks can reach a subject line. */
 export const oneLine = (s: string) => s.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
@@ -36,7 +36,7 @@ export function adminAddresses(db: DB): string[] {
 }
 
 /** Stores one mail; false (and one log line, never the address) when the row can't be stored. */
-function queue(db: DB, mail: Email, log: string): boolean {
+function queue(db: DB, mail: Email & { topic?: string }, log: string): boolean {
   try {
     enqueueEmail(db, { ...mail, subject: mail.subject.slice(0, 300) });
     return true;
@@ -56,7 +56,10 @@ export function notifyAdmins(db: DB, { subject, text }: Pick<Email, "subject" | 
   return to.map((address, i) => queue(db, { to: address, subject, text }, `[notify] admin alert to recipient ${i + 1} of ${to.length}`)).some(Boolean);
 }
 
-/** Queues one plain-text confirmation to the submitter. Never throws: the row it confirms is already stored. */
+/**
+ * Queues one plain-text confirmation to the submitter. Never throws: the row it confirms is already stored. Its topic
+ * keeps it out of the day's cap for her other mail (outbox.ts): the address was typed into a public form.
+ */
 export function confirmSubmitter(db: DB, mail: Email, log: string): void {
-  queue(db, mail, `${log} confirmation`);
+  queue(db, { ...mail, topic: CONFIRMATION }, `${log} confirmation`);
 }
