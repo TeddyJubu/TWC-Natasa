@@ -32,6 +32,7 @@ describe("CI workflow", () => {
   it("typechecks Eve against its own lockfile's packages in a job of its own (audit A-55)", () => {
     const eve = code.slice(code.indexOf("\n  eve:\n"));
     expect(eve).toMatch(/^ {4}name: eve typecheck$/m);
+    expect(eve).toContain("node-version-file: eve/.node-version");
     expect(eve).toMatch(/- run: bun install --frozen-lockfile\n {8}working-directory: eve\n/);
     expect(eve).toContain("- run: bun run typecheck:eve");
     const scripts = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
