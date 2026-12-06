@@ -11,7 +11,8 @@
 // It waits as `queued` and is in flight as `posting` (an email: `pending`, `sending`), so a release from before 0040
 // running after a rollback never takes it for a mail. A row of kind 'unsubscribe' (migration 0041, task M-8b) deletes
 // an erased person's Beehiiv subscription, waiting as `erase_queued` and in flight as `erasing`; once it is done the
-// row and her claim are deleted, and one that fails for good stays, with its audit row, for an admin to see. A confirmation to an address someone typed into a public form
+// row is deleted, one that fails for good stays with its audit row, and while one waits or is in flight a newer opt-in
+// for the address waits behind it, so a retried deletion never removes it. A confirmation to an address someone typed into a public form
 // has the topic CONFIRMATION: it counts towards her day's cap, but other mail to her never counts it, so a stranger's
 // form posts can't use up what her event mails are allowed.
 import { logAudit } from "./audit-log";
@@ -84,7 +85,7 @@ export function enqueueSubscription(db: DB, address: string, request: Subscripti
 
 /**
  * Stores the deletion of `address`'s Beehiiv subscription (migration 0041, task M-8b), inside the caller's transaction
- * (`erasePerson`). Once Beehiiv has no subscription for her, the row and her `newsletter_subscribers` claim go.
+ * (`erasePerson`, which has already dropped her claim). Once Beehiiv has no subscription for her, the row goes.
  */
 export function enqueueUnsubscribe(db: DB, address: string, now = Date.now()): number {
   const row = tx(db, () => db.prepare(
@@ -144,6 +145,11 @@ function claim(db: DB, id: number, at: number, caps: OutboxCaps): Row | "wait" |
     const row = db.prepare(`select id, kind, recipient, subject, body, topic, attempts from outbox where id = ? and status in ${ANY_WAITING} and next_at <= ?`).get(id, at) as (Omit<Row, "claimed_at"> & { topic: string | null }) | undefined;
     if (!row) return null;
     const mail = row.kind === "email";
+    // An opt-in waits behind a deletion of the same address still to be done, so the deletion's retry can't remove it.
+    if (row.kind === "newsletter" && db.prepare("select 1 from outbox where kind = 'unsubscribe' and recipient = ? and status in ('erase_queued', 'erasing')").get(row.recipient)) {
+      db.prepare("update outbox set next_at = ?, updated_at = ? where id = ?").run(at + 60_000, at, id);
+      return "wait";
+    }
     const lastHour = db.prepare("select count(*) as n from outbox where kind = 'email' and ((status = 'sent' and updated_at > ?) or status = 'sending')").get(at - HOUR_MS) as { n: number };
     if (mail && lastHour.n >= caps.perHour) {
       db.prepare("update outbox set next_at = ?, updated_at = ? where id = ?").run(at + 60_000, at, id);
@@ -166,15 +172,12 @@ function claim(db: DB, id: number, at: number, caps: OutboxCaps): Row | "wait" |
 function settle(db: DB, row: Row, result: EmailResult, at: number, production: boolean) {
   tx(db, () => {
     const mine = `where id = ? and status in ${ANY_IN_FLIGHT} and claimed_at = ?`;
-    // Outside production nothing can send: sendEmail prints the mail to the console, which is its delivery there.
     // Her subscription is gone at Beehiiv: nothing of hers is kept, not even the record of the deletion.
     if (result.sent && row.kind === "unsubscribe") {
-      if (!db.prepare(`delete from outbox ${mine}`).run(row.id, row.claimed_at).changes) return;
-      // A claim of a newer opt-in, still to be sent after this, is hers again and stays.
-      db.prepare(`delete from newsletter_subscribers where email = ?
-        and not exists (select 1 from outbox where kind = 'newsletter' and recipient = ? and status in ('queued', 'posting'))`).run(row.recipient, row.recipient);
+      db.prepare(`delete from outbox ${mine}`).run(row.id, row.claimed_at);
       return;
     }
+    // Outside production nothing can send: sendEmail prints the mail to the console, which is its delivery there.
     if (result.sent || row.kind === "email" && !production && result.reason === "not-configured") {
       db.prepare(`update outbox set status = 'sent', claimed_at = null, last_error = null, updated_at = ? ${mine}`).run(at, row.id, row.claimed_at);
       return;

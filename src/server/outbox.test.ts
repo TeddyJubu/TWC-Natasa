@@ -204,14 +204,8 @@ describe("the worker", () => {
 });
 
 describe("an erased person's Beehiiv deletion (0041, task M-8b)", () => {
-  const claim = (db: DB, email: string, legacy: string | null = null) =>
-    db.prepare("insert into newsletter_subscribers (email, legacy_id, source, consent) values (?, ?, 'website', 1)").run(email, legacy);
-  const claims = (db: DB) => (db.prepare("select email from newsletter_subscribers order by email").all() as { email: string }[]).map((r) => r.email);
-
-  it("goes to Beehiiv's deleter, outside both caps; once done, the row and her claim (imported or not) are gone", async () => {
+  it("goes to Beehiiv's deleter, outside both caps; once done, the row is gone", async () => {
     const db = openDb(":memory:");
-    claim(db, "ana@x.test", "old-1");
-    claim(db, "bo@x.test");
     const id = enqueueUnsubscribe(db, " Ana@X.test ", T0);
     expect(row(db, id)).toMatchObject({ status: "erase_queued", recipient: "ana@x.test" });
     const { sent, send } = provider();
@@ -221,12 +215,29 @@ describe("an erased person's Beehiiv deletion (0041, task M-8b)", () => {
     expect(unsubscribe.mock.calls).toEqual([["ana@x.test"]]);
     expect([sent.length, subscribe.mock.calls.length]).toEqual([0, 0]);
     expect(row(db, id)).toBeUndefined();
-    expect(claims(db)).toEqual(["bo@x.test"]);
   });
 
-  it("retries a failure, then stays failed with its audit row and her claim, for an admin to see", async () => {
+  it("holds a newer opt-in for the address behind a deletion still to be done, so the deletion's retry can't remove it", async () => {
     const db = openDb(":memory:");
-    claim(db, "ana@x.test");
+    const gone = enqueueUnsubscribe(db, "ana@x.test", T0);
+    const again = enqueueSubscription(db, "ana@x.test", { utm: { source: "s", medium: "m", campaign: "c" }, quiet: false }, T0);
+    const other = enqueueSubscription(db, "bo@x.test", { utm: { source: "s", medium: "m", campaign: "c" }, quiet: false }, T0);
+    const order: string[] = [];
+    const subscribe = vi.fn(async (address: string): Promise<EmailResult> => (order.push(`subscribe ${address}`), { sent: true }));
+    let fail = true;
+    const unsubscribe = vi.fn(async (address: string): Promise<EmailResult> => (order.push(`delete ${address}`), fail ? { sent: false, reason: "send-failed" } : { sent: true }));
+    await runOutbox(db, { send: provider().send, subscribe, unsubscribe, now: () => T0, caps: CAPS, production: true });
+    expect(order).toEqual(["delete ana@x.test", "subscribe bo@x.test"]);
+    expect(row(db, again)).toMatchObject({ status: "queued", attempts: 0 });
+    fail = false;
+    const later = row(db, gone)!.next_at;
+    await runOutbox(db, { send: provider().send, subscribe, unsubscribe, now: () => later, caps: CAPS, production: true });
+    expect(order).toEqual(["delete ana@x.test", "subscribe bo@x.test", "delete ana@x.test", "subscribe ana@x.test"]);
+    expect([row(db, gone), row(db, again)?.status, row(db, other)?.status]).toEqual([undefined, "sent", "sent"]);
+  });
+
+  it("retries a failure, then stays failed with its audit row, for an admin to see", async () => {
+    const db = openDb(":memory:");
     const id = enqueueUnsubscribe(db, "ana@x.test", T0);
     const unsubscribe = vi.fn(async () => ({ sent: false, reason: "send-failed" }) as const);
     let at = T0;
@@ -237,7 +248,6 @@ describe("an erased person's Beehiiv deletion (0041, task M-8b)", () => {
     }
     expect(row(db, id)).toMatchObject({ status: "failed", attempts: MAX_ATTEMPTS });
     expect(audit(db)).toEqual([{ kind: "outbox.failed", subject_id: String(id), detail: JSON.stringify({ attempts: MAX_ATTEMPTS, code: "send-failed" }) }]);
-    expect(claims(db)).toEqual(["ana@x.test"]);
     expect(outboxHealth(db, at)).toBe("stuck");
   });
 

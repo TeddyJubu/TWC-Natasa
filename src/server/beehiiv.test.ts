@@ -73,9 +73,8 @@ describe("queueSubscription", () => {
     beforeAccountDelete(db, { id: "u-1", email: "rosa@x.test" });
     answer(new Response("{}", { status: 201 }));
     await sending;
-    // The claim waits for the deletion at Beehiiv (M-8b), queued with the erasure; it goes once that is done.
-    expect([rows(), queue()]).toEqual([[{ email: "rosa@x.test", source: "website", consent: 1 }],
-      [{ kind: "unsubscribe", recipient: "rosa@x.test", body: "{}", status: "erase_queued", attempts: 0, last_error: null }]]);
+    // The subscribe landed; the deletion queued with the erasure (M-8b) removes it after. Her claim went at once.
+    expect([rows(), queue()]).toEqual([[], [{ kind: "unsubscribe", recipient: "rosa@x.test", body: "{}", status: "erase_queued", attempts: 0, last_error: null }]]);
     fetchMock.mockResolvedValueOnce(Response.json({ data: { id: "sub_1" } })).mockResolvedValueOnce(new Response(null, { status: 204 }));
     await deliver();
     expect([rows(), queue()]).toEqual([[], []]);
@@ -85,7 +84,6 @@ describe("queueSubscription", () => {
     const { beforeAccountDelete } = await import("./account-delete");
     db.prepare("insert into newsletter_subscribers (email, source, consent) values ('rosa@x.test', 'website', 1)").run();
     beforeAccountDelete(db, { id: "u-1", email: "rosa@x.test" });
-    db.prepare("delete from newsletter_subscribers").run();
     expect(queueSubscription(db, optin())).toEqual({ queued: true });
     fetchMock.mockResolvedValueOnce(new Response("{}", { status: 404 })).mockResolvedValueOnce(new Response("{}", { status: 201 }));
     await deliver();

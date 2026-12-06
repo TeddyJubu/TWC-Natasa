@@ -131,9 +131,12 @@ describe("erasePerson", () => {
     const others = holding(lena);
 
     erasePerson(db, { userId: ROSA, email: " Rosa@X.test " });
-    // Until Beehiiv answers, the queued deletion and her claim are all that hold her address.
-    expect(Object.keys(holding(rosa)).filter((t) => !(t in KEPT)).sort()).toEqual(["newsletter_subscribers", "outbox"]);
+    // Until Beehiiv answers, the queued deletion is all that holds her address.
+    expect(Object.keys(holding(rosa)).filter((t) => !(t in KEPT)).sort()).toEqual(["outbox"]);
+    const lenaMail = () => db.prepare("select * from outbox where recipient = 'lena@x.test' order by id").all();
+    const lenaBefore = lenaMail();
     await finish();
+    expect(lenaMail()).toEqual(lenaBefore);
 
     const after = holding(rosa);
     expect(Object.keys(after).filter((t) => !(t in KEPT)).sort()).toEqual([]);
@@ -155,7 +158,7 @@ describe("erasePerson", () => {
     expect(holding(lena)).toEqual(others);
   });
 
-  it("drops a newsletter claim whose opt-in is still queued, and keeps one Beehiiv may already have (M-7a, 0040)", () => {
+  it("drops her newsletter claim at once, with an opt-in queued or in flight, and queues the deletion at Beehiiv (M-8b)", () => {
     const queued = (email: string, status: string) => {
       run(`insert into newsletter_subscribers (email, source, consent) values (?, 'website', 1)`, email);
       run(`insert into outbox (kind, recipient, subject, body, status, next_at, claimed_at, created_at, updated_at)
@@ -165,7 +168,10 @@ describe("erasePerson", () => {
     queued("lena@x.test", "posting");
     erasePerson(db, { userId: null, email: "rosa@x.test" });
     erasePerson(db, { userId: null, email: "lena@x.test" });
-    expect(db.prepare("select email from newsletter_subscribers").all().map((r) => ({ ...r }))).toEqual([{ email: "lena@x.test" }]);
+    expect(db.prepare("select email from newsletter_subscribers").all()).toEqual([]);
+    expect(db.prepare("select kind, recipient from outbox order by recipient").all().map((r) => ({ ...r }))).toEqual([
+      { kind: "unsubscribe", recipient: "lena@x.test" }, { kind: "unsubscribe", recipient: "rosa@x.test" },
+    ]);
   });
 
   it("leaves another respondent's form answer that mentions her address", () => {

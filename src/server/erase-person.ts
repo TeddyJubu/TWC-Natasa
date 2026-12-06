@@ -6,8 +6,8 @@
 // are files, removed after the commit (`eraseUploads`).
 //
 // Kept, each for its reason (`KEPT` in erase-person.test.ts scans the schema against this list):
-// - `newsletter_subscribers` and one `outbox` row of kind 'unsubscribe': her claim stays until Beehiiv has deleted her
-//   subscription (task M-8b), then both go (outbox.ts); an opt-in still queued, never sent, goes at once with its row.
+// - One `outbox` row of kind 'unsubscribe', until Beehiiv has deleted her subscription (task M-8b, outbox.ts); one that
+//   fails for good stays, with its audit row, until the outbox drops finished rows (30 days).
 // - `admin_actions`, `audit_log`: the admins' record of what they did, ids only, never an address (A-67).
 // - `failed_attempts`: hashes, never the address, gone when their window ends (minutes).
 // - `eve_*`: admins' own rows; an admin is never erased (it throws), by id or by address.
@@ -47,18 +47,14 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     // whose lookup email is someone else's is theirs, whatever it mentions.
     mine(`delete from custom_form_responses where lower(trim(email)) = :address
       or (coalesce(trim(email), '') = '' and exists (select 1 from json_tree(answers) where type = 'text' and lower(trim(value)) = :address))`);
-    // An opt-in still waiting gives its claim back with its row, so the address can opt in again later (migration 0040).
-    // One in flight (`posting`) keeps it: Beehiiv may already have taken it, and the claim is the record of that.
-    mine(`delete from newsletter_subscribers where lower(trim(email)) = :address and legacy_id is null
-      and exists (select 1 from outbox where kind = 'newsletter' and lower(trim(recipient)) = :address and status = 'queued')`);
-    // Mail still waiting for her, and the record of what was sent (the outbox keeps addresses; audit section 4.4).
+    // Her claim on the newsletter (imported or not) goes now, so an opt-in she makes again is a new one; her
+    // subscription at Beehiiv is deleted by the outbox (task M-8b), queued below.
+    const claimed = mine("delete from newsletter_subscribers where lower(trim(email)) = :address").changes > 0;
+    // Mail still waiting for her, an opt-in still to be sent, and the record of what was sent (audit section 4.4).
     mine("delete from outbox where lower(trim(recipient)) = :address");
-    // Her subscription at Beehiiv (task M-8b): the outbox deletes it with retries, then her claim here. Queued whenever
-    // Beehiiv is set up, since she may be on the list from before this app kept a record; and whenever a claim
-    // here says she is on it.
-    if (beehiivConfigured() || db.prepare("select 1 from newsletter_subscribers where lower(trim(email)) = ?").get(address)) {
-      enqueueUnsubscribe(db, address);
-    }
+    // Queued whenever Beehiiv is set up, since she may be on the list from before this app kept a record, and whenever
+    // a claim said she is on it. An opt-in already in flight lands first; this deletes it after.
+    if (claimed || beehiivConfigured()) enqueueUnsubscribe(db, address);
     // Better Auth's tokens for her (a password reset's value is her id).
     mine("delete from verification where value = :id or lower(trim(identifier)) = :address");
     if (id) mine(`delete from "user" where id = :id`);
