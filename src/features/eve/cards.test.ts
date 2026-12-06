@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
+import { runOutbox } from "@/server/outbox";
 import type { Ctx } from "@/server/context.server";
 import { clearCalCache } from "@/features/cal/cal.server";
 import { saveAdminForm } from "@/features/forms/forms.server";
@@ -315,7 +316,7 @@ describe("events and appointments", () => {
     });
     // The count is the one the cancel then emails.
     expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
-    await new Promise((r) => setTimeout(r, 0));
+    await runOutbox(db); // the event mails are outbox rows (E-15a): its worker sends them
     expect(send.mock.calls.map((c) => c[0].to).sort()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
   });
 
@@ -347,7 +348,7 @@ describe("events and appointments", () => {
     const again = (await listProposals(ctx()))[0];
     expect(again).toMatchObject({ id: shown.id, emails: expect.stringMatching(/^4 people/) });
     expect(await decideProposal(ctx(), shown.id, "confirm", again.seen)).toMatchObject({ ok: true });
-    await new Promise((r) => setTimeout(r, 0));
+    await runOutbox(db); // the event mails are outbox rows (E-15a): its worker sends them
     expect(send.mock.calls.map((c) => c[0].to).sort()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test", "flo@x.test"]);
   });
 
@@ -480,7 +481,7 @@ describe("events and appointments", () => {
     expect(sent[0].body).toMatchObject({
       title: "Supper club, upstairs", startTime: event.startTime, endTime: event.endTime, timeZone: "America/New_York", location: "The loft", capacity: 10, slug: "supper", hidden: false,
     });
-    await new Promise((r) => setTimeout(r, 0));
+    await runOutbox(db); // the event mails are outbox rows (E-15a): its worker sends them
     // No guest; only the admins, about the free places and the waitlist, as the card said.
     expect(send.mock.calls.map((c) => c[0].to)).toEqual(["admin@x.test"]);
     expect(db.prepare("select version from event_settings where event_uid = 'e1'").get()).toEqual({ version: 1 });
@@ -505,7 +506,7 @@ describe("events and appointments", () => {
     const sent = writes();
     expect(await decideProposal(ctx(), moved.id, "confirm", moved.seen)).toMatchObject({ ok: true });
     expect(sent[0].body).toMatchObject({ location: "The garden", capacity: null, title: "Supper club" });
-    await new Promise((r) => setTimeout(r, 0));
+    await runOutbox(db); // the event mails are outbox rows (E-15a): its worker sends them
     const guests = send.mock.calls.map((c) => c[0].to).filter((to) => to !== "admin@x.test").sort();
     expect(guests).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
   });
@@ -549,7 +550,7 @@ describe("events and appointments", () => {
       return cal(input, init);
     }));
     expect(await decideProposal(ctx(), moved.id, "confirm", moved.seen)).toMatchObject({ ok: true });
-    await new Promise((r) => setTimeout(r, 0));
+    await runOutbox(db); // the event mails are outbox rows (E-15a): its worker sends them
     expect(send.mock.calls.map((c) => c[0].to).filter((to) => to !== "admin@x.test").sort()).toEqual(["ana@x.test", "dee@x.test"]);
   });
 

@@ -47,12 +47,24 @@ const normalized = (address: string) => address.trim().toLowerCase();
  * Stores one email to send, inside the caller's transaction: it leaves only if the change it announces is committed.
  * Returns the row's id; the worker is woken to send it once this transaction has ended.
  */
-export function enqueueEmail(db: DB, email: Email, now = Date.now()): number {
+export function enqueueEmail(db: DB, email: Email & { topic?: string }, now = Date.now()): number {
   const row = tx(db, () => db.prepare(
-    "insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', ?, ?, ?, ?, ?, ?) returning id",
-  ).get(normalized(email.to), email.subject, email.text, now, now, now) as { id: number });
+    "insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, ?, ?, ?, ?, ?, ?) returning id",
+  ).get(normalized(email.to), email.subject, email.text, email.topic ?? null, now, now, now) as { id: number });
   wake();
   return row.id;
+}
+
+/**
+ * Deletes the unsent mails stored under a topic (migration 0036), or only those to one address, so a mail that no
+ * longer holds is never sent or retried: a move's details after the event is cancelled or moved again, a call's link
+ * after she withdrew. A row being sent right now goes too, so its failure is never retried; its settle then finds
+ * nothing to record. Returns how many were deleted.
+ */
+export function retireEmails(db: DB, topic: string, recipient?: string): number {
+  return tx(db, () => (recipient === undefined
+    ? db.prepare("delete from outbox where topic = ? and status in ('pending', 'sending')").run(topic)
+    : db.prepare("delete from outbox where topic = ? and recipient = ? and status in ('pending', 'sending')").run(topic, normalized(recipient))).changes as number);
 }
 
 type Row = { id: number; recipient: string; subject: string; body: string; attempts: number; claimed_at: number };
