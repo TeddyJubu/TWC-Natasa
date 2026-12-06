@@ -1,10 +1,10 @@
 import * as React from "react";
-import { createFileRoute, useBlocker, type ShouldBlockFn } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Button, MemberDialog, type MemberProfile } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
 import { InlineError, Letter } from "@/app/layout/app-ui";
-import { askConfirm } from "@/app/layout/confirm";
+import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useNeighborhoods, type Neighborhood } from "@/features/neighborhoods/queries";
 import { profileQuery, viewerQuery, type Profile } from "@/features/members/queries";
@@ -93,15 +93,6 @@ function AccountPage() {
 }
 
 /**
- * The unsaved-changes question, for the router's blocker: only a move to another page asks, and blocks unless she
- * chooses Leave (Stay, Escape or a click outside keep her here with her draft).
- */
-const confirmLeave: ShouldBlockFn = async ({ current, next }) => {
-  if (current.pathname === next.pathname) return false;
-  return !(await askConfirm("Leave this page? Your unsaved changes to your profile will be lost.", "Leave", true, "Stay"));
-};
-
-/**
  * The page column. Edits collect in one draft over the saved profile; Save sends only the fields that changed
  * (edits go live at once, as before). Portrait, logo and headshot requests save on their own, as they always have.
  */
@@ -129,7 +120,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   // Leaving with unsaved edits asks first: a link inside the app (the header, the menu's other pages) asks in the shell's
   // confirm dialog, closing or reloading the tab gets the browser's own prompt. "Done editing" only closes a card's
   // fields, so the draft (and this question) stays until Save or Discard. Moving between this page's own cards never asks.
-  useBlocker({ shouldBlockFn: confirmLeave, enableBeforeUnload: dirty, disabled: !dirty });
+  useUnsavedGuard(dirty, "your profile");
 
   // "Add" opens a card and focuses its field once it has rendered.
   React.useLayoutEffect(() => {

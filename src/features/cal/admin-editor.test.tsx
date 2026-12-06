@@ -11,6 +11,9 @@ const { save, list, rsvps, waitlist } = vi.hoisted(() => ({ save: vi.fn(), list:
 vi.mock("./fns", async (original) => ({
   ...(await original<typeof import("./fns")>()), saveCalEventFn: save, adminCalEventsFn: list, adminCalRsvpsFn: rsvps, adminCalWaitlistFn: waitlist,
 }));
+// The unsaved-changes guard (audit A-48; its own test is src/app/layout/unsaved-guard.test.tsx): what this editor tells it.
+const guard = vi.hoisted(() => vi.fn<(dirty: boolean, what: string) => void>());
+vi.mock("@/app/layout/unsaved-guard", () => ({ useUnsavedGuard: guard }));
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()), useNavigate: () => vi.fn(),
   Link: (await import("@/test/dom")).routerStubs.Link,
@@ -362,5 +365,31 @@ describe("where people RSVP", () => {
     renderWithQueries(<CancelEventDialog event={{ ...upcoming, rsvp: luma }} />);
     fireEvent.click(screen.getByRole("button", { name: "Cancel event" }));
     expect(screen.getByText("Guests on Luma must be told there.")).toBeTruthy();
+  });
+});
+
+describe("unsaved changes (audit A-48)", () => {
+  const unsaved = () => guard.mock.calls.filter(([, what]) => what === "this event").at(-1)?.[0];
+
+  it("are guarded once the admin types, and no longer once they are saved", async () => {
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    save.mockResolvedValue({ ...event, title: "Coffee Club", version: 4 });
+    renderWithQueries(<EventEditorForm event={event} />);
+    expect(unsaved()).toBe(false);
+    fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Coffee Club" } });
+    expect(unsaved()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(unsaved()).toBe(false));
+  });
+
+  it("are not what the form follows by itself: Publish above it changes nothing to ask about", () => {
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    function Reload() {
+      const [visibility, setVisibility] = React.useState<EventVisibility>("public");
+      return <><button type="button" onClick={() => setVisibility("members")}>reload</button><EventEditorForm event={{ ...event, visibility }} /></>;
+    }
+    renderWithQueries(<Reload />);
+    fireEvent.click(screen.getByRole("button", { name: "reload" }));
+    expect(unsaved()).toBe(false);
   });
 });

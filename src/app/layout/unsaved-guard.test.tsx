@@ -1,0 +1,39 @@
+// @vitest-environment jsdom
+// The one unsaved-changes guard every editor uses (audit A-48): the router blocker it registers and the question it asks.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, renderHook } from "@testing-library/react";
+
+type Move = { current: { pathname: string }; next: { pathname: string } };
+type BlockerOpts = { shouldBlockFn: (move: Move) => Promise<boolean>; disabled?: boolean; enableBeforeUnload?: boolean };
+const blocker = vi.hoisted(() => ({ opts: undefined as BlockerOpts | undefined }));
+const ask = vi.hoisted(() => vi.fn<(message: string, label: string, danger?: boolean, cancel?: string) => Promise<boolean>>());
+vi.mock("@tanstack/react-router", () => ({ useBlocker: (opts: BlockerOpts) => { blocker.opts = opts; return { status: "idle" }; } }));
+vi.mock("./confirm", () => ({ askConfirm: ask }));
+
+import { useUnsavedGuard } from "./unsaved-guard";
+
+afterEach(() => { cleanup(); ask.mockReset(); blocker.opts = undefined; });
+const away: Move = { current: { pathname: "/admin/forms/f1" }, next: { pathname: "/admin/people" } };
+
+describe("useUnsavedGuard", () => {
+  it("guards nothing while there is nothing unsaved", () => {
+    renderHook(() => useUnsavedGuard(false, "this event"));
+    expect(blocker.opts).toMatchObject({ disabled: true, enableBeforeUnload: false });
+  });
+
+  it("with unsaved work, asks before another page: Stay keeps her here, Leave lets her go", async () => {
+    renderHook(() => useUnsavedGuard(true, "this event"));
+    expect(blocker.opts).toMatchObject({ disabled: false, enableBeforeUnload: true });
+    ask.mockResolvedValueOnce(false);
+    await expect(blocker.opts!.shouldBlockFn(away)).resolves.toBe(true);
+    expect(ask).toHaveBeenCalledWith("Leave this page? Your unsaved changes to this event will be lost.", "Leave", true, "Stay");
+    ask.mockResolvedValueOnce(true);
+    await expect(blocker.opts!.shouldBlockFn(away)).resolves.toBe(false);
+  });
+
+  it("never asks for a move that keeps the page (its own tabs, search or hash)", async () => {
+    renderHook(() => useUnsavedGuard(true, "this event"));
+    await expect(blocker.opts!.shouldBlockFn({ current: away.current, next: away.current })).resolves.toBe(false);
+    expect(ask).not.toHaveBeenCalled();
+  });
+});
