@@ -408,7 +408,13 @@ describe("/admin", () => {
     it("deletes a message, new or archived, only after the admin confirms (audit A-28, M-9d)", async () => {
       renderAdmin({ inbox: [msg("m1"), msg("m2", { name: "Ana Ruiz", email: "ana@x.test", status: "archived" })] });
       chooseValue(within(card("Inbox")).getByLabelText("View"), "archived");
-      expect(within(card("Inbox")).getByRole("button", { name: "Delete the message from Ana Ruiz" })).toBeTruthy();
+      fake.results = [null, [msg("m1")]];
+      fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Ana Ruiz" }));
+      await settle();
+      expect(confirm).toHaveBeenLastCalledWith("Delete the message from Ana Ruiz for good? It can’t be restored.");
+      expect(fake.calls).toEqual([["removeMessageFn", { id: "m2", confirm: true }], ["adminInboxFn"]]);
+      await waitFor(() => expect(within(card("Inbox")).getByText("Nothing archived.")).toBeTruthy());
+      fake.reset();
       chooseValue(within(card("Inbox")).getByLabelText("View"), "new");
       confirm.mockReturnValueOnce(false);
       fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Rosa Diaz" }));
