@@ -407,14 +407,16 @@ live, at the old 1 GiB cap, and died there on the server ("Ineffective mark-comp
 commit passed; Eve's needs about 0.4 GiB. The deploy unit's drop-in
 (`deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf`) gives the whole gate `MemoryHigh=2560M` and
 `MemoryMax=3G`, room for that heap and node's own memory beside it; `src/app/gate-memory.test.ts` holds the two
-together. Install it as soon as the pull request that brings it is merged, before its deploy runs: that commit's
-typecheck may grow past the old `MemoryMax=1400M`. As root:
+together. `twc-natasa-deploy.timer` fires every 5 minutes, so stop it **before** the pull request that brings the
+drop-in is merged; otherwise the merged commit's gate can run under the old `MemoryMax=1400M` before the new drop-in is
+in. Then merge, install, and resume. As root:
 
-1. **Stop deploys.** `systemctl stop twc-natasa-deploy.timer`, then wait until `systemctl is-active
-   twc-natasa-deploy.service` prints `inactive`. *Undo:* `systemctl start twc-natasa-deploy.timer`.
+1. **Stop deploys, before merging.** `systemctl stop twc-natasa-deploy.timer`, then wait until `systemctl is-active
+   twc-natasa-deploy.service` prints `inactive`. Merge the pull request only after this. *Undo:* `systemctl start
+   twc-natasa-deploy.timer`.
 2. **Keep the installed copy.** `cp -p /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf /root/90-vps-budget.conf.before-gate-memory-$(date -u +%Y%m%dT%H%M%SZ)`.
    *Undo:* nothing to undo; this is the copy step 3's undo uses.
-3. **Install the drop-in, from the merged commit.**
+3. **Install the drop-in, from the merged commit** (once the pull request is merged).
 
    ```sh
    git -C /opt/twc-natasa fetch -q origin main
