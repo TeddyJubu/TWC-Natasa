@@ -53,7 +53,7 @@ function BookTypePage() {
         </section>
         <div className="twc-sec">
           {type ? <BookingFlow type={type} business={business} />
-            : query.isError || (loaded === null && !query.isFetching) ? <ErrorBanner message="We couldn’t load this appointment right now." onRetry={() => void query.refetch()} />
+            : query.isError || loaded === null ? <ErrorBanner message="We couldn’t load this appointment right now." onRetry={() => void query.refetch()} />
             : <p role="status" className="text-sb-muted">Loading…</p>}
         </div>
       </main>

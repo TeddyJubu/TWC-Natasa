@@ -118,8 +118,8 @@ function GatheringsPage() {
   const events = calendarView ? grid.events : list.data?.pages.flatMap((p) => p.events) ?? [];
   const first = calendarView ? grid.data : list.data?.pages[0];
   const pending = calendarView ? grid.isPending : list.isPending;
-  // The loader's failure draws the error at once (the server's HTML too), until the page's own read tries again.
-  const error = calendarView ? grid.isError || (!!loaded?.failed && !grid.isFetching) : list.isError || (!!loaded?.failed && !list.isFetching);
+  // The loader's failure draws the error at once (the server's HTML too, whatever the query's own state there) until a read brings the page its data.
+  const error = !!loaded?.failed || (calendarView ? grid.isError : list.isError);
   const retry = () => void (calendarView ? grid.refetch() : list.refetch());
   const searching = !!(search.category || search.q);
   // Nothing at all lies ahead (the live calendar's usual state today): there is nothing to search, filter or lay out

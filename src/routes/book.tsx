@@ -40,7 +40,7 @@ function BookPage() {
         </section>
         <section aria-label="What you can book" className="twc-sec">
           {query.data ? <EventTypeList types={query.data} business={business} />
-            : query.isError || (failed && !query.isFetching) ? <ErrorBanner message="We couldn’t load the appointments right now." onRetry={() => void query.refetch()} />
+            : query.isError || failed ? <ErrorBanner message="We couldn’t load the appointments right now." onRetry={() => void query.refetch()} />
             : <p role="status" className="text-sb-muted">Loading…</p>}
         </section>
       </main>

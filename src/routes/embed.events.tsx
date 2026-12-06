@@ -33,7 +33,7 @@ function EmbedGatherings() {
     <main id="main" tabIndex={-1} className="twc-page p-4 outline-none">
       <h1 className="twc-h3 mb-3">Coming up</h1>
       {query.data ? <EventsWidget events={query.data.events} />
-        : query.isError || (failed && !query.isFetching) ? <ErrorBanner message="We couldn’t load the calendar right now." onRetry={() => void query.refetch()} />
+        : query.isError || failed ? <ErrorBanner message="We couldn’t load the calendar right now." onRetry={() => void query.refetch()} />
         : <EventsSkeleton />}
     </main>
   );
