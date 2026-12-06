@@ -776,7 +776,7 @@ export const CircularGalleryEngine = React.forwardRef<HTMLDivElement, CircularGa
     const resolvedTextColor = textColor ?? getComputedStyle(containerRef.current).color;
     let app: App | undefined;
     let isMounted = true;
-    void resolveFont(font).then(resolvedFont => {
+    resolveFont(font).then(resolvedFont => {
       if (!isMounted || !containerRef.current) return;
       app = new App(containerRef.current, {
         items: engineItems,
@@ -787,6 +787,9 @@ export const CircularGalleryEngine = React.forwardRef<HTMLDivElement, CircularGa
         scrollSpeed,
         scrollEase
       });
+    }).catch((error: unknown) => {
+      // WebGL refused (a lost context, no GPU): the strip stays empty rather than half-built, and says why.
+      console.error("[gallery] could not start", error);
     });
     return () => {
       isMounted = false;
