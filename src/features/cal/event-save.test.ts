@@ -295,7 +295,8 @@ describe("a change names the version it was loaded at", () => {
     it("an older event's save Cal refused is read from Cal's text again: a meeting code there never becomes a venue", async () => {
       current = { ...stored(), location: "Teams meeting 261 334 221 81" };
       patchStatus = 400;
-      await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { mode: "hybrid", location: "The loft", joinDetails: "https://zoom.us/j/1" } })).rejects.toBeTruthy();
+      await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { mode: "hybrid", location: "The loft", joinDetails: "https://zoom.us/j/1" } })).rejects.toMatchObject({ status: 400 });
+      expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(true);
       expect(place()).toEqual({ mode: null, join_details: null });
     });
 
