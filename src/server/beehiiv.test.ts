@@ -3,7 +3,8 @@
 // An opt-in is an outbox row (migration 0040, task M-7a): queued with the change, sent by the worker (`deliver`).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "./db";
-import { queueSubscription, type Optin } from "./beehiiv";
+import { queueSubscription, sendUnsubscribe, type Optin } from "./beehiiv";
+import { erasePerson } from "./erase-person";
 import { MAX_ATTEMPTS, RETRY_AFTER_MS, runOutbox } from "./outbox";
 import { missedOptIns, newsletterConsent, optInApplicant, submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
@@ -57,11 +58,12 @@ describe("queueSubscription", () => {
     const { beforeAccountDelete } = await import("./account-delete");
     queueSubscription(db, optin());
     beforeAccountDelete(db, { id: "u-1", email: "Rosa@X.test" });
-    expect([rows(), queue()]).toEqual([[], []]);
+    // Only the deletion at Beehiiv (M-8b) is left: she may be on the list from before.
+    expect([rows(), queue()]).toEqual([[], [{ kind: "unsubscribe", recipient: "rosa@x.test", body: "{}", status: "erase_queued", attempts: 0, last_error: null }]]);
     expect(queueSubscription(db, optin())).toEqual({ queued: true });
   });
 
-  it("an opt-in already on its way to Beehiiv keeps its claim when her account is deleted", async () => {
+  it("an opt-in already on its way to Beehiiv lands, and the deletion queued with her erasure removes it after (her claim goes at once)", async () => {
     const { beforeAccountDelete } = await import("./account-delete");
     let answer!: (r: Response) => void;
     fetchMock.mockReturnValueOnce(new Promise<Response>((r) => { answer = r; }));
@@ -71,7 +73,23 @@ describe("queueSubscription", () => {
     beforeAccountDelete(db, { id: "u-1", email: "rosa@x.test" });
     answer(new Response("{}", { status: 201 }));
     await sending;
-    expect([rows(), queue()]).toEqual([[{ email: "rosa@x.test", source: "website", consent: 1 }], []]);
+    // The subscribe landed; the deletion queued with the erasure (M-8b) removes it after. Her claim went at once.
+    expect([rows(), queue()]).toEqual([[], [{ kind: "unsubscribe", recipient: "rosa@x.test", body: "{}", status: "erase_queued", attempts: 0, last_error: null }]]);
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { id: "sub_1" } })).mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await deliver();
+    expect([rows(), queue()]).toEqual([[], []]);
+  });
+
+  it("an opt-in made again after her deletion was queued keeps its new claim when the deletion is done", async () => {
+    const { beforeAccountDelete } = await import("./account-delete");
+    db.prepare("insert into newsletter_subscribers (email, source, consent) values ('rosa@x.test', 'website', 1)").run();
+    beforeAccountDelete(db, { id: "u-1", email: "rosa@x.test" });
+    expect(queueSubscription(db, optin())).toEqual({ queued: true });
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 404 })).mockResolvedValueOnce(new Response("{}", { status: 201 }));
+    await deliver();
+    // The deletion went first (queued first), then the new opt-in: she is on the list again, and so is her claim.
+    expect(fetchMock.mock.calls.map(([, init]) => (init as RequestInit | undefined)?.method ?? "GET")).toEqual(["GET", "POST"]);
+    expect(rows()).toEqual([{ email: "rosa@x.test", source: "website", consent: 1 }]);
   });
 
   it("never stores the key in the outbox", () => {
@@ -230,5 +248,52 @@ describe("missedOptIns (backfill after the keys were missing)", () => {
       email: "lost@x.test", send_welcome_email: false, double_opt_override: "off", reactivate_existing: false,
     });
     expect(missedOptIns(db)).toEqual([]); // queued once: a second run queues nothing
+  });
+});
+
+describe("sendUnsubscribe (an erased person, task M-8b)", () => {
+  const base = "https://api.beehiiv.com/v2/publications/pub_test-1/subscriptions";
+  const calls = () => fetchMock.mock.calls.map(([url, init]) => [String(url), (init as RequestInit | undefined)?.method ?? "GET"]);
+
+  it("finds her subscription by address and deletes it", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { id: "sub_abc-1" } })).mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect(await sendUnsubscribe("rosa+n@x.test")).toEqual({ sent: true });
+    expect(calls()).toEqual([[`${base}/by_email/rosa%2Bn%40x.test`, "GET"], [`${base}/sub_abc-1`, "DELETE"]]);
+    const [, init] = fetchMock.mock.calls[1]!;
+    expect((init as RequestInit).headers).toEqual({ Authorization: "Bearer test-key-not-a-secret" });
+  });
+
+  it("is done when Beehiiv has no subscription for her, or it went meanwhile", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 404 }));
+    expect(await sendUnsubscribe("rosa@x.test")).toEqual({ sent: true });
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { id: "sub_1" } })).mockResolvedValueOnce(new Response("{}", { status: 404 }));
+    expect(await sendUnsubscribe("rosa@x.test")).toEqual({ sent: true });
+  });
+
+  it("is a failure to retry on any other answer, a thrown fetch, or an id it can't trust; never a delete then", async () => {
+    for (const first of [new Response("{}", { status: 500 }), Response.json({ data: {} }), Response.json({ data: { id: "../x" } })]) {
+      fetchMock.mockReset().mockResolvedValueOnce(first);
+      expect(await sendUnsubscribe("rosa@x.test")).toEqual({ sent: false, reason: "send-failed" });
+      expect(calls().filter(([, method]) => method === "DELETE")).toEqual([]);
+    }
+    fetchMock.mockReset().mockResolvedValueOnce(Response.json({ data: { id: "sub_1" } })).mockResolvedValueOnce(new Response("{}", { status: 429 }));
+    expect(await sendUnsubscribe("rosa@x.test")).toEqual({ sent: false, reason: "send-failed" });
+    fetchMock.mockReset().mockRejectedValueOnce(new Error("offline"));
+    expect(await sendUnsubscribe("rosa@x.test")).toEqual({ sent: false, reason: "send-failed" });
+  });
+
+  it("without the keys, calls nothing and says so", async () => {
+    vi.stubEnv("BEEHIIV_API_KEY", "");
+    expect(await sendUnsubscribe("rosa@x.test")).toEqual({ sent: false, reason: "not-configured" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("after an account's deletion the worker deletes her at Beehiiv, then her claim", async () => {
+    db.prepare("insert into newsletter_subscribers (email, source, consent) values ('rosa@x.test', 'website', 1)").run();
+    erasePerson(db, { userId: null, email: "Rosa@x.test" });
+    expect(queue()).toEqual([{ kind: "unsubscribe", recipient: "rosa@x.test", body: "{}", status: "erase_queued", attempts: 0, last_error: null }]);
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { id: "sub_1" } })).mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await deliver();
+    expect([queue(), rows()]).toEqual([[], []]);
   });
 });

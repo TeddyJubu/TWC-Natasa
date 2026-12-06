@@ -41,6 +41,9 @@ const settings = () => {
   return key && KEY.test(key) && publication && PUBLICATION.test(publication) ? { key, publication } : null;
 };
 
+/** Whether this server can reach Beehiiv at all. */
+export const beehiivConfigured = () => settings() !== null;
+
 /**
  * Queues `email` for Beehiiv only with explicit consent and only once: the address is claimed in SQLite (the unique
  * email makes two racing opt-ins one) and its subscribe stored in the outbox, both in the caller's transaction. Fixed
@@ -66,6 +69,29 @@ function claimAndQueue(db: DB, address: string, name: string, { utm, quiet }: Su
     throw error;
   }
   return { queued: true };
+}
+
+/**
+ * The outbox worker's send for an 'unsubscribe' row (task M-8b): deletes the address's subscription at Beehiiv, so
+ * nothing of hers stays on the list (owner's answer to question 36). Done when Beehiiv has none, whether it just
+ * deleted it or never had it (404). No key or upstream text is ever returned or logged.
+ */
+export async function sendUnsubscribe(address: string): Promise<EmailResult> {
+  const config = settings();
+  if (!config) return { sent: false, reason: "not-configured" };
+  const base = `https://api.beehiiv.com/v2/publications/${config.publication}/subscriptions`;
+  const headers = { Authorization: `Bearer ${config.key}` };
+  try {
+    const found = await fetch(`${base}/by_email/${encodeURIComponent(address)}`, { headers, signal: AbortSignal.timeout(8_000) });
+    if (found.status === 404) return { sent: true };
+    if (!found.ok) return { sent: false, reason: "send-failed" };
+    const id = ((await found.json()) as { data?: { id?: unknown } }).data?.id;
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(id)) return { sent: false, reason: "send-failed" };
+    const gone = await fetch(`${base}/${id}`, { method: "DELETE", headers, signal: AbortSignal.timeout(8_000) });
+    return gone.ok || gone.status === 404 ? { sent: true } : { sent: false, reason: "send-failed" };
+  } catch {
+    return { sent: false, reason: "send-failed" };
+  }
 }
 
 /** The outbox worker's send for a 'newsletter' row. No key or upstream text is ever returned or logged. */

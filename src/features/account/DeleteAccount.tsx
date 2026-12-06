@@ -100,13 +100,13 @@ export function DeleteAccount() {
         This deletes your account and everything we keep about you here, for good: your profile and card, your portrait
         and logo, your newsfeed posts, loves and replies, your RSVPs and waitlist places, your membership applications,
         any record imported from the old site, and the messages and form answers sent with your email address. It can’t
-        be undone.
+        be undone. We also ask our newsletter service to delete you from its list; an issue sent before that lands
+        still has its unsubscribe link.
       </p>
       <p className="text-[13px]/[1.5] text-app-muted">
         Some copies outlast it: our backups keep them for up to 30 days, the admins’ assistant’s conversations end within
         30 days, our events system, Cal, keeps its record of the events you signed up for, and the admins’ log of their
-        own actions keeps an id, never your name or address. The newsletter is separate: unsubscribe with the link in
-        any issue.
+        own actions keeps an id, never your name or address.
       </p>
       {hasPassword ? (
         <div className="flex flex-col gap-1.5">
