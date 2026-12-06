@@ -41,7 +41,7 @@ async function decide(kind: "application" | "member", review: Review): Promise<D
   if (status === "approved") return { did: "approved", ...(await approveAndWelcomeFn({ data: { kind, id } })) };
   if (status === "declined" && sendDeclineEmail) {
     const result = await declineAndEmailFn({ data: { kind, id } });
-    return { did: "declined", email: result.sent ? "sent" : result.reason };
+    return { did: "declined", email: result.queued ? "queued" : result.reason };
   }
   // The server syncs the linked profile (or her newest application) and records reviewed_at / reviewed_by.
   await (kind === "application" ? reviewApplicationFn : setMemberStatusFn)({ data: { id, status } });
@@ -126,12 +126,12 @@ const NEIGHBORHOOD_KEYS: QueryKey[] = [
 
 export const reviewApplicationMutation = (qc: QueryClient) => ({
   mutationFn: reviewApplication,
-  onSuccess: () => invalidate(qc, [["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"]]),
+  onSuccess: () => invalidate(qc, [["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"]]),
 });
 
 export const setMemberStatusMutation = (qc: QueryClient) => ({
   mutationFn: setMemberStatus,
-  onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"]]),
+  onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"]]),
 });
 
 // Her neighborhood shows on the directory, her public page and in intros.
@@ -188,7 +188,10 @@ export async function downloadCsv(kind: "applications" | "members"): Promise<voi
 export const useReviewApplication = () => useMutation(reviewApplicationMutation(useQueryClient()));
 export const useSetMemberStatus = () => useMutation(setMemberStatusMutation(useQueryClient()));
 /** "Send it again" for a welcome that did not go: the welcome on its own, to an approved application. */
-export const useResendWelcome = () => useMutation({ mutationFn: emailApproval });
+export const useResendWelcome = () => {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: emailApproval, onSuccess: () => invalidate(qc, [["admin", "decision-mails"]]) });
+};
 export const useSetMemberNeighborhood = () => useMutation(setMemberNeighborhoodMutation(useQueryClient()));
 export const useSetBookingStatus = () => useMutation(setBookingStatusMutation(useQueryClient()));
 export const useCreateNeighborhood = () => useMutation(createNeighborhoodMutation(useQueryClient()));

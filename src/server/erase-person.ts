@@ -38,6 +38,10 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     // Imported Spotlight answers point at her imported record by its old id, so they go before it.
     mine(`delete from spotlight_answers where legacy_member_id in
       (select legacy_id from legacy_members where user_id = :id or lower(trim(email)) = :address)`);
+    // Decision emails are written to the application's address, which may not be her sign-in one: they go by their topic
+    // (welcome:<application>, decline:application:<application>, decline:member:<her id>; task M-7b), before the applications.
+    mine(`delete from outbox where topic = 'decline:member:' || :id or topic in (select t || a.id from applications a,
+      (select 'welcome:' as t union all select 'decline:application:') where a.user_id = :id or lower(trim(a.email)) = :address)`);
     mine("delete from applications where user_id = :id or lower(trim(email)) = :address");
     mine("delete from legacy_members where user_id = :id or lower(trim(email)) = :address");
     mine("delete from event_waitlist where user_id = :id or lower(trim(email)) = :address");

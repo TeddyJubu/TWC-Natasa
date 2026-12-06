@@ -1,6 +1,5 @@
 // The approval welcome email: a server function (secrets stay on the server) plus the client call /admin makes.
 import { createServerFn } from "@tanstack/react-start";
-import type { ApprovalEmailResult } from "./approval-email.server";
 
 export const sendApprovalEmailFn = createServerFn({ method: "POST" })
   .validator((input: unknown) => {
@@ -14,21 +13,18 @@ export const sendApprovalEmailFn = createServerFn({ method: "POST" })
     return serve((c) => approvalEmail(c, data.applicationId));
   });
 
-/** What /admin shows after an approval. */
-export type ApprovalNotice = { sent: true } | { sent: false; reason: string };
+/**
+ * What /admin shows after Send it again: the welcome is queued (its row then shows sent or failed), or why not.
+ * `unconfirmed`: the call failed without an answer, so it may or may not be queued; her row says which.
+ */
+export type ApprovalNotice = { queued: true } | { queued: false; reason: "not-approved" | "unconfirmed" };
 
-const REASONS: Record<Exclude<ApprovalEmailResult, { sent: true }>["reason"], string> = {
-  "not-approved": "the application isn’t approved",
-  "not-configured": "email isn’t set up",
-  "send-failed": "sending failed",
-};
-
-/** Emails the applicant of an approved application as the signed-in admin. Never throws: the approval already stands. */
+/** Queues the welcome to the applicant of an approved application as the signed-in admin. Never throws: the approval already stands. */
 export async function emailApproval(applicationId: string): Promise<ApprovalNotice> {
   try {
     const result = await sendApprovalEmailFn({ data: { applicationId } });
-    return result.sent ? result : { sent: false, reason: REASONS[result.reason] };
+    return result.queued ? result : { queued: false, reason: "not-approved" };
   } catch {
-    return { sent: false, reason: "sending failed" };
+    return { queued: false, reason: "unconfirmed" };
   }
 }
