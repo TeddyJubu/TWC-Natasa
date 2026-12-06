@@ -5,7 +5,7 @@ import type { Ctx } from "@/server/context.server";
 import { logAudit } from "@/server/audit-log";
 import type { DB } from "@/server/db";
 import { tx } from "@/server/db";
-import { erasePerson, setUploadsAside } from "@/server/erase-person";
+import { dropUploadsSetAside, erasePerson, setUploadsAside } from "@/server/erase-person";
 import { AccessError, hasAdminRole, requireAdmin } from "@/server/guard";
 import type { FolderAside } from "@/server/media";
 import { HttpError } from "@/server/request";
@@ -28,11 +28,12 @@ function memberToRemove(db: DB, id: string): Member {
 const calErase = async (db: DB, email: string) => (await import("@/features/cal/cal.server")).eraseFromCal(db, email);
 
 /**
- * Removes a member for good (task M-9a), as when she deletes her own account. First her sessions go, so she can't
- * RSVP while Cal is read, and her upcoming answers in Cal become "can't go" (`eraseFromCal`; when Cal can't be read
+ * Removes a member for good (task M-9a), as when she deletes her own account. First her sessions go (logged as
+ * `member.signed-out`), so she can't RSVP while Cal is read, and her upcoming answers in Cal become "can't go" (`eraseFromCal`; when Cal can't be read
  * nothing else is removed, 503, and she can sign in again). Then in one transaction the `member.removed` log row,
  * `erasePerson` (her account, profile and everything keyed by her account or her address) and her upload folders
- * moved aside, which are put back if the transaction fails and deleted once it commits. An address never confirmed
+ * moved aside, which are put back if the transaction fails and deleted once it commits (a delete that fails is
+ * logged, and the next removal deletes what is left). An address never confirmed
  * was never proved hers: an unconfirmed account loses only what the account holds, and Cal and everything under that
  * address are left alone; so is any other address she typed on an application. An admin is refused (409).
  */
@@ -42,7 +43,10 @@ export async function removeMember({ db, actor }: Ctx, input: unknown, eraseFrom
   const id = str(input.id, "member", 64);
   const first = memberToRemove(db, id);
   if (first.verified) {
-    db.prepare("delete from session where userId = ?").run(id);
+    tx(db, () => {
+      db.prepare("delete from session where userId = ?").run(id);
+      logAudit(db, { actor: me.id, kind: "member.signed-out", subject: { type: "member", id }, detail: { for: "removal" } });
+    });
     try {
       await eraseFromCal(db, first.email);
     } catch {
@@ -65,7 +69,8 @@ export async function removeMember({ db, actor }: Ctx, input: unknown, eraseFrom
   }
   try {
     uploads?.drop();
+    dropUploadsSetAside(db);
   } catch {
-    console.error("[remove-member] removed; an upload folder set aside could not be deleted");
+    console.error("[remove-member] removed; an upload folder set aside could not be deleted (the next removal tries again)");
   }
 }

@@ -2,7 +2,7 @@
 // Buckets: `avatars/<owner id>/<kind>-<ts>.<ext>` (portraits and business logos, private),
 // `feed/<author id>/<post id>-<n>.<ext>` (newsfeed photos, members only) and `neighborhood-logos/<slug>.<ext>` (public brand assets).
 import { randomBytes } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { dataDir, type DB } from "./db.ts";
@@ -105,6 +105,21 @@ export function setMediaFolderAside(bucket: "avatars" | "feed", folder: string):
     throw error;
   }
   return { restore: () => renameSync(aside, dir), drop: () => rmSync(aside, { recursive: true, force: true }) };
+}
+
+/** The folders set aside in a bucket, with the folder each was: `setMediaFolderAside`'s names. */
+export function foldersSetAside(bucket: "avatars" | "feed"): { path: string; folder: string }[] {
+  const root = resolve(uploadsDir(), bucket);
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return [];
+  }
+  return names.flatMap((name) => {
+    const m = /^\.removing-(.+)-[0-9a-f]{8}$/.exec(name);
+    return m && SEGMENT.test(m[1]) ? [{ path: join(root, name), folder: m[1] }] : [];
+  });
 }
 
 /** Deletes a member's whole folder in an avatars or feed bucket (account deletion); a missing one is fine. */

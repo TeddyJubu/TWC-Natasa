@@ -1,5 +1,5 @@
 // Removing a member (audit A-28, task M-9a): an admin's confirmed command, built on erasePerson, recorded in audit_log.
-import { chmodSync, existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,6 +79,10 @@ describe("removeMember", () => {
     await expect(remove(ADMIN, { id: ROSA, confirm: true })).rejects.toMatchObject({ message: CAL_NOT_REACHED, status: 503, code: "CAL_UNAVAILABLE" });
     expect(exists(ROSA)).toBe(true);
     expect(audit()).toEqual([]);
+    // She was signed out first, and that is on the record.
+    expect(count("select count(*) n from session where userId = ?", ROSA)).toBe(0);
+    expect(db.prepare("select actor_id, kind, subject_id, detail from audit_log where kind = 'member.signed-out'").all())
+      .toEqual([{ actor_id: ADMIN, kind: "member.signed-out", subject_id: ROSA, detail: JSON.stringify({ for: "removal" }) }]);
   });
 
   it("an unconfirmed account loses only what it holds: the records under the address it claims, and Cal, stay", async () => {
@@ -113,21 +117,26 @@ describe("removeMember", () => {
     expect(cal).toHaveBeenCalledOnce();
   });
 
-  it("puts her photos back when the removal rolls back, and deletes them once it commits", async () => {
+  it("puts her photos back when the transaction fails after they were moved aside, and deletes them once it commits", async () => {
     writeMedia("avatars", `${ROSA}/avatar-1.png`, TINY.png);
     writeMedia("feed", `${ROSA}/post-1.png`, TINY.png);
-    run("create trigger refuse_delete before delete on profiles begin select raise(abort, 'no'); end");
-    await expect(remove(ADMIN, { id: ROSA, confirm: true })).rejects.toThrow();
+    // A deferred reference to her profile fails only at the commit, after the folders were moved.
+    run("create table hold (id text references profiles(id) deferrable initially deferred)");
+    run("insert into hold values (?)", ROSA);
+    await expect(remove(ADMIN, { id: ROSA, confirm: true })).rejects.toThrow(/FOREIGN KEY/);
+    expect(exists(ROSA)).toBe(true);
+    expect(audit()).toEqual([]);
     expect(existsSync(mediaFile("avatars", `${ROSA}/avatar-1.png`)!)).toBe(true);
     expect(existsSync(mediaFile("feed", `${ROSA}/post-1.png`)!)).toBe(true);
-    run("drop trigger refuse_delete");
+    run("delete from hold");
     await remove(ADMIN, { id: ROSA, confirm: true });
     expect(existsSync(mediaFile("avatars", `${ROSA}/avatar-1.png`)!)).toBe(false);
     expect(existsSync(mediaFile("feed", `${ROSA}/post-1.png`)!)).toBe(false);
     expect(readdirSync(join(process.env.DATA_DIR!, "uploads", "avatars")).filter((f) => f.startsWith("."))).toEqual([]);
   });
 
-  it("puts the avatar folder back when the feed folder can't be moved, and removes nothing", async () => {
+  // A permission can't stop root, so this one runs only as another user (CI and the Mac do).
+  it.skipIf(process.getuid?.() === 0)("puts the avatar folder back when the feed folder can't be moved, and removes nothing", async () => {
     writeMedia("avatars", `${ROSA}/avatar-1.png`, TINY.png);
     writeMedia("feed", `${ROSA}/post-1.png`, TINY.png);
     const feed = join(process.env.DATA_DIR!, "uploads", "feed");
@@ -141,6 +150,18 @@ describe("removeMember", () => {
     expect(audit()).toEqual([]);
     expect(existsSync(mediaFile("avatars", `${ROSA}/avatar-1.png`)!)).toBe(true);
     expect(existsSync(mediaFile("feed", `${ROSA}/post-1.png`)!)).toBe(true);
+  });
+
+  it("deletes folders an earlier removal set aside and couldn't delete, but never one whose account is still there", async () => {
+    const avatars = join(process.env.DATA_DIR!, "uploads", "avatars");
+    const left = join(avatars, ".removing-00000000-0000-4000-8000-000000000077-abcdef12");
+    const running = join(avatars, `.removing-${LENA}-abcdef12`);
+    mkdirSync(left, { recursive: true });
+    mkdirSync(running, { recursive: true });
+    await remove(ADMIN, { id: ROSA, confirm: true });
+    expect(existsSync(left)).toBe(false);
+    expect(existsSync(running)).toBe(true);
+    rmSync(running, { recursive: true });
   });
 
   it("refuses without confirm: true (400), and removes nothing", async () => {

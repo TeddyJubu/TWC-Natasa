@@ -5,10 +5,12 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
-import { adminApplications, approvalEmail, closeAsDuplicate, reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
+import { adminApplications, approvalEmail, closeAsDuplicate, decisionMails, reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
 import { approveAndWelcome } from "@/features/admin/approve-welcome.server";
+import { declineAndEmail } from "@/features/admin/decline-email.server";
 import { claimAll, claimForAccount } from "@/features/members/claim";
 import { importLegacy } from "@/server/legacy-import";
+import { MAX_ATTEMPTS, RETRY_AFTER_MS, runOutbox } from "@/server/outbox";
 
 export type Status = "pending" | "approved" | "declined";
 type Refusal = { message: string; status: number | undefined };
@@ -48,8 +50,23 @@ export function world() {
     decide: (application: string, status: Status) => reviewApplication(admin(), { id: application, status }),
     /** Approve and welcome, as the Approve button of either card does it: an application, or a member herself. */
     approve: (kind: "application" | "member", id: string) => approveAndWelcome(admin(), { kind, id }),
+    /** Decline with the kind email, as the Decline dialog's "Decline and send email" does it. */
+    declineWithEmail: (kind: "application" | "member", id: string) => declineAndEmail(admin(), { kind, id }),
     /** The welcome on its own, for one that did not go the first time. */
     resendWelcome: (application: string) => approvalEmail(admin(), application),
+    /**
+     * The outbox worker, as the server runs it, until nothing is left to try: each retry's pause is waited out, so a
+     * mail that keeps failing ends `failed` (task M-7b: the welcome and decline emails are outbox rows).
+     */
+    deliver: async () => {
+      let at = Date.now() + 1000;
+      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+        await runOutbox(db, { now: () => at, production: true });
+        at += RETRY_AFTER_MS.at(-1)! + 1000;
+      }
+    },
+    /** Each decision email's delivery state, as the admin reads it (decisionMails), by topic: state only. */
+    mails: () => Object.fromEntries(Object.entries(decisionMails(admin())).map(([topic, { state }]) => [topic, state])),
     /** "Close as duplicate" on an application, and Reopen. */
     close: (application: string) => closeAsDuplicate(admin(), { id: application, closed: true }),
     reopen: (application: string) => closeAsDuplicate(admin(), { id: application, closed: false }),

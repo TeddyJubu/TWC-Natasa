@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { renderWithQueries } from "@/test/dom";
+import { chooseValue, renderWithQueries } from "@/test/dom";
 
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
@@ -29,6 +29,9 @@ const seed: [unknown[], unknown][] = [
   [["directory"], MEMBERS],
 ];
 const sheet = () => screen.getByRole("group", { name: /Members, page/ });
+const map = () => screen.getByRole("img", { name: /Planning-style map/ });
+const star = (name: string) => [...map().querySelectorAll<SVGGElement>(".mk")].find((g) => g.querySelector("title")?.textContent?.startsWith(name))!;
+const conSelect = () => screen.getByRole("combobox", { name: "Constellation" });
 // ponytail: every name here is invented; the repository is public, so no real member ever appears in a test.
 
 describe("/directory", () => {
@@ -45,9 +48,8 @@ describe("/directory", () => {
     expect(within(sheet()).getAllByRole("article")).toHaveLength(1);
     expect(screen.getByText("Page 2 of 2")).toBeTruthy();
     // Every member the map can place is a star at her neighborhood (Woodside and Astoria are both drawn).
-    expect(screen.getByRole("img", { name: /Planning-style map/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Lucía Ferreira, Woodside" })).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: /, Astoria$/ })).toHaveLength(12);
+    expect(star("Lucía Ferreira")?.querySelector("title")?.textContent).toBe("Lucía Ferreira · Owner, Shop 3 (Woodside)");
+    expect([...map().querySelectorAll(".mk title")].filter((t) => t.textContent?.endsWith("(Astoria)"))).toHaveLength(12);
   });
 
   it("opens her card from the grid or the map, with her page and nothing she didn't publish", () => {
@@ -58,8 +60,27 @@ describe("/directory", () => {
     expect(within(card).getByRole("link", { name: /Open her page/ }).getAttribute("href")).toBe("/members/lucia-ferreira-3");
     expect(within(card).queryByText("Craft")).toBeNull();
     fireEvent.click(within(card).getByRole("button", { name: "Close" }));
-    fireEvent.click(screen.getByRole("button", { name: "Lucía Ferreira, Woodside" }));
+    fireEvent.click(star("Lucía Ferreira"));
     expect(screen.getByRole("dialog", { name: "Lucía Ferreira" })).toBeTruthy();
+  });
+
+  // Audit A-49, owner's answer to question 26: the grid is the keyboard path, so the map is a picture.
+  it("keeps the map out of the tab order and offers it no controls; the select and the cards are the keyboard path", () => {
+    renderWithQueries(<Page />, seed);
+    expect(map().querySelectorAll("[tabindex], [role=button], a, button")).toHaveLength(0);
+    // Each member the map draws has a card that is a button.
+    expect(screen.getAllByRole("button", { name: /^View .+’s profile$/ })).toHaveLength(12);
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getAllByRole("button", { name: /^View .+’s profile$/ })).toHaveLength(1);
+  });
+
+  it("names the constellation select by its visible label, outside any label element", () => {
+    renderWithQueries(<Page />, seed);
+    const trigger = conSelect();
+    expect(trigger.closest("label")).toBeNull();
+    const label = document.querySelector<HTMLLabelElement>(`label[for="${trigger.id}"]`);
+    expect(label?.textContent).toBe("Constellation");
+    expect(screen.queryByText("Neighborhood", { selector: ".dir-hood-l" })).toBeNull();
   });
 
   it("links her website only when it is an http(s) URL", () => {
@@ -83,10 +104,10 @@ describe("/directory", () => {
     expect(screen.getByText("1 of 13 match")).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox", { name: "Search members" }), { target: { value: "" } });
     // North Brooklyn has none of them; the map's constellation and the select agree.
-    fireEvent.click(screen.getByRole("button", { name: "Show members in North Brooklyn" }));
-    expect((screen.getByRole("combobox", { name: "Constellation" }) as HTMLSelectElement).value).toBe("nb");
+    fireEvent.click(map().querySelector('[data-con="nb"]')!);
+    expect(conSelect().textContent).toBe("North Brooklyn");
     expect(screen.getByText("No members match yet.")).toBeTruthy();
-    fireEvent.change(screen.getByRole("combobox", { name: "Constellation" }), { target: { value: "wq" } });
+    chooseValue(conSelect(), "wq");
     expect(within(sheet()).getAllByRole("article")).toHaveLength(12);
   });
 

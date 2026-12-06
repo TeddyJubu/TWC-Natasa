@@ -2,12 +2,12 @@
 import { queryOptions } from "@tanstack/react-query";
 import {
   adminActionsFn, adminApplicationsFn, adminBookingsFn, adminCountsFn, adminImportedMembersFn, adminInboxFn, adminLoggedActionsFn,
-  adminMembersFn, adminNeighborhoodsFn, adminNewsletterSubscribersFn, adminNotesFn,
+  adminMembersFn, adminNeighborhoodsFn, adminNewsletterSubscribersFn, adminNotesFn, decisionMailsFn,
 } from "./fns";
 
 export type {
   AdminAction, AdminApplication, AdminBooking, AdminCounts, AdminMember, AdminNeighborhood, AdminNote,
-  ImportedMember, InboxMessage, LoggedAction, NewsletterSubscriber,
+  ImportedMember, InboxMessage, LoggedAction, MailState, NewsletterSubscriber,
 } from "./admin.server";
 
 /** What waits on an admin, one count per section (the sidebar's badges); every admin write refreshes it (mutations.ts). */
@@ -56,6 +56,13 @@ export const adminInboxQuery = queryOptions({
 export const adminNotesQuery = queryOptions({
   queryKey: ["admin", "notes"],
   queryFn: () => adminNotesFn(),
+});
+
+/** Each welcome and decline email's delivery state, by outbox topic (task M-7b); refreshed every 30 seconds while open. */
+export const decisionMailsQuery = queryOptions({
+  queryKey: ["admin", "decision-mails"],
+  queryFn: () => decisionMailsFn(),
+  refetchInterval: 30_000,
 });
 
 /** The newest 100 admin actions (0007): approvals, declines, notes and neighborhood changes, newest first. */

@@ -140,6 +140,7 @@ describe("people", () => {
     const forApplication = await cardFor("decline_and_email", { kind: "application", id: APP });
     expect(forApplication.emails).toBe("Pia Applicant <pia.applies@x.test>: the decline email");
     await decideProposal(ctx(), forMember.id, "confirm", forMember.seen);
+    await runOutbox(db); // the decision mails are outbox rows (M-7b): its worker sends them
     expect(send.mock.calls.map((c) => c[0].to)).toEqual(["pia.applies@x.test"]);
     expect(await cardFor("decline_and_email", { kind: "member", id: PIA })).toMatchObject({ emails: "", notes: ["Already declined: nothing changes and nobody is emailed."] });
   });
@@ -148,31 +149,30 @@ describe("people", () => {
     const shown = await cardFor("review_application", { id: APP, status: "approved" });
     expect(shown.emails).toBe("Pia Applicant <pia.applies@x.test>: the welcome email, with a link to create her account");
     expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toEqual({
-      ok: true, label: "Set an application's status", outcome: { text: "Approved Pia Applicant. The welcome email was sent.", ok: true },
+      ok: true, label: "Set an application's status", outcome: { text: "Approved Pia Applicant. The welcome email is on its way; whether it went shows on the row.", ok: true },
     });
+    await runOutbox(db);
     expect(send.mock.calls.map((c) => [c[0].to, c[0].subject])).toEqual([["pia.applies@x.test", "Welcome to The Women’s Collective"]]);
     expect(db.prepare("select status from applications where id = ?").get(APP)).toEqual({ status: "approved" });
 
-    // A member approved directly: the welcome goes to her newest application, and a failed send is said, never "Done".
+    // A member approved directly: the welcome goes to her newest application, queued like the page's.
     db.prepare("update profiles set status = 'pending' where id = ?").run(PIA);
     db.prepare("update applications set status = 'pending' where id = ?").run(APP);
-    send.mockReset().mockResolvedValue({ sent: false, reason: "send-failed" });
     const direct = await cardFor("set_member_status", { id: PIA, status: "approved" });
     expect(direct.emails).toBe("Pia Applicant <pia.applies@x.test>: the welcome email, with a link to create her account");
     expect((await decideProposal(ctx(), direct.id, "confirm", direct.seen)).outcome).toEqual({
-      text: "Approved Pia Pending, but the welcome email failed to send, so this person hasn’t been told.", ok: false,
+      text: "Approved Pia Pending. The welcome email is on its way; whether it went shows on the row.", ok: true,
     });
     expect(db.prepare("select status from profiles where id = ?").get(PIA)).toEqual({ status: "approved" });
     // Sending it again reports its own result too.
     const again = await cardFor("send_approval_email", { applicationId: APP });
-    expect((await decideProposal(ctx(), again.id, "confirm", again.seen)).outcome).toEqual({ text: "The welcome email to Pia Applicant failed to send.", ok: false });
+    expect((await decideProposal(ctx(), again.id, "confirm", again.seen)).outcome).toEqual({ text: "The welcome email to Pia Applicant is on its way again.", ok: true });
   });
 
-  it("a decline whose email didn't go reads as such, and a status change without one says none was sent", async () => {
-    send.mockReset().mockResolvedValue({ sent: false, reason: "not-configured" });
+  it("a decline's email is queued and says where its state shows, and a status change without one says none was sent", async () => {
     const declined = await cardFor("decline_and_email", { kind: "application", id: APP });
     expect(await decideProposal(ctx(), declined.id, "confirm", declined.seen)).toMatchObject({
-      ok: true, outcome: { text: "Declined Pia Applicant, but email isn’t set up, so this person hasn’t been told.", ok: false },
+      ok: true, outcome: { text: "Declined Pia Applicant. The email is on its way; whether it went shows on the row.", ok: true },
     });
     const pending = await cardFor("review_application", { id: APP, status: "pending" });
     expect(pending).toMatchObject({ emails: "", notes: ["No email is sent by this change."] });

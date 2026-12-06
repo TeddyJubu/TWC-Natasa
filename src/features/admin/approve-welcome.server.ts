@@ -5,26 +5,31 @@ import type { Ctx } from "@/server/context.server";
 import { requireAdmin } from "@/server/guard";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { noSuch, reviewApplication, setMemberStatus } from "./admin.server";
-import { sendApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
+import { queueApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
 
-/** Fixed codes, never upstream text. Every one but `already-approved` means this call made the approval. */
+/**
+ * Fixed codes. Every one but `already-approved` means this call made the approval. `queued` means the welcome is an
+ * outbox row (task M-7b): whether it went is its delivery state (decisionMails), not this answer.
+ */
 export type WelcomeResult =
-  | { sent: true }
-  | { sent: false; reason: "already-approved" | "no-application" | Exclude<ApprovalEmailResult, { sent: true }>["reason"] };
+  | { queued: true }
+  | { queued: false; reason: "already-approved" | "no-application" | Exclude<ApprovalEmailResult, { queued: true }>["reason"] };
 
 /**
  * What the command did. `applicationId` is the application the welcome is written to (null when she has none on
- * file), so a welcome that did not go can be sent again with approvalEmail.
+ * file), so a welcome that did not go can be queued again with approvalEmail.
  */
 export type ApproveAndWelcomeResult = { applicationId: string | null; welcome: WelcomeResult };
 
 /**
- * Approves an application, or a member directly, and sends the welcome once. The approval is reviewApplication's or
+ * Approves an application, or a member directly, and queues the welcome once. The approval is reviewApplication's or
  * setMemberStatus's own, with their refusals (an application from someone who is already a member is never approved
  * again, so she gets no second welcome). Only a real change sends, so a double click or a replay can't email twice.
- * Nothing awaits between the status read and the write, so two requests can't both see the change. The approval is
- * saved before the send: a failed send leaves it standing and is reported, never thrown.
+ * Nothing awaits between the status read and the write, so two requests can't both see the change. The welcome is
+ * queued in the approval's own transaction (reviewApplication's claim keeps its own, before it, so it outlives a
+ * refused decision), and a failed send shows on its outbox row with Send it again.
  */
+// Async for its callers (the page's server function, Eve, the lifecycle suite), though nothing in it waits now.
 export async function approveAndWelcome(c: Ctx, input: unknown): Promise<ApproveAndWelcomeResult> {
   requireAdmin(c.db, c.actor);
   if (!isObject(input)) throw bad("approval");
@@ -36,12 +41,14 @@ export async function approveAndWelcome(c: Ctx, input: unknown): Promise<Approve
 
   // A replay on an approved application changes nothing and is answered as such, before reviewApplication, which
   // refuses approving one that comes from a member (she is one now, by this very approval).
-  if (kind === "application" && before.status === "approved") return { applicationId: id, welcome: { sent: false, reason: "already-approved" } };
+  if (kind === "application" && before.status === "approved") return { applicationId: id, welcome: { queued: false, reason: "already-approved" } };
+  // The welcome is queued inside the approval's transaction: both land, or neither does.
+  let welcome: WelcomeResult | undefined;
+  const queue = (applicationId: string | null) => { if (applicationId) welcome = queueApprovalEmail(c.db, applicationId); };
   let applicationId: string | null = id;
-  if (kind === "application") reviewApplication(c, { id, status: "approved" });
-  else applicationId = setMemberStatus(c, { id, status: "approved" });
-  if (before.status === "approved") return { applicationId, welcome: { sent: false, reason: "already-approved" } };
-  if (!applicationId) return { applicationId, welcome: { sent: false, reason: "no-application" } };
-  const welcome = await sendApprovalEmail(c.db, applicationId).catch((): WelcomeResult => ({ sent: false, reason: "send-failed" }));
-  return { applicationId, welcome };
+  if (kind === "application") reviewApplication(c, { id, status: "approved" }, () => queue(id));
+  else applicationId = setMemberStatus(c, { id, status: "approved" }, queue);
+  if (before.status === "approved") return { applicationId, welcome: { queued: false, reason: "already-approved" } };
+  if (!applicationId) return { applicationId, welcome: { queued: false, reason: "no-application" } };
+  return { applicationId, welcome: welcome ?? { queued: false, reason: "already-approved" } };
 }

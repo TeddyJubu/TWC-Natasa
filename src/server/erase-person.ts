@@ -13,12 +13,13 @@
 // - `eve_*`: admins' own rows; an admin is never erased (it throws), by id or by address.
 // Outside the app: Cal's own record of the events she signed up for, Eve's conversations (ended within 30 days) and
 // the backups (30 days), which the account page names.
+import { rmSync } from "node:fs";
 import { beehiivConfigured } from "./beehiiv.ts";
 import type { DB } from "./db.ts";
 import { tx } from "./db.ts";
 import { enqueueUnsubscribe } from "./outbox.ts";
 import { hasAdminRole } from "./guard.ts";
-import { removeMediaFolder, setMediaFolderAside, type FolderAside } from "./media.ts";
+import { foldersSetAside, removeMediaFolder, setMediaFolderAside, type FolderAside } from "./media.ts";
 
 /**
  * Who to erase: her account, when she has one, and the address everything else is keyed by. An address that was never
@@ -41,6 +42,10 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     // Imported Spotlight answers point at her imported record by its old id, so they go before it.
     mine(`delete from spotlight_answers where legacy_member_id in
       (select legacy_id from legacy_members where user_id = :id or lower(trim(email)) = :address)`);
+    // Decision emails are written to the application's address, which may not be her sign-in one: they go by their topic
+    // (welcome:<application>, decline:application:<application>, decline:member:<her id>; task M-7b), before the applications.
+    mine(`delete from outbox where topic = 'decline:member:' || :id or topic in (select t || a.id from applications a,
+      (select 'welcome:' as t union all select 'decline:application:') where a.user_id = :id or lower(trim(a.email)) = :address)`);
     mine("delete from applications where user_id = :id or lower(trim(email)) = :address");
     mine("delete from legacy_members where user_id = :id or lower(trim(email)) = :address");
     mine("delete from event_waitlist where user_id = :id or lower(trim(email)) = :address");
@@ -78,6 +83,18 @@ export function setUploadsAside(userId: string): FolderAside {
     throw error;
   }
   return { restore, drop: () => { for (const f of done) f.drop(); } };
+}
+
+/**
+ * Deletes the folders set aside whose account is gone: a removal whose own delete failed after its commit leaves
+ * them, and the next removal finishes it. One whose account is still there belongs to a removal still running (or
+ * rolled back and restoring), so it stays.
+ */
+export function dropUploadsSetAside(db: DB): void {
+  const gone = (id: string) => !db.prepare(`select 1 from "user" where id = ?`).get(id);
+  for (const bucket of ["avatars", "feed"] as const) {
+    for (const { path, folder } of foldersSetAside(bucket)) if (gone(folder)) rmSync(path, { recursive: true, force: true });
+  }
 }
 
 /** After the commit: her upload folders (portraits and logos, newsfeed photos). */

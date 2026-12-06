@@ -139,6 +139,12 @@ export const deleteNoteFn = createServerFn({ method: "POST" })
     return serve((c) => m.deleteNote(c, data));
   });
 
+/** Each welcome and decline email's delivery state, by its outbox topic (task M-7b). */
+export const decisionMailsFn = createServerFn().handler(async () => {
+  const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
+  return serve(m.decisionMails);
+});
+
 export const adminActionsFn = createServerFn().handler(async () => {
   const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
   return serve(m.adminActions);
