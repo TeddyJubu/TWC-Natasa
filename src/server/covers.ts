@@ -3,12 +3,12 @@
 // Files live in `${DATA_DIR}/uploads/covers/<sha256 of the source address>`, checked and stripped like an upload.
 // ponytail: a file is kept until evicted, so a different picture at the same address needs a new address to show.
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appOrigin } from "./config.ts";
 import { dataDir } from "./db.ts";
 import { stripMetadata } from "./image-meta.ts";
-import { checkImage, imageType, MAX_FEED_IMAGE_EDGE, notFound, notModified, sniffImage } from "./media.ts";
+import { checkImage, imageResponse, MAX_FEED_IMAGE_EDGE, notFound, notModified } from "./media.ts";
 import { checkRemoteUrl, fetchRemoteImage, RemoteImageError } from "./remote-image.ts";
 
 const UID = /^[\w-]{1,64}$/;
@@ -191,10 +191,7 @@ export async function serveCover(url: URL, requestHeaders: Headers, source: Cove
       ...(cover.unlisted ? { "X-Robots-Tag": "noindex" } : {}),
     };
     if (notModified(requestHeaders, headers.ETag, mtime)) return new Response(null, { status: 304, headers });
-    const bytes = readFileSync(file);
-    const ext = sniffImage(bytes);
-    if (!ext) return notFound();
-    return new Response(new Uint8Array(bytes), { headers: { "Content-Type": imageType(ext), "X-Content-Type-Options": "nosniff", ...headers } });
+    return imageResponse(file, stat, headers) ?? notFound();
   } catch {
     return notFound();
   }

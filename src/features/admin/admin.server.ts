@@ -27,10 +27,14 @@ export type AdminApplication = {
   duplicate: Duplicate | null;
 };
 /**
- * `newsletter`: the `newsletter_subscribers` row for her account (else application) email, null when she isn't on it;
- * `applications`: how many applications are linked to her account or sent from her account email (CRM-038).
+ * `email`: her account's address, the one she signs in with (audit A-27); `applicationEmail`: her newest linked
+ * application's, only when it is another address; `newsletter`: the `newsletter_subscribers` row for her account (else
+ * application) email, null when she isn't on it; `applications`: how many applications are linked to her account or
+ * sent from her account email (CRM-038).
  */
-export type AdminMember = Profile & { email: string | null; newsletter: { consent: 0 | 1 | null } | null; applications: number };
+export type AdminMember = Profile & {
+  email: string | null; applicationEmail: string | null; newsletter: { consent: 0 | 1 | null } | null; applications: number;
+};
 /** An old-site member (legacy_members, 0004) with no account here yet: read-only until she signs up. */
 export type ImportedMember = { id: string; email: string; full_name: string; business: string; neighborhood: string | null; member_since: string | null };
 export type AdminNeighborhood = NeighborhoodRow & { logoUrl: string | null };
@@ -62,19 +66,24 @@ export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   })));
 }
 
-/** Every profile, with the email from her linked application when there is one, and her summary. Sorted by name. */
+/** Every profile, with her account's email (and her linked application's when it differs) and her summary. Sorted by name. */
 export function adminMembers({ db, actor }: Ctx): AdminMember[] {
   requireAdmin(db, actor);
   const profiles = (db.prepare("select * from profiles").all() as Parameters<typeof toProfile>[0][]).map(toProfile);
   const emails = db.prepare("select user_id, email from applications order by created_at desc").all() as { user_id: string | null; email: string }[];
-  const accounts = new Map((db.prepare(`select id, lower(email) as email from "user"`).all() as { id: string; email: string }[]).map((u) => [u.id, u.email]));
+  const accounts = new Map((db.prepare(`select id, email from "user"`).all() as { id: string; email: string }[]).map((u) => [u.id, u.email]));
   const newsletter = new Map((db.prepare("select email, consent from newsletter_subscribers").all() as { email: string; consent: 0 | 1 | null }[])
     .map((n) => [n.email, { consent: n.consent }]));
-  return attachEmails(profiles, emails).map((m) => {
-    const account = accounts.get(m.id);
+  return attachEmails(profiles, emails).map(({ email: applied, ...m }) => {
+    const signsInWith = accounts.get(m.id);
+    const account = signsInWith?.toLowerCase();
     // ponytail: one pass over every application per member (~250 × ~130); index by email if the lists grow.
     const applications = emails.filter((a) => a.user_id === m.id || (account !== undefined && a.email.toLowerCase() === account)).length;
-    return { ...m, newsletter: newsletter.get(account ?? "") ?? newsletter.get(m.email?.toLowerCase() ?? "") ?? null, applications };
+    const applicationEmail = applied && applied.toLowerCase() !== account ? applied : null;
+    return {
+      ...m, email: signsInWith ?? applied, applicationEmail: signsInWith ? applicationEmail : null,
+      newsletter: newsletter.get(account ?? "") ?? newsletter.get(applied?.toLowerCase() ?? "") ?? null, applications,
+    };
   }).sort((a, b) => a.full_name.localeCompare(b.full_name));
 }
 
@@ -95,6 +104,20 @@ export function adminNeighborhoods(c: Ctx): AdminNeighborhood[] {
   requireAdmin(c.db, c.actor);
   const version = Date.now();
   return neighborhoodRows(c).map((row) => ({ ...row, logoUrl: row.logo_path ? `${mediaUrl("neighborhood-logos", row.logo_path)}?v=${version}` : null }));
+}
+
+/** What waits on an admin, by section: the sidebar's badges, counted here instead of from four whole lists (audit A-44). */
+export type AdminCounts = { inbox: number; applications: number; reviews: number; bookings: number };
+
+/** The same rules as the lists' filters: a new message, a pending application not closed as a duplicate (`isWaiting`),
+ *  a new member review, a requested booking. */
+export function adminCounts({ db, actor }: Ctx): AdminCounts {
+  requireAdmin(db, actor);
+  return db.prepare(`select
+    (select count(*) from inbox_messages where status = 'new') as inbox,
+    (select count(*) from applications where status = 'pending' and closed_as is null) as applications,
+    (select count(*) from member_reviews r join profiles p on p.id = r.member_id where r.status = 'new') as reviews,
+    (select count(*) from headshot_bookings where status = 'requested') as bookings`).get() as AdminCounts;
 }
 
 export function adminBookings({ db, actor }: Ctx): AdminBooking[] {
@@ -416,11 +439,12 @@ export function adminCsv(c: Ctx, input: unknown): CsvExport {
   }
   const rows = [
     ...adminMembers(c).map((m) => [
-      m.full_name, m.status, yesNo(m.directory_visible), m.catalogue_number, m.email, m.business, m.neighborhood, m.member_since,
+      m.full_name, m.status, yesNo(m.directory_visible), m.catalogue_number, m.email, m.applicationEmail, m.business, m.neighborhood, m.member_since,
     ]),
-    ...adminImportedMembers(c).map((m) => [m.full_name, "not signed up yet", "No", null, m.email, m.business, m.neighborhood, m.member_since]),
+    ...adminImportedMembers(c).map((m) => [m.full_name, "not signed up yet", "No", null, m.email, null, m.business, m.neighborhood, m.member_since]),
   ];
-  return { filename, csv: toCsv(["Name", "Status", "Listed", "Catalogue", "Email", "Business", "Neighborhood", "Member since"], rows) };
+  // Email is the account's, the address she signs in with (audit A-27); Application email only when hers differs.
+  return { filename, csv: toCsv(["Name", "Status", "Listed", "Catalogue", "Email", "Application email", "Business", "Neighborhood", "Member since"], rows) };
 }
 
 // ---------- Logged actions (migration 0009, CRM-057 / CRM-058): outside-the-app work, not admin_actions ----------
