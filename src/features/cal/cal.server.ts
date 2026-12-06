@@ -1377,7 +1377,7 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
   });
 }
 
-// ---- A guest's confirmation and her own link (migration 0039; audit A-34, task E-15b; owner's answer to question 10) ----
+// ---- A guest's confirmation and her own link (migration 0038; audit A-34, task E-15b; owner's answer to question 10) ----
 
 const manageUrl = (token: string) => `${appUrl()}/rsvp#token=${token}`;
 const GUEST_LINK_GONE = "This link has been used or has expired. Your newest email from us has a fresh one, or ask for one on the event's page.";

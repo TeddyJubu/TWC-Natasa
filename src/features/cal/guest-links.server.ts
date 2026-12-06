@@ -1,4 +1,4 @@
-// Server-only: a guest's link to her own RSVP (migration 0039; audit A-34, task E-15b). Her RSVP otherwise belongs to
+// Server-only: a guest's link to her own RSVP (migration 0038; audit A-34, task E-15b). Her RSVP otherwise belongs to
 // the one browser that sent it; this link, emailed to the address she gave, lets her see and change her answer
 // anywhere. Only the token's SHA-256 is kept (the member links' hashing). A link changes her answer once: using it
 // retires every link she holds for the event, and the change emails her a fresh one. It lasts until the event ends.
