@@ -13,9 +13,10 @@ new.thewomenscollective.club {
 		Permissions-Policy "geolocation=(), microphone=(), camera=(), interest-cohort=()"
 	}
 	header /assets/* Cache-Control "public, max-age=31536000, immutable"
-	# The app checks sizes itself (6 MB uploads); this stops anything far bigger at the door.
+	# The app checks sizes itself (newsfeed posts up to 20 MiB + 64 KiB, MAX_BODY in src/server/edge.ts); this stops
+	# anything bigger at the door.
 	request_body {
-		max_size 8MB
+		max_size 21MiB
 	}
 	reverse_proxy 172.18.0.1:8788
 }

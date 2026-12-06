@@ -73,6 +73,12 @@ describe("smoke-cutover injectionProblems", () => {
     expect(injectionProblems(`<script>${body}</script><script>evil()`, null, KNOWN_HOSTS, [hash])).toHaveLength(1);
   });
 
+  it("passes the apex's coming-soon page as the server has it (deploy/apex-coming-soon/index.html)", () => {
+    const html = readFileSync(`${import.meta.dirname}/../../deploy/apex-coming-soon/index.html`, "utf8");
+    expect(injectionProblems(html, null, [...KNOWN_HOSTS, ...STATIC_HOSTS], STATIC_SCRIPTS)).toEqual([]);
+    expect(injectionProblems(html.replace("</body>", `${injected}</body>`), null, [...KNOWN_HOSTS, ...STATIC_HOSTS], STATIC_SCRIPTS)).toHaveLength(3);
+  });
+
   // The apex's old static pages, from the local legacy snapshot (gitignored, so skipped where it's missing). The
   // snapshot was saved through Cloudflare, so index.html also carries Cloudflare's JS-detections bootstrap
   // (`__CF$cv$params`, a new ray id each request); that one is the edge's, not the page's, and stays flagged.
