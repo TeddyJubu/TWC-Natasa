@@ -24,6 +24,8 @@ export function beforeAccountDelete(db: DB, user: DeletedUser): void {
   db.prepare("delete from legacy_members where user_id = ? or email = lower(?)").run(user.id, user.email);
   // Her own waitlist places cascade; one she joined as a guest with the same email goes too.
   db.prepare("delete from event_waitlist where email = lower(?)").run(user.email);
+  // Mail still waiting for her, and the record of what was sent (the outbox keeps addresses; audit section 4.4).
+  db.prepare("delete from outbox where recipient = lower(trim(?))").run(user.email);
 }
 
 /** After the row is gone: her upload folders (portraits and logos, newsfeed photos). */

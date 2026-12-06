@@ -11,13 +11,16 @@ vi.mock("./email", async (orig) => ({
 }));
 
 import { createAuth } from "./auth.server";
+import { confirmEmail, confirmEmailRequest } from "./confirm-email";
 
 const APP = "https://club.test";
 let db: DB;
 let auth: ReturnType<typeof createAuth>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const linkIn = (text: string) => text.match(/https?:\/\/\S+/)![0];
-const tokenIn = (url: string) => new URL(url).searchParams.get("token") ?? new URL(url).pathname.split("/").pop()!;
+const tokenIn = (url: string) => new URLSearchParams(new URL(url).hash.slice(1)).get("token") ?? new URL(url).searchParams.get("token") ?? new URL(url).pathname.split("/").pop()!;
+// What /confirm-email sends: the emailed token and the password typed there (confirm-email.ts, audit A-09).
+const confirm = (link: string, password = "correct horse") => confirmEmail(auth, tokenIn(link), { password });
 const row = <T,>(sql: string, ...args: string[]) => db.prepare(sql).get(...args) as T;
 
 // Rate limits count per IP across the run, so each test signs in from its own address.
@@ -52,7 +55,7 @@ describe("email + password", () => {
     expect(row(`select full_name, status from profiles where id = ?`, id)).toEqual({ full_name: "Rosa Diaz", status: "pending" });
     expect(row(`select role from user_roles where user_id = ?`, id)).toEqual({ role: "member" });
     expect(sent).toHaveLength(1);
-    expect(linkIn(sent[0].text).startsWith(`${APP}/api/auth/verify-email?token=`)).toBe(true);
+    expect(linkIn(sent[0].text).startsWith(`${APP}/confirm-email#token=`)).toBe(true);
   });
 
   it("cuts a name longer than the profile holds instead of failing the sign-up", async () => {
@@ -64,7 +67,7 @@ describe("email + password", () => {
   it("requires the email to be verified before signing in, then sets an httpOnly session cookie", async () => {
     await signUp("rosa@x.test");
     expect((await signIn("rosa@x.test", "correct horse")).status).toBe(403);
-    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    await confirm(linkIn(sent[0].text));
     const res = await signIn("rosa@x.test", "correct horse");
     expect(res.status).toBe(200);
     const cookie = res.headers.get("set-cookie") ?? "";
@@ -85,7 +88,7 @@ describe("email + password", () => {
     db.prepare(`insert into applications (email, full_name, status) values ('ROSA@x.test', 'Rosa', 'approved')`).run();
     const id = await signUp("rosa@x.test");
     expect(row<{ user_id: string | null }>(`select user_id from applications`).user_id).toBeNull();
-    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    await confirm(linkIn(sent[0].text));
     expect(row<{ user_id: string }>(`select user_id from applications`).user_id).toBe(id);
     expect(row<{ status: string; n: number | null }>(`select status, catalogue_number as n from profiles where id = ?`, id))
       .toEqual({ status: "approved", n: 11 });
@@ -93,7 +96,7 @@ describe("email + password", () => {
 
   it("signing in gives a verified account an application that was approved after she confirmed her email", async () => {
     const id = await signUp("rosa@x.test");
-    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    await confirm(linkIn(sent[0].text));
     db.prepare(`insert into applications (email, full_name, status) values ('Rosa@x.test', 'Rosa', 'approved')`).run();
     expect(row<{ status: string }>(`select status from profiles where id = ?`, id).status).toBe("pending");
 
@@ -104,7 +107,7 @@ describe("email + password", () => {
 
   it("a claim that fails never fails the sign-in, and logs no address", async () => {
     await signUp("rosa@x.test");
-    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    await confirm(linkIn(sent[0].text));
     db.exec("drop table legacy_members");
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -118,21 +121,21 @@ describe("email + password", () => {
   });
 
 
-  it("lands every confirmation link on /verified, and a bad one there with ?error=", async () => {
-    await signUp("rosa@x.test");
+  it("lands every confirmation link on /confirm-email, its token in the fragment; a link from before opens it and verifies nothing", async () => {
+    const id = await signUp("rosa@x.test");
     await signIn("rosa@x.test", "correct horse"); // unverified: a second link, sent by sign-in
-    expect(sent.map((m) => new URL(linkIn(m.text)).searchParams.get("callbackURL"))).toEqual(["/verified", "/verified"]);
-    const bad = await auth.handler(new Request(`${APP}/api/auth/verify-email?token=nope&callbackURL=%2Fverified`));
-    expect(bad.status).toBe(302);
-    expect(bad.headers.get("location")).toBe("/verified?error=INVALID_TOKEN");
-    const good = await auth.handler(new Request(linkIn(sent[1].text)));
-    expect(good.headers.get("location")).toBe("/verified");
-    expect(good.headers.get("set-cookie")).toMatch(/session_token=/);
+    expect(sent.map((m) => new URL(linkIn(m.text))).map((u) => `${u.origin}${u.pathname}${u.search}`)).toEqual([`${APP}/confirm-email`, `${APP}/confirm-email`]);
+    const token = tokenIn(linkIn(sent[1].text));
+    const old = await auth.handler(new Request(`${APP}/api/auth/verify-email?token=${token}&callbackURL=%2Fverified`));
+    expect(old.status).toBe(302);
+    expect(old.headers.get("location")).toBe(`${APP}/confirm-email#token=${token}`);
+    expect(old.headers.get("set-cookie") ?? "").not.toMatch(/session_token=/);
+    expect(row(`select emailVerified from "user" where id = ?`, id)).toEqual({ emailVerified: 0 });
   });
 
   it("resets a password through an emailed link at APP_URL", async () => {
     await signUp("rosa@x.test");
-    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    await confirm(linkIn(sent[0].text));
     await auth.api.requestPasswordReset({ body: { email: "rosa@x.test", redirectTo: "/reset-password" } });
     const link = linkIn(sent[1].text);
     expect(link.startsWith(`${APP}/api/auth/reset-password/`)).toBe(true);
@@ -248,10 +251,133 @@ describe("rate-limit buckets behind Cloudflare → Caddy", () => {
   });
 });
 
+describe("confirming an address takes its password (audit A-09)", () => {
+  const verified = (id: string) => row<{ emailVerified: number }>(`select emailVerified from "user" where id = ?`, id).emailVerified;
+  const status = (id: string) => row<{ status: string }>(`select status from profiles where id = ?`, id).status;
+
+  // B's reproduction: a stranger signs up first with an approved applicant's address and her own password.
+  async function squatted() {
+    db.prepare(`insert into applications (email, full_name, status) values ('rosa@x.test', 'Rosa', 'approved')`).run();
+    const id = await signUp("rosa@x.test", "Not Rosa", "stranger's password");
+    return { id, link: linkIn(sent[0].text) };
+  }
+
+  it("the member's click alone verifies nothing: the stranger's password doesn't sign in and the account stays pending", async () => {
+    const { id, link } = await squatted();
+    await expect(auth.api.verifyEmail({ query: { token: tokenIn(link) } })).rejects.toThrow();
+    await expect(confirm(link, "rosa's own password")).rejects.toMatchObject({ status: 401, code: "WRONG_PASSWORD" });
+    expect(verified(id)).toBe(0);
+    expect(status(id)).toBe("pending");
+    expect((await signIn("rosa@x.test", "stranger's password")).status).toBe(403);
+  });
+
+  it("\"I don't know it\" sends a reset; once she saves a password she is verified, approved and signs in, with no third email", async () => {
+    const { id, link } = await squatted();
+    expect(await confirmEmail(auth, tokenIn(link), { forgot: true })).toEqual({ status: "reset", cookies: [] });
+    expect(verified(id)).toBe(0);
+    expect(sent.map((m) => [m.to, m.subject])).toEqual([["rosa@x.test", "Confirm your email"], ["rosa@x.test", "Reset your password"]]);
+    // As the reset page sends it: the answer itself signs her in.
+    const reset = await auth.handler(new Request(`${APP}/api/auth/reset-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: APP, "cf-connecting-ip": `203.0.113.${testIp}` },
+      body: JSON.stringify({ newPassword: "rosa's own password", token: tokenIn(linkIn(sent[1].text)) }),
+    }));
+    expect(reset.status).toBe(200);
+    expect(reset.headers.getSetCookie().join("; ")).toMatch(/session_token=/);
+    expect(verified(id)).toBe(1);
+    expect(status(id)).toBe("approved");
+    expect((await signIn("rosa@x.test", "rosa's own password")).status).toBe(200);
+    expect((await signIn("rosa@x.test", "stranger's password")).status).toBe(401);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("the password chosen at sign-up confirms and signs her in; the link again changes nothing", async () => {
+    const id = await signUp("rosa@x.test");
+    const first = await confirm(linkIn(sent[0].text));
+    expect(first.status).toBe("confirmed");
+    expect(first.cookies.join("; ")).toMatch(/session_token=/);
+    expect(verified(id)).toBe(1);
+    expect(await confirm(linkIn(sent[0].text), "anything")).toEqual({ status: "already", cookies: [] });
+  });
+
+  it("a reset of an address already confirmed signs no one in: she logs in with the new password", async () => {
+    await signUp("rosa@x.test");
+    await confirm(linkIn(sent[0].text));
+    await auth.api.requestPasswordReset({ body: { email: "rosa@x.test", redirectTo: "/reset-password" } });
+    const reset = await auth.handler(new Request(`${APP}/api/auth/reset-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: APP, "cf-connecting-ip": `203.0.113.${testIp}` },
+      body: JSON.stringify({ newPassword: "a new password", token: tokenIn(linkIn(sent[1].text)) }),
+    }));
+    expect(reset.status).toBe(200);
+    expect(reset.headers.getSetCookie().join("; ")).not.toMatch(/session_token=[^;]/);
+  });
+
+  it("a reset that lands between the password check and the session leaves no session from the old password", async () => {
+    const id = await signUp("rosa@x.test");
+    const ctx = await auth.$context;
+    const verify = ctx.password.verify;
+    // The reset finishes while the typed password is being checked.
+    ctx.password.verify = async (input) => {
+      const ok = await verify(input);
+      db.prepare("update account set password = 'replaced by a reset' where userId = ? and providerId = 'credential'").run(id);
+      return ok;
+    };
+    try {
+      await expect(confirm(linkIn(sent[0].text))).rejects.toMatchObject({ status: 409, code: "PASSWORD_CHANGED" });
+    } finally {
+      ctx.password.verify = verify;
+    }
+    expect(row(`select count(*) as n from session where userId = ?`, id)).toEqual({ n: 0 });
+  });
+
+  it("a wrong password counts against the account's sign-in ceiling", async () => {
+    await signUp("rosa@x.test");
+    const link = linkIn(sent[0].text);
+    for (let i = 0; i < 10; i++) await expect(confirm(link, "wrong password")).rejects.toMatchObject({ code: "WRONG_PASSWORD" });
+    await expect(confirm(link)).rejects.toMatchObject({ status: 429, code: "TOO_MANY_ATTEMPTS" });
+  }, 60_000); // every attempt hashes a password
+
+  it("POST /api/confirm-email answers { status } with the session cookie, or { error, code }", async () => {
+    await signUp("rosa@x.test");
+    const token = tokenIn(linkIn(sent[0].text));
+    const post = (body: object) => {
+      const text = JSON.stringify(body);
+      return confirmEmailRequest(auth, new Request(`${APP}/api/confirm-email`, { method: "POST", body: text,
+        headers: { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(text)), "cf-connecting-ip": `203.0.113.${testIp}` } }));
+    };
+    const answer = async (res: Response) => [res.status, await res.json()];
+    expect(await answer(await post({ token }))).toEqual([400, { error: "Enter your password.", code: "PASSWORD_REQUIRED" }]);
+    expect(await answer(await post({ token: "nope", password: "correct horse" }))).toEqual([400, { error: "This confirmation link isn’t valid.", code: "INVALID_TOKEN" }]);
+    expect(await answer(await post({ token, password: "wrong password" }))).toMatchObject([401, { code: "WRONG_PASSWORD" }]);
+    const ok = await post({ token, password: "correct horse" });
+    expect(await answer(ok.clone())).toEqual([200, { status: "confirmed" }]);
+    expect(ok.headers.get("cache-control")).toBe("no-store");
+    expect(ok.headers.getSetCookie().join("; ")).toMatch(/session_token=/);
+  });
+
+  it("POST /api/confirm-email: 10 password tries per client IP per 10 minutes, and \"I don't know it\" stays open after them", async () => {
+    await signUp("rosa@x.test");
+    const token = tokenIn(linkIn(sent[0].text));
+    const post = (body: object, ip: string) => {
+      const text = JSON.stringify(body);
+      return confirmEmailRequest(auth, new Request(`${APP}/api/confirm-email`, { method: "POST", body: text,
+        headers: { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(text)), "cf-connecting-ip": ip } }));
+    };
+    const burst = `198.51.100.${testIp}`;
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await post({ token: "nope", password: "x" }, burst)).status);
+    expect(statuses).toEqual([...Array(10).fill(400), 429]);
+    expect((await post({ token: "nope", password: "x" }, `198.51.100.${testIp + 100}`)).status).toBe(400);
+    const reset = await post({ token, forgot: true }, burst);
+    expect([reset.status, await reset.json()]).toEqual([200, { status: "reset" }]);
+  });
+});
+
 describe("failed sign-ins per account (audit A-05, migration 0029)", () => {
   it("refuses an account after 10 wrong passwords from any addresses, the right one too, until 15 minutes have passed", async () => {
     await signUp("rosa@x.test");
-    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    await confirm(linkIn(sent[0].text));
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       for (let i = 0; i < 10; i++) expect((await signIn("rosa@x.test", "wrong password", `192.0.2.${i + 1}`)).status).toBe(401);
@@ -276,7 +402,7 @@ describe("failed sign-ins per account (audit A-05, migration 0029)", () => {
 
   it("holds concurrent wrong passwords to the ceiling: they can't all pass the check before one is counted", async () => {
     await signUp("rosa@x.test");
-    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    await confirm(linkIn(sent[0].text));
     const statuses = await Promise.all(Array.from({ length: 15 }, (_, i) => signIn("rosa@x.test", "wrong password", `192.0.2.${100 + i}`).then((r) => r.status)));
     expect(statuses.filter((s) => s === 401)).toHaveLength(10);
     expect(statuses.filter((s) => s === 429)).toHaveLength(5);
@@ -284,7 +410,7 @@ describe("failed sign-ins per account (audit A-05, migration 0029)", () => {
 
   it("a password reset ends the lockout: the new password signs her in at once", async () => {
     await signUp("rosa@x.test");
-    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent[0].text)) } });
+    await confirm(linkIn(sent[0].text));
     for (let i = 0; i < 10; i++) await signIn("rosa@x.test", "wrong password", `192.0.2.${150 + i}`);
     expect((await signIn("rosa@x.test", "correct horse", "192.0.2.170")).status).toBe(429);
     await auth.api.requestPasswordReset({ body: { email: "rosa@x.test", redirectTo: "/reset-password" } });
@@ -341,7 +467,7 @@ describe("delete my account (POST /api/auth/delete-user)", () => {
 
   async function signedIn(email: string) {
     const id = await signUp(email);
-    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent.at(-1)!.text)) } });
+    await confirm(linkIn(sent.at(-1)!.text));
     const res = await signIn(email, "correct horse");
     const cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
     return { id, cookie };
@@ -473,7 +599,7 @@ describe("delete my account (POST /api/auth/delete-user)", () => {
 describe("account settings: password, and no self-serve email change", () => {
   async function signedIn(email: string, ip = `203.0.113.${testIp}`) {
     await signUp(email);
-    await auth.api.verifyEmail({ query: { token: tokenIn(linkIn(sent.at(-1)!.text)) } });
+    await confirm(linkIn(sent.at(-1)!.text));
     const res = await signIn(email, "correct horse", ip);
     return res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
   }

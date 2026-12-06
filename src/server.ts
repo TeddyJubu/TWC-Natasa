@@ -4,6 +4,7 @@ import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { authSecret, checkProductionEnv } from "@/server/secret";
 import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
+import { startOutbox } from "@/server/outbox";
 
 // Also in front of everything: the assistant's tools route answers this machine only.
 export { hostOnly } from "@/server/host-only";
@@ -16,5 +17,7 @@ export { MAX_BODY, bodyLimit, compressResponse, tooLargeResponse, withBodyLimit,
 authSecret();
 checkProductionEnv();
 checkDemoBeforeLaunch(getDb());
+// The one outbox worker of this process (audit section 4.4): what is due goes out, a restart's unfinished send is taken back.
+startOutbox(getDb());
 
 export default createServerEntry({ fetch: (request) => handler.fetch(request) });

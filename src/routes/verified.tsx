@@ -7,8 +7,8 @@ import { AuthFrame, authAlert, authCard, authEyebrow, authH, slink } from "@/app
 import { Icon } from "@/app/layout/twc";
 import { viewerQuery } from "@/features/members/queries";
 
-// Where every email-confirmation link lands (auth.server.ts sets the link's callbackURL). Better Auth verifies the
-// token, signs her in and redirects here; a bad link comes back with ?error=TOKEN_EXPIRED|INVALID_TOKEN|….
+// Where /confirm-email goes once her password has confirmed the address and signed her in; a bad or expired link
+// comes here with ?error=TOKEN_EXPIRED|INVALID_TOKEN, for a fresh one.
 export const Route = createFileRoute("/verified")({
   validateSearch: (search: Record<string, unknown>): { error?: string } =>
     ({ error: typeof search.error === "string" && search.error ? search.error : undefined }), // undefined, not left out (A-43)
@@ -40,7 +40,7 @@ function Verified() {
 }
 
 function Confirmed() {
-  // Better Auth signed her in on the way here; /account sends anyone without a session to sign in.
+  // /confirm-email signed her in on the way here; /account sends anyone without a session to sign in.
   // Verifying can link an application that was already declined (user_verified, 0001), so don't promise entry.
   const viewer = useQuery(viewerQuery);
   const declined = viewer.data?.declined === true;

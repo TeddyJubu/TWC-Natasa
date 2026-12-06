@@ -80,6 +80,22 @@ describe("/auth", () => {
     },
   );
 
+  it("moves focus to the message after a failed sign-in, each time, so a keyboard user is never left on the page", async () => {
+    auth.signIn.email.mockResolvedValue({ data: null, error: { message: "Invalid email or password", status: 401 } });
+    renderWithQueries(<Page />);
+    fill(/email/i, "a@x.test");
+    fill(/password/i, "wrongpass");
+    const button = screen.getByRole("button", { name: /^log in$/i });
+    button.focus();
+    fireEvent.submit(button.closest("form")!);
+    const alert = await screen.findByRole("alert");
+    await vi.waitFor(() => expect(document.activeElement).toBe(alert));
+    button.focus();
+    fireEvent.submit(button.closest("form")!);
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("alert")));
+    expect(auth.signIn.email).toHaveBeenCalledTimes(2);
+  });
+
   it("signs in, announces it to the app and opens /account", async () => {
     auth.signIn.email.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
     renderWithQueries(<Page />);

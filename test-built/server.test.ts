@@ -6,6 +6,7 @@
 // Run with `bun run test:built`, after `bun run build`. It is not part of `bun run test`, which runs before the
 // build (in CI and in the server's deploy gate) and would meet no build or a stale one.
 import { existsSync, readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -105,6 +106,30 @@ describe("the built server", () => {
     expectSecurityHeaders(response);
   });
 
+  it("answers the outbox's deep check with its status only, never stored (S-14)", async () => {
+    const response = await request(server, "/status/mail");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.text()).toBe("ok");
+    expectSecurityHeaders(response);
+    // A mail left unsent for an hour (written straight into this server's database): the check says so, and only that.
+    const db = new DatabaseSync(join(server.dataDir, "twc.db"));
+    const hourAgo = Date.now() - 60 * 60_000;
+    const { id } = db.prepare(
+      "insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', 'stuck@x.test', 'S', 'B', ?, ?, ?) returning id",
+    ).get(Date.now() + 86_400_000, hourAgo, hourAgo) as { id: number };
+    try {
+      const stuck = await request(server, "/status/mail");
+      expect(stuck.status).toBe(503);
+      expect(stuck.headers.get("cache-control")).toBe("no-store");
+      expect(await stuck.text()).toBe("stuck");
+    } finally {
+      db.prepare("delete from outbox where id = ?").run(id);
+      db.close();
+    }
+    expect((await request(server, "/status/mail")).status).toBe(200);
+  });
+
   it("serves a static text file as UTF-8 with the security headers", async () => {
     const response = await request(server, "/robots.txt");
     expect(response.status).toBe(200);
@@ -147,7 +172,9 @@ describe("the built server", () => {
       const response = await request(server, path);
       expect(response.status, path).toBe(404);
       expectSecurityHeaders(response);
-      expect(await response.text(), path).not.toContain("Application form specimen");
+      const html = await response.text();
+      expect(html, path).not.toContain("Application form specimen");
+      expect(html.match(/<title>([^<]*)<\/title>/)?.[1], path).toBe("Page not found — The Women’s Collective");
     }
   });
 
@@ -378,6 +405,7 @@ describe("the built server behind the preview PIN", () => {
 
   it("leaves the health check, the form pages, their assets, sign-in and the forms' own functions open", async () => {
     expect((await request(server, "/healthz")).status).toBe(200);
+    expect((await request(server, "/status/mail")).status).toBe(200); // the outbox's deep check, for an outside monitor (S-14)
     const join = await request(server, "/join");
     expect(join.status).toBe(200);
     const asset = assetOf(await join.text());
