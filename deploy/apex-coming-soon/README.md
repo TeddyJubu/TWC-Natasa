@@ -15,7 +15,7 @@ byte for byte, and a change to the page is made on the server first and copied b
 | `archivo-latin-wdth-normal.woff2` | Archivo variable, latin subset, wght 100–900 and wdth 62–125 (`@fontsource-variable/archivo` 5.3.0) | `/opt/nbwc/site/archivo-latin-wdth-normal.woff2` |
 | `archivo-OFL.txt` | Archivo's SIL Open Font License, which goes with the font file here | not installed (the server's `fonts-OFL.txt` covers the fonts it serves) |
 
-Only the two installed files are in `deploy/installed-files`. The rest of what the page loads lives only on the server,
+Only the two installed apex files are listed in `deploy/installed-files`. The rest of what the page loads lives only on the server,
 next to `index.html` in `/opt/nbwc/site/`, and is not in this repository: `site.css`, `site.js`, the Instrument Serif
 and IBM Plex Mono fonts with `fonts-OFL.txt`, `the-womens-collective-club-lockup-ink.webp`, the favicons,
 `robots.txt`, `sitemap.xml`, `constellations/` and `assets/`.
