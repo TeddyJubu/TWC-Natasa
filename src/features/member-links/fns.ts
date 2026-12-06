@@ -33,6 +33,11 @@ export const adminReviewsFn = createServerFn().handler(async () => {
   return serve(m.adminReviews);
 });
 
+export const memberReviewHistoryFn = createServerFn().handler(async () => {
+  const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./member-links.server")]);
+  return serve(m.memberReviewHistory);
+});
+
 export const markReviewDoneFn = createServerFn({ method: "POST" })
   .validator(pass<{ id: string }>)
   .handler(async ({ data }) => {

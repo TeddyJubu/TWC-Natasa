@@ -27,7 +27,14 @@ without them.
     the server's store actually deletes is checked after deploy (README "Limits and retention"); confirm it before the
     policy states it as fact. Anthropic's own retention is Anthropic's.
   The policy must name the operator (legal entity), a privacy contact, retention periods, members' rights and how
-  to use them, and every processor above.
+  to use them, and every processor above. What deleting an account does (owner's answer to question 36, audit A-22;
+  `erasePerson` in `src/server/erase-person.ts`): everything the app keeps by her account or her address goes at
+  once, except the admins' log of their own actions (an id, never her name or address) and failed sign-in counts
+  (pseudonymised: an unsalted hash of the address, which anyone holding the address can match; gone within the
+  hour); the nightly backups keep it up to 30 days; Eve's conversations end within 30 days; Cal keeps its record of the
+  events she signed up for; the newsletter is unsubscribed separately until task M-8b does it with the deletion; an
+  account never confirmed is removed after 30 days. The account page's confirm step says the same, and the policy
+  must not promise more.
 - **Terms of membership** — what members agree to: membership, the account, the directory, what they post (the
   newsfeed), events, leaving, liability and governing law (an attorney should write liability and venue).
 - **Code of conduct** — what members expect of each other, the directory rule (not a mailing list), and how to

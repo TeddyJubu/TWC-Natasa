@@ -121,7 +121,7 @@ describe("_admin guard", () => {
 });
 
 const FETCH = Symbol("fetch");
-type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts" | "decision-mails";
+type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "review-history" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts" | "decision-mails";
 /** The sidebar's counts (adminCountsFn, audit A-44) as the server would give them for these lists: the server's own
  *  rule is tested in admin.server.test.ts; a list left to fetch counts nothing here. */
 const countsOf = (d: Record<string, unknown>) => {
@@ -139,9 +139,10 @@ const formsState = [
 ];
 /** Seeds every admin read (empty lists, plus `members`) unless overridden; FETCH leaves that read to the queued fake results. */
 function renderAdmin(over: Partial<Record<AdminKey, unknown>> = {}, extra: [unknown[], unknown][] = [], Component: React.ComponentType = AllPanels) {
-  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, counts: undefined, ...over };
+  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, counts: undefined, ...over };
   if (data.counts === undefined) data.counts = countsOf(data);
-  const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [["admin", k], v] as [unknown[], unknown]);
+  // "review-history" is the members' review history, read under ["admin", "reviews", "history"].
+  const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [k === "review-history" ? ["admin", "reviews", "history"] : ["admin", k], v] as [unknown[], unknown]);
   return renderWithQueries(<Component />, [...seed, ...extra]);
 }
 const renderForms = (over: Partial<Record<AdminKey, unknown>> = {}) => renderAdmin(over, [], FormsPage);
@@ -640,6 +641,25 @@ describe("/admin", () => {
       renderAdmin({ members: [member("u1", "Rosa Diaz", { newsletter: { consent: 1 }, applications: 2, member_since: "2025-03-04T12:00:00Z" })] });
       const summary = within(card("All members")).getByRole("list", { name: "Summary for Rosa Diaz" });
       expect(within(summary).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Newsletter (consented)", "2 applications", "Member since Mar 4, 2025"]);
+    });
+
+    it("a member's Details keep her reviews, handled ones included, with what she answered (audit A-29)", () => {
+      const answers = { full_name: "Rosa D.", email: "rosa@x.test", membership: "contact_me", correction_requests: ["req_info_correction"], other_note: "" };
+      renderAdmin({ "review-history": { u1: [
+        { id: "r2", member_id: "u1", full_name: "Rosa Diaz", created_at: "2026-11-20T10:00:00Z", status: "new", handled_at: null, answers },
+        { id: "r1", member_id: "u1", full_name: "Rosa Diaz", created_at: "2026-11-09T15:00:00Z", status: "done", handled_at: "2026-11-10T09:00:00Z", answers },
+      ] } });
+      const past = within(card("All members")).getByRole("region", { name: "Member reviews from Rosa Diaz" });
+      const items = [...past.querySelectorAll("details")];
+      expect(items.map((d) => d.querySelector("summary")!.textContent)).toEqual(["Sent Nov 20, 2026 · Waiting", "Sent Nov 9, 2026 · Handled Nov 10, 2026"]);
+      expect(items[1]!.textContent).toMatch(/Information correction/);
+      expect(within(card("All members")).getByRole("region", { name: "Member reviews from Natasa Admin" }).textContent).toMatch(/No review answered yet\./);
+    });
+
+    it("says no review was answered only once her reviews have loaded", () => {
+      fake.results = [new Promise(() => undefined)];
+      renderAdmin({ "review-history": FETCH });
+      expect(within(card("All members")).getByRole("region", { name: "Member reviews from Rosa Diaz" }).textContent).not.toMatch(/No review answered yet/);
     });
 
     it("lists who did what, newest first, and names removed people plainly", () => {
