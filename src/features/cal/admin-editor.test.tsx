@@ -429,6 +429,25 @@ describe("unsaved changes (audit A-48)", () => {
     expect(sent(1)).toMatchObject({ uid: "evt1", version: 1, event: { location: "The bakery", slug: "supper-club" } });
   });
 
+  it("leave a new event's untouched web address the one its first save made, whatever else was typed during it", async () => {
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    let answer!: (value: AdminCalEvent) => void;
+    save.mockReturnValueOnce(new Promise<AdminCalEvent>((r) => { answer = r; }));
+    renderWithQueries(<EventEditorForm />);
+    fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Supper" } });
+    fireEvent.change(screen.getByLabelText(/^Starts/), { target: { value: "2030-03-01T19:00" } });
+    fireEvent.change(screen.getByLabelText(/^Ends/), { target: { value: "2030-03-01T21:00" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Late supper" } });
+    answer({ ...event, slug: "supper", title: "Supper", version: 1 });
+    await waitFor(() => expect(screen.getByText("Saved")).toBeTruthy());
+    save.mockResolvedValueOnce({ ...event, slug: "supper", title: "Late supper", version: 2 });
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(sent(1)).toMatchObject({ uid: "evt1", event: { title: "Late supper", slug: "supper" } });
+  });
+
   it("are dropped with the draft when the admin loads the latest copy", async () => {
     list.mockResolvedValue({ events: [], total: 0, categories: [] });
     function Reload() {

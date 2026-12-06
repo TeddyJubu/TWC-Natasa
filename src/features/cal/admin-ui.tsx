@@ -245,6 +245,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
   const [edited, setEdited] = React.useState(false);
   const edits = React.useRef(0);
   const sentAt = React.useRef(0);
+  const sentD = React.useRef(d);
   // A new event once its first save created it: a later save here (after Stay, when it was saved with typing still
   // unsaved) changes that event instead of creating another.
   const created = React.useRef<AdminCalEvent | null>(null);
@@ -270,9 +271,15 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       const caughtUp = edits.current === sentAt.current;
       if (caughtUp) setEdited(false);
       await invalidateCal(queryClient);
-      // What was kept: a pasted link loses its query, and a web address is tidied (or stays, when left blank). Not over
-      // what was typed while the save was on its way, which is still unsaved.
-      if (caughtUp) setD((v) => ({ ...v, slug: saved.slug, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
+      // What was kept: a pasted link loses its query, and a web address is tidied (or stays, when left blank). Each one
+      // only where it is still what was sent: what was typed there while the save was on its way is still unsaved.
+      const kept = (now: string, was: string, stored: string) => (now === was ? stored : now);
+      setD((v) => ({
+        ...v,
+        slug: kept(v.slug, sentD.current.slug, saved.slug),
+        rsvpUrl: kept(v.rsvpUrl, sentD.current.rsvpUrl, saved.rsvp?.url ?? ""),
+        lumaId: kept(v.lumaId, sentD.current.lumaId, saved.rsvp?.lumaId ?? ""),
+      }));
       toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved");
       // Saved: the new event's page is where its details are now, so nothing is left to ask about.
       if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid }, ignoreBlocker: caughtUp });
@@ -312,6 +319,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     if (!checked.ok) return setErrors(checked.errors);
     setErrors({});
     sentAt.current = edits.current;
+    sentD.current = d;
     return save.mutate(checked.value);
   };
   const text = (key: "title" | "slug" | "coverImageUrl" | "location" | "rsvpUrl" | "lumaId", label: string, hint?: string, required?: boolean) => (
