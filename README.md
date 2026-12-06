@@ -224,8 +224,9 @@ The deploy and backup scripts and their units are tracked in `deploy/twc-natasa/
 through the repo and is then installed by hand (Backup → Install). `src/app/deploy-scripts.test.ts` runs them against
 fixtures with a fake `curl` and `rclone`, and the deploy's whole run (gate, retry, snapshot, rehearsal, assets, switch,
 restart, smoke, switch back) with a fake `git`, `bun`, `node` and `systemctl` and every path pointed into a
-scratch folder by its `TWC_*` settings. The app's unit is tracked too (`deploy/twc-natasa/twc-natasa.service`); its
-memory drop-in `90-vps-budget.conf` is still only on the server.
+scratch folder by its `TWC_*` settings. The app's unit is tracked too (`deploy/twc-natasa/twc-natasa.service`), with its drop-ins, and
+`deploy/installed-files` lists every file the server installs (Drift check, below). Rebuilding the server from the
+repository and the off-site backup, in order: `docs/REBUILD.md`.
 
 Layout on the VPS:
 
