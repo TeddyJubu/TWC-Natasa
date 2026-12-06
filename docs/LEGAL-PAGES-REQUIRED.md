@@ -32,7 +32,8 @@ without them.
   once, except the admins' log of their own actions (an id, never her name or address) and failed sign-in counts
   (pseudonymised: an unsalted hash of the address, which anyone holding the address can match; gone within the
   hour); the nightly backups keep it up to 30 days; Eve's conversations end within 30 days; Cal keeps its record of the
-  events she signed up for; the newsletter is unsubscribed separately until task M-8b does it with the deletion; an
+  events she signed up for; her subscription at Beehiiv is deleted with it (queued with the deletion and retried until Beehiiv answers; task
+  M-8b); an
   account never confirmed is removed after 30 days. The account page's confirm step says the same, and the policy
   must not promise more.
 - **Terms of membership** — what members agree to: membership, the account, the directory, what they post (the

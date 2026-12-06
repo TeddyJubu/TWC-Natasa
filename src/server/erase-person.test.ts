@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { openDb, type DB } from "./db";
 import { erasePerson } from "./erase-person";
+import { runOutbox } from "./outbox";
 
 /** Tables erasePerson empties of her: each is seeded with a row of hers below, and none is left after. */
 const ERASED = [
@@ -12,10 +13,10 @@ const ERASED = [
   "applications", "admin_notes", "logged_actions", "logged_action_events", "legacy_members", "spotlight_answers",
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
+  "newsletter_subscribers",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
-  newsletter_subscribers: "until the newsletter step unsubscribes her at Beehiiv too (M-8b)",
   admin_actions: "the admins' record, ids only (A-67)",
   audit_log: "the admins' record, ids only (A-67)",
   failed_attempts: "hashes, never the address, gone with their window",
@@ -105,6 +106,9 @@ function holding(marks: Marks): Record<string, number> {
   return found;
 }
 
+/** The outbox's queued Beehiiv deletion done (M-8b): until then her claim and that row hold her address. */
+const finish = () => runOutbox(db, { send: async () => ({ sent: true }), subscribe: async () => ({ sent: true }), unsubscribe: async () => ({ sent: true }), production: true });
+
 beforeEach(() => {
   db = openDb(":memory:");
   db.prepare(`insert into events (title, location, neighborhood, starts_at) values ('E', 'L', (select name from neighborhoods limit 1), ?)`).run(AT);
@@ -118,7 +122,7 @@ describe("erasePerson", () => {
     expect([...listed].filter((t) => !tables().includes(t)).sort()).toEqual([]);
   });
 
-  it("leaves her in no table but the kept ones, and leaves everyone else as she was", () => {
+  it("leaves her in no table but the kept ones once Beehiiv has deleted her, and leaves everyone else as she was", async () => {
     const rosa = seed(ROSA, "rosa@x.test", "old-rosa");
     const lena = seed(LENA, "lena@x.test", "old-lena");
     const before = holding(rosa);
@@ -127,15 +131,17 @@ describe("erasePerson", () => {
     const others = holding(lena);
 
     erasePerson(db, { userId: ROSA, email: " Rosa@X.test " });
+    // Until Beehiiv answers, the queued deletion and her claim are all that hold her address.
+    expect(Object.keys(holding(rosa)).filter((t) => !(t in KEPT)).sort()).toEqual(["newsletter_subscribers", "outbox"]);
+    await finish();
 
     const after = holding(rosa);
     expect(Object.keys(after).filter((t) => !(t in KEPT)).sort()).toEqual([]);
-    expect(after.newsletter_subscribers).toBe(1);
     expect(holding(lena)).toEqual(others);
     expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
   });
 
-  it("by address alone, with no account, erases what her address holds and leaves every account alone", () => {
+  it("by address alone, with no account, erases what her address holds and leaves every account alone", async () => {
     const lena = seed(LENA, "lena@x.test", "old-lena");
     const others = holding(lena);
     const rosa = seedAddress("rosa@x.test", "old-rosa");
@@ -144,7 +150,8 @@ describe("erasePerson", () => {
       "legacy_members", "newsletter_subscribers", "outbox", "spotlight_answers",
     ]);
     erasePerson(db, { userId: null, email: "Rosa@x.test" });
-    expect(holding(rosa)).toEqual({ newsletter_subscribers: 1 });
+    await finish();
+    expect(holding(rosa)).toEqual({});
     expect(holding(lena)).toEqual(others);
   });
 
@@ -177,10 +184,11 @@ describe("erasePerson", () => {
     expect(holding(rosa)).toEqual(before);
   });
 
-  it("by address alone, an account with her address is hers and goes too", () => {
+  it("by address alone, an account with her address is hers and goes too", async () => {
     const rosa = seed(ROSA, "rosa@x.test", "old-rosa");
     seed(LENA, "lena@x.test", "old-lena");
     erasePerson(db, { userId: null, email: "rosa@x.test" });
+    await finish();
     expect(Object.keys(holding(rosa)).filter((t) => !(t in KEPT))).toEqual([]);
   });
 

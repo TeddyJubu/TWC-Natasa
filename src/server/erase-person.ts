@@ -6,16 +6,17 @@
 // are files, removed after the commit (`eraseUploads`).
 //
 // Kept, each for its reason (`KEPT` in erase-person.test.ts scans the schema against this list):
-// - `newsletter_subscribers`: her subscription stays until the newsletter step unsubscribes her at Beehiiv too
-//   (task M-8b); until then the account page says the newsletter is separate. Only an opt-in still queued, never sent,
-//   goes with its outbox row.
+// - `newsletter_subscribers` and one `outbox` row of kind 'unsubscribe': her claim stays until Beehiiv has deleted her
+//   subscription (task M-8b), then both go (outbox.ts); an opt-in still queued, never sent, goes at once with its row.
 // - `admin_actions`, `audit_log`: the admins' record of what they did, ids only, never an address (A-67).
 // - `failed_attempts`: hashes, never the address, gone when their window ends (minutes).
 // - `eve_*`: admins' own rows; an admin is never erased (it throws), by id or by address.
 // Outside the app: Cal's own record of the events she signed up for, Eve's conversations (ended within 30 days) and
 // the backups (30 days), which the account page names.
+import { beehiivConfigured } from "./beehiiv.ts";
 import type { DB } from "./db.ts";
 import { tx } from "./db.ts";
+import { enqueueUnsubscribe } from "./outbox.ts";
 import { hasAdminRole } from "./guard.ts";
 import { removeMediaFolder } from "./media.ts";
 
@@ -52,6 +53,12 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
       and exists (select 1 from outbox where kind = 'newsletter' and lower(trim(recipient)) = :address and status = 'queued')`);
     // Mail still waiting for her, and the record of what was sent (the outbox keeps addresses; audit section 4.4).
     mine("delete from outbox where lower(trim(recipient)) = :address");
+    // Her subscription at Beehiiv (task M-8b): the outbox deletes it with retries, then her claim here. Queued whenever
+    // Beehiiv is set up, since she may be on the list from before this app kept a record; and whenever a claim
+    // here says she is on it.
+    if (beehiivConfigured() || db.prepare("select 1 from newsletter_subscribers where lower(trim(email)) = ?").get(address)) {
+      enqueueUnsubscribe(db, address);
+    }
     // Better Auth's tokens for her (a password reset's value is her id).
     mine("delete from verification where value = :id or lower(trim(identifier)) = :address");
     if (id) mine(`delete from "user" where id = :id`);

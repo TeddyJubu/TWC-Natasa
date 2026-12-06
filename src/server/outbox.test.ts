@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { beforeAccountDelete } from "./account-delete";
 import { openDb, tx, type DB } from "./db";
 import type { Email, EmailResult } from "./email";
-import { CONFIRMATION, enqueueEmail, enqueueSubscription, KEEP_MS, retireEmails, LEASE_MS, MAX_ATTEMPTS, outboxHealth, RETRY_AFTER_MS, runOutbox, STUCK_MS, type OutboxCaps } from "./outbox";
+import { CONFIRMATION, enqueueEmail, enqueueSubscription, enqueueUnsubscribe, KEEP_MS, retireEmails, LEASE_MS, MAX_ATTEMPTS, outboxHealth, RETRY_AFTER_MS, runOutbox, STUCK_MS, type OutboxCaps } from "./outbox";
 
 const T0 = Date.UTC(2026, 11, 6, 12);
 const CAPS: OutboxCaps = { perRecipientDay: 10, perHour: 200 };
@@ -200,6 +200,70 @@ describe("the worker", () => {
     await Promise.all([run(db, slow, T0), run(db, slow, T0)]);
     expect(sent.map((m) => m.to).sort()).toEqual(["a@x.test", "b@x.test", "c@x.test"]);
     expect(ids.every((id) => row(db, id)!.status === "sent")).toBe(true);
+  });
+});
+
+describe("an erased person's Beehiiv deletion (0041, task M-8b)", () => {
+  const claim = (db: DB, email: string, legacy: string | null = null) =>
+    db.prepare("insert into newsletter_subscribers (email, legacy_id, source, consent) values (?, ?, 'website', 1)").run(email, legacy);
+  const claims = (db: DB) => (db.prepare("select email from newsletter_subscribers order by email").all() as { email: string }[]).map((r) => r.email);
+
+  it("goes to Beehiiv's deleter, outside both caps; once done, the row and her claim (imported or not) are gone", async () => {
+    const db = openDb(":memory:");
+    claim(db, "ana@x.test", "old-1");
+    claim(db, "bo@x.test");
+    const id = enqueueUnsubscribe(db, " Ana@X.test ", T0);
+    expect(row(db, id)).toMatchObject({ status: "erase_queued", recipient: "ana@x.test" });
+    const { sent, send } = provider();
+    const subscribe = vi.fn(async () => ({ sent: true }) as const);
+    const unsubscribe = vi.fn(async () => ({ sent: true }) as const);
+    await runOutbox(db, { send, subscribe, unsubscribe, now: () => T0, caps: { perRecipientDay: 1, perHour: 1 }, production: true });
+    expect(unsubscribe.mock.calls).toEqual([["ana@x.test"]]);
+    expect([sent.length, subscribe.mock.calls.length]).toEqual([0, 0]);
+    expect(row(db, id)).toBeUndefined();
+    expect(claims(db)).toEqual(["bo@x.test"]);
+  });
+
+  it("retries a failure, then stays failed with its audit row and her claim, for an admin to see", async () => {
+    const db = openDb(":memory:");
+    claim(db, "ana@x.test");
+    const id = enqueueUnsubscribe(db, "ana@x.test", T0);
+    const unsubscribe = vi.fn(async () => ({ sent: false, reason: "send-failed" }) as const);
+    let at = T0;
+    for (let i = 0; i < MAX_ATTEMPTS; i++) {
+      await runOutbox(db, { send: provider().send, unsubscribe, now: () => at, caps: CAPS, production: true });
+      if (i < MAX_ATTEMPTS - 1) expect(row(db, id)).toMatchObject({ status: "erase_queued", attempts: i + 1, last_error: "send-failed" });
+      at = row(db, id)!.next_at;
+    }
+    expect(row(db, id)).toMatchObject({ status: "failed", attempts: MAX_ATTEMPTS });
+    expect(audit(db)).toEqual([{ kind: "outbox.failed", subject_id: String(id), detail: JSON.stringify({ attempts: MAX_ATTEMPTS, code: "send-failed" }) }]);
+    expect(claims(db)).toEqual(["ana@x.test"]);
+    expect(outboxHealth(db, at)).toBe("stuck");
+  });
+
+  it("is taken back after a stopped worker, and is never sent as a mail or a subscribe", async () => {
+    const db = openDb(":memory:");
+    const id = enqueueUnsubscribe(db, "ana@x.test", T0);
+    let hang!: (r: EmailResult) => void;
+    const first = runOutbox(db, { send: provider().send, unsubscribe: () => new Promise((r) => (hang = r)), now: () => T0, caps: CAPS, production: true });
+    await vi.waitFor(() => expect(row(db, id)?.status).toBe("erasing"));
+    const unsubscribe = vi.fn(async () => ({ sent: true }) as const);
+    await runOutbox(db, { send: provider().send, unsubscribe, now: () => T0 + LEASE_MS, caps: CAPS, production: true });
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(row(db, id)).toBeUndefined();
+    hang({ sent: false, reason: "send-failed" });
+    await first;
+    expect(row(db, id)).toBeUndefined();
+  });
+
+  it("waits as erase_queued and is in flight as erasing, statuses no earlier release reads", () => {
+    const db = openDb(":memory:");
+    for (const status of ["pending", "sending", "queued", "posting"]) {
+      expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, claimed_at, created_at, updated_at) values ('unsubscribe', 'a@x.test', 's', '{}', ?, 1, 1, 1, 1)").run(status)).toThrow(/CHECK/);
+    }
+    for (const kind of ["email", "newsletter"]) {
+      expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, created_at, updated_at) values (?, 'a@x.test', 's', '{}', 'erase_queued', 1, 1, 1)").run(kind)).toThrow(/CHECK/);
+    }
   });
 });
 
