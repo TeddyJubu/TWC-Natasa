@@ -26,6 +26,8 @@ export function beforeAccountDelete(db: DB, user: DeletedUser): void {
   db.prepare("delete from event_waitlist where email = lower(?)").run(user.email);
   // Mail still waiting for her, and the record of what was sent (the outbox keeps addresses; audit section 4.4).
   db.prepare("delete from outbox where recipient = lower(trim(?))").run(user.email);
+  // Her links to an RSVP she sent as a guest (0039): they name her address.
+  db.prepare("delete from guest_rsvp_links where email = lower(trim(?))").run(user.email);
 }
 
 /** After the row is gone: her upload folders (portraits and logos, newsfeed photos). */

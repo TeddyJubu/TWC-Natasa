@@ -6,7 +6,7 @@ import { coverVersion } from "@/server/covers";
 import type { Ctx } from "@/server/context.server";
 import { openDb, type DB } from "@/server/db";
 import {
-  addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
+  addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, guestLinkAgainRequest, guestRsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   businesses, manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
 } from "./cal.server";
 import { setDraft, setMembersOnly, setOutsideRsvp, setPlace } from "./event-settings.server";
@@ -640,34 +640,31 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
     expect((await adminEvents(as(ADMIN), { tab: "upcoming" })).events.find((e) => e.uid === "call")).toMatchObject({ location: ZOOM, placeKept: false });
   });
 
-  it("a guest gets it in the answer to her Going or Maybe, and not with a Can't go or for a physical place", async () => {
+  /** Her confirmations waiting in the outbox (task E-15b), oldest first. */
+  const mails = () => db.prepare("select recipient, subject, body from outbox where status = 'pending' order by id").all() as { recipient: string; subject: string; body: string }[];
+
+  it("a guest gets it only by email, with her Going or Maybe: never in the answer, never with a Can't go or for a physical place", async () => {
     const answerTo = async (uid: string, status: string, ip: string) =>
-      (await (await rsvpRequest(post(uid, { name: "Vi", email: "vi@x.test", status }, ip), uid, db)).json()) as { status: string; location?: string };
-    const key = (await getPublicEvent(as(null), "call")).joinKey;
-    expect(key).toMatch(/^[0-9a-f]{16}$/);
-    expect(await answerTo("call", "GOING", "198.51.100.71")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0, location: ZOOM, joinKey: key });
-    expect((await answerTo("call", "MAYBE", "198.51.100.72")).location).toBe(ZOOM);
-    expect(await answerTo("call", "NOT_GOING", "198.51.100.73")).toEqual({ uid: "r1", status: "NOT_GOING", plusOnes: 0 });
-    expect(await answerTo("room", "GOING", "198.51.100.74")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0 });
+      (await (await rsvpRequest(post(uid, { name: "Vi", email: "Vi@x.test", status }, ip), uid, db)).json()) as Record<string, unknown>;
+    expect(await answerTo("call", "GOING", "198.51.100.71")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0, emailed: true, joining: true });
+    expect(mails()).toEqual([{ recipient: "vi@x.test", subject: "You’re going: Money talk", body: expect.stringContaining(`Join: ${ZOOM}`) }]);
+    expect(mails()[0].body).toMatch(/\/rsvp#token=[\w-]{43}\n/);
+    // A newer answer replaces the one not yet sent: she is told her latest once.
+    expect(await answerTo("call", "MAYBE", "198.51.100.72")).toEqual({ uid: "r1", status: "MAYBE", plusOnes: 0, emailed: true, joining: true });
+    expect(mails().map((m) => [m.subject, m.body.includes(ZOOM)])).toEqual([["You said maybe: Money talk", true]]);
+    expect(await answerTo("call", "NOT_GOING", "198.51.100.73")).toEqual({ uid: "r1", status: "NOT_GOING", plusOnes: 0, emailed: true });
+    expect(mails().map((m) => [m.subject, m.body.includes("zoom.us")])).toEqual([["You can’t make it: Money talk", false]]);
+    expect(await answerTo("room", "GOING", "198.51.100.74")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0, emailed: true });
+    expect(mails()[1].body).toContain("Where: Astoria Park, Queens\n");
+    expect(mails()[1].body).not.toContain("Join:");
   });
 
-  it("names the link with a key that changes when the place does, and that a place or a link-free Online doesn't have", async () => {
-    const keyOf = (location: string) => toPublicEvent(event("call", { location })).joinKey;
-    expect(keyOf(ZOOM)).toBe(keyOf(ZOOM));
-    expect(keyOf(ZOOM)).not.toBe(keyOf("https://zoom.us/j/9990001111"));
-    expect(keyOf(ZOOM)).not.toBe(toPublicEvent(event("other", { location: ZOOM })).joinKey);
-    expect(keyOf(ZOOM)).not.toContain("5550001111");
-    expect(keyOf("Astoria Park, Queens")).toBeUndefined();
-    expect(keyOf("Online")).toBeUndefined();
-    expect(keyOf("integrations:daily")).toBeUndefined();
-  });
-
-  it("never hands a guest Cal's internal integrations value as if it were a link, and reads one event for it, not the lists", async () => {
+  it("never mails a guest Cal's internal integrations value as if it were a link, and reads one event for it, not the lists", async () => {
     answer = cal([event("daily", { location: "integrations:daily" }), call]);
     const send = async (uid: string, ip: string) => (await rsvpRequest(post(uid, { name: "Vi", email: "vi@x.test", status: "GOING" }, ip), uid, db)).json();
-    expect(await send("daily", "198.51.100.78")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0 });
     calls = [];
-    expect(((await send("call", "198.51.100.79")) as { location?: string }).location).toBe(ZOOM);
+    expect(await send("daily", "198.51.100.78")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0, emailed: true });
+    expect(mails()[0].body).not.toMatch(/integrations|Join:/);
     expect(calls.filter((c) => c.url.searchParams.has("period"))).toEqual([]);
   });
 
@@ -678,12 +675,13 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
     expect((await listMemberEvents(as(BEA), { q: "5550001111" })).events.map((e) => e.uid)).toEqual(["call"]);
   });
 
-  it("the RSVP still stands when the event can't be read again for its link", async () => {
+  it("the RSVP still stands when the event can't be read again for her confirmation, which then isn't sent", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     answer = (c) => (c.url.pathname.endsWith("/rsvp") ? Response.json({ data: { uid: "r1", status: "GOING", plusOnes: 0 } }) : new Response("down", { status: 502 }));
     const response = await rsvpRequest(post("call", { name: "Vi", email: "vi@x.test", status: "GOING" }, "198.51.100.75"), "call", db);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ uid: "r1", status: "GOING", plusOnes: 0 });
+    expect(await response.json()).toEqual({ uid: "r1", status: "GOING", plusOnes: 0, emailed: false });
+    expect(mails()).toEqual([]);
   });
 
   it("the members' card marks a members-only event, and the public cards never say so", async () => {
@@ -703,7 +701,6 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
       for (const venue of VENUES) {
         const shown = toPublicEvent(event("v", { location: venue }), null, null, false, IN_PERSON);
         expect(shown).toMatchObject({ location: venue, mode: "in_person" });
-        expect(shown.joinKey).toBeUndefined();
       }
     });
 
@@ -713,7 +710,6 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
         const visitor = toPublicEvent(raw, null, null, false, { ...ONLINE, joinDetails: details });
         expect(visitor).toMatchObject({ location: "Online", mode: "online" });
         expect(JSON.stringify(visitor)).not.toContain(details);
-        expect(visitor.joinKey).toMatch(/^[0-9a-f]{16}$/);
         expect(toPublicEvent(raw, null, null, true, { ...ONLINE, joinDetails: details }).joinDetails).toBe(details);
       }
     });
@@ -746,8 +742,11 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
       expect((await listPublicEvents(db, { q: "646-555" })).events).toEqual([]);
       expect((await listMemberEvents(as(BEA), { q: "646-555" })).events.map((e) => e.uid)).toEqual(["dial"]);
       const rsvp = await (await rsvpRequest(post("dial", { name: "Vi", email: "vi@x.test", status: "GOING" }, "198.51.100.90"), "dial", db)).json();
-      expect(rsvp).toMatchObject({ location: CALLS[1], joinKey: (await getPublicEvent(as(null), "dial")).joinKey });
-      expect(await (await rsvpRequest(post("venue", { name: "Vi", email: "vi@x.test", status: "GOING" }, "198.51.100.91"), "venue", db)).json()).not.toHaveProperty("location");
+      expect(JSON.stringify(rsvp)).not.toContain("646-555");
+      expect(mails()[0].body).toContain(`Join: ${CALLS[1]}\n`);
+      await rsvpRequest(post("venue", { name: "Vi", email: "vi@x.test", status: "GOING" }, "198.51.100.91"), "venue", db);
+      expect(mails()[1].body).toContain("Where: Zoom Bar, 99 Wythe Ave\n");
+      expect(mails()[1].body).not.toContain("Join:");
     });
 
     it("the editor's rules: the address is never a link, both needs one, and in person carries no call", () => {
@@ -787,6 +786,164 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
       expect(sent).toMatchObject({ location: "Online", title: "Renamed" });
       expect(db.prepare("select mode, join_details from event_settings where event_uid = 'dial'").get()).toEqual({ mode: "online", join_details: CALLS[1] });
     });
+  });
+});
+
+describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer to question 10)", () => {
+  const ZOOM = "https://zoom.us/j/5550001111?pwd=secret";
+  let db: DB;
+  let owner: { email: string; name: string; status: string; plusOnes: number; note: string | null }[] = [];
+  let events: RawEvent[] = [];
+  let ip = 0;
+  const request = (path: string, body: unknown) => {
+    const text = JSON.stringify(body);
+    return new Request(`http://app.test${path}`, {
+      method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": `203.0.113.${++ip}` },
+    });
+  };
+  const mails = () => db.prepare("select recipient, subject, body from outbox where status = 'pending' order by id").all() as { recipient: string; subject: string; body: string }[];
+  const tokenIn = (body: string) => /\/rsvp#token=([\w-]+)/.exec(body)?.[1] ?? "";
+  const manage = async (body: unknown) => {
+    const response = await guestRsvpRequest(request("/api/gatherings/manage", body), db);
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> & { event?: { title: string } } };
+  };
+  /** Vi answers Going on the call through the event's page, and her confirmation's link is returned. */
+  const answered = async (status = "GOING") => {
+    await rsvpRequest(request("/api/gatherings/call/rsvp", { name: "Vi", email: "Vi@x.test", status }), "call", db);
+    owner = [{ email: "vi@x.test", name: "Vi", status, plusOnes: 0, note: "Gluten free" }];
+    return tokenIn(mails().at(-1)!.body);
+  };
+
+  beforeEach(() => {
+    db = openDb(":memory:");
+    owner = [];
+    events = [event("call", { title: "Money talk", location: ZOOM, capacity: 10, spotsLeft: 4 })];
+    answer = (c) => {
+      if (c.url.pathname.endsWith("/rsvp")) return ok({ uid: "r1", status: (c.body as { status: string }).status, plusOnes: 0 });
+      if (c.url.pathname.endsWith("/rsvps")) {
+        if (c.method === "POST") return ok({ uid: "r1", ...(c.body as object) });
+        return ok(owner.map((r, n) => ({ uid: `r${n}`, createdAt: "", updatedAt: "", ...r })));
+      }
+      return eventsApi(events)(c);
+    };
+  });
+
+  it("opens her answer and, while she is coming, how to join; reading it doesn't use it", async () => {
+    const token = await answered();
+    for (let i = 0; i < 2; i++) {
+      const read = await manage({ token });
+      expect(read.status).toBe(200);
+      expect(read.body).toMatchObject({ business: null, rsvp: { name: "Vi", email: "vi@x.test", status: "GOING", plusOnes: 0 }, joinDetails: ZOOM });
+      expect(read.body.event).toMatchObject({ uid: "call", title: "Money talk", location: "Online" });
+    }
+  });
+
+  it("says nothing of the call to a guest who can't go, and opens nothing for a wrong or missing token", async () => {
+    const token = await answered("NOT_GOING");
+    expect((await manage({ token })).body).toMatchObject({ rsvp: { status: "NOT_GOING" }, joinDetails: null });
+    for (const body of [{ token: `${token}x` }, {}, { token: 7 }]) expect((await manage(body)).status).toBe(404);
+  });
+
+  it("changes her answer once through Cal's owner endpoint, keeping her name and note, and emails her a fresh link", async () => {
+    const token = await answered();
+    calls = [];
+    const changed = await manage({ token, status: "NOT_GOING" });
+    expect(changed).toEqual({ status: 200, body: { status: "NOT_GOING", emailed: true } });
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ name: "Vi", email: "vi@x.test", status: "NOT_GOING", plusOnes: 0, note: "Gluten free" }]);
+    // Used: the old link opens nothing; the new mail replaces the unsent one and carries no call.
+    expect((await manage({ token })).status).toBe(404);
+    expect((await manage({ token, status: "GOING" })).status).toBe(404);
+    expect(mails()).toHaveLength(1);
+    expect(mails()[0]).toMatchObject({ recipient: "vi@x.test", subject: "You can’t make it: Money talk" });
+    expect(mails()[0].body).not.toContain("zoom.us");
+    owner = [{ email: "vi@x.test", name: "Vi", status: "NOT_GOING", plusOnes: 0, note: null }];
+    const fresh = tokenIn(mails()[0].body);
+    expect(fresh).not.toBe(token);
+    expect((await manage({ token: fresh, status: "MAYBE" })).body).toEqual({ status: "MAYBE", emailed: true });
+    expect(mails()[0].body).toContain(`Join: ${ZOOM}`);
+  });
+
+  it("refuses Going when there's no room for her, and an answer that isn't one, without using the link", async () => {
+    const token = await answered("NOT_GOING");
+    events = [event("call", { title: "Money talk", location: ZOOM, capacity: 10, spotsLeft: 0 })];
+    expect(await manage({ token, status: "GOING" })).toMatchObject({ status: 409, body: { code: "EVENT_FULL" } });
+    expect((await manage({ token, status: "SOON" })).status).toBe(400);
+    expect((await manage({ token, status: "MAYBE" })).status).toBe(200);
+  });
+
+  it("changes nothing once the event is cancelled, and opens nothing once it is over, without using the link", async () => {
+    const token = await answered();
+    events = [event("call", { location: ZOOM, status: "CANCELLED" })];
+    expect((await manage({ token, status: "NOT_GOING" })).status).toBe(400);
+    events = [event("call", { location: ZOOM, startTime: future(-1), endTime: future(-0.5) })];
+    for (const body of [{ token }, { token, status: "NOT_GOING" }]) expect(await manage(body)).toMatchObject({ status: 410, body: { code: "ENDED" } });
+    expect(JSON.stringify((await manage({ token })).body)).not.toContain("zoom.us");
+    expect(calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("/rsvps"))).toEqual([]);
+    events = [event("call", { title: "Money talk", location: ZOOM })];
+    expect((await manage({ token })).status).toBe(200);
+  });
+
+  it("a Going with guests who changes to Maybe has her guests cleared, as Cal keeps what isn't sent", async () => {
+    const token = await answered();
+    owner = [{ email: "vi@x.test", name: "Vi", status: "GOING", plusOnes: 2, note: null }];
+    calls = [];
+    await manage({ token, status: "MAYBE" });
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ name: "Vi", email: "vi@x.test", status: "MAYBE", plusOnes: 0 }]);
+  });
+
+  it("gives the link back when Cal refuses the change, so she can try again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const token = await answered("MAYBE");
+    const fake = answer;
+    answer = (c) => (c.method === "POST" && c.url.pathname.endsWith("/rsvps") ? new Response("down", { status: 502 }) : fake(c));
+    expect((await manage({ token, status: "NOT_GOING" })).status).toBeGreaterThanOrEqual(500);
+    answer = fake;
+    expect((await manage({ token, status: "NOT_GOING" })).body).toEqual({ status: "NOT_GOING", emailed: true });
+  });
+
+  it("a draft's guest is emailed nothing and its link opens nothing; a members-only event's link opens for her", async () => {
+    const token = await answered();
+    setDraft(db, "call", true);
+    expect((await manage({ token })).status).toBe(404);
+    const ADMIN = "00000000-0000-4000-8000-0000000000a2";
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'A', 'a@x.test', 1, ?, ?)`).run(ADMIN, now, now);
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+    const before = mails().length;
+    await addAdminRsvp({ db, actor: { id: ADMIN, email: "a@x.test" } }, { uid: "call", rsvp: { name: "Rosa", email: "rosa@x.test", status: "GOING" } });
+    expect(mails()).toHaveLength(before);
+    setDraft(db, "call", false);
+    setMembersOnly(db, "call", true);
+    expect((await manage({ token })).body).toMatchObject({ membersOnly: true, rsvp: { status: "GOING" }, joinDetails: ZOOM });
+  });
+
+  it("opens nothing once the event's RSVPs have moved to Partiful or Luma, as every other RSVP path refuses", async () => {
+    const token = await answered();
+    setOutsideRsvp(db, "call", { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null });
+    expect(await manage({ token })).toMatchObject({ status: 409, body: { code: "RSVP_ELSEWHERE" } });
+  });
+
+  it("emails her link again to an address that has answered, and says the same to one that hasn't", async () => {
+    owner = [{ email: "vi@x.test", name: "Vi", status: "MAYBE", plusOnes: 0, note: null }];
+    for (const email of ["VI@x.test", "nobody@x.test"]) {
+      const response = await guestLinkAgainRequest(request("/api/gatherings/call/rsvp-link", { email }), "call", db);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ sent: true });
+    }
+    // Sent after the answer, which doesn't wait for it.
+    await vi.waitFor(() => expect(mails()).toHaveLength(1));
+    expect(mails().map((m) => [m.recipient, m.subject])).toEqual([["vi@x.test", "You said maybe: Money talk"]]);
+    expect((await manage({ token: tokenIn(mails()[0].body) })).body).toMatchObject({ rsvp: { status: "MAYBE" }, joinDetails: ZOOM });
+    expect((await guestLinkAgainRequest(request("/api/gatherings/call/rsvp-link", { email: "not an address" }), "call", db)).status).toBe(400);
+  });
+
+  it("an admin's added guest is told too, with her own link", async () => {
+    const ADMIN = "00000000-0000-4000-8000-0000000000a1";
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'A', 'a@x.test', 1, ?, ?)`).run(ADMIN, now, now);
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+    await addAdminRsvp({ db, actor: { id: ADMIN, email: "a@x.test" } }, { uid: "call", rsvp: { name: "Rosa", email: "rosa@x.test", status: "GOING" } });
+    expect(mails().map((m) => [m.recipient, m.subject, m.body.includes(ZOOM)])).toEqual([["rosa@x.test", "You’re going: Money talk", true]]);
   });
 });
 

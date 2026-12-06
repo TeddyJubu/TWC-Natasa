@@ -51,6 +51,31 @@ export function changedMail(before: EventFacts, after: EventFacts, to: Recipient
   };
 }
 
+const ANSWERED = { GOING: "You’re going to", MAYBE: "You said maybe to", NOT_GOING: "You can’t make it to" } as const;
+const SUBJECT = { GOING: "You’re going", MAYBE: "You said maybe", NOT_GOING: "You can’t make it" } as const;
+
+/**
+ * A guest's confirmation of her answer (task E-15b; owner's answer to question 10): what she said, where and when, the
+ * call's details if she is Going or Maybe (the one way a guest is given them), and her link to change it. The link's
+ * token is in the fragment, so it reaches no server log and no other site.
+ */
+/** `business`: the calendar she answered on, kept in the event's link; `membersOnly`: no link to a page she may not open. */
+export function rsvpMail(
+  e: EventFacts, to: Recipient, status: keyof typeof ANSWERED, manageUrl: string, { business, membersOnly = false }: { business?: string; membersOnly?: boolean } = {},
+) {
+  const eventPage = membersOnly ? "" : ` The event's page: ${page(e)}${business ? `?business=${encodeURIComponent(business)}` : ""}`;
+  const place = (e.location ?? "").trim();
+  const join = status !== "NOT_GOING" ? (e.joinDetails ?? "").trim() : "";
+  return {
+    to: to.email,
+    subject: oneLine(`${SUBJECT[status]}: ${e.title}`),
+    text: `Hi ${firstName(to.name)},\n\n${ANSWERED[status]} ${oneLine(e.title)}.\n\n`
+      + `When: ${when(e)}\n${place ? `Where: ${oneLine(place)}\n` : ""}${join ? `Join: ${oneLine(join)}\n` : ""}\n`
+      + `To change your answer, open your link: ${manageUrl}\nIt works once; each change sends you a new one.${eventPage}\n\n`
+      + "You’re getting this because this address was used to RSVP on our site. If that wasn’t you, you can ignore it.\n\nThe Women's Collective\n",
+  };
+}
+
 /** Each address once, case-insensitively, first name seen wins. */
 export function uniqueRecipients(people: Recipient[]): Recipient[] {
   const seen = new Map<string, Recipient>();
