@@ -1,5 +1,5 @@
 // Removing a member (audit A-28, task M-9a): an admin's confirmed command, built on erasePerson, recorded in audit_log.
-import { existsSync, mkdtempSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -95,14 +95,52 @@ describe("removeMember", () => {
     expect(count("select count(*) n from outbox where kind = 'unsubscribe'")).toBe(0);
   });
 
-  it("takes the newsletter claim of another address she applied under while signed in off the list", async () => {
-    run("insert into applications (email, full_name, user_id) values ('rosa.work@x.test', 'Rosa', ?)", ROSA);
-    run("insert into newsletter_subscribers (email, source, consent) values ('rosa.work@x.test', 'website', 1)");
-    run("insert into newsletter_subscribers (email, source, consent) values ('lena@x.test', 'website', 1)");
+  it("leaves another address she only typed on an application alone: it was never proved hers", async () => {
+    run("insert into applications (email, full_name, user_id) values ('reader@x.test', 'Rosa', ?)", ROSA);
+    run("insert into newsletter_subscribers (email, source, consent) values ('reader@x.test', 'website', 1)");
     await remove(ADMIN, { id: ROSA, confirm: true });
-    expect(count("select count(*) n from newsletter_subscribers where email = 'rosa.work@x.test'")).toBe(0);
-    expect(count("select count(*) n from outbox where kind = 'unsubscribe' and recipient = 'rosa.work@x.test'")).toBe(1);
-    expect(count("select count(*) n from newsletter_subscribers where email = 'lena@x.test'")).toBe(1);
+    expect(count("select count(*) n from applications where user_id = ?", ROSA)).toBe(0);
+    expect(count("select count(*) n from newsletter_subscribers where email = 'reader@x.test'")).toBe(1);
+    expect(count("select count(*) n from outbox where kind = 'unsubscribe' and recipient = 'reader@x.test'")).toBe(0);
+  });
+
+  it("signs her out before Cal is read, so she can't RSVP while it is", async () => {
+    cal.mockImplementationOnce(async () => {
+      expect(count("select count(*) n from session where userId = ?", ROSA)).toBe(0);
+      return 0;
+    });
+    await remove(ADMIN, { id: ROSA, confirm: true });
+    expect(cal).toHaveBeenCalledOnce();
+  });
+
+  it("puts her photos back when the removal rolls back, and deletes them once it commits", async () => {
+    writeMedia("avatars", `${ROSA}/avatar-1.png`, TINY.png);
+    writeMedia("feed", `${ROSA}/post-1.png`, TINY.png);
+    run("create trigger refuse_delete before delete on profiles begin select raise(abort, 'no'); end");
+    await expect(remove(ADMIN, { id: ROSA, confirm: true })).rejects.toThrow();
+    expect(existsSync(mediaFile("avatars", `${ROSA}/avatar-1.png`)!)).toBe(true);
+    expect(existsSync(mediaFile("feed", `${ROSA}/post-1.png`)!)).toBe(true);
+    run("drop trigger refuse_delete");
+    await remove(ADMIN, { id: ROSA, confirm: true });
+    expect(existsSync(mediaFile("avatars", `${ROSA}/avatar-1.png`)!)).toBe(false);
+    expect(existsSync(mediaFile("feed", `${ROSA}/post-1.png`)!)).toBe(false);
+    expect(readdirSync(join(process.env.DATA_DIR!, "uploads", "avatars")).filter((f) => f.startsWith("."))).toEqual([]);
+  });
+
+  it("puts the avatar folder back when the feed folder can't be moved, and removes nothing", async () => {
+    writeMedia("avatars", `${ROSA}/avatar-1.png`, TINY.png);
+    writeMedia("feed", `${ROSA}/post-1.png`, TINY.png);
+    const feed = join(process.env.DATA_DIR!, "uploads", "feed");
+    chmodSync(feed, 0o500);
+    try {
+      await expect(remove(ADMIN, { id: ROSA, confirm: true })).rejects.toThrow();
+    } finally {
+      chmodSync(feed, 0o700);
+    }
+    expect(exists(ROSA)).toBe(true);
+    expect(audit()).toEqual([]);
+    expect(existsSync(mediaFile("avatars", `${ROSA}/avatar-1.png`)!)).toBe(true);
+    expect(existsSync(mediaFile("feed", `${ROSA}/post-1.png`)!)).toBe(true);
   });
 
   it("refuses without confirm: true (400), and removes nothing", async () => {

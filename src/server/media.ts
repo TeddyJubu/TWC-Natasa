@@ -84,6 +84,29 @@ export function removeMedia(bucket: Bucket, name: string): void {
   if (file) rmSync(file, { force: true });
 }
 
+/** A folder moved aside: `restore` puts it back, `drop` deletes it. */
+export type FolderAside = { restore(): void; drop(): void };
+
+/**
+ * Moves a member's folder in an avatars or feed bucket aside (a rename, so nothing is lost until `drop`), under a name
+ * no media path can reach (it starts with a dot); a missing one is fine.
+ */
+export function setMediaFolderAside(bucket: "avatars" | "feed", folder: string): FolderAside {
+  const none: FolderAside = { restore() {}, drop() {} };
+  if (!SEGMENT.test(folder)) return none;
+  const root = resolve(uploadsDir(), bucket);
+  const dir = resolve(root, folder);
+  if (!dir.startsWith(root + sep)) return none;
+  const aside = join(root, `.removing-${folder}-${randomBytes(4).toString("hex")}`);
+  try {
+    renameSync(dir, aside);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return none;
+    throw error;
+  }
+  return { restore: () => renameSync(aside, dir), drop: () => rmSync(aside, { recursive: true, force: true }) };
+}
+
 /** Deletes a member's whole folder in an avatars or feed bucket (account deletion); a missing one is fine. */
 export function removeMediaFolder(bucket: "avatars" | "feed", folder: string): void {
   if (!SEGMENT.test(folder)) return;

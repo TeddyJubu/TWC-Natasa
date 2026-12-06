@@ -5,14 +5,15 @@ import type { Ctx } from "@/server/context.server";
 import { logAudit } from "@/server/audit-log";
 import type { DB } from "@/server/db";
 import { tx } from "@/server/db";
-import { erasePerson, eraseUploads, forgetNewsletter } from "@/server/erase-person";
+import { erasePerson, setUploadsAside } from "@/server/erase-person";
 import { AccessError, hasAdminRole, requireAdmin } from "@/server/guard";
+import type { FolderAside } from "@/server/media";
 import { HttpError } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { noSuch } from "./admin.server";
 
 export const ADMIN_NOT_REMOVED = "An admin can’t be removed. Take away her admin role first.";
-export const CAL_NOT_REACHED = "We couldn’t reach the events calendar to cancel her RSVPs, so nothing was removed. Please try again in a moment.";
+export const CAL_NOT_REACHED = "We couldn’t reach the events calendar to cancel her RSVPs, so she wasn’t removed. Please try again in a moment.";
 
 type Member = { email: string; verified: boolean };
 
@@ -27,12 +28,13 @@ function memberToRemove(db: DB, id: string): Member {
 const calErase = async (db: DB, email: string) => (await import("@/features/cal/cal.server")).eraseFromCal(db, email);
 
 /**
- * Removes a member for good (task M-9a), as when she deletes her own account: first her upcoming answers in Cal become
- * "can't go" (`eraseFromCal`; when Cal can't be read nothing is removed, 503), then in one transaction the
- * `member.removed` log row, `erasePerson` (the account and its sessions, so she is signed out, her profile and
- * everything keyed by her account or her address), the newsletter claim of any other address she applied under while
- * signed in, and her upload folders. An address never confirmed was never proved hers: an unconfirmed account loses
- * only what the account holds, and Cal and everything under that address are left alone. An admin is refused (409).
+ * Removes a member for good (task M-9a), as when she deletes her own account. First her sessions go, so she can't
+ * RSVP while Cal is read, and her upcoming answers in Cal become "can't go" (`eraseFromCal`; when Cal can't be read
+ * nothing else is removed, 503, and she can sign in again). Then in one transaction the `member.removed` log row,
+ * `erasePerson` (her account, profile and everything keyed by her account or her address) and her upload folders
+ * moved aside, which are put back if the transaction fails and deleted once it commits. An address never confirmed
+ * was never proved hers: an unconfirmed account loses only what the account holds, and Cal and everything under that
+ * address are left alone; so is any other address she typed on an application. An admin is refused (409).
  */
 export async function removeMember({ db, actor }: Ctx, input: unknown, eraseFromCal = calErase): Promise<void> {
   const me = requireAdmin(db, actor);
@@ -40,6 +42,7 @@ export async function removeMember({ db, actor }: Ctx, input: unknown, eraseFrom
   const id = str(input.id, "member", 64);
   const first = memberToRemove(db, id);
   if (first.verified) {
+    db.prepare("delete from session where userId = ?").run(id);
     try {
       await eraseFromCal(db, first.email);
     } catch {
@@ -47,16 +50,22 @@ export async function removeMember({ db, actor }: Ctx, input: unknown, eraseFrom
       throw new HttpError(CAL_NOT_REACHED, 503, "CAL_UNAVAILABLE");
     }
   }
-  tx(db, () => {
-    // Read again: the await above let other requests run.
-    const member = memberToRemove(db, id);
-    const account = member.email.trim().toLowerCase();
-    const applied = (db.prepare("select distinct lower(trim(email)) as email from applications where user_id = ?").all(id) as { email: string }[])
-      .map((a) => a.email).filter((e) => e !== account);
-    logAudit(db, { actor: me.id, kind: "member.removed", subject: { type: "member", id } });
-    erasePerson(db, { userId: id, email: member.verified ? member.email : null });
-    for (const email of applied) forgetNewsletter(db, email);
-    // Inside the transaction: a folder that can't be removed rolls the removal back, so a retry still finds her.
-    eraseUploads(id);
-  });
+  let uploads: FolderAside | undefined;
+  try {
+    tx(db, () => {
+      // Read again: the await above let other requests run.
+      const member = memberToRemove(db, id);
+      logAudit(db, { actor: me.id, kind: "member.removed", subject: { type: "member", id } });
+      erasePerson(db, member.verified ? { userId: id, email: member.email } : { userId: id, email: null });
+      uploads = setUploadsAside(id);
+    });
+  } catch (error) {
+    uploads?.restore();
+    throw error;
+  }
+  try {
+    uploads?.drop();
+  } catch {
+    console.error("[remove-member] removed; an upload folder set aside could not be deleted");
+  }
 }

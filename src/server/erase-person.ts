@@ -18,7 +18,7 @@ import type { DB } from "./db.ts";
 import { tx } from "./db.ts";
 import { enqueueUnsubscribe } from "./outbox.ts";
 import { hasAdminRole } from "./guard.ts";
-import { removeMediaFolder } from "./media.ts";
+import { removeMediaFolder, setMediaFolderAside, type FolderAside } from "./media.ts";
 
 /**
  * Who to erase: her account, when she has one, and the address everything else is keyed by. An address that was never
@@ -65,17 +65,19 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
 }
 
 /**
- * Another address she gave as hers (an application she sent signed in, under a different email): its newsletter claim
- * and any opt-in still waiting go, and Beehiiv is asked to delete the subscription the claim names. Nothing else is
- * keyed by it as hers.
+ * Her upload folders moved aside, both or neither: a removal that rolls back restores them, one that commits drops
+ * them (an admin's removal, M-9a, so a failure never leaves a restored profile pointing at deleted photos).
  */
-export function forgetNewsletter(db: DB, email: string): void {
-  const address = email.trim().toLowerCase();
-  tx(db, () => {
-    const claimed = db.prepare("delete from newsletter_subscribers where lower(trim(email)) = ?").run(address).changes > 0;
-    db.prepare("delete from outbox where kind = 'newsletter' and lower(trim(recipient)) = ?").run(address);
-    if (claimed) enqueueUnsubscribe(db, address);
-  });
+export function setUploadsAside(userId: string): FolderAside {
+  const done: FolderAside[] = [];
+  const restore = () => { for (const f of [...done].reverse()) f.restore(); };
+  try {
+    for (const bucket of ["avatars", "feed"] as const) done.push(setMediaFolderAside(bucket, userId));
+  } catch (error) {
+    restore();
+    throw error;
+  }
+  return { restore, drop: () => { for (const f of done) f.drop(); } };
 }
 
 /** After the commit: her upload folders (portraits and logos, newsfeed photos). */
