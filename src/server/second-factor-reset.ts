@@ -17,12 +17,13 @@ export function resetSecondFactor(db: DB, email: string, { dryRun }: { dryRun: b
   if (!user) return { found: false, wasOn: false, sessionsEnded: 0 };
   if (user.twoFactorEnabled !== 1) return { found: true, wasOn: false, sessionsEnded: 0 };
   if (dryRun) return { found: true, wasOn: true, sessionsEnded: (db.prepare("select count(*) as n from session where userId = ?").get(user.id) as { n: number }).n };
+  // Turned off by the conditional update inside the transaction, so a second run at the same moment finds it off.
   const sessionsEnded = tx(db, () => {
+    if (!db.prepare(`update "user" set twoFactorEnabled = 0 where id = ? and twoFactorEnabled = 1`).run(user.id).changes) return null;
     db.prepare("delete from twoFactor where userId = ?").run(user.id);
-    db.prepare(`update "user" set twoFactorEnabled = 0 where id = ?`).run(user.id);
     const ended = Number(db.prepare("delete from session where userId = ?").run(user.id).changes);
     logAudit(db, { actor: null, kind: "account.second_factor_reset", subject: { type: "user", id: user.id }, detail: { sessions_ended: ended } });
     return ended;
   });
-  return { found: true, wasOn: true, sessionsEnded };
+  return sessionsEnded === null ? { found: true, wasOn: false, sessionsEnded: 0 } : { found: true, wasOn: true, sessionsEnded };
 }

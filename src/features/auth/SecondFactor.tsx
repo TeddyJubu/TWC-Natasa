@@ -1,5 +1,4 @@
 import * as React from "react";
-import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
@@ -80,10 +79,12 @@ type Setup = { uri: string; codes: string[] };
  * for her authenticator app and her backup codes, then a code to turn it on (that session becomes an admin's).
  * "sign-in-again": this session didn't pass it (or is past 12 hours), so admin tools wait for a sign-in with the code.
  */
-export function TwoStepSettings({ state, onSignOut, signOutError }: { state: "on" | "set-up" | "sign-in-again"; onSignOut: () => void; signOutError?: string | null }) {
+export function TwoStepSettings({ state, email, onSignOut, signOutError }: { state: "on" | "set-up" | "sign-in-again"; email?: string; onSignOut: () => void; signOutError?: string | null }) {
   const [step, setStep] = React.useState<"idle" | "password" | "code" | "done">("idle");
-  // Setting it up asks for her password; a Google-only account has none until a reset gives it one.
-  const [hasPassword, setHasPassword] = React.useState(true);
+  // Setting it up asks for her password; a Google-only account has none until a reset gives it one. Unknown (null)
+  // until listAccounts answers, so Set up is never offered to an account it can't work for.
+  const [hasPassword, setHasPassword] = React.useState<boolean | null>(null);
+  const [linkSent, setLinkSent] = React.useState(false);
   React.useEffect(() => {
     if (state !== "set-up") return;
     let active = true;
@@ -142,13 +143,27 @@ export function TwoStepSettings({ state, onSignOut, signOutError }: { state: "on
       </div>
     );
   }
-  if (step === "idle" && !hasPassword) {
+  // The reset email gives a Google-only account its password (Better Auth makes the credential); /auth can't ask for
+  // it while she is signed in, so the row asks. Saving it signs her out; she signs in with it and comes back here.
+  async function sendPasswordLink() {
+    if (!email) return;
+    setBusy(true); setError(null);
+    const { error } = await authCall((auth) => auth.requestPasswordReset({ email, redirectTo: "/reset-password" }));
+    setBusy(false);
+    if (error && error.status !== 429) return setError(said(error));
+    setLinkSent(true);
+  }
+
+  if (step === "idle" && hasPassword === false) {
     return (
       <div className="air-mrow">
         <span className="air-lbl">Two-step sign-in</span>
         <span className="flex min-w-0 flex-col items-end gap-2 text-right">
-          <span className="text-[13px]/[1.5] text-app-muted">Admin tools need it, and it needs a password. You sign in with Google, so choose a password first: we’ll email you a link.</span>
-          <Link to="/auth" search={{ mode: "forgot" }} className={secondaryButton}>Choose a password</Link>
+          <span className="text-[13px]/[1.5] text-app-muted">Admin tools need it, and it needs a password. You sign in with Google, so choose a password first.</span>
+          {linkSent
+            ? <span aria-live="polite" className="text-[13px] font-medium text-ink">We’ve emailed you a link to choose a password. Then sign in with it and set this up.</span>
+            : <button type="button" onClick={() => void sendPasswordLink()} disabled={busy || !email} aria-busy={busy || undefined} className={secondaryButton}>Email me a link</button>}
+          {error && <span role="alert" className="text-sm text-danger">{error}</span>}
         </span>
       </div>
     );
@@ -159,7 +174,7 @@ export function TwoStepSettings({ state, onSignOut, signOutError }: { state: "on
         <span className="air-lbl">Two-step sign-in</span>
         <span className="flex min-w-0 flex-col items-end gap-2 text-right">
           <span className="text-[13px]/[1.5] text-app-muted">Admin tools need it: an authenticator app asks for a code at each sign-in.</span>
-          <button type="button" onClick={() => setStep("password")} className={secondaryButton}>Set up</button>
+          {hasPassword && <button type="button" onClick={() => setStep("password")} className={secondaryButton}>Set up</button>}
         </span>
       </div>
     );

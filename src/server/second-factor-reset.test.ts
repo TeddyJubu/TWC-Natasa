@@ -36,6 +36,24 @@ describe("resetSecondFactor", () => {
     expect(db.prepare("select role from user_roles where user_id = 'a1' and role = 'admin'").get()).toEqual({ role: "admin" });
   });
 
+  it("two resets at once: the one that read \"on\" after the other wrote finds it off inside its transaction, and writes nothing", () => {
+    const db = openDb(":memory:");
+    enrolledAdmin(db);
+    expect(resetSecondFactor(db, "ada@x.test", { dryRun: false })).toMatchObject({ wasOn: true });
+    // The second run's first read happened before the first run wrote: it still sees "on".
+    const stale = new Proxy(db, {
+      get(target, key) {
+        const value = Reflect.get(target, key) as unknown;
+        if (key !== "prepare") return typeof value === "function" ? value.bind(target) : value;
+        return (sql: string) => sql.startsWith("select id, twoFactorEnabled") ? { get: () => ({ id: "a1", twoFactorEnabled: 1 }) } : target.prepare(sql);
+      },
+    });
+    db.prepare("insert into session (id, expiresAt, token, createdAt, updatedAt, userId) values ('s3', '2099-01-01', 'tok-s3', '2026-12-06', '2026-12-06', 'a1')").run();
+    expect(resetSecondFactor(stale, "ada@x.test", { dryRun: false })).toEqual({ found: true, wasOn: false, sessionsEnded: 0 });
+    expect(state(db)).toMatchObject({ sessions: 1 });
+    expect(state(db).audit).toHaveLength(1);
+  });
+
   it("an unknown address, or an account without two-step sign-in, changes nothing", () => {
     const db = openDb(":memory:");
     enrolledAdmin(db);

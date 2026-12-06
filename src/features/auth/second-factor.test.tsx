@@ -3,11 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-const auth = vi.hoisted(() => ({ $fetch: vi.fn(), listAccounts: vi.fn() }));
+const auth = vi.hoisted(() => ({ $fetch: vi.fn(), listAccounts: vi.fn(), requestPasswordReset: vi.fn() }));
 const emitted = vi.hoisted(() => [] as string[]);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@/app/auth-events", async (orig) => ({ ...(await orig<object>()), emitAuthEvent: (e: string) => emitted.push(e) }));
-vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { TwoStepSettings } from "./SecondFactor";
 
@@ -23,7 +22,7 @@ afterEach(() => {
 describe("TwoStepSettings", () => {
   it("sets up with her password, shows the key and backup codes, and turns on with a code", async () => {
     render(<TwoStepSettings state="set-up" onSignOut={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: /set up/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /set up/i }));
     auth.$fetch.mockResolvedValueOnce({ data: { totpURI: URI, backupCodes: ["aaaaa-bbbbb", "ccccc-ddddd"] }, error: null });
     fireEvent.change(screen.getByLabelText(/your password/i), { target: { value: "correct horse" } });
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
@@ -41,7 +40,7 @@ describe("TwoStepSettings", () => {
 
   it("says a wrong password, and goes no further", async () => {
     render(<TwoStepSettings state="set-up" onSignOut={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: /set up/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /set up/i }));
     auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "INVALID_PASSWORD", status: 400 } });
     fireEvent.change(screen.getByLabelText(/your password/i), { target: { value: "wrong" } });
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
@@ -59,11 +58,22 @@ describe("TwoStepSettings", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/couldn’t sign you out/);
   });
 
-  it("a Google-only admin is sent to choose a password first, since setting it up asks for one", async () => {
-    auth.listAccounts.mockResolvedValue({ data: [{ providerId: "google" }], error: null });
+  it("offers Set up only once it knows she has a password", async () => {
+    let answer: (v: unknown) => void = () => {};
+    auth.listAccounts.mockReturnValue(new Promise((r) => { answer = r; }));
     render(<TwoStepSettings state="set-up" onSignOut={() => {}} />);
-    const link = await screen.findByRole("link", { name: /choose a password/i });
-    expect(link.getAttribute("href")).toBe("/auth?mode=forgot");
+    expect(screen.queryByRole("button", { name: /set up/i })).toBeNull();
+    answer({ data: [{ providerId: "credential" }], error: null });
+    expect(await screen.findByRole("button", { name: /set up/i })).toBeTruthy();
+  });
+
+  it("a Google-only admin gets the email that gives her a password, from the row itself (/auth sends a signed-in visitor on)", async () => {
+    auth.listAccounts.mockResolvedValue({ data: [{ providerId: "google" }], error: null });
+    auth.requestPasswordReset.mockResolvedValue({ data: { status: true }, error: null });
+    render(<TwoStepSettings state="set-up" email="ada@x.test" onSignOut={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /email me a link/i }));
+    expect(await screen.findByText(/emailed you a link to choose a password/i)).toBeTruthy();
+    expect(auth.requestPasswordReset).toHaveBeenCalledWith({ email: "ada@x.test", redirectTo: "/reset-password" });
     expect(screen.queryByRole("button", { name: /set up/i })).toBeNull();
   });
 

@@ -32,7 +32,7 @@ export function AccountSettings({ email, no }: { email?: string; no: number }) {
           </div>
         )}
         <ChangePassword />
-        {secondFactor && <TwoStepSettings state={secondFactor} onSignOut={() => void signOut()} signOutError={signOutError} />}
+        {secondFactor && <TwoStepSettings state={secondFactor} email={email} onSignOut={() => void signOut()} signOutError={signOutError} />}
         <DeleteAccount />
       </div>
     </Letter>

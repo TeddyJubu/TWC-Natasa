@@ -212,8 +212,8 @@ sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip
 Admin tools need a second factor (audit A-23): an authenticator app's code, or a backup code, at each sign-in, and an
 admin's sign-in lasts 12 hours. On her first sign-in after the deploy that brought it, an admin signs in as before
 (email and password, or Google) and is taken from any admin page to Account settings on `/account`. Setting it up
-asks for her password, so an admin who has only ever used Google is first sent to choose one (the "Forgot password?"
-email gives a Google-only account its password). Then
+asks for her password, so an admin who has only ever used Google first presses **Email me a link** there: the reset
+email gives a Google-only account its password, and she signs in with it. Then
 **Two-step sign-in → Set up** asks for her password, shows a key to add to an authenticator app (Google Authenticator,
 1Password, Authy…) and ten backup codes to save, then asks for the app's 6-digit code. From then on `/auth` asks for
 the code after her password. A Google sign-in never opens admin tools.
