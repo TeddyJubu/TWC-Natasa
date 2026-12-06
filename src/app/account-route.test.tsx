@@ -233,7 +233,7 @@ describe("/account", () => {
 
     it("a pending applicant (application on file) gets no /join link", async () => {
       const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
-      act(() => queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })));
+      await act(async () => { queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })); });
       await waitFor(() => expect(joinLinks()).toHaveLength(0));
       expect(locked()).toHaveLength(4);
     });

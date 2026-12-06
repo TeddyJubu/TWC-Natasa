@@ -4,6 +4,7 @@ import * as React from "react";
 import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { cn } from "@/index";
+import { useVisitorLocale } from "./locale";
 import { buildIcs, formatDay, formatRange, formatTime, googleCalendarUrl, zoneLabel } from "./time";
 import { RSVP_PLACE_NAME, slugify, type OutsideRsvp } from "./types";
 
@@ -38,18 +39,6 @@ export function OutsideRsvpLink({ rsvp, title, label, className }: { rsvp: Outsi
   );
 }
 
-/**
- * A time in the event's own zone. The server has no visitor locale, so it renders `en-US` and the browser re-renders
- * in the visitor's after hydration, without a mismatch.
- */
-export function useVisitorLocale(): string {
-  const [locale, setLocale] = React.useState("en-US");
-  React.useEffect(() => {
-    if (navigator.language) setLocale(navigator.language);
-  }, []);
-  return locale;
-}
-
 export function DateTimeText({ iso, end, timeZone, mode = "range", className }: {
   iso: string; end?: string; timeZone: string; mode?: "range" | "day" | "time"; className?: string;
 }) {
@@ -70,20 +59,6 @@ export function ErrorBanner({ message, onRetry, className }: { message: string; 
       {onRetry && <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={onRetry}>Try again</button>}
     </div>
   );
-}
-
-/** One short-lived message per page: `const { toast, toastNode } = useToast()`, then render `toastNode`. */
-export function useToast() {
-  const [message, setMessage] = React.useState("");
-  const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const toast = React.useCallback((next: string) => {
-    setMessage(next);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setMessage(""), 4000);
-  }, []);
-  React.useEffect(() => () => clearTimeout(timer.current), []);
-  const toastNode = <Toast message={message} />;
-  return { toast, toastNode };
 }
 
 /** The canvas toast (`twc-toast`): always mounted, so a screen reader announces each change. */

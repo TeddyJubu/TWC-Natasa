@@ -12,7 +12,7 @@ Environment=XDG_CACHE_HOME=/var/cache/twc-natasa
 StateDirectory=twc-natasa-deploy
 CacheDirectory=twc-natasa-deploy
 ExecStart=/usr/local/sbin/twc-natasa-deploy
-# Up to 15 min waiting for the heavy-job lock, then the gate (install, typecheck, tests, build) and the health check.
+# Up to 15 min waiting for the heavy-job lock, then the gate (install, typecheck, lint, tests, build) and the health check.
 TimeoutStartSec=40min
 NoNewPrivileges=true
 PrivateTmp=true

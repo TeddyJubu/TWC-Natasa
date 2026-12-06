@@ -157,7 +157,7 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 | `bun run dev` | Dev server on http://localhost:8080 |
 | `bun run typecheck` | `tsc --noEmit` over three programs, one after the other: the app (`tsconfig.json`), the admin chat's Eve client (`tsconfig.eve.json`) and the scripts, `e2e/` and `playwright.config.ts` (`tsconfig.scripts.json`) |
 | `bun run typecheck:eve` | `tsc --noEmit` over Eve itself (`eve/tsconfig.json`, `eve/agent`); needs `bun install` in `eve/` first. CI runs it in its own job |
-| `bun run lint` | ESLint |
+| `bun run lint` | ESLint with type information (the promise rules), failing on any warning |
 | `bun run test` | Vitest: unit, route, server-function and access-rule tests (in-memory SQLite) |
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
 | `bun run start` | Production server (`node server.mjs`) on `HOST:PORT` |
@@ -215,10 +215,10 @@ The site runs on our VPS (Ubuntu 24.04, Node 22): Caddy terminates TLS and proxi
 It fast-forwards the checkout `/opt/twc-natasa` to `origin/main` (the hand-run scripts' installs and Eve use it),
 then clones the commit into its own release folder, `/opt/twc-natasa-releases/<sha>`, and runs the gate there as the
 build user `twc-build` (below), which can read neither `app.env` nor the data and isn't root: `bun install
---frozen-lockfile --backend=copyfile`, typecheck, tests and build. The release is the build user's only while the gate
+--frozen-lockfile --backend=copyfile`, typecheck, lint, tests and build. The release is the build user's only while the gate
 runs, then root's again, before anything reads it, and a release it left holding a symbolic link outside
 `node_modules` or a hard link to a file with a link outside the release is refused there. The install and the build get a second try
-after 30 seconds, since a registry hiccup or a killed worker is not the commit's fault; typecheck and tests run once.
+after 30 seconds, since a registry hiccup or a killed worker is not the commit's fault; typecheck, lint and tests run once.
 Any failure stops there, removes that release and leaves the running site untouched (a failed commit is tried once;
 the next push retries, and so does `rm /var/lib/twc-natasa-deploy/failed-sha`), and the admins get an email naming
 the commit and the failing step (Alerts, below).
@@ -427,7 +427,8 @@ rehearsal, as `www-data`, passes through it). *Undo:* `userdel -r twc-build`.
 ### Gate memory (once, by hand)
 
 The gate's typecheck gives each `tsc` run a 2 GiB heap (`--max-old-space-size=2048` in `package.json`'s `typecheck`;
-the two runs, the app's and Eve's, one after the other, never together). On 2026-12-06 the app's run kept about 1.0 GiB
+the runs one after the other, never together), and so does its lint, which reads the same three programs for its
+promise rules (about 2 GiB resident on a Mac in December 2026). On 2026-12-06 the app's run kept about 1.0 GiB
 live, at the old 1 GiB cap, and died there on the server ("Ineffective mark-compacts near heap limit") while the next
 commit passed; Eve's needs about 0.4 GiB. The deploy unit's drop-in
 (`deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf`) gives the whole gate `MemoryHigh=2560M` and

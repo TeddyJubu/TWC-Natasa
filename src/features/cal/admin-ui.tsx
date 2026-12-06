@@ -20,7 +20,8 @@ import {
   checkEvent, checkEventType, checkRsvp, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_PLACES, RSVP_STATUSES, slugify,
   type AdminBooking, type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventMode, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
 } from "./types";
-import { ConfirmDialog, FormField, useToast } from "./ui";
+import { ConfirmDialog, FormField } from "./ui";
+import { useToast } from "./use-toast";
 
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
 
