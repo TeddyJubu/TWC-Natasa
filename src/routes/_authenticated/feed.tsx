@@ -25,7 +25,7 @@ export const Route = createFileRoute("/_authenticated/feed")({
   head: () => ({
     meta: [
       { title: "The feed — The Women’s Collective" },
-      { name: "description", content: "News, asks, offers and events from members across North Brooklyn and Queens." },
+      { name: "description", content: "News, asks, offers and events from members across Brooklyn, Queens and Manhattan." },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -65,7 +65,7 @@ function FeedPage() {
             <div>
               <span className="twc-eyebrow">{area ? area.name : "Members"} · {today}</span>
               <h1>The <i>feed</i></h1>
-              <p className="twc-lede">News, asks, offers and events from members across North Brooklyn and Queens.</p>
+              <p className="twc-lede">News, asks, offers and events from members across Brooklyn, Queens and Manhattan.</p>
             </div>
             {head && <p className="air-feed-note"><span aria-hidden className="air-dot" />{head.week ? `${head.week} new this week` : "Quiet this week"}</p>}
           </section>

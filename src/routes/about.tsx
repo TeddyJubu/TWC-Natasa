@@ -8,7 +8,7 @@ import { Icon, JoinButton } from "@/app/layout/twc";
 import { useNeighborhoods } from "@/features/neighborhoods/queries";
 
 const TITLE = "About — The Women’s Collective";
-const DESCRIPTION = "The Women’s Collective brings women across North Brooklyn and Queens together to meet, share knowledge, support one another’s work, and build real relationships close to home.";
+const DESCRIPTION = "The Women’s Collective brings women across Brooklyn, Queens and Manhattan together to meet, share knowledge, support one another’s work, and build real relationships close to home.";
 
 export const Route = createFileRoute("/about")({
   head: () => ({
@@ -34,7 +34,7 @@ const STEPS = [
 
 const VALUES = [
   { title: "Generous", text: "Not networking for networking’s sake. We give referrals, make introductions and share what we know." },
-  { title: "Local", text: "Rooted in North Brooklyn and Queens, from Greenpoint to Rego Park. Each neighborhood has its own identity and color." },
+  { title: "Local", text: "Rooted in Brooklyn, Queens and Manhattan, from Greenpoint to Rego Park to Tribeca. Each neighborhood has its own identity and color." },
   { title: "Inclusive", text: "Women from all backgrounds, including moms, LGBTQ+ members, non-binary people who feel aligned with the community, immigrants, and international members." },
 ];
 
@@ -50,7 +50,7 @@ function AboutPage() {
             <p className="twc-eyebrow">About the collective</p>
             <h1 className="twc-display">A collective built close to home.</h1>
             <p className="twc-lede">{DESCRIPTION}</p>
-            <p className="twc-chip twc-chip--ring mt-6"><Icon name="pin" />North Brooklyn and Queens, New York</p>
+            <p className="twc-chip twc-chip--ring mt-6"><Icon name="pin" />Brooklyn, Queens and Manhattan, New York</p>
           </div>
           <figure className="twc-phd__media">
             <img src={aboutGathering} srcSet={aboutGatheringSrcSet} sizes={aboutGatheringSizes} alt="A group of women laughing together outdoors on a sunny day" width={1280} height={1600} fetchPriority="high" className="twc-hardphoto aspect-[4/5]" />
@@ -66,7 +66,7 @@ function AboutPage() {
           <div className="twc-sec twc-sec--tight">
             <div className="twc-shead mb-0">
               <h2 id="steps-title" className="twc-h2">From hello to neighbor in four steps.</h2>
-              <p className="twc-meta">How it works<br />North Brooklyn and Queens</p>
+              <p className="twc-meta">How it works<br />Brooklyn, Queens and Manhattan</p>
             </div>
           </div>
           <ol className="twc-steps">

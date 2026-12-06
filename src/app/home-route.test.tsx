@@ -226,6 +226,10 @@ describe("/ (home) structure", () => {
     expect(within(bands[0]).getByRole("link", { name: "Join North Brooklyn" }).getAttribute("href")).toBe("/join");
     expect(within(bands[1]).getByRole("link", { name: "Join Western Queens" }).getAttribute("href")).toBe("/join");
     for (const d of bands.slice(2)) expect(within(d).getByRole("link", { name: "Apply to lead it" }).getAttribute("href")).toBe("/contact");
+    // Applying is open in the three forming constellations too (owner, 2026-12-07); they stay not live.
+    for (const [i, name] of ["Brownstone Brooklyn", "Uptown Manhattan", "Downtown Manhattan"].entries()) {
+      expect(within(bands[i + 2]).getByRole("link", { name: `Join ${name}` }).getAttribute("href")).toBe("/join");
+    }
   });
 
   it("each band's star chart names its neighborhoods, with a legend; open seats only where no member lives", () => {

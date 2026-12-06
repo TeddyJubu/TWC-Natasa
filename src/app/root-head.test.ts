@@ -23,9 +23,9 @@ describe("root head", () => {
   it("sets a real default title and description, and no @Lovable twitter:site", () => {
     rememberSiteUrl("");
     const { meta } = head(["/"]);
-    expect(meta.find((m) => "title" in m)?.title).toBe("The Women’s Collective — North Brooklyn and Queens");
+    expect(meta.find((m) => "title" in m)?.title).toBe("The Women’s Collective — Brooklyn, Queens and Manhattan");
     expect(metaContent(meta, "description")).toBe(
-      "A community for women founders, entrepreneurs, creatives, freelancers, professionals, and neighbors across North Brooklyn and Queens.",
+      "A community for women founders, entrepreneurs, creatives, freelancers, professionals, and neighbors across Brooklyn, Queens and Manhattan.",
     );
     expect(metaContent(meta, "twitter:site")).toBeUndefined();
   });

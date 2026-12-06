@@ -28,6 +28,8 @@ import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
 import { useWaiting } from "./waiting";
 import { AREAS } from "@/features/applications/schema";
+import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
+import { conOf, conOfApplication } from "@/features/directory/people";
 import {
   applicationOrigin, checkLogo, describeAction, DUPLICATE_TEXT, formatAnswers, formatDate, formatDay, humanizeKey,
   LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, matchesSearch, newestByUser, newsletterLabel, subscriberConsentLabel,
@@ -235,6 +237,15 @@ const INBOX_FILTER: Option[] = [
   { value: "new", label: "Needs attention" },
   { value: "archived", label: "Archived" },
 ];
+
+const NO_CON = "none";
+/** The constellation filter: each of the five with how many of `cons` (one per row) fall in it, then the rows in none. */
+function constellationOptions(cons: (ConId | undefined)[]): Option[] {
+  const count = (id?: ConId) => cons.filter((c) => c === id).length;
+  return [{ value: "", label: "Every constellation" }, ...CONSTELLATIONS.map((c) => ({ value: c.id, label: `${c.name} (${count(c.id)})` })),
+    { value: NO_CON, label: `No constellation (${count(undefined)})` }];
+}
+const conMatches = (con: ConId | undefined, filter: string) => !filter || (filter === NO_CON ? !con : con === filter);
 
 /** A card's filter (CRM-062): narrows its rows together with the page's search box. */
 function FilterSelect({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: Option[]; onChange: (value: string) => void }) {
@@ -517,8 +528,10 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const notes = useQuery(adminNotesQuery);
   const logged = useQuery(adminLoggedActionsQuery);
   const [status, setStatus] = React.useState("");
+  const [con, setCon] = React.useState("");
   const all = apps.data ?? [];
-  const list = all.filter((a) => applicationMatches(a, status)
+  const conFor = (a: AdminApplication) => conOfApplication(a.answers.area, a.neighborhood);
+  const list = all.filter((a) => applicationMatches(a, status) && conMatches(conFor(a), con)
     && matchesSearch(query, [a.full_name, a.email, typeof a.answers.business === "string" ? a.answers.business : null]));
   const pending = all.filter(isWaiting).length;
   const duplicates = all.filter((a) => a.duplicate).length;
@@ -529,8 +542,9 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
       subtitle={apps.data ? `${shownOf(list.length, all.length)}${pending} pending${duplicates ? ` · ${duplicates} possible ${duplicates === 1 ? "duplicate" : "duplicates"}` : ""} · ${all.length} in total` : "Who has asked to join"}>
       {decisions.outcome}
       <QueryGate query={apps} what="applications">
-        <div className={cn(pad, "py-4")}>
+        <div className={cn(pad, "flex flex-wrap gap-4 py-4")}>
           <FilterSelect id="applications-status" label="Status" value={status} options={APPLICATION_FILTER} onChange={setStatus} />
+          <FilterSelect id="applications-constellation" label="Constellation" value={con} options={constellationOptions(all.map(conFor))} onChange={setCon} />
         </div>
         <NamesError members={members} />
         {notes.isError && <InlineError message="We couldn’t load notes right now." onRetry={() => void notes.refetch()} />}
@@ -647,16 +661,21 @@ export function MembersPanel({ query = "" }: { query?: string }) {
   const apps = useQuery(adminApplicationsQuery);
   const [status, setStatus] = React.useState("");
   const [hood, setHood] = React.useState("");
+  const [con, setCon] = React.useState("");
   const decisions = useDecisions(useSetMemberStatus());
   const waiting = imported.data ?? [];
   const all = [...(members.data ?? []), ...waiting.map((m) => ({ ...m, status: NOT_SIGNED_UP } as const))]
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
   const appFor = React.useMemo(() => newestByUser(apps.data ?? []), [apps.data]);
   const openAppFor = React.useMemo(() => newestByUser(apps.data ?? [], { open: true }), [apps.data]);
+  // Her neighborhood's constellation, else the area on her newest application (a profile can be approved with none).
+  const memberCon = (m: { id: string; neighborhood: string | null }) =>
+    (m.neighborhood ? conOf(m.neighborhood) : undefined) ?? conOfApplication(appFor.get(m.id)?.answers.area, undefined);
   // The neighborhoods members actually have, so the filter never offers an empty choice.
   const hoods = [...new Set(all.map((m) => m.neighborhood).filter((n): n is string => !!n))].sort((a, b) => a.localeCompare(b));
   const list = all.filter((m) => (!status || m.status === status)
     && (!hood || (hood === NO_HOOD ? !m.neighborhood : m.neighborhood === hood))
+    && conMatches(memberCon(m), con)
     && matchesSearch(query, [m.full_name, m.email, "applicationEmail" in m ? m.applicationEmail : null, m.business]));
   const page = usePage(list);
   return (
@@ -666,6 +685,8 @@ export function MembersPanel({ query = "" }: { query?: string }) {
       <QueryGate query={members} what="members">
         <div className={cn(pad, "flex flex-wrap gap-4 py-4")}>
           <FilterSelect id="members-status" label="Status" value={status} options={MEMBER_FILTER} onChange={setStatus} />
+          <FilterSelect id="members-constellation" label="Constellation" value={con} onChange={setCon}
+            options={constellationOptions(all.map(memberCon))} />
           <FilterSelect id="members-hood" label="Neighborhood" value={hood} onChange={setHood}
             options={[{ value: "", label: "Any neighborhood" }, ...hoods.map((n) => ({ value: n, label: n })), { value: NO_HOOD, label: "No neighborhood" }]} />
         </div>
@@ -1729,10 +1750,18 @@ export function NeighborhoodsPanel() {
   const list = hoods.data ?? [];
   const nextOrder = list.reduce((max, h) => Math.max(max, h.sort_order), 0) + 1;
   return (
-    <Card id="neighborhoods" title="Neighborhoods" subtitle="Names, colors and logos across the constellation">
+    <Card id="neighborhoods" title="Neighborhoods" subtitle="Names, colors and logos across the Collective’s five constellations">
       <QueryGate query={hoods} what="neighborhoods">
         <AddNeighborhood nextOrder={nextOrder} />
-        {list.map((h) => <NeighborhoodRow key={h.slug} hood={h} />)}
+        {[...CONSTELLATIONS.map((c) => ({ id: c.id, name: c.name })), { id: NO_CON, name: "Not in a constellation" }].map((g) => {
+          const rows = list.filter((h) => (conOf(h.name) ?? NO_CON) === g.id);
+          return rows.length > 0 && (
+            <section key={g.id} aria-labelledby={`hoods-${g.id}`} className="flex flex-col">
+              <h3 id={`hoods-${g.id}`} className={cn(pad, "pt-5 font-display text-[22px]/[1.2] text-ink")}>{g.name}</h3>
+              {rows.map((h) => <NeighborhoodRow key={h.slug} hood={h} />)}
+            </section>
+          );
+        })}
       </QueryGate>
     </Card>
   );
@@ -1808,7 +1837,7 @@ function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
         <span aria-hidden className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-(--hood)" style={hoodStyle(hood.color)}>
           {logoSrc && <img src={logoSrc} srcSet={constellationLogoSrcSet(logoSrc)} sizes="22px" alt="" className="size-5.5 object-contain" />}
         </span>
-        <h3 className="min-w-0 font-display text-xl/[1.3] break-words text-ink">{hood.name}</h3>
+        <h4 className="min-w-0 font-display text-xl/[1.3] break-words text-ink">{hood.name}</h4>
         <span className="twc-index mr-auto">{hood.slug} · order {hood.sort_order}</span>
         <Chip tone={hood.active ? "ok" : "muted"}>{hood.active ? "Active" : "Inactive"}</Chip>
       </div>
