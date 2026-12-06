@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -141,14 +141,27 @@ describe("serveMedia", () => {
     expect(joined(parts)).toEqual(big);
   });
 
-  it("opens nothing for a response that is never read, and stops at the length it was sent with", async () => {
+  it("fails the body, never sends other bytes, when the file changed between its headers and its first read", async () => {
     const file = join(dir, "uploads", "neighborhood-logos", "grows.jpg");
     writeFileSync(file, bigJpeg(100_000));
     const res = get("/media/neighborhood-logos/grows.jpg");
-    writeFileSync(file, bigJpeg(300_000)); // replaced after the answer's headers went out
     expect(res.headers.get("Content-Length")).toBe("100000");
-    expect(joined(await chunks(res)).length).toBe(100_000);
-    get("/media/neighborhood-logos/grows.jpg"); // never read: no file handle is left open behind it
+    writeFileSync(file, bigJpeg(300_000)); // replaced before the client read a byte
+    await expect(chunks(res)).rejects.toThrow(/changed/);
+  });
+
+  it("keeps streaming the file it opened when an upload replaces it mid-way (uploads are renamed into place)", async () => {
+    const old = bigJpeg(400_000);
+    writeFileSync(join(dir, "uploads", "neighborhood-logos", "swap.webp"), old);
+    const res = get("/media/neighborhood-logos/swap.webp");
+    const reader = res.body!.getReader();
+    const first = await reader.read();
+    writeMedia("neighborhood-logos", "swap.webp", WEBP);
+    const parts = [first.value!];
+    for (let r = await reader.read(); !r.done; r = await reader.read()) parts.push(r.value);
+    expect(joined(parts)).toEqual(old);
+    expect(get("/media/neighborhood-logos/swap.webp").headers.get("Content-Type")).toBe("image/webp");
+    expect(readdirSync(join(dir, "uploads", "neighborhood-logos")).filter((n) => n.startsWith("."))).toEqual([]); // no temp file left
   });
 
   it("sends a weak ETag and Last-Modified, and answers a matching revalidation with a 304", () => {

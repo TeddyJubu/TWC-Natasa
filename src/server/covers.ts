@@ -191,7 +191,7 @@ export async function serveCover(url: URL, requestHeaders: Headers, source: Cove
       ...(cover.unlisted ? { "X-Robots-Tag": "noindex" } : {}),
     };
     if (notModified(requestHeaders, headers.ETag, mtime)) return new Response(null, { status: 304, headers });
-    return imageResponse(file, stat.size, headers) ?? notFound();
+    return imageResponse(file, stat, headers) ?? notFound();
   } catch {
     return notFound();
   }
