@@ -6,7 +6,7 @@ import { coverVersion } from "@/server/covers";
 import type { Ctx } from "@/server/context.server";
 import { openDb, type DB } from "@/server/db";
 import {
-  addAdminRsvp, adminEvent, memberFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
+  addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
 } from "./cal.server";
 import { setDraft, setMembersOnly, setOutsideRsvp } from "./event-settings.server";
@@ -1017,6 +1017,13 @@ describe("members on the event page, and waitlists (0021)", () => {
       const error = quiet();
       await expect(hungRefresh(() => memberFeedEvents(as(BEA)))).rejects.toMatchObject({ status: 503 });
       expect(error).toHaveBeenCalledWith("[cal] refresh failed; serving the last good copy");
+      error.mockRestore();
+    });
+
+    it("the public feed answers 503 rather than a stale copy too (A-33)", async () => {
+      expect((await publicFeedEvents(db)).map((e) => e.uid)).toContain("full");
+      const error = quiet();
+      await expect(hungRefresh(() => publicFeedEvents(db))).rejects.toMatchObject({ status: 503 });
       error.mockRestore();
     });
 

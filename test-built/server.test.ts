@@ -368,6 +368,7 @@ describe("the built server behind the preview PIN", () => {
 
   it("stands in front of static files, media, the API and server functions", async () => {
     expect((await request(server, "/robots.txt")).status).toBe(401);
+    expect((await request(server, "/calendar.ics")).status).toBe(401); // the public feed is the preview's, like its pages (A-33)
     expect((await request(server, "/media/avatars/nobody/avatar.jpg")).status).toBe(401);
     expect((await request(server, "/_serverFn/not-an-open-function", { headers: SERVER_FN })).status).toBe(401);
     const refused = await post(server, "/api/newsletter", SAME_ORIGIN);

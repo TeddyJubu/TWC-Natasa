@@ -262,12 +262,18 @@ describe("GET /calendar.ics, the public feed (audit A-33)", () => {
 
   it("with Cal down, answers 503 and stores nothing, never an empty calendar that would wipe subscribers' copies", async () => {
     calUp = false;
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const res = await publicCalendarResponse(db);
     expect(res.status).toBe(503);
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(res.headers.get("Retry-After")).toBe("600");
     expect(await res.text()).not.toContain("VCALENDAR");
+    error.mockRestore();
+  });
+
+  it("behind the site PIN, only the browser that entered it may keep a copy", async () => {
+    vi.stubEnv("SITE_PIN", "123456");
+    expect((await publicCalendarResponse(db)).headers.get("Cache-Control")).toBe("private, max-age=300");
   });
 
   it("answers HEAD with the headers only", async () => {

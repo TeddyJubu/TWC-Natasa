@@ -80,13 +80,14 @@ export async function calendarFeedResponse(db: DB, file: string, head = false): 
 }
 
 const PUBLIC_NAME = "The Women’s Collective";
-// Anyone may read the public feed, and a shared cache may keep it for five minutes; it is no page, so search leaves it out.
-const PUBLIC_HEADERS = { "Cache-Control": "public, max-age=300", "X-Robots-Tag": "noindex" };
+// Anyone may read the public feed, and a shared cache may keep it for five minutes; it is no page, so search leaves it
+// out. Behind the site PIN only the browser that entered it may keep a copy, so no shared cache hands it on without one.
+const publicHeaders = () => ({ "Cache-Control": process.env.SITE_PIN ? "private, max-age=300" : "public, max-age=300", "X-Robots-Tag": "noindex" });
 
 /**
  * GET /calendar.ics: the club's public calendar (audit A-33, owner's answer to question 21: our own public feed, no
- * Google sync), the listed events with each one's page as its link. Cal down is a 503, never an empty calendar, which
- * would wipe the events from every subscriber's app.
+ * Google sync), the listed events with each one's page as its link. Cal down, a stale copy or a list cut short is a
+ * 503, never an empty or partial calendar, which would wipe events from every subscriber's app.
  */
 export async function publicCalendarResponse(db: DB, head = false): Promise<Response> {
   let events;
@@ -106,5 +107,5 @@ export async function publicCalendarResponse(db: DB, head = false): Promise<Resp
     })),
     { name: PUBLIC_NAME },
   );
-  return new Response(head ? null : body, { headers: { ...PUBLIC_HEADERS, "Content-Type": "text/calendar; charset=utf-8" } });
+  return new Response(head ? null : body, { headers: { ...publicHeaders(), "Content-Type": "text/calendar; charset=utf-8" } });
 }

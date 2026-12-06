@@ -764,7 +764,8 @@ subscribe to `https://<site>/calendar.ics`, our own feed (audit A-33; the owner'
 so the hand-kept Google calendar the buttons used to open is no longer linked). The server builds it from Cal on each
 fetch: the listed events from 30 days back, cancelled ones marked cancelled, each with its page as its link; never a
 members-only, Link only or draft event, and a call's link is "Online". It is behind the site PIN like every public page,
-`public, max-age=300`; if Cal can't be read it answers 503 rather than an empty calendar.
+`public, max-age=300` (`private` while the PIN is on); if Cal can't be read, or only a stale copy or a list cut short
+(more than 1,000 events in a period) is at hand, it answers 503 rather than an empty or partial calendar.
 
 ### Members' calendar feed
 
