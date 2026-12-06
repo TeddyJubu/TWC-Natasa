@@ -1,4 +1,5 @@
 import { Refusal } from "@/app/refusal";
+import { codeFor } from "@/server/errors";
 
 /** What a post that never got an answer (offline, the connection dropped) says, as the `NETWORK` refusal. */
 export const UNREACHABLE = "We couldn’t reach the server. Check your connection and try again.";
@@ -7,7 +8,7 @@ export const UNREACHABLE = "We couldn’t reach the server. Check your connectio
  * POSTs to one of our body-carrying routes (/api/images, /api/applications, Cal's /api/gatherings/…): FormData as
  * multipart, anything else as JSON, with any `headers` added. Resolves the JSON result (undefined for 204). Every
  * failure is a `Refusal` (audit A-25): the server's `{ error, code }` with its status, a generic sentence when the
- * answer carries none (a proxy's page), and status 0 with code `NETWORK` when there was no answer at all.
+ * answer carries none (a proxy's page) with its status's own code (`codeFor`), and status 0 with code `NETWORK` when there was no answer at all.
  */
 export async function postApi<T>(path: string, body: FormData | object, headers?: Record<string, string>): Promise<T> {
   const type = body instanceof FormData ? undefined : { "Content-Type": "application/json" };
@@ -27,7 +28,8 @@ export async function postApi<T>(path: string, body: FormData | object, headers?
     throw new Refusal(
       typeof refused?.error === "string" && refused.error ? refused.error : "Something went wrong. Please try again.",
       response.status,
-      typeof refused?.code === "string" && refused.code ? refused.code : response.status >= 500 ? "UNAVAILABLE" : "BAD_REQUEST",
+      // An answer with no code (a proxy's page) takes its status's own, as the server would give it.
+      typeof refused?.code === "string" && refused.code ? refused.code : codeFor(response.status),
     );
   }
   return data as T;

@@ -45,7 +45,7 @@ describe("postApi", () => {
     const failures: unknown[] = [];
     for (let i = 0; i < 4; i++) failures.push(await postApi("/api/applications", {}).catch((e: unknown) => e));
     for (const failure of failures) expect(failure).toBeInstanceOf(Refusal);
-    expect(failures.map((f) => [(f as Refusal).status, (f as Refusal).code])).toEqual([[410, "CLOSED"], [502, "UNAVAILABLE"], [413, "BAD_REQUEST"], [0, "NETWORK"]]);
+    expect(failures.map((f) => [(f as Refusal).status, (f as Refusal).code])).toEqual([[410, "CLOSED"], [502, "UNAVAILABLE"], [413, "TOO_LARGE"], [0, "NETWORK"]]);
     expect((failures[3] as Refusal).message).toBe(UNREACHABLE); // never the browser's own words
   });
 });

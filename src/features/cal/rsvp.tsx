@@ -247,7 +247,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
           {problem.code === "SPOTS_OPEN" && (
             <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void submit("GOING")}>RSVP as going</button>
           )}
-          {(problem.code === "NETWORK" || problem.code === "UNAVAILABLE") && (
+          {(problem.code === "NETWORK" || problem.code === "UNAVAILABLE" || problem.code === "INTERNAL") && (
             <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void submit(status)}>Try again</button>
           )}
         </div>
