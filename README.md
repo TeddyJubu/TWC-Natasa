@@ -1221,7 +1221,7 @@ deploy does not run it. A defect the audit found and a later task fixes is writt
 the fix turns it into a plain test.
 
 The browser pass (`bun run test:browser`, `e2e/browser-pass.spec.ts`, audit O-16) starts the same build, against a
-stand-in Cal API (`e2e/fake-cal.ts`: two events next month, nothing fetched from anywhere else), and opens it in headless
+stand-in Cal API (`e2e/fake-cal.ts`: two events on one evening three days ahead, nothing fetched from anywhere else; the month view opens on their month), and opens it in headless
 Chrome: the home page, `/join`, the events' month view and signing in on `/auth` to `/account`, with an account made
 in the scratch database. Each page fails on a console error, an uncaught error, a failed request or a Content Security
 Policy violation, and a self-check proves the watch sees a blocked inline script. It also holds the computed-style

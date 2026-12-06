@@ -34,13 +34,13 @@ test.afterAll(async () => {
 });
 
 /** Everything the page reports going wrong: console errors, uncaught errors and CSP violations, as text. */
-function watch(page: Page): string[] {
+async function watch(page: Page): Promise<string[]> {
   const problems: string[] = [];
   page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
   page.on("pageerror", (e) => problems.push(`uncaught: ${e.message}`));
   page.on("requestfailed", (r) => { if (!/ERR_ABORTED/.test(r.failure()?.errorText ?? "")) problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`); });
-  void page.exposeFunction("__cspViolation", (text: string) => problems.push(`csp: ${text}`));
-  void page.addInitScript(() => {
+  await page.exposeFunction("__cspViolation", (text: string) => problems.push(`csp: ${text}`));
+  await page.addInitScript(() => {
     document.addEventListener("securitypolicyviolation", (e) => {
       (window as unknown as { __cspViolation: (t: string) => void }).__cspViolation(`${e.violatedDirective} blocked ${e.blockedURI}`);
     });
@@ -58,7 +58,7 @@ async function open(page: Page, path: string) {
 test.use({ viewport: { width: 1280, height: 900 } });
 
 test("the home page draws with no console error or CSP violation, and its scroll-padding is the sticky header's height (C-8)", async ({ page }) => {
-  const problems = watch(page);
+  const problems = await watch(page);
   await open(page, "/");
   const measure = () => page.evaluate(() => ({
     header: document.querySelector(".twc-header")!.getBoundingClientRect().height,
@@ -74,13 +74,13 @@ test("the home page draws with no console error or CSP violation, and its scroll
 });
 
 test("/join draws with no console error or CSP violation", async ({ page }) => {
-  const problems = watch(page);
+  const problems = await watch(page);
   await open(page, "/join");
   expect(problems).toEqual([]);
 });
 
 test("the month view draws its chips one line high in 11px type (C-7), with no console error or CSP violation", async ({ page }) => {
-  const problems = watch(page);
+  const problems = await watch(page);
   await open(page, `/events?view=calendar&month=${cal.month}`);
   const chip = page.locator(".twc-cal .twc-e").first();
   await expect(chip).toBeVisible();
@@ -95,7 +95,7 @@ test("the month view draws its chips one line high in 11px type (C-7), with no c
 });
 
 test("signing in on /auth reaches /account with no console error or CSP violation", async ({ page }) => {
-  const problems = watch(page);
+  const problems = await watch(page);
   // The server's APP_URL is https://built.test (production refuses any other kind) and Better Auth trusts only that
   // origin, while Chrome always sends the page's own: so the sign-in call is made from here with that Origin, and its
   // answer, cookies included, handed to the page as if the browser had made it.
@@ -114,7 +114,7 @@ test("signing in on /auth reaches /account with no console error or CSP violatio
 });
 
 test("the watch itself catches an inline script the policy blocks and an uncaught error", async ({ page }) => {
-  const problems = watch(page);
+  const problems = await watch(page);
   await open(page, "/join");
   await page.evaluate(() => {
     const script = document.createElement("script");

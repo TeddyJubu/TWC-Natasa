@@ -1,6 +1,6 @@
 // A stand-in for Cal's API, for the browser pass (e2e/browser-pass.spec.ts): the two reads a public page makes, the
 // host (`/v2/me`) and the events by period (`/v2/community-events`), and one event by uid. Every other call is a 404.
-// Two events on one day of the coming month, so the month grid draws its chips; no cover image, nothing fetched elsewhere.
+// Two events on one evening three days ahead (`month` is theirs, for the month view), so the month grid draws its chips; no cover image, nothing fetched elsewhere.
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
