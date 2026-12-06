@@ -262,10 +262,13 @@ read on 2026-12-05; when Cloudflare adds one, add it to that file and to the blo
 reach the app on the bridge address and never pass Caddy.
 
 The proxy rules in `deploy/caddy/` are copies of what is pasted into `/opt/nbwc/Caddyfile` (a file shared with other
-projects, so only inside the TWC blocks, inline, no import). To change one: change the file here, then on the server back
-the Caddyfile up with a timestamp, edit the block to match, `caddy validate --config /opt/nbwc/Caddyfile`, and reload
-Caddy. `src/app/caddy-rules.test.ts` checks the files (Cloudflare's list as dated in the file), not the server's copy;
-compare that by hand: `grep -n -A3 '@calevents\|@direct' /opt/nbwc/Caddyfile` shows the same lines.
+projects, so only inside the TWC blocks, inline, no import): the two whole site blocks as the server has them
+(`new.thewomenscollective.club.caddy`, `cal.thewomenscollective.club.caddy`) and each rule on its own with why it is
+there (`app-cloudflare-only.caddy`, `cal-host-closed-paths.caddy`). To change one: change the block file (and the rule's
+file) here, then on the server back the Caddyfile up with a timestamp, paste the block over the server's,
+`caddy validate --config /opt/nbwc/Caddyfile`, and reload Caddy. `src/app/caddy-rules.test.ts` checks the files
+(Cloudflare's list as dated in the file, each rule inside its block); the nightly drift check compares the server's
+blocks with them (below).
 
 ### Installing releases (once, by hand)
 
@@ -376,6 +379,51 @@ rehearsal, as `www-data`, passes through it). *Undo:* `userdel -r twc-build`.
    `stat -c '%U:%G' /opt/twc-natasa-releases/current/package.json` prints `root:www-data`; and
    `ls -ld /var/lib/twc-natasa-build/.cache` shows `twc-build` as its owner (the gate's cache). If the gate fails
    there for a reason the commit doesn't explain, undo step 4 and send the journal.
+
+### Drift check
+
+Every file the server runs from this repository is listed in `deploy/installed-files`, with where it is installed: the
+units and their drop-ins (the memory budgets `90-vps-budget.conf` included), the scripts in `/usr/local/sbin`, Cal's
+`/opt/cal/compose.yaml` and the two TWC site blocks of `/opt/nbwc/Caddyfile`. Every night at 05:15 UTC
+`twc-natasa-drift.timer` runs `/usr/local/sbin/twc-natasa-drift`, which compares each installed file with the copy in
+the checkout `/opt/twc-natasa` (which the deploy keeps at `main`) byte for byte, and each site block (from its first
+line to the first line that is only `}`) with its file. It also reports any unit, drop-in or script installed under
+the app's names (`twc-natasa*`, `twc-eve*`, files and links alike) that the list doesn't name; a `.before-*` copy kept for an undo is not
+reported. It reads only, and never touches another site's block. The night's findings are in
+`journalctl -u twc-natasa-drift`; the admins get an email ("Server files differ from the repository") when the list
+changes, and none while it stays the same. A failure of the check itself emails through `OnFailure=`.
+
+Each line, and how to settle it:
+
+- `differs: <installed> (from <file>)`: someone changed the server's copy, or a merged change waits to be installed.
+  `diff /opt/twc-natasa/<file> <installed>` shows which; install the repository's copy (its section says how), or bring
+  the server's change into the repository in a pull request.
+- `not installed: …`: the file is missing on the server (or the change that adds it waits to be installed).
+- `differs: the block '<host>' in /opt/nbwc/Caddyfile`: paste the block file over the server's block, as above.
+- `not tracked: …`: a unit, drop-in or script made on the server only. Add it to the repository and to
+  `deploy/installed-files` in a pull request, or remove it from the server.
+
+The two memory budgets are on the server already. A new server gets them, before the units start, with
+`install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa.service.d/90-vps-budget.conf && install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf && systemctl daemon-reload`
+(*undo:* `rm` both and `systemctl daemon-reload`); the order of a whole rebuild is the rebuild runbook's. The apex
+coming-soon page (`deploy/apex-coming-soon/`, its README says how it is installed) is listed too.
+
+Not checked: `/etc/systemd/system/service.d/10-vps-default.conf` (the server's default for every service, not this
+app's), the env files and keys (secrets, never in the repository), and the server's other projects.
+
+To install, as root, after the pull request that brings it has been deployed (so `/opt/twc-natasa` holds these files):
+
+1. **The files.** `install -m 755 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-drift /usr/local/sbin/ && install -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-drift.service /opt/twc-natasa/deploy/twc-natasa/twc-natasa-drift.timer /etc/systemd/system/ && systemctl daemon-reload`.
+   *Undo:* `rm /usr/local/sbin/twc-natasa-drift /etc/systemd/system/twc-natasa-drift.{service,timer} && systemctl daemon-reload`.
+2. **A first run.** `systemctl start twc-natasa-drift.service; journalctl -u twc-natasa-drift -n 40`. Expected: either
+   "every installed file matches the repository", or only lines for changes that wait to be installed (each has its
+   section; settle them, then run it again). The first findings are emailed once. *Undo:* nothing changed.
+3. **Nightly.** `systemctl enable --now twc-natasa-drift.timer`; `systemctl list-timers twc-natasa-drift.timer` shows
+   the next 05:15 UTC. *Undo:* `systemctl disable --now twc-natasa-drift.timer`.
+4. **Check that it alerts.** `cp -p /etc/systemd/system/twc-natasa-deploy.timer /root/deploy.timer.keep && echo '# drift test' >> /etc/systemd/system/twc-natasa-deploy.timer && systemctl start twc-natasa-drift.service`:
+   an email lists `differs: /etc/systemd/system/twc-natasa-deploy.timer`. Then put it back:
+   `cp -p /root/deploy.timer.keep /etc/systemd/system/twc-natasa-deploy.timer && rm /root/deploy.timer.keep && systemctl start twc-natasa-drift.service`
+   prints that every file matches. *Undo:* the `cp` back.
 
 ### Rollback
 

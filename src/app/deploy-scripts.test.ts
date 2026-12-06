@@ -90,7 +90,7 @@ function uploadsArchive(folder: string, archive: string, roster: { photos: strin
 
 describe("deploy/twc-natasa scripts", { timeout: 30_000 }, () => {
   it("parse", () => {
-    for (const s of ["twc-natasa-alert", "twc-natasa-backup", "twc-natasa-deploy", "twc-natasa-restore-drill"]) {
+    for (const s of ["twc-natasa-alert", "twc-natasa-backup", "twc-natasa-deploy", "twc-natasa-drift", "twc-natasa-restore-drill"]) {
       expect(spawnSync("bash", ["-n", join(SCRIPTS, s)]).status, s).toBe(0);
     }
   });
@@ -1208,5 +1208,121 @@ describe("twc-natasa-restore-drill", { timeout: 30_000 }, () => {
     writeFileSync(join(dir, "used/twc.db"), "keep");
     expect(drill(from, join(dir, "used")).status).toBe(1);
     expect(readFileSync(join(dir, "used/twc.db"), "utf8")).toBe("keep");
+  });
+});
+
+describe("twc-natasa-drift", { timeout: 30_000 }, () => {
+  const REPO = resolve(".");
+  /** deploy/installed-files as [kind, repository path, installed path]. */
+  const manifest = readFileSync("deploy/installed-files", "utf8").split("\n").filter((l) => l.trim() && !l.startsWith("#")).map((l) => l.split(/\s+/));
+  const root = () => join(dir, "root");
+  const at = (path: string) => join(root(), path);
+  /** A server with every listed file installed as the repository has it, and the Caddyfile shared with another site. */
+  const installAll = () => {
+    const caddy: string[] = ["other.example {\n\trespond 200\n}\n"];
+    for (const [kind, src, dst] of manifest) {
+      mkdirSync(join(at(dst), ".."), { recursive: true });
+      if (kind === "file") writeFileSync(at(dst), readFileSync(src));
+      else caddy.push(readFileSync(src, "utf8"));
+    }
+    writeFileSync(at("/opt/nbwc/Caddyfile"), caddy.join("\n"));
+  };
+  const drift = () => {
+    fake("alert", `printf 'SUBJECT %s\\n' "$1" >> "$log"; cat >> "$log"`);
+    return run("twc-natasa-drift", [], { TWC_REPO: REPO, TWC_ROOT: root(), TWC_STATE_DIR: join(dir, "state"), TWC_ALERT: join(dir, "bin/alert") });
+  };
+
+  it("lists every unit, drop-in and script under deploy/ that the server installs, and nothing that isn't there", () => {
+    for (const [kind, src, dst] of manifest) {
+      expect(["file", "caddy"], src).toContain(kind);
+      expect(existsSync(src), src).toBe(true);
+      expect(dst, src).toMatch(/^\//);
+    }
+    const listed = manifest.map(([, src]) => src);
+    // Every file in these folders is installed somewhere, but an example to copy and fill in by hand.
+    const files = (folder: string) => readdirSync(folder, { recursive: true, encoding: "utf8" }).map((f) => `${folder}/${f}`).filter((f) => statSync(f).isFile() && !f.endsWith(".example"));
+    for (const f of [...files("deploy/twc-natasa"), ...files("deploy/eve")]) expect(listed, f).toContain(f);
+  });
+
+  it("says nothing and emails nobody when every installed file is the repository's", () => {
+    installAll();
+    const r = drift();
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("every installed file matches the repository");
+    expect(log("alert")).toBe("");
+  });
+
+  it("emails once when an installed file is edited, again only when the list changes, and stops when it is put back", () => {
+    installAll();
+    const unit = at("/etc/systemd/system/twc-natasa.service");
+    appendFileSync(unit, "MemoryMax=1G\n");
+    let r = drift();
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("differs: /etc/systemd/system/twc-natasa.service (from deploy/twc-natasa/twc-natasa.service)");
+    expect(log("alert")).toContain("SUBJECT Server files differ from the repository");
+    expect(log("alert")).toContain("differs: /etc/systemd/system/twc-natasa.service");
+    // The same list the next night: in the journal, not emailed again.
+    rmSync(join(dir, "alert.log"));
+    r = drift();
+    expect(r.out).toContain("differs: /etc/systemd/system/twc-natasa.service");
+    expect(r.out).toContain("already emailed");
+    expect(log("alert")).toBe("");
+    // A second difference changes the list: emailed again, with both.
+    rmSync(at("/usr/local/sbin/twc-natasa-backup"));
+    r = drift();
+    expect(log("alert")).toContain("not installed: /usr/local/sbin/twc-natasa-backup (from deploy/twc-natasa/twc-natasa-backup)");
+    expect(log("alert")).toContain("differs: /etc/systemd/system/twc-natasa.service");
+    // Put back: clean, and a later difference is emailed again.
+    installAll();
+    rmSync(join(dir, "alert.log"));
+    expect(drift().out).toContain("every installed file matches the repository");
+    appendFileSync(unit, "\n");
+    drift();
+    expect(log("alert")).toContain("differs: /etc/systemd/system/twc-natasa.service");
+  });
+
+  it("compares the app's and Cal's site blocks in the shared Caddyfile, and only those", () => {
+    installAll();
+    const caddyfile = at("/opt/nbwc/Caddyfile");
+    // Another site's block is not this repository's business.
+    writeFileSync(caddyfile, readFileSync(caddyfile, "utf8").replace("respond 200", "respond 204"));
+    expect(drift().out).toContain("every installed file matches the repository");
+    // A rule taken out of the app's block is found.
+    writeFileSync(caddyfile, readFileSync(caddyfile, "utf8").replace("\trespond @direct 403\n", ""));
+    const r = drift();
+    expect(r.out).toContain("differs: the block 'new.thewomenscollective.club' in /opt/nbwc/Caddyfile (from deploy/caddy/new.thewomenscollective.club.caddy)");
+    expect(r.out).not.toContain("cal.thewomenscollective.club' in");
+  });
+
+  it("reports a drop-in, unit or script of this app's made on the server and tracked nowhere, but not an undo copy", () => {
+    installAll();
+    mkdirSync(at("/etc/systemd/system/twc-eve.service.d"), { recursive: true });
+    writeFileSync(at("/etc/systemd/system/twc-eve.service.d/90-vps-budget.conf"), "[Service]\nMemoryMax=1G\n");
+    writeFileSync(at("/usr/local/sbin/twc-natasa-deploy.before-o12-20261205T000000Z"), "old");
+    writeFileSync(at("/etc/systemd/system/twc-other.service"), "[Service]\n");
+    writeFileSync(at("/usr/local/sbin/twc-eve-tool"), "#!/bin/sh\n");
+    symlinkSync(at("/etc/systemd/system/twc-natasa.service"), at("/etc/systemd/system/twc-natasa-extra.service"));
+    mkdirSync(at("/etc/systemd/system/multi-user.target.wants"), { recursive: true });
+    symlinkSync(at("/etc/systemd/system/twc-natasa.service"), at("/etc/systemd/system/multi-user.target.wants/twc-natasa.service"));
+    const r = drift();
+    expect(r.out).toContain("not tracked: /usr/local/sbin/twc-eve-tool");
+    expect(r.out).toContain("not tracked: /etc/systemd/system/twc-natasa-extra.service");
+    expect(r.out).not.toContain("multi-user.target.wants");
+    expect(r.out).toContain("not tracked: /etc/systemd/system/twc-eve.service.d/90-vps-budget.conf");
+    expect(r.out).not.toContain("before-o12");
+    expect(r.out).not.toContain("twc-other.service");
+    expect(log("alert")).toContain("not tracked: /etc/systemd/system/twc-eve.service.d/90-vps-budget.conf");
+  });
+
+  it("fails loudly, without an email of its own, when the alert can't be sent or the list can't be read", () => {
+    installAll();
+    rmSync(at("/opt/cal/compose.yaml"));
+    fake("alert", "exit 1");
+    const r = run("twc-natasa-drift", [], { TWC_REPO: REPO, TWC_ROOT: root(), TWC_STATE_DIR: join(dir, "state"), TWC_ALERT: join(dir, "bin/alert") });
+    expect(r.status).not.toBe(0);
+    expect(existsSync(join(dir, "state/reported"))).toBe(false);
+    const missing = run("twc-natasa-drift", [], { TWC_REPO: join(dir, "nowhere"), TWC_ROOT: root(), TWC_STATE_DIR: join(dir, "state"), TWC_ALERT: join(dir, "bin/alert") });
+    expect(missing.status).toBe(1);
+    expect(missing.out).toContain("can't read");
   });
 });
