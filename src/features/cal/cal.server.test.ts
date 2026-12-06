@@ -164,7 +164,7 @@ describe("members-only events (0023)", () => {
 
   describe("saving who can see it", () => {
     const body = (visibility: string) => ({
-      title: "Inner circle", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility, showAttendees: false,
+      title: "Inner circle", startTime: inner.startTime, endTime: inner.endTime, timeZone: "America/New_York", visibility, showAttendees: false,
     });
     const marked = (uid: string) => ({ ...(db.prepare("select members_only from event_settings where event_uid = ?").get(uid) ?? { members_only: 0 }) });
     let hiddenInCal: boolean | undefined;
