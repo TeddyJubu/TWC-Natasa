@@ -121,14 +121,26 @@ describe("_admin guard", () => {
 });
 
 const FETCH = Symbol("fetch");
-type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter";
+type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts";
+/** The sidebar's counts (adminCountsFn, audit A-44) as the server would give them for these lists: the server's own
+ *  rule is tested in admin.server.test.ts; a list left to fetch counts nothing here. */
+const countsOf = (d: Record<string, unknown>) => {
+  const list = (k: string) => (Array.isArray(d[k]) ? d[k] as { status?: string; closed_as?: string | null }[] : []);
+  return {
+    inbox: list("inbox").filter((m) => m.status === "new").length,
+    applications: list("applications").filter((a) => a.status === "pending" && !a.closed_as).length,
+    reviews: list("reviews").length,
+    bookings: list("bookings").filter((b) => b.status === "requested").length,
+  };
+};
 const formsState = [
   { kind: "application", open: true, message: "", updated_at: "2026-11-10T00:00:00Z", updated_by: null },
   { kind: "review", open: true, message: "", updated_at: "2026-11-10T00:00:00Z", updated_by: null },
 ];
 /** Seeds every admin read (empty lists, plus `members`) unless overridden; FETCH leaves that read to the queued fake results. */
 function renderAdmin(over: Partial<Record<AdminKey, unknown>> = {}, extra: [unknown[], unknown][] = [], Component: React.ComponentType = AllPanels) {
-  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], ...over };
+  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], counts: undefined, ...over };
+  if (data.counts === undefined) data.counts = countsOf(data);
   const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [["admin", k], v] as [unknown[], unknown]);
   return renderWithQueries(<Component />, [...seed, ...extra]);
 }
@@ -172,6 +184,14 @@ describe("/admin", () => {
       expect(screen.getByRole("link", { name: "Admin activity" }).getAttribute("href")).toBe("/admin/activity");
       expect(screen.getByRole("link", { name: /your account/ }).getAttribute("href")).toBe("/account");
       expect(screen.getByRole("button", { name: /sign out/i })).toBeTruthy();
+    });
+
+    it("the badge is the server's counts, read on their own and not from the lists on the page", async () => {
+      fake.results = [{ inbox: 0, applications: 3, reviews: 0, bookings: 0 }];
+      renderAdmin({ applications: [application("a1", "Pia Baker")], counts: FETCH }, [], Page);
+      const nav = screen.getAllByRole("navigation", { name: "Main" })[0];
+      expect(await within(nav).findByRole("link", { name: /3 waiting/ })).toBeTruthy();
+      expect(fake.calls).toEqual([["adminCountsFn"]]);
     });
 
     it("an application closed as a duplicate waits on nobody: it is not in the badge or on Home's count", () => {

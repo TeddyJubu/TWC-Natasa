@@ -106,6 +106,20 @@ export function adminNeighborhoods(c: Ctx): AdminNeighborhood[] {
   return neighborhoodRows(c).map((row) => ({ ...row, logoUrl: row.logo_path ? `${mediaUrl("neighborhood-logos", row.logo_path)}?v=${version}` : null }));
 }
 
+/** What waits on an admin, by section: the sidebar's badges, counted here instead of from four whole lists (audit A-44). */
+export type AdminCounts = { inbox: number; applications: number; reviews: number; bookings: number };
+
+/** The same rules as the lists' filters: a new message, a pending application not closed as a duplicate (`isWaiting`),
+ *  a new member review, a requested booking. */
+export function adminCounts({ db, actor }: Ctx): AdminCounts {
+  requireAdmin(db, actor);
+  return db.prepare(`select
+    (select count(*) from inbox_messages where status = 'new') as inbox,
+    (select count(*) from applications where status = 'pending' and closed_as is null) as applications,
+    (select count(*) from member_reviews r join profiles p on p.id = r.member_id where r.status = 'new') as reviews,
+    (select count(*) from headshot_bookings where status = 'requested') as bookings`).get() as AdminCounts;
+}
+
 export function adminBookings({ db, actor }: Ctx): AdminBooking[] {
   requireAdmin(db, actor);
   return db.prepare("select * from headshot_bookings order by preferred_date").all() as AdminBooking[];
