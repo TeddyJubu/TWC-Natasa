@@ -220,9 +220,11 @@ describe("security headers", () => {
     const fn = responseOf(await run(securityHeadersMiddleware, new Request("https://example.com/_serverFn/x"), "serverFn", new Response("ok"), seen));
     expect(fn.headers.get("Content-Security-Policy")).toBe(SECURITY_HEADERS["Content-Security-Policy"]);
     vi.stubEnv("DEV", true);
+    vi.stubEnv("APP_URL", "https://club.test/");
     const dev = responseOf(await run(securityHeadersMiddleware, new Request("https://example.com/"), "router", new Response("ok"), seen));
     expect(dev.headers.get("Content-Security-Policy")).toBe(contentSecurityPolicy({ inline: true }));
-    expect(seen).toEqual([{ context: { nonce: undefined, page: {} } }, { context: { nonce: undefined, page: {} } }]);
+    // A page also gets the site's origin, APP_URL, for its canonicals (src/app/site-url.ts, audit A-20).
+    expect(seen).toEqual([{ context: { nonce: undefined, page: {} } }, { context: { nonce: undefined, page: {}, site: "https://club.test" } }]);
     vi.unstubAllEnvs();
   });
 

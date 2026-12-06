@@ -26,12 +26,15 @@ import { Route as FellowshipRouteImport } from './routes/fellowship'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as JoinRouteImport } from './routes/join'
 import { Route as LeadershipRouteImport } from './routes/leadership'
+import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
+import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as MembersRouteImport } from './routes/members'
 import { Route as MembershipRouteImport } from './routes/membership'
 import { Route as NeighborhoodsRouteImport } from './routes/neighborhoods'
 import { Route as PartnershipsRouteImport } from './routes/partnerships'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as ReviewRouteImport } from './routes/review'
+import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SpotlightRouteImport } from './routes/spotlight'
 import { Route as TypographyRouteImport } from './routes/typography'
@@ -165,6 +168,16 @@ const LeadershipRoute = LeadershipRouteImport.update({
   path: '/leadership',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LlmsFullDottxtRoute = LlmsFullDottxtRouteImport.update({
+  id: '/llms-full.txt',
+  path: '/llms-full.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
+  id: '/llms.txt',
+  path: '/llms.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MembersRoute = MembersRouteImport.update({
   id: '/members',
   path: '/members',
@@ -193,6 +206,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const ReviewRoute = ReviewRouteImport.update({
   id: '/review',
   path: '/review',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
+  id: '/robots.txt',
+  path: '/robots.txt',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
@@ -459,12 +477,15 @@ export interface FileRoutesByFullPath {
   '/healthz': typeof HealthzRoute
   '/join': typeof JoinRoute
   '/leadership': typeof LeadershipRoute
+  '/llms-full.txt': typeof LlmsFullDottxtRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/members': typeof MembersRoute
   '/membership': typeof MembershipRoute
   '/neighborhoods': typeof NeighborhoodsRoute
   '/partnerships': typeof PartnershipsRoute
   '/reset-password': typeof ResetPasswordRoute
   '/review': typeof ReviewRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
   '/typography': typeof TypographyRoute
@@ -530,12 +551,15 @@ export interface FileRoutesByTo {
   '/healthz': typeof HealthzRoute
   '/join': typeof JoinRoute
   '/leadership': typeof LeadershipRoute
+  '/llms-full.txt': typeof LlmsFullDottxtRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/members': typeof MembersRoute
   '/membership': typeof MembershipRoute
   '/neighborhoods': typeof NeighborhoodsRoute
   '/partnerships': typeof PartnershipsRoute
   '/reset-password': typeof ResetPasswordRoute
   '/review': typeof ReviewRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
   '/typography': typeof TypographyRoute
@@ -603,12 +627,15 @@ export interface FileRoutesById {
   '/healthz': typeof HealthzRoute
   '/join': typeof JoinRoute
   '/leadership': typeof LeadershipRoute
+  '/llms-full.txt': typeof LlmsFullDottxtRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/members': typeof MembersRoute
   '/membership': typeof MembershipRoute
   '/neighborhoods': typeof NeighborhoodsRoute
   '/partnerships': typeof PartnershipsRoute
   '/reset-password': typeof ResetPasswordRoute
   '/review': typeof ReviewRoute
+  '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
   '/typography': typeof TypographyRoute
@@ -677,12 +704,15 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/join'
     | '/leadership'
+    | '/llms-full.txt'
+    | '/llms.txt'
     | '/members'
     | '/membership'
     | '/neighborhoods'
     | '/partnerships'
     | '/reset-password'
     | '/review'
+    | '/robots.txt'
     | '/sitemap.xml'
     | '/spotlight'
     | '/typography'
@@ -748,12 +778,15 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/join'
     | '/leadership'
+    | '/llms-full.txt'
+    | '/llms.txt'
     | '/members'
     | '/membership'
     | '/neighborhoods'
     | '/partnerships'
     | '/reset-password'
     | '/review'
+    | '/robots.txt'
     | '/sitemap.xml'
     | '/spotlight'
     | '/typography'
@@ -820,12 +853,15 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/join'
     | '/leadership'
+    | '/llms-full.txt'
+    | '/llms.txt'
     | '/members'
     | '/membership'
     | '/neighborhoods'
     | '/partnerships'
     | '/reset-password'
     | '/review'
+    | '/robots.txt'
     | '/sitemap.xml'
     | '/spotlight'
     | '/typography'
@@ -894,12 +930,15 @@ export interface RootRouteChildren {
   HealthzRoute: typeof HealthzRoute
   JoinRoute: typeof JoinRoute
   LeadershipRoute: typeof LeadershipRoute
+  LlmsFullDottxtRoute: typeof LlmsFullDottxtRoute
+  LlmsDottxtRoute: typeof LlmsDottxtRoute
   MembersRoute: typeof MembersRoute
   MembershipRoute: typeof MembershipRoute
   NeighborhoodsRoute: typeof NeighborhoodsRoute
   PartnershipsRoute: typeof PartnershipsRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   ReviewRoute: typeof ReviewRoute
+  RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   SpotlightRoute: typeof SpotlightRoute
   TypographyRoute: typeof TypographyRoute
@@ -1060,6 +1099,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LeadershipRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/llms-full.txt': {
+      id: '/llms-full.txt'
+      path: '/llms-full.txt'
+      fullPath: '/llms-full.txt'
+      preLoaderRoute: typeof LlmsFullDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/llms.txt': {
+      id: '/llms.txt'
+      path: '/llms.txt'
+      fullPath: '/llms.txt'
+      preLoaderRoute: typeof LlmsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/members': {
       id: '/members'
       path: '/members'
@@ -1100,6 +1153,13 @@ declare module '@tanstack/react-router' {
       path: '/review'
       fullPath: '/review'
       preLoaderRoute: typeof ReviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/robots.txt': {
+      id: '/robots.txt'
+      path: '/robots.txt'
+      fullPath: '/robots.txt'
+      preLoaderRoute: typeof RobotsDottxtRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sitemap.xml': {
@@ -1506,12 +1566,15 @@ const rootRouteChildren: RootRouteChildren = {
   HealthzRoute: HealthzRoute,
   JoinRoute: JoinRoute,
   LeadershipRoute: LeadershipRoute,
+  LlmsFullDottxtRoute: LlmsFullDottxtRoute,
+  LlmsDottxtRoute: LlmsDottxtRoute,
   MembersRoute: MembersRoute,
   MembershipRoute: MembershipRoute,
   NeighborhoodsRoute: NeighborhoodsRoute,
   PartnershipsRoute: PartnershipsRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   ReviewRoute: ReviewRoute,
+  RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   SpotlightRoute: SpotlightRoute,
   TypographyRoute: TypographyRoute,

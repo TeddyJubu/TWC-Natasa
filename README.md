@@ -85,7 +85,6 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 
 | Variable | What it does |
 |---|---|
-| `VITE_SITE_URL` | The site's public origin, e.g. `https://example.com`. When set, every page gets an absolute `og:image` (`public/og-image.jpg`, a 1200×630 crop of the home hero, with its size and alt), and the indexable public pages (`/`, `/about`, `/join`, `/auth`; the list is in `src/app/seo.ts`) and each active neighborhood get an absolute canonical and `og:url`, and the JSON-LD that needs absolute URLs. Unset or invalid means none of them, never a guessed URL. |
 | `VITE_GOOGLE_AUTH` | `true` shows "Continue with Google" on `/auth`. Anything else, or unset, hides it. Set the two `GOOGLE_*` server values first. |
 
 **Server (never in a tracked file):** set them in the service's environment or in `.env.local` at the repo root
@@ -93,7 +92,7 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 
 | Variable | Required | What it does |
 |---|---|---|
-| `APP_URL` | Yes | The public origin, e.g. `https://new.thewomenscollective.club`. Links in emails use it, and Better Auth and the CSRF check trust it as the only origin (plus `http://localhost:8080` and the same address under `localhost`/`127.0.0.1` outside production): a browser that sends no `Sec-Fetch-Site` (Safari before 16.4) is judged by its `Origin` against it. In production the server refuses to start unless it is an `https://` origin. |
+| `APP_URL` | Yes | The public origin, e.g. `https://new.thewomenscollective.club`. Links in emails use it, and Better Auth and the CSRF check trust it as the only origin (plus `http://localhost:8080` and the same address under `localhost`/`127.0.0.1` outside production): a browser that sends no `Sec-Fetch-Site` (Safari before 16.4) is judged by its `Origin` against it. In production the server refuses to start unless it is an `https://` origin. Pages read it at run time too (`src/app/site-url.ts`, audit A-20): every page's absolute `og:image` (`public/og-image.jpg`, a 1200×630 crop of the home hero, with its size and alt), the canonical and `og:url` of the indexable public pages (`/`, `/about`, `/join`, `/auth`; the list is in `src/app/seo.ts`) and of each active neighborhood and event, the JSON-LD that needs absolute URLs, `/events`' subscribe links, and `robots.txt`, `llms.txt` and `llms-full.txt` (`src/server/site-text/`, where `{{APP_URL}}` stands for it). Not an http(s) origin means none of them, never a guessed URL. |
 | `BETTER_AUTH_SECRET` | Yes | **Secret**, at least 32 characters: `openssl rand -base64 32`. Signs sessions and tokens; the server refuses to start without it (in every environment, tests included). Changing it signs everyone out. |
 | `DATA_DIR` | No | Where `twc.db` and `uploads/` live; default `./data`. |
 | `CLIENT_IP_HEADER` | No | The one request header that names the visitor's address for every rate limit; default `cf-connecting-ip`, which Cloudflare sets. Set it only if the proxy in front changes. |
@@ -276,7 +275,7 @@ only and srvx's `trustProxy` is never set (it would let any of them name the req
 `APP_URL` in `app.env`: emailed links, Better Auth and the CSRF check all use it (`src/server/config.ts`). The apex
 `thewomenscollective.club` block serves the static coming-soon page (`deploy/apex-coming-soon/`) and its
 redirects to `new.*`, not the app. Moving the site to another host means changing
-`APP_URL` and the tracked `.env`'s `VITE_SITE_URL` to the same origin in one release. Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and every per-IP limit) key on
+`APP_URL` and restarting: canonicals, JSON-LD, `robots.txt` and the llms files follow it, with no rebuild. Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and every per-IP limit) key on
 `CF-Connecting-IP` alone, or the header `CLIENT_IP_HEADER` names; a sender's `X-Forwarded-For` is never read, and a
 request without the header (Eve, which reaches the app on the bridge) shares one `unknown` bucket. Wrong PINs (50 an hour from everyone)
 and failed sign-ins per account (10 in 15 minutes) are also counted in the database (`failed_attempts`,

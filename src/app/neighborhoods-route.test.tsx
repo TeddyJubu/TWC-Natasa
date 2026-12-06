@@ -17,6 +17,9 @@ vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), 
 import { fake } from "@/test/fake-fns";
 import { Route as IndexRoute } from "@/routes/neighborhoods";
 import { Route as SlugRoute } from "@/routes/neighborhoods_.$slug";
+import { rememberSiteUrl } from "@/app/site-url";
+
+afterEach(() => rememberSiteUrl(undefined)); // the origin the router hands a page (APP_URL), set per test
 
 const SlugPage = SlugRoute.options.component as React.ComponentType;
 type Loader = (ctx: unknown) => Promise<unknown>;
@@ -69,8 +72,8 @@ describe("/neighborhoods/:slug head", () => {
   type Head = { meta: Record<string, string>[]; links: Record<string, string>[]; scripts: { type: string; children: string }[] };
   const head = (loaderData?: unknown) => (SlugRoute.options.head as unknown as (ctx: { loaderData?: unknown }) => Head)({ loaderData });
 
-  it("has an absolute canonical, og:url and a Home > Neighborhoods > name breadcrumb when VITE_SITE_URL is set", () => {
-    vi.stubEnv("VITE_SITE_URL", "https://example.com");
+  it("has an absolute canonical, og:url and a Home > Neighborhoods > name breadcrumb when APP_URL is set", () => {
+    rememberSiteUrl("https://example.com");
     try {
       const { meta, links, scripts } = head({ hood: astoria });
       expect(links).toEqual([{ rel: "canonical", href: "https://example.com/neighborhoods/astoria" }]);
@@ -89,7 +92,7 @@ describe("/neighborhoods/:slug head", () => {
   });
 
   it("has neither without a site URL", () => {
-    vi.stubEnv("VITE_SITE_URL", "");
+    rememberSiteUrl("");
     try {
       const { meta, links, scripts } = head({ hood: astoria });
       expect(links).toEqual([]);

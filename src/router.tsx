@@ -4,6 +4,7 @@ import { getGlobalStartContext } from "@tanstack/react-start";
 import { routeTree } from "./routeTree.gen";
 import { ErrorPage, NotFound } from "@/app/layout/StatusPages";
 import { queryDefaults } from "@/app/query-defaults";
+import { rememberSiteUrl, siteUrl } from "@/app/site-url";
 
 /**
  * The request's CSP nonce from securityHeadersMiddleware (src/app/security-headers.ts), on the server only: the
@@ -30,6 +31,9 @@ export const getRouter = () => {
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: ErrorPage,
     ssr: { nonce: requestNonce() },
+    // The site's origin goes to the browser with the page, so a page drawn there has the server's canonicals.
+    dehydrate: () => ({ site: siteUrl() ?? null }),
+    hydrate: (data: { site: string | null }) => rememberSiteUrl(data.site ?? undefined),
   });
 
   return router;
