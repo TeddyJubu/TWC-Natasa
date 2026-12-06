@@ -1,6 +1,6 @@
 // The public gatherings pages' URL state and small event rules, shared by their components.
 import { dayKey, isMonth, monthKey } from "./time";
-import type { CalEvent, EventMode } from "./types";
+import { CALL_HOST, type CalEvent, type EventMode } from "./types";
 
 export type GatheringsView = "grid" | "list" | "calendar";
 export type GatheringsSearch = { tab?: "past"; view?: "list" | "calendar"; category?: string; month?: string; q?: string; business?: string };
@@ -60,9 +60,6 @@ export function upcomingSpan(events: readonly Pick<CalEvent, "startTime" | "time
  * What an event's location is: a physical `place` (worth a map search), a `url` (a link of its own), or `online` (a
  * video call or Cal's internal `integrations:*` value), which has no map and no address to open.
  */
-// Call providers' hosts: one of these anywhere in the text is a call, even without a path ("meet.google.com, code 1234").
-// The host must end there: "daily.co.uk" or "webex.com.au" is somebody's own site, not the provider.
-const CALL_HOST = /(?:^|[^a-z0-9])(zoom\.us|zoom\.com|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|jit\.si|gotomeeting\.com|gotomeet\.me|bluejeans\.com|daily\.co|discord\.gg|skype\.com)(?![a-z0-9-]|\.[a-z0-9])/i;
 export function locationKind(location: string): "place" | "url" | "online" {
   const text = location.trim();
   if (/^https?:\/\/\S+$/i.test(text)) return "url";

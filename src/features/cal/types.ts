@@ -27,6 +27,16 @@ export type CalEvent = {
   /** The call's link or dial-in, only in an approved member's or admin's copy. */
   joinDetails?: string | null;
 };
+// Call providers' hosts: one of these anywhere in the text is a call, even without a path ("meet.google.com, code 1234").
+// The host must end there: "daily.co.uk" or "webex.com.au" is somebody's own site, not the provider.
+export const CALL_HOST = /(?:^|[^a-z0-9])(zoom\.us|zoom\.com|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|jit\.si|gotomeeting\.com|gotomeet\.me|bluejeans\.com|daily\.co|discord\.gg|skype\.com)(?![a-z0-9-]|\.[a-z0-9])/i;
+/**
+ * Text no address may hold (E-9): a link, a web address with a path, a call provider's host, or Cal's internal
+ * `integrations:*` value. An address is shown to everyone, so the editor refuses it, and the server never shows a
+ * location like this as one (a copy of Cal's text from before a save, read in the moment the stored mode changed).
+ */
+export const notAnAddress = (text: string) =>
+  /:\/\/|^www\.|^integrations:|\b[\w-]+(\.[\w-]+)+\/\S/i.test(text.trim()) || CALL_HOST.test(text);
 /** In person (an address), online (a call) or both. */
 export const EVENT_MODES = ["in_person", "online", "hybrid"] as const;
 export type EventMode = (typeof EVENT_MODES)[number];
@@ -242,8 +252,8 @@ export function checkEvent(raw: unknown): CheckResult<EventInput> {
   if (modeGiven && mode !== "online") {
     // In person may wait for its address; both needs one, or it is only online.
     if (!location) { if (mode === "hybrid") errors.location = "Please add the address."; }
-    // The address is shown to everyone: a link typed there would be public.
-    else if (/:\/\/|^www\.|\b[\w-]+(\.[\w-]+)+\/\S/i.test(location)) errors.location = "Put the call’s link in Joining details: the address is shown to everyone.";
+    // The address is shown to everyone: a link or a call's host typed there would be public.
+    else if (notAnAddress(location)) errors.location = "Put the call’s link or code in Joining details: the address is shown to everyone.";
   }
   const rawCapacity = input.capacity;
   const capacity = rawCapacity === null || rawCapacity === undefined || rawCapacity === "" ? null : Number(rawCapacity);

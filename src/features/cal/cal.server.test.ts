@@ -711,6 +711,14 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
       }
     });
 
+    it("a copy of Cal's text from before the save (a call's link) is never shown as the address of an event now kept in person or both", () => {
+      for (const kept of [IN_PERSON, { mode: "hybrid", joinDetails: "https://zoom.us/j/2" } as const]) {
+        const shown = toPublicEvent(event("x", { location: ZOOM }), null, null, false, kept);
+        expect(shown.location).toBeNull();
+        expect(JSON.stringify(shown)).not.toContain("5550001111");
+      }
+    });
+
     it("both: the address for everyone, the call's details only for insiders", () => {
       const raw = event("h", { location: "Zoom Bar, 99 Wythe Ave" });
       const kept = { mode: "hybrid", joinDetails: ZOOM } as const;
@@ -742,6 +750,9 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
       expect(errorsOf({ mode: "hybrid", location: "meet.google.com/abc-defg-hij" })).toHaveProperty("location");
       expect(errorsOf({ mode: "hybrid", location: "", joinDetails: ZOOM })).toHaveProperty("location");
       expect(errorsOf({ mode: "boat" })).toHaveProperty("mode");
+      // A call's host with its code, no link: still the call, never an address.
+      expect(errorsOf({ mode: "in_person", location: "meet.google.com, code 1234" })).toHaveProperty("location");
+      expect(errorsOf({ mode: "hybrid", location: "zoom.us 555 000 1111 passcode 42" })).toHaveProperty("location");
       expect(checkEvent({ ...base, mode: "in_person", location: "Zoom Bar, 99 Wythe Ave", joinDetails: ZOOM })).toMatchObject({ ok: true, value: { location: "Zoom Bar, 99 Wythe Ave", mode: "in_person", joinDetails: null } });
       expect(checkEvent({ ...base, mode: "online", location: "Astoria Park", joinDetails: ZOOM })).toMatchObject({ ok: true, value: { location: "Online", mode: "online", joinDetails: ZOOM } });
       // An older form sends no mode: its location goes to Cal as typed, and nothing about the place is decided here.

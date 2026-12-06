@@ -237,8 +237,8 @@ type EventView = Pick<cal.ChangePreview["after"], "title" | "startTime" | "endTi
 const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => string; onlyIfSet?: (e: EventView) => boolean }[] = [
   { keys: ["title"], label: "Title", value: (e) => e.title },
   { keys: ["startTime", "endTime", "timeZone"], label: "When", value: (e) => `${formatRange(e.startTime, e.endTime, e.timeZone)} (${e.timeZone})` },
-  { keys: ["location", "mode"], label: "Place", value: (e) => (e.mode && e.placeKept ? `${MODE[e.mode]}${e.mode !== "online" && e.location ? `: ${e.location}` : ""}` : e.location ?? "None") },
-  { keys: ["joinDetails", "mode"], label: "Joining details", value: (e) => (e.mode && e.placeKept && e.mode !== "in_person" ? e.joinDetails ?? "None yet" : "None") },
+  { keys: ["location", "mode"], label: "Place", value: (e) => (e.mode && e.placeKept !== false ? `${MODE[e.mode]}${e.mode !== "online" && e.location ? `: ${e.location}` : ""}` : e.location ?? "None") },
+  { keys: ["joinDetails", "mode"], label: "Joining details", value: (e) => (e.mode && e.mode !== "in_person" ? e.joinDetails ?? "None yet" : "None") },
   { keys: ["category"], label: "Category", value: (e) => e.category ?? "None" },
   { keys: ["capacity"], label: "Capacity", value: (e) => (e.capacity === null ? "Unlimited" : String(e.capacity)) },
   { keys: ["visibility"], label: "Who can see it", value: (e) => VISIBILITY[e.visibility] },
@@ -267,7 +267,7 @@ export function changeCard(i: In, { before, after, current, emailed }: cal.Chang
     ...EVENT_ROWS.filter((r) => r.keys.some((key) => sent.has(key))).map((r) => row(r.label, r.value(before), r.value(next))),
     ...business(i),
   ], {
-    emails: emailed ? `${plural(emailed, "person", "people")}: everyone Going or Maybe, and everyone on its waitlist, with the new time or place` : "",
+    emails: emailed ? `${plural(emailed, "person", "people")}: everyone Going or Maybe, and everyone on its waitlist, with the new time, place or joining details` : "",
     notes: [
       ONLY_LISTED,
       !moved ? (next.timeZone !== before.timeZone

@@ -403,6 +403,12 @@ describe("events and appointments", () => {
       .toEqual(expect.arrayContaining([{ label: "Who can see it", after: "Only people with its link" }, { label: "Capacity", after: "8" }, { label: "Calendar", after: "Club" }, { label: "Place", after: "None" }]));
   });
 
+  it("a new online or hybrid event's card shows how people come and its joining details (E-9)", async () => {
+    const at = { title: "Call", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "link" };
+    expect((await cardFor("create_event", { event: { ...at, mode: "hybrid", location: "The loft", joinDetails: "Dial in 646-555-0100" } })).rows)
+      .toEqual(expect.arrayContaining([{ label: "Place", after: "In person and online: The loft" }, { label: "Joining details", after: "Dial in 646-555-0100" }]));
+  });
+
   /** Every write the calendar is asked for, with its body; a PATCH is kept, as the calendar keeps it. */
   const writes = () => {
     const sent: { method: string; path: string; body: Record<string, unknown> }[] = [];
@@ -500,7 +506,7 @@ describe("events and appointments", () => {
     const moved = await cardFor("update_event", { uid: "e1", version: 0, event: { location: "The garden", capacity: null } });
     expect(moved).toMatchObject({
       rows: [{ label: "Place", before: "The loft", after: "The garden" }, { label: "Capacity", before: "10", after: "Unlimited" }],
-      emails: "3 people: everyone Going or Maybe, and everyone on its waitlist, with the new time or place",
+      emails: "3 people: everyone Going or Maybe, and everyone on its waitlist, with the new time, place or joining details",
       notes: ["Only what is listed changes: everything else stays as it is.", "If it then has a free place while people are waiting, the admins are emailed."],
     });
     const sent = writes();

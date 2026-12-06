@@ -229,6 +229,48 @@ describe("a change names the version it was loaded at", () => {
     }
   });
 
+  it("an overtaken save answers with its own place and joining details, so its editor never takes the later ones for its own (E-9)", async () => {
+    const real = globalThis.fetch;
+    let overtake = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      if (overtake && (init?.method ?? "GET") === "GET") {
+        overtake = false;
+        await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { mode: "online", location: "", joinDetails: "https://zoom.us/j/222" } });
+      }
+      const response = await real(input, init);
+      if (init?.method === "PATCH" && patches.length === 1) overtake = true;
+      return response;
+    }));
+    const mine = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { mode: "hybrid", location: "My place", joinDetails: "https://zoom.us/j/111" } });
+    expect(mine).toMatchObject({ version: 1, mode: "hybrid", location: "My place", joinDetails: "https://zoom.us/j/111", placeKept: true });
+    expect(await adminEvent(ctx(), { uid: "e1" })).toMatchObject({ version: 2, mode: "online", location: "Online", joinDetails: "https://zoom.us/j/222" });
+  });
+
+  it("the place is kept before Cal is sent Online: an answer that never comes keeps the call's details, Cal's refusal puts back what was", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const place = () => db.prepare("select mode, join_details from event_settings where event_uid = 'e1'").get();
+    const change = { mode: "online", location: "", joinDetails: "https://zoom.us/j/333" };
+    patchStatus = 502;
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: change })).rejects.toMatchObject({ status: 503 });
+    expect(place()).toEqual({ mode: "online", join_details: "https://zoom.us/j/333" });
+    patchStatus = 400;
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { ...change, joinDetails: "https://zoom.us/j/444" } })).rejects.toBeTruthy();
+    expect(place()).toEqual({ mode: "online", join_details: "https://zoom.us/j/333" });
+  });
+
+  it("a new event Cal made without answering is found and given its place, so its call's details aren't lost", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const response = await real(input, init);
+      return init?.method === "POST" ? new Response("down", { status: 502 }) : response;
+    }));
+    current = { ...stored(), uid: "old" };
+    const fresh = { title: "Call", startTime: future(5), endTime: future(5.1), timeZone: "America/New_York", visibility: "public", mode: "online", joinDetails: "Dial in 646-555-0100" };
+    await expect(saveAdminEvent(ctx(), { event: fresh })).rejects.toMatchObject({ status: 503 });
+    expect(db.prepare("select mode, join_details from event_settings where event_uid = 'fresh'").get()).toEqual({ mode: "online", join_details: "Dial in 646-555-0100" });
+  });
+
   it("the admin's list and the event's page both carry it", async () => {
     expect((await adminEvents(ctx(), { tab: "upcoming" })).events[0].version).toBe(0);
     await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Renamed" } });

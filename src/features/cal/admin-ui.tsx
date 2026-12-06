@@ -214,7 +214,8 @@ function placeFields(source?: AdminCalEvent): { mode: EventMode; address: string
   const old = source?.location?.trim() ?? "";
   if (!old || locationKind(old) === "place") return { mode: "in_person", address: old, joinDetails: "" };
   // A link-free "Online" says nothing about how to join; anything else is the call's details.
-  return { mode: "online", address: "", joinDetails: publicLocation(old) === old ? "" : old };
+  // Cal's internal `integrations:*` value is no link anyone can use, as the server reads it too.
+  return { mode: "online", address: "", joinDetails: publicLocation(old) === old || /^integrations:/i.test(old) ? "" : old };
 }
 
 /** The editor's fields for an event, a copy of one (`template`: a week on, without its web address), or a blank one. */

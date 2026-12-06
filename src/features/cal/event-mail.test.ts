@@ -99,6 +99,16 @@ describe("moving an event", () => {
     expect(textTo("dee@x.test")).not.toContain("646-555");
   });
 
+  it("a stored place's new address reaches the waitlist too, without the call's details", async () => {
+    setPlace(db, "e1", { mode: "hybrid", joinDetails: "Dial in 646-555-0100 PIN 4411" });
+    current = stored({ location: "Zoom Bar, 99 Wythe Ave" });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { mode: "hybrid", location: "The Virtual Lounge, 5 Bedford Ave", joinDetails: "Dial in 646-555-0100 PIN 4411" } });
+    await settled();
+    const textTo = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    expect(textTo("dee@x.test")).toContain("Where: The Virtual Lounge, 5 Bedford Ave");
+    expect(textTo("dee@x.test")).not.toContain("646-555");
+  });
+
   it("emails nobody about a draft's new time, place or call link (A-39)", async () => {
     const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { ...input({ startTime: future(3), endTime: future(3.1), location: "https://zoom.us/j/5550001111" }), visibility: "draft" } });
     await settled();

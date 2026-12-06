@@ -280,9 +280,10 @@ export function EventDateTime({ event, className }: { event: Pick<CalEvent, "sta
  * their one link is the title.
  */
 export function EventLocation({ location, map = false, mode, join = false }: { location: string; map?: boolean; mode?: EventMode | null; join?: boolean }) {
-  const kind = !map ? "online" : join ? (/^https?:\/\/\S+$/i.test(location.trim()) ? "url" : "online")
+  const callUrl = join ? linkIn(location) : null;
+  const kind = !map ? "online" : join ? (callUrl ? "url" : "online")
     : mode === undefined || mode === null ? locationKind(location) : mode === "online" ? "online" : "place";
-  const href = kind === "place" ? mapSearchUrl(location) : kind === "url" ? location.trim() : null;
+  const href = kind === "place" ? mapSearchUrl(location) : kind === "url" ? callUrl ?? location.trim() : null;
   return (
     <span className="inline-flex items-start gap-1.5 text-sm break-words">
       <Icon name="pin" className="mt-0.5 size-3.5 flex-none" />
@@ -294,6 +295,21 @@ export function EventLocation({ location, map = false, mode, join = false }: { l
       ) : location}
     </span>
   );
+}
+
+/**
+ * The call's link inside joining details as typed ("https://zoom.us/j/1 passcode 4411", or "zoom.us/j/1" with no
+ * scheme), for the link's address; the text itself is shown as it is. Null when there is none: a dial-in stays text.
+ */
+export function linkIn(details: string): string | null {
+  const found = /\bhttps?:\/\/[^\s<>"]+/i.exec(details)?.[0] ?? /(?:^|\s)((?:[\w-]+\.)+[a-z]{2,}\/[^\s<>"]*)/i.exec(details)?.[1];
+  if (!found) return null;
+  const url = (/^https?:\/\//i.test(found) ? found : `https://${found}`).replace(/[.,;:!?)\]]+$/, "");
+  try {
+    return new URL(url).protocol.startsWith("http") ? url : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Plain text, always: line breaks are kept and nothing is parsed as markup. */

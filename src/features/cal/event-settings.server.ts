@@ -10,6 +10,12 @@ export const eventPlaces = (db: DB): ReadonlyMap<string, KeptPlace> =>
   new Map((db.prepare("select event_uid, mode, join_details from event_settings where mode is not null").all() as { event_uid: string; mode: EventMode; join_details: string | null }[])
     .map((r) => [r.event_uid, { mode: r.mode, joinDetails: r.mode === "in_person" ? null : r.join_details }]));
 
+/** Puts back what was kept before a save Cal refused: its place, or none (read from Cal's text again). */
+export function restorePlace(db: DB, uid: string, place: KeptPlace | undefined): void {
+  if (place) return setPlace(db, uid, place);
+  db.prepare("update event_settings set mode = null, join_details = null, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where event_uid = ?").run(uid);
+}
+
 export function setPlace(db: DB, uid: string, place: KeptPlace): void {
   db.prepare(
     `insert into event_settings (event_uid, mode, join_details) values (?, ?, ?)

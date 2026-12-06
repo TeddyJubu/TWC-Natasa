@@ -238,3 +238,13 @@ describe("a stored mode decides, never the text (audit A-35, task E-9: C's sampl
     expect(comesOnline({ location: "https://zoom.us/j/1" })).toBe(true);
   });
 });
+
+describe("linkIn (the joining details' link)", () => {
+  it("finds the call's link in what was typed, with or without its scheme, and leaves a dial-in as text", async () => {
+    const { linkIn } = await import("./events-ui");
+    expect(linkIn("https://zoom.us/j/1 passcode 4411")).toBe("https://zoom.us/j/1");
+    expect(linkIn("Join at zoom.us/j/555, code 42")).toBe("https://zoom.us/j/555");
+    expect(linkIn("Dial in 646-555-0100 PIN 4411")).toBeNull();
+    expect(linkIn("javascript:alert(1)")).toBeNull();
+  });
+});

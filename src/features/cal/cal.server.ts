@@ -14,13 +14,13 @@ import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/req
 import { bad, isObject, str } from "@/server/validate";
 import { cancelledMail, changedFacts, changedMail, cleanNote, uniqueRecipients, type Recipient } from "./event-mail.server";
 import {
-  claimVersion, draftUids, eventPlaces, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setDraft, setMembersOnly, setOutsideRsvp, setPlace, settledUids,
-  type KeptPlace,
+  claimVersion, draftUids, eventPlaces, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setDraft, setMembersOnly, setOutsideRsvp, restorePlace, setPlace,
+  settledUids, type KeptPlace,
 } from "./event-settings.server";
 import { locationKind, publicLocation } from "./event-state";
 import { monthKey } from "./time";
 import {
-  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, isEmail, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
+  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
   type CalEventDetail, type CalSlot, type EventInput, type EventMode, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventTypeInput, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
   type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
@@ -264,7 +264,9 @@ export function toPublicEvent(e: RawEvent, business?: string | null, rsvp: Outsi
 export function eventPlace(e: Pick<RawEvent, "location">, kept?: KeptPlace): { mode: EventMode | null; shown: string | null; joinDetails: string | null } {
   const text = e.location?.trim() || null;
   if (kept) {
-    const address = kept.mode === "online" ? null : text;
+    // Cal's text is the address only when it could be one: a copy read from Cal just before a save replaced its call
+    // link with the address (or a list cached from then) must never show that link as where the event is.
+    const address = kept.mode === "online" || !text || notAnAddress(text) ? null : text;
     return { mode: kept.mode, shown: kept.mode === "online" ? "Online" : address, joinDetails: kept.mode === "in_person" ? null : kept.joinDetails };
   }
   if (!text) return { mode: null, shown: null, joinDetails: null };
@@ -898,13 +900,20 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   // Closing happens here before Cal, opening after it: a failure on the way leaves the event restricted.
   if (uid && members) setMembersOnly(db, uid, true);
   if (uid && draft) setDraft(db, uid, true);
+  // The place is kept before Cal is sent "Online" in place of a call's link, so an answer that never comes (Cal may
+  // have saved it all the same) can't lose the link; Cal's own refusal puts back what was kept.
+  const place = mode ? { mode, joinDetails: mode === "in_person" ? null : joinDetails ?? null } : undefined;
+  if (uid && place) setPlace(db, uid, place);
   const saved = uid
-    ? await underWay(acc, uid, call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body }))
-    : await created(db, acc, body, { members, draft });
+    ? await underWay(acc, uid, call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body })).catch((error: unknown) => {
+      if (place && error instanceof CalError && error.status >= 400 && error.status < 500) restorePlace(db, uid, keptBefore);
+      throw error;
+    })
+    : await created(db, acc, body, { members, draft, place });
   if (!uid || !members) setMembersOnly(db, saved.uid, members);
   if (!uid || !draft) setDraft(db, saved.uid, draft);
   if (rsvp !== undefined) setOutsideRsvp(db, saved.uid, rsvp);
-  if (mode) setPlace(db, saved.uid, { mode, joinDetails: joinDetails ?? null });
+  if (!uid && place) setPlace(db, saved.uid, place);
   invalidate(acc);
   // Create and update answer without counts, so read the full owner view back.
   const readBack = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` });
@@ -915,7 +924,13 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   // Guests are told about the event as it is now, also when a later save has already moved it on again.
   const current = view(readBack);
   // With the version this save took, not one read back: a later save's number must not sit on these fields.
-  const after = { ...(overtaken ? view({ ...readBack, ...body }) : current), version };
+  const mine = overtaken && place ? { ...eventPlace({ location: body.location }, place), placeKept: true } : null;
+  const after = {
+    ...(overtaken ? view({ ...readBack, ...body }) : current),
+    // A later save's place may already be kept here: this one answers with its own, like its other fields.
+    ...(mine ? { mode: mine.mode, location: mine.shown, joinDetails: mine.joinDetails, placeKept: true } : {}),
+    version,
+  };
   let notified = 0;
   // With a confirmed card, the move it was confirmed on decides, so the save emails no one the card left out.
   const factsBefore = factsOf(before ?? readBack, keptBefore);
@@ -942,9 +957,10 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
  * draft or members-only before the error goes on: an event the admin meant to keep closed is never left open to anyone
  * with its link, and no event that was already there changes. Without that first list (Cal down) nothing is marked.
  */
-async function created(db: DB, acc: Account, body: { title: string; startTime: string }, restrict: { members: boolean; draft: boolean }): Promise<RawEvent> {
+async function created(db: DB, acc: Account, body: { title: string; startTime: string }, restrict: { members: boolean; draft: boolean; place?: KeptPlace }): Promise<RawEvent> {
   let before: ReadonlySet<string> | null = null;
-  if (restrict.members || restrict.draft) {
+  // A call's details live only here, so an event Cal made without answering is found for them too.
+  if (restrict.members || restrict.draft || restrict.place?.joinDetails) {
     invalidate(acc, true);
     before = await allEvents(acc).then((events) => new Set(events.map((e) => e.uid)), () => null);
   }
@@ -960,6 +976,7 @@ async function created(db: DB, acc: Account, body: { title: string; startTime: s
         if (before.has(e.uid) || known.has(e.uid) || e.title !== body.title || Date.parse(e.startTime) !== start) continue;
         if (restrict.members) setMembersOnly(db, e.uid, true);
         if (restrict.draft) setDraft(db, e.uid, true);
+        if (restrict.place) setPlace(db, e.uid, restrict.place);
       }
     }
     throw error;
