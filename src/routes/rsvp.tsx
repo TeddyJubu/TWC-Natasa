@@ -55,11 +55,12 @@ function GuestRsvpPage() {
         setState({ at: "gone", message: error instanceof Refusal ? error.message : "Something went wrong. Please try again." });
       }
     };
-    void open();
-    window.addEventListener("hashchange", open);
+    const onHash = () => { void open(); };
+    onHash();
+    window.addEventListener("hashchange", onHash);
     return () => {
       current = -1;
-      window.removeEventListener("hashchange", open);
+      window.removeEventListener("hashchange", onHash);
     };
   }, []);
 
