@@ -133,7 +133,7 @@ describe("RsvpPanel", () => {
 
   it("tells a signed-out visitor that members answer in one tap, after logging in", () => {
     const { unmount } = renderWithQueries(<RsvpPanel event={event} signedIn={false} />);
-    expect(screen.getByRole("link", { name: "Log in" }).getAttribute("href")).toBe("/auth");
+    expect(screen.getByRole("link", { name: "Log in" }).getAttribute("href")).toBe("/auth?next=%2Fevents%2Fsupper"); // back to the event after (A-51)
     expect(screen.getByText(/to answer in one tap/)).toBeTruthy();
     unmount();
     // Signed in but not (yet) a member, or another business's event: no such promise.

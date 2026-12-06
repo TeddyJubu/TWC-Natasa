@@ -397,7 +397,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
         </div>
       ) : (
         <div ref={fresh} className="contents">
-          {memberHint && <p className="text-sm">Member? <Link to="/auth" className="twc-link">Log in</Link> to answer in one tap.</p>}
+          {memberHint && <p className="text-sm">Member? <Link to="/auth" search={{ next: `/events/${event.slug}` }} className="twc-link">Log in</Link> to answer in one tap.</p>}
           {full && !saved && <p className="text-sm">This event is full. Join the waitlist, or say maybe.</p>}
           <RsvpForm
             key={`${saved ? `${saved.email}-${saved.status}` : "new"}-${resets}`} event={event} initial={saved} business={business}

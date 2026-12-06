@@ -183,6 +183,29 @@ describe("the sign-in guard, with the preview gate in front", () => {
     expect(count("/_serverFn/session")).toBe(1);
   });
 
+  it("the guard hands /auth the page she was going to, search and all (A-51)", async () => {
+    await enterPin();
+    await open("/account?tab=settings#delete");
+    expect(await screen.findByRole("button", { name: "Log in" })).toBeTruthy();
+    await quiet();
+    expect(router.state.location.pathname).toBe("/auth");
+    expect(router.state.location.search).toMatchObject({ next: "/account?tab=settings#delete" });
+  });
+
+  it("signed in, /auth never goes on to another site, sign-in itself or an API: her account instead", async () => {
+    await enterPin(); // once: the gate allows 10 PIN posts per address in 10 minutes, for the whole file
+    Object.assign(world, { browserSession: true, serverSession: true });
+    for (const next of ["//evil.test/x", "/\\evil.test", "https://evil.test/", "/auth?next=/auth", "/api/auth/sign-out", "/_serverFn/x"]) {
+      await open(`/auth?next=${encodeURIComponent(next)}`);
+      expect(await screen.findByRole("heading", { level: 1, name: "Her account" }), next).toBeTruthy();
+      await quiet();
+      expect(visits, next).toEqual(["/auth", "/account"]);
+      cleanup();
+      await router.options.context.queryClient.cancelQueries();
+      router.options.context.queryClient.clear();
+    }
+  });
+
   it("only the guard's own failure is bare: a page behind it that breaks keeps the site's error page and nav", async () => {
     await enterPin();
     Object.assign(world, { browserSession: true, serverSession: true });
