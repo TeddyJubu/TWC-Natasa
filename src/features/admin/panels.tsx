@@ -34,8 +34,8 @@ import {
   isWaiting, reviewerName, answerTitle, FORM_TABS, NO_NAME, type AnswerEntry, type FormTab, type LoggedActionKind,
 } from "./format";
 import {
-  adminReviewsQuery, adminSpotlightsQuery, reviewLinkStatesQuery, spotlightLinkStatesQuery, useMarkReviewDone, useMintReviewLink, useRevokeReviewLink,
-  type AdminReview, type AdminSpotlight, type LinkState, type Purpose,
+  adminReviewsQuery, adminSpotlightsQuery, memberReviewHistoryQuery, reviewLinkStatesQuery, spotlightLinkStatesQuery, useMarkReviewDone, useMintReviewLink, useRevokeReviewLink,
+  type AdminReview, type AdminSpotlight, type LinkState, type PastReview, type Purpose,
 } from "@/features/member-links/queries";
 import { reviewEntries } from "@/features/member-links/schema";
 import { spotlightEntries } from "@/features/member-links/spotlight";
@@ -645,6 +645,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
   const notes = useQuery(adminNotesQuery);
   const logged = useQuery(adminLoggedActionsQuery);
   const apps = useQuery(adminApplicationsQuery);
+  const reviews = useQuery(memberReviewHistoryQuery);
   const [status, setStatus] = React.useState("");
   const [hood, setHood] = React.useState("");
   const decisions = useDecisions(useSetMemberStatus());
@@ -675,6 +676,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
         {notes.isError && <InlineError message="We couldn’t load notes right now." onRetry={() => void notes.refetch()} />}
         {logged.isError && <InlineError message="We couldn’t load logged actions right now." onRetry={() => void logged.refetch()} />}
         {apps.isError && <InlineError message="We couldn’t load applications right now." onRetry={() => void apps.refetch()} />}
+        {reviews.isError && <InlineError message="We couldn’t load member reviews right now." onRetry={() => void reviews.refetch()} />}
         {list.length === 0 ? <Empty>{all.length ? "No members match." : "No member profiles yet."}</Empty> : (
           // `relative` contains the sr-only (absolute) caption and header, or they escape the scroll clip and widen the page.
           <div role="region" aria-label="Members" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent">
@@ -688,7 +690,8 @@ export function MembersPanel({ query = "" }: { query?: string }) {
               </thead>
               <tbody>{page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} /> : (
                 <MemberRow key={m.id} member={m} link={links.data?.[m.id] ?? null} spotlight={spotlightLinks.data?.[m.id] ?? null}
-                  notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decideOn={openAppFor.get(m.id) ?? null} decisions={decisions} />
+                  notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decideOn={openAppFor.get(m.id) ?? null} decisions={decisions}
+                  reviews={reviews.data?.[m.id] ?? []} />
               )))}</tbody>
             </table>
           </div>
@@ -715,9 +718,9 @@ function ImportedRow({ member }: { member: ImportedMember }) {
 }
 
 /** `app` is her newest application on file (her Details); `decideOn`, the newest open one, which a decision on her writes to. */
-function MemberRow({ member, link, spotlight, notes, actions, app, decideOn, decisions }: {
+function MemberRow({ member, link, spotlight, notes, actions, app, decideOn, decisions, reviews }: {
   member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[];
-  app: AdminApplication | null; decideOn: AdminApplication | null; decisions: Decide<MemberReview>;
+  app: AdminApplication | null; decideOn: AdminApplication | null; decisions: Decide<MemberReview>; reviews: PastReview[];
 }) {
   const name = member.full_name || "Unnamed member";
   return (
@@ -743,7 +746,7 @@ function MemberRow({ member, link, spotlight, notes, actions, app, decideOn, dec
           />
           {member.status === "approved" && <ReviewLink memberId={member.id} name={name} link={link} />}
           {member.status === "approved" && <ReviewLink purpose="spotlight" memberId={member.id} name={name} link={spotlight} />}
-          <MemberDetails member={member} name={name} app={app} actions={actions} />
+          <MemberDetails member={member} name={name} app={app} actions={actions} reviews={reviews} />
           <Notes subject={{ memberId: member.id }} name={name} notes={notes} />
         </div>
       </td>
@@ -755,10 +758,11 @@ const NO_HOOD = " none"; // names are saved trimmed, so this is never one
 
 /**
  * CRM-060 in the row: her neighborhood (CRM-059 — an admin's correction changes the profile, never the answer she
- * gave), logged actions (CRM-057) and her newest application's answers, without leaving the card.
+ * gave), logged actions (CRM-057), her member reviews, handled ones included (audit A-29), and her newest
+ * application's answers, without leaving the card.
  */
-function MemberDetails({ member, name, app, actions }: {
-  member: AdminMember; name: string; app: AdminApplication | null; actions: LoggedAction[];
+function MemberDetails({ member, name, app, actions, reviews }: {
+  member: AdminMember; name: string; app: AdminApplication | null; actions: LoggedAction[]; reviews: PastReview[];
 }) {
   const save = useSetMemberNeighborhood();
   const { data: hoodList = [] } = useNeighborhoods();
@@ -793,6 +797,7 @@ function MemberDetails({ member, name, app, actions }: {
       <div className="border-t border-app-rule px-3.5 py-3.5">
         <LoggedActions subject={{ memberId: member.id }} name={name} actions={actions} />
       </div>
+      <PastReviews name={name} reviews={reviews} />
       <p className={cn(meta, "border-t border-app-rule px-3.5 py-3.5")}>
         {app
           ? `Applied ${formatDate(app.created_at)} · ${humanizeKey(app.status)} · ${applicationOrigin(app.answers)}${app.neighborhood ? ` · Neighborhood given: ${app.neighborhood}` : ""}`
@@ -800,6 +805,30 @@ function MemberDetails({ member, name, app, actions }: {
       </p>
       {answers.length > 0 && <AnswerList entries={answers} />}
     </Disclosure>
+  );
+}
+
+/** Her reviews, waiting and handled: what she answered, the permissions she gave included, stays on her record (audit A-29). */
+function PastReviews({ name, reviews }: { name: string; reviews: PastReview[] }) {
+  return (
+    <section aria-label={`Member reviews from ${name}`} className="flex flex-col gap-2 border-t border-app-rule px-3.5 py-3.5">
+      <h4 className={meta}>Member reviews</h4>
+      {reviews.length === 0 ? <p className={meta}>No review answered yet.</p> : (
+        <ul className="flex flex-col gap-2">
+          {reviews.map((r) => (
+            <li key={r.id}>
+              <details className="group rounded-md bg-app-sunken">
+                <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-3.5 text-sm font-medium text-ink [&::-webkit-details-marker]:hidden", ring)}>
+                  <Icon name="chevron-down" className="size-3.25 -rotate-90 text-app-muted transition-transform group-open:rotate-0 motion-reduce:transition-none" />
+                  {`Sent ${formatDate(r.created_at)} · ${r.status === "done" ? `Handled${r.handled_at ? ` ${formatDate(r.handled_at)}` : ""}` : "Waiting"}`}
+                </summary>
+                <AnswerList entries={reviewEntries(r.answers)} />
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

@@ -5,6 +5,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { assertFormOpen } from "@/features/forms-state/forms-state.server";
 import type { Ctx } from "@/server/context.server";
+import { logAudit } from "@/server/audit-log";
 import { now, tx, type DB } from "@/server/db";
 import { appUrl } from "@/server/email";
 import { AccessError, isMember, requireAdmin } from "@/server/guard";
@@ -25,6 +26,8 @@ export type LinkState = { state: "active" | "used" | "expired"; created_at: stri
 export type MintedLink = { url: string; expires_at: string };
 export type ReviewPrefill = { firstName: string; values: Record<InfoField, string> };
 export type AdminReview = { id: string; member_id: string; full_name: string; answers: { [key: string]: Json }; created_at: string };
+/** A review in her details: waiting or handled, with when it was last marked handled (from audit_log; null before that was logged). */
+export type PastReview = AdminReview & { status: "new" | "done"; handled_at: string | null };
 
 const memberIdOf = (input: unknown) => {
   if (!isObject(input)) throw bad("member");
@@ -96,12 +99,31 @@ export function adminReviews({ db, actor }: Ctx): AdminReview[] {
   return rows.map((r) => ({ ...r, answers: JSON.parse(r.answers) as AdminReview["answers"] }));
 }
 
-export function markReviewDone({ db, actor }: Ctx, input: unknown): void {
+/**
+ * Every review, waiting and handled, by member, newest first (audit A-29): a handled review leaves the Member reviews
+ * card but stays in her details, with the permissions she gave in it.
+ */
+export function memberReviewHistory({ db, actor }: Ctx): Record<string, PastReview[]> {
   requireAdmin(db, actor);
+  const rows = db.prepare(`select r.id, r.member_id, p.full_name, r.answers, r.created_at, r.status,
+      (select max(a.at) from audit_log a where a.subject_type = 'member_review' and a.subject_id = r.id and a.kind = 'review.handled') as handled_at
+    from member_reviews r join profiles p on p.id = r.member_id
+    order by r.created_at desc, r.rowid desc`).all() as (Omit<PastReview, "answers"> & { answers: string })[];
+  const byMember: Record<string, PastReview[]> = {};
+  for (const r of rows) (byMember[r.member_id] ??= []).push({ ...r, answers: JSON.parse(r.answers) as PastReview["answers"] });
+  return byMember;
+}
+
+/** Marks a review handled, and records who clicked and when in audit_log in the same transaction (audit A-29). */
+export function markReviewDone({ db, actor }: Ctx, input: unknown): void {
+  const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("review");
-  if (db.prepare("update member_reviews set status = 'done' where id = ?").run(str(input.id, "review", 64)).changes === 0) {
-    throw new AccessError("We couldn’t find that review. It may have been removed; reload the page.", 404);
-  }
+  const id = str(input.id, "review", 64);
+  tx(db, () => {
+    const review = db.prepare("update member_reviews set status = 'done' where id = ? returning member_id").get(id) as { member_id: string } | undefined;
+    if (!review) throw new AccessError("We couldn’t find that review. It may have been removed; reload the page.", 404);
+    logAudit(db, { actor: me.id, kind: "review.handled", subject: { type: "member_review", id }, detail: { member: review.member_id } });
+  });
 }
 
 // ---------- The token holder ----------
