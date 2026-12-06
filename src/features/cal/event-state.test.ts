@@ -250,5 +250,6 @@ describe("linkIn (the joining details' link)", () => {
     expect(linkIn("https://meet.example/j?pwd=ab!")).toBe("https://meet.example/j?pwd=ab!");
     expect(linkIn("Call (zoom.us/j/777)")).toBe("https://zoom.us/j/777");
     expect(linkIn("zoom.us/j/1")).toBe("https://zoom.us/j/1");
+    expect(linkIn("meet.example/j?pwd=ab!")).toBe("https://meet.example/j?pwd=ab!");
   });
 });
