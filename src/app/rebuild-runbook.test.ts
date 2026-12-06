@@ -55,9 +55,10 @@ describe("the rebuild runbook", () => {
     expect(parts.length).toBeGreaterThanOrEqual(3);
     for (const [name, part] of parts) {
       const start = readme.search(new RegExp(`^#{2,4} ${name}( \\(|$)`, "m"));
-      const rest = readme.slice(start + 1);
-      const section = rest.slice(0, rest.search(/^#{2,3} /m) + 1 || undefined);
       expect(start, name).toBeGreaterThanOrEqual(0);
+      const body = readme.slice(readme.indexOf("\n", start) + 1);
+      const end = body.search(/^#{2,3} /m);
+      const section = end < 0 ? body : body.slice(0, end);
       expect(section, `${name} → ${part}`).toMatch(new RegExp(`^(\\*\\*)?${part}\\b`, "m"));
     }
   });
