@@ -22,17 +22,21 @@ umask 077
 # One heavy job at a time on this small VPS: the sandbox needs about 2.9 GB while it runs.
 exec 8>"$LOCK_DIR/vps-heavy.lock"; flock -w 900 8 || { echo "VPS busy; run it again later" >&2; exit 1; }
 
-compose() { docker compose -p cal-sandbox -f "$SANDBOX/compose.yaml" --project-directory "$SANDBOX" "$@"; }
+# Compose reads the sandbox's settings only from its .env: a value of the same name in root's environment would win.
+compose() { env -u CAL_IMAGE_TAG -u POSTGRES_PASSWORD docker compose -p cal-sandbox -f "$SANDBOX/compose.yaml" --project-directory "$SANDBOX" "$@"; }
 work=
+# Removes the sandbox, its volume, its .env and the clone; a sandbox left standing fails the run, whatever the suite said.
 cleanup() {
-  compose down -v --remove-orphans >/dev/null 2>&1 || echo "could not remove the sandbox: docker compose -p cal-sandbox down -v" >&2
+  local status=$?
+  if ! compose down -v --remove-orphans >/dev/null 2>&1; then
+    echo "could not remove the sandbox: docker compose -p cal-sandbox -f $SANDBOX/compose.yaml down -v" >&2
+    status=1
+  fi
   rm -f "$SANDBOX/.env"
   if [[ -n $work ]]; then rm -rf "$work"; fi
+  exit "$status"
 }
 trap cleanup EXIT
-
-# Whatever an earlier run left behind goes first, so the database is always empty.
-compose down -v --remove-orphans >/dev/null 2>&1 || true
 
 hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 pg=$(hex 24)
@@ -62,6 +66,9 @@ pg=$(hex 24)
   echo "CALCOM_TELEMETRY_DISABLED=1"
   echo "NEXT_PUBLIC_DISABLE_SIGNUP=true"
 } > "$SANDBOX/.env"
+
+# Whatever an earlier run left behind goes first, so the database is always empty; if it can't go, nothing runs.
+compose down -v --remove-orphans >/dev/null 2>&1 || { echo "could not remove an earlier sandbox: docker compose -p cal-sandbox -f $SANDBOX/compose.yaml down -v" >&2; exit 1; }
 
 # Waits until `url` answers with `want` (a status pattern), or fails after WAIT_SECONDS.
 await() {

@@ -16,10 +16,16 @@ describe("the Cal contract suite's target", () => {
 
   it.each([
     ["the public host", "CAL_CONTRACT_API_URL", "https://cal.thewomenscollective.club/api/v2"],
+    ["the public host spelled with a trailing dot", "CAL_CONTRACT_API_URL", "https://cal.thewomenscollective.club./api/v2"],
+    ["the public host in capitals", "CAL_CONTRACT_WEB_URL", "https://CAL.TheWomensCollective.Club"],
     ["any club host", "CAL_CONTRACT_WEB_URL", "https://new.thewomenscollective.club"],
     ["the live API on the gateway", "CAL_CONTRACT_API_URL", "http://172.18.0.1:3181"],
     ["the live web on the gateway", "CAL_CONTRACT_WEB_URL", "http://172.18.0.1:3180"],
-  ])("refuses %s", (_, key, value) => {
-    expect(contractTarget({ ...sandbox, [key]: value })).toMatchObject({ skip: expect.stringMatching(/live Cal/) });
+  ])("refuses %s, as a refusal rather than a skip", (_, key, value) => {
+    expect(contractTarget({ ...sandbox, [key]: value })).toEqual({ refuse: expect.stringMatching(/live Cal/) });
+  });
+
+  it("refuses a setting that is not an address", () => {
+    expect(contractTarget({ ...sandbox, CAL_CONTRACT_WEB_URL: "not a url" })).toEqual({ refuse: expect.stringMatching(/not an address/) });
   });
 });

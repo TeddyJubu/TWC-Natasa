@@ -134,7 +134,8 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 | Script | What it does |
 |---|---|
 | `bun run dev` | Dev server on http://localhost:8080 |
-| `bun run typecheck` | `tsc --noEmit` |
+| `bun run typecheck` | `tsc --noEmit` over three programs, one after the other: the app (`tsconfig.json`), the admin chat's Eve client (`tsconfig.eve.json`) and the scripts, `e2e/` and `playwright.config.ts` (`tsconfig.scripts.json`) |
+| `bun run typecheck:eve` | `tsc --noEmit` over Eve itself (`eve/tsconfig.json`, `eve/agent`); needs `bun install` in `eve/` first. CI runs it in its own job |
 | `bun run lint` | ESLint |
 | `bun run test` | Vitest: unit, route, server-function and access-rule tests (in-memory SQLite) |
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
@@ -718,6 +719,7 @@ https://cal.thewomenscollective.club/events` prints 404, and a POST to `/api/com
 | `/booking/<uid>?seat=` | The attendee's private manage link: reschedule, cancel, add guests. Never server-rendered, always `noindex`. |
 | `/admin/events`, `/new`, `/<uid>` | Create (as a Draft, which only admins can open, until published to everyone, to members or to anyone with its link), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting (a draft's move emails nobody); a spot opening on a full event with a waitlist emails the admins. |
 | `/admin/appointments` | Cal bookings and appointment types. Headshot requests stay in `/admin/bookings`. |
+| `/calendar.ics` | The club's public calendar feed, which `/events`' "Subscribe to our calendar" offers (below). |
 | `/api/calendar/<token>.ics` | A member's private calendar feed (below). |
 
 Posts go through `/api/gatherings/<uid>/rsvp`, `/api/book` and `/api/booking/<uid>`, each CSRF-checked and rate-limited. Cal
@@ -764,8 +766,8 @@ saves a public event, reads it back and lists it, RSVPs to it, lists the RSVP, r
 the event types, and cancels the event. The unit tests fake Cal's answers; this is what checks that the fork still gives
 them, so it is run against each release of the fork before that release replaces the live Cal (audit O-17). It needs the
 sandbox's `CAL_CONTRACT_API_URL` (Cal's API origin, without `/v2`), `CAL_CONTRACT_WEB_URL` (its web, for RSVPs) and
-`CAL_CONTRACT_API_KEY`, and skips itself without them. It refuses any `thewomenscollective.club` host and the live Cal's
-gateway ports (`172.18.0.1:3180`, `:3181`), since it writes events and RSVPs and Cal emails its host for each
+`CAL_CONTRACT_API_KEY`, and skips itself without them. It fails, rather than skipping, on any `thewomenscollective.club`
+host and the live Cal's gateway ports (`172.18.0.1:3180`, `:3181`), since it writes events and RSVPs and Cal emails its host for each
 (`cal-contract/target.ts`, tested in `src/app/cal-contract-target.test.ts`).
 
 On the VPS, `twc-natasa-cal-contract <CAL_IMAGE_TAG>` (as root, under `/run/lock/vps-heavy.lock`) runs it against a
@@ -775,9 +777,9 @@ sandbox Cal on that tag's images: compose project `cal-sandbox` (`deploy/cal-san
 from `/opt/cal/.env`), starts web (whose start runs Cal's migrations), seeds one owner and one API key the way the fork
 stores one (the SHA-256 hex of the key after `cal_`; only the hash reaches the database, on stdin), starts the API, runs
 the suite as `twc-build` from a fresh clone of `/opt/twc-natasa` with the key in its environment, and removes the
-sandbox, its volume, its `.env` and the clone whatever the outcome. It never holds member data or a restored dump. It
-exits 0 only when the suite passed (`src/app/deploy-scripts.test.ts`). The sandbox needs about 2.9 GB while it runs and
-nothing between runs.
+sandbox, its volume, its `.env` and the clone whatever the outcome (an earlier sandbox it can't remove first stops the
+run). It never holds member data or a restored dump. It exits 0 only when the suite passed and the sandbox is gone
+(`src/app/deploy-scripts.test.ts`). The sandbox needs about 2.9 GB while it runs and nothing between runs.
 
 Installing it (once, as root):
 
@@ -792,6 +794,16 @@ Installing it (once, as root):
    script does this itself) and `docker image rm axllent/mailpit:v1.21`.
 3. **The drift check.** The next `twc-natasa-drift` run lists both files as matching (`deploy/installed-files`).
    *Undo:* none needed.
+
+### Public calendar feed
+
+`/events` offers "Subscribe to our calendar": Google (`calendar/render?cid=<webcal>`) and Apple or Outlook (`webcal://`)
+subscribe to `https://<site>/calendar.ics`, our own feed (audit A-33; the owner's answer to question 21: no Google sync,
+so the hand-kept Google calendar the buttons used to open is no longer linked). The server builds it from Cal on each
+fetch: the listed events from 30 days back, cancelled ones marked cancelled, each with its page as its link; never a
+members-only, Link only or draft event, and a call's link is "Online". It is behind the site PIN like every public page,
+`public, max-age=300` (`private` while the PIN is on); if Cal can't be read, or only a stale copy or a list cut short
+(more than 1,000 events in a period) is at hand, it answers 503 rather than an empty or partial calendar.
 
 ### Members' calendar feed
 
@@ -1158,7 +1170,16 @@ Admins can't be created from the app; the first one is added by hand, once:
 `.github/workflows/check.yml` runs on pull requests and on every push to `main` (each commit on `main` keeps its own
 result); a branch is checked through its pull request only, so the required check "typecheck, lint, test, build" runs
 once per head and no cancelled duplicate blocks the merge: Node from `.node-version` and bun 1.3.4 (Toolchain, above),
-`bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
+`bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite. A second job, "eve
+typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`. Eve's prompt spec
+(`eve/agent/generated/spec.json`) is checked against the component library it comes from by
+`src/features/eve/genui/spec.test.ts`; after a component change, `WRITE_EVE_SPEC=1 bunx vitest run
+src/features/eve/genui/spec.test.ts` rewrites it.
+A third job,
+"dependency audit", writes `bun audit` for the app and for `eve/` into the run's summary; it is a report: what it
+finds never fails the run, and it is not a required check. Dependabot (`.github/dependabot.yml`) opens one grouped update a month each for the app, `eve/` and
+the workflow's actions, checked and reviewed like any other pull request (its alerts don't read `bun.lock`, which
+is why the report is here).
 
 The built-server suite (`bun run test:built`, `test-built/`) starts the build the way production runs it
 (`node server.mjs`, `NODE_ENV=production`, a scratch `DATA_DIR`, random secrets) and checks over HTTP what the unit tests

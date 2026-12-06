@@ -14,6 +14,7 @@ import {
 import { contractTarget } from "./target";
 
 const target = contractTarget(process.env);
+if ("refuse" in target) throw new Error(`the Cal contract refuses its target: ${target.refuse}`);
 const ADMIN = "00000000-0000-4000-8000-00000000c0a1";
 const ATTENDEE = "contract-attendee@example.com";
 
@@ -63,8 +64,8 @@ describe.skipIf("skip" in target)(`the Cal contract${"skip" in target ? ` (${tar
   });
 
   it("takes an RSVP, and lists it for the admin", async () => {
-    const rsvp = await sendRsvp(uid, { name: "Contract Attendee", email: ATTENDEE, status: "going" }, "unknown");
-    expect(rsvp).toMatchObject({ status: "going" });
+    const rsvp = await sendRsvp(uid, { name: "Contract Attendee", email: ATTENDEE, status: "GOING" }, "unknown");
+    expect(rsvp).toMatchObject({ status: "GOING" });
     expect(rsvp.uid).toMatch(/\S/);
     const rsvps = await adminRsvps(admin(), { uid });
     expect(rsvps.map((r) => r.email)).toContain(ATTENDEE);

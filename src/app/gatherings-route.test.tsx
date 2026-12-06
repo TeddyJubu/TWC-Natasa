@@ -61,15 +61,15 @@ describe("/events", () => {
     expect(JSON.parse(calendar.scripts[0].children)["@graph"][1]).toMatchObject({ name: "Coffee" });
   });
 
-  it("offers the club's public calendar to subscribe to, in Google or any app that takes webcal", () => {
+  it("offers our own public feed to subscribe to, in Google or any app that takes webcal (audit A-33)", () => {
     loaderData = listLoad([event("e1", "Supper club")]);
     renderPage();
     const section = screen.getByRole("region", { name: "Subscribe to our calendar" });
-    // The share link exactly as Google gave it, and a public feed of the same calendar.
+    // The site's own /calendar.ics, which the server builds from Cal's listed events, never a hand-kept Google calendar.
+    const site = new URL(import.meta.env.VITE_SITE_URL as string).origin;
     expect(within(section).getByRole("link", { name: /Google Calendar/ }).getAttribute("href"))
-      .toBe("https://calendar.google.com/calendar/u/0?cid=ZjgzZTgzYWZiNzUzM2FiYzYzODQxZGMwZWMzYTM1YmVjOWE3ZWU4YTk1MThiYmIwMWU3MTc1ZmUxNTE2OTc4OEBncm91cC5jYWxlbmRhci5nb29nbGUuY29t");
-    expect(within(section).getByRole("link", { name: "Apple or Outlook" }).getAttribute("href"))
-      .toBe("webcal://calendar.google.com/calendar/ical/f83e83afb7533abc63841dc0ec3a35bec9a7ee8a9518bbb01e7175fe15169788%40group.calendar.google.com/public/basic.ics");
+      .toBe(`https://calendar.google.com/calendar/render?cid=${encodeURIComponent(`${site.replace(/^https?:/, "webcal:")}/calendar.ics`)}`);
+    expect(within(section).getByRole("link", { name: "Apple or Outlook" }).getAttribute("href")).toBe(`${site.replace(/^https?:/, "webcal:")}/calendar.ics`);
   });
 
   it("opens on the program: its h1 names it, the first event comes before the experience tiles, with no client fetch", () => {

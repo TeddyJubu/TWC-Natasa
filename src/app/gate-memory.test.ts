@@ -17,9 +17,9 @@ const runs = typecheck.split("&&").map((run) => run.trim());
 
 describe("the gate's typecheck fits its unit's memory", () => {
   it("runs each tsc with an explicit heap of at least 2 GiB, one after the other", () => {
-    expect(runs).toHaveLength(2);
+    expect(runs.map((run) => run.split(" -p ")[1])).toEqual(["tsconfig.json", "tsconfig.eve.json", "tsconfig.scripts.json"]);
     for (const run of runs) {
-      expect(run).toMatch(/^node --max-old-space-size=\d+ node_modules\/typescript\/bin\/tsc --noEmit -p tsconfig(\.eve)?\.json$/);
+      expect(run).toMatch(/^node --max-old-space-size=\d+ node_modules\/typescript\/bin\/tsc --noEmit -p tsconfig(\.eve|\.scripts)?\.json$/);
       expect(Number(/--max-old-space-size=(\d+)/.exec(run)![1]), run).toBeGreaterThanOrEqual(2048);
     }
     expect(typecheck).not.toMatch(/(^|[^&])&([^&]|$)|\bconcurrently\b|run-p\b/);

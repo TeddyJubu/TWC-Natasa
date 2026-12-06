@@ -1332,12 +1332,23 @@ describe("twc-natasa-cal-contract", { timeout: 30_000 }, () => {
   const TAG = "v2026.12.01";
   /** The script with its paths in the test folder and docker, curl, git, flock, chown, runuser and sleep faked. The
    * fake runuser keeps the suite's environment in runuser.env and answers the suite with `suite`'s exit status. */
-  const contract = ({ tag = TAG, web = "200", api = "401", suite = 0 } = {}) => {
+  const contract = ({ tag = TAG, web = "200", api = "401", suite = 0, downFails = 0 } = {}) => {
     mkdirSync(join(dir, "sandbox"), { recursive: true });
     mkdirSync(join(dir, "work"), { recursive: true });
     writeFileSync(join(dir, "sandbox/compose.yaml"), readFileSync(resolve("deploy/cal-sandbox/compose.yaml")));
     for (const name of ["flock", "chown", "sleep"]) fake(name);
-    fake("docker", 'case "$*" in *"exec -i"*) { echo STDIN; cat; } >> "$log" ;; esac');
+    // Logs whether the sandbox's .env was there for each teardown, and any of its settings compose inherits from the caller;
+    // the teardown numbered `downFails` (1 the first) fails.
+    fake("docker", [
+      `[ "$1" = compose ] && [ -n "$CAL_IMAGE_TAG$POSTGRES_PASSWORD" ] && echo INHERITED >> "$log"`,
+      'case "$*" in',
+      '  *"exec -i"*) { echo STDIN; cat; } >> "$log" ;;',
+      `  *" down -v"*) [ -f "${join(dir, "sandbox/.env")}" ] && echo "ENV for down" >> "$log"`,
+      '    n=$(($(cat "$0.downs" 2>/dev/null || echo 0) + 1)); echo $n > "$0.downs"',
+      `    [ $n -eq ${downFails} ] && exit 1 ;;`,
+      "esac",
+      "exit 0",
+    ].join("\n"));
     fake("curl", `case "$*" in *127.0.0.1:3190*) printf ${web} ;; *127.0.0.1:3191*) printf ${api} ;; *) printf 000 ;; esac`);
     fake("git", '[ "$1" = clone ] && mkdir -p "$5"');
     fake("runuser", `shift 3\ncase "$*" in *test:cal-contract*) env | sort > "$log.env"; exit ${suite} ;; esac`);
@@ -1349,6 +1360,8 @@ describe("twc-natasa-cal-contract", { timeout: 30_000 }, () => {
       TWC_WORK_ROOT: join(dir, "work"),
       TWC_CAL_WAIT_SECONDS: "10",
       ROOT_ONLY_PROBE: "root's",
+      CAL_IMAGE_TAG: "live-tag",
+      [["POSTGRES", "PASSWORD"].join("_")]: "live-password",
     });
   };
   const suiteEnv = () => Object.fromEntries(readFileSync(join(dir, "runuser.log.env"), "utf8").trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
@@ -1373,6 +1386,23 @@ describe("twc-natasa-cal-contract", { timeout: 30_000 }, () => {
     for (const name of ["docker", "curl", "git", "runuser", "chown", "flock"]) expect(log(name)).not.toContain(key);
     expect(existsSync(join(dir, "sandbox/.env"))).toBe(false);
     expect(readdirSync(join(dir, "work"))).toEqual([]);
+    expect(log("docker").match(/^ENV for down$/gm)).toHaveLength(2);
+    expect(log("docker")).not.toContain("INHERITED");
+  });
+
+  it("stops before starting anything when an earlier sandbox can't be removed", () => {
+    const r = contract({ downFails: 1 });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain("could not remove an earlier sandbox");
+    expect(composeCalls().filter((c) => c.startsWith("up"))).toEqual([]);
+    expect(existsSync(join(dir, "sandbox/.env"))).toBe(false);
+  });
+
+  it("fails a passing suite when the sandbox can't be removed after it", () => {
+    const r = contract({ downFails: 2 });
+    expect(r.out).toContain("the Cal contract passed");
+    expect(r.out).toContain("could not remove the sandbox");
+    expect(r.status).toBe(1);
   });
 
   it("fails when the suite fails, and still removes the sandbox and its .env", () => {
