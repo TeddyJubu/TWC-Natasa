@@ -14,7 +14,8 @@ const auth = vi.hoisted(() => ({
 const emitted = vi.hoisted(() => [] as string[]);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@/app/auth-events", async (orig) => ({ ...(await orig<object>()), emitAuthEvent: (e: string) => emitted.push(e) }));
-vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useNavigate: () => navigate }));
 
 import { Route } from "@/routes/auth";
 
@@ -57,6 +58,15 @@ describe("/auth Google sign-in", () => {
     await vi.waitFor(() => expect(auth.signIn.social).toHaveBeenCalledWith({ provider: "google", callbackURL: "/account", errorCallbackURL: "/auth" }));
   });
 
+  it("when on, comes back from Google to the page she was going to, and to the form with it on an error", async () => {
+    vi.stubEnv("VITE_GOOGLE_AUTH", "true");
+    search.mockReturnValue({ next: "/feed" });
+    auth.signIn.social.mockResolvedValue({ data: {}, error: null });
+    renderWithQueries(<Page />);
+    fireEvent.click(googleButton()!);
+    await vi.waitFor(() => expect(auth.signIn.social).toHaveBeenCalledWith({ provider: "google", callbackURL: "/feed", errorCallbackURL: "/auth?next=%2Ffeed" }));
+  });
+
   it("when on, shows an OAuth error as an alert", async () => {
     vi.stubEnv("VITE_GOOGLE_AUTH", "true");
     auth.signIn.social.mockResolvedValue({ data: null, error: { message: "provider is not enabled", status: 404 } });
@@ -97,6 +107,45 @@ describe("/auth", () => {
     expect(auth.signIn.email).toHaveBeenCalledTimes(2);
   });
 
+  // Audit A-51, the owner's answer to question 23: two failures get their own sentence. "Not confirmed" is answered only
+  // after the right password (Better Auth's 403, which sends a new link); "too many" is the per-address ceiling or the
+  // per-IP limit (429), counted for every address typed, so neither tells a stranger which emails have accounts.
+  it.each([
+    ["an unconfirmed address (the right password)", { status: 403, code: "EMAIL_NOT_VERIFIED", message: "Email not verified" }, /confirm your email first\. We’ve just sent a new link/],
+    ["any other refusal (a 403 that isn't about the address)", { status: 403, code: "INVALID_ORIGIN", message: "Invalid origin" }, /didn’t match/],
+    ["too many wrong passwords for the address", { status: 429, code: "TOO_MANY_ATTEMPTS", message: "Too many wrong passwords for this account." }, /too many tries for now\. Please wait 15 minutes/i],
+    ["too many sign-ins from one place", { status: 429, message: "Too many requests. Please try again later." }, /too many tries for now/i],
+  ])("says the right thing for %s", async (_label, error, sentence) => {
+    auth.signIn.email.mockResolvedValue({ data: null, error });
+    renderWithQueries(<Page />);
+    fill(/email/i, "a@x.test");
+    fill(/password/i, "rightpass");
+    submit(/^log in$/i);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(sentence);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("signs in and goes on to the page she was going to, given as ?next= (A-51)", async () => {
+    search.mockReturnValue({ next: "/events/supper?business=x" });
+    auth.signIn.email.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+    renderWithQueries(<Page />);
+    fill(/email/i, "a@x.test");
+    fill(/password/i, "rightpass");
+    submit(/^log in$/i);
+    // From the server, so the PIN gate sees it, and in place of /auth, so Back never reopens it.
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ href: "/events/supper?business=x", replace: true, reloadDocument: true }));
+  });
+
+  it.each([
+    ["//evil.test/x", undefined], ["/\\evil.test", undefined], ["https://evil.test", undefined], [" /account", undefined], ["/auth", undefined],
+    ["/AUTH?mode=signup", undefined], ["/api/auth/sign-out", undefined], ["/_serverFn/abc", undefined], [`/${"x".repeat(2000)}`, undefined],
+    ["/feed", "/feed"], ["/events/supper#rsvp", "/events/supper#rsvp"], ["/authors", "/authors"],
+  ])("takes ?next=%s only as a same-site page: %s", (next, kept) => {
+    const validate = Route.options.validateSearch as (raw: Record<string, unknown>) => { next?: string };
+    expect(validate({ next }).next).toBe(kept);
+  });
+
   it("signs in, announces it to the app and opens /account", async () => {
     auth.signIn.email.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
     renderWithQueries(<Page />);
@@ -105,6 +154,7 @@ describe("/auth", () => {
     submit(/^log in$/i);
     await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
     expect(auth.signIn.email).toHaveBeenCalledWith({ email: "a@x.test", password: "rightpass" });
+    expect(navigate).toHaveBeenCalledWith({ to: "/account", replace: true });
   });
 
   // Audit A-50: Better Auth's client rejects when the request never gets an answer (offline, or its chunk is gone

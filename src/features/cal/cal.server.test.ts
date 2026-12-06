@@ -7,7 +7,7 @@ import type { Ctx } from "@/server/context.server";
 import { openDb, type DB } from "@/server/db";
 import {
   addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
-  manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
+  businesses, manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
 } from "./cal.server";
 import { setDraft, setMembersOnly, setOutsideRsvp } from "./event-settings.server";
 import { checkEvent, outsideLink, type OutsideRsvp } from "./types";
@@ -54,6 +54,13 @@ const eventsApi = (events: RawEvent[]) => (c: Call) => {
   }
   return ok(c.url.searchParams.get("period") === "upcoming" ? events : []);
 };
+
+describe("the Cal configuration", () => {
+  it("reads an empty CAL_ACCOUNTS as no accounts rather than refusing the configuration", () => {
+    vi.stubEnv("CAL_ACCOUNTS", "");
+    expect(businesses()).toEqual([]);
+  });
+});
 
 describe("members-only events (0023)", () => {
   const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
