@@ -130,7 +130,21 @@ describe("the built server", () => {
     expect((await request(server, "/status/mail")).status).toBe(200);
   });
 
-  it("serves a static text file as UTF-8 with the security headers", async () => {
+  it("serves canonicals, JSON-LD, robots.txt and the llms files on the origin it was started with, APP_URL (A-20)", async () => {
+    const about = await (await request(server, "/about")).text();
+    expect(about).toContain(`<link rel="canonical" href="${APP_ORIGIN}/about"`);
+    const home = await (await request(server, "/")).text();
+    expect(home).toContain(`"url":"${APP_ORIGIN}/"`);
+    expect((await (await request(server, "/robots.txt")).text()).split("\n")).toContain(`Sitemap: ${APP_ORIGIN}/sitemap.xml`);
+    for (const path of ["/llms.txt", "/llms-full.txt"]) {
+      const text = await (await request(server, path)).text();
+      expect(text, path).toContain(`](${APP_ORIGIN}/`);
+      expect(text, path).not.toMatch(/thewomenscollective\.club\/|\{\{APP_URL\}\}/);
+    }
+    for (const html of [about, home]) expect(html).not.toContain("new.thewomenscollective.club");
+  });
+
+  it("serves a text file as UTF-8 with the security headers", async () => {
     const response = await request(server, "/robots.txt");
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");

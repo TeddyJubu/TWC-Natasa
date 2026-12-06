@@ -15,6 +15,9 @@ import { fake } from "@/test/fake-fns";
 import { Route, type EventPageData } from "@/routes/events_.$slug";
 import { calEventQuery } from "@/features/cal/queries";
 import type { CalEventDetail } from "@/features/cal/types";
+import { rememberSiteUrl } from "@/app/site-url";
+
+afterEach(() => rememberSiteUrl(undefined)); // the origin the router hands a page (APP_URL), set per test
 
 const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 const detail = (over: Partial<CalEventDetail> = {}): CalEventDetail => ({
@@ -37,7 +40,7 @@ const head = (data: EventPageData) => (Route.options.head as (c: unknown) => Hea
 
 describe("/events/<slug>", () => {
   it("marks up a listed event as a schema.org Event, escaped, and never an unlisted one", () => {
-    vi.stubEnv("VITE_SITE_URL", "https://example.com");
+    rememberSiteUrl("https://example.com");
     const listed = head({ event: detail({ title: "Supper </script>" }), viewer: null });
     expect(listed.scripts![0].children).not.toContain("<");
     const graph = JSON.parse(listed.scripts![0].children)["@graph"];
@@ -48,7 +51,7 @@ describe("/events/<slug>", () => {
   });
 
   it("marks a members-only event and keeps it out of search", () => {
-    vi.stubEnv("VITE_SITE_URL", "https://club.test");
+    rememberSiteUrl("https://club.test");
     loaderData = { event: detail({ unlisted: true, membersOnly: true }), viewer: { ...signedOut, signedIn: true, member: true } };
     expect(head(loaderData).meta).toContainEqual({ name: "robots", content: "noindex" });
     expect(head(loaderData).scripts).toEqual([]);
@@ -164,7 +167,7 @@ describe("/events/<slug>", () => {
   });
 
   it("marks an online event as online in its schema.org data, without the call's link, whoever is looking", () => {
-    vi.stubEnv("VITE_SITE_URL", "https://example.com");
+    rememberSiteUrl("https://example.com");
     const member = { ...signedOut, signedIn: true, member: true };
     for (const [location, viewer] of [["Online", signedOut], ["https://zoom.us/j/5550001111", member]] as const) {
       const made = head({ event: detail({ location }), viewer });

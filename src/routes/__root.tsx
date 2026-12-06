@@ -16,11 +16,12 @@ import { PendingLine } from "@/app/layout/PendingLine";
 import appCss from "../styles.css?url";
 import { displayFontUrl } from "@/index";
 import { serifFontUrl } from "@/app/fonts";
+import { siteUrl } from "@/app/site-url";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: ({ matches }) => {
     // Read per call so tests can stub it; unset or invalid means no absolute-URL tags at all.
-    const seo = siteSeo(import.meta.env.VITE_SITE_URL as string | undefined, currentPathname(matches), OG_IMAGE);
+    const seo = siteSeo(siteUrl(), currentPathname(matches), OG_IMAGE);
     return {
       meta: [
         { charSet: "utf-8" },

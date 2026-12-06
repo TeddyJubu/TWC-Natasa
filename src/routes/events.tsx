@@ -18,6 +18,7 @@ import type { EventList as EventPage } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
 import { gatheringsLd } from "@/features/events/structured-data";
 import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
+import { siteUrl } from "@/app/site-url";
 
 const TITLE = "Events — The Women’s Collective";
 const DESCRIPTION = "Coffee introductions, supper clubs and headshot days. See what’s coming up at The Women’s Collective and RSVP.";
@@ -63,7 +64,7 @@ export const Route = createFileRoute("/events")({
     return { next, month, months, after };
   },
   head: ({ loaderData }) => {
-    const site = parseSiteUrl(import.meta.env.VITE_SITE_URL as string | undefined);
+    const site = parseSiteUrl(siteUrl());
     const shown = loaderData?.page?.events ?? (loaderData?.month ? loaderData.months?.[loaderData.month]?.events : undefined);
     const ld = site && shown ? gatheringsLd(site, shown) : undefined;
     return {
@@ -83,12 +84,15 @@ export const Route = createFileRoute("/events")({
 
 /**
  * Our own public feed (audit A-33): Google adds it by its address, and Apple and Outlook subscribe to it over webcal.
- * Both need the site's absolute address; without one (no valid VITE_SITE_URL) the page offers no link that can't work.
+ * Both need the site's absolute address; without one (no valid APP_URL) the page offers no link that can't work.
  */
-const SITE = parseSiteUrl(import.meta.env.VITE_SITE_URL as string | undefined);
-const feed = SITE ? subscribeLinks(`${SITE}/calendar.ics`) : null;
+function feedLinks() {
+  const site = parseSiteUrl(siteUrl());
+  return site ? subscribeLinks(`${site}/calendar.ics`) : null;
+}
 
 function GatheringsPage() {
+  const feed = feedLinks();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const loaded = Route.useLoaderData();

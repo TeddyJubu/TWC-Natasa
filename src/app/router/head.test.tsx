@@ -2,6 +2,9 @@
 // Merged head tags: the root's tags and the page's, as the router puts them in the document.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeApp, openApp, quietConsole, server, settle } from "@/test/app-router";
+import { rememberSiteUrl } from "@/app/site-url";
+
+afterEach(() => rememberSiteUrl(undefined)); // the origin the router hands a page (APP_URL), set per test
 
 vi.mock("@/features/forms-state/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 vi.mock("@/features/form-copy/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
@@ -31,7 +34,7 @@ const one = (key: string) => {
 const canonical = () => all("link[rel=canonical]").map((l) => l.getAttribute("href"));
 
 describe("merged head tags", () => {
-  beforeEach(() => vi.stubEnv("VITE_SITE_URL", "https://example.com"));
+  beforeEach(() => rememberSiteUrl("https://example.com"));
 
   it("the page's tags replace the root's, one of each", async () => {
     await openApp("/auth");

@@ -14,11 +14,12 @@ import { Bands } from "@/app/canvas/Bands";
 // The weekly letter at #letter; the canvas's partner card beside it waits until there is a partner to show.
 import { Letter } from "@/app/canvas/Letter";
 import { jsonLdScript, organizationLd, parseSiteUrl } from "@/app/seo";
+import { siteUrl } from "@/app/site-url";
 
 export const Route = createFileRoute("/")({
   head: () => {
-    // Absolute URLs only: without a valid VITE_SITE_URL there is no structured data at all.
-    const site = parseSiteUrl(import.meta.env.VITE_SITE_URL as string | undefined);
+    // Absolute URLs only: without a valid APP_URL there is no structured data at all.
+    const site = parseSiteUrl(siteUrl());
     const scripts = site
       ? [jsonLdScript({
           "@context": "https://schema.org",
