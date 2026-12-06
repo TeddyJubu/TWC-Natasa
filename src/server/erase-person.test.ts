@@ -35,11 +35,34 @@ let db: DB;
 /** Every value that is hers (ids of what she made, her imported record's old id), filled in by seed(). */
 type Marks = Set<string>;
 
+const one = <T,>(sql: string, ...args: (string | number | null)[]) => db.prepare(sql).get(...args) as T;
+const run = (sql: string, ...args: (string | number | null)[]) => void db.prepare(sql).run(...args);
+const marker = (marks: Marks) => (row: { id: string | number }) => (marks.add(String(row.id)), row.id);
+
+/** What her address alone holds, with or without an account: what she sent and what was sent to her. */
+function seedAddress(email: string, legacy: string): Marks {
+  const marks: Marks = new Set([email, legacy]);
+  const mark = marker(marks);
+  // Sent signed out, under her address in another case.
+  const byEmail = mark(one(`insert into applications (email, full_name) values (?, 'N') returning id`, email.toUpperCase()));
+  run(`insert into admin_notes (application_id, body) values (?, 'note')`, byEmail);
+  run(`insert into legacy_members (legacy_id, email, full_name) values (?, ?, 'N')`, legacy, email);
+  run(`insert into spotlight_answers (legacy_id, legacy_member_id, full_name, answers) values (?, ?, 'N', '{}')`, `sa-${legacy}`, legacy);
+  run(`insert into event_waitlist (event_uid, email, name) values ('uid-1', ?, 'N')`, email);
+  run(`insert into guest_rsvp_links (event_uid, email, token_hash, created_at, expires_at) values ('uid-1', ?, ?, ?, ?)`, email, hash(`g-${email}`), AT, AT);
+  run(`insert into inbox_messages (kind, name, email, topic, message) values ('contact', 'N', ?, 'Press', 'hello')`, email);
+  const form = one<{ id: string }>(`select id from custom_forms limit 1`).id;
+  run(`insert into custom_form_responses (form_id, form_version, answers, email) values (?, 1, '{}', ?)`, form, email);
+  // Her address only in a later email question: the lookup email stays empty.
+  mark(one(`insert into custom_form_responses (form_id, form_version, answers) values (?, 1, json_object('q1', 'hi', 'q2', ?)) returning id`, form, ` ${email.toUpperCase()}`));
+  run(`insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, ?, ?)`, email, AT, AT, AT);
+  run(`insert into newsletter_subscribers (email, source, consent) values (?, 'website', 1)`, email);
+  return marks;
+}
+
 function seed(id: string, email: string, legacy: string): Marks {
-  const marks: Marks = new Set([id, email, legacy]);
-  const one = <T,>(sql: string, ...args: (string | number | null)[]) => db.prepare(sql).get(...args) as T;
-  const run = (sql: string, ...args: (string | number | null)[]) => void db.prepare(sql).run(...args);
-  const mark = (row: { id: string | number }) => (marks.add(String(row.id)), row.id);
+  const marks: Marks = new Set([id, ...seedAddress(email, legacy)]);
+  const mark = marker(marks);
 
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, email, AT, AT);
   run(`insert into account (id, accountId, providerId, userId, createdAt, updatedAt) values (?, ?, 'credential', ?, ?, ?)`, `acc-${id}`, id, id, AT, AT);
@@ -50,32 +73,19 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`update profiles set status = 'approved' where id = ?`, id);
   run(`insert into calendar_feeds (user_id, token_hash) values (?, ?)`, id, hash(`feed-${id}`));
 
-  // An application sent signed out under her address in another case, one from her account under an old address.
-  const byEmail = mark(one(`insert into applications (email, full_name) values (?, 'N') returning id`, email.toUpperCase()));
+  // One from her account under an old address.
   mark(one(`insert into applications (email, full_name, user_id) values (?, 'N', ?) returning id`, `old.${email}`, id));
-  run(`insert into admin_notes (application_id, body) values (?, 'note')`, byEmail);
   const action = mark(one(`insert into logged_actions (member_id, kind, action_date) values (?, 'call', '2026-01-02') returning id`, id));
   run(`insert into logged_action_events (action_id, event, kind, action_date) values (?, 'created', 'call', '2026-01-02')`, action);
-  run(`insert into legacy_members (legacy_id, email, full_name) values (?, ?, 'N')`, legacy, email);
-  run(`insert into spotlight_answers (legacy_id, legacy_member_id, full_name, answers) values (?, ?, 'N', '{}')`, `sa-${legacy}`, legacy);
 
   const event = one<{ id: string }>(`select id from events limit 1`).id;
   run(`insert into event_rsvps (user_id, event_id) values (?, ?)`, id, event);
-  run(`insert into event_waitlist (event_uid, email, name) values ('uid-1', ?, 'N')`, email);
-  run(`insert into guest_rsvp_links (event_uid, email, token_hash, created_at, expires_at) values ('uid-1', ?, ?, ?, ?)`, email, hash(`g-${id}`), AT, AT);
   run(`insert into headshot_bookings (user_id, preferred_date, preferred_time) values (?, '2026-02-01', 'morning')`, id);
   const link = mark(one(`insert into member_links (member_id, purpose, token_hash, expires_at) values (?, 'review', ?, ?) returning id`, id, hash(`l-${id}`), AT));
   run(`insert into member_reviews (link_id, member_id, answers) values (?, ?, '{}')`, link, id);
   const post = mark(one(`insert into feed_posts (id, author_id, kind, body) values (?, ?, 'update', 'hello') returning id`, `post-${id}`, id));
   run(`insert into feed_loves (post_id, member_id) values (?, ?)`, post, id);
   run(`insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, 'hi')`, `reply-${id}`, post, id);
-
-  run(`insert into inbox_messages (kind, name, email, topic, message) values ('contact', 'N', ?, 'Press', 'hello')`, email);
-  const form = one<{ id: string }>(`select id from custom_forms limit 1`).id;
-  run(`insert into custom_form_responses (form_id, form_version, answers, email) values (?, 1, '{}', ?)`, form, email);
-  run(`insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, ?, ?)`, email, AT, AT, AT);
-
-  run(`insert into newsletter_subscribers (email, source, consent) values (?, 'website', 1)`, email);
   run(`insert into admin_actions (action, member_id) values ('approved', ?)`, id);
   return marks;
 }
@@ -125,15 +135,24 @@ describe("erasePerson", () => {
     expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
   });
 
-  it("without an account, erases what her address holds and leaves every account alone", () => {
+  it("by address alone, with no account, erases what her address holds and leaves every account alone", () => {
+    const lena = seed(LENA, "lena@x.test", "old-lena");
+    const others = holding(lena);
+    const rosa = seedAddress("rosa@x.test", "old-rosa");
+    expect(Object.keys(holding(rosa)).sort()).toEqual([
+      "admin_notes", "applications", "custom_form_responses", "event_waitlist", "guest_rsvp_links", "inbox_messages",
+      "legacy_members", "newsletter_subscribers", "outbox", "spotlight_answers",
+    ]);
+    erasePerson(db, { userId: null, email: "Rosa@x.test" });
+    expect(holding(rosa)).toEqual({ newsletter_subscribers: 1 });
+    expect(holding(lena)).toEqual(others);
+  });
+
+  it("by address alone, an account with her address is hers and goes too", () => {
+    const rosa = seed(ROSA, "rosa@x.test", "old-rosa");
     seed(LENA, "lena@x.test", "old-lena");
-    const users = db.prepare(`select count(*) as n from "user"`).get();
-    db.prepare(`insert into inbox_messages (kind, name, email, topic, message) values ('contact', 'R', 'rosa@x.test', 'Press', 'hi')`).run();
-    db.prepare(`insert into legacy_members (legacy_id, email, full_name) values ('old-rosa', 'rosa@x.test', 'R')`).run();
-    db.prepare(`insert into spotlight_answers (legacy_id, legacy_member_id, full_name, answers) values ('sa-r', 'old-rosa', 'R', '{}')`).run();
     erasePerson(db, { userId: null, email: "rosa@x.test" });
-    expect(holding(new Set(["rosa@x.test", "old-rosa"]))).toEqual({});
-    expect(db.prepare(`select count(*) as n from "user"`).get()).toEqual(users);
+    expect(Object.keys(holding(rosa)).filter((t) => !(t in KEPT))).toEqual([]);
   });
 
   it("is one transaction: a failure part way leaves everything where it was", () => {

@@ -104,8 +104,9 @@ export function DeleteAccount() {
       </p>
       <p className="text-[13px]/[1.5] text-app-muted">
         Some copies outlast it: our backups keep them for up to 30 days, the admins’ assistant’s conversations end within
-        30 days, and our events system, Cal, keeps its record of the events you signed up for. The newsletter is
-        separate: unsubscribe with the link in any issue.
+        30 days, our events system, Cal, keeps its record of the events you signed up for, and the admins’ log of their
+        own actions keeps an id, never your name or address. The newsletter is separate: unsubscribe with the link in
+        any issue.
       </p>
       {hasPassword ? (
         <div className="flex flex-col gap-1.5">

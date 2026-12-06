@@ -29,7 +29,8 @@ without them.
   The policy must name the operator (legal entity), a privacy contact, retention periods, members' rights and how
   to use them, and every processor above. What deleting an account does (owner's answer to question 36, audit A-22;
   `erasePerson` in `src/server/erase-person.ts`): everything the app keeps by her account or her address goes at
-  once; the nightly backups keep it up to 30 days; Eve's conversations end within 30 days; Cal keeps its record of the
+  once, except the admins' log of their own actions (an id, never her name or address) and failed sign-in counts
+  (hashes, never the address, gone within the hour); the nightly backups keep it up to 30 days; Eve's conversations end within 30 days; Cal keeps its record of the
   events she signed up for; the newsletter is unsubscribed separately until task M-8b does it with the deletion; an
   account never confirmed is removed after 30 days. The account page's confirm step says the same, and the policy
   must not promise more.

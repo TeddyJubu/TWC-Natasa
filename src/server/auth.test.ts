@@ -547,8 +547,10 @@ describe("delete my account (POST /api/auth/delete-user)", () => {
   it("erases her messages, form answers and tokens too, removing the account row itself before Better Auth's own delete, which finds nothing and doesn't fail (A-22)", async () => {
     const rosa = await signedIn("rosa@x.test");
     const lena = await signedIn("lena@x.test");
+    db.prepare(`insert into custom_forms (id, slug, name, questions) values ('form0001', 'salon', 'F', '[]')`).run();
     for (const email of ["Rosa@x.test", "lena@x.test"]) {
       db.prepare(`insert into inbox_messages (kind, name, email, topic, message) values ('contact', 'N', ?, 'Press', 'hi')`).run(email);
+      db.prepare(`insert into custom_form_responses (form_id, form_version, answers, email) values ('form0001', 1, '{}', ?)`).run(email);
     }
     db.prepare(`insert into verification (id, identifier, value, expiresAt, createdAt, updatedAt) values ('v1', 'reset-password:t', ?, ?, ?, ?)`)
       .run(rosa.id, "2099-01-01", "2026-01-01", "2026-01-01");
@@ -557,6 +559,7 @@ describe("delete my account (POST /api/auth/delete-user)", () => {
     expect(await del(rosa.cookie, { password: "correct horse" })).toEqual({ status: 200, body: { success: true, message: "User deleted" } });
     expect(users(rosa.id)).toBe(0);
     expect(db.prepare("select lower(email) as email from inbox_messages").all().map((r) => ({ ...r }))).toEqual([{ email: "lena@x.test" }]);
+    expect(db.prepare("select lower(email) as email from custom_form_responses").all().map((r) => ({ ...r }))).toEqual([{ email: "lena@x.test" }]);
     expect(row(`select count(*) as n from verification where value = ?`, rosa.id)).toEqual({ n: 0 });
     expect(users(lena.id)).toBe(1);
   });

@@ -20,11 +20,14 @@ import { removeMediaFolder } from "./media.ts";
 /** Who to erase: her account, when she has one, and the address everything else is keyed by. */
 export type Person = { userId: string | null; email: string };
 
-/** Deletes every row the app keeps about her, in one transaction, the account row included. */
+/**
+ * Deletes every row the app keeps about her, in one transaction, the account row included. Without a `userId`, an
+ * account with her address is hers, and goes too.
+ */
 export function erasePerson(db: DB, { userId, email }: Person): void {
   const address = email.trim().toLowerCase();
-  const id = userId ?? "";
   tx(db, () => {
+    const id = userId ?? (db.prepare(`select id from "user" where lower(trim(email)) = ?`).get(address) as { id: string } | undefined)?.id ?? "";
     // node:sqlite refuses a named parameter the statement doesn't use, so each gets only its own.
     const mine = (sql: string) => db.prepare(sql).run({ ...(sql.includes(":id") && { id }), ...(sql.includes(":address") && { address }) });
     // Imported Spotlight answers point at her imported record by its old id, so they go before it.
@@ -35,12 +38,14 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     mine("delete from event_waitlist where user_id = :id or lower(trim(email)) = :address");
     mine("delete from guest_rsvp_links where lower(trim(email)) = :address");
     mine("delete from inbox_messages where lower(trim(email)) = :address");
-    mine("delete from custom_form_responses where lower(trim(email)) = :address");
+    // A form's lookup email is its first email question; her address in any other answer is hers all the same.
+    mine(`delete from custom_form_responses where lower(trim(email)) = :address
+      or exists (select 1 from json_tree(answers) where type = 'text' and lower(trim(value)) = :address)`);
     // Mail still waiting for her, and the record of what was sent (the outbox keeps addresses; audit section 4.4).
     mine("delete from outbox where lower(trim(recipient)) = :address");
     // Better Auth's tokens for her (a password reset's value is her id).
     mine("delete from verification where value = :id or lower(trim(identifier)) = :address");
-    if (userId) mine(`delete from "user" where id = :id`);
+    if (id) mine(`delete from "user" where id = :id`);
   });
 }
 
