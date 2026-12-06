@@ -8,7 +8,7 @@ import { appUrl } from "@/server/email";
 import { isAdmin, isMember, requireAdmin, requireMember } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
-import { guestLink, mintGuestLink, useGuestLink } from "./guest-links.server";
+import { extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
@@ -939,6 +939,8 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
     const forWaiting = <T extends { joinDetails: string | null }>(facts: T): T => ({ ...facts, joinDetails: null });
     notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(factsBefore, factsNow, p) : changedMail(forWaiting(factsBefore), forWaiting(factsNow), p))), moveTopic(current.uid));
   }
+  // A guest's link lasts until the event ends, wherever it moved to.
+  if (uid) extendGuestLinks(db, uid, Date.parse(readBack.endTime));
   if (uid) await alertOpenSpot(db, acc, uid);
   return { ...after, notified, waiting: waitingCount(db, after.uid) };
 }
@@ -1372,8 +1374,8 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     if (result.status === "NOT_GOING" && isObject(input) && typeof input.email === "string") withdrawn(db, uidOf(uid), input.email);
     await alertOpenSpot(db, account(businessOf(input)), uidOf(uid));
     // The call's details go only by email now, with her link to change her answer (task E-15b), never in this answer.
-    const emailed = await confirmGuest(db, account(businessOf(input)), uidOf(uid), businessOf(input), { name: who.name, email: who.email, status: result.status });
-    return { ...result, emailed };
+    const confirmed = await confirmGuest(db, account(businessOf(input)), uidOf(uid), businessOf(input), { name: who.name, email: who.email, status: result.status });
+    return { ...result, emailed: confirmed.emailed, ...(confirmed.joining ? { joining: true } : {}) };
   });
 }
 
@@ -1387,17 +1389,21 @@ const GUEST_LINK_GONE = "This link has been used or has expired. Your newest ema
  * the one way a guest is given them (owner's answer, question 10), stored in the outbox, whose caps limit what any
  * one address is sent. It is stored under the event's topic, as a move's mails are: her newer answer replaces it
  * unsent, and so do a move (whose mail has the new details) and a cancel, so an old call's link is never sent. Nothing
- * for an event that can't be read or isn't scheduled: her answer stands, and the event's page sends her link again.
+ * for an event that can't be read, isn't scheduled or is still a draft (whose details go to no one but the admins,
+ * A-39): her answer stands, and the event's page sends her link again. `joining`: the mail carries how to join.
  */
-async function confirmGuest(db: DB, acc: Account, uid: string, business: string | undefined, who: { name: string; email: string; status: RsvpStatus }): Promise<boolean> {
+async function confirmGuest(
+  db: DB, acc: Account, uid: string, business: string | undefined, who: { name: string; email: string; status: RsvpStatus },
+): Promise<{ emailed: boolean; joining?: boolean }> {
+  if (draftUids(db).has(uid)) return { emailed: false };
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
-  if (!event || event.status !== "SCHEDULED" || isPast(event)) return false;
+  if (!event || event.status !== "SCHEDULED" || isPast(event)) return { emailed: false };
   const facts = factsOf(event, eventPlaces(db).get(uid));
   tx(db, () => {
     const token = mintGuestLink(db, uid, business, who.email, Date.parse(event.endTime));
-    enqueueAll(db, [rsvpMail(facts, { name: who.name, email: who.email.trim().toLowerCase() }, who.status, manageUrl(token))], moveTopic(uid));
+    enqueueAll(db, [rsvpMail(facts, { name: who.name, email: who.email.trim().toLowerCase() }, who.status, manageUrl(token), business)], moveTopic(uid));
   });
-  return true;
+  return { emailed: true, joining: who.status !== "NOT_GOING" && !!facts.joinDetails?.trim() };
 }
 
 
@@ -1418,41 +1424,52 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
     if (!link) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
     const uid = link.event_uid;
     const business = link.business ?? undefined;
-    openToVisitors(db, uid);
+    // The link is her standing: a members-only event an admin added her to opens too, a draft never does.
+    if (draftUids(db).has(uid)) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
     const acc = account(business);
     const [event, rsvps] = await Promise.all([
       call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }),
       call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` }),
     ]);
     const mine = rsvps.find((r) => r.email.trim().toLowerCase() === link.email);
+    // Moved later, its links last until the new end (`extendGuestLinks`); over, it opens nothing, call details least of all.
+    if (isPast(event)) throw new CalError("This event has ended.", 410, "ENDED");
     const status = isObject(input) ? input.status : undefined;
     if (status === undefined) {
       const coming = !!mine && mine.status !== "NOT_GOING" && event.status === "SCHEDULED";
       return {
         event: toPublicEvent(event, acc.name, outsideRsvps(db).get(uid), false, eventPlaces(db).get(uid)), business: link.business,
-        rsvp: mine ? { name: mine.name, status: mine.status, plusOnes: mine.plusOnes ?? 0 } : null,
+        rsvp: mine ? { name: mine.name, email: link.email, status: mine.status, plusOnes: mine.plusOnes ?? 0 } : null,
         joinDetails: coming ? eventPlace(event, eventPlaces(db).get(uid)).joinDetails : null,
       } satisfies GuestRsvpView;
     }
     if (!RSVP_STATUSES.includes(status as RsvpStatus)) throw bad("RSVP");
-    if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has ended or was cancelled, so its answers can’t change.", 400, "BAD_REQUEST");
+    if (event.status !== "SCHEDULED") throw new CalError("This event was cancelled, so its answers can’t change.", 400, "BAD_REQUEST");
     if (outsideRsvps(db).has(uid)) throw new CalError("RSVPs for this event are taken elsewhere now.", 409, "RSVP_ELSEWHERE");
     const plusOnes = status === "GOING" ? mine?.plusOnes ?? 0 : 0;
     const seats = (mine?.status === "GOING" ? 1 + (mine.plusOnes ?? 0) : 0);
     if (status === "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft + seats < 1 + plusOnes) {
       throw new CalError("This event is full.", 409, "EVENT_FULL");
     }
-    if (!useGuestLink(db, link)) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
+    // Taken before Cal is asked, so two tabs can't both change it; given back when Cal refuses, so she can try again.
+    const taken = useGuestLink(db, link);
+    if (!taken) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
     const name = mine?.name ?? link.email;
-    await call(acc, "community-events", {
-      path: `/${encodeURIComponent(uid)}/rsvps`,
-      body: { name, email: link.email, status, ...(plusOnes ? { plusOnes } : {}), ...(mine?.note ? { note: mine.note } : {}) },
-    });
+    try {
+      // plusOnes always: left out, Cal keeps the guests a Going had when she changes to Maybe or Can't go.
+      await call(acc, "community-events", {
+        path: `/${encodeURIComponent(uid)}/rsvps`,
+        body: { name, email: link.email, status, plusOnes, ...(mine?.note ? { note: mine.note } : {}) },
+      });
+    } catch (error) {
+      releaseGuestLink(db, link, taken);
+      throw error;
+    }
     invalidate(acc);
     if (status === "GOING") leaveWaitlist(db, uid, link.email);
     if (status === "NOT_GOING") withdrawn(db, uid, link.email);
     await alertOpenSpot(db, acc, uid);
-    const emailed = await confirmGuest(db, acc, uid, business, { name, email: link.email, status: status as RsvpStatus });
+    const { emailed } = await confirmGuest(db, acc, uid, business, { name, email: link.email, status: status as RsvpStatus });
     return { status, emailed };
   });
 }
@@ -1473,7 +1490,8 @@ export function guestLinkAgainRequest(request: Request, uid: string, db: DB): Pr
     const acc = account(business);
     const rsvps = await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uidOf(uid))}/rsvps` });
     const mine = rsvps.find((r) => r.email.trim().toLowerCase() === email);
-    if (mine) await confirmGuest(db, acc, uidOf(uid), business, { name: mine.name, email, status: mine.status });
+    // Not awaited: an address with an answer gets its answer as fast as one without, so the timing tells nothing either.
+    if (mine) void confirmGuest(db, acc, uidOf(uid), business, { name: mine.name, email, status: mine.status }).catch(() => undefined);
     return { sent: true };
   });
 }

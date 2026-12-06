@@ -100,6 +100,20 @@ describe("RsvpPanel", () => {
     expect(screen.queryByRole("button", { name: "Email me my link" })).toBeNull();
   });
 
+  it("a refused link request says why and keeps its button; a new address clears what was said for the old one", async () => {
+    replies = [refused(409, "RSVP_EXISTS"), refused(429, "RATE_LIMITED", "Too many tries. Please wait a moment and try again."), Response.json({ sent: true })];
+    renderWithQueries(<RsvpPanel event={event} />);
+    fill();
+    send();
+    fireEvent.click(await screen.findByRole("button", { name: "Email me my link" }));
+    expect(await screen.findByText("Too many tries. Please wait a moment and try again.", { selector: ".twc-notice p" })).toBeTruthy();
+    expect(screen.queryByText(/already RSVP’d/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Email me my link" }));
+    await screen.findByText(/we’ve sent it a link/, { selector: ".twc-notice p" });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "other@x.test" } });
+    expect(screen.queryByText(/we’ve sent it a link/, { selector: ".twc-notice p" })).toBeNull();
+  });
+
   it("RATE_LIMITED says so, with no retry button to hammer", async () => {
     replies = [refused(429, "RATE_LIMITED", "Too many tries. Please wait a moment and try again.")];
     renderWithQueries(<RsvpPanel event={event} />);
@@ -175,11 +189,13 @@ describe("RsvpPanel", () => {
 describe("an online event's call link, for a guest: only by email (owner's answer to question 10, task E-15b)", () => {
   const ZOOM = "https://zoom.us/j/5550001111";
   const online: CalEvent = { ...event, location: "Online", mode: "online" };
-  const emailed = (status: string) => Response.json({ uid: "r1", status, plusOnes: 0, emailed: true });
+  const emailed = (status: string, joining = status !== "NOT_GOING") => Response.json({ uid: "r1", status, plusOnes: 0, emailed: true, ...(joining ? { joining } : {}) });
 
   it("is never on the panel, before or after Going: she is told it is in her email", async () => {
     replies = [emailed("GOING")];
     const view = renderWithQueries(<RsvpPanel event={online} />);
+    expect(view.container.innerHTML).not.toContain("zoom.us");
+    expect(screen.queryByText("Where to join")).toBeNull();
     fill();
     send();
     await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
@@ -199,7 +215,7 @@ describe("an online event's call link, for a guest: only by email (owner's answe
   });
 
   it("an in-person event's confirmation names no joining, and an answer whose mail wasn't sent claims none", async () => {
-    replies = [emailed("GOING"), saved("MAYBE")];
+    replies = [emailed("GOING", false), saved("MAYBE")];
     renderWithQueries(<RsvpPanel event={{ ...event, location: "Astoria Park, Queens", mode: "in_person" }} />);
     fill();
     send();

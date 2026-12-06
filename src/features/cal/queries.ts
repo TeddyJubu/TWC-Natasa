@@ -170,6 +170,17 @@ export function lastRsvp(eventUid: string): LastRsvp | undefined {
   }
 }
 
+/** Her answer changed through her emailed link: what this device shows for it follows, if it is hers. */
+export function keepChangedRsvp(eventUid: string, email: string, status: RsvpStatus) {
+  const kept = lastRsvp(eventUid);
+  if (!kept || kept.email !== email.trim().toLowerCase()) return;
+  try {
+    window.localStorage.setItem(`twc-rsvp-last:${eventUid}`, JSON.stringify({ ...kept, status, plusOnes: status === "GOING" ? kept.plusOnes : 0 }));
+  } catch {
+    // Private windows can refuse; the event's page then shows what it kept.
+  }
+}
+
 /**
  * What this device keeps for an event (her RSVP's uid, her last answer, her call link, her waitlist address) lasts
  * until the event ends: `keepUntil` records the end before anything is kept (nothing is kept when it can't be), the

@@ -59,7 +59,7 @@ const SUBJECT = { GOING: "You’re going", MAYBE: "You said maybe", NOT_GOING: "
  * call's details if she is Going or Maybe (the one way a guest is given them), and her link to change it. The link's
  * token is in the fragment, so it reaches no server log and no other site.
  */
-export function rsvpMail(e: EventFacts, to: Recipient, status: keyof typeof ANSWERED, manageUrl: string) {
+export function rsvpMail(e: EventFacts, to: Recipient, status: keyof typeof ANSWERED, manageUrl: string, business?: string) {
   const place = (e.location ?? "").trim();
   const join = status !== "NOT_GOING" ? (e.joinDetails ?? "").trim() : "";
   return {
@@ -67,7 +67,7 @@ export function rsvpMail(e: EventFacts, to: Recipient, status: keyof typeof ANSW
     subject: oneLine(`${SUBJECT[status]}: ${e.title}`),
     text: `Hi ${firstName(to.name)},\n\n${ANSWERED[status]} ${oneLine(e.title)}.\n\n`
       + `When: ${when(e)}\n${place ? `Where: ${oneLine(place)}\n` : ""}${join ? `Join: ${oneLine(join)}\n` : ""}\n`
-      + `To change your answer, open your link: ${manageUrl}\nIt works once; each change sends you a new one. The event's page: ${page(e)}\n\n`
+      + `To change your answer, open your link: ${manageUrl}\nIt works once; each change sends you a new one. The event's page: ${page(e)}${business ? `?business=${encodeURIComponent(business)}` : ""}\n\n`
       + "You’re getting this because this address was used to RSVP on our site. If that wasn’t you, you can ignore it.\n\nThe Women's Collective\n",
   };
 }

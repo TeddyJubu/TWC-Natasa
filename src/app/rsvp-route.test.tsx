@@ -2,7 +2,7 @@
 // A guest's own link, /rsvp#token=… (task E-15b): it shows her answer and, while she is coming, how to join; a change
 // uses the link and says a new one is on its way; a used or wrong link says so.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import type { CalEvent, GuestRsvpView } from "@/features/cal/types";
 
@@ -19,12 +19,13 @@ const event: CalEvent = {
   timeZone: "America/New_York", location: "Online", mode: "online", capacity: 10, status: "SCHEDULED", host: { name: "Host", username: "twc" },
   goingCount: 1, maybeCount: 0, spotsLeft: 9, attendees: [],
 };
-const view = (over: Partial<GuestRsvpView> = {}): GuestRsvpView => ({ event, business: null, rsvp: { name: "Vi", status: "GOING", plusOnes: 0 }, joinDetails: ZOOM, ...over });
+const view = (over: Partial<GuestRsvpView> = {}): GuestRsvpView => ({ event, business: null, rsvp: { name: "Vi", email: "vi@x.test", status: "GOING", plusOnes: 0 }, joinDetails: ZOOM, ...over });
 const answer = (status: number, body: object) => fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
 const sent = (n: number) => ({ url: fetchMock.mock.calls[n][0], body: JSON.parse(fetchMock.mock.calls[n][1].body as string) });
 const meta = () => (Route.options.head as unknown as () => { meta: Record<string, string>[] })().meta;
 
 beforeEach(() => {
+  window.localStorage.clear();
   window.history.replaceState(null, "", "/rsvp#token=tok-123");
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -62,8 +63,39 @@ describe("/rsvp", () => {
     expect(screen.queryByText("Where to join")).toBeNull();
   });
 
+  it("a change follows on this device's copy of her answer, and only if it is hers", async () => {
+    window.localStorage.setItem("twc-rsvp-last:evt1", JSON.stringify({ email: "vi@x.test", name: "Vi", status: "GOING", plusOnes: 2 }));
+    answer(200, view());
+    answer(200, { status: "MAYBE", emailed: true });
+    renderWithQueries(<Page />);
+    fireEvent.click(await screen.findByRole("radio", { name: "Maybe" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    await screen.findByText(/this one is used/);
+    expect(JSON.parse(window.localStorage.getItem("twc-rsvp-last:evt1")!)).toEqual({ email: "vi@x.test", name: "Vi", status: "MAYBE", plusOnes: 0 });
+  });
+
+  it("links the event on the calendar she answered on", async () => {
+    answer(200, view({ business: "acme" }));
+    renderWithQueries(<Page />);
+    expect((await screen.findByRole("link", { name: "See the event" })).getAttribute("href")).toBe("/events/money-talk?business=acme");
+  });
+
+  it("another emailed link opened in this tab shows that one, never the one before", async () => {
+    let first!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise((r) => { first = r; }));
+    answer(200, view({ event: { ...event, title: "Second" } }));
+    renderWithQueries(<Page />);
+    window.history.replaceState(null, "", "/rsvp#token=tok-456");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Second" })).toBeTruthy();
+    first(new Response(JSON.stringify(view()), { status: 200 }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Second");
+    expect(sent(1).body).toEqual({ token: "tok-456" });
+  });
+
   it("shows a refused change beside the form, and keeps it", async () => {
-    answer(200, view({ rsvp: { name: "Vi", status: "MAYBE", plusOnes: 0 } }));
+    answer(200, view({ rsvp: { name: "Vi", email: "vi@x.test", status: "MAYBE", plusOnes: 0 } }));
     answer(409, { error: "This event is full.", code: "EVENT_FULL" });
     renderWithQueries(<Page />);
     fireEvent.click(await screen.findByRole("radio", { name: "Going" }));

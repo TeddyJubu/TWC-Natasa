@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { beforeAccountDelete } from "@/server/account-delete";
 import { openDb, type DB } from "@/server/db";
 import { hashToken } from "@/features/member-links/member-links.server";
-import { guestLink, mintGuestLink, useGuestLink } from "./guest-links.server";
+import { extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
 
 const T0 = Date.UTC(2026, 11, 6, 12);
 const HOUR = 3_600_000;
@@ -37,19 +37,39 @@ describe("a guest's RSVP link", () => {
     const other = mintGuestLink(db, "evt2", undefined, "vi@x.test", T0 + HOUR, T0);
     const hers = mintGuestLink(db, "evt1", undefined, "bea@x.test", T0 + HOUR, T0);
     const link = guestLink(db, second, T0)!;
-    expect(useGuestLink(db, link, T0)).toBe(true);
-    expect(useGuestLink(db, link, T0)).toBe(false);
+    expect(useGuestLink(db, link, T0)).toBe(T0);
+    expect(useGuestLink(db, link, T0)).toBeNull();
     expect(guestLink(db, first, T0)).toBeUndefined();
     expect(guestLink(db, second, T0)).toBeUndefined();
     expect(guestLink(db, other, T0)).toBeDefined();
     expect(guestLink(db, hers, T0)).toBeDefined();
   });
 
-  it("lasts at least a minute, and links past their time are deleted when the next one is made", () => {
+  it("can't be used once it has run out, even when it was read just before", () => {
     const db = openDb(":memory:");
-    const late = mintGuestLink(db, "evt1", undefined, "vi@x.test", T0 - HOUR, T0);
-    expect(guestLink(db, late, T0 + 59_000)).toBeDefined();
-    mintGuestLink(db, "evt2", undefined, "bea@x.test", T0 + 2 * HOUR, T0 + HOUR);
+    const token = mintGuestLink(db, "evt1", undefined, "vi@x.test", T0 + HOUR, T0);
+    const link = guestLink(db, token, T0)!;
+    expect(useGuestLink(db, link, T0 + HOUR)).toBeNull();
+    expect(rows(db)[0].used_at).toBeNull();
+  });
+
+  it("is given back, with every link the use retired, when the change it was for failed", () => {
+    const db = openDb(":memory:");
+    const first = mintGuestLink(db, "evt1", undefined, "vi@x.test", T0 + HOUR, T0);
+    const second = mintGuestLink(db, "evt1", undefined, "vi@x.test", T0 + HOUR, T0);
+    const stamp = useGuestLink(db, guestLink(db, second, T0)!, T0 + 1)!;
+    releaseGuestLink(db, guestLink(db, second, T0) ?? { id: 0, event_uid: "evt1", business: null, email: "vi@x.test" }, stamp);
+    expect(guestLink(db, first, T0 + 2)).toBeDefined();
+    expect(guestLink(db, second, T0 + 2)).toBeDefined();
+  });
+
+  it("lasts until the event's end, and its new end once it moves; links past their time go when the next one is made", () => {
+    const db = openDb(":memory:");
+    const token = mintGuestLink(db, "evt1", undefined, "vi@x.test", T0 + HOUR, T0);
+    extendGuestLinks(db, "evt1", T0 + 3 * HOUR);
+    expect(guestLink(db, token, T0 + 2 * HOUR)).toBeDefined();
+    expect(guestLink(db, token, T0 + 3 * HOUR)).toBeUndefined();
+    mintGuestLink(db, "evt2", undefined, "bea@x.test", T0 + 5 * HOUR, T0 + 4 * HOUR);
     expect(rows(db).map((r) => r.email)).toEqual(["bea@x.test"]);
   });
 

@@ -16,7 +16,7 @@ export function mintGuestLink(db: DB, eventUid: string, business: string | undef
   tx(db, () => {
     db.prepare("delete from guest_rsvp_links where expires_at <= ?").run(now);
     db.prepare("insert into guest_rsvp_links (event_uid, business, email, token_hash, created_at, expires_at) values (?, ?, ?, ?, ?, ?)")
-      .run(eventUid, business ?? null, address(email), hashToken(token), now, Math.max(expiresAt, now + 60_000));
+      .run(eventUid, business ?? null, address(email), hashToken(token), now, expiresAt);
   });
   return token;
 }
@@ -28,12 +28,25 @@ export function guestLink(db: DB, token: unknown, now = Date.now()): GuestLink |
     .get(hashToken(token), now) as GuestLink | undefined;
 }
 
-/** Uses a link: every link she holds for the event is retired with it. False when it was already used (two tabs). */
-export function useGuestLink(db: DB, link: GuestLink, now = Date.now()): boolean {
+/**
+ * Uses a link: every link she holds for the event is retired with it. Its stamp, to give them back with
+ * (`releaseGuestLink`) if the change fails; null when it was already used (two tabs) or has run out meanwhile.
+ */
+export function useGuestLink(db: DB, link: GuestLink, now = Date.now()): number | null {
   return tx(db, () => {
-    const taken = db.prepare("update guest_rsvp_links set used_at = ? where id = ? and used_at is null").run(now, link.id);
-    if (!taken.changes) return false;
+    const taken = db.prepare("update guest_rsvp_links set used_at = ? where id = ? and used_at is null and expires_at > ?").run(now, link.id, now);
+    if (!taken.changes) return null;
     db.prepare("update guest_rsvp_links set used_at = ? where event_uid = ? and email = ? and used_at is null").run(now, link.event_uid, link.email);
-    return true;
+    return now;
   });
+}
+
+/** Gives back the links one use retired, when the change it was for never happened. */
+export function releaseGuestLink(db: DB, link: GuestLink, stamp: number): void {
+  db.prepare("update guest_rsvp_links set used_at = null where event_uid = ? and email = ? and used_at = ?").run(link.event_uid, link.email, stamp);
+}
+
+/** An event moved: the links still open for it last until its new end. */
+export function extendGuestLinks(db: DB, eventUid: string, endsAt: number): void {
+  if (Number.isFinite(endsAt)) db.prepare("update guest_rsvp_links set expires_at = ? where event_uid = ? and used_at is null").run(endsAt, eventUid);
 }

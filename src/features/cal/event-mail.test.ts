@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import { runOutbox } from "@/server/outbox";
 import { addAdminRsvp, adminEvents, cancelAdminEvent, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
-import { cancelledMail, changedFacts, changedMail, cleanNote, uniqueRecipients } from "./event-mail.server";
+import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients } from "./event-mail.server";
 import { setOutsideRsvp, setPlace } from "./event-settings.server";
 import { formatRange } from "./time";
 import { checkEvent } from "./types";
@@ -331,6 +331,11 @@ describe("the emails", () => {
     expect(changedFacts(facts, { ...facts, title: "New" })).toBe(false);
     expect(changedFacts(facts, { ...facts, location: " Loft " })).toBe(false);
     expect(changedFacts(facts, { ...facts, endTime: "2030-01-11T02:00:00.000Z" })).toBe(true);
+  });
+  it("a guest's confirmation links the event on the calendar she answered on (task E-15b)", () => {
+    const mine = rsvpMail(facts, { name: "Vi", email: "vi@x.test" }, "MAYBE", "https://app.test/rsvp#token=t", "acme co").text;
+    expect(mine).toMatch(/\/events\/supper\?business=acme%20co\n/);
+    expect(rsvpMail(facts, { name: "Vi", email: "vi@x.test" }, "MAYBE", "https://app.test/rsvp#token=t").text).toMatch(/\/events\/supper\n/);
   });
   it("dedupe addresses and clean the note", () => {
     expect(uniqueRecipients([{ name: "A", email: "A@x.test" }, { name: "B", email: "a@x.test " }])).toEqual([{ name: "A", email: "a@x.test" }]);

@@ -97,11 +97,11 @@ export type OwnerRsvp = {
 };
 /** What a guest's own link (`/rsvp`, task E-15b) shows: the event, her answer, and how to join while she is coming. */
 export type GuestRsvpView = {
-  event: CalEvent; business: string | null; rsvp: { name: string; status: RsvpStatus; plusOnes: number } | null; joinDetails: string | null;
+  event: CalEvent; business: string | null; rsvp: { name: string; email: string; status: RsvpStatus; plusOnes: number } | null; joinDetails: string | null;
 };
-/** `emailed`: a confirmation with her own link (and the call's details, when she is coming) is on its way (task E-15b). */
-export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; emailed?: boolean };
-export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE";
+/** `emailed`: a confirmation with her own link is on its way (task E-15b); `joining`: it says how to join. */
+export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; emailed?: boolean; joining?: boolean };
+export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE" | "ENDED";
 /** A signed-in member's own answer for one event, and whether she is waiting for a place (event_waitlist, 0021). */
 export type MemberEventRsvp = { status: RsvpStatus | null; plusOnes: number; waitlisted: boolean };
 /** One person waiting for a place at a full event, for the admin only. */

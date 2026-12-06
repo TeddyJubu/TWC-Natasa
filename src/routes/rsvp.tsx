@@ -3,7 +3,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Refusal } from "@/app/refusal";
 import { EventDateTime } from "@/features/cal/events-ui";
-import { changeGuestRsvp, readGuestRsvp } from "@/features/cal/queries";
+import { changeGuestRsvp, keepChangedRsvp, readGuestRsvp } from "@/features/cal/queries";
 import { RsvpStatusSelector, WhereToJoin } from "@/features/cal/rsvp";
 import type { GuestRsvpView, RsvpStatus } from "@/features/cal/types";
 
@@ -34,21 +34,34 @@ function GuestRsvpPage() {
   const [busy, setBusy] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
 
-  const load = React.useCallback(async (found: string) => {
-    if (!found) return setState({ at: "gone", message: "This link isn’t complete. Open the newest link from your email." });
-    try {
-      const view = await readGuestRsvp(found);
-      setState({ at: "open", view });
-      if (view.rsvp) setStatus(view.rsvp.status);
-    } catch (error) {
-      setState({ at: "gone", message: error instanceof Refusal ? error.message : "Something went wrong. Please try again." });
-    }
-  }, []);
+  // Another emailed link opened in this tab changes only the fragment: the page reads that one instead, and a read
+  // still on its way for the one before is ignored.
   React.useEffect(() => {
-    const found = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
-    setToken(found);
-    void load(found);
-  }, [load]);
+    let current = 0;
+    const open = async () => {
+      const asked = ++current;
+      const found = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
+      setToken(found);
+      setProblem(null);
+      if (!found) return setState({ at: "gone", message: "This link isn’t complete. Open the newest link from your email." });
+      setState({ at: "checking" });
+      try {
+        const view = await readGuestRsvp(found);
+        if (asked !== current) return;
+        setState({ at: "open", view });
+        if (view.rsvp) setStatus(view.rsvp.status);
+      } catch (error) {
+        if (asked !== current) return;
+        setState({ at: "gone", message: error instanceof Refusal ? error.message : "Something went wrong. Please try again." });
+      }
+    };
+    void open();
+    window.addEventListener("hashchange", open);
+    return () => {
+      current = -1;
+      window.removeEventListener("hashchange", open);
+    };
+  }, []);
 
   async function change(e: React.FormEvent) {
     e.preventDefault();
@@ -57,6 +70,7 @@ function GuestRsvpPage() {
     setProblem(null);
     try {
       const saved = await changeGuestRsvp(token, status);
+      if (state.view.rsvp) keepChangedRsvp(state.view.event.uid, state.view.rsvp.email, saved.status);
       setState({ at: "changed", view: state.view, status: saved.status, emailed: !!saved.emailed });
     } catch (error) {
       setProblem(error instanceof Refusal ? error.message : "Something went wrong. Please try again.");
@@ -99,7 +113,11 @@ function GuestRsvpPage() {
             <p>{state.emailed ? "We’ve emailed you a confirmation with a new link; this one is used." : "Your answer is saved. This link is used."}</p>
           </div>
         )}
-        {view && <Link to="/events/$slug" params={{ slug: view.event.slug }} className="twc-link w-fit">See the event</Link>}
+        {view && (
+          <Link to="/events/$slug" params={{ slug: view.event.slug }} search={view.business ? { business: view.business } : undefined} className="twc-link w-fit">
+            See the event
+          </Link>
+        )}
       </main>
       <AppFooter />
     </AppPage>
