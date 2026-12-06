@@ -9,7 +9,7 @@ import { getRouter } from "@/router";
 const SAMPLES: Record<string, unknown[]> = {
   mode: ["signup"], reset: ["done"], email: ["rosa@x.test"], area: ["queens"], error: ["TOKEN_EXPIRED"], t: ["token"], tab: ["past", "settings"],
   view: ["calendar"], category: ["Workshops"], month: ["2027-01"], q: ["yoga"], business: ["rosa-studio"], from: ["evt-1"], seat: ["s1"],
-  confirmed: ["1"], moved: ["1"],
+  confirmed: ["1"], moved: ["1"], next: ["/events/supper"],
 };
 /** No validateSearch accepts an object, so it stands for any bad value. */
 const BAD = { not: "a value" };

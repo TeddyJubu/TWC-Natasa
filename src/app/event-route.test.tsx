@@ -138,7 +138,7 @@ describe("/events/<slug>", () => {
     expect(screen.queryByText("Loading…")).toBeNull();
     expect(screen.getByLabelText(/Your name/)).toBeTruthy();
     const panel = within(screen.getByRole("complementary", { name: "Are you coming?" }));
-    expect(panel.getByRole("link", { name: "Log in" }).getAttribute("href")).toBe("/auth");
+    expect(panel.getByRole("link", { name: "Log in" }).getAttribute("href")).toBe("/auth?next=%2Fevents%2Fsupper"); // back here after (A-51)
   });
 
   it("links a physical place to a map search in a new tab", () => {

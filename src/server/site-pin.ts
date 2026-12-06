@@ -6,6 +6,7 @@ import { gatePath, isPinOpen } from "./pin-open";
 
 export { gatePath };
 import { clientIp, rateLimit } from "./request";
+import { sameSitePath } from "@/app/same-site-path";
 
 export const PIN_COOKIE = "twc_pin";
 export const PIN_PATH = "/__pin";
@@ -21,8 +22,7 @@ const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(
 const cookieOf = (request: Request, name: string) =>
   request.headers.get("cookie")?.split(/;\s*/).find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1);
 /** Where to go after the PIN: a path on this site, never another origin (`//x`, `/\x`) or the PIN form itself. */
-const safeNext = (v: unknown) =>
-  typeof v === "string" && /^\/(?![/\\])[^\s]*$/.test(v) && v.length <= 2000 && !v.startsWith(PIN_PATH) ? v : "/";
+const safeNext = (v: unknown) => (sameSitePath(v) && !v.startsWith(PIN_PATH) ? v : "/");
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** What a closed function or API call gets instead of the PIN page: one fixed code, never HTML (audit A-10). */
