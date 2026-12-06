@@ -11,6 +11,7 @@ function account(db: DB, id: string, { verified = false, age = UNVERIFIED_DAYS +
   db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, ?, ?, ?)`)
     .run(id, id, `${id}@example.test`, verified ? 1 : 0, daysAgo(age), daysAgo(age));
   db.prepare("insert into session (id, expiresAt, token, createdAt, updatedAt, userId) values (?, '2099-01-01', ?, ?, ?, ?)").run(`s-${id}`, `t-${id}`, daysAgo(age), daysAgo(age), id);
+  db.prepare("insert into account (id, accountId, providerId, userId, password, createdAt, updatedAt) values (?, ?, 'credential', ?, 'hash', ?, ?)").run(`a-${id}`, id, id, daysAgo(age), daysAgo(age));
 }
 const ids = (db: DB) => (db.prepare(`select id from "user" order by id`).all() as { id: string }[]).map((r) => r.id);
 
@@ -24,30 +25,35 @@ describe("purgeUnverified", () => {
     expect(ids(db)).toEqual([]);
     expect(db.prepare("select count(*) as n from profiles").get()).toEqual({ n: 0 });
     expect(db.prepare("select count(*) as n from session").get()).toEqual({ n: 0 });
+    expect(db.prepare("select count(*) as n from account").get()).toEqual({ n: 0 });
   });
 
   it("never removes an approved, noted, admin, applied, confirmed or recent account", () => {
     const db = openDb(":memory:");
-    for (const id of ["approved", "declined", "noted", "admin", "applied"]) account(db, id);
+    for (const id of ["approved", "declined", "noted", "logged", "corrected", "admin", "applied"]) account(db, id);
     account(db, "confirmed", { verified: true });
     account(db, "recent", { age: UNVERIFIED_DAYS - 1 });
     db.prepare("update profiles set status = 'approved' where id = 'approved'").run();
     db.prepare("update profiles set status = 'declined' where id = 'declined'").run();
     db.prepare("insert into admin_notes (member_id, body) values ('noted', 'Called her; she will confirm this week.')").run();
+    db.prepare("insert into logged_actions (member_id, kind, action_date, note) values ('logged', 'call', '2026-11-01', 'Left a message.')").run();
+    db.prepare("insert into admin_actions (action, member_id, detail) values ('neighborhood', 'corrected', 'Harlem')").run();
     db.prepare("insert into user_roles (user_id, role) values ('admin', 'admin')").run();
     db.prepare("insert into applications (email, full_name, status, user_id) values ('applied@example.test', 'Applied', 'pending', 'applied')").run();
     expect(purgeUnverified(db, NOW)).toBe(0);
-    expect(ids(db)).toEqual(["admin", "applied", "approved", "confirmed", "declined", "noted", "recent"]);
+    expect(ids(db)).toEqual(["admin", "applied", "approved", "confirmed", "corrected", "declined", "logged", "noted", "recent"]);
   });
 
   it("leaves her application and imported record for the next account with her address, and records only a count", () => {
     const db = openDb(":memory:");
     account(db, "rosa");
     db.prepare("insert into applications (email, full_name, status) values ('rosa@example.test', 'Rosa', 'approved')").run();
+    db.prepare("insert into legacy_members (legacy_id, email) values ('L-1', 'rosa@example.test')").run();
     expect(purgeUnverified(db, NOW)).toBe(1);
     expect(db.prepare("select email, user_id from applications").all().map((r) => ({ ...r }))).toEqual([{ email: "rosa@example.test", user_id: null }]);
+    expect(db.prepare("select email, user_id from legacy_members").all().map((r) => ({ ...r }))).toEqual([{ email: "rosa@example.test", user_id: null }]);
     expect(db.prepare("select kind, subject_type, detail from audit_log").all().map((r) => ({ ...r }))).toEqual([
-      { kind: "account.unverified_purged", subject_type: null, detail: JSON.stringify({ accounts: 1, days: UNVERIFIED_DAYS }) },
+      { kind: "account.unverified_purged", subject_type: null, detail: JSON.stringify({ accounts: 1 }) },
     ]);
     expect(purgeUnverified(db, NOW)).toBe(0);
     expect(db.prepare("select count(*) as n from audit_log").get()).toEqual({ n: 1 });

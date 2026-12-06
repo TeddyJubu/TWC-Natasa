@@ -2,8 +2,9 @@
 // answer to question 36: "erase all we can", 30 days). Such an account holds an address someone typed and a password
 // nobody proved, and while it exists the address's owner meets "already signed up". The rule is its own: never
 // verified, profile still pending, older than the limit, and nothing an admin did with it — no admin role, no admin
-// note on her, no application linked to her (an admin can approve an unverified account directly, which makes it
-// approved, and approving is never undone here). Deleting the user takes her profile, sessions and credentials with
+// note, logged action or recorded admin action (a decision, a neighborhood correction) on her, no application linked
+// to her (an admin can approve an unverified account directly, which makes it approved, and approving is never undone
+// here). Guest waitlist places and outbox mail for the same address stay: the address was never proved hers. Deleting the user takes her profile, sessions and credentials with
 // it (the foreign keys); her applications and imported record stay, keyed by her address for the next account.
 import { logAudit } from "./audit-log.ts";
 import { tx, type DB } from "./db.ts";
@@ -18,6 +19,8 @@ const PURGEABLE = `
     and exists (select 1 from profiles p where p.id = u.id and p.status = 'pending')
     and not exists (select 1 from user_roles r where r.user_id = u.id and r.role = 'admin')
     and not exists (select 1 from admin_notes n where n.member_id = u.id)
+    and not exists (select 1 from logged_actions l where l.member_id = u.id)
+    and not exists (select 1 from admin_actions x where x.member_id = u.id)
     and not exists (select 1 from applications a where a.user_id = u.id)`;
 
 /** Removes the accounts the rule names, in one transaction, and records how many (never who) in audit_log. */
@@ -25,7 +28,7 @@ export function purgeUnverified(db: DB, now = Date.now()): number {
   const cutoff = new Date(now - UNVERIFIED_DAYS * DAY_MS).toISOString();
   return tx(db, () => {
     const removed = Number(db.prepare(`delete from "user" where id in (select u.id ${PURGEABLE})`).run(cutoff).changes);
-    if (removed) logAudit(db, { actor: null, kind: "account.unverified_purged", detail: { accounts: removed, days: UNVERIFIED_DAYS } });
+    if (removed) logAudit(db, { actor: null, kind: "account.unverified_purged", detail: { accounts: removed } });
     return removed;
   });
 }
