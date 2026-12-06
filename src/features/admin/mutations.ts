@@ -9,7 +9,7 @@ import { postApi } from "@/app/api";
 import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
   addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
-  editLoggedActionFn, removeLoggedActionFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
+  editLoggedActionFn, removeApplicationFn, removeLoggedActionFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
   setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn,
 } from "./fns";
 import type { LoggedActionKind } from "./format";
@@ -185,7 +185,14 @@ export async function downloadCsv(kind: "applications" | "members"): Promise<voi
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+// Removing an application takes its notes and logged actions with it, and may move every count that waits on an admin.
+export const removeApplicationMutation = (qc: QueryClient) => ({
+  mutationFn: (id: string) => removeApplicationFn({ data: { id, confirm: true } }),
+  onSuccess: () => invalidate(qc, [["admin"]]),
+});
+
 export const useReviewApplication = () => useMutation(reviewApplicationMutation(useQueryClient()));
+export const useRemoveApplication = () => useMutation(removeApplicationMutation(useQueryClient()));
 export const useSetMemberStatus = () => useMutation(setMemberStatusMutation(useQueryClient()));
 /** "Send it again" for a welcome that did not go: the welcome on its own, to an approved application. */
 export const useResendWelcome = () => {

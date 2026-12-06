@@ -6,7 +6,7 @@ import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useQuery, type UseMutationResult } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn, constellationLogoSrcSet, initials, SelectControl } from "@/index";
-import { fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { dangerButton, fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, InlineError, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { Icon } from "@/app/layout/icons";
 import { sectionItem, type AdminSection } from "@/app/layout/shell-nav";
@@ -21,7 +21,7 @@ import {
 } from "./queries";
 import {
   LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useCreateNeighborhood, useDeleteNote,
-  useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
+  useDownloadCsv, useEditLoggedAction, useRemoveApplication, useRemoveLoggedAction, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
 import { decisionText, resendText, type Decision } from "./decision";
@@ -658,7 +658,23 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
           )}
         </Decisions>
       )}
+      <RemoveApplication id={app.id} name={app.full_name} claimable={app.status === "approved" && !app.user_id} />
     </Item>
+  );
+}
+
+function RemoveApplication({ id, name, claimable }: { id: string; name: string; claimable: boolean }) {
+  const remove = useRemoveApplication();
+  const lose = claimable ? " It is approved and not yet claimed, so signing up with its address will no longer let her in." : "";
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <button type="button" className={dangerButton} disabled={remove.isPending} aria-label={`Remove ${name}’s application`}
+        onClick={() => void askConfirm(`Remove ${name}’s application for good? Its answers, notes and logged actions are deleted; her account and membership don’t change.${lose} This can’t be undone.`, "Remove application", true)
+          .then((yes) => { if (yes) remove.mutate(id); })}>
+        Remove application
+      </button>
+      <MutationError mutation={remove} />
+    </div>
   );
 }
 

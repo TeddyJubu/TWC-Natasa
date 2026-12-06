@@ -11,7 +11,7 @@ import {
   adminApplicationsQuery, adminBookingsQuery, adminMembersQuery, adminNeighborhoodsQuery,
 } from "./queries";
 import {
-  createNeighborhood, createNeighborhoodMutation, reviewApplicationMutation, setBookingStatusMutation,
+  createNeighborhood, createNeighborhoodMutation, removeApplicationMutation, reviewApplicationMutation, setBookingStatusMutation,
   setMemberStatusMutation, updateNeighborhood, updateNeighborhoodMutation,
 } from "./mutations";
 
@@ -123,6 +123,14 @@ describe("admin mutations", () => {
     expect(fake.calls).toEqual([["closeAsDuplicateFn", { id: "a1", closed: true }], ["closeAsDuplicateFn", { id: "a1", closed: false }]]);
     expect(keys(spy)).toContainEqual(["admin", "applications"]);
     expect(emailApproval).not.toHaveBeenCalled();
+  });
+
+  it("removing an application sends confirm: true and refreshes every admin list and count", async () => {
+    const { qc, spy } = setup();
+    fake.results = [undefined];
+    await new MutationObserver(qc, removeApplicationMutation(qc)).mutate("a1");
+    expect(fake.calls).toEqual([["removeApplicationFn", { id: "a1", confirm: true }]]);
+    expect(keys(spy)).toEqual(expect.arrayContaining([["admin"], ["admin", "counts"]]));
   });
 
   it("a booking status change saves it and refreshes admin bookings", async () => {
