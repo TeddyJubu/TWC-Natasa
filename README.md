@@ -270,6 +270,25 @@ file) here, then on the server back the Caddyfile up with a timestamp, paste the
 (Cloudflare's list as dated in the file, each rule inside its block); the nightly drift check compares the server's
 blocks with them (below).
 
+### Upload size at the door (once, by hand)
+
+The app's block caps a request body at `max_size 21MiB`, at least the app's own largest limit (`MAX_BODY` in
+`src/server/edge.ts`: a newsfeed post, four 5 MiB photos and 64 KiB of text), so the app's limit is the one that
+applies and Caddy only stops what is bigger; `src/app/caddy-rules.test.ts` holds the two together. Until this is
+installed the server's block says `8MB`, which refuses a feed post over 8 MB before the app sees it, and the drift
+check reports the block as differing. As root, after the pull request that brings it has been deployed (so
+`/opt/twc-natasa` holds the block file):
+
+1. **Keep the Caddyfile.** `TS=$(date -u +%Y%m%dT%H%M%SZ); cp -p /opt/nbwc/Caddyfile /opt/nbwc/Caddyfile.before-max-size-$TS`.
+   *Undo:* nothing to undo; this is the copy the later undos use.
+2. **Paste the block.** Replace the `new.thewomenscollective.club { … }` block in `/opt/nbwc/Caddyfile` with
+   `/opt/twc-natasa/deploy/caddy/new.thewomenscollective.club.caddy` (only that block; the file is shared with other
+   projects), then `diff /opt/nbwc/Caddyfile.before-max-size-$TS /opt/nbwc/Caddyfile` shows only the comment and the
+   `max_size` line. *Undo:* `cp -p /opt/nbwc/Caddyfile.before-max-size-$TS /opt/nbwc/Caddyfile`.
+3. **Check and reload.** `caddy validate --config /opt/nbwc/Caddyfile`, then reload Caddy as for any block change
+   above. `systemctl start twc-natasa-drift.service` then reports no `differs` line for the block, and a newsfeed post
+   with photos over 8 MB in all goes through. *Undo:* step 2's undo, then validate and reload again.
+
 ### Installing releases (once, by hand)
 
 The deploy that builds releases (`twc-natasa-deploy`) and the app's unit that starts from them
@@ -406,7 +425,8 @@ Each line, and how to settle it:
 The two memory budgets are on the server already. A new server gets them, before the units start, with
 `install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa.service.d/90-vps-budget.conf && install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf && systemctl daemon-reload`
 (*undo:* `rm` both and `systemctl daemon-reload`); the order of a whole rebuild is the rebuild runbook's. The apex
-coming-soon page (`deploy/apex-coming-soon/`, its README says how it is installed) is listed too.
+coming-soon page's `index.html` and its Archivo font are listed too; there the server's copy leads, and a change is
+brought back into `deploy/apex-coming-soon/` (its README).
 
 Not checked: `/etc/systemd/system/service.d/10-vps-default.conf` (the server's default for every service, not this
 app's), the env files and keys (secrets, never in the repository), and the server's other projects.
