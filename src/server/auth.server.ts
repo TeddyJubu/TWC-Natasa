@@ -7,6 +7,7 @@ import { afterAccountDelete, beforeAccountDelete, hasPassword } from "./account-
 import { getDb, type DB } from "./db";
 import { appUrl, sendEmail } from "./email";
 import { clearFailures, release, reserve } from "./ceilings";
+import { beforeVerification, confirming } from "./confirm-email";
 import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { claimForAccount } from "@/features/members/claim";
@@ -16,20 +17,19 @@ const env = (name: string) => process.env[name] || undefined;
 
 const verificationText = (url: string) => `Welcome to The Women’s Collective!
 
-Confirm your email address to finish creating your account:
+Confirm your email address to finish creating your account. You’ll be asked for the password you chose:
 ${url}
 
 If you didn’t sign up, you can ignore this email.
 `;
 
-// Every confirmation link lands on /verified, whichever flow sent it (sign-up, an unverified sign-in, a resend):
-// the sign-in call can't carry a callbackURL, since Better Auth would redirect a successful sign-in there too.
-// Better Auth appends ?error=TOKEN_EXPIRED|INVALID_TOKEN|… to it when the link fails.
-function toVerifiedPage(url: string) {
-  const link = new URL(url);
-  link.searchParams.set("callbackURL", "/verified");
-  return link.toString();
-}
+// Every confirmation link, whichever flow sent it (sign-up, an unverified sign-in, a resend), opens /confirm-email,
+// which asks for the password before anything is verified (confirm-email.ts, audit A-09). The token rides in the
+// fragment, which no request, log or Referer carries.
+const confirmPage = (token: string) => `${appUrl()}/confirm-email#token=${encodeURIComponent(token)}`;
+
+/** Better Auth's own context, for the hooks that need its adapter or password check after it is built. */
+type Late = { internalAdapter: { updateUser(id: string, data: { emailVerified: boolean }): Promise<unknown> }; password: { verify(input: { hash: string; password: string }): Promise<boolean> } };
 
 const resetText = (url: string) => `Someone asked to reset the password for your Women’s Collective account.
 
@@ -58,7 +58,9 @@ export function createAuth(db: DB) {
   const base = appUrl();
   const googleId = env("GOOGLE_CLIENT_ID");
   const googleSecret = env("GOOGLE_CLIENT_SECRET");
-  return betterAuth({
+  let late: Promise<Late> | undefined;
+  const context = () => late ?? Promise.reject(new Error("auth context not ready"));
+  const auth = betterAuth({
     // Better Auth shares the app's one connection, so it must never hold a transaction across an `await` (it would
     // across a password hash): another request's write would join it and be rolled back with a failed sign-up.
     // Handed the connection itself, the adapter turns transactions on with no way to say no, so it gets the same
@@ -91,8 +93,12 @@ export function createAuth(db: DB) {
       requireEmailVerification: true,
       minPasswordLength: 8,
       revokeSessionsOnPasswordReset: true,
-      // A new password ends a lockout (ceilings.ts): she has just proved the address is hers.
-      onPasswordReset: async ({ user }) => clearFailures(db, "sign-in", user.email),
+      // A new password ends a lockout (ceilings.ts) and confirms the address: the link came to her mailbox, and the
+      // password is now hers, whoever signed up with it ("I don't know it" on /confirm-email, audit A-09).
+      onPasswordReset: async ({ user }) => {
+        clearFailures(db, "sign-in", user.email);
+        if (!user.emailVerified) await (await context()).internalAdapter.updateUser(user.id, { emailVerified: true });
+      },
       sendResetPassword: async ({ user, url }) => {
         void sendEmail({ to: user.email, subject: "Reset your password", text: resetText(url) });
       },
@@ -102,8 +108,13 @@ export function createAuth(db: DB) {
       sendOnSignIn: true,
       autoSignInAfterVerification: true,
       // Verifying flips user.emailVerified; the user_verified trigger (0001_init.sql) then links applications.
-      sendVerificationEmail: async ({ user, url }) => {
-        void sendEmail({ to: user.email, subject: "Confirm your email", text: verificationText(toVerifiedPage(url)) });
+      sendVerificationEmail: async ({ user, token }) => {
+        void sendEmail({ to: user.email, subject: "Confirm your email", text: verificationText(confirmPage(token)) });
+      },
+      // Only with the account's password (confirm-email.ts); a bare link verifies nothing.
+      beforeEmailVerification: async (user) => {
+        const { password } = await context();
+        await beforeVerification(db, (hash, typed) => password.verify({ hash, password: typed }), user);
       },
     },
     socialProviders: googleId && googleSecret ? { google: { clientId: googleId, clientSecret: googleSecret } } : {},
@@ -135,6 +146,11 @@ export function createAuth(db: DB) {
         if (ctx.path === "/sign-in/email" && !reserve(db, "sign-in", signInEmail(ctx.body))) {
           throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many wrong passwords for this account. Please wait 15 minutes, or reset your password." });
         }
+        // A link sent before /confirm-email existed opens it, with its token; nothing is verified here.
+        if (ctx.path === "/verify-email" && !confirming()) {
+          const token = (ctx.query as { token?: unknown } | undefined)?.token;
+          throw ctx.redirect(confirmPage(typeof token === "string" ? token : ""));
+        }
         if (ctx.path !== "/delete-user") return;
         const body = (ctx.body ?? {}) as { password?: unknown; token?: unknown };
         if (body.token !== undefined) throw new APIError("BAD_REQUEST", { code: "TOKEN_NOT_SUPPORTED", message: "Deletion links aren’t used here." });
@@ -152,6 +168,8 @@ export function createAuth(db: DB) {
       }),
     },
   });
+  late = auth.$context as Promise<unknown> as Promise<Late>;
+  return auth;
 }
 
 let shared: ReturnType<typeof createAuth> | undefined;
