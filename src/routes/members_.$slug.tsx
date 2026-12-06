@@ -2,6 +2,8 @@ import type * as React from "react";
 import { Link, createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { MemberCard, formatCatalogueNumber, initials } from "@/index";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { LoadFailedPage } from "@/app/layout/StatusPages";
+import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { memberPageFn } from "@/features/members/fns";
 import { memberSlug } from "@/features/members/queries";
 import { useNeighborhoods } from "@/features/neighborhoods/queries";
@@ -14,16 +16,16 @@ import { toneFor } from "@/features/neighborhoods/tone";
  * session. Never for search engines: always noindex, no canonical and no structured data.
  */
 export const Route = createFileRoute("/members_/$slug")({
-  loader: async ({ params }) => {
+  loader: ({ params }) => loaded(async () => {
     const page = await memberPageFn({ data: { slug: params.slug } });
     if (!page) throw notFound();
     // The catalogue number finds her; an old or hand-typed name part moves to the current one.
     const slug = memberSlug(page.member);
     if (slug && slug !== params.slug) throw redirect({ to: "/members/$slug", params: { slug }, statusCode: 301 });
     return page;
-  },
+  }),
   head: ({ loaderData }) => {
-    if (!loaderData) return { meta: [{ name: "robots", content: "noindex" }] };
+    if (!loaderData || loadFailed(loaderData)) return { meta: [{ name: "robots", content: "noindex" }] };
     const { member } = loaderData;
     const title = `${member.name} — The Women’s Collective`;
     const description = [member.role && member.business ? `${member.role} at ${member.business}` : member.role || member.business, member.neighborhood]
@@ -36,13 +38,18 @@ export const Route = createFileRoute("/members_/$slug")({
       ],
     };
   },
-  component: MemberPage,
+  component: MemberRoute,
 });
 
 const safeHref = (url?: string) => (url && /^https?:\/\/\S+$/i.test(url.trim()) ? url.trim() : undefined);
 
+/** The page, or the line that says it couldn't load (audit A-44). */
+function MemberRoute() {
+  return loadFailed(Route.useLoaderData()) ? <LoadFailedPage /> : <MemberPage />;
+}
+
 function MemberPage() {
-  const { member, neighbors } = Route.useLoaderData();
+  const { member, neighbors } = loadedData(Route.useLoaderData());
   const { data: hoodList = [] } = useNeighborhoods();
   const tone = toneFor(member.neighborhood, hoodList);
   const hood = hoodList.find((n) => n.name === member.neighborhood);

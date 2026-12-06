@@ -90,3 +90,21 @@ export function ErrorPage({ error, reset, bare }: ErrorComponentProps & { bare?:
     </StatusPage>
   );
 }
+
+/** A page whose loader's reads failed (`loaded()` in `src/app/loader-outcome.ts`): says so, and Try again loads it again.
+ *  Bare on an address that needs no PIN, as every status page is. */
+export function LoadFailedPage() {
+  const router = useRouter();
+  return (
+    <StatusPage
+      script="couldn’t load"
+      title="That page didn’t load."
+      intro="We couldn’t reach the server for this page. Check your connection and try again."
+    >
+      <button type="button" className="twc-btn" onClick={() => void router.invalidate()}>
+        Try again <Icon name="arrow" className="twc-arrow" />
+      </button>
+      <a href="/" className="twc-btn twc-btn--outline">Back to home</a>
+    </StatusPage>
+  );
+}

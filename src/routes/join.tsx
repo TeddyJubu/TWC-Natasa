@@ -1,7 +1,8 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
-import { StatusPage } from "@/app/layout/StatusPages";
+import { LoadFailedPage, StatusPage } from "@/app/layout/StatusPages";
+import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { ApplicationForm } from "@/features/applications/ApplicationForm";
 import { AreaChoice, AreaSwitch } from "@/features/applications/AreaChoice";
 import { useSubmitApplication } from "@/features/applications/mutations";
@@ -18,10 +19,10 @@ export const Route = createFileRoute("/join")({
   // mustn't reload the page, so the form keeps what she has typed.
   validateSearch: (raw: Record<string, unknown>): { area?: string } =>
     ({ area: AREAS.some((a) => a.id === raw.area) ? (raw.area as string) : undefined }), // undefined, not left out (A-43)
-  loader: async () => {
+  loader: () => loaded(async () => {
     const [state, copy] = await Promise.all([publicFormStateFn({ data: { kind: "application" } }), loadFormCopy("application")]);
     return { ...state, copy };
-  },
+  }),
   head: ({ match }) => {
     const where = areaById(match.search.area)?.name ?? "North Brooklyn and Queens";
     return { meta: [
@@ -33,11 +34,16 @@ export const Route = createFileRoute("/join")({
       { name: "twitter:card", content: "summary_large_image" },
     ] };
   },
-  component: JoinPage,
+  component: JoinRoute,
 });
 
+/** The page, or the line that says it couldn't load (audit A-44). */
+function JoinRoute() {
+  return loadFailed(Route.useLoaderData()) ? <LoadFailedPage /> : <JoinPage />;
+}
+
 function JoinPage() {
-  const state = Route.useLoaderData();
+  const state = loadedData(Route.useLoaderData());
   const t = (text: string) => state.copy?.[text] ?? text;
   const area = areaById(Route.useSearch().area);
   const { mutateAsync: submit } = useSubmitApplication();
@@ -72,7 +78,7 @@ function JoinPage() {
               <AreaSwitch area={area} />
               <ApplicationForm
                 area={area}
-                submit={submit}
+                submit={(application, key) => submit({ application, key })}
                 initial={applicant ?? undefined}
                 // ponytail: pre-launch an applicant only needs to apply, so no login step; the thank-you is its own page.
                 // Her email rides in the history entry's state (handoff.ts), never the URL, for the thanks page's login button.

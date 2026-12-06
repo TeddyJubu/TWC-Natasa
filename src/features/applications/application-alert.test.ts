@@ -14,6 +14,7 @@ vi.mock("@/server/email", async (orig) => ({
   },
 }));
 
+import { adminApplications } from "@/features/admin/admin.server";
 import { submitApplicationRequest } from "./applications.server";
 import { sampleApplication } from "./fixtures";
 import { NOT_FROM_THE_FORM } from "./schema";
@@ -159,5 +160,87 @@ describe("application confirmation to the applicant", () => {
     sent.result = (to) => (to === "bea@x.test" ? { sent: false, reason: "send-failed" } : { sent: true });
     expect((await post(apply(), "203.0.113.14")).status).toBe(204);
     expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 1 });
+  });
+});
+
+describe("one application per send (audit A-26)", () => {
+  const KEY = "3b2f1c9e-6a4d-4f0e-9c1b-2d7e8f9a0b1c";
+  // Each send from its own address, clear of the per-IP limit (5 per 10 minutes) the other sends here share.
+  let host = 0;
+  const keyed = (body: unknown, key: string, ip = `198.51.100.${++host}`) => {
+    const text = JSON.stringify(body);
+    return submitApplicationRequest(as(null), new Request("https://new.example/api/applications", {
+      method: "POST", body: text,
+      headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": ip, "idempotency-key": key },
+    }));
+  };
+  const count = () => (db.prepare("select count(*) as n from applications").get() as { n: number }).n;
+
+  it("a repeat of a stored send is answered as the first was, and stores and sends nothing more", async () => {
+    expect((await keyed(apply(), KEY)).status).toBe(204);
+    const mails = sent.mails.length;
+    expect(mails).toBeGreaterThan(0);
+    expect((await keyed(apply(), KEY)).status).toBe(204);
+    // A retry that re-read an edited form is still the same send: the first answers stand.
+    expect((await keyed(apply({ fullName: "Bea Changed" }), KEY)).status).toBe(204);
+    expect(count()).toBe(1);
+    expect(db.prepare("select full_name, idempotency_key from applications").get()).toEqual({ full_name: "Bea Lopez", idempotency_key: KEY });
+    expect(sent.mails.length).toBe(mails);
+  });
+
+  it("two attempts in flight at once store one row", async () => {
+    const [a, b] = await Promise.all([keyed(apply(), KEY), keyed(apply(), KEY)]);
+    expect([a.status, b.status]).toEqual([204, 204]);
+    expect(count()).toBe(1);
+    // One send's mail: each admin alerted once, and one confirmation.
+    expect(sent.mails.map((m) => m.to).sort()).toEqual(["admin2@x.test", "admin@x.test", "bea@x.test"]);
+  });
+
+  it("a replay is answered even after the form has closed, since its send was stored while it was open", async () => {
+    expect((await keyed(apply(), KEY)).status).toBe(204);
+    db.prepare("update forms_state set open = 0 where kind = 'application'").run();
+    expect((await keyed(apply(), KEY)).status).toBe(204);
+    expect((await keyed(apply(), "4c3a2d1f-7b5e-4a1f-8d2c-3e8f9a0b1c2d")).status).toBe(410);
+    expect(count()).toBe(1);
+  });
+
+  it("a replay is answered before the per-IP limit counts it, so a stored send never comes back as a 429", async () => {
+    const ip = "198.51.100.210";
+    expect((await keyed(apply(), KEY, ip)).status).toBe(204);
+    for (let i = 0; i < 4; i++) expect((await post(apply({ email: `n${i}@x.test` }), ip)).status).toBe(204);
+    expect((await keyed(apply(), KEY, ip)).status).toBe(204);
+    expect((await keyed(apply(), "4c3a2d1f-7b5e-4a1f-8d2c-3e8f9a0b1c2d", ip)).status).toBe(429);
+    expect(count()).toBe(5);
+  });
+
+  it("another key, or no key at all (a page from before the key), is another application", async () => {
+    expect((await keyed(apply(), KEY)).status).toBe(204);
+    expect((await keyed(apply(), "4c3a2d1f-7b5e-4a1f-8d2c-3e8f9a0b1c2d")).status).toBe(204);
+    expect((await post(apply(), "198.51.100.201")).status).toBe(204);
+    expect((await post(apply(), "198.51.100.202")).status).toBe(204);
+    expect(count()).toBe(4);
+    expect(db.prepare("select count(*) as n from applications where idempotency_key is null").get()).toEqual({ n: 2 });
+  });
+
+  it("refuses a key the form never mints, storing nothing", async () => {
+    for (const key of ["", "short", "x".repeat(65), "3b2f1c9e 6a4d 4f0e 9c1b", "<script>alert(1)</script>"]) {
+      const res = await keyed(apply(), key);
+      expect([key, res.status]).toEqual([key, 400]);
+    }
+    expect(count()).toBe(0);
+    expect(sent.mails).toEqual([]);
+  });
+
+  it("the key never reaches the admin's list", async () => {
+    expect((await keyed(apply(), KEY)).status).toBe(204);
+    const [row] = adminApplications(as(ADMIN));
+    expect(row!.full_name).toBe("Bea Lopez");
+    expect(row).not.toHaveProperty("idempotency_key");
+  });
+
+  it("a honeypot send stores no key, so it can't stand in for a real one", async () => {
+    expect((await keyed({ ...apply(), honeypot: "x" }, KEY)).status).toBe(204);
+    expect((await keyed(apply(), KEY)).status).toBe(204);
+    expect(count()).toBe(1);
   });
 });

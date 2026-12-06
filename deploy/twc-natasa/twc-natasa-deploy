@@ -224,7 +224,12 @@ eve_update() {
   built="$(sed -n 1p "$EVE_BUILT" 2>/dev/null || true)"
   if [[ $tree == "$built" ]]; then echo "eve/ unchanged: Eve left running"; return 0; fi
   echo "eve/ changed: rebuilding Eve"
-  if eve_step="bun install in eve/" && (cd "$REPO/eve" && bun install --frozen-lockfile --backend=copyfile) \
+  local want_eve have_eve
+  want_eve="$(git -C "$REPO" show "$remote_sha:eve/.node-version" 2>/dev/null | tr -d '[:space:]' || true)"
+  have_eve="$("$EVE_NODE" --version || true)"
+  echo "Eve's node: $have_eve (pinned ${want_eve:+v}${want_eve:-nothing})"
+  if eve_step="Eve's node $have_eve, not eve/.node-version's v$want_eve" && [[ -z $want_eve || $have_eve == "v$want_eve" ]] \
+    && eve_step="bun install in eve/" && (cd "$REPO/eve" && bun install --frozen-lockfile --backend=copyfile) \
     && eve_step="eve build" && (cd "$REPO/eve" && EVE_TELEMETRY_DISABLED=1 "$EVE_NODE" node_modules/.bin/eve build) \
     && eve_step="eve/ permissions" && eve_readable \
     && eve_step="restart twc-eve.service" && systemctl restart twc-eve.service \
@@ -313,6 +318,24 @@ rm -rf "$release"; git worktree prune
 step="the build user $BUILD_USER (README \"The build user\")"
 # It exists and is in its own group only: a group of the app's (www-data, twc-eve) would open app.env or the data to it.
 [[ "$(id -nG "$BUILD_USER")" == "$BUILD_USER" ]] || false
+step=
+# The toolchain the commit pins (README "Toolchain"): the app's Node (.node-version, the node twc-natasa.service starts)
+# and bun (package.json's packageManager). A server that differs builds and runs something the checks never saw. A
+# commit without a pin (a revert of the pins) is built with what the server has, and the line says so.
+pinned() { git -C "$REPO" show "$remote_sha:$1" 2>/dev/null || true; }
+want_node="$(pinned .node-version | tr -d '[:space:]')"
+# packageManager's value, read with the file's line breaks taken out (JSON lets the value start on the next line); a
+# key whose value can't be read, or a manager other than bun, is a pin that differs.
+manifest="$(pinned package.json | tr -d '\n')"
+manager="$(printf '%s' "$manifest" | sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+want_bun="${manager#bun@}"
+if [[ -z $manager && $manifest == *'"packageManager"'* ]]; then want_bun="(unreadable)"; fi
+have_node="$(node --version || true)" have_bun="$(bun --version || true)"
+echo "toolchain: node $have_node (pinned ${want_node:+v}${want_node:-nothing}), bun $have_bun (pinned ${want_bun:-nothing})"
+step="node $have_node, but the commit pins v$want_node (.node-version)"
+[[ -z $want_node || $have_node == "v$want_node" ]] || false
+step="bun $have_bun, but the commit pins $want_bun (package.json packageManager)"
+[[ -z $want_bun || $have_bun == "$want_bun" ]] || false
 step=
 git clone -q --no-hardlinks --no-checkout "$REPO" "$release"
 git -C "$release" checkout -q --detach "$remote_sha"
