@@ -11,11 +11,14 @@ declare module "@tanstack/history" {
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async () => {
+  beforeLoad: async ({ context }) => {
     // Only the server's own answer, "nobody is signed in" (null), leads to sign-in. A call that fails (offline, a
     // server error, the preview PIN refusing it) rejects and shows the error page below: /auth would send a browser
     // that holds a session straight back here, and the two pages would loop.
-    const user = await sessionFn();
+    // Through the cache: a hover or a click within 30 s asks nothing again; any auth event clears it (auth-events.ts).
+    // Not retried: the error page's Try again is the second question. Asked even offline, so the error page shows
+    // instead of a navigation that waits for the network.
+    const user = await context.queryClient.fetchQuery({ queryKey: ["session"], queryFn: () => sessionFn(), retry: false, networkMode: "always" });
     if (!user) throw redirect({ to: "/auth", state: { signedOut: true } });
     return { user };
   },

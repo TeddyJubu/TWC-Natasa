@@ -17,6 +17,13 @@ export class Refusal extends Error {
   }
 }
 
+/**
+ * Whether sending the same thing again can work: no answer at all (`NETWORK`, status 0) or the server's own failure
+ * (5xx). A 4xx is the server's answer to what was sent (closed, too large, too many, invalid) and would be the same.
+ * Anything that is not a `Refusal` is unexpected, and counts as worth one more try.
+ */
+export const canRetry = (error: unknown): boolean => !(error instanceof Refusal) || error.status === 0 || error.status >= 500;
+
 /** The mark publicError() puts on what it returns: only an error it has made safe to show crosses as a refusal. */
 export const PUBLIC = Symbol.for("twc.public-refusal");
 

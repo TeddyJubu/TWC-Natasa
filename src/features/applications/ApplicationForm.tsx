@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Icon } from "@/app/layout/twc";
+import { canRetry, Refusal } from "@/app/refusal";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { GUIDELINES, HONEYPOT, LIMITS, applicationContactOptions, coffeeOptions, communityOptions, contactOptions, connectionOptions, eventOptions, heardOptions, industryOptions, parseApplication, supportOptions, type ApplicationInput, type Area } from "./schema";
 import { ApplicationProgress } from "./ApplicationProgress";
@@ -21,8 +22,8 @@ const followUp = "twc-ffollow motion-panel-in";
 export interface ApplicationFormProps {
   /**
    * Sends the parsed application with the draft's idempotency key (the same on every attempt until the draft is
-   * cleared or sent, so a retry the server already stored is not stored twice); reject to show the inline error
-   * with Retry.
+   * cleared or sent, so a retry the server already stored is not stored twice); reject to show the inline error:
+   * a `Refusal`'s own sentence, with Retry only when sending again can work (`canRetry`).
    */
   submit: (application: ApplicationInput, key: string) => Promise<void>;
   /** Prefills name and email (e.g. for a signed-in applicant) without overwriting anything already typed. */
@@ -38,8 +39,22 @@ export interface ApplicationFormProps {
   area: Area;
 }
 
-/** `invalid`: the parser rejected the answers (clears on the next edit). `send`: the insert failed (offers Retry). */
-type Failure = { kind: "invalid" | "send"; message: string };
+/**
+ * `invalid`: the parser rejected the answers (clears on the next edit). `send`: no answer, or the server failed (offers
+ * Retry). `refused`: the server's own answer to what was sent, such as closed, too large or too many (audit A-25): its
+ * sentence, and no Retry, which would get the same answer.
+ */
+type Failure = { kind: "invalid" | "send" | "refused"; message: string };
+
+/**
+ * What a failed send says, always with her answers kept: a refusal in the server's own sentence; no answer at all in
+ * `postApi`'s; the server's own failure (whose sentence is generic) in this form's.
+ */
+function sendFailure(error: unknown): Failure {
+  if (!canRetry(error)) return { kind: "refused", message: `${(error as Refusal).message} Your answers are still here.` };
+  if (error instanceof Refusal && error.code === "NETWORK") return { kind: "send", message: `${error.message} Your answers are still here.` };
+  return { kind: "send", message: "We couldn’t send your application. Your answers are still here, so please try again." };
+}
 
 export function ApplicationForm({ submit, initial, resettable, onSent, area }: ApplicationFormProps) {
   const [status, setStatus] = React.useState<"idle" | "sending" | "sent">("idle");
@@ -91,8 +106,8 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
     setFailure((current) => (current?.kind === "send" ? current : null));
     try {
       await submit(application, keyFor(application.email));
-    } catch {
-      setFailure({ kind: "send", message: "We couldn’t send your application. Your answers are still here, so please try again." });
+    } catch (error) {
+      setFailure(sendFailure(error));
       setStatus("idle");
       inFlight.current = false;
       return;
@@ -364,7 +379,7 @@ function ApplicationFields({ area, initial, busy, failure, errors, attempt, clea
           <Check name="final-confirmation" className="bg-sb-cream p-[18px]" label="By submitting, I confirm that I have read, understood, and agreed to the permissions, statements, and community guidelines in this application." required />
           <ErrorSummary ref={summary} id="application-errors" errors={errors} className="scroll-mt-44 outline-none" />
           {failure && (
-            <Notice ref={alert} tabIndex={-1} role="alert" tone="danger" title={failure.kind === "send" ? "We couldn’t send that yet" : "One more thing"} className="scroll-mt-28 outline-none">
+            <Notice ref={alert} tabIndex={-1} role="alert" tone="danger" title={failure.kind === "send" ? "We couldn’t send that yet" : failure.kind === "refused" ? "We couldn’t send that" : "One more thing"} className="scroll-mt-28 outline-none">
               <p>{failure.message}</p>
               {/* A second submit button: Retry re-reads and re-validates the form as it is now. */}
               {failure.kind === "send" && <button type="submit" {...pending} className={`twc-btn twc-btn--sm self-start ${pending.className}`}>Retry</button>}

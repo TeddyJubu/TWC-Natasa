@@ -4,6 +4,7 @@
 import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render } from "@testing-library/react";
+import { queryDefaults } from "@/app/query-defaults";
 import { NEIGHBORHOOD_SEED } from "@/features/neighborhoods/queries";
 
 type LinkProps = React.AnchorHTMLAttributes<HTMLAnchorElement> & {
@@ -40,12 +41,13 @@ export function installDomStubs() {
 }
 
 /**
- * Renders `ui` with a QueryClient pre-seeded with `[queryKey, data]` pairs; seeded data never refetches.
+ * Renders `ui` with a QueryClient pre-seeded with `[queryKey, data]` pairs, on the app's own defaults (seeded data is
+ * fresh for their 30 s; a failed read is tried once more unless it was refused), with no wait before that retry.
  * Neighborhoods are always seeded fresh: their mount fetch would otherwise take a queued fake result.
  */
 export function renderWithQueries(ui: React.ReactElement, seed: [readonly unknown[], unknown][] = []) {
   installDomStubs();
-  const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { ...queryDefaults.queries, retryDelay: 0 } } });
   for (const [key, data] of [[["neighborhoods"], NEIGHBORHOOD_SEED] as const, ...seed]) queryClient.setQueryData(key, data);
   return { queryClient, ...render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>) };
 }

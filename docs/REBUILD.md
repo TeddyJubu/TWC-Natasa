@@ -64,7 +64,7 @@ Check: `/usr/local/bin/node --version` prints `v$NODE`, `bun --version` prints `
 ```sh
 useradd --system --user-group --create-home --home-dir /var/lib/twc-natasa-build --shell /usr/sbin/nologin twc-build
 useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin twc-eve
-mkdir -p /etc/twc-natasa /var/lib/twc-natasa/data /var/backups/twc-natasa /opt/twc-natasa-releases
+mkdir -p /etc/twc-natasa /var/lib/twc-natasa/data /var/backups/twc-natasa /opt/twc-natasa-releases /opt/cal
 chgrp www-data /opt/twc-natasa /opt/twc-natasa-releases && chmod 751 /opt/twc-natasa /opt/twc-natasa-releases
 chown -R www-data:www-data /var/lib/twc-natasa && chmod 750 /var/lib/twc-natasa /var/lib/twc-natasa/data
 chmod 700 /var/backups/twc-natasa

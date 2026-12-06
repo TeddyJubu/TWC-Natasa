@@ -16,10 +16,9 @@ beforeEach(() => {
 afterEach(closeApp);
 
 describe("a navigation whose loader is held", () => {
-  // Fails today: the root is keyed on the address (src/routes/__root.tsx), which changes when a navigation starts, so
-  // the page being left is torn down and drawn again, empty, while the next one loads. C-3 keys it on the committed
-  // match and turns this into `it`.
-  it.fails("leaves the page being left as it is: same element, same state (A-41)", async () => {
+  // The root is keyed on the committed match (src/routes/__root.tsx), not the address, which changes when a navigation
+  // starts: keyed on the address, the page being left was torn down and drawn again, empty, while the next one loaded.
+  it("leaves the page being left as it is: same element, same state (A-41)", async () => {
     const state = held<{ closed: boolean }>();
     server.handle("publicFormStateFn", () => state.promise);
     const { router } = await openApp("/auth");
