@@ -251,21 +251,42 @@ describe("a change names the version it was loaded at", () => {
     const change = (joinDetails: string) => ({ mode: "online", location: "", joinDetails });
     beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => undefined); });
 
-    it("Cal didn't take it: the place goes back, so the retry is still a change and still tells the guests", async () => {
-      patchStatus = 502;
-      await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: change("https://zoom.us/j/333") })).rejects.toMatchObject({ status: 503 });
-      expect(place()).toEqual({ mode: null, join_details: null });
-      patchStatus = 200;
-      expect((await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: change("https://zoom.us/j/333") })).notified).toBe(1);
-    });
-
-    it("Cal took an older event's Online but its answer was lost: the call's details stay, they are nowhere else now", async () => {
-      current = { ...stored(), location: "https://zoom.us/j/111" };
+    const inPerson = { mode: "in_person", location: "The loft" };
+    const lostReply = () => {
       const real = globalThis.fetch;
       vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
         const response = await real(input, init);
         return init?.method === "PATCH" ? new Response("down", { status: 502 }) : response;
       }));
+    };
+
+    it("Cal didn't take it: the place kept before goes back, so the retry is still a change and still tells the guests", async () => {
+      await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: inPerson });
+      patchStatus = 502;
+      await expect(saveAdminEvent(ctx(), { uid: "e1", version: 1, event: change("https://zoom.us/j/333") })).rejects.toMatchObject({ status: 503 });
+      expect(place()).toEqual({ mode: "in_person", join_details: null });
+      patchStatus = 200;
+      expect((await saveAdminEvent(ctx(), { uid: "e1", version: 2, event: change("https://zoom.us/j/333") })).notified).toBe(1);
+    });
+
+    it("Cal took a stored event's move online but its answer was lost: the new place stays, so it has its link, not a gone address", async () => {
+      await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: inPerson });
+      lostReply();
+      await expect(saveAdminEvent(ctx(), { uid: "e1", version: 1, event: change("https://zoom.us/j/333") })).rejects.toMatchObject({ status: 503 });
+      expect(current.location).toBe("Online");
+      expect(place()).toEqual({ mode: "online", join_details: "https://zoom.us/j/333" });
+    });
+
+    it("an older event keeps its new place even when Cal still shows its link: a write that timed out may yet replace it", async () => {
+      current = { ...stored(), location: "https://zoom.us/j/111" };
+      patchStatus = 502;
+      await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: change("https://zoom.us/j/111") })).rejects.toMatchObject({ status: 503 });
+      expect(place()).toEqual({ mode: "online", join_details: "https://zoom.us/j/111" });
+    });
+
+    it("Cal took an older event's Online but its answer was lost: the call's details stay, they are nowhere else now", async () => {
+      current = { ...stored(), location: "https://zoom.us/j/111" };
+      lostReply();
       await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: change("https://zoom.us/j/111") })).rejects.toMatchObject({ status: 503 });
       expect(current.location).toBe("Online");
       expect(place()).toEqual({ mode: "online", join_details: "https://zoom.us/j/111" });

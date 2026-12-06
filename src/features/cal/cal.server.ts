@@ -906,7 +906,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   if (uid && place) setPlace(db, uid, place);
   const saved = uid
     ? await underWay(acc, uid, call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body })).catch(async (error: unknown) => {
-      if (place) await unkeepIfUnsaved(db, acc, uid, version, body.location, keptBefore);
+      if (place) await unkeepIfUnsaved(db, acc, uid, version, body.location, before?.location ?? null, keptBefore);
       throw error;
     })
     : await created(db, acc, body, { members, draft, place });
@@ -952,24 +952,27 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
 }
 
 /**
+ * A failed save puts back the place kept before it, so a retry is still a change and still tells the people on the
+ * event: unless a later save has taken the event on (its place stands), Cal, read again, did take a new location this
+ * save sent (a stored event moved online would otherwise have neither its address nor its link), or Cal can't be read.
+ * An event saved before E-9 keeps its new place whatever happened: its link was in Cal's text, which a write that
+ * timed out here may still replace with "Online", so the link is never left nowhere.
+ */
+async function unkeepIfUnsaved(db: DB, acc: Account, uid: string, version: number, sent: string | null, was: string | null, kept: KeptPlace | undefined) {
+  if (!kept) return;
+  const now = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
+  if (!now || eventVersion(db, uid) !== version) return;
+  const location = (value: string | null | undefined) => value?.trim() || null;
+  if (location(sent) !== location(was) && location(now.location) === location(sent)) return;
+  restorePlace(db, uid, kept);
+}
+
+/**
  * Creates an event in Cal. When the answer never comes (Cal may have made it all the same), an event Cal now holds
  * under this title and start that it did not hold just before the create, with nothing kept about it here, is marked
  * draft or members-only before the error goes on: an event the admin meant to keep closed is never left open to anyone
  * with its link, and no event that was already there changes. Without that first list (Cal down) nothing is marked.
  */
-/**
- * A failed save puts back the place kept before it, so a retry is still a change and still tells the people on the
- * event, unless a later save has taken the event on (its place stands). A place kept before always goes back: its
- * call's details were only ever here. An event saved before E-9 had its link in Cal's text, so its new place stays
- * when Cal, read again, did take the location this save sent (the link is nowhere else now), or can't be read.
- */
-async function unkeepIfUnsaved(db: DB, acc: Account, uid: string, version: number, sent: string | null, kept: KeptPlace | undefined) {
-  if (eventVersion(db, uid) !== version) return;
-  if (kept) return restorePlace(db, uid, kept);
-  const now = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
-  if (now && (now.location?.trim() || null) !== (sent?.trim() || null)) restorePlace(db, uid, undefined);
-}
-
 async function created(db: DB, acc: Account, body: { title: string; startTime: string }, restrict: { members: boolean; draft: boolean; place?: KeptPlace }): Promise<RawEvent> {
   let before: ReadonlySet<string> | null = null;
   // A call's details live only here, so an event Cal made without answering is found for them too.
