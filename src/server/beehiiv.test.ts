@@ -61,6 +61,19 @@ describe("queueSubscription", () => {
     expect(queueSubscription(db, optin())).toEqual({ queued: true });
   });
 
+  it("an opt-in already on its way to Beehiiv keeps its claim when her account is deleted", async () => {
+    const { beforeAccountDelete } = await import("./account-delete");
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    queueSubscription(db, optin());
+    const sending = deliver();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    beforeAccountDelete(db, { id: "u-1", email: "rosa@x.test" });
+    answer(new Response("{}", { status: 201 }));
+    await sending;
+    expect([rows(), queue()]).toEqual([[{ email: "rosa@x.test", source: "website", consent: 1 }], []]);
+  });
+
   it("never stores the key in the outbox", () => {
     queueSubscription(db, optin());
     expect(JSON.stringify(queue())).not.toContain("test-key-not-a-secret");
