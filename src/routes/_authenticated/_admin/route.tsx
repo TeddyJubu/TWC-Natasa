@@ -6,8 +6,10 @@ import { EveLauncher } from "@/features/eve/EveLauncher";
 /** Asks the server about this session only; anything but exactly `true` (including an error) counts as no. */
 async function isAdmin(queryClient: QueryClient): Promise<boolean> {
   try {
-    // The cached viewer the pages read too, so a hover or a tab change within 30 s asks nothing again.
-    return (await queryClient.fetchQuery({ ...viewerQuery, retry: false })).admin === true;
+    // The cached viewer the pages read too, so a hover or a tab change within 30 s asks nothing again. Tried once
+    // more on a failure (the defaults), since a failure here sends her to /account; asked even offline, so it fails
+    // instead of waiting for the network.
+    return (await queryClient.fetchQuery({ ...viewerQuery, networkMode: "always" })).admin === true;
   } catch {
     return false;
   }

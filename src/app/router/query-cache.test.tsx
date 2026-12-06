@@ -3,7 +3,7 @@
 // sign-in and admin guards answered from the cache within its 30 s, and a sign-out in another tab clearing all of it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor } from "@testing-library/react";
-import { useQuery } from "@tanstack/react-query";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 import { Refusal } from "@/app/refusal";
 import { queryDefaults, retryOnce } from "@/app/query-defaults";
 import { getRouter } from "@/router";
@@ -93,11 +93,49 @@ describe("the guards read through the cache", () => {
   });
 });
 
+describe("offline", () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  it("a page behind the guard shows the error page, not a navigation that waits for the network", async () => {
+    const app = await openApp("/account");
+    expect(await screen.findByRole("heading", { level: 1, name: "Her account" })).toBeTruthy();
+    app.router.options.context.queryClient.removeQueries({ queryKey: ["session"] }); // older than its 30 s
+    onlineManager.setOnline(false);
+    server.handle("sessionFn", () => { throw new TypeError("Failed to fetch"); });
+    await act(() => { void app.router.navigate({ to: "/directory" }); });
+    expect(await screen.findByRole("heading", { level: 1, name: "That page didn’t load." })).toBeTruthy();
+  });
+
+  it("an admin page shows the error page too: the session read fails before the admin check", async () => {
+    world.admin = true;
+    const app = await openApp("/admin/inbox");
+    expect(await screen.findByRole("heading", { level: 1, name: "inbox" })).toBeTruthy();
+    app.router.options.context.queryClient.removeQueries();
+    onlineManager.setOnline(false);
+    server.handle("sessionFn", () => { throw new TypeError("Failed to fetch"); });
+    await act(() => { void app.router.navigate({ to: "/admin/$section", params: { section: "members" } }); });
+    expect(await screen.findByRole("heading", { level: 1, name: "That page didn’t load." })).toBeTruthy();
+  });
+
+  it("the admin check, offline, fails and sends her to her account instead of waiting", async () => {
+    world.admin = true;
+    const app = await openApp("/admin/inbox");
+    expect(await screen.findByRole("heading", { level: 1, name: "inbox" })).toBeTruthy();
+    app.router.options.context.queryClient.removeQueries({ queryKey: ["viewer"] });
+    onlineManager.setOnline(false);
+    server.handle("viewerFn", () => { throw new TypeError("Failed to fetch"); });
+    await act(() => { void app.router.navigate({ to: "/admin/$section", params: { section: "members" } }); });
+    expect(await screen.findByRole("heading", { level: 1, name: "Her account" }, { timeout: 5_000 })).toBeTruthy();
+    expect(server.count("viewerFn")).toBe(3); // the first page's, then this read and its one retry
+  });
+});
+
 describe("a sign-out in another tab", () => {
   it("clears this tab's whole cache, members-only and public alike, and the guard sends her to sign-in", async () => {
     const app = await openApp("/directory");
     expect(await screen.findByText("Ann Example")).toBeTruthy();
     const cache = app.router.options.context.queryClient;
+    cache.setQueryData(["viewer"], { signedIn: true, member: true, admin: false });
     cache.setQueryData(["feed"], { pages: [[{ id: "p1", body: "a members-only post" }]] });
     cache.setQueryData(["cal", "admin", "events", {}], [{ uid: "e1" }]);
     cache.setQueryData(["cal", "events", {}], { events: [{ uid: "e2" }] });

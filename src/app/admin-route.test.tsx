@@ -105,9 +105,10 @@ describe("_admin guard", () => {
     await redirectsToAccount();
   });
 
-  it("redirects to /account when the check errors", async () => {
-    fake.results = [new Error("offline")];
+  it("redirects to /account when the check errors, after one more try", async () => {
+    fake.results = [new Error("offline"), new Error("offline")];
     await redirectsToAccount();
+    expect(fake.calls).toEqual([["viewerFn"], ["viewerFn"]]);
   });
 
   it("redirects for anything but exactly true", async () => {
