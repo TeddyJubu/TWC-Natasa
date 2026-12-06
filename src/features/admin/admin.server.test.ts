@@ -143,7 +143,7 @@ describe("CSV export", () => {
 
   it("members, and nothing else", () => {
     expect(adminCsv(admin(), { kind: "members" }).csv.split("\r\n")[0]).toBe(
-      "\uFEFF\"Name\",\"Status\",\"Listed\",\"Catalogue\",\"Email\",\"Business\",\"Neighborhood\",\"Member since\"");
+      "\uFEFF\"Name\",\"Status\",\"Listed\",\"Catalogue\",\"Email\",\"Application email\",\"Business\",\"Neighborhood\",\"Member since\"");
     expect(() => adminCsv(admin(), { kind: "inbox" })).toThrow(/Invalid export/);
   });
 });
@@ -296,6 +296,37 @@ describe("duplicates and member summary (CRM-072/073, CRM-038/060)", () => {
   });
 });
 
+// Audit A-27 (MEMBERSHIP-7): the list and the CSV showed her first linked application's address, and none at all for a
+// member with no application, so an admin could neither find nor write to the address she signs in with.
+describe("a member's address is her account's (A-27)", () => {
+  const WREN = "00000000-0000-4000-8000-0000000000c1";
+  const JUNE = "00000000-0000-4000-8000-0000000000c2";
+  const IVY = "00000000-0000-4000-8000-0000000000c3";
+  beforeAll(() => {
+    const now = new Date().toISOString();
+    const user = db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, 1, ?, ?)`);
+    for (const [id, name, email] of [[WREN, "Wren", "Wren@x.test"], [JUNE, "June", "june@x.test"], [IVY, "Ivy", "ivy@x.test"]]) user.run(id, name, email, now, now);
+    db.prepare("update profiles set status = 'approved', full_name = 'Wren Approved' where id = ?").run(WREN); // approved directly: no application
+    const apply = db.prepare("insert into applications (user_id, email, full_name, neighborhood, answers) values (?, ?, ?, '', '{}')");
+    apply.run(JUNE, "june.old@x.test", "June");
+    apply.run(IVY, "IVY@x.test", "Ivy");
+  });
+
+  it("is shown for a member with no application, and the application's beside it only when it is another address", () => {
+    const members = new Map(adminMembers(admin()).map((m) => [m.id, m]));
+    expect(members.get(WREN)).toMatchObject({ email: "Wren@x.test", applicationEmail: null });
+    expect(members.get(JUNE)).toMatchObject({ email: "june@x.test", applicationEmail: "june.old@x.test" });
+    expect(members.get(IVY)).toMatchObject({ email: "ivy@x.test", applicationEmail: null }); // the same address in other case
+  });
+
+  it("is the CSV's Email, with Application email filled only when it differs", () => {
+    const csv = adminCsv(admin(), { kind: "members" }).csv;
+    expect(csv).toMatch(/"Wren Approved","approved","No","\d+","Wren@x\.test","",/);
+    expect(csv).toMatch(/"june@x\.test","june\.old@x\.test",/);
+    expect(csv).toMatch(/"ivy@x\.test","",/);
+  });
+});
+
 describe("imported members who haven't signed up (legacy_members, 0004)", () => {
   beforeAll(() => {
     const now = new Date().toISOString();
@@ -317,6 +348,6 @@ describe("imported members who haven't signed up (legacy_members, 0004)", () => 
 
   it("are in the members CSV, marked as not signed up", () => {
     expect(adminCsv(admin(), { kind: "members" }).csv).toContain(
-      `"Nell","not signed up yet","No","","waiting@x.test","Bakery","Astoria","2024-03-01T00:00:00.000Z"`);
+      `"Nell","not signed up yet","No","","waiting@x.test","","Bakery","Astoria","2024-03-01T00:00:00.000Z"`);
   });
 });

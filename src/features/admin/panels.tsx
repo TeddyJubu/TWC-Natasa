@@ -673,7 +673,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
   const list = all.filter((m) => (!status || m.status === status)
     && (!hood || (hood === NO_HOOD ? !m.neighborhood : m.neighborhood === hood))
     && conMatches(m.neighborhood ? conOf(m.neighborhood) : undefined, con)
-    && matchesSearch(query, [m.full_name, m.email, m.business]));
+    && matchesSearch(query, [m.full_name, m.email, "applicationEmail" in m ? m.applicationEmail : null, m.business]));
   const page = usePage(list);
   return (
     <Card id="members" title="All members" action={<CsvButton kind="members" />}
@@ -745,7 +745,10 @@ function MemberRow({ member, link, spotlight, notes, actions, app, decideOn, dec
       <td className={cell}>{member.neighborhood ?? "—"}</td>
       <td className={cell}>{member.directory_visible ? "Yes" : "No"}</td>
       <td className={cn(cell, "twc-index whitespace-nowrap")}>{member.catalogue_number === null ? "—" : `Nº ${String(member.catalogue_number).padStart(3, "0")}`}</td>
-      <td className={cn(cell, "break-all")}>{member.email ?? "—"}</td>
+      <td className={cn(cell, "break-all")}>
+        {member.email ?? "—"}
+        {member.applicationEmail && <span className={cn("block", meta)}>Applied as {member.applicationEmail}</span>}
+      </td>
       <td className={cell}>
         <div className="flex flex-col gap-2">
           <Decisions
