@@ -142,9 +142,11 @@ Server steps (none are needed for the deploy; the monitor is P-10's):
 2. To watch it, add an HTTP monitor in Better Stack on that address that alerts on any status but 200 (undo: delete
    the monitor).
 
-Newsletter: `subscribeIfConsented()` (`src/server/beehiiv.ts`) is the only way to Beehiiv. It needs an explicit `true`,
+Newsletter: `queueSubscription()` (`src/server/beehiiv.ts`) is the only way to Beehiiv. It needs an explicit `true`,
 skips any address already in `newsletter_subscribers` (the imported list has `consent` null and is never re-sent) and
 never asks Beehiiv to reactivate someone who left. Applications need the newsletter answer **and** the email consent.
+The opt-in is an outbox row (migration 0040): the request answers once it is stored, and the app's outbox worker calls
+Beehiiv with its retries; an opt-in that fails six times is `failed` on its row and its address is free to opt in again.
 
 `src/app/secrets.test.ts` fails the test suite if a tracked file assigns a value to `BETTER_AUTH_SECRET`,
 `CF_EMAIL_API_TOKEN` or `GOOGLE_CLIENT_SECRET`, or if `.env` holds anything but `VITE_` values.
@@ -667,7 +669,9 @@ cd /opt/twc-natasa-releases/current
 
 - **`scripts/newsletter-backfill.ts`**: sends on to Beehiiv the applicants who opted in to the newsletter while the
   Beehiiv settings were missing, through the same consent and already-known checks as a new application, with no
-  confirmation or welcome email. Without `--confirm` it only prints how many there are. It needs the Beehiiv key, so
+  confirmation or welcome email. Without `--confirm` it only prints how many there are; with it, it queues them in the
+  outbox and the running app sends them asynchronously (each one's row shows `sent` or, after six tries, `failed`,
+  which frees the address for a later run). It needs the Beehiiv key, so
   Node reads the settings (`DATA_DIR` too) from `app.env` itself (`--env-file`, as data): never put the key on the
   command line, where `ps` shows it to every user of the server. Node's env-file reader ends a value at an unquoted
   `#`, so a value holding one must be quoted in `app.env`. `tsx` (a devDependency) resolves the script's `@/` imports.

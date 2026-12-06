@@ -14,6 +14,7 @@ vi.mock("@/server/email", () => ({
 
 import { checkContact, checkPartnership, LIMITS, NOT_FROM_THE_FORM, TOPICS } from "./schema";
 import { contactEmail, inboxRequest, partnershipEmail, type InboxKind } from "./contact.server";
+import { runOutbox } from "@/server/outbox";
 
 const good = { name: "Rosa Diaz", email: "rosa@x.test", topic: TOPICS[2], message: "Coffee next week?", consent: true as const };
 /** The public-pages partnership form's contract (migration/briefs/admin-inbox.md). */
@@ -34,6 +35,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   db.prepare("delete from inbox_messages").run();
+  db.prepare("delete from outbox").run();
   sent.mails = [];
   sent.result = () => ({ sent: true });
 });
@@ -140,6 +142,10 @@ describe("POST /api/contact", () => {
       kind: "contact", name: "Rosa Diaz", email: "rosa@x.test", topic: "Partnerships", business: null, collaboration_type: null,
       message: "Coffee next week?", status: "new",
     }]);
+    // The request answered before any send (task M-7a): the mails wait in the outbox until its worker runs.
+    expect(sent.mails).toEqual([]);
+    expect(db.prepare("select count(*) as n from outbox where status = 'pending'").get()).toEqual({ n: 3 });
+    await runOutbox(db);
     expect(sent.mails.map((m) => m.to).sort()).toEqual(["admin1@x.test", "admin2@x.test", "rosa@x.test"]);
     const admin = sent.mails.find((m) => m.to === "admin1@x.test")!;
     expect(admin.text).toContain("rosa@x.test");
@@ -206,6 +212,7 @@ describe("POST /api/partnerships", () => {
       kind: "partnership", name: "Ana Ruiz", email: "ana@x.test", topic: null, business: "Ruiz Bakery", collaboration_type: "supply",
       message: "We could bake for a gathering.", status: "new",
     }]);
+    await runOutbox(db);
     expect(sent.mails.filter((m) => m.to.startsWith("admin")).map((m) => m.subject)).toEqual(Array(2).fill("Partnership inquiry: supply — Ana Ruiz"));
     const confirm = sent.mails.find((m) => m.to === "ana@x.test")!;
     expect(confirm.subject).toBe("Thanks for reaching out about a partnership");

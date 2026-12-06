@@ -346,7 +346,9 @@ describe("the emails", () => {
 });
 
 describe("a spot opening on a full event", () => {
-  const alerts = () => send.mock.calls.filter((c) => /A spot opened/.test(c[0].subject));
+  // The alerts are outbox rows (task M-7a), queued when the check sees the spot: read them there, in the shape of a send.
+  const alerts = () => (db.prepare("select recipient as \"to\", subject, body as text from outbox order by id").all() as { to: string; subject: string; text: string }[])
+    .filter((m) => /A spot opened/.test(m.subject)).map((m) => [{ ...m }]);
   it("tells the admins once, with how many wait and a link, until the event fills again", async () => {
     current = stored({ spotsLeft: 1 });
     await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
@@ -407,17 +409,19 @@ describe("a spot opening on a full event", () => {
   });
 
   it("tells them about a second opening that comes while the first alert is still being sent", async () => {
-    let deliver!: () => void;
+    let deliver: (() => void) | undefined;
     send.mockImplementationOnce(() => new Promise((r) => { deliver = () => r({ sent: true }); }));
     current = stored({ spotsLeft: 1 });
-    const first = addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
-    await vi.waitFor(() => expect(alerts()).toHaveLength(1));
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(1);
+    const first = runOutbox(db, { production: true });
+    await vi.waitFor(() => expect(deliver).toBeDefined());
     // While that email is on its way, Flo takes the spot and then gives it back.
     current = stored({ spotsLeft: 0 });
     await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "GOING" } });
     current = stored({ spotsLeft: 1 });
     await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "NOT_GOING" } });
-    deliver();
+    deliver!();
     await first;
     expect(alerts()).toHaveLength(2);
   });

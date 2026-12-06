@@ -14,7 +14,7 @@ without them.
   writes in: names, email addresses, phone numbers, neighborhoods, businesses, portraits, application answers,
   contact and partnership messages, custom-form answers, Spotlight and review answers, newsfeed posts and photos,
   and the client IP (used in memory for rate limits). It shares data with, or exposes visitors to:
-  - **Beehiiv** — newsletter subscriptions, only on an explicit opt-in (`subscribeIfConsented()`).
+  - **Beehiiv** — newsletter subscriptions, only on an explicit opt-in (`queueSubscription()`).
   - **Cloudflare** — all traffic passes through it (it sees IP addresses), and **Cloudflare Email Sending** sends
     every email (verification, password reset, thank-yous, welcome, admin alerts).
   - **Google sign-in** — when `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` are set.

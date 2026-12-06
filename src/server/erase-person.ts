@@ -7,7 +7,8 @@
 //
 // Kept, each for its reason (`KEPT` in erase-person.test.ts scans the schema against this list):
 // - `newsletter_subscribers`: her subscription stays until the newsletter step unsubscribes her at Beehiiv too
-//   (task M-8b); until then the account page says the newsletter is separate.
+//   (task M-8b); until then the account page says the newsletter is separate. Only an opt-in still queued, never sent,
+//   goes with its outbox row.
 // - `admin_actions`, `audit_log`: the admins' record of what they did, ids only, never an address (A-67).
 // - `failed_attempts`: hashes, never the address, gone when their window ends (minutes).
 // - `eve_*`: admins' own rows; an admin is never erased (it throws), by id or by address.
@@ -45,6 +46,10 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     // whose lookup email is someone else's is theirs, whatever it mentions.
     mine(`delete from custom_form_responses where lower(trim(email)) = :address
       or (coalesce(trim(email), '') = '' and exists (select 1 from json_tree(answers) where type = 'text' and lower(trim(value)) = :address))`);
+    // An opt-in still waiting gives its claim back with its row, so the address can opt in again later (migration 0040).
+    // One in flight (`posting`) keeps it: Beehiiv may already have taken it, and the claim is the record of that.
+    mine(`delete from newsletter_subscribers where lower(trim(email)) = :address and legacy_id is null
+      and exists (select 1 from outbox where kind = 'newsletter' and lower(trim(recipient)) = :address and status = 'queued')`);
     // Mail still waiting for her, and the record of what was sent (the outbox keeps addresses; audit section 4.4).
     mine("delete from outbox where lower(trim(recipient)) = :address");
     // Better Auth's tokens for her (a password reset's value is her id).

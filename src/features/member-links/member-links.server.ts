@@ -178,7 +178,7 @@ const STAYING: Record<string, string> = { keep: "wants to stay connected", leave
  * Tells every admin a review is waiting (the stored review, not the form post): who sent it and the one decision that
  * needs a person — the full answers stay in /admin. Never throws: the review is already stored and the link used.
  */
-export async function alertReview(db: DB, reviewId: string): Promise<void> {
+export function alertReview(db: DB, reviewId: string): void {
   try {
     const r = db.prepare(`select p.full_name, r.answers from member_reviews r join profiles p on p.id = r.member_id where r.id = ?`)
       .get(reviewId) as { full_name: string; answers: string } | undefined;
@@ -186,7 +186,7 @@ export async function alertReview(db: DB, reviewId: string): Promise<void> {
     const { membership } = JSON.parse(r.answers) as { membership?: string };
     const text = [`${oneLine(r.full_name)} has sent a member review and ${STAYING[membership ?? ""] ?? "answered"}.`, "",
       `Read it, apply what it asks and mark it handled in the Member reviews card: ${appUrl()}/admin/reviews`].join("\n");
-    if (!(await notifyAdmins(db, { subject: oneLine(`Member review: ${r.full_name}`), text }))) console.warn("[review] stored, but no admin email went out");
+    if (!notifyAdmins(db, { subject: oneLine(`Member review: ${r.full_name}`), text })) console.warn("[review] stored, but no admin alert was queued");
   } catch {
     console.warn("[review] stored, but the admin alert failed");
   }
@@ -206,7 +206,10 @@ export function reviewRequest(c: Ctx, request: Request): Promise<Response> {
     } catch {
       throw bad("review");
     }
-    const id = submitReview(c, input);
-    if (id) await alertReview(c.db, id);
+    // The review and its admin alert are one transaction: no stored review without its alert (the outbox sends it).
+    tx(c.db, () => {
+      const id = submitReview(c, input);
+      if (id) alertReview(c.db, id);
+    });
   });
 }

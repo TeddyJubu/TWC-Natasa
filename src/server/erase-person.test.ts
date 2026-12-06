@@ -148,6 +148,19 @@ describe("erasePerson", () => {
     expect(holding(lena)).toEqual(others);
   });
 
+  it("drops a newsletter claim whose opt-in is still queued, and keeps one Beehiiv may already have (M-7a, 0040)", () => {
+    const queued = (email: string, status: string) => {
+      run(`insert into newsletter_subscribers (email, source, consent) values (?, 'website', 1)`, email);
+      run(`insert into outbox (kind, recipient, subject, body, status, next_at, claimed_at, created_at, updated_at)
+        values ('newsletter', ?, 's', '{}', ?, 0, ?, 0, 0)`, email, status, status === "posting" ? 0 : null);
+    };
+    queued("rosa@x.test", "queued");
+    queued("lena@x.test", "posting");
+    erasePerson(db, { userId: null, email: "rosa@x.test" });
+    erasePerson(db, { userId: null, email: "lena@x.test" });
+    expect(db.prepare("select email from newsletter_subscribers").all().map((r) => ({ ...r }))).toEqual([{ email: "lena@x.test" }]);
+  });
+
   it("leaves another respondent's form answer that mentions her address", () => {
     seedAddress("rosa@x.test", "old-rosa");
     run(`insert into custom_form_responses (form_id, form_version, answers, email) values ('form0001', 1, json_object('referral', 'rosa@x.test'), 'lena@x.test')`);
