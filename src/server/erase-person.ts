@@ -20,15 +20,18 @@ import { enqueueUnsubscribe } from "./outbox.ts";
 import { hasAdminRole } from "./guard.ts";
 import { removeMediaFolder } from "./media.ts";
 
-/** Who to erase: her account, when she has one, and the address everything else is keyed by. */
-export type Person = { userId: string | null; email: string };
+/**
+ * Who to erase: her account, when she has one, and the address everything else is keyed by. An address that was never
+ * proved hers (an unconfirmed account removed by an admin) is `null`: then only what her account holds goes.
+ */
+export type Person = { userId: string; email: string | null } | { userId: null; email: string };
 
 /**
  * Deletes every row the app keeps about her, in one transaction, the account row included. Without a `userId`, an
  * account with her address is hers, and goes too.
  */
 export function erasePerson(db: DB, { userId, email }: Person): void {
-  const address = email.trim().toLowerCase();
+  const address = email === null ? null : email.trim().toLowerCase();
   tx(db, () => {
     const id = userId ?? (db.prepare(`select id from "user" where lower(trim(email)) = ?`).get(address) as { id: string } | undefined)?.id ?? "";
     // Admins are never erased: their account goes only after another admin takes the role away.
@@ -54,10 +57,24 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     mine("delete from outbox where lower(trim(recipient)) = :address");
     // Queued whenever Beehiiv is set up, since she may be on the list from before this app kept a record, and whenever
     // a claim said she is on it. An opt-in already in flight lands first; this deletes it after.
-    if (claimed || beehiivConfigured()) enqueueUnsubscribe(db, address);
+    if (address !== null && (claimed || beehiivConfigured())) enqueueUnsubscribe(db, address);
     // Better Auth's tokens for her (a password reset's value is her id).
     mine("delete from verification where value = :id or lower(trim(identifier)) = :address");
     if (id) mine(`delete from "user" where id = :id`);
+  });
+}
+
+/**
+ * Another address she gave as hers (an application she sent signed in, under a different email): its newsletter claim
+ * and any opt-in still waiting go, and Beehiiv is asked to delete the subscription the claim names. Nothing else is
+ * keyed by it as hers.
+ */
+export function forgetNewsletter(db: DB, email: string): void {
+  const address = email.trim().toLowerCase();
+  tx(db, () => {
+    const claimed = db.prepare("delete from newsletter_subscribers where lower(trim(email)) = ?").run(address).changes > 0;
+    db.prepare("delete from outbox where kind = 'newsletter' and lower(trim(recipient)) = ?").run(address);
+    if (claimed) enqueueUnsubscribe(db, address);
   });
 }
 

@@ -134,11 +134,12 @@ export const setMemberStatusMutation = (qc: QueryClient) => ({
   onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"]]),
 });
 
-// Removing a member takes her from every admin list (her applications, notes, messages and sign-up too) and every
-// member-facing one.
+// Removing a member takes her from every admin list (her applications, notes, messages and sign-up too), the directory,
+// public cards, intros, the newsfeed (her posts, loves and replies) and the events (her RSVPs). onSettled: a refusal
+// after Cal answered may still have changed her RSVPs.
 export const removeMemberMutation = (qc: QueryClient) => ({
   mutationFn: (id: string) => removeMemberFn({ data: { id, confirm: true } }),
-  onSuccess: () => invalidate(qc, [["admin"], ["directory"], ["public-profiles"], ["intros"]]),
+  onSettled: () => invalidate(qc, [["admin"], ["directory"], ["public-profiles"], ["intros"], ["feed"], ["events"], ["rsvps"]]),
 });
 
 // Her neighborhood shows on the directory, her public page and in intros.

@@ -7,6 +7,7 @@ import { coverPath } from "@/server/covers";
 import { appUrl } from "@/server/email";
 import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
+import { logAudit } from "@/server/audit-log";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
@@ -1644,4 +1645,101 @@ export function manageRequest(request: Request, uid: string): Promise<Response> 
     const input = await readJson(request);
     return manageBooking(uid, input, businessOf(input));
   });
+}
+
+// ---- Erasing a person from Cal, and old waitlists (audit A-22, task E-18; owner's answer to question 36) ----
+
+/** Every account the site reads: each named business, or the one Cal account. Nothing when Cal isn't set up. */
+function everyAccount(): Account[] {
+  if (!process.env.CAL_API_KEY && !process.env.CAL_ACCOUNTS) return [];
+  const names = businesses();
+  return names.length ? names.map((name) => account(name)) : [account()];
+}
+
+/**
+ * Her answers to upcoming events, on every calendar, become "can't go" with no guests, through the owner endpoint, so
+ * no host counts on her and no event mail goes to her. Cal has no way to delete an answer: its row (her name, address
+ * and note) stays in Cal, as the account page says. A spot she frees tells the admins, as any withdrawal does. Every
+ * calendar is read in full before anything is written, so a calendar that can't be read, or a list cut short at
+ * MAX_PAGES, throws with nothing changed. Cal has no transaction: a write that fails after others landed throws too,
+ * and the answers already changed stay "can't go" (she asked to leave); her next try skips them and finishes the rest.
+ * The count is how many answers changed.
+ */
+export async function eraseFromCal(db: DB, email: string): Promise<number> {
+  const address = email.trim().toLowerCase();
+  const todo: { acc: Account; uid: string; hers: OwnerRsvp }[] = [];
+  for (const acc of everyAccount()) {
+    const upcoming = await period(acc, "upcoming");
+    if (truncated.has(upcoming)) throw unavailable();
+    for (const event of upcoming) {
+      if (event.status !== "SCHEDULED" || isPast(event)) continue;
+      const rsvps = await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(event.uid)}/rsvps` });
+      const hers = rsvps.find((r) => r.email.trim().toLowerCase() === address);
+      if (hers && hers.status !== "NOT_GOING") todo.push({ acc, uid: event.uid, hers });
+    }
+  }
+  for (const { acc, uid, hers } of todo) {
+    await call(acc, "community-events", {
+      path: `/${encodeURIComponent(uid)}/rsvps`,
+      body: { name: hers.name, email: hers.email, status: "NOT_GOING", plusOnes: 0 },
+    });
+    invalidate(acc);
+    await alertOpenSpot(db, acc, uid).catch(() => undefined);
+  }
+  return todo.length;
+}
+
+/** How long a waitlist is kept after its event ends (owner's answer to question 36). */
+export const WAITLIST_KEEP_DAYS = 30;
+const DAY_MS = 24 * 60 * 60_000;
+
+/**
+ * Deletes the waitlists of events that ended more than WAITLIST_KEEP_DAYS ago, or that no calendar has any more. The
+ * rows keep no event date, so each candidate event is read from Cal; only rows older than the limit can be candidates
+ * (a row is made before its event ends). An event no calendar can be read for is left until the next run; one every
+ * calendar answers "not found" for is gone. Returns how many rows went, recorded (the count only) in audit_log.
+ */
+export async function purgeOldWaitlists(db: DB, now = Date.now()): Promise<number> {
+  const cutoff = now - WAITLIST_KEEP_DAYS * DAY_MS;
+  const uids = (db.prepare("select distinct event_uid from event_waitlist where julianday(created_at) < julianday(?)")
+    .all(new Date(cutoff).toISOString()) as { event_uid: string }[]).map((r) => r.event_uid);
+  const accounts = everyAccount();
+  if (!uids.length || !accounts.length) return 0;
+  const done: string[] = [];
+  for (const uid of uids) {
+    let ended: boolean | null = true;
+    for (const acc of accounts) {
+      try {
+        const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
+        ended = Date.parse(event.endTime) < cutoff;
+        break;
+      } catch (error) {
+        if (!(error instanceof CalError && error.status === 404)) {
+          ended = null;
+          break;
+        }
+      }
+    }
+    if (ended) done.push(uid);
+  }
+  if (!done.length) return 0;
+  return tx(db, () => {
+    let removed = 0;
+    for (const uid of done) removed += Number(db.prepare("delete from event_waitlist where event_uid = ?").run(uid).changes);
+    if (removed) logAudit(db, { actor: null, kind: "waitlist.purged", detail: { rows: removed, events: done.length } });
+    return removed;
+  });
+}
+
+let purgeTimer: ReturnType<typeof setInterval> | null = null;
+
+/** Runs the waitlist purge a minute after start and then daily (src/server.ts); never keeps the process alive. */
+export function startWaitlistPurge(db: DB): void {
+  if (purgeTimer) return;
+  const run = () => {
+    purgeOldWaitlists(db).catch((error: unknown) => console.error("[waitlist-purge] failed:", (error as Error | null)?.name ?? "error"));
+  };
+  purgeTimer = setInterval(run, DAY_MS);
+  purgeTimer.unref();
+  setTimeout(run, 60_000).unref();
 }

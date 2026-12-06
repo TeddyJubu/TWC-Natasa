@@ -6,24 +6,30 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { openDb, type DB } from "@/server/db";
 import { mediaFile, writeMedia } from "@/server/media";
 import { TINY } from "@/test/images";
-import { ADMIN_NOT_REMOVED, removeMember } from "./remove.server";
+import { adminMembers } from "./admin.server";
+import { ADMIN_NOT_REMOVED, CAL_NOT_REACHED, removeMember } from "./remove.server";
 
 const ADMIN = "00000000-0000-4000-8000-00000000000a";
 const OTHER_ADMIN = "00000000-0000-4000-8000-00000000000b";
 const ROSA = "00000000-0000-4000-8000-000000000001";
 const LENA = "00000000-0000-4000-8000-000000000002";
+const MALLORY = "00000000-0000-4000-8000-000000000003";
 const AT = "2026-01-01T00:00:00.000Z";
 let db: DB;
+let cal: ReturnType<typeof vi.fn<(db: DB, email: string) => Promise<number>>>;
 const as = (id: string) => ({ db, actor: { id, email: `${id}@x.test` } });
+const remove = (who: string, input: unknown) => removeMember(as(who), input, cal);
 const run = (sql: string, ...args: (string | number | null)[]) => void db.prepare(sql).run(...args);
 const count = (sql: string, ...args: string[]) => (db.prepare(sql).get(...args) as { n: number }).n;
-const user = (id: string, email: string) =>
-  run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, email, AT, AT);
+const user = (id: string, email: string, verified = 1) =>
+  run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, ?, ?, ?)`, id, email, verified, AT, AT);
+const exists = (id: string) => count(`select count(*) n from "user" where id = ?`, id) === 1;
 const audit = () => db.prepare("select actor_id, kind, subject_type, subject_id, detail from audit_log where kind = 'member.removed'").all();
 
 beforeAll(() => vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-remove-"))));
 afterAll(() => vi.unstubAllEnvs());
 beforeEach(() => {
+  cal = vi.fn(async () => 0);
   db = openDb(":memory:");
   user(ADMIN, "admin@x.test");
   user(OTHER_ADMIN, "other@x.test");
@@ -39,10 +45,11 @@ beforeEach(() => {
 });
 
 describe("removeMember", () => {
-  it("erases her account, sessions, profile and everything under her address, and only hers", () => {
+  it("cancels her Cal answers, then erases her account, sessions, profile, uploads and everything under her address, and only hers", async () => {
     writeMedia("avatars", `${ROSA}/avatar-1.png`, TINY.png);
-    removeMember(as(ADMIN), { id: ROSA, confirm: true });
-    expect(count(`select count(*) n from "user" where id = ?`, ROSA)).toBe(0);
+    await remove(ADMIN, { id: ROSA, confirm: true });
+    expect(cal).toHaveBeenCalledWith(db, "rosa@x.test");
+    expect(exists(ROSA)).toBe(false);
     expect(count("select count(*) n from session where userId = ?", ROSA)).toBe(0);
     expect(count("select count(*) n from profiles where id = ?", ROSA)).toBe(0);
     expect(count("select count(*) n from applications where lower(email) = 'rosa@x.test'")).toBe(0);
@@ -52,34 +59,81 @@ describe("removeMember", () => {
     expect(count("select count(*) n from applications where user_id = ?", LENA)).toBe(1);
   });
 
-  it("writes one audit_log row in the same transaction: the admin, the kind and her id, never her address", () => {
-    removeMember(as(ADMIN), { id: ROSA, confirm: true });
+  it("writes one audit_log row: the admin, the kind and her id, never her address", async () => {
+    await remove(ADMIN, { id: ROSA, confirm: true });
     expect(audit()).toEqual([{ actor_id: ADMIN, kind: "member.removed", subject_type: "member", subject_id: ROSA, detail: "{}" }]);
     expect(JSON.stringify(db.prepare("select * from audit_log").all())).not.toContain("rosa@");
   });
 
-  it("refuses without confirm: true, and removes nothing", () => {
+  it("writes the log row in the removal's transaction: an erase that fails leaves her and no log row", async () => {
+    run("create trigger refuse_delete before delete on profiles begin select raise(abort, 'no'); end");
+    await expect(remove(ADMIN, { id: ROSA, confirm: true })).rejects.toThrow();
+    expect(exists(ROSA)).toBe(true);
+    expect(count("select count(*) n from applications where lower(email) = 'rosa@x.test'")).toBe(2);
+    expect(audit()).toEqual([]);
+  });
+
+  it("removes nothing when Cal can't be reached (503), so a retry starts over", async () => {
+    cal.mockRejectedValueOnce(new Error("down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(remove(ADMIN, { id: ROSA, confirm: true })).rejects.toMatchObject({ message: CAL_NOT_REACHED, status: 503, code: "CAL_UNAVAILABLE" });
+    expect(exists(ROSA)).toBe(true);
+    expect(audit()).toEqual([]);
+  });
+
+  it("an unconfirmed account loses only what it holds: the records under the address it claims, and Cal, stay", async () => {
+    user(MALLORY, "rosa-real@x.test", 0);
+    run("insert into applications (email, full_name) values ('rosa-real@x.test', 'Rosa Real')");
+    run("insert into legacy_members (legacy_id, email, full_name) values ('L1', 'rosa-real@x.test', 'Rosa Real')");
+    run("insert into newsletter_subscribers (email, source, consent) values ('rosa-real@x.test', 'website', 1)");
+    await remove(ADMIN, { id: MALLORY, confirm: true });
+    expect(exists(MALLORY)).toBe(false);
+    expect(cal).not.toHaveBeenCalled();
+    expect(count("select count(*) n from applications where email = 'rosa-real@x.test'")).toBe(1);
+    expect(count("select count(*) n from legacy_members where email = 'rosa-real@x.test'")).toBe(1);
+    expect(count("select count(*) n from newsletter_subscribers where email = 'rosa-real@x.test'")).toBe(1);
+    expect(count("select count(*) n from outbox where kind = 'unsubscribe'")).toBe(0);
+  });
+
+  it("takes the newsletter claim of another address she applied under while signed in off the list", async () => {
+    run("insert into applications (email, full_name, user_id) values ('rosa.work@x.test', 'Rosa', ?)", ROSA);
+    run("insert into newsletter_subscribers (email, source, consent) values ('rosa.work@x.test', 'website', 1)");
+    run("insert into newsletter_subscribers (email, source, consent) values ('lena@x.test', 'website', 1)");
+    await remove(ADMIN, { id: ROSA, confirm: true });
+    expect(count("select count(*) n from newsletter_subscribers where email = 'rosa.work@x.test'")).toBe(0);
+    expect(count("select count(*) n from outbox where kind = 'unsubscribe' and recipient = 'rosa.work@x.test'")).toBe(1);
+    expect(count("select count(*) n from newsletter_subscribers where email = 'lena@x.test'")).toBe(1);
+  });
+
+  it("refuses without confirm: true (400), and removes nothing", async () => {
     for (const input of [{ id: ROSA }, { id: ROSA, confirm: "true" }, null]) {
-      expect(() => removeMember(as(ADMIN), input)).toThrow();
+      await expect(remove(ADMIN, input)).rejects.toMatchObject({ status: 400 });
     }
-    expect(count(`select count(*) n from "user" where id = ?`, ROSA)).toBe(1);
+    expect(exists(ROSA)).toBe(true);
+    expect(cal).not.toHaveBeenCalled();
     expect(audit()).toEqual([]);
   });
 
-  it("refuses an admin (409) and logs nothing; her role goes first", () => {
-    expect(() => removeMember(as(ADMIN), { id: OTHER_ADMIN, confirm: true })).toThrow(expect.objectContaining({ message: ADMIN_NOT_REMOVED, status: 409 }));
-    expect(() => removeMember(as(ADMIN), { id: ADMIN, confirm: true })).toThrow(ADMIN_NOT_REMOVED);
-    expect(count(`select count(*) n from "user" where id = ?`, OTHER_ADMIN)).toBe(1);
+  it("refuses an admin (409) and logs nothing; her role goes first", async () => {
+    await expect(remove(ADMIN, { id: OTHER_ADMIN, confirm: true })).rejects.toMatchObject({ message: ADMIN_NOT_REMOVED, status: 409 });
+    await expect(remove(ADMIN, { id: ADMIN, confirm: true })).rejects.toThrow(ADMIN_NOT_REMOVED);
+    expect(exists(OTHER_ADMIN)).toBe(true);
+    expect(cal).not.toHaveBeenCalled();
     expect(audit()).toEqual([]);
   });
 
-  it("answers 404 for no such member", () => {
-    expect(() => removeMember(as(ADMIN), { id: "00000000-0000-4000-8000-000000000099", confirm: true })).toThrow(expect.objectContaining({ status: 404 }));
+  it("the members list marks admins, so the page offers no Remove it would refuse", () => {
+    const admin = Object.fromEntries(adminMembers(as(ADMIN)).map((m) => [m.id, m.admin]));
+    expect(admin).toMatchObject({ [ADMIN]: true, [OTHER_ADMIN]: true, [ROSA]: false, [LENA]: false });
+  });
+
+  it("answers 404 for no such member", async () => {
+    await expect(remove(ADMIN, { id: "00000000-0000-4000-8000-000000000099", confirm: true })).rejects.toMatchObject({ status: 404 });
     expect(audit()).toEqual([]);
   });
 
-  it("is an admin's only: a member is refused, and removes nothing", () => {
-    expect(() => removeMember(as(LENA), { id: ROSA, confirm: true })).toThrow(/only/i);
-    expect(count(`select count(*) n from "user" where id = ?`, ROSA)).toBe(1);
+  it("is an admin's only: a member is refused, and removes nothing", async () => {
+    await expect(remove(LENA, { id: ROSA, confirm: true })).rejects.toThrow(/only/i);
+    expect(exists(ROSA)).toBe(true);
   });
 });

@@ -5,7 +5,7 @@ import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/a
 import { setSessionCookie } from "better-auth/cookies";
 import { twoFactor } from "better-auth/plugins";
 import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
-import { afterAccountDelete, beforeAccountDelete, hasPassword } from "./account-delete";
+import { afterAccountDelete, beforeAccountDeleteEverywhere, hasPassword } from "./account-delete";
 import { getDb, type DB } from "./db";
 import { appUrl, sendEmail } from "./email";
 import { clearFailures, release, reserve } from "./ceilings";
@@ -143,7 +143,7 @@ export function createAuth(db: DB) {
     user: {
       deleteUser: {
         enabled: true,
-        beforeDelete: async (user) => beforeAccountDelete(db, user),
+        beforeDelete: async (user) => beforeAccountDeleteEverywhere(db, user),
         afterDelete: async (user) => afterAccountDelete(user),
       },
     },

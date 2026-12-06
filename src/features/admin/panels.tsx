@@ -825,7 +825,7 @@ function MemberDetails({ member, name, app, actions, reviews }: {
           : "No application linked to this account."}
       </p>
       {answers.length > 0 && <AnswerList entries={answers} />}
-      <RemoveMember id={member.id} name={name} />
+      {!member.admin && <RemoveMember id={member.id} name={name} />}
     </Disclosure>
   );
 }
@@ -837,7 +837,7 @@ function RemoveMember({ id, name }: { id: string; name: string }) {
     <div className="flex flex-col gap-2 border-t border-app-rule px-3.5 py-3.5">
       <div>
         <button type="button" className={dangerButton} disabled={remove.isPending}
-          onClick={() => void askConfirm(`Remove ${name} for good? Her account, profile, applications, notes, messages and form answers are deleted, she is signed out and taken off the newsletter. This can’t be undone.`, "Remove member", true)
+          onClick={() => void askConfirm(`Remove ${name} for good? Her account, profile, applications, notes, messages and form answers are deleted, she is signed out, her upcoming RSVPs become “can’t go” and she is taken off the newsletter. This can’t be undone.`, "Remove member", true)
             .then((yes) => { if (yes) remove.mutate(id); })}>
           Remove member
         </button>
