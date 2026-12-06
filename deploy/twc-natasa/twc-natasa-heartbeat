@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Pings the outside monitor's heartbeat for one job (audit O-10, README "Alerts"): `twc-natasa-heartbeat deploy` at the
+# end of every deploy run, `twc-natasa-heartbeat backup` after a whole nightly backup. A run that never comes misses its
+# ping, and the monitor alerts on the missing ping.
+# The URL is DEPLOY_HEARTBEAT_URL or BACKUP_HEARTBEAT_URL in /etc/twc-natasa/heartbeats.env (root:root, 600), read as
+# data, never sourced. It holds the heartbeat's secret, so it reaches curl on its stdin, never on a command line or in
+# a log. No file, or no line for the job: nothing is pinged, and that is no failure. A ping that fails is logged and
+# never fails the job that called it.
+set -uo pipefail
+export PATH=${TWC_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
+readonly ENV_FILE=${TWC_HEARTBEATS_ENV:-/etc/twc-natasa/heartbeats.env}
+
+job=${1:-}
+case $job in
+  deploy) name=DEPLOY_HEARTBEAT_URL ;;
+  backup) name=BACKUP_HEARTBEAT_URL ;;
+  *) echo "usage: twc-natasa-heartbeat deploy|backup" >&2; exit 2 ;;
+esac
+[[ -r $ENV_FILE ]] || exit 0
+url=$(sed -n "s/^${name}=//p" "$ENV_FILE" | tail -n 1)
+[[ -n $url ]] || exit 0
+if [[ ! $url =~ ^https://[^[:space:]\"\\]+$ ]]; then
+  echo "heartbeat: $name in $ENV_FILE is not a plain https:// URL; not pinged" >&2
+  exit 0
+fi
+printf 'url = "%s"\n' "$url" | curl -fsS --max-time 10 --retry 2 -o /dev/null -K - \
+  || echo "heartbeat: the $job ping did not go through" >&2
+exit 0

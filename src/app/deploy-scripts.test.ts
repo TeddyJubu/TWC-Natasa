@@ -107,7 +107,7 @@ describe("deploy/twc-natasa scripts", { timeout: 30_000 }, () => {
   });
 
   it("parse", () => {
-    for (const s of ["twc-natasa-alert", "twc-natasa-backup", "twc-natasa-cal-contract", "twc-natasa-deploy", "twc-natasa-drift", "twc-natasa-restore-drill"]) {
+    for (const s of ["twc-natasa-alert", "twc-natasa-backup", "twc-natasa-cal-contract", "twc-natasa-deploy", "twc-natasa-drift", "twc-natasa-heartbeat", "twc-natasa-restore-drill"]) {
       expect(spawnSync("bash", ["-n", join(SCRIPTS, s)]).status, s).toBe(0);
     }
   });
@@ -182,6 +182,8 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   const SHA = "0123456789abcdef0123456789abcdef01234567";
   const OLD = "fedcba9876543210fedcba9876543210fedcba98";
   const APP = "http://app.test";
+  /** The exit of a run that failed and has emailed about it, which the unit counts as a success (SuccessExitStatus=3). */
+  const REPORTED = 3;
   /** The body of a fake that fails the first `times` calls whose arguments match `pattern`, then works. */
   const failsFirst = (pattern: string, times: number) =>
     ['case "$*" in', `  ${pattern})`, '    n=$(cat "$0.count" 2>/dev/null || echo 0); echo $((n + 1)) > "$0.count"', `    [ "$n" -lt ${times} ] && exit 1 ;;`, "esac", "exit 0"].join("\n");
@@ -200,7 +202,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   // getent, which says whether Eve's group exists). Its PATH is those fakes, then the system's tools (sed, date, ls, sqlite3, ln, mv, cp, find), which touch only
   // the test folder. This suite also runs as root on the server, in the deploy's own gate, so nothing here may reach
   // the real service.
-  const FAKES = ["git", "bun", "node", "flock", "alert", "chgrp", "chmod", "chown", "systemctl", "curl", "sleep", "getent", "id", "runuser"];
+  const FAKES = ["git", "bun", "node", "flock", "alert", "heartbeat", "chgrp", "chmod", "chown", "systemctl", "curl", "sleep", "getent", "id", "runuser"];
   /** A fake that answers `--version` with the server's version, the one the fake commit pins unless told otherwise. */
   const versioned = (version: string, body: string) => `[ "$1" = --version ] && { echo ${version}; exit 0; }\n${body}`;
   const deploy = ({ git = GIT, bun = "exit 0", node = "exit 0", curl = SITE, database = false, eveGroup = false, systemctl = "exit 0", node24 = "exit 0", buildUser = true, nodeVersion = "v22.23.3", bunVersion = "1.3.4", eveNodeVersion = "v24.22.3" } = {}) => {
@@ -227,6 +229,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       TWC_BACKUPS: join(dir, "backups"),
       TWC_LOCK_DIR: join(dir, "lock"),
       TWC_ALERT: join(dir, "bin/alert"),
+      TWC_HEARTBEAT: join(dir, "bin/heartbeat"),
       TWC_APP_URL: APP,
       TWC_EVE_NODE: join(dir, "bin/node24"),
       TWC_EVE_SETTLE: "0",
@@ -512,7 +515,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       writeFileSync(join(outside, "secret"), "x");
       const bun = `case "$*" in "run build") ${make.replace("${TWC_OUTSIDE}", outside)} ;; esac`;
       const r = deploy({ bun })();
-      expect(r.status, r.out).toBe(1);
+      expect(r.status, r.out).toBe(REPORTED);
       expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: the gate left a link in the release");
       expect(readdirSync(outside)).toEqual(["secret"]);
       expect(releases()).toEqual([]);
@@ -527,7 +530,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
 
   it("refuses a release the gate left holding a file whose name has a newline, which would miscount its links", () => {
     const r = deploy({ bun: `case "$*" in "run build") touch "$(printf 'dist/client/assets/a\\nb')" ;; esac` })();
-    expect(r.status, r.out).toBe(1);
+    expect(r.status, r.out).toBe(REPORTED);
     expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: the gate left a link in the release");
     expect(releases()).toEqual([]);
   });
@@ -552,7 +555,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     const go = deploy();
     fake("id", 'case "$1" in -nG) echo twc-build www-data ;; *) echo 998 ;; esac');
     const r = go();
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(REPORTED);
     expect(log("alert")).toContain('SUBJECT Deploy of 0123456 failed: the build user twc-build (README "The build user")');
     expect(calls("git").some((c) => c.startsWith("clone"))).toBe(false);
     expect(calls("bun")).toEqual([]);
@@ -564,7 +567,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   ] as const) {
     it(`refuses a server whose ${what} is not the one the commit pins, before cloning anything`, () => {
       const r = deploy(options)();
-      expect(r.status).toBe(1);
+      expect(r.status).toBe(REPORTED);
       expect(r.out).toContain("toolchain: node ");
       expect(log("alert")).toContain(`SUBJECT Deploy of 0123456 failed: ${subject}`);
       expect(calls("git").some((c) => c.startsWith("clone"))).toBe(false);
@@ -583,7 +586,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   it("reads a packageManager whose value starts on the next line, and refuses a bun that differs from it", () => {
     const multiline = ['case "$*" in', `  *"show ${SHA}:package.json") printf '{\\n  "packageManager":\\n    "bun@1.3.4"\\n}\\n'; exit 0 ;;`, "esac", GIT].join("\n");
     const r = deploy({ git: multiline, bunVersion: "1.4.5" })();
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(REPORTED);
     expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: bun 1.4.5, but the commit pins 1.3.4 (package.json packageManager)");
     expect(calls("bun")).toEqual([]);
   });
@@ -594,7 +597,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       rmSync(join(dir, "state"), { recursive: true, force: true });
       const git = ['case "$*" in', `  *"show ${SHA}:package.json") echo '{ "packageManager": ${value} }'; exit 0 ;;`, "esac", GIT].join("\n");
       const r = deploy({ git })();
-      expect(r.status, value).toBe(1);
+      expect(r.status, value).toBe(REPORTED);
       expect(log("alert"), value).toContain("SUBJECT Deploy of 0123456 failed: bun 1.3.4, but the commit pins ");
     }
   });
@@ -607,7 +610,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
 
   it("refuses to build without the build user, before cloning anything", () => {
     const r = deploy({ buildUser: false })();
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(REPORTED);
     expect(log("alert")).toContain('SUBJECT Deploy of 0123456 failed: the build user twc-build (README "The build user")');
     expect(calls("git").some((c) => c.startsWith("clone"))).toBe(false);
     expect(calls("bun")).toEqual([]);
@@ -638,7 +641,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     const go = deploy({ database: true, node: "echo 'migration 0028_x.sql failed: no such table' >&2; exit 1" });
     live(OLD, ["app-old.js"]);
     const r = go();
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(REPORTED);
     expect(r.out).toContain("migration 0028_x.sql failed");
     expect(current()).toBe(join(dir, "releases", OLD));
     expect(log("systemctl")).toBe("");
@@ -690,7 +693,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     const go = deploy({ curl: [`if readlink ${join(dir, "releases/current")} | grep -q ${SHA}; then case "$*" in ${broken.replace(/ ;;$/, "; exit 0 ;;")} esac; fi`, SITE].join("\n") });
     live(OLD, ["app-old.js"]);
     const r = go();
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(REPORTED);
     expect(r.out).toContain(`deploy of ${SHA} FAILED at: smoke (${reason})`);
     expect(current()).toBe(join(dir, "releases", OLD));
     // The start limit a crash loop may have used up is reset before the previous release starts.
@@ -710,7 +713,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   it("with no previous release, or one that fails too, the email says the site may be down", () => {
     let go = deploy({ curl: "printf 503" });
     let r = go();
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(REPORTED);
     expect(calls("curl")).toHaveLength(30);
     expect(log("alert")).toContain("could not be brought back on an earlier release, so the\nsite may be down");
     expect(current()).toBe(join(dir, "releases", SHA));
@@ -719,7 +722,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     go = deploy({ curl: "printf 503" });
     live(OLD, ["app-old.js"]);
     r = go();
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(REPORTED);
     expect(r.out).toContain("the previous release failed its smoke too");
     expect(current()).toBe(join(dir, "releases", OLD));
     expect(log("alert")).toContain("site may be down");
@@ -730,7 +733,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     live(SHA, ["app-live.js"], {}, { good: false });
     // Already linked with no deployed-sha record, and its smoke still fails: not recorded.
     let r = go();
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(REPORTED);
     expect(r.out).toContain(`${SHA} is already the current release`);
     expect(assets(SHA)).toEqual(["app-live.js"]);
     expect(log("bun")).toBe("");
@@ -753,7 +756,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     writeFileSync(join(dir, "state/good-releases"), `${OLD}\n`);
     live(SHA, ["app-live.js"], {}, { good: false });
     const r = go();
-    expect(r.status).toBe(1);
+    expect(r.status).toBe(REPORTED);
     expect(current()).toBe(join(dir, "releases", OLD));
     expect(log("alert")).toContain(`The site was switched back to the last release that passed its smoke, ${OLD}, and restarted; it\nanswers again.`);
     expect(releases()).toEqual([SHA, "current", OLD]);
@@ -771,7 +774,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     mkdirSync(join(dir, "releases", SHA, "dist/client/assets"), { recursive: true });
     rmSync(join(dir, "releases/current"));
     symlinkSync(join(dir, "releases", SHA), join(dir, "releases/current"));
-    expect(go().status).toBe(1);
+    expect(go().status).toBe(REPORTED);
     expect(current()).toBe(join(dir, "releases", OLD));
     expect(readFileSync(join(dir, "state/good-releases"), "utf8")).toBe(`${OLD}\n`);
   });
@@ -792,7 +795,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     live(OLD, ["app-old.js"]);
     mkdirSync(join(dir, "releases", NEWER), { recursive: true });
     appendFileSync(join(dir, "state/good-releases"), `${NEWER}\n`);
-    expect(go().status).toBe(1);
+    expect(go().status).toBe(REPORTED);
     expect(current()).toBe(join(dir, "releases", OLD));
   });
 
@@ -802,12 +805,12 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     mkdirSync(join(dir, "releases", OLD), { recursive: true });
     writeFileSync(join(dir, "state/good-releases"), `${OLD}\n`);
     live(NEWER, ["app-new.js"]);
-    expect(go().status).toBe(1);
+    expect(go().status).toBe(REPORTED);
     expect(releases()).toEqual([NEWER, "current", OLD]);
   });
 
   it("removes a release whose gate failed", () => {
-    expect(deploy({ bun: '[ "$2" = test ] && exit 1; exit 0' })().status).toBe(1);
+    expect(deploy({ bun: '[ "$2" = test ] && exit 1; exit 0' })().status).toBe(REPORTED);
     expect(releases()).toEqual([]);
   });
 
@@ -834,7 +837,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
 
   it("marks the commit failed when the install fails twice, naming the step and both tries", () => {
     const go = deploy({ bun: failsFirst("install*", 2) });
-    expect(go().status).toBe(1);
+    expect(go().status).toBe(REPORTED);
     expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "install --frozen-lockfile --backend=copyfile"]);
     expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: bun install --frozen-lockfile --backend=copyfile (tried twice)");
     expect(log("alert")).toContain("The running site was not touched");
@@ -844,13 +847,13 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   });
 
   it("stops on a lint failure, as on any other gate step, before the tests (audit O-13b)", () => {
-    expect(deploy({ bun: '[ "$2" = lint ] && exit 1; exit 0' })().status).toBe(1);
+    expect(deploy({ bun: '[ "$2" = lint ] && exit 1; exit 0' })().status).toBe(REPORTED);
     expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run lint"]);
     expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: bun run lint\n");
   });
 
   it("does not run a failing typecheck or test a second time", () => {
-    expect(deploy({ bun: '[ "$2" = typecheck ] && exit 1; exit 0' })().status).toBe(1);
+    expect(deploy({ bun: '[ "$2" = typecheck ] && exit 1; exit 0' })().status).toBe(REPORTED);
     expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck"]);
     expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: bun run typecheck\n");
     expect(log("sleep")).toBe("");
@@ -858,7 +861,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
 
   it("emails the commit and the failing step once, then skips that commit", () => {
     const go = deploy({ bun: '[ "$2" = test ] && exit 1; exit 0' });
-    expect(go().status).toBe(1);
+    expect(go().status).toBe(REPORTED);
     const mail = log("alert");
     expect(mail).toContain("SUBJECT Deploy of 0123456 failed: bun run test");
     expect(mail).toContain(`https://github.com/teddyjubu/twc-natasa/commit/${SHA}`);
@@ -868,10 +871,33 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(log("systemctl")).toBe("");
   });
 
+  it("exits 1, not REPORTED, when its failure email did not go out, so the unit's own alert follows (audit O-10)", () => {
+    const go = deploy({ bun: '[ "$2" = test ] && exit 1; exit 0' });
+    fake("alert", "exit 1");
+    const r = go();
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain("the failure email did not go out");
+    expect(log("heartbeat")).toBe("");
+  });
+
+  it("pings the deploy's heartbeat after every run that ends on its own, failed and reported or not (audit O-10)", () => {
+    const go = deploy({ bun: '[ "$2" = test ] && exit 1; exit 0' });
+    expect(go().status).toBe(REPORTED);
+    expect(go().status).toBe(0);
+    expect(log("heartbeat")).toBe("ARGS deploy\nARGS deploy\n");
+  });
+
+  it("is watched by systemd for a run it could not report: OnFailure= to the alert unit, and exit 3 a success (audit O-10)", () => {
+    const unit = readFileSync(join(SCRIPTS, "twc-natasa-deploy.service"), "utf8");
+    expect(unit).toMatch(/^\[Unit\][^[]*^OnFailure=twc-natasa-alert@%n\.service$/m);
+    expect(unit).toMatch(/^\[Service\][^[]*^SuccessExitStatus=3$/m);
+    expect(readFileSync(join(SCRIPTS, "twc-natasa-deploy"), "utf8")).toContain("readonly REPORTED=3");
+  });
+
   it("emails once when git fetch keeps failing, and again only after it has worked", () => {
     let go = deploy({ git: '[ "$1" = fetch ] && exit 128; exit 0' });
-    expect(go().status).toBe(1);
-    expect(go().status).toBe(1);
+    expect(go().status).toBe(REPORTED);
+    expect(go().status).toBe(REPORTED);
     expect(log("alert").match(/^SUBJECT Deploys stopped: git fetch failed$/gm)).toHaveLength(1);
     go = deploy();
     writeFileSync(join(dir, "state/deployed-sha"), SHA);
@@ -881,8 +907,8 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
 
   it("emails once while the checkout has local changes", () => {
     const go = deploy({ git: '[ "$1" = status ] && echo " M server.mjs"; exit 0' });
-    expect(go().status).toBe(1);
-    expect(go().status).toBe(1);
+    expect(go().status).toBe(REPORTED);
+    expect(go().status).toBe(REPORTED);
     expect(log("alert").match(/^SUBJECT Deploys stopped: .* has local changes$/gm)).toHaveLength(1);
   });
 
@@ -893,6 +919,52 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(existsSync(join(dir, "state/fetch-failed"))).toBe(false);
     go();
     expect(log("alert").match(/^SUBJECT/gm)).toHaveLength(2);
+  });
+});
+
+describe("twc-natasa-heartbeat", { timeout: 30_000 }, () => {
+  const SECRET = "https://uptime.example.test/api/v1/heartbeat/s3cr3t";
+  const heartbeat = (job: string, file: string | null) => {
+    const env = join(dir, "heartbeats.env");
+    if (file !== null) writeFileSync(env, file);
+    return run("twc-natasa-heartbeat", [job], { TWC_HEARTBEATS_ENV: env, TWC_PATH: `${join(dir, "bin")}:/usr/bin:/bin` });
+  };
+
+  it("pings the job's URL with it only on curl's stdin, never on a command line", () => {
+    fake("curl", 'cat >> "$log"');
+    const r = heartbeat("deploy", `BACKUP_HEARTBEAT_URL=https://other.example.test/x\nDEPLOY_HEARTBEAT_URL=${SECRET}\n`);
+    expect(r.status, r.out).toBe(0);
+    const [args, ...config] = log("curl").split("\n");
+    expect(args).not.toContain("s3cr3t");
+    expect(config.join("\n")).toContain(`url = "${SECRET}"`);
+    expect(log("curl")).not.toContain("other.example.test");
+  });
+
+  it("pings nothing, and fails nothing, without the file, without the job's line, or with an empty one", () => {
+    fake("curl");
+    expect(heartbeat("deploy", null).status).toBe(0);
+    expect(heartbeat("deploy", `BACKUP_HEARTBEAT_URL=${SECRET}\n`).status).toBe(0);
+    expect(heartbeat("backup", "DEPLOY_HEARTBEAT_URL=\nBACKUP_HEARTBEAT_URL=\n").status).toBe(0);
+    expect(log("curl")).toBe("");
+  });
+
+  it("never fails its job: a ping that doesn't go through, or a value that isn't a plain https URL, is only logged", () => {
+    fake("curl", "cat > /dev/null; exit 7");
+    const failed = heartbeat("backup", `BACKUP_HEARTBEAT_URL=${SECRET}\n`);
+    expect(failed.status).toBe(0);
+    expect(failed.out).toContain("the backup ping did not go through");
+    expect(failed.out).not.toContain("s3cr3t");
+    rmSync(join(dir, "curl.log"));
+    for (const bad of ["http://uptime.example.test/x", 'https://a.test/"x', "https://a.test/x y"]) {
+      const r = heartbeat("deploy", `DEPLOY_HEARTBEAT_URL=${bad}\n`);
+      expect(r.status, bad).toBe(0);
+      expect(r.out, bad).toContain("not a plain https:// URL");
+    }
+    expect(log("curl")).toBe("");
+  });
+
+  it("refuses a job it doesn't know", () => {
+    expect(heartbeat("restore", null).status).toBe(2);
   });
 });
 
@@ -913,7 +985,8 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     writeFileSync(join(dir, "offsite.env"), "TWC_OFFSITE_BUCKET=bucket\n");
     writeFileSync(join(dir, "backup.key"), `${AGE_KEY}\n`);
     fakeAge();
-    return { backups, env: { TWC_DATA_DIR: data, TWC_BACKUPS: backups, TWC_OFFSITE_ENV: join(dir, "offsite.env"), TWC_BACKUP_KEY: join(dir, "backup.key") } };
+    fake("heartbeat");
+    return { backups, env: { TWC_DATA_DIR: data, TWC_BACKUPS: backups, TWC_OFFSITE_ENV: join(dir, "offsite.env"), TWC_BACKUP_KEY: join(dir, "backup.key"), TWC_HEARTBEAT: join(dir, "bin/heartbeat") } };
   };
 
   it("makes tonight's copies, then copies (never syncs) the last week off-site, encrypted", () => {
@@ -958,6 +1031,17 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     expect(statSync(`${db}.age`).ino).toBe(sealed);
     expect(log("age").match(/^ARGS -e/gm)).toHaveLength(3);
     expect(log("rclone").match(/^ARGS copy/gm)).toHaveLength(2);
+  });
+
+  it("pings the backup's heartbeat only after a whole backup (audit O-10)", () => {
+    fake("rclone");
+    fakeDocker();
+    const { env } = setup();
+    expect(run("twc-natasa-backup", [], env).status).toBe(0);
+    expect(log("heartbeat")).toBe("ARGS backup\n");
+    fake("rclone", "exit 7");
+    expect(run("twc-natasa-backup", [], env).status).not.toBe(0);
+    expect(log("heartbeat")).toBe("ARGS backup\n");
   });
 
   it("fails loudly, keeping the local copies, when the off-site copy fails or isn't set up", () => {

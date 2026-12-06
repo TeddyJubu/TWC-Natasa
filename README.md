@@ -1198,6 +1198,11 @@ from `app.env` as data. The token reaches `curl` on its stdin, never a command l
 - **A failed backup or off-site copy**: `OnFailure=twc-natasa-alert@%n.service` on `twc-natasa-backup.service`.
 - **A crash loop**: the same on `twc-natasa.service` (`twc-natasa.service.d/50-alert.conf`). The app restarts itself, so
   it fails only when systemd gives up on it: 5 starts within 5 minutes, set in that drop-in.
+- **A deploy run the script could not report** (audit O-10): `OnFailure=twc-natasa-alert@%n.service` on
+  `twc-natasa-deploy.service`, for a run killed at its 40-minute timeout or for memory, or broken before its own alert.
+  A failure the script has emailed exits 3, which the unit counts as a success (`SuccessExitStatus=3`), so it is never
+  mailed twice, and the 5-minute repeats of a fetch or local-changes streak stay one email. A failure whose own email
+  did not go out exits 1, and systemd's alert tries too.
 
 Install (as root, after this is deployed):
 
@@ -1219,6 +1224,43 @@ Check: the first prints `alert sent to N recipient(s)` and both emails arrive (t
 `systemctl show twc-natasa-deploy -p TimeoutStartUSec` gives `40min` (the deploy script's lock wait plus its gate need
 it: under the old 20 minutes systemd could kill a run before its alert); the next deploy's journal still ends with
 `deployed <sha>` (or `already deployed <sha>`).
+
+**The deploy's `OnFailure=`** (audit O-10; as root, after the release that brings it is deployed):
+
+1. Stop the timer so no run starts while its script is replaced, and wait until `systemctl is-active twc-natasa-deploy`
+   prints `inactive`: `systemctl stop twc-natasa-deploy.timer`. Then keep the unit and scripts as they are now:
+   `ts=$(date -u +%Y%m%dT%H%M%SZ); cp /etc/systemd/system/twc-natasa-deploy.service /etc/systemd/system/twc-natasa-deploy.service.before-o10-$ts; cp /usr/local/sbin/twc-natasa-deploy /usr/local/sbin/twc-natasa-deploy.before-o10-$ts; cp /usr/local/sbin/twc-natasa-backup /usr/local/sbin/twc-natasa-backup.before-o10-$ts`
+2. `cd /opt/twc-natasa && systemd-analyze verify deploy/twc-natasa/twc-natasa-deploy.service` (no output is good).
+3. `install -m 755 deploy/twc-natasa/twc-natasa-deploy deploy/twc-natasa/twc-natasa-backup deploy/twc-natasa/twc-natasa-heartbeat /usr/local/sbin/`
+4. `install -m 644 deploy/twc-natasa/twc-natasa-deploy.service /etc/systemd/system/ && systemctl daemon-reload && systemctl start twc-natasa-deploy.timer`
+5. Check: `systemctl show twc-natasa-deploy -p OnFailure -p SuccessExitStatus` names
+   `twc-natasa-alert@twc-natasa-deploy.service.service` and `3`; after the next timer run,
+   `journalctl -u twc-natasa-deploy -n 5` ends with `already deployed <sha>` and the unit is not failed
+   (`systemctl is-failed twc-natasa-deploy` prints `inactive`); `systemctl is-active twc-natasa-deploy.timer` prints
+   `active`; `twc-natasa-drift` reports nothing for these files.
+
+Undo: `systemctl stop twc-natasa-deploy.timer`, put the `.before-o10-$ts` copies back in place (`mv` each over the
+installed file), `systemctl daemon-reload && systemctl start twc-natasa-deploy.timer`.
+`twc-natasa-heartbeat` can stay: without `/etc/twc-natasa/heartbeats.env` it pings nothing.
+
+**Heartbeats** (audit O-10, after P-7; the outside monitor's account). The deploy pings `DEPLOY_HEARTBEAT_URL` at the end
+of every run that ends on its own (every 5 minutes, whether it deployed, had nothing to do or failed and emailed), and
+the backup pings `BACKUP_HEARTBEAT_URL` only after a whole backup. A missing ping is what the monitor alerts on: a timer
+that stopped, a run killed before its end, a night with no backup. `twc-natasa-heartbeat` reads the URLs as data from
+`/etc/twc-natasa/heartbeats.env` (`heartbeats.env.example`), hands each to `curl` on stdin, and never fails the job: no
+file or no line pings nothing.
+
+1. In the monitor, make two heartbeats: `TWC deploy`, expected every 5 minutes with a 60-minute grace (a deploy can hold
+   the run for up to 40 minutes), and `TWC backup`, expected every day with a 3-hour grace (it starts at 04:15 UTC).
+   Each gives a URL with its secret in it.
+2. On the server, as root: `install -m 600 -o root -g root /dev/null /etc/twc-natasa/heartbeats.env`, then write the two
+   lines into it with an editor (never `echo` the URL on a command line): `DEPLOY_HEARTBEAT_URL=https://…` and
+   `BACKUP_HEARTBEAT_URL=https://…`.
+3. Check: `twc-natasa-heartbeat deploy; twc-natasa-heartbeat backup` print nothing and both heartbeats show up in the
+   monitor; within 10 minutes the deploy's shows a ping from its timer.
+
+Undo: `rm /etc/twc-natasa/heartbeats.env` (nothing pings, nothing fails), then pause or delete the two heartbeats in the
+monitor.
 
 **Uptime monitor** (the owner's account; nothing on the VPS). UptimeRobot's free plan: it checks every 5 minutes from
 outside, through Cloudflare like a visitor, so it also catches DNS, Cloudflare and Caddy failures. Cloudflare's own
