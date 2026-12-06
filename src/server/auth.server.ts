@@ -3,6 +3,7 @@
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
+import { twoFactor } from "better-auth/plugins";
 import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
 import { afterAccountDelete, beforeAccountDelete, hasPassword } from "./account-delete";
 import { getDb, type DB } from "./db";
@@ -54,6 +55,9 @@ const signInEmail = (body: unknown) => {
   const email = (body as { email?: unknown } | null)?.email;
   return typeof email === "string" ? email.slice(0, 320) : "";
 };
+
+/** The endpoints that make a session by passing a second factor: at sign-in, and on turning it on (verify-totp). */
+const SECOND_FACTOR_PATHS = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
 
 export function createAuth(db: DB) {
   const base = appUrl();
@@ -123,6 +127,11 @@ export function createAuth(db: DB) {
         await beforeVerification(db, (hash, typed) => password.verify({ hash, password: typed }), user);
       },
     },
+    // A second factor (audit A-23): TOTP from an authenticator app, with backup codes. Required for admin tools
+    // (guard.ts); any account may turn it on. The plugin asks for it on password sign-ins only, so a session is marked
+    // by how it was made (databaseHooks), and a Google sign-in is never an admin's.
+    plugins: [twoFactor({ issuer: "The Women’s Collective" })],
+    session: { additionalFields: { secondFactor: { type: "boolean", required: false, defaultValue: false, input: false } } },
     socialProviders: googleId && googleSecret ? { google: { clientId: googleId, clientSecret: googleSecret } } : {},
     // No change-email (Better Auth's `changeEmail` stays off): an address is how the club links her applications, an
     // imported member's record (claimed and approved on verification, 0004), her Cal RSVPs and waitlist places and the
@@ -146,7 +155,11 @@ export function createAuth(db: DB) {
       // A confirmation's session is refused if a reset changed the password after it was checked (confirm-email.ts).
       session: {
         create: {
-          before: async (session) => assertStillProven(db, session.userId),
+          // Marked only when made by passing a second factor, at sign-in or on turning it on (guard.ts sessionActor).
+          before: async (session, endpoint) => {
+            assertStillProven(db, session.userId);
+            return { data: { ...session, secondFactor: SECOND_FACTOR_PATHS.has(endpoint?.path ?? "") } };
+          },
           after: async (session) => claimAtSignIn(db, session.userId),
         },
       },
@@ -162,6 +175,15 @@ export function createAuth(db: DB) {
         if (ctx.path === "/verify-email" && !confirming()) {
           const token = (ctx.query as { token?: unknown } | undefined)?.token;
           throw ctx.redirect(confirmPage(typeof token === "string" ? token : ""));
+        }
+        // Once her second factor is on, only a session that passed it may read or change it: a Google sign-in, or a
+        // session from before, could otherwise read the authenticator's secret or put in one of its own.
+        if (ctx.path.startsWith("/two-factor/") && !SECOND_FACTOR_PATHS.has(ctx.path)) {
+          const session = await getSessionFromCtx(ctx);
+          const proven = (session?.session as { secondFactor?: unknown } | undefined)?.secondFactor;
+          if (session?.user && (session.user as { twoFactorEnabled?: unknown }).twoFactorEnabled && proven !== true && proven !== 1) {
+            throw new APIError("FORBIDDEN", { code: "SECOND_FACTOR_REQUIRED", message: "Sign in again with your authenticator code to change two-step sign-in." });
+          }
         }
         if (ctx.path !== "/delete-user") return;
         const body = (ctx.body ?? {}) as { password?: unknown; token?: unknown };
