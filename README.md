@@ -756,6 +756,18 @@ create a listed test event and event type, then
 `E2E_SANDBOX_CAL=yes E2E_ATTENDEE_EMAIL=… E2E_BASE_URL=… E2E_PIN_COOKIE=… E2E_EVENT_SLUG=… E2E_EVENT_TITLE=… E2E_TYPE_SLUG=… E2E_TYPE_TITLE=… bun run test:e2e`.
 It skips itself for any `thewomenscollective.club` site or attendee. Remove the test data afterward.
 
+### Cal contract
+
+`bun run test:cal-contract` (`cal-contract/`) runs the app's own Cal code against a sandbox Cal, with nothing stubbed: it
+saves a public event, reads it back and lists it, RSVPs to it, lists the RSVP, reads an unknown event as not found, reads
+the event types, and cancels the event. The unit tests fake Cal's answers; this is what checks that the fork still gives
+them, so it is run against each release of the fork before that release replaces the live Cal (audit O-17). It needs the
+sandbox's `CAL_CONTRACT_API_URL` (Cal's API origin, without `/v2`), `CAL_CONTRACT_WEB_URL` (its web, for RSVPs) and
+`CAL_CONTRACT_API_KEY`, and skips itself without them. It refuses any `thewomenscollective.club` host and the live Cal's
+gateway ports (`172.18.0.1:3180`, `:3181`), since it writes events and RSVPs and Cal emails its host for each
+(`cal-contract/target.ts`, tested in `src/app/cal-contract-target.test.ts`). The sandbox itself, and the step that runs
+the suite in "Redeploy Cal" above, come in a later change.
+
 ### Members' calendar feed
 
 On `/account` (the Members' calendar card) and `/calendar`, an approved member or admin can "Subscribe to the members'
