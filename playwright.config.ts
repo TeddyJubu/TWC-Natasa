@@ -1,4 +1,5 @@
-// The one Cal happy path (e2e/cal.spec.ts), run by hand against a deployed site. It uses the installed Chrome.
+// The Cal happy path (e2e/cal.spec.ts), run by hand against a deployed site, and the early-click check
+// (e2e/early-click.spec.ts), against the build or a deployment. It uses the installed Chrome.
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({

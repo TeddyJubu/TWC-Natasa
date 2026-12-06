@@ -779,6 +779,11 @@ create a listed test event and event type, then
 `E2E_SANDBOX_CAL=yes E2E_ATTENDEE_EMAIL=… E2E_BASE_URL=… E2E_PIN_COOKIE=… E2E_EVENT_SLUG=… E2E_EVENT_TITLE=… E2E_TYPE_SLUG=… E2E_TYPE_TITLE=… bun run test:e2e`.
 It skips itself for any `thewomenscollective.club` site or attendee. Remove the test data afterward.
 
+`bun run test:e2e` also runs `e2e/early-click.spec.ts`, which needs nothing set: after `bun run build` it starts the build
+itself and clicks header links with real mouse input 0, 100 and 300 ms after each page's `load` event, counted from when it has
+read the page's heading and found the link (a few milliseconds), so it covers TWCN-8's dead early click from ~0.3 s down.
+With `E2E_BASE_URL` (and `E2E_PIN_COOKIE` behind the PIN) it clicks on that deployment instead, sending nothing.
+
 ### Public calendar feed
 
 `/events` offers "Subscribe to our calendar": Google (`calendar/render?cid=<webcal>`) and Apple or Outlook (`webcal://`)

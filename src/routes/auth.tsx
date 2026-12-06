@@ -85,6 +85,17 @@ function AuthPage() {
     noticeRef.current?.focus({ preventScroll: true });
     noticeRef.current?.scrollIntoView?.({ block: "center" });
   }, [sentCount]);
+  // Bumped by each failure, so focus moves to its message: the submit button she pressed was disabled while it was out,
+  // which drops focus to the page, and the same words twice still need announcing where she is.
+  const [failures, setFailures] = React.useState(0);
+  const errorRef = React.useRef<HTMLParagraphElement>(null);
+  const fail = (text: string) => {
+    setError(text);
+    setFailures((n) => n + 1);
+  };
+  React.useEffect(() => {
+    if (failures) errorRef.current?.focus({ preventScroll: true });
+  }, [failures]);
   const setMode = (next: Mode) => {
     setModeState(next);
     setError(null);
@@ -124,8 +135,8 @@ function AuthPage() {
     setBusy(true); setError(null); setNotice(null);
     if (mode === "signin") {
       const { error } = await authCall((auth) => auth.signIn.email({ email, password }));
-      if (unreachable(error)) setError(UNREACHABLE_TEXT);
-      else if (error) setError(SIGN_IN_FAILED);
+      if (unreachable(error)) fail(UNREACHABLE_TEXT);
+      else if (error) fail(SIGN_IN_FAILED);
       else {
         emitAuthEvent("SIGNED_IN");
         navigate({ to: "/account" });
@@ -134,19 +145,19 @@ function AuthPage() {
       // The emailed link lands on /verified whatever this says (auth.server.ts); kept in step for clarity.
       const { error } = await authCall((auth) => auth.signUp.email({ email, password, name: String(f.get("name") ?? ""), callbackURL: "/verified" }));
       // An existing email gets the same notice as a new one: no account disclosure.
-      if (unreachable(error)) setError(UNREACHABLE_TEXT);
+      if (unreachable(error)) fail(UNREACHABLE_TEXT);
       else if (!error || ALREADY_EXISTS.includes(error.code ?? "")) {
         setSignedUp(email);
         sent(SIGNUP_SENT);
       }
-      else if (PASSWORD_RULES.includes(error.code ?? "")) setError(error.message ?? "Please choose a password of 8 to 128 characters."); // the password rule, nothing about the email
-      else setError("We couldn’t create your account right now. Please try again in a minute.");
+      else if (PASSWORD_RULES.includes(error.code ?? "")) fail(error.message ?? "Please choose a password of 8 to 128 characters."); // the password rule, nothing about the email
+      else fail("We couldn’t create your account right now. Please try again in a minute.");
     } else {
       const { error } = await authCall((auth) => auth.requestPasswordReset({ email, redirectTo: "/reset-password" }));
       // Rate limits are per address, so reporting one would confirm the account exists.
-      if (unreachable(error)) setError(UNREACHABLE_TEXT);
+      if (unreachable(error)) fail(UNREACHABLE_TEXT);
       else if (!error || error.status === 429) sent(RESET_SENT);
-      else setError("We couldn’t send a link right now. Please try again in a minute.");
+      else fail("We couldn’t send a link right now. Please try again in a minute.");
     }
     setBusy(false);
   }
@@ -157,17 +168,17 @@ function AuthPage() {
     if (!signedUp) return;
     setBusy(true); setError(null);
     const { error } = await authCall((auth) => auth.sendVerificationEmail({ email: signedUp, callbackURL: "/verified" }));
-    if (unreachable(error)) setError(UNREACHABLE_TEXT);
+    if (unreachable(error)) fail(UNREACHABLE_TEXT);
     else if (!error || error.status === 429) sent(SIGNUP_RESENT);
-    else setError("We couldn’t send a link right now. Please try again in a minute.");
+    else fail("We couldn’t send a link right now. Please try again in a minute.");
     setBusy(false);
   }
 
   async function google() {
     setError(null);
     const { error } = await authCall((auth) => auth.signIn.social({ provider: "google", callbackURL: "/account", errorCallbackURL: "/auth" }));
-    if (unreachable(error)) setError(UNREACHABLE_TEXT);
-    else if (error) setError("Google sign-in didn’t work. Please try again.");
+    if (unreachable(error)) fail(UNREACHABLE_TEXT);
+    else if (error) fail("Google sign-in didn’t work. Please try again.");
   }
 
   const copy = COPY[mode];
@@ -228,7 +239,7 @@ function AuthPage() {
                 )}
               </>
             )}
-            {error && <p id="auth-error" role="alert" className={authAlert}>{error}</p>}
+            {error && <p ref={errorRef} id="auth-error" role="alert" tabIndex={-1} className={cn(authAlert, "outline-none")}>{error}</p>}
             {notice && (
               <div ref={noticeRef} tabIndex={-1} role="status" className="twc-notice twc-notice--mint scroll-mt-6 outline-none">
                 <h2 className="twc-notice__title">{notice.title}</h2>

@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Badge, Heading, SectionHeader, Stat, Statement, Text } from "@/index";
 import { Shell } from "@/showcase/Shell";
-import { previewOnly } from "@/showcase/preview-only";
+import { previewHead, previewOnly } from "@/showcase/preview-only";
 
 export const Route = createFileRoute("/typography")({
   beforeLoad: () => previewOnly(),
-  head: () => ({
-    meta: [
+  head: () =>
+    previewHead([
       { title: "Typography — The Women’s Collective Design System" },
       { name: "robots", content: "noindex" },
       { name: "description", content: "Archivo and The Women’s Collective type scale." },
@@ -14,8 +14,7 @@ export const Route = createFileRoute("/typography")({
       { property: "og:description", content: "Elegant serif display with a clean sans for body." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+    ]),
   component: Typography,
 });
 

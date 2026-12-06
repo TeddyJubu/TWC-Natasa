@@ -172,7 +172,9 @@ describe("the built server", () => {
       const response = await request(server, path);
       expect(response.status, path).toBe(404);
       expectSecurityHeaders(response);
-      expect(await response.text(), path).not.toContain("Application form specimen");
+      const html = await response.text();
+      expect(html, path).not.toContain("Application form specimen");
+      expect(html.match(/<title>([^<]*)<\/title>/)?.[1], path).toBe("Page not found — The Women’s Collective");
     }
   });
 
