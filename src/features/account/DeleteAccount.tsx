@@ -19,8 +19,9 @@ const GENERIC = "We couldn’t delete your account right now. Please try again i
 
 /**
  * "Delete my account" at the foot of Account settings: a confirm step, then her password (a Google-only account
- * has none, so Better Auth wants a sign-in from the last day instead). The server refuses admins and deletes her
- * profile, applications, imported record and upload folders with the account (src/server/account-delete.ts).
+ * has none, so Better Auth wants a sign-in from the last day instead). The server refuses admins and erases
+ * everything the app keeps about her (`erasePerson`, src/server/erase-person.ts); the second paragraph names what
+ * outlasts it (audit A-22).
  */
 export function DeleteAccount() {
   const admin = useQuery(viewerQuery).data?.admin === true;
@@ -96,8 +97,16 @@ export function DeleteAccount() {
     <form onSubmit={submit} aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-air-line py-4">
       <h3 ref={heading} id={headingId} tabIndex={-1} className="air-lbl mb-0 outline-none">Delete your account?</h3>
       <p className="text-[14px]/[1.5] text-ink">
-        This deletes your account, your profile and card, your portrait and logo, your newsfeed posts, loves and replies,
-        your membership applications and any record imported from the old site, for good. It can’t be undone.
+        This deletes your account and everything we keep about you here, for good: your profile and card, your portrait
+        and logo, your newsfeed posts, loves and replies, your RSVPs and waitlist places, your membership applications,
+        any record imported from the old site, and the messages and form answers sent with your email address. It can’t
+        be undone.
+      </p>
+      <p className="text-[13px]/[1.5] text-app-muted">
+        Some copies outlast it: our backups keep them for up to 30 days, the admins’ assistant’s conversations end within
+        30 days, our events system, Cal, keeps its record of the events you signed up for, and the admins’ log of their
+        own actions keeps an id, never your name or address. The newsletter is separate: unsubscribe with the link in
+        any issue.
       </p>
       {hasPassword ? (
         <div className="flex flex-col gap-1.5">
