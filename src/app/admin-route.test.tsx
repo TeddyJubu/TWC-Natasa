@@ -87,7 +87,7 @@ vi.mock("@/app/layout/confirm", async (orig) => ({
 }));
 
 describe("_admin guard", () => {
-  const beforeLoad = () => (GuardRoute.options.beforeLoad as (ctx: unknown) => Promise<unknown>)({ context: { queryClient: new QueryClient({ defaultOptions: queryDefaults }) } });
+  const beforeLoad = () => (GuardRoute.options.beforeLoad as (ctx: unknown) => Promise<unknown>)({ context: { queryClient: new QueryClient({ defaultOptions: { queries: { ...queryDefaults.queries, retryDelay: 0 } } }) } });
   const redirectsToAccount = async () => {
     const thrown = await beforeLoad().then(() => null, (e: unknown) => e);
     expect(isRedirect(thrown)).toBe(true);
