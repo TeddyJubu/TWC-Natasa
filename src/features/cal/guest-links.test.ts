@@ -57,8 +57,11 @@ describe("a guest's RSVP link", () => {
     const db = openDb(":memory:");
     const first = mintGuestLink(db, "evt1", undefined, "vi@x.test", T0 + HOUR, T0);
     const second = mintGuestLink(db, "evt1", undefined, "vi@x.test", T0 + HOUR, T0);
-    const stamp = useGuestLink(db, guestLink(db, second, T0)!, T0 + 1)!;
-    releaseGuestLink(db, guestLink(db, second, T0) ?? { id: 0, event_uid: "evt1", business: null, email: "vi@x.test" }, stamp);
+    const link = guestLink(db, second, T0)!;
+    const stamp = useGuestLink(db, link, T0 + 1)!;
+    expect(guestLink(db, first, T0 + 2)).toBeUndefined();
+    expect(guestLink(db, second, T0 + 2)).toBeUndefined();
+    releaseGuestLink(db, link, stamp);
     expect(guestLink(db, first, T0 + 2)).toBeDefined();
     expect(guestLink(db, second, T0 + 2)).toBeDefined();
   });

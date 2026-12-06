@@ -97,7 +97,8 @@ export type OwnerRsvp = {
 };
 /** What a guest's own link (`/rsvp`, task E-15b) shows: the event, her answer, and how to join while she is coming. */
 export type GuestRsvpView = {
-  event: CalEvent; business: string | null; rsvp: { name: string; email: string; status: RsvpStatus; plusOnes: number } | null; joinDetails: string | null;
+  /** `membersOnly`: its page opens only for signed-in members, so it isn't linked here. */
+  event: CalEvent; business: string | null; membersOnly: boolean; rsvp: { name: string; email: string; status: RsvpStatus; plusOnes: number } | null; joinDetails: string | null;
 };
 /** `emailed`: a confirmation with her own link is on its way (task E-15b); `joining`: it says how to join. */
 export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; emailed?: boolean; joining?: boolean };

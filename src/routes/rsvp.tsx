@@ -114,7 +114,7 @@ function GuestRsvpPage() {
             <p>{state.emailed ? "We’ve emailed you a confirmation with a new link; this one is used." : "Your answer is saved. This link is used."}</p>
           </div>
         )}
-        {view && (
+        {view && !view.membersOnly && (
           <Link to="/events/$slug" params={{ slug: view.event.slug }} search={view.business ? { business: view.business } : undefined} className="twc-link w-fit">
             See the event
           </Link>

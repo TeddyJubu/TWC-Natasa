@@ -1401,7 +1401,7 @@ async function confirmGuest(
   const facts = factsOf(event, eventPlaces(db).get(uid));
   tx(db, () => {
     const token = mintGuestLink(db, uid, business, who.email, Date.parse(event.endTime));
-    enqueueAll(db, [rsvpMail(facts, { name: who.name, email: who.email.trim().toLowerCase() }, who.status, manageUrl(token), business)], moveTopic(uid));
+    enqueueAll(db, [rsvpMail(facts, { name: who.name, email: who.email.trim().toLowerCase() }, who.status, manageUrl(token), { business, membersOnly: membersOnlyUids(db).has(uid) })], moveTopic(uid));
   });
   return { emailed: true, joining: who.status !== "NOT_GOING" && !!facts.joinDetails?.trim() };
 }
@@ -1426,6 +1426,7 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
     const business = link.business ?? undefined;
     // The link is her standing: a members-only event an admin added her to opens too, a draft never does.
     if (draftUids(db).has(uid)) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
+    takenHere(db, uid);
     const acc = account(business);
     const [event, rsvps] = await Promise.all([
       call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }),
@@ -1439,6 +1440,7 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
       const coming = !!mine && mine.status !== "NOT_GOING" && event.status === "SCHEDULED";
       return {
         event: toPublicEvent(event, acc.name, outsideRsvps(db).get(uid), false, eventPlaces(db).get(uid)), business: link.business,
+        membersOnly: membersOnlyUids(db).has(uid),
         rsvp: mine ? { name: mine.name, email: link.email, status: mine.status, plusOnes: mine.plusOnes ?? 0 } : null,
         joinDetails: coming ? eventPlace(event, eventPlaces(db).get(uid)).joinDetails : null,
       } satisfies GuestRsvpView;

@@ -19,7 +19,7 @@ const event: CalEvent = {
   timeZone: "America/New_York", location: "Online", mode: "online", capacity: 10, status: "SCHEDULED", host: { name: "Host", username: "twc" },
   goingCount: 1, maybeCount: 0, spotsLeft: 9, attendees: [],
 };
-const view = (over: Partial<GuestRsvpView> = {}): GuestRsvpView => ({ event, business: null, rsvp: { name: "Vi", email: "vi@x.test", status: "GOING", plusOnes: 0 }, joinDetails: ZOOM, ...over });
+const view = (over: Partial<GuestRsvpView> = {}): GuestRsvpView => ({ event, business: null, membersOnly: false, rsvp: { name: "Vi", email: "vi@x.test", status: "GOING", plusOnes: 0 }, joinDetails: ZOOM, ...over });
 const answer = (status: number, body: object) => fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
 const sent = (n: number) => ({ url: fetchMock.mock.calls[n][0], body: JSON.parse(fetchMock.mock.calls[n][1].body as string) });
 const meta = () => (Route.options.head as unknown as () => { meta: Record<string, string>[] })().meta;
@@ -72,6 +72,24 @@ describe("/rsvp", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
     await screen.findByText(/this one is used/);
     expect(JSON.parse(window.localStorage.getItem("twc-rsvp-last:evt1")!)).toEqual({ email: "vi@x.test", name: "Vi", status: "MAYBE", plusOnes: 0 });
+    cleanup();
+    // Another guest's answer kept on this device stays as it was.
+    const theirs = { email: "rosa@x.test", name: "Rosa", status: "GOING", plusOnes: 1 };
+    window.localStorage.setItem("twc-rsvp-last:evt1", JSON.stringify(theirs));
+    answer(200, view());
+    answer(200, { status: "NOT_GOING", emailed: true });
+    renderWithQueries(<Page />);
+    fireEvent.click(await screen.findByRole("radio", { name: "Can’t go" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    await screen.findByText(/this one is used/);
+    expect(JSON.parse(window.localStorage.getItem("twc-rsvp-last:evt1")!)).toEqual(theirs);
+  });
+
+  it("doesn't link a members-only event's page, which a guest can't open", async () => {
+    answer(200, view({ membersOnly: true }));
+    renderWithQueries(<Page />);
+    await screen.findByText("You’re going.");
+    expect(screen.queryByRole("link", { name: "See the event" })).toBeNull();
   });
 
   it("links the event on the calendar she answered on", async () => {

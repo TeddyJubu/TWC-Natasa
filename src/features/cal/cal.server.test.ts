@@ -914,7 +914,13 @@ describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer
     expect(mails()).toHaveLength(before);
     setDraft(db, "call", false);
     setMembersOnly(db, "call", true);
-    expect((await manage({ token })).body).toMatchObject({ rsvp: { status: "GOING" }, joinDetails: ZOOM });
+    expect((await manage({ token })).body).toMatchObject({ membersOnly: true, rsvp: { status: "GOING" }, joinDetails: ZOOM });
+  });
+
+  it("opens nothing once the event's RSVPs have moved to Partiful or Luma, as every other RSVP path refuses", async () => {
+    const token = await answered();
+    setOutsideRsvp(db, "call", { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null });
+    expect(await manage({ token })).toMatchObject({ status: 409, body: { code: "RSVP_ELSEWHERE" } });
   });
 
   it("emails her link again to an address that has answered, and says the same to one that hasn't", async () => {
