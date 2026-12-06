@@ -88,8 +88,10 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
   React.useEffect(() => {
     if (state !== "set-up") return;
     let active = true;
+    // A lookup that fails assumes a password, as Change password does: Set up stays offered, and the server refuses
+    // a wrong or missing one with its own words.
     void authCall((auth) => auth.listAccounts()).then(({ data }) => {
-      if (active && data) setHasPassword(data.some((a: { providerId: string }) => a.providerId === "credential"));
+      if (active) setHasPassword(data ? data.some((a: { providerId: string }) => a.providerId === "credential") : true);
     });
     return () => { active = false; };
   }, [state]);

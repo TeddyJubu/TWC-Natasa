@@ -67,6 +67,12 @@ describe("TwoStepSettings", () => {
     expect(await screen.findByRole("button", { name: /set up/i })).toBeTruthy();
   });
 
+  it("a failed account lookup still offers Set up", async () => {
+    auth.listAccounts.mockResolvedValue({ data: null, error: { status: 500 } });
+    render(<TwoStepSettings state="set-up" onSignOut={() => {}} />);
+    expect(await screen.findByRole("button", { name: /set up/i })).toBeTruthy();
+  });
+
   it("a Google-only admin gets the email that gives her a password, from the row itself (/auth sends a signed-in visitor on)", async () => {
     auth.listAccounts.mockResolvedValue({ data: [{ providerId: "google" }], error: null });
     auth.requestPasswordReset.mockResolvedValue({ data: { status: true }, error: null });
