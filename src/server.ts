@@ -6,6 +6,7 @@ import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 import { startOutbox } from "@/server/outbox";
 import { startUnverifiedPurge } from "@/server/purge-unverified";
+import { startWaitlistPurge } from "@/features/cal/cal.server";
 
 // Also in front of everything: the assistant's tools route answers this machine only.
 export { hostOnly } from "@/server/host-only";
@@ -22,5 +23,7 @@ checkDemoBeforeLaunch(getDb());
 startOutbox(getDb());
 // Accounts never confirmed are removed after 30 days, at start and daily (audit A-09, question 36).
 startUnverifiedPurge(getDb());
+// Waitlists go 30 days after their event (audit A-22, task E-18, question 36).
+startWaitlistPurge(getDb());
 
 export default createServerEntry({ fetch: (request) => handler.fetch(request) });
