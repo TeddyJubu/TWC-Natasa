@@ -382,7 +382,7 @@ describe("unsaved changes (audit A-48)", () => {
     await waitFor(() => expect(unsaved()).toBe(false));
   });
 
-  it("are not what the form follows by itself: Publish above it changes nothing to ask about", () => {
+  it("stay clean when the page changes the event's visibility (Publish above the form)", () => {
     list.mockResolvedValue({ events: [], total: 0, categories: [] });
     function Reload() {
       const [visibility, setVisibility] = React.useState<EventVisibility>("public");
@@ -390,6 +390,34 @@ describe("unsaved changes (audit A-48)", () => {
     }
     renderWithQueries(<Reload />);
     fireEvent.click(screen.getByRole("button", { name: "reload" }));
+    expect(unsaved()).toBe(false);
+  });
+
+  it("stay guarded when the admin types while a save is on its way", async () => {
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    let answer!: (value: AdminCalEvent) => void;
+    save.mockReturnValue(new Promise<AdminCalEvent>((r) => { answer = r; }));
+    renderWithQueries(<EventEditorForm event={event} />);
+    fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Coffee Club" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: "The bakery" } });
+    answer({ ...event, title: "Coffee Club", version: 4 });
+    await waitFor(() => expect(screen.getByText("Saved")).toBeTruthy());
+    expect(unsaved()).toBe(true);
+  });
+
+  it("are dropped with the draft when the admin loads the latest copy", async () => {
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    function Reload() {
+      const [current, setCurrent] = React.useState(event);
+      return <><button type="button" onClick={() => setCurrent({ ...event, title: "Renamed in Cal", version: 4 })}>reload</button><EventEditorForm event={current} /></>;
+    }
+    renderWithQueries(<Reload />);
+    fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: "The bakery" } });
+    expect(unsaved()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "reload" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Load the latest" }));
     expect(unsaved()).toBe(false);
   });
 });

@@ -1202,9 +1202,9 @@ describe("/admin", () => {
       cleanup();
 
       renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "questions");
-      expect(unsaved("this form’s questions")).toBe(false);
+      expect(unsaved("this form’s name, intro, questions and thank-you")).toBe(false);
       fireEvent.change(within(screen.getByRole("form", { name: "Questions" })).getAllByLabelText("Question")[0], { target: { value: "Full name" } });
-      expect(unsaved("this form’s questions")).toBe(true);
+      expect(unsaved("this form’s name, intro, questions and thank-you")).toBe(true);
     });
 
     it("your own form: saving questions after closing it keeps it closed (the editor never owns open/closed)", async () => {

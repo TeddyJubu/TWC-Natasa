@@ -63,7 +63,7 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed
   const qs = values.questions;
 
   // Leaving the page with unsaved words asks first: another page in the shell's dialog, the tab in the browser's.
-  useUnsavedGuard(dirty, "this form’s questions");
+  useUnsavedGuard(dirty, "this form’s name, intro, questions and thank-you");
 
   // A newly added question or choice gets focus.
   React.useEffect(() => {

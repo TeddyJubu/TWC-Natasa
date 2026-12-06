@@ -31,7 +31,7 @@ describe("useUnsavedGuard", () => {
     await expect(blocker.opts!.shouldBlockFn(away)).resolves.toBe(false);
   });
 
-  it("never asks for a move that keeps the page (its own tabs, search or hash)", async () => {
+  it("never asks for a move that keeps the pathname (a page's own tabs, search or hash change only those)", async () => {
     renderHook(() => useUnsavedGuard(true, "this event"));
     await expect(blocker.opts!.shouldBlockFn({ current: away.current, next: away.current })).resolves.toBe(false);
     expect(ask).not.toHaveBeenCalled();

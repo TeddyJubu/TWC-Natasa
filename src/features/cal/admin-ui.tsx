@@ -241,8 +241,11 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const zones = React.useMemo(() => timeZones(d.timeZone), [d.timeZone]);
   // Edited since it opened, was saved or took the latest copy: what the admin typed, not what the form follows by itself.
+  // Counted, so a save clears it only when nothing was typed while it was on its way (that typing is still unsaved).
   const [edited, setEdited] = React.useState(false);
-  const set = <K extends keyof typeof d>(key: K, value: (typeof d)[K]) => { setEdited(true); setD((v) => ({ ...v, [key]: value })); };
+  const edits = React.useRef(0);
+  const sentAt = React.useRef(0);
+  const set = <K extends keyof typeof d>(key: K, value: (typeof d)[K]) => { edits.current += 1; setEdited(true); setD((v) => ({ ...v, [key]: value })); };
   // Publish, above this form, changes who can see it: follow it, or the next save here would change it back.
   const current = event?.visibility;
   React.useEffect(() => { if (current) setD((v) => ({ ...v, visibility: current })); }, [current]);
@@ -257,13 +260,14 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     onSuccess: async (saved) => {
       // First, so the list that comes back next is the copy these fields are now from.
       if (event) setBase(saved);
-      setEdited(false);
+      const caughtUp = edits.current === sentAt.current;
+      if (caughtUp) setEdited(false);
       await invalidateCal(queryClient);
       // What was kept: a pasted link loses its query, and a web address is tidied (or stays, when left blank).
       if (event) setD((v) => ({ ...v, slug: saved.slug, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
       toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved");
       // Saved: the new event's page is where its details are now, so nothing is left to ask about.
-      if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid }, ignoreBlocker: true });
+      if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid }, ignoreBlocker: caughtUp });
     },
     onError: () => invalidateCal(queryClient), // it may already be closed here, or have changed: show it as it is now
   });
@@ -299,6 +303,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     const checked = checkEvent(raw);
     if (!checked.ok) return setErrors(checked.errors);
     setErrors({});
+    sentAt.current = edits.current;
     return save.mutate(checked.value);
   };
   const text = (key: "title" | "slug" | "coverImageUrl" | "location" | "rsvpUrl" | "lumaId", label: string, hint?: string, required?: boolean) => (
