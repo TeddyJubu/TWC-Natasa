@@ -92,7 +92,10 @@ function connect(): Connection {
     if (CAL_ACCOUNTS) {
       for (const [name, entry] of Object.entries(JSON.parse(CAL_ACCOUNTS) as Record<string, { webUrl?: string }>)) webUrls[name] = entry.webUrl ?? CAL_WEB_URL;
     }
-    connection = { env, value: clientFromEnv(process.env), webUrls };
+    // An empty CAL_ACCOUNTS (a blank line in app.env) is no accounts: the library would read it as JSON and refuse it.
+    const settings = { ...process.env };
+    if (!CAL_ACCOUNTS) delete settings.CAL_ACCOUNTS;
+    connection = { env, value: clientFromEnv(settings), webUrls };
     return connection;
   } catch {
     console.error("[cal] invalid Cal configuration");

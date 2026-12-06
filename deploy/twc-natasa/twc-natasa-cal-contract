@@ -28,6 +28,11 @@ work=
 # Removes the sandbox, its volume, its .env and the clone; a sandbox left standing fails the run, whatever the suite said.
 cleanup() {
   local status=$?
+  # A failed run leaves no sandbox to read afterwards, so what Cal said goes out first.
+  if (( status != 0 )) && [[ -f $SANDBOX/.env ]]; then
+    echo "--- the sandbox's last 200 lines from api and web ---" >&2
+    compose logs --no-color --tail=200 api web >&2 || true
+  fi
   if ! compose down -v --remove-orphans >/dev/null 2>&1; then
     echo "could not remove the sandbox: docker compose -p cal-sandbox -f $SANDBOX/compose.yaml down -v" >&2
     status=1

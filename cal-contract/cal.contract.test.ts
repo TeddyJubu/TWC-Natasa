@@ -34,6 +34,26 @@ describe.skipIf("skip" in target)(`the Cal contract${"skip" in target ? ` (${tar
     vi.stubEnv("CAL_WEB_URL", target.webUrl);
     vi.stubEnv("CAL_WEB_PRIVATE_URL", target.webUrl);
     vi.stubEnv("CAL_ACCOUNTS", "");
+    // The app's errors name no status, so the first answer that isn't OK is printed whole: what the fork said, and why.
+    const realFetch = globalThis.fetch;
+    let told = false;
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const what = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : String(input)).pathname}`;
+      try {
+        const res = await realFetch(input, init);
+        if (!res.ok && !told) {
+          told = true;
+          console.error(`[contract] first answer that isn't OK: ${what} -> ${res.status}\n${(await res.clone().text()).slice(0, 2000)}`);
+        }
+        return res;
+      } catch (error) {
+        if (!told) {
+          told = true;
+          console.error(`[contract] first call that failed: ${what} -> ${error instanceof Error ? error.message : String(error)}`);
+        }
+        throw error;
+      }
+    });
     clearCalCache();
     db = openDb(":memory:");
     const now = new Date().toISOString();
@@ -44,6 +64,7 @@ describe.skipIf("skip" in target)(`the Cal contract${"skip" in target ? ` (${tar
   afterAll(async () => {
     if (uid) await cancelAdminEvent(admin(), { uid }).catch(() => undefined);
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     clearCalCache();
   });
 

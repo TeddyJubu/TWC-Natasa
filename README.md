@@ -816,9 +816,10 @@ Installing it (once, as root):
 2. **A first run on the live tag.** `twc-natasa-cal-contract "$(sed -n 's/^CAL_IMAGE_TAG=//p' /opt/cal/.env)"` ends
    with "the Cal contract passed against cal-web:…" (the first start runs every Cal migration, so allow 10 to 15
    minutes). `docker ps -a --filter name=cal-sandbox` then lists nothing and `ls -A /opt/cal-sandbox` only
-   `compose.yaml`. If it stops with "did not come up", `docker compose -p cal-sandbox logs web api` (run while it waits)
-   names the setting Cal wanted. *Undo:* `docker compose -p cal-sandbox -f /opt/cal-sandbox/compose.yaml down -v` (the
-   script does this itself) and `docker image rm axllent/mailpit:v1.21`.
+   `compose.yaml`. A failed run prints the sandbox's last 200 lines from `api` and `web` before it removes the sandbox,
+   and the suite prints the first answer from Cal that wasn't OK, with its status and body. *Undo:* `docker compose -p
+   cal-sandbox -f /opt/cal-sandbox/compose.yaml down -v` (the script does this itself) and `docker image rm
+   axllent/mailpit:v1.21`.
 3. **The drift check.** The next `twc-natasa-drift` run lists both files as matching (`deploy/installed-files`).
    *Undo:* none needed.
 
