@@ -33,7 +33,7 @@ except the backup key: without it the off-site backup can't be read, and the reb
 Ubuntu 24.04. Then:
 
 ```sh
-apt-get update && apt-get install -y git sqlite3 curl jq rclone age docker.io docker-compose-v2
+apt-get update && apt-get install -y git sqlite3 curl jq rclone age unzip docker.io docker-compose-v2
 ```
 
 The owner's `/opt/nbwc` stack (Caddy and the Docker network whose gateway is `172.18.0.1`, the address the app and Cal
@@ -52,7 +52,8 @@ BUN=$(sed -n 's/.*"packageManager": *"bun@\([^"]*\)".*/\1/p' /opt/twc-natasa/pac
 
 - The app's Node at `/usr/local/bin/node`: `node-v$NODE-linux-x64.tar.xz` from nodejs.org, checked against its
   `SHASUMS256.txt`, unpacked into `/usr/local` (`tar -C /usr/local --strip-components=1 -xJf …`).
-- Eve's Node at `/opt/node-24/bin/node`: `node-v$EVE_NODE-linux-x64.tar.xz` the same way, unpacked into `/opt/node-24`.
+- Eve's Node at `/opt/node-24/bin/node`: `node-v$EVE_NODE-linux-x64.tar.xz` the same way, unpacked into `/opt/node-24`
+  (`mkdir -p /opt/node-24` first).
 - bun at `/usr/bin/bun`: `bun-linux-x64.zip` from the `bun-v$BUN` release on GitHub, its `bun` copied to `/usr/bin/bun`.
 
 Check: `/usr/local/bin/node --version` prints `v$NODE`, `bun --version` prints `$BUN`, and
@@ -65,15 +66,19 @@ useradd --system --user-group --create-home --home-dir /var/lib/twc-natasa-build
 useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin twc-eve
 mkdir -p /etc/twc-natasa /var/lib/twc-natasa/data /var/backups/twc-natasa /opt/twc-natasa-releases
 chgrp www-data /opt/twc-natasa /opt/twc-natasa-releases && chmod 751 /opt/twc-natasa /opt/twc-natasa-releases
-chown -R www-data:www-data /var/lib/twc-natasa && chmod 700 /var/backups/twc-natasa
+chown -R www-data:www-data /var/lib/twc-natasa && chmod 750 /var/lib/twc-natasa /var/lib/twc-natasa/data
+chmod 700 /var/backups/twc-natasa
 ```
 
 `www-data` comes with Ubuntu. Check, as README "The build user" step 3 does: `id twc-build` lists only its own group,
-and `sysctl fs.protected_hardlinks` prints `= 1`.
+`sudo -u twc-build ls /var/lib/twc-natasa/data` fails with "Permission denied" (the uploads are member data), and
+`sysctl fs.protected_hardlinks` prints `= 1`.
 
 ## 4. The secrets
 
-Write each file from "Before you start" with an editor (never `echo`, which keeps it in the shell history):
+Write each file from "Before you start" with an editor (never `echo`, which keeps it in the shell history). Make each
+one empty with its owner and mode first, so it is never readable by anyone else, whatever the editor's umask: for example
+`install -m 640 -o root -g www-data /dev/null /etc/twc-natasa/app.env`, then edit it.
 
 | File | Owner and mode |
 |---|---|
@@ -81,8 +86,11 @@ Write each file from "Before you start" with an editor (never `echo`, which keep
 | `/etc/twc-natasa/eve.env` | `root:twc-eve`, 640 |
 | `/etc/twc-natasa/offsite.env` (shape: `deploy/twc-natasa/offsite.env.example`) | `root:root`, 600 |
 | `/etc/twc-natasa/backup.key` | `root:root`, 600 |
+| `/opt/cal/.env` | `root:root`, 600 |
+| `/opt/cal/.api-key` | `root:root`, 600 |
+| `/opt/cal/.owner-login` | `root:root`, 600 |
 
-Check: `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsf "twcr2:$TWC_OFFSITE_BUCKET/nightly" --s3-no-check-bucket' | tail -3`
+Check: `bash -c 'set -a -o pipefail; . /etc/twc-natasa/offsite.env; rclone lsf "twcr2:$TWC_OFFSITE_BUCKET/nightly" --s3-no-check-bucket | tail -3'`
 lists the newest `.age` files, and `age-keygen -y /etc/twc-natasa/backup.key` prints the public key the backup was
 encrypted to (the old server's `twc-natasa-backup --key` printed the same).
 
@@ -121,25 +129,28 @@ The newest night, fetched, decrypted and checked by the restore drill (README "B
 server stopped more than two days ago, give the drill `--max-age-days` with the days since:
 
 ```sh
-twc-natasa-restore-drill
+s=$(mktemp -d /var/tmp/twc-rebuild.XXXXXX)
+twc-natasa-restore-drill "$s"
 ```
 
-It ends with `PASS restore drill`; its scratch folder is `/var/tmp/twc-restore-drill.*`, and its `download/` holds the
-night decrypted. Put the app's data in place, and Cal's into its stopped web and API (an older night: README "Backup"
-→ Restore says how to fetch and decrypt it):
+It ends with `PASS restore drill`; its scratch folder is `$s` (new, empty and root's own, made for this rebuild), and its
+`download/` holds the night decrypted. Put the app's data in place, and Cal's into its stopped web and API (an older night: README "Backup"
+→ "Restore" says how to fetch and decrypt it):
 
 ```sh
-d=$(ls -d /var/tmp/twc-restore-drill.*/download | tail -1)
-cp "$d"/nightly-*.db /var/lib/twc-natasa/data/twc.db
-tar -C /var/lib/twc-natasa/data -xzf "$d"/uploads-*.tgz
-chown -R www-data:www-data /var/lib/twc-natasa
-cd /opt/cal && docker compose -p cal stop web api
-docker exec -i cal-postgres pg_restore -U cal -d cal --clean --if-exists < "$d"/cal-*.dump
-docker compose -p cal start web api
-rm -rf /var/tmp/twc-restore-drill.*
+d=$s/download
+cp "$d"/nightly-*.db /var/lib/twc-natasa/data/twc.db &&
+tar -C /var/lib/twc-natasa/data -xzf "$d"/uploads-*.tgz &&
+chown -R www-data:www-data /var/lib/twc-natasa &&
+cd /opt/cal && docker compose -p cal stop web api &&
+docker exec -i cal-postgres pg_restore -U cal -d cal --clean --if-exists --single-transaction --exit-on-error < "$d"/cal-*.dump &&
+docker compose -p cal start web api &&
+rm -rf -- "$s"
 ```
 
-The scratch folder is member data, hence the last line.
+Each line runs only if the one before it worked, and Cal's restore is one transaction: if it fails, Cal's database is
+as it was, Cal's web and API stay stopped and `$s` is kept, so fix the cause and run the block again. The scratch folder
+is member data, hence the last line.
 
 ## 8. The app
 
