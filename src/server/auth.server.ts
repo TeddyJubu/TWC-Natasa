@@ -58,8 +58,8 @@ export function createAuth(db: DB) {
   const base = appUrl();
   const googleId = env("GOOGLE_CLIENT_ID");
   const googleSecret = env("GOOGLE_CLIENT_SECRET");
-  let late: Promise<Late> | undefined;
-  const context = () => late ?? Promise.reject(new Error("auth context not ready"));
+  // Called only from hooks, once `auth` below exists.
+  const context = (): Promise<Late> => auth.$context;
   const auth = betterAuth({
     // Better Auth shares the app's one connection, so it must never hold a transaction across an `await` (it would
     // across a password hash): another request's write would join it and be rolled back with a failed sign-up.
@@ -168,7 +168,6 @@ export function createAuth(db: DB) {
       }),
     },
   });
-  late = auth.$context as Promise<unknown> as Promise<Late>;
   return auth;
 }
 
