@@ -18,7 +18,7 @@ import { adminApplications } from "@/features/admin/admin.server";
 import { runOutbox } from "@/server/outbox";
 import { submitApplicationRequest } from "./applications.server";
 import { sampleApplication } from "./fixtures";
-import { NOT_FROM_THE_FORM } from "./schema";
+import { AREAS, NOT_FROM_THE_FORM, areaById } from "./schema";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ADMIN, ADMIN2] = [id("a"), id("d")];
@@ -262,5 +262,27 @@ describe("one application per send (audit A-26)", () => {
     expect((await keyed({ ...apply(), honeypot: "x" }, KEY)).status).toBe(204);
     expect((await keyed(apply(), KEY)).status).toBe(204);
     expect(count()).toBe(1);
+  });
+});
+
+describe("the five areas", () => {
+  it("stores an application from each forming constellation's link with its area, and the admin's list shows it", async () => {
+    const opened = [["brownstone-brooklyn", "Park Slope"], ["uptown-manhattan", "Upper West Side"], ["downtown-manhattan", "Tribeca"]] as const;
+    expect(AREAS.map((a) => a.id)).toEqual(["north-brooklyn", "queens", ...opened.map(([id]) => id)]);
+    for (const [i, [id, hood]] of opened.entries()) {
+      const area = areaById(id)!;
+      const body = sampleApplication(`area${i}@x.test`, { fullName: `Applicant ${area.name}`, neighborhood: hood, answers: { area: area.name } });
+      expect((await post(body, `203.0.113.${40 + i}`)).status).toBe(204);
+    }
+    const rows = adminApplications(as(ADMIN));
+    expect(rows.map((r) => [r.full_name, r.answers.area, r.neighborhood]).sort()).toEqual([
+      ["Applicant Brownstone Brooklyn", "Brownstone Brooklyn", "Park Slope"],
+      ["Applicant Downtown Manhattan", "Downtown Manhattan", "Tribeca"],
+      ["Applicant Uptown Manhattan", "Uptown Manhattan", "Upper West Side"],
+    ]);
+  });
+
+  it("refuses an area that is not one of the five", async () => {
+    expect((await post(sampleApplication("mars@x.test", { answers: { area: "Mars" } }))).status).toBe(400);
   });
 });

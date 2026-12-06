@@ -13,6 +13,7 @@ import {
   setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn,
 } from "./fns";
 import type { LoggedActionKind } from "./format";
+import { adminCountsQuery } from "./queries";
 
 /** `sendDeclineEmail` is the admin's explicit choice in the decline dialog; nothing else sends it. */
 export type MemberReview = { id: string; status: MembershipStatus; sendDeclineEmail?: boolean };
@@ -21,8 +22,9 @@ export type Review =
   /** An application only: "Close as duplicate", or Reopen. Not a decision; nothing is sent. */
   | { id: string; closed: boolean };
 export type BookingReview = { id: string; status: "confirmed" | "declined" };
+/** Refreshes `keys` and the sidebar's counts, which any admin write may move. */
 const invalidate = (qc: QueryClient, keys: QueryKey[]) =>
-  Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
+  Promise.all([...keys, adminCountsQuery.queryKey].map((queryKey) => qc.invalidateQueries({ queryKey })));
 
 /**
  * One decision, by the command that makes it: approving is "approve and welcome" (one server command, audit A-12);

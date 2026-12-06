@@ -64,7 +64,7 @@ describe("queueSubscription", () => {
   it("an opt-in already on its way to Beehiiv keeps its claim when her account is deleted", async () => {
     const { beforeAccountDelete } = await import("./account-delete");
     let answer!: (r: Response) => void;
-    fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => { answer = r; }));
+    fetchMock.mockReturnValueOnce(new Promise<Response>((r) => { answer = r; }));
     queueSubscription(db, optin());
     const sending = deliver();
     await vi.waitFor(() => expect(answer).toBeDefined());

@@ -2,6 +2,8 @@
 // which the page runs on what it read from the form and the server runs on what arrived (audit A-24). Native
 // validation runs first in the browser; the server's answer is final.
 
+import { CONSTELLATIONS } from "@/app/canvas/constellations";
+
 /** The six community guidelines. Each is a separate commitment and every one must be accepted. */
 export const GUIDELINES = [
   "I will treat members with respect and professionalism.",
@@ -23,6 +25,15 @@ export type Area = { id: string; name: string; borough: string; href: string; ne
 export const AREAS: readonly Area[] = [
   { id: "north-brooklyn", name: "North Brooklyn", borough: "Brooklyn", href: "/join?area=north-brooklyn", neighborhoods: locationOptions, connection: "What is your connection to North Brooklyn?" },
   { id: "queens", name: "Queens", borough: "Queens", href: "/join?area=queens", neighborhoods: queensOptions, connection: "What is your connection to Queens?" },
+  // Open for applications before they are live (owner, 2026-12-07): their neighborhoods are the ones their band draws.
+  ...([
+    ["brownstone-brooklyn", "SB", "Brooklyn", "What is your connection to Brownstone Brooklyn?"],
+    ["uptown-manhattan", "UP", "Manhattan", "What is your connection to Uptown Manhattan?"],
+    ["downtown-manhattan", "DT", "Manhattan", "What is your connection to Downtown Manhattan?"],
+  ] as const).map(([id, short, borough, connection]) => {
+    const c = CONSTELLATIONS.find((x) => x.short === short)!;
+    return { id, name: c.name, borough, href: `/join?area=${id}`, neighborhoods: c.hoods.split(" — "), connection };
+  }),
 ];
 /** The area a link names, or undefined: plain /join then asks, rather than assuming one. */
 export const areaById = (id: unknown): Area | undefined => AREAS.find((a) => a.id === id);
@@ -224,7 +235,7 @@ export function checkApplication(input: unknown): ApplicationInput {
   if (fullName.length > LIMITS.fullName) fail(`Please keep your name under ${LIMITS.fullName} characters.`);
   const email = required(input.email, LABEL.email);
   if (email.length > LIMITS.email || !EMAIL.test(email)) fail("Please check “Email address”: it should look like name@example.com.");
-  const area = AREAS.find((x) => x.name === a.area) ?? fail("Please choose your area: North Brooklyn or Queens.");
+  const area = AREAS.find((x) => x.name === a.area) ?? fail(`Please choose your area: ${AREAS.map((x) => x.name).join(", ")}.`);
   const neighborhood = required(input.neighborhood, LABEL.neighborhood);
   if (neighborhood.length > LIMITS.neighborhood) fail(`Please keep your location under ${LIMITS.neighborhood} characters.`);
   // The column and the answer are one question.

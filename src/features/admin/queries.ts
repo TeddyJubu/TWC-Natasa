@@ -1,14 +1,20 @@
 // Admin reads (§2.7): server functions that start with requireAdmin.
 import { queryOptions } from "@tanstack/react-query";
 import {
-  adminActionsFn, adminApplicationsFn, adminBookingsFn, adminImportedMembersFn, adminInboxFn, adminLoggedActionsFn,
+  adminActionsFn, adminApplicationsFn, adminBookingsFn, adminCountsFn, adminImportedMembersFn, adminInboxFn, adminLoggedActionsFn,
   adminMembersFn, adminNeighborhoodsFn, adminNewsletterSubscribersFn, adminNotesFn, decisionMailsFn,
 } from "./fns";
 
 export type {
-  AdminAction, AdminApplication, AdminBooking, AdminMember, AdminNeighborhood, AdminNote,
+  AdminAction, AdminApplication, AdminBooking, AdminCounts, AdminMember, AdminNeighborhood, AdminNote,
   ImportedMember, InboxMessage, LoggedAction, MailState, NewsletterSubscriber,
 } from "./admin.server";
+
+/** What waits on an admin, one count per section (the sidebar's badges); every admin write refreshes it (mutations.ts). */
+export const adminCountsQuery = queryOptions({
+  queryKey: ["admin", "counts"],
+  queryFn: () => adminCountsFn(),
+});
 
 /** Pending first, then newest. */
 export const adminApplicationsQuery = queryOptions({
