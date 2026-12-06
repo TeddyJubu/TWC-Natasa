@@ -90,6 +90,22 @@ function uploadsArchive(folder: string, archive: string, roster: { photos: strin
 }
 
 describe("deploy/twc-natasa scripts", { timeout: 30_000 }, () => {
+  // Under pipefail, `… | grep -q` fails whenever grep's early exit leaves the writer a SIGPIPE: it once read as "not
+  // named" in the deploy's keep_only and removed the release the site was rolling back to (main's CI, run 47658000399).
+  it("never end a pipeline in grep -q, which fails at random under pipefail", () => {
+    const sigpipe = spawnSync("bash", ["-c", 'set -o pipefail; printf "%s\\n" a "$(head -c 300000 /dev/zero | tr "\\0" b)" | grep -qxF a'], { encoding: "utf8" });
+    expect(sigpipe.status).toBe(141);
+    for (const s of readdirSync(SCRIPTS).filter((f) => !f.includes("."))) {
+      if (statSync(join(SCRIPTS, s)).isDirectory()) continue;
+      const script = readFileSync(join(SCRIPTS, s), "utf8");
+      if (!/pipefail/.test(script)) continue;
+      // Comment lines blanked (so line numbers hold), then matched across lines: `producer |` may end one line.
+      const code = script.split("\n").map((line) => (line.trimStart().startsWith("#") ? "" : line)).join("\n");
+      const found = [...code.matchAll(/(?<!\|)\|(?!\|)[\s\\]*grep\s+-\w*q/g)].map((m) => `${s}:${code.slice(0, m.index).split("\n").length}`);
+      expect(found).toEqual([]);
+    }
+  });
+
   it("parse", () => {
     for (const s of ["twc-natasa-alert", "twc-natasa-backup", "twc-natasa-cal-contract", "twc-natasa-deploy", "twc-natasa-drift", "twc-natasa-restore-drill"]) {
       expect(spawnSync("bash", ["-n", join(SCRIPTS, s)]).status, s).toBe(0);
