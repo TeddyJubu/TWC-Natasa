@@ -11,7 +11,7 @@ import {
   adminApplicationsQuery, adminBookingsQuery, adminMembersQuery, adminNeighborhoodsQuery,
 } from "./queries";
 import {
-  createNeighborhood, createNeighborhoodMutation, removeApplicationMutation, reviewApplicationMutation, setBookingStatusMutation,
+  createNeighborhood, createNeighborhoodMutation, removeApplicationMutation, removeMemberMutation, reviewApplicationMutation, setBookingStatusMutation,
   setMemberStatusMutation, updateNeighborhood, updateNeighborhoodMutation,
 } from "./mutations";
 
@@ -131,6 +131,18 @@ describe("admin mutations", () => {
     await new MutationObserver(qc, removeApplicationMutation(qc)).mutate("a1");
     expect(fake.calls).toEqual([["removeApplicationFn", { id: "a1", confirm: true }]]);
     expect(keys(spy)).toEqual(expect.arrayContaining([["admin"], ["admin", "counts"]]));
+  });
+
+  it("removing a member sends confirm: true and refreshes every list she was on, after a refusal too", async () => {
+    const lists = [["admin"], ["directory"], ["public-profiles"], ["intros"], ["feed"], ["events"], ["rsvps"]];
+    const { qc, spy } = setup();
+    fake.results = [undefined, denied];
+    await new MutationObserver(qc, removeMemberMutation(qc)).mutate("m1");
+    expect(fake.calls).toEqual([["removeMemberFn", { id: "m1", confirm: true }]]);
+    expect(keys(spy)).toEqual(expect.arrayContaining(lists));
+    spy.mockClear();
+    await expect(new MutationObserver(qc, removeMemberMutation(qc)).mutate("m1")).rejects.toBe(denied);
+    expect(keys(spy)).toEqual(expect.arrayContaining(lists));
   });
 
   it("a booking status change saves it and refreshes admin bookings", async () => {

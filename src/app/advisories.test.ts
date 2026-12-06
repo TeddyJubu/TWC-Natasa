@@ -18,14 +18,13 @@ const PATCHED: Record<string, { floors: string[]; advisories: string }> = {
   browserslist: { floors: ["4.28.7"], advisories: "GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g" },
   "baseline-browser-mapping": { floors: ["2.11.0"], advisories: "GHSA-w5vr-8v7q-w6rv" },
   "brace-expansion": { floors: ["1.1.18", "5.0.11"], advisories: "GHSA-mh99-v99m-4gvg, GHSA-rgw5-rvv9-x895, GHSA-3jxr-9vmj-r5cp, GHSA-qhr7-859c-m2p7" },
+  esbuild: { floors: ["0.25.0"], advisories: "GHSA-67mh-4wv8-2f99" },
+  minimatch: { floors: ["3.1.5", "11.0.8"], advisories: "GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4" },
 };
 
 /** The advisories recorded as not reaching the server, each with its reason as the README words it. */
 const RECORDED: Record<string, string> = {
   "GHSA-mrhx-c7xc-m3w5": "GHSA-mrhx-c7xc-m3w5 (zod), for the two nested zod 3 copies that `src/app/zod.test.ts` lists, with the shared copy held at the patched pin there",
-  "GHSA-67mh-4wv8-2f99": "GHSA-67mh-4wv8-2f99 (esbuild's dev server), for the 0.18 and 0.25 copies under `drizzle-kit`, an optional peer of Better Auth that nothing here runs",
-  "GHSA-g3hv-75wg-m249": "GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (minimatch), for the 10.x copy typescript-eslint's parser keeps, which only matches this repository's own globs at lint time",
-  "GHSA-c859-jr93-m5j4": "GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 (minimatch), for the 10.x copy typescript-eslint's parser keeps, which only matches this repository's own globs at lint time",
 };
 
 /** Every copy of `name` the lockfile installs: the shared one and each nested under a library. */

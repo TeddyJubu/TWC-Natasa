@@ -1256,14 +1256,13 @@ A third job,
 "dependency audit", writes `bun audit` for the app and for `eve/` into the run's summary; it is a report: what it
 finds never fails the run, and it is not a required check. The app's report leaves out the advisories recorded as not
 reaching the server (SYE-40), so any advisory it shows is one not yet triaged; Eve's report leaves out nothing. The
-recorded ones, and why: GHSA-mrhx-c7xc-m3w5 (zod), for the two nested zod 3 copies that `src/app/zod.test.ts` lists,
-with the shared copy held at the patched pin there; GHSA-67mh-4wv8-2f99 (esbuild's dev server), for the 0.18 and 0.25
-copies under `drizzle-kit`, an optional peer of Better Auth that nothing here runs; GHSA-g3hv-75wg-m249 and
-GHSA-c859-jr93-m5j4 (minimatch), for the 10.x copy typescript-eslint's parser keeps, which only matches this
-repository's own globs at lint time. Every other package an advisory named is held at its patched version by
+recorded one, and why: GHSA-mrhx-c7xc-m3w5 (zod), for the two nested zod 3 copies that `src/app/zod.test.ts` lists,
+with the shared copy held at the patched pin there. Every other package an advisory named is held at its patched version by
 `src/app/advisories.test.ts`, which also keeps the workflow's list and this record the same. Dependabot (`.github/dependabot.yml`) opens one grouped update a month each for the app, `eve/` and
 the workflow's actions, checked and reviewed like any other pull request (its alerts don't read `bun.lock`, which
-is why the report is here).
+is why the report is here). The app's update leaves out @ui-sdk, which stays on its exact pinned beta, and the majors
+held until after launch, each with its reason in SYE-43; `src/app/ci-workflow.test.ts` keeps each held line above the
+version installed, so a line goes once its update is taken.
 
 The built-server suite (`bun run test:built`, `test-built/`) starts the build the way production runs it
 (`node server.mjs`, `NODE_ENV=production`, a scratch `DATA_DIR`, random secrets) and checks over HTTP what the unit tests

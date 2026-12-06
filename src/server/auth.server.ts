@@ -156,10 +156,13 @@ export function createAuth(db: DB) {
       // A confirmation's session is refused if a reset changed the password after it was checked (confirm-email.ts).
       session: {
         create: {
-          // Marked only when made by passing a second factor, at sign-in or on turning it on (guard.ts sessionActor).
+          // Marked only when made by passing a second factor, at sign-in or on turning it on (guard.ts sessionActor),
+          // and then dated now: the admin limit counts from her code, and turning it on replaces the session with one
+          // that keeps the old session's createdAt (Better Auth 1.7.29).
           before: async (session, endpoint) => {
             assertStillProven(db, session.userId);
-            return { data: { ...session, secondFactor: SECOND_FACTOR_PATHS.has(endpoint?.path ?? "") } };
+            const secondFactor = SECOND_FACTOR_PATHS.has(endpoint?.path ?? "");
+            return { data: { ...session, secondFactor, ...(secondFactor ? { createdAt: new Date() } : {}) } };
           },
           after: async (session) => claimAtSignIn(db, session.userId),
         },
