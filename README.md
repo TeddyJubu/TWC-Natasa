@@ -207,6 +207,31 @@ sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip
 sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/claim-accounts.ts --apply  # then a second run prints zeros
 ```
 
+### Two-step sign-in for admins
+
+Admin tools need a second factor (audit A-23): an authenticator app's code, or a backup code, at each sign-in, and an
+admin's sign-in lasts 12 hours. On her first sign-in after the deploy that brought it, an admin signs in as before
+(email and password, or Google) and is taken from any admin page to Account settings on `/account`. Setting it up
+asks for her password, so an admin who has only ever used Google first presses **Email me a link** there: the reset
+email gives a Google-only account its password, and she signs in with it. Then
+**Two-step sign-in → Set up** asks for her password, shows a key to add to an authenticator app (Google Authenticator,
+1Password, Authy…) and ten backup codes to save, then asks for the app's 6-digit code. From then on `/auth` asks for
+the code after her password. A Google sign-in never opens admin tools.
+
+#### Recovering two-step sign-in
+
+If an admin has lost both her authenticator app and her backup codes, confirm it is her (in person or by phone; anyone
+with her password and this reset could put in their own authenticator), then on the VPS:
+
+```sh
+cd /opt/twc-natasa-releases/current
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/reset-second-factor.ts --email <her address>          # dry run
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/reset-second-factor.ts --email <her address> --apply  # removes it and signs her out everywhere
+```
+
+She then signs in with her password and sets it up again from Account settings. Her password and admin role are
+unchanged (a lost password is reset from `/auth` first), and each reset is a row in `audit_log`.
+
 ## Hosting and deploy
 
 The site runs on our VPS (Ubuntu 24.04, Node 22): Caddy terminates TLS and proxies to the Node server at

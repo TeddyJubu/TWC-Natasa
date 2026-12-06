@@ -3,14 +3,15 @@
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { getDb, type DB } from "./db";
 import { getAuth } from "./auth.server";
-import type { Actor } from "./guard";
+import { sessionActor, type Actor } from "./guard";
 import { publicError } from "./request";
 
 export type Ctx = { db: DB; actor: Actor };
 
 export async function actorFrom(headers: Headers): Promise<Actor> {
   const session = await getAuth().api.getSession({ headers });
-  return session ? { id: session.user.id, email: session.user.email } : null;
+  // An admin's session counts as an admin's only with her second factor, and not for long (guard.ts, audit A-23).
+  return session ? sessionActor(getDb(), session.user, session.session) : null;
 }
 
 export async function ctx(): Promise<Ctx> {

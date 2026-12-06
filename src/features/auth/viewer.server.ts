@@ -1,10 +1,14 @@
 // Server-only: who is looking. Self-only, like the old is_member() / is_admin(): nobody can ask about another account.
 import type { Ctx } from "@/server/context.server";
-import { isAdmin, isDeclined, isMember } from "@/server/guard";
+import { hasAdminRole, isAdmin, isDeclined, isMember } from "@/server/guard";
 
 export type SessionUser = { id: string; email: string; name: string };
-/** `declined` only chooses honest copy; access still comes from `member` and `admin`. */
-export type Viewer = { signedIn: boolean; member: boolean; admin: boolean; declined: boolean };
+/**
+ * `declined` only chooses honest copy; access still comes from `member` and `admin`. `secondFactor`, for an account
+ * with the admin role only: "on" when this session is an admin's, "set-up" when she has no second factor yet, and
+ * "sign-in-again" when this session didn't pass it or is past the admin limit (guard.ts `sessionActor`, audit A-23).
+ */
+export type Viewer = { signedIn: boolean; member: boolean; admin: boolean; declined: boolean; secondFactor?: "on" | "set-up" | "sign-in-again" };
 
 export function sessionUser({ db, actor }: Ctx): SessionUser | null {
   if (!actor) return null;
@@ -15,6 +19,10 @@ export function sessionUser({ db, actor }: Ctx): SessionUser | null {
 export function viewer({ db, actor }: Ctx): Viewer {
   if (!actor) return { signedIn: false, member: false, admin: false, declined: false };
   const member = isMember(db, actor.id);
-  const admin = isAdmin(db, actor.id);
-  return { signedIn: true, member, admin, declined: !member && !admin && isDeclined(db, actor.id) };
+  const admin = isAdmin(db, actor);
+  const seen = { signedIn: true, member, admin, declined: !member && !hasAdminRole(db, actor.id) && isDeclined(db, actor.id) };
+  if (!hasAdminRole(db, actor.id)) return seen;
+  if (!actor.unprovenAdmin) return { ...seen, secondFactor: "on" };
+  const enrolled = !!db.prepare(`select 1 from "user" where id = ? and twoFactorEnabled = 1`).get(actor.id);
+  return { ...seen, secondFactor: enrolled ? "sign-in-again" : "set-up" };
 }
