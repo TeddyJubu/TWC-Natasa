@@ -7,7 +7,10 @@ import { firstName, oneLine } from "@/server/notify";
 import { formatRange } from "./time";
 import { RSVP_PLACE_NAME, type OutsideRsvp } from "./types";
 
-export type EventFacts = { title: string; slug: string; startTime: string; endTime: string; timeZone: string; location: string | null; rsvp?: OutsideRsvp | null };
+/** `location` is where it is as everyone is shown it; `joinDetails`, the call's link or dial-in, only in the mail to someone who answered. */
+export type EventFacts = {
+  title: string; slug: string; startTime: string; endTime: string; timeZone: string; location: string | null; joinDetails?: string | null; rsvp?: OutsideRsvp | null;
+};
 export type Recipient = { name: string; email: string };
 
 const when = (e: EventFacts) => formatRange(e.startTime, e.endTime, e.timeZone, "en-US");
@@ -18,10 +21,10 @@ const FOOTER = "You're getting this because you RSVP'd to this event or joined i
 export const cleanNote = (note: unknown) =>
   typeof note === "string" ? note.replace(/[^\P{Cc}\n]/gu, "").trim().slice(0, 1000) : "";
 
-/** What moved: only the time and the place matter to someone who is coming. */
+/** What moved: only the time, the place and the call matter to someone who is coming. */
 export function changedFacts(before: EventFacts, after: EventFacts): boolean {
   return Date.parse(before.startTime) !== Date.parse(after.startTime) || Date.parse(before.endTime) !== Date.parse(after.endTime)
-    || (before.location ?? "").trim() !== (after.location ?? "").trim();
+    || (before.location ?? "").trim() !== (after.location ?? "").trim() || (before.joinDetails ?? "").trim() !== (after.joinDetails ?? "").trim();
 }
 
 export function cancelledMail(e: EventFacts, to: Recipient, note: string) {
@@ -39,7 +42,7 @@ export function changedMail(before: EventFacts, after: EventFacts, to: Recipient
     to: to.email,
     subject: oneLine(`New details: ${after.title}`),
     text: `Hi ${firstName(to.name)},\n\n${oneLine(after.title)} has new details.\n\n`
-      + `When: ${when(after)}\n${place ? `Where: ${oneLine(place)}\n` : ""}\n`
+      + `When: ${when(after)}\n${place ? `Where: ${oneLine(place)}\n` : ""}${after.joinDetails ? `Join: ${oneLine(after.joinDetails)}\n` : ""}\n`
       + `It was: ${when(before)}${(before.location ?? "").trim() ? `, ${oneLine(before.location!.trim())}` : ""}\n\n`
       + (after.rsvp
         ? `RSVPs for this event are now on ${RSVP_PLACE_NAME[after.rsvp.place]}: ${after.rsvp.url}\n`

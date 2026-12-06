@@ -7,7 +7,7 @@ import { absoluteHttps, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/
 import {
   AttendanceSummary, AttendeeList, EventDescription, EventHero, EventsSkeleton, HostCard, ShareButton,
 } from "@/features/cal/events-ui";
-import { businessParam, isEnded, isFull, publicLocation, spotsLeft, whereOf } from "@/features/cal/event-state";
+import { businessParam, isEnded, isFull, placeText, publicLocation, spotsLeft } from "@/features/cal/event-state";
 import { calEventQuery, isEventNotFound } from "@/features/cal/queries";
 import { RsvpPanel } from "@/features/cal/rsvp";
 import { formatRange } from "@/features/cal/time";
@@ -49,7 +49,7 @@ export const Route = createFileRoute("/events_/$slug")({
   headers: ({ loaderData }) => {
     const e = loaderData?.event;
     // Read from the event itself, not from who was looking: that check can fail while the event still holds the link.
-    const link = !!e && publicLocation(e.location) !== (e.location?.trim() || null);
+    const link = !!e && (!!e.joinDetails || (e.mode === undefined && publicLocation(e.location) !== (e.location?.trim() || null)));
     return e?.membersOnly || e?.draft || link ? { "Cache-Control": "private, no-store" } : undefined;
   },
   head: ({ loaderData, params }) => {
@@ -57,7 +57,7 @@ export const Route = createFileRoute("/events_/$slug")({
     if (!e) return { meta: [{ title: `Event — ${SITE}` }, { name: "robots", content: "noindex" }] };
     const title = `${e.title} — ${SITE}`;
     const when = formatRange(e.startTime, e.endTime, e.timeZone, "en-US");
-    const where = whereOf(e.location); // never a call's link, even in a member's copy of the page
+    const where = placeText(e); // never a call's link, even in a member's copy of the page
     const description = `${when}${where ? ` · ${where}` : ""}${e.description ? `. ${e.description.slice(0, 140)}` : ""}`;
     const seo = e.unlisted ? { meta: [], links: [] } : canonicalTags(import.meta.env.VITE_SITE_URL as string | undefined, `/events/${params.slug}`);
     const site = parseSiteUrl(import.meta.env.VITE_SITE_URL as string | undefined);
@@ -90,7 +90,8 @@ function GatheringPage() {
   // A members-only event or a draft, or a member's copy that holds a call's link, is drawn from the loader but never becomes the
   // query's starting data: a reset (signing out) would put it back, and the loader, run again, would believe it.
   const first = loaded?.event ?? undefined;
-  const held = !!first && (first.membersOnly || first.draft || publicLocation(first.location) !== (first.location?.trim() || null));
+  const held = !!first && (first.membersOnly || first.draft || !!first.joinDetails
+    || (first.mode === undefined && publicLocation(first.location) !== (first.location?.trim() || null)));
   const query = useQuery({ ...calEventQuery(slug, business), initialData: held ? undefined : first });
   const latest = query.data ?? first;
   // Approved members (and admins) answer as themselves; a failed check falls back to the guest form. The loader's
@@ -102,7 +103,9 @@ function GatheringPage() {
   const who = viewer.data ?? (viewer.isError ? undefined : loaded?.viewer ?? undefined);
   const member = !!(who?.member || who?.admin);
   // Whatever copy is on hand, someone who isn't a member or admin is never drawn a call's link.
-  const event = latest && !member ? { ...latest, location: publicLocation(latest.location) } : latest;
+  const event = latest && !member
+    ? { ...latest, joinDetails: undefined, location: latest.mode === undefined ? publicLocation(latest.location) : latest.location }
+    : latest;
   // The server has the last word, whatever an old copy of this page was loaded with.
   if (isEventNotFound(query.error)) return <NotFound />;
   return (

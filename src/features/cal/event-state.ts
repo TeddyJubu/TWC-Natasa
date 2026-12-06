@@ -1,6 +1,6 @@
 // The public gatherings pages' URL state and small event rules, shared by their components.
 import { dayKey, isMonth, monthKey } from "./time";
-import type { CalEvent } from "./types";
+import { CALL_HOST, LINK_TEXT, type CalEvent, type EventMode } from "./types";
 
 export type GatheringsView = "grid" | "list" | "calendar";
 export type GatheringsSearch = { tab?: "past"; view?: "list" | "calendar"; category?: string; month?: string; q?: string; business?: string };
@@ -60,13 +60,10 @@ export function upcomingSpan(events: readonly Pick<CalEvent, "startTime" | "time
  * What an event's location is: a physical `place` (worth a map search), a `url` (a link of its own), or `online` (a
  * video call or Cal's internal `integrations:*` value), which has no map and no address to open.
  */
-// Call providers' hosts: one of these anywhere in the text is a call, even without a path ("meet.google.com, code 1234").
-// The host must end there: "daily.co.uk" or "webex.com.au" is somebody's own site, not the provider.
-const CALL_HOST = /(?:^|[^a-z0-9])(zoom\.us|zoom\.com|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|jit\.si|gotomeeting\.com|gotomeet\.me|bluejeans\.com|daily\.co|discord\.gg|skype\.com)(?![a-z0-9-]|\.[a-z0-9])/i;
 export function locationKind(location: string): "place" | "url" | "online" {
   const text = location.trim();
   if (/^https?:\/\/\S+$/i.test(text)) return "url";
-  if (/^integrations:|:\/\/|^www\.|\b[\w-]+(\.[\w-]+)+\/\S|^[\w-]+(\.[\w-]+)*\.(com|org|net|us|io|co|me|app|live|tv|gg|ly|club|video|team)$/i.test(text) || CALL_HOST.test(text) || /\b(zoom|online|virtual|google meet|ms teams|microsoft teams|webinar|livestream)\b/i.test(text)) return "online";
+  if (LINK_TEXT.test(text) || /^[\w-]+(\.[\w-]+)*\.(com|org|net|us|io|co|me|app|live|tv|gg|ly|club|video|team)$/i.test(text) || CALL_HOST.test(text) || /\b(zoom|online|virtual|google meet|ms teams|microsoft teams|webinar|livestream)\b/i.test(text)) return "online";
   return "place";
 }
 
@@ -92,6 +89,16 @@ export function publicLocation(location: string | null | undefined): string | nu
   if (!place) return null;
   return whereOf(place) ?? "Online";
 }
+/**
+ * Where an event is, as the server sent it (E-9): with `mode`, its `location` is already only the address or "Online"
+ * and is never read again for a link; a copy from before `mode` (an older page's cache) is read as it always was.
+ */
+export function placeText(e: { location: string | null | undefined; mode?: EventMode | null }): string | null {
+  return e.mode === undefined ? whereOf(e.location) : e.location?.trim() || null;
+}
+/** Whether people come online, by the stored mode; a copy from before it is read from its text. */
+export const comesOnline = (e: { location: string | null | undefined; mode?: EventMode | null }) =>
+  e.mode === undefined ? isOnline(e.location) : e.mode === "online" || e.mode === "hybrid";
 /** True when there is no room to walk into: a call, a link, or the word "Online". */
 export const isOnline = (location: string | null | undefined) => !!location?.trim() && locationKind(location) !== "place";
 

@@ -71,7 +71,9 @@ export async function calendarFeedResponse(db: DB, file: string, head = false): 
   const base = appUrl();
   const body = buildCalendar(
     events.map((e) => ({
-      uid: e.uid, title: e.title, description: e.description, location: e.location, startTime: e.startTime, endTime: e.endTime,
+      // A member's own calendar is told how to join, as her copy of the event page is (E-9); the public feed never is.
+      uid: e.uid, title: e.title, description: e.description, location: [e.location, e.joinDetails].filter(Boolean).join(" · ") || null,
+      startTime: e.startTime, endTime: e.endTime,
       url: `${base}/events/${encodeURIComponent(e.slug)}`, cancelled: e.status === "CANCELLED",
     })),
     { name: CALENDAR_NAME },
