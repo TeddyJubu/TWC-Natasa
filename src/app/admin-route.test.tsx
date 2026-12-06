@@ -404,6 +404,23 @@ describe("/admin", () => {
       expect(fake.calls).toEqual([["archiveMessageFn", { id: "m1" }], ["adminInboxFn"]]);
       await waitFor(() => expect(within(card("Inbox")).getByText("Nothing waiting.")).toBeTruthy());
     });
+
+    it("deletes a message, new or archived, only after the admin confirms (audit A-28, M-9d)", async () => {
+      renderAdmin({ inbox: [msg("m1"), msg("m2", { name: "Ana Ruiz", email: "ana@x.test", status: "archived" })] });
+      chooseValue(within(card("Inbox")).getByLabelText("View"), "archived");
+      expect(within(card("Inbox")).getByRole("button", { name: "Delete the message from Ana Ruiz" })).toBeTruthy();
+      chooseValue(within(card("Inbox")).getByLabelText("View"), "new");
+      confirm.mockReturnValueOnce(false);
+      fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Rosa Diaz" }));
+      await settle();
+      expect(confirm).toHaveBeenLastCalledWith("Delete the message from Rosa Diaz for good? It can’t be restored.");
+      expect(fake.calls).toEqual([]);
+      fake.results = [null, []];
+      fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Rosa Diaz" }));
+      await settle();
+      expect(fake.calls).toEqual([["removeMessageFn", { id: "m1", confirm: true }], ["adminInboxFn"]]);
+      await waitFor(() => expect(within(card("Inbox")).getByText("Nothing waiting.")).toBeTruthy());
+    });
   });
 
   describe("search, notes and CSV (CRM-041, CRM-055, CRM-186)", () => {
