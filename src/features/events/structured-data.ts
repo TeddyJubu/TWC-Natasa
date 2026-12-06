@@ -1,6 +1,6 @@
 // Event JSON-LD for /events. Pure: only the gathering's own stored facts, never a guessed one.
 import { absoluteHttps, organizationLd } from "@/app/seo";
-import { isOnline } from "@/features/cal/event-state";
+import { comesOnline } from "@/features/cal/event-state";
 import type { CalEvent } from "@/features/cal/types";
 
 const STATUS = { SCHEDULED: "https://schema.org/EventScheduled", CANCELLED: "https://schema.org/EventCancelled" } as const;
@@ -19,19 +19,22 @@ export function gatheringsLd(site: string, events: readonly CalEvent[]) {
       org,
       ...events.map((e) => {
         const url = `${site}/events/${encodeURIComponent(e.slug)}`;
-        const online = isOnline(e.location);
+        const online = comesOnline(e);
+        const place = !online || e.mode === "hybrid" ? e.location : null;
+        const virtual = { "@type": "VirtualLocation", url };
         return {
           "@type": "Event",
           name: e.title,
           ...(e.description ? { description: e.description } : {}),
           startDate: e.startTime,
           endDate: e.endTime,
-          eventAttendanceMode: online ? "https://schema.org/OnlineEventAttendanceMode" : "https://schema.org/OfflineEventAttendanceMode",
+          eventAttendanceMode: e.mode === "hybrid" ? "https://schema.org/MixedEventAttendanceMode"
+            : online ? "https://schema.org/OnlineEventAttendanceMode" : "https://schema.org/OfflineEventAttendanceMode",
           eventStatus: STATUS[e.status],
           url,
           ...(imageOf(e) ? { image: imageOf(e) } : {}),
-          ...(online ? { location: { "@type": "VirtualLocation", url } }
-            : e.location ? { location: { "@type": "Place", name: e.location, address: e.location } } : {}),
+          ...(place && online ? { location: [{ "@type": "Place", name: place, address: place }, virtual] }
+            : online ? { location: virtual } : place ? { location: { "@type": "Place", name: place, address: place } } : {}),
           organizer: { "@id": org["@id"] },
         };
       }),

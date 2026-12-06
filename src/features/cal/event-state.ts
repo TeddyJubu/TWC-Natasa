@@ -1,6 +1,6 @@
 // The public gatherings pages' URL state and small event rules, shared by their components.
 import { dayKey, isMonth, monthKey } from "./time";
-import type { CalEvent } from "./types";
+import type { CalEvent, EventMode } from "./types";
 
 export type GatheringsView = "grid" | "list" | "calendar";
 export type GatheringsSearch = { tab?: "past"; view?: "list" | "calendar"; category?: string; month?: string; q?: string; business?: string };
@@ -92,6 +92,16 @@ export function publicLocation(location: string | null | undefined): string | nu
   if (!place) return null;
   return whereOf(place) ?? "Online";
 }
+/**
+ * Where an event is, as the server sent it (E-9): with `mode`, its `location` is already only the address or "Online"
+ * and is never read again for a link; a copy from before `mode` (an older page's cache) is read as it always was.
+ */
+export function placeText(e: { location: string | null | undefined; mode?: EventMode | null }): string | null {
+  return e.mode === undefined ? whereOf(e.location) : e.location?.trim() || null;
+}
+/** Whether people come online, by the stored mode; a copy from before it is read from its text. */
+export const comesOnline = (e: { location: string | null | undefined; mode?: EventMode | null }) =>
+  e.mode === undefined ? isOnline(e.location) : e.mode === "online" || e.mode === "hybrid";
 /** True when there is no room to walk into: a call, a link, or the word "Online". */
 export const isOnline = (location: string | null | undefined) => !!location?.trim() && locationKind(location) !== "place";
 

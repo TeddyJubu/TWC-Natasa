@@ -13,7 +13,7 @@ import * as admin from "@/features/admin/admin.server";
 import { accountFor } from "@/features/members/claim";
 import * as cal from "@/features/cal/cal.server";
 import { formatRange } from "@/features/cal/time";
-import { checkEvent, checkRsvp, RSVP_PLACE_NAME, type CheckResult, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
+import { checkEvent, checkRsvp, RSVP_PLACE_NAME, type CheckResult, type EventMode, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
 import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
 import { saveAdminForm } from "@/features/forms/forms.server";
 import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
@@ -222,6 +222,7 @@ function openRows(input: In, before: { open: boolean; message: string }): CardRo
   ];
 }
 
+const MODE: Record<EventMode, string> = { in_person: "In person", online: "Online", hybrid: "In person and online" };
 const VISIBILITY: Record<EventVisibility, string> = { draft: "Only admins (a draft)", link: "Only people with its link", members: "Members only", public: "Everyone" };
 const ANSWER: Record<RsvpStatus, string> = { GOING: "Going", MAYBE: "Maybe", NOT_GOING: "Can’t go" };
 const business = (input: In): CardRow[] => (typeof input.business === "string" && input.business ? [{ label: "Calendar", after: input.business }] : []);
@@ -232,11 +233,12 @@ const seats = (n: number | null) => (n === null ? "One booking per slot" : `${pl
 const row = (label: string, before: string | undefined | false | null, after: string): CardRow => ({ label, ...(typeof before === "string" ? { before } : {}), after });
 
 /** An event's fields as a card shows them, each with the input keys that set it. */
-type EventView = Pick<cal.ChangePreview["after"], "title" | "startTime" | "endTime" | "timeZone" | "location" | "category" | "capacity" | "visibility" | "showAttendees" | "description" | "coverImageUrl" | "slug" | "rsvp">;
+type EventView = Pick<cal.ChangePreview["after"], "title" | "startTime" | "endTime" | "timeZone" | "location" | "category" | "capacity" | "visibility" | "showAttendees" | "description" | "coverImageUrl" | "slug" | "rsvp"> & { mode?: EventMode | null; joinDetails?: string | null; placeKept?: boolean };
 const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => string; onlyIfSet?: (e: EventView) => boolean }[] = [
   { keys: ["title"], label: "Title", value: (e) => e.title },
   { keys: ["startTime", "endTime", "timeZone"], label: "When", value: (e) => `${formatRange(e.startTime, e.endTime, e.timeZone)} (${e.timeZone})` },
-  { keys: ["location"], label: "Place", value: (e) => e.location ?? "None" },
+  { keys: ["location", "mode"], label: "Place", value: (e) => (e.mode && e.placeKept ? `${MODE[e.mode]}${e.mode !== "online" && e.location ? `: ${e.location}` : ""}` : e.location ?? "None") },
+  { keys: ["joinDetails", "mode"], label: "Joining details", value: (e) => (e.mode && e.placeKept && e.mode !== "in_person" ? e.joinDetails ?? "None yet" : "None") },
   { keys: ["category"], label: "Category", value: (e) => e.category ?? "None" },
   { keys: ["capacity"], label: "Capacity", value: (e) => (e.capacity === null ? "Unlimited" : String(e.capacity)) },
   { keys: ["visibility"], label: "Who can see it", value: (e) => VISIBILITY[e.visibility] },
@@ -246,7 +248,7 @@ const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => stri
   { keys: ["description"], label: "Description", value: (e) => e.description ?? "None", onlyIfSet: (e) => !!e.description },
   { keys: ["coverImageUrl"], label: "Cover image", value: (e) => e.coverImageUrl ?? "None", onlyIfSet: (e) => !!e.coverImageUrl },
 ];
-const EVENT_KEYS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "capacity", "visibility", "showAttendees", "rsvp", "rsvp.place", "rsvp.url", "rsvp.lumaId"].map((k) => `event.${k}`);
+const EVENT_KEYS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "visibility", "showAttendees", "rsvp", "rsvp.place", "rsvp.url", "rsvp.lumaId"].map((k) => `event.${k}`);
 export const EVENT_MOVED_ON = "This event has changed since it was read, so this change would be refused. Read the event again (get_event) and make the change on the version it has now.";
 const ONLY_LISTED = "Only what is listed changes: everything else stays as it is.";
 
@@ -258,8 +260,9 @@ export function changeCard(i: In, { before, after, current, emailed }: cal.Chang
   if (!current) throw new AccessError(EVENT_MOVED_ON, 409);
   const sent = new Set(isObject(i.event) ? Object.keys(i.event) : []);
   // A web address or RSVP place that wasn't sent stays as stored: checkEvent leaves both out of what it returns.
-  const next: EventView = { ...before, ...after };
-  const moved = next.startTime !== before.startTime || next.endTime !== before.endTime || (next.location ?? "") !== (before.location ?? "");
+  const next: EventView = { ...before, ...after, ...(after.mode ? { placeKept: true } : {}) };
+  const moved = next.startTime !== before.startTime || next.endTime !== before.endTime || (next.location ?? "") !== (before.location ?? "")
+    || (next.mode ?? null) !== (before.mode ?? null) || (next.joinDetails ?? "") !== (before.joinDetails ?? "");
   return card(eventLabel(before), [
     ...EVENT_ROWS.filter((r) => r.keys.some((key) => sent.has(key))).map((r) => row(r.label, r.value(before), r.value(next))),
     ...business(i),

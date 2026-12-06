@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { CANVAS_KINDS, isOnline, KIND_COLOURS, KIND_EXTRAS, kindClass, kindClasses, locationKind, mapSearchUrl, openingMonth, publicLocation, sharesNeutral, upcomingSpan, whereOf } from "./event-state";
+import { placeName } from "@/app/canvas/program";
+import { gatheringsLd } from "@/features/events/structured-data";
+import type { CalEvent } from "./types";
+import { CANVAS_KINDS, comesOnline, placeText, isOnline, KIND_COLOURS, KIND_EXTRAS, kindClass, kindClasses, locationKind, mapSearchUrl, openingMonth, publicLocation, sharesNeutral, upcomingSpan, whereOf } from "./event-state";
 
 describe("openingMonth", () => {
   const at = (startTime: string, timeZone = "America/New_York") => ({ startTime, timeZone });
@@ -200,5 +203,38 @@ describe("upcomingSpan (the upcoming list's heading)", () => {
   it("is nothing without events, and reads the month in the event's own zone", () => {
     expect(upcomingSpan([], 0)).toBeUndefined();
     expect(upcomingSpan([at("2027-01-01T03:00:00.000Z")], 1)?.month).toBe("2026-12");
+  });
+});
+
+describe("a stored mode decides, never the text (audit A-35, task E-9: C's samples)", () => {
+  const VENUES = ["Brooklyn Workshop, 12 Main St (also on Zoom)", "The Virtual Lounge, 5 Bedford Ave", "Zoom Bar, 99 Wythe Ave", "Livestream from 12 Main St"];
+  const at = (location: string, mode: CalEvent["mode"]): CalEvent => ({
+    uid: "e", slug: "e", title: "Supper", description: null, category: null, coverImageUrl: null, startTime: "2027-01-01T18:00:00Z",
+    endTime: "2027-01-01T20:00:00Z", timeZone: "America/New_York", location, capacity: null, status: "SCHEDULED",
+    host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [], mode,
+  });
+
+  it("a venue in person is its address in every list, wherever its words point; the guess alone would call it online", () => {
+    for (const venue of VENUES) {
+      expect(whereOf(venue)).toBe("Online");
+      expect(placeText(at(venue, "in_person"))).toBe(venue);
+      expect(comesOnline(at(venue, "in_person"))).toBe(false);
+      expect(placeName(at(venue, "in_person"))).toBe(venue.split(",")[0]);
+    }
+  });
+
+  it("structured data: in person is a Place, both is mixed with its address and our own page, online is only our page", () => {
+    const ld = (e: CalEvent) => gatheringsLd("https://club.example", [e])!["@graph"][1] as { eventAttendanceMode: string; location?: unknown };
+    expect(ld(at("Zoom Bar, 99 Wythe Ave", "in_person"))).toMatchObject({ eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode", location: { "@type": "Place", name: "Zoom Bar, 99 Wythe Ave" } });
+    expect(ld(at("Zoom Bar, 99 Wythe Ave", "hybrid"))).toMatchObject({
+      eventAttendanceMode: "https://schema.org/MixedEventAttendanceMode",
+      location: [{ "@type": "Place", name: "Zoom Bar, 99 Wythe Ave" }, { "@type": "VirtualLocation", url: "https://club.example/events/e" }],
+    });
+    expect(ld(at("Online", "online"))).toMatchObject({ eventAttendanceMode: "https://schema.org/OnlineEventAttendanceMode", location: { "@type": "VirtualLocation" } });
+  });
+
+  it("a copy from before the mode (an older page's cache) is read as it always was", () => {
+    expect(placeText({ location: "https://zoom.us/j/1" })).toBe("Online");
+    expect(comesOnline({ location: "https://zoom.us/j/1" })).toBe(true);
   });
 });

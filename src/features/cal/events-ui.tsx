@@ -5,7 +5,7 @@ import { cn } from "@/index";
 import { eventField, placeName } from "@/app/canvas/program";
 import { Icon } from "@/app/layout/twc";
 import { isEnded, isFull, kindClass, locationKind, mapSearchUrl, spotsLeft, type GatheringsView } from "./event-state";
-import { RSVP_PLACE_NAME, type CalEvent } from "./types";
+import { RSVP_PLACE_NAME, type CalEvent, type EventMode } from "./types";
 import { CancelledBadge, CategoryChip, DateTimeText, EndedBadge, StatusBadge, useToast } from "./ui";
 
 export function EventStatus({ event }: { event: CalEvent }) {
@@ -144,7 +144,7 @@ export function EventList({ events, business, going }: { events: CalEvent[]; bus
     <ol className="twc-evs twc-evs--list twc-bleed">
       {events.map((e) => {
         const elsewhere = e.rsvp && e.status === "SCHEDULED" && !isEnded(e) ? e.rsvp : null;
-        const where = placeName(e.location);
+        const where = placeName(e);
         return (
         <li key={e.uid} className={cn("twc-ev", eventField(e))}>
           <div className="min-w-0">
@@ -209,7 +209,7 @@ export function EventsWidget({ events }: { events: CalEvent[] }) {
   return (
     <ul className="flex flex-col">
       {events.map((e) => {
-        const where = placeName(e.location);
+        const where = placeName(e);
         return (
           <li key={e.uid} className={cn("flex flex-col items-start gap-1.5 border-t border-sb-ink px-3 py-3", eventField(e))}>
             <a href={`/events/${encodeURIComponent(e.slug)}`} target="_blank" rel="noopener" className="twc-link font-display text-2xl font-extrabold leading-none [font-stretch:75%]">
@@ -251,7 +251,9 @@ export function EventHero({ event, membersOnly, children }: { event: CalEvent; m
           <h1 className={cn(event.title.length > LONG_TITLE ? "twc-h2" : "twc-display", "break-words")}>{event.title}</h1>
           <div className="mt-5 flex flex-col gap-2 text-[17px]">
             <EventDateTime event={event} className="text-base" />
-            {event.location && <EventLocation location={event.location} map />}
+            {event.location && <EventLocation location={event.location} mode={event.mode} map />}
+            {event.mode === "hybrid" && !event.joinDetails && <span className="text-sm">Also online</span>}
+            {event.joinDetails && <EventLocation location={event.joinDetails} join map />}
           </div>
           {children}
         </div>
@@ -272,16 +274,19 @@ export function EventDateTime({ event, className }: { event: Pick<CalEvent, "sta
 
 /**
  * Where it is. With `map`, a physical place links to a map search and a web address is a link of its own, both in a new
- * tab; an online or Zoom location stays text. A visitor's event never holds a call's link (the server sends "Online",
- * `publicLocation`), so the link here is one a member, an admin or a guest who answered was given. The programme rows
- * leave it plain: their one link is the title.
+ * tab; an online location stays text. With `mode` (E-9) the stored answer says whether it is a place, never the text.
+ * A visitor's event never holds a call's link: the server sends the address or "Online", and the call's details only to
+ * a member or an admin (`join`, shown as how to join) or to a guest who answered. The programme rows leave it plain:
+ * their one link is the title.
  */
-export function EventLocation({ location, map = false }: { location: string; map?: boolean }) {
-  const kind = map ? locationKind(location) : "online";
+export function EventLocation({ location, map = false, mode, join = false }: { location: string; map?: boolean; mode?: EventMode | null; join?: boolean }) {
+  const kind = !map ? "online" : join ? (/^https?:\/\/\S+$/i.test(location.trim()) ? "url" : "online")
+    : mode === undefined || mode === null ? locationKind(location) : mode === "online" ? "online" : "place";
   const href = kind === "place" ? mapSearchUrl(location) : kind === "url" ? location.trim() : null;
   return (
     <span className="inline-flex items-start gap-1.5 text-sm break-words">
       <Icon name="pin" className="mt-0.5 size-3.5 flex-none" />
+      {join && <span className="sr-only">How to join: </span>}
       {href ? (
         <a href={href} target="_blank" rel="noopener noreferrer" className="twc-link min-w-0 break-words">
           {location}<span className="sr-only">{kind === "place" ? " (opens map)" : " (opens in a new tab)"}</span>

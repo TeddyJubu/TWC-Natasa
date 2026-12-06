@@ -85,7 +85,7 @@ function WhereToJoin({ link }: { link: string }) {
   return (
     <div className="flex flex-col gap-1.5 border-t border-sb-ink pt-3">
       <span className="twc-eyebrow text-sb-ink">Where to join</span>
-      <EventLocation location={link} map />
+      <EventLocation location={link} join map />
     </div>
   );
 }

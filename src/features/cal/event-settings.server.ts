@@ -1,6 +1,21 @@
-// Server-only: what we keep about a Cal event that Cal has no field for (event_settings, 0023, 0024, 0026 and 0034).
+// Server-only: what we keep about a Cal event that Cal has no field for (event_settings, 0023, 0024, 0026, 0034 and 0037).
 import type { DB } from "@/server/db";
-import { outsideLink, type OutsideRsvp } from "./types";
+import { outsideLink, type EventMode, type OutsideRsvp } from "./types";
+
+/** How people come, as an admin saved it (0037, E-9). The address is Cal's location. */
+export type KeptPlace = { mode: EventMode; joinDetails: string | null };
+
+/** Every event whose place was saved here, in one read. */
+export const eventPlaces = (db: DB): ReadonlyMap<string, KeptPlace> =>
+  new Map((db.prepare("select event_uid, mode, join_details from event_settings where mode is not null").all() as { event_uid: string; mode: EventMode; join_details: string | null }[])
+    .map((r) => [r.event_uid, { mode: r.mode, joinDetails: r.mode === "in_person" ? null : r.join_details }]));
+
+export function setPlace(db: DB, uid: string, place: KeptPlace): void {
+  db.prepare(
+    `insert into event_settings (event_uid, mode, join_details) values (?, ?, ?)
+     on conflict (event_uid) do update set mode = excluded.mode, join_details = excluded.join_details, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+  ).run(uid, place.mode, place.mode === "in_person" ? null : place.joinDetails);
+}
 
 /** Every members-only event's uid, in one read: lists check against it instead of asking once per event. */
 export const membersOnlyUids = (db: DB): ReadonlySet<string> =>

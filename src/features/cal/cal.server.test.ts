@@ -9,7 +9,7 @@ import {
   addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
 } from "./cal.server";
-import { setDraft, setMembersOnly, setOutsideRsvp } from "./event-settings.server";
+import { setDraft, setMembersOnly, setOutsideRsvp, setPlace } from "./event-settings.server";
 import { checkEvent, outsideLink, type OutsideRsvp } from "./types";
 
 /** A visitor, on an empty database. */
@@ -611,7 +611,7 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
     expect(JSON.stringify(toPublicEvent(call))).not.toContain("zoom.us");
     expect(toPublicEvent(room).location).toBe("Astoria Park, Queens");
     expect(toPublicEvent(event("x", { location: "meet.google.com/abc-defg-hij" })).location).toBe("Online");
-    expect(toPublicEvent(call, null, null, true).location).toBe(ZOOM);
+    expect(toPublicEvent(call, null, null, true)).toMatchObject({ location: "Online", joinDetails: ZOOM });
   });
 
   it("no public read carries it: the list, a search for it, the event's page and the public cards", async () => {
@@ -625,10 +625,12 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
   });
 
   it("approved members and admins get it on the event's page and in their own lists; the admin's view is unchanged", async () => {
-    for (const who of [BEA, ADMIN]) expect((await getPublicEvent(as(who), "call")).location).toBe(ZOOM);
-    expect((await listMemberEvents(as(BEA), { tab: "all" })).events.find((e) => e.uid === "call")?.location).toBe(ZOOM);
-    expect((await memberGatherings(as(BEA))).find((g) => g.id === "call")?.location).toBe(ZOOM);
-    expect((await adminEvents(as(ADMIN), { tab: "upcoming" })).events.find((e) => e.uid === "call")?.location).toBe(ZOOM);
+    // Since E-9 the link travels as the joining details, beside the place everyone is shown.
+    for (const who of [BEA, ADMIN]) expect(await getPublicEvent(as(who), "call")).toMatchObject({ location: "Online", joinDetails: ZOOM });
+    expect((await listMemberEvents(as(BEA), { tab: "all" })).events.find((e) => e.uid === "call")).toMatchObject({ location: "Online", joinDetails: ZOOM });
+    // The members' cards show where, never how to join: they never drew the link.
+    expect((await memberGatherings(as(BEA))).find((g) => g.id === "call")?.location).toBe("Online");
+    expect((await adminEvents(as(ADMIN), { tab: "upcoming" })).events.find((e) => e.uid === "call")).toMatchObject({ location: ZOOM, placeKept: false });
   });
 
   it("a guest gets it in the answer to her Going or Maybe, and not with a Can't go or for a physical place", async () => {
@@ -681,6 +683,92 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
     setMembersOnly(db, "room", true);
     expect((await memberGatherings(as(BEA))).map((g) => [g.id, g.membersOnly ?? false])).toEqual([["call", false], ["room", true]]);
     expect(JSON.stringify(await publicGatherings(db, new Date().toISOString()))).not.toContain("membersOnly");
+  });
+
+  describe("how people come is stored, never guessed (audit A-35, task E-9: C's samples)", () => {
+    const ONLINE = { mode: "online", joinDetails: null } as const;
+    const IN_PERSON = { mode: "in_person", joinDetails: null } as const;
+    // C's samples: text the guess read wrong both ways.
+    const VENUES = ["Brooklyn Workshop, 12 Main St (also on Zoom)", "The Virtual Lounge, 5 Bedford Ave", "Zoom Bar, 99 Wythe Ave", "Livestream from 12 Main St"];
+    const CALLS = ["Teams meeting 261 334 221 81", "Dial in 646-555-0100 PIN 4411", "abc-defg-hij"];
+
+    it("a venue saved in person is shown to everyone as its address, whatever its words", () => {
+      for (const venue of VENUES) {
+        const shown = toPublicEvent(event("v", { location: venue }), null, null, false, IN_PERSON);
+        expect(shown).toMatchObject({ location: venue, mode: "in_person" });
+        expect(shown.joinKey).toBeUndefined();
+      }
+    });
+
+    it("a call's details saved online never leave for a visitor; a member, an admin and a guest who answered get them", () => {
+      for (const details of CALLS) {
+        const raw = event("c", { location: "Online" });
+        const visitor = toPublicEvent(raw, null, null, false, { ...ONLINE, joinDetails: details });
+        expect(visitor).toMatchObject({ location: "Online", mode: "online" });
+        expect(JSON.stringify(visitor)).not.toContain(details);
+        expect(visitor.joinKey).toMatch(/^[0-9a-f]{16}$/);
+        expect(toPublicEvent(raw, null, null, true, { ...ONLINE, joinDetails: details }).joinDetails).toBe(details);
+      }
+    });
+
+    it("both: the address for everyone, the call's details only for insiders", () => {
+      const raw = event("h", { location: "Zoom Bar, 99 Wythe Ave" });
+      const kept = { mode: "hybrid", joinDetails: ZOOM } as const;
+      expect(toPublicEvent(raw, null, null, false, kept)).toMatchObject({ location: "Zoom Bar, 99 Wythe Ave", mode: "hybrid" });
+      expect(JSON.stringify(toPublicEvent(raw, null, null, false, kept))).not.toContain("zoom.us");
+      expect(toPublicEvent(raw, null, null, true, kept)).toMatchObject({ location: "Zoom Bar, 99 Wythe Ave", joinDetails: ZOOM });
+    });
+
+    it("the reads take the stored answer: the list, the page, the cards and a guest's RSVP", async () => {
+      const venue = event("venue", { location: "Zoom Bar, 99 Wythe Ave" });
+      const dial = event("dial", { location: "Online" });
+      answer = cal([venue, dial]);
+      setPlace(db, "venue", IN_PERSON);
+      setPlace(db, "dial", { mode: "online", joinDetails: CALLS[1] });
+      expect((await getPublicEvent(as(null), "venue")).location).toBe("Zoom Bar, 99 Wythe Ave");
+      expect((await publicGatherings(db, new Date().toISOString())).map((g) => [g.id, g.location, g.mode])).toEqual([["venue", "Zoom Bar, 99 Wythe Ave", "in_person"], ["dial", "Online", "online"]]);
+      expect(JSON.stringify(await listPublicEvents(db, { tab: "all" }))).not.toContain("646-555");
+      expect((await listPublicEvents(db, { q: "646-555" })).events).toEqual([]);
+      expect((await listMemberEvents(as(BEA), { q: "646-555" })).events.map((e) => e.uid)).toEqual(["dial"]);
+      const rsvp = await (await rsvpRequest(post("dial", { name: "Vi", email: "vi@x.test", status: "GOING" }, "198.51.100.90"), "dial", db)).json();
+      expect(rsvp).toMatchObject({ location: CALLS[1], joinKey: (await getPublicEvent(as(null), "dial")).joinKey });
+      expect(await (await rsvpRequest(post("venue", { name: "Vi", email: "vi@x.test", status: "GOING" }, "198.51.100.91"), "venue", db)).json()).not.toHaveProperty("location");
+    });
+
+    it("the editor's rules: the address is never a link, both needs one, and in person carries no call", () => {
+      const base = { title: "T", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "public" };
+      const errorsOf = (over: object) => { const r = checkEvent({ ...base, ...over }); return r.ok ? {} : r.errors; };
+      expect(errorsOf({ mode: "in_person", location: "https://zoom.us/j/1" })).toHaveProperty("location");
+      expect(errorsOf({ mode: "hybrid", location: "meet.google.com/abc-defg-hij" })).toHaveProperty("location");
+      expect(errorsOf({ mode: "hybrid", location: "", joinDetails: ZOOM })).toHaveProperty("location");
+      expect(errorsOf({ mode: "boat" })).toHaveProperty("mode");
+      expect(checkEvent({ ...base, mode: "in_person", location: "Zoom Bar, 99 Wythe Ave", joinDetails: ZOOM })).toMatchObject({ ok: true, value: { location: "Zoom Bar, 99 Wythe Ave", mode: "in_person", joinDetails: null } });
+      expect(checkEvent({ ...base, mode: "online", location: "Astoria Park", joinDetails: ZOOM })).toMatchObject({ ok: true, value: { location: "Online", mode: "online", joinDetails: ZOOM } });
+      // An older form sends no mode: its location goes to Cal as typed, and nothing about the place is decided here.
+      const old = checkEvent({ ...base, location: "Astoria Park" });
+      expect(old.ok && old.value).not.toHaveProperty("mode");
+    });
+
+    it("a save sends Cal only the address or Online, and keeps how people come and the call's details here", async () => {
+      let sent: Record<string, unknown> | undefined;
+      let stored = event("dial", { location: "https://zoom.us/j/1112223333" });
+      answer = (c) => {
+        if (c.url.pathname.endsWith("/rsvps")) return ok([]);
+        if (c.method === "PATCH") { sent = c.body as Record<string, unknown>; stored = { ...stored, ...sent }; }
+        return ok(stored);
+      };
+      const change = { startTime: stored.startTime, endTime: stored.endTime, mode: "online", location: "", joinDetails: CALLS[1] };
+      const saved = await saveAdminEvent(as(ADMIN), { uid: "dial", version: 0, event: change });
+      expect(sent).toMatchObject({ location: "Online" });
+      expect(sent).not.toHaveProperty("mode");
+      expect(JSON.stringify(sent)).not.toContain("646-555");
+      expect(saved).toMatchObject({ location: "Online", mode: "online", joinDetails: CALLS[1], placeKept: true });
+      expect(db.prepare("select mode, join_details from event_settings where event_uid = 'dial'").get()).toEqual({ mode: "online", join_details: CALLS[1] });
+      // A later change that leaves the place out keeps it.
+      await saveAdminEvent(as(ADMIN), { uid: "dial", version: 1, event: { title: "Renamed" } });
+      expect(sent).toMatchObject({ location: "Online", title: "Renamed" });
+      expect(db.prepare("select mode, join_details from event_settings where event_uid = 'dial'").get()).toEqual({ mode: "online", join_details: CALLS[1] });
+    });
   });
 });
 

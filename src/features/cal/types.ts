@@ -19,7 +19,17 @@ export type CalEvent = {
   rsvp?: OutsideRsvp | null;
   /** Names the call link a visitor isn't shown, without revealing it: the link a guest kept from her RSVP is shown only while this still matches. */
   joinKey?: string;
+  /**
+   * How people come (audit A-35, task E-9): the admin's stored answer, or for an event saved before it, the server's
+   * reading of Cal's text. `location` is then only ever where to go (a place's address) or "Online", never a link.
+   */
+  mode?: EventMode | null;
+  /** The call's link or dial-in, only in an approved member's or admin's copy. */
+  joinDetails?: string | null;
 };
+/** In person (an address), online (a call) or both. */
+export const EVENT_MODES = ["in_person", "online", "hybrid"] as const;
+export type EventMode = (typeof EVENT_MODES)[number];
 /** A detail page's event; `unlisted` puts `noindex` on the page, `membersOnly` marks an internal event, `draft` one only admins see. */
 export type CalEventDetail = CalEvent & { unlisted: boolean; membersOnly: boolean; draft?: true };
 /** Who can see an event: only admins (a draft, audit A-39), anyone with its link, approved members and admins, or everyone. */
@@ -64,7 +74,8 @@ export function outsideLink(value: string): { place: RsvpPlace; url: string } | 
  * saves from this site (event_settings, 0026): a change names the version it was loaded at, and is refused once the
  * event has moved on.
  */
-export type AdminCalEvent = CalEvent & { visibility: EventVisibility; showAttendees: boolean; version: number; waiting?: number };
+/** `placeKept`: how people come was saved here (E-9); false for an event saved before, whose `location` is Cal's text as it was. */
+export type AdminCalEvent = CalEvent & { visibility: EventVisibility; showAttendees: boolean; version: number; waiting?: number; placeKept?: boolean };
 /** What a change is told when it comes from an older copy of the event, or names no version at all (nothing says what it was based on). */
 export const EVENT_CHANGED = "This event changed since you opened it. Check it, then save again.";
 export type EventList = { events: CalEvent[]; total: number; categories: string[]; host: string | null };
@@ -188,6 +199,13 @@ export type EventInput = {
   visibility: EventVisibility; showAttendees: boolean;
   /** Left out keeps what is stored; null is our own RSVP. */
   rsvp?: OutsideRsvp | null;
+  /**
+   * How people come (E-9). With it, `location` is the address (none for online, where Cal is sent "Online") and
+   * `joinDetails` the call's link or dial-in, kept here and never in Cal. Left out (an older form), `location` is sent
+   * to Cal as typed and what is stored about the place stays.
+   */
+  mode?: EventMode;
+  joinDetails?: string | null;
 };
 
 /** The event editor's rules, checked again on the server. Capacity against the Going count is Cal's check (a 400). */
@@ -216,6 +234,17 @@ export function checkEvent(raw: unknown): CheckResult<EventInput> {
   if (!isTimeZone(timeZone)) errors.timeZone = "Please choose a time zone.";
   const location = text(input.location);
   if (location.length > 300) errors.location = "Please keep the location under 300 characters.";
+  const modeGiven = input.mode !== undefined && input.mode !== null && input.mode !== "";
+  const mode = input.mode as EventMode;
+  if (modeGiven && !EVENT_MODES.includes(mode)) errors.mode = "Please choose how people come.";
+  const joinDetails = modeGiven && mode !== "in_person" ? text(input.joinDetails) : "";
+  if (joinDetails.length > 500) errors.joinDetails = "Please keep the joining details under 500 characters.";
+  if (modeGiven && mode !== "online") {
+    // In person may wait for its address; both needs one, or it is only online.
+    if (!location) { if (mode === "hybrid") errors.location = "Please add the address."; }
+    // The address is shown to everyone: a link typed there would be public.
+    else if (/:\/\/|^www\.|\b[\w-]+(\.[\w-]+)+\/\S/i.test(location)) errors.location = "Put the call’s link in Joining details: the address is shown to everyone.";
+  }
   const rawCapacity = input.capacity;
   const capacity = rawCapacity === null || rawCapacity === undefined || rawCapacity === "" ? null : Number(rawCapacity);
   if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1)) errors.capacity = "Use a whole number, or leave it blank for unlimited.";
@@ -229,8 +258,10 @@ export function checkEvent(raw: unknown): CheckResult<EventInput> {
     value: {
       title, ...(slug ? { slug } : {}), description: description || null, category: category || null,
       coverImageUrl: coverImageUrl || null, startTime: new Date(start).toISOString(), endTime: new Date(end).toISOString(),
-      timeZone, location: location || null, capacity, visibility, showAttendees: input.showAttendees !== false,
+      timeZone, location: modeGiven ? (mode === "online" ? "Online" : location || null) : location || null, capacity, visibility,
+      showAttendees: input.showAttendees !== false,
       ...(rsvp?.ok ? { rsvp: rsvp.value } : {}),
+      ...(modeGiven ? { mode, joinDetails: joinDetails || null } : {}),
     },
   };
 }
