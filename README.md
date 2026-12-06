@@ -567,8 +567,12 @@ gone anyone could sign in as one and read the members-only directory.
 ### Roster (real members on the canvas pages)
 
 The canvas pages' member charts, cards and strips read the club's real members from `${DATA_DIR}/roster/`:
-`roster.json` (`{"consent": ["Full Name"], "leads": {"NB": "…", "WQ": "…"}, "members": [{"name", "hood", "constellation", "file", "role"?,
-"business"?, "founder"?, "line"?}]}`) and the `.webp` photos it names (lowercase `a-z0-9-` file names). It is
+`roster.json` (`{"consent": ["Full Name"], "leads": {"NB": "…", "WQ": "…"}, "members": [{"name", "email", "hood", "constellation", "file", "role"?,
+"business"?, "founder"?, "line"?}]}`) and the `.webp` photos it names (lowercase `a-z0-9-` file names). Each entry
+follows the member it names (the owner's answer to question 29, audit A-30): `email` is her account's address here, and
+the entry shows, with its photo, only while that account is an approved member listed in the directory. Declined,
+unlisted, deleted or with no `email`, she is off every chart, card and strip, and a lead's seat says only that it is
+taken; nothing in the file needs editing when she leaves. The email itself never leaves the server. It is
 member data, so it is **never committed** (this repository is public) and never under `public/` or `src/`: on the
 VPS it lives beside the database, and its photos are served only by `/media/roster/<file>`. Only approved
 members and admins see it, PIN or no PIN; anyone else gets only the names of the founder and leads listed in
@@ -579,6 +583,14 @@ the service:
 ```
 scp -r roster/ vps:/var/lib/twc-natasa/data/ && ssh vps 'chown -R www-data: /var/lib/twc-natasa/data/roster'
 ```
+
+**Server step for M-13 (before deploying the release that keys entries, or the canvas pages show no members until it is done):**
+
+1. On a machine with the roster files, add `"email": "<her account's address>"` to each entry in `roster/roster.json`
+   (the address she signs in with; an admin finds it in All members).
+2. Copy the folder up with the `scp` line above.
+3. After the deploy, open `/constellations` as an approved member: each member who is listed in the directory shows;
+   one who is not is missing, as intended.
 
 ### Demo data (preview only)
 

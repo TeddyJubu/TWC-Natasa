@@ -7,6 +7,9 @@ import { roster, serveRosterPhoto } from "./roster.server";
 
 const MEMBER = "11111111-1111-4111-8111-111111111111";
 const PENDING = "22222222-2222-4222-8222-222222222222";
+// The accounts the file's entries are keyed to (owner's answer to question 29): Ann and Fay are approved and listed.
+const ANN = "33333333-3333-4333-8333-333333333333";
+const FAY = "44444444-4444-4444-8444-444444444444";
 let db: DB;
 let dir: string;
 /** roster.json, with who has agreed to be named publicly. */
@@ -14,18 +17,19 @@ const writeRoster = (consent?: unknown) => writeFileSync(join(dir, "roster", "ro
   consent,
   leads: { NB: "Fay Example", WQ: "A Lead" },
   members: [
-    { name: "Ann Example", hood: "Greenpoint", constellation: "NB", file: "ann.webp", role: "Florist", business: "Stems" },
-    { name: "Fay Example", hood: "Williamsburg", constellation: "NB", file: "fay.webp", founder: true },
-    { name: "Bad Name", hood: "Greenpoint", constellation: "NB", file: "../secret.webp" },
+    { name: "Ann Example", hood: "Greenpoint", constellation: "NB", file: "ann.webp", role: "Florist", business: "Stems", email: "Ann@x.test" },
+    { name: "Fay Example", hood: "Williamsburg", constellation: "NB", file: "fay.webp", founder: true, email: "fay@x.test" },
+    { name: "Bad Name", hood: "Greenpoint", constellation: "NB", file: "../secret.webp", email: "ann@x.test" },
   ],
 }));
 
 beforeAll(() => {
   db = openDb(":memory:");
   const now = new Date().toISOString();
-  for (const [id, email] of [[MEMBER, "m@x.test"], [PENDING, "p@x.test"]])
+  for (const [id, email] of [[MEMBER, "m@x.test"], [PENDING, "p@x.test"], [ANN, "ann@x.test"], [FAY, "fay@x.test"]])
     db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`).run(id, email, now, now);
   db.prepare("update profiles set status = 'approved' where id = ?").run(MEMBER);
+  for (const id of [ANN, FAY]) db.prepare("update profiles set status = 'approved', directory_visible = 1 where id = ?").run(id);
   dir = mkdtempSync(join(tmpdir(), "twc-roster-"));
   mkdirSync(join(dir, "roster"));
   writeRoster();
@@ -44,7 +48,7 @@ describe("the roster (real members) lives on the server and is for members only"
   it("reads roster.json from DATA_DIR: photo URLs under /media/roster, leads, and no file name that leaves the folder", () => {
     vi.stubEnv("SITE_PIN", "1234");
     expect(roster({ db, actor: actor(MEMBER) })).toEqual({
-      leads: { NB: "Fay Example", WQ: "A Lead" },
+      leads: { NB: "Fay Example", WQ: "" }, // A Lead has no entry keyed to a listed member, so her seat is only known to be taken
       members: [{ name: "Ann Example", hood: "Greenpoint", constellation: "NB", photo: PHOTO, role: "Florist", business: "Stems" }, FOUNDER],
     });
   });
@@ -94,5 +98,44 @@ describe("the roster (real members) lives on the server and is for members only"
     vi.stubEnv("DATA_DIR", join(dir, "nowhere"));
     expect(roster({ db, actor: actor(MEMBER) })).toEqual({ members: [], leads: {} });
     expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(404);
+  });
+});
+
+// Audit A-30, the owner's answer to question 29: an entry follows the member it names, her status and her directory switch.
+describe("an entry follows her account: approved and listed, or not shown", () => {
+  const set = (id: string, status: string, listed: 0 | 1) =>
+    db.prepare("update profiles set status = ?, directory_visible = ? where id = ?").run(status, listed, id);
+  afterEach(() => set(ANN, "approved", 1));
+
+  it.each([["declined", 1], ["pending", 1], ["approved", 0]] as const)("leaves out a member who is %s (listed %s), with her photo", (status, listed) => {
+    set(ANN, status, listed);
+    expect(roster({ db, actor: actor(MEMBER) }).members.map((m) => m.name)).toEqual(["Fay Example"]);
+    expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(404);
+  });
+
+  it("leaves out a deleted account and an entry with no account named, and never sends the email it is keyed by", () => {
+    writeFileSync(join(dir, "roster", "roster.json"), JSON.stringify({
+      leads: { NB: "Fay Example", WQ: "Gone Lead" },
+      members: [
+        { name: "Fay Example", hood: "Williamsburg", constellation: "NB", file: "fay.webp", founder: true, email: "fay@x.test" },
+        { name: "Gone Lead", hood: "Astoria", constellation: "WQ", file: "ann.webp", email: "gone@x.test" },
+        { name: "No Key", hood: "Astoria", constellation: "WQ", file: "ann.webp" },
+      ],
+    }));
+    const seen = roster({ db, actor: actor(MEMBER) });
+    expect(seen).toEqual({ leads: { NB: "Fay Example", WQ: "" }, members: [FOUNDER] });
+    expect(JSON.stringify(seen)).not.toContain("@");
+    expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(404); // only the unshown entries name it
+  });
+
+  it("a lead who switched her listing off is a taken seat, even to a visitor she agreed to be named to", () => {
+    writeRoster(["Fay Example"]);
+    set(FAY, "approved", 0);
+    try {
+      expect(roster({ db, actor: actor(MEMBER) }).leads.NB).toBe("");
+      expect(roster({ db, actor: null })).toEqual({ leads: { NB: "", WQ: "" }, members: [] });
+    } finally {
+      set(FAY, "approved", 1);
+    }
   });
 });
