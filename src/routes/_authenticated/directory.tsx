@@ -12,8 +12,10 @@ import { fieldClass, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { AirShell } from "@/features/account/AirShell";
 import { matchesSearch } from "@/features/admin/format";
-import { CONSTELLATIONS, DirectoryMap, type ConId } from "@/features/directory/DirectoryMap";
-import { PersonCard, PersonDialog, fromMember, whereOf, type Person } from "@/features/directory/directory-people";
+import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
+import { DirectoryMap } from "@/features/directory/DirectoryMap";
+import { PersonCard, PersonDialog } from "@/features/directory/directory-people";
+import { fromMember, whereOf, type Person } from "@/features/directory/people";
 import { directoryQuery, profileQuery, viewerQuery } from "@/features/members/queries";
 
 export const Route = createFileRoute("/_authenticated/directory")({

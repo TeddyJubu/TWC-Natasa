@@ -6,18 +6,9 @@
 // attributes. Choosing a constellation zooms to it (an eased viewBox, none under reduced motion); a star opens her card.
 import * as React from "react";
 import { cn } from "@/index";
+import { CONSTELLATIONS, conName, type ConId } from "./constellations";
 import GEO from "./map-geo.json";
 
-export type ConId = "nb" | "wq" | "sb" | "uptown" | "downtown";
-/** The five constellations, as the home page names them. */
-export const CONSTELLATIONS: { id: ConId; name: string; status: string }[] = [
-  { id: "nb", name: "North Brooklyn", status: "Live · Founding 50" },
-  { id: "wq", name: "Western Queens", status: "Live" },
-  { id: "sb", name: "Brownstone Brooklyn", status: "Launching" },
-  { id: "uptown", name: "Uptown Manhattan", status: "Ambassador wanted" },
-  { id: "downtown", name: "Downtown Manhattan", status: "Ambassador wanted" },
-];
-export const conName = (id: ConId) => CONSTELLATIONS.find((c) => c.id === id)!.name;
 
 /** A member the map may show: placed at one of her neighborhood's spots, never at an address. */
 export type MapPin = { key: string; name: string; hood: string; con: ConId; caption: string };
@@ -33,10 +24,6 @@ const HUB_AT: Partial<Record<ConId, [number, number]>> = { nb: [276.7, 388.1] };
 const HUB_HOOD: Partial<Record<ConId, string>> = { wq: "Sunnyside" };
 const SOLID: ConId[] = ["downtown", "uptown"];
 const hubOf = (id: ConId): [number, number] => HUB_AT[id] ?? geo.con[id].hoods[HUB_HOOD[id] ?? ""]?.c ?? geo.con[id].c;
-/** The neighborhood a name belongs to on the map, if the map draws it. */
-export function conOfHood(hood: string): ConId | undefined {
-  return (Object.keys(geo.con) as ConId[]).find((id) => hood in geo.con[id].hoods);
-}
 
 /** The canvas's four-pointed sparkle, centred on x,y. */
 function sparkPath(x: number, y: number, r: number) {

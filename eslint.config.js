@@ -32,6 +32,23 @@ export default tseslint.config(
       ],
     },
   },
+  // The three promise rules need type information: each file is read through the TypeScript program that checks it.
+  {
+    files: ["**/*.{ts,tsx}"],
+    languageOptions: {
+      parserOptions: {
+        project: ["./tsconfig.json", "./tsconfig.eve.json", "./tsconfig.scripts.json", "./eve/tsconfig.json"],
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      // React drops an event handler's return value, so an async handler is no misuse; a promise left floating inside
+      // one is still caught by no-floating-promises.
+      "@typescript-eslint/no-misused-promises": ["error", { checksVoidReturn: { attributes: false } }],
+      "@typescript-eslint/await-thenable": "error",
+    },
+  },
   // OpenUI's defineComponent takes each React component as a `component` property, which this rule can't recognise.
   {
     files: ["src/features/eve/genui/**/*.{ts,tsx}"],

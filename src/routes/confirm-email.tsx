@@ -54,11 +54,11 @@ function ConfirmEmail() {
     setBusy(false);
     if (answer.status === "confirmed") {
       emitAuthEvent("SIGNED_IN"); // other tabs refresh to the session she now has, as after /auth's sign-in
-      navigate({ to: "/verified" });
+      void navigate({ to: "/verified" });
     }
-    else if (answer.status === "already") navigate({ to: "/auth" });
+    else if (answer.status === "already") void navigate({ to: "/auth" });
     else if (answer.status === "reset") setStatus("reset");
-    else if (answer.code === "TOKEN_EXPIRED" || answer.code === "INVALID_TOKEN") navigate({ to: "/verified", search: { error: answer.code } });
+    else if (answer.code === "TOKEN_EXPIRED" || answer.code === "INVALID_TOKEN") void navigate({ to: "/verified", search: { error: answer.code } });
     else setError(answer.error || "Something went wrong. Please try again.");
   }
 

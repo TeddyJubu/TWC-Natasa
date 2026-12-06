@@ -354,6 +354,7 @@ chown -R "$BUILD_USER:$BUILD_USER" "$release"
 cd "$release"
 twice as_builder bun install --frozen-lockfile --backend=copyfile
 step="bun run typecheck"; as_builder bun run typecheck
+step="bun run lint"; as_builder bun run lint
 step="bun run test"; as_builder bun run test
 step=
 twice as_builder bun run build
