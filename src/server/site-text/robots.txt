@@ -22,4 +22,4 @@ Disallow: /_serverFn/
 Disallow: /media/avatars/
 Disallow: /media/feed/
 
-Sitemap: https://new.thewomenscollective.club/sitemap.xml
+Sitemap: {{APP_URL}}/sitemap.xml

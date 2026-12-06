@@ -13,6 +13,9 @@ import { fake } from "@/test/fake-fns";
 import { Route, type EventsLoad } from "@/routes/events";
 import { parseGatheringsSearch, type GatheringsSearch } from "@/features/cal/event-state";
 import type { CalEvent, EventList } from "@/features/cal/types";
+import { rememberSiteUrl } from "@/app/site-url";
+
+afterEach(() => rememberSiteUrl(undefined)); // the origin the router hands a page (APP_URL), set per test
 
 const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 const event = (uid: string, title: string, over: Partial<CalEvent> = {}): CalEvent => ({
@@ -50,7 +53,7 @@ const monthOf = (iso: string) => new Date(iso).toLocaleDateString("en-US", { mon
 
 describe("/events", () => {
   it("is indexable, and marks up listed gatherings as Events, escaped", () => {
-    vi.stubEnv("VITE_SITE_URL", "https://example.com");
+    rememberSiteUrl("https://example.com");
     const list = head(listLoad([event("e1", "Book club </script>")]));
     const calendar = head({ month: "2027-03", months: { "2027-03": page([event("c1", "Coffee")]) } });
     vi.unstubAllEnvs();
@@ -62,11 +65,12 @@ describe("/events", () => {
   });
 
   it("offers our own public feed to subscribe to, in Google or any app that takes webcal (audit A-33)", () => {
+    rememberSiteUrl("https://example.com");
     loaderData = listLoad([event("e1", "Supper club")]);
     renderPage();
     const section = screen.getByRole("region", { name: "Subscribe to our calendar" });
     // The site's own /calendar.ics, which the server builds from Cal's listed events, never a hand-kept Google calendar.
-    const site = new URL(import.meta.env.VITE_SITE_URL as string).origin;
+    const site = "https://example.com";
     expect(within(section).getByRole("link", { name: /Google Calendar/ }).getAttribute("href"))
       .toBe(`https://calendar.google.com/calendar/render?cid=${encodeURIComponent(`${site.replace(/^https?:/, "webcal:")}/calendar.ics`)}`);
     expect(within(section).getByRole("link", { name: "Apple or Outlook" }).getAttribute("href")).toBe(`${site.replace(/^https?:/, "webcal:")}/calendar.ics`);

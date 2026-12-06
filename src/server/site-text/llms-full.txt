@@ -58,7 +58,7 @@ Approved members save a seat from their account.
 
 ### Can I host or sponsor one?
 
-We’d love that. Tell us on your application, or [get in touch](https://new.thewomenscollective.club/contact).
+We’d love that. Tell us on your application, or [get in touch]({{APP_URL}}/contact).
 
 ## Privacy
 
@@ -68,4 +68,4 @@ We use it to review applications, keep in touch, run programs and events, schedu
 
 ## More
 
-- [Short version](https://new.thewomenscollective.club/llms.txt)
+- [Short version]({{APP_URL}}/llms.txt)

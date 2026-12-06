@@ -1,16 +1,17 @@
-// public/llms.txt and llms-full.txt: links only to indexed public pages on the site's origin, and the FAQ in the full
+// llms.txt and llms-full.txt (src/server/site-text/, served on APP_URL's origin): links only to indexed public pages on the site's origin, and the FAQ in the full
 // file is word for word the one on /faq, so neither can drift into facts the site doesn't state.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { INDEXED } from "./seo";
+import { siteText } from "@/server/site-text";
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-const SITE = read(".env").match(/^VITE_SITE_URL=(.+)$/m)?.[1].trim() ?? "";
+const SITE = "https://club.test";
 const links = (text: string) => [...text.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1]);
 const OWN_FILES = new Set(["/llms.txt", "/llms-full.txt", "/sitemap.xml"]);
 
-describe.each(["public/llms.txt", "public/llms-full.txt"])("%s", (file) => {
-  const text = read(file);
+describe.each(["llms.txt", "llms-full.txt"] as const)("%s", (file) => {
+  const text = siteText(file, SITE);
 
   it("starts with the site's name as its one h1 and a summary blockquote", () => {
     expect(text.startsWith("# The Women’s Collective\n\n> ")).toBe(true);
@@ -33,7 +34,7 @@ describe.each(["public/llms.txt", "public/llms-full.txt"])("%s", (file) => {
 describe("llms-full.txt's questions", () => {
   // Each { q, a, link? } in faq.tsx's FAQ_GROUPS, rendered the way llms-full.txt writes it.
   const faq = [...read("src/routes/faq.tsx").matchAll(/\{ q: "([^"]+)", a: "([^"]+)"(?:, link: \{ text: "([^"]+)", to: "([^"]+)", after: "([^"]*)" \})? \}/g)];
-  const full = read("public/llms-full.txt");
+  const full = siteText("llms-full.txt", SITE);
 
   it("are every FAQ question with its answer word for word", () => {
     expect(faq.length).toBeGreaterThanOrEqual(10);
