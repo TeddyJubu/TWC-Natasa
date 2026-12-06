@@ -78,7 +78,7 @@ jobs:
       # src/app/advisories.test.ts keeps this list and its record the same). A new advisory still shows.
       - name: bun audit (app and Eve)
         run: |
-          recorded="--ignore=GHSA-mrhx-c7xc-m3w5 --ignore=GHSA-67mh-4wv8-2f99 --ignore=GHSA-g3hv-75wg-m249 --ignore=GHSA-c859-jr93-m5j4"
+          recorded="--ignore=GHSA-mrhx-c7xc-m3w5"
           for dir in . eve; do
             { echo "### bun audit: $dir"; echo '```'; (cd "$dir" && bun audit $recorded 2>&1) || true; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
           done
