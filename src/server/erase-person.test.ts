@@ -148,6 +148,22 @@ describe("erasePerson", () => {
     expect(holding(lena)).toEqual(others);
   });
 
+  it("leaves another respondent's form answer that mentions her address", () => {
+    seedAddress("rosa@x.test", "old-rosa");
+    run(`insert into custom_form_responses (form_id, form_version, answers, email) values ('form0001', 1, json_object('referral', 'rosa@x.test'), 'lena@x.test')`);
+    erasePerson(db, { userId: null, email: "rosa@x.test" });
+    expect(db.prepare("select email from custom_form_responses").all().map((r) => ({ ...r }))).toEqual([{ email: "lena@x.test" }]);
+  });
+
+  it("never erases an admin, by id or by address, and changes nothing when it refuses", () => {
+    const rosa = seed(ROSA, "rosa@x.test", "old-rosa");
+    run("insert into user_roles (user_id, role) values (?, 'admin')", ROSA);
+    const before = holding(rosa);
+    expect(() => erasePerson(db, { userId: ROSA, email: "rosa@x.test" })).toThrow(/admin/);
+    expect(() => erasePerson(db, { userId: null, email: "rosa@x.test" })).toThrow(/admin/);
+    expect(holding(rosa)).toEqual(before);
+  });
+
   it("by address alone, an account with her address is hers and goes too", () => {
     const rosa = seed(ROSA, "rosa@x.test", "old-rosa");
     seed(LENA, "lena@x.test", "old-lena");

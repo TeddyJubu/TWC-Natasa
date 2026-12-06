@@ -10,11 +10,12 @@
 //   (task M-8b); until then the account page says the newsletter is separate.
 // - `admin_actions`, `audit_log`: the admins' record of what they did, ids only, never an address (A-67).
 // - `failed_attempts`: hashes, never the address, gone when their window ends (minutes).
-// - `eve_*`: admins' own rows; an admin can't be erased this way.
+// - `eve_*`: admins' own rows; an admin is never erased (it throws), by id or by address.
 // Outside the app: Cal's own record of the events she signed up for, Eve's conversations (ended within 30 days) and
 // the backups (30 days), which the account page names.
 import type { DB } from "./db.ts";
 import { tx } from "./db.ts";
+import { hasAdminRole } from "./guard.ts";
 import { removeMediaFolder } from "./media.ts";
 
 /** Who to erase: her account, when she has one, and the address everything else is keyed by. */
@@ -28,6 +29,8 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
   const address = email.trim().toLowerCase();
   tx(db, () => {
     const id = userId ?? (db.prepare(`select id from "user" where lower(trim(email)) = ?`).get(address) as { id: string } | undefined)?.id ?? "";
+    // Admins are never erased: their account goes only after another admin takes the role away.
+    if (id && hasAdminRole(db, id)) throw new Error("erasePerson: an admin's account can't be erased");
     // node:sqlite refuses a named parameter the statement doesn't use, so each gets only its own.
     const mine = (sql: string) => db.prepare(sql).run({ ...(sql.includes(":id") && { id }), ...(sql.includes(":address") && { address }) });
     // Imported Spotlight answers point at her imported record by its old id, so they go before it.
@@ -38,9 +41,10 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     mine("delete from event_waitlist where user_id = :id or lower(trim(email)) = :address");
     mine("delete from guest_rsvp_links where lower(trim(email)) = :address");
     mine("delete from inbox_messages where lower(trim(email)) = :address");
-    // A form's lookup email is its first email question; her address in any other answer is hers all the same.
+    // A form's lookup email is its first email question. A response with none is hers when an answer is her address; one
+    // whose lookup email is someone else's is theirs, whatever it mentions.
     mine(`delete from custom_form_responses where lower(trim(email)) = :address
-      or exists (select 1 from json_tree(answers) where type = 'text' and lower(trim(value)) = :address)`);
+      or (coalesce(trim(email), '') = '' and exists (select 1 from json_tree(answers) where type = 'text' and lower(trim(value)) = :address))`);
     // Mail still waiting for her, and the record of what was sent (the outbox keeps addresses; audit section 4.4).
     mine("delete from outbox where lower(trim(recipient)) = :address");
     // Better Auth's tokens for her (a password reset's value is her id).
