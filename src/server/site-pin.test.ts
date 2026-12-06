@@ -40,7 +40,7 @@ describe("pinGate", () => {
     expect(post!.status).toBe(401);
     // The newsletter sign-up lives on pages behind the PIN, so its post stays closed too.
     expect((await pinGate(new Request("http://club.test/api/newsletter", { method: "POST", body: "{}" }), PIN))!.status).toBe(401);
-    for (const path of ["/favicon.ico", "/favicon.png", "/apple-touch-icon.png", "/healthz"]) expect(await get(path)).toBeNull();
+    for (const path of ["/favicon.ico", "/favicon.png", "/apple-touch-icon.png", "/healthz", "/status/mail"]) expect(await get(path)).toBeNull();
   });
 
   it("leaves the form pages, sign-in, their posts, the assets and only their server functions open", async () => {

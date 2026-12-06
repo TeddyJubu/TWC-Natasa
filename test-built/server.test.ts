@@ -105,6 +105,14 @@ describe("the built server", () => {
     expectSecurityHeaders(response);
   });
 
+  it("answers the outbox's deep check with its status only, never stored (S-14)", async () => {
+    const response = await request(server, "/status/mail");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.text()).toBe("ok");
+    expectSecurityHeaders(response);
+  });
+
   it("serves a static text file as UTF-8 with the security headers", async () => {
     const response = await request(server, "/robots.txt");
     expect(response.status).toBe(200);
@@ -378,6 +386,7 @@ describe("the built server behind the preview PIN", () => {
 
   it("leaves the health check, the form pages, their assets, sign-in and the forms' own functions open", async () => {
     expect((await request(server, "/healthz")).status).toBe(200);
+    expect((await request(server, "/status/mail")).status).toBe(200); // the outbox's deep check, for an outside monitor (S-14)
     const join = await request(server, "/join");
     expect(join.status).toBe(200);
     const asset = assetOf(await join.text());
