@@ -225,7 +225,9 @@ through the repo and is then installed by hand (Backup → Install). `src/app/de
 fixtures with a fake `curl` and `rclone`, and the deploy's whole run (gate, retry, snapshot, rehearsal, assets, switch,
 restart, smoke, switch back) with a fake `git`, `bun`, `node` and `systemctl` and every path pointed into a
 scratch folder by its `TWC_*` settings. The app's unit is tracked too (`deploy/twc-natasa/twc-natasa.service`), and so
-are both units' memory drop-ins `90-vps-budget.conf` (the deploy's: "Gate memory" below).
+are both units' memory drop-ins `90-vps-budget.conf` (the deploy's: "Gate memory" below); `deploy/installed-files`
+lists every file the server installs (Drift check, below). Rebuilding the server from the repository and the off-site
+backup, in order: `docs/REBUILD.md`.
 
 Layout on the VPS:
 
