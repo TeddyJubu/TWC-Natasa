@@ -33,6 +33,8 @@ const LIST_TTL = 60_000;
 const FAILURE_TTL = 10_000;
 /** How old the last good copy may be and still be served when a refresh fails (audit A-32). */
 const STALE_MAX = 6 * 60 * 60_000;
+/** How long a page waits on a refresh before it is given the last good copy instead (audit A-85: a hung Cal held each reader for 10 s). */
+const SLOW_REFRESH = 1_500;
 const PAGE = 100;
 // ponytail: reads at most this many of each period into memory; page through the API when a calendar outgrows it.
 const MAX_PAGES = 10;
@@ -146,37 +148,70 @@ const call = async <T,>(acc: Account, resource: Resource, options?: Options) => 
 const cache = new Map<string, { at: number; ttl: number; value: Promise<unknown> }>();
 /** The last answer that came back, by key, for the reads that may be served stale (`keepLast`). */
 const lastGood = new Map<string, { at: number; value: unknown }>();
+/** When each business (its key prefix) last had a write: a copy from before it is never handed to a slow refresh's readers. */
+const writtenAt = new Map<string, number>();
 /** Answers handed out from `lastGood` because a refresh failed: fine for a page, never for the members' feed. */
 const servedStale = new WeakSet<object>();
 /**
  * A read shared for `ttl`. A failed one is remembered for FAILURE_TTL, so the requests behind it fail at once instead
  * of each waiting out a hung Cal; with `keepLast`, the last good answer (at most STALE_MAX old) is served instead of
- * the failure, until a refresh after FAILURE_TTL brings a new one.
+ * the failure, until a refresh after FAILURE_TTL brings a new one. With `keepLast` and a good copy, a refresh that
+ * hasn't answered within SLOW_REFRESH hands its readers that copy (marked stale, so the feeds still refuse it) and
+ * goes on in the background; its answer replaces the copy when it comes. Never a copy from before the business's last
+ * write (any `invalidate`, `writtenAt`), one dropped meanwhile or one past STALE_MAX by then: the read after a write
+ * still waits for Cal.
  */
 function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL, keepLast = false): Promise<T> {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.value as Promise<T>;
   if (cache.size > 500) cache.clear();
   const entry = { at: Date.now(), ttl, value: Promise.resolve() as Promise<unknown> };
+  const good = keepLast ? lastGood.get(key) : undefined;
+  let slow: ReturnType<typeof setTimeout> | undefined;
   entry.value = load().then(
     (value) => {
+      clearTimeout(slow);
       // Only the read still in the cache may set it: one dropped by a write, or overtaken, is already out of date.
-      if (keepLast && cache.get(key) === entry) lastGood.set(key, { at: Date.now(), value });
+      if (keepLast && cache.get(key) === entry) {
+        lastGood.set(key, { at: Date.now(), value });
+        entry.value = Promise.resolve(value);
+      }
       return value;
     },
     (error: unknown) => {
+      clearTimeout(slow);
       entry.at = Date.now();
       entry.ttl = FAILURE_TTL;
       const good = keepLast ? lastGood.get(key) : undefined;
       if (good && Date.now() - good.at <= STALE_MAX) {
         console.error("[cal] refresh failed; serving the last good copy");
         if (good.value && typeof good.value === "object") servedStale.add(good.value);
+        entry.value = Promise.resolve(good.value);
         return good.value;
       }
+      // The readers behind it get the failure, not a copy a slow refresh handed out that has aged out since.
+      const failed = Promise.reject(error);
+      failed.catch(() => undefined);
+      entry.value = failed;
       throw error;
     },
   );
   entry.value.catch(() => undefined);
+  const prefix = key.slice(0, key.indexOf(":") + 1);
+  /** The copy a slow refresh may hand out now: still the last good one, from after the last write, within STALE_MAX. */
+  const usable = () => !!good && lastGood.get(key) === good && good.at > (writtenAt.get(prefix) ?? 0) && Date.now() - good.at <= STALE_MAX;
+  if (usable()) {
+    const stale = new Promise<unknown>((resolve) => {
+      slow = setTimeout(() => {
+        if (!good || !usable()) return;
+        console.error("[cal] refresh is slow; serving the last good copy");
+        if (good.value && typeof good.value === "object") servedStale.add(good.value);
+        resolve(good.value);
+      }, SLOW_REFRESH);
+    });
+    entry.value = Promise.race([entry.value, stale]);
+    entry.value.catch(() => undefined);
+  }
   cache.set(key, entry);
   return entry.value as Promise<T>;
 }
@@ -224,6 +259,7 @@ const guestKey = (email: string) => email.trim().toLowerCase().replace(/\+[^@]*@
  */
 function invalidate(acc: Account, keepLast = false) {
   const prefix = `${acc.name ?? ""}:`;
+  writtenAt.set(prefix, Date.now());
   for (const store of [cache, visitorCache]) for (const key of store.keys()) if (key.startsWith(prefix)) store.delete(key);
   if (!keepLast) for (const key of lastGood.keys()) if (key.startsWith(prefix)) lastGood.delete(key);
 }
@@ -231,6 +267,7 @@ export const clearCalCache = () => {
   cache.clear();
   visitorCache.clear();
   lastGood.clear();
+  writtenAt.clear();
 };
 
 export type RawEvent = CalEvent & { hidden?: boolean; showAttendees?: boolean; [key: string]: unknown };

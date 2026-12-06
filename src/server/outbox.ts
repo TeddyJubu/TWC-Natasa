@@ -9,11 +9,14 @@
 // (migration 0040, task M-7a) is a Beehiiv subscribe instead of a mail, sent by `sendSubscription` with the same
 // retries and outside both caps; when it fails for good the address's claim in `newsletter_subscribers` is released.
 // It waits as `queued` and is in flight as `posting` (an email: `pending`, `sending`), so a release from before 0040
-// running after a rollback never takes it for a mail. A confirmation to an address someone typed into a public form
+// running after a rollback never takes it for a mail. A row of kind 'unsubscribe' (migration 0041, task M-8b) deletes
+// an erased person's Beehiiv subscription, waiting as `erase_queued` and in flight as `erasing`; once it is done the
+// row is deleted, one that fails for good stays with its audit row, and while one waits or is in flight a newer opt-in
+// for the address waits behind it, so a retried deletion never removes it. A confirmation to an address someone typed into a public form
 // has the topic CONFIRMATION: it counts towards her day's cap, but other mail to her never counts it, so a stranger's
 // form posts can't use up what her event mails are allowed.
 import { logAudit } from "./audit-log";
-import { sendSubscription, type SubscriptionRequest } from "./beehiiv";
+import { sendSubscription, sendUnsubscribe, type SubscriptionRequest } from "./beehiiv";
 import { tx, type DB } from "./db";
 import { sendEmail, type Email, type EmailResult } from "./email";
 
@@ -53,8 +56,11 @@ const normalized = (address: string) => address.trim().toLowerCase();
 /** The topic of a submitter's confirmation (notify.ts): outside the day's cap for her other mail. */
 export const CONFIRMATION = "confirmation";
 /** A row's waiting and in-flight status, by kind. */
-const WAITING = "case kind when 'email' then 'pending' else 'queued' end";
-const IN_FLIGHT = "case kind when 'email' then 'sending' else 'posting' end";
+const WAITING = "case kind when 'email' then 'pending' when 'newsletter' then 'queued' else 'erase_queued' end";
+const IN_FLIGHT = "case kind when 'email' then 'sending' when 'newsletter' then 'posting' else 'erasing' end";
+/** Every waiting status and every in-flight one, for the queries that take any kind. */
+const ANY_WAITING = "('pending', 'queued', 'erase_queued')";
+const ANY_IN_FLIGHT = "('sending', 'posting', 'erasing')";
 
 /**
  * Stores one email to send, inside the caller's transaction: it leaves only if the change it announces is committed.
@@ -78,6 +84,18 @@ export function enqueueSubscription(db: DB, address: string, request: Subscripti
 }
 
 /**
+ * Stores the deletion of `address`'s Beehiiv subscription (migration 0041, task M-8b), inside the caller's transaction
+ * (`erasePerson`, which has already dropped her claim). Once Beehiiv has no subscription for her, the row goes.
+ */
+export function enqueueUnsubscribe(db: DB, address: string, now = Date.now()): number {
+  const row = tx(db, () => db.prepare(
+    "insert into outbox (kind, recipient, subject, body, status, next_at, created_at, updated_at) values ('unsubscribe', ?, 'unsubscribe', '{}', 'erase_queued', ?, ?, ?) returning id",
+  ).get(normalized(address), now, now, now) as { id: number });
+  wake();
+  return row.id;
+}
+
+/**
  * Deletes the unsent mails stored under a topic (migration 0036), or only those to one address, so a mail that no
  * longer holds is never sent or retried: a move's details after the event is cancelled or moved again, a call's link
  * after she withdrew. A row being sent right now goes too, so its failure is never retried; its settle then finds
@@ -89,10 +107,11 @@ export function retireEmails(db: DB, topic: string, recipient?: string): number 
     : db.prepare("delete from outbox where topic = ? and recipient = ? and status in ('pending', 'sending')").run(topic, normalized(recipient))).changes as number);
 }
 
-type Row = { id: number; kind: "email" | "newsletter"; recipient: string; subject: string; body: string; attempts: number; claimed_at: number };
+type Row = { id: number; kind: "email" | "newsletter" | "unsubscribe"; recipient: string; subject: string; body: string; attempts: number; claimed_at: number };
 export type Send = (email: Email) => Promise<EmailResult>;
 export type Subscribe = (address: string, request: SubscriptionRequest) => Promise<EmailResult>;
-type RunOptions = { send?: Send; subscribe?: Subscribe; now?: () => number; caps?: OutboxCaps; production?: boolean };
+export type Unsubscribe = (address: string) => Promise<EmailResult>;
+type RunOptions = { send?: Send; subscribe?: Subscribe; unsubscribe?: Unsubscribe; now?: () => number; caps?: OutboxCaps; production?: boolean };
 
 /** A subscribe that failed for good gives the address back, so her next opt-in is tried again (an imported row stays). */
 const releaseClaim = (db: DB, address: string) =>
@@ -104,7 +123,7 @@ const releaseClaim = (db: DB, address: string) =>
  */
 function takeBackExpired(db: DB, at: number) {
   tx(db, () => {
-    const lost = db.prepare("select id, kind, recipient, attempts from outbox where status in ('sending', 'posting') and claimed_at <= ?").all(at - LEASE_MS) as Pick<Row, "id" | "kind" | "recipient" | "attempts">[];
+    const lost = db.prepare(`select id, kind, recipient, attempts from outbox where status in ${ANY_IN_FLIGHT} and claimed_at <= ?`).all(at - LEASE_MS) as Pick<Row, "id" | "kind" | "recipient" | "attempts">[];
     for (const { id, kind, recipient, attempts } of lost) {
       if (attempts >= MAX_ATTEMPTS) {
         db.prepare("update outbox set status = 'failed', claimed_at = null, last_error = 'lease-expired', updated_at = ? where id = ?").run(at, id);
@@ -123,9 +142,14 @@ function takeBackExpired(db: DB, at: number) {
  */
 function claim(db: DB, id: number, at: number, caps: OutboxCaps): Row | "wait" | null {
   return tx(db, () => {
-    const row = db.prepare("select id, kind, recipient, subject, body, topic, attempts from outbox where id = ? and status in ('pending', 'queued') and next_at <= ?").get(id, at) as (Omit<Row, "claimed_at"> & { topic: string | null }) | undefined;
+    const row = db.prepare(`select id, kind, recipient, subject, body, topic, attempts from outbox where id = ? and status in ${ANY_WAITING} and next_at <= ?`).get(id, at) as (Omit<Row, "claimed_at"> & { topic: string | null }) | undefined;
     if (!row) return null;
     const mail = row.kind === "email";
+    // An opt-in waits behind a deletion of the same address still to be done, so the deletion's retry can't remove it.
+    if (row.kind === "newsletter" && db.prepare("select 1 from outbox where kind = 'unsubscribe' and recipient = ? and status in ('erase_queued', 'erasing')").get(row.recipient)) {
+      db.prepare("update outbox set next_at = ?, updated_at = ? where id = ?").run(at + 60_000, at, id);
+      return "wait";
+    }
     const lastHour = db.prepare("select count(*) as n from outbox where kind = 'email' and ((status = 'sent' and updated_at > ?) or status = 'sending')").get(at - HOUR_MS) as { n: number };
     if (mail && lastHour.n >= caps.perHour) {
       db.prepare("update outbox set next_at = ?, updated_at = ? where id = ?").run(at + 60_000, at, id);
@@ -138,7 +162,7 @@ function claim(db: DB, id: number, at: number, caps: OutboxCaps): Row | "wait" |
       logAudit(db, { actor: null, kind: "outbox.capped", subject: { type: "outbox", id: String(id) }, detail: { cap: caps.perRecipientDay } });
       return null;
     }
-    const taken = db.prepare(`update outbox set status = ${IN_FLIGHT}, claimed_at = ?, attempts = attempts + 1, updated_at = ? where id = ? and status in ('pending', 'queued')`).run(at, at, id);
+    const taken = db.prepare(`update outbox set status = ${IN_FLIGHT}, claimed_at = ?, attempts = attempts + 1, updated_at = ? where id = ? and status in ${ANY_WAITING}`).run(at, at, id);
     const { topic: _topic, ...claimed } = row;
     return taken.changes ? { ...claimed, attempts: row.attempts + 1, claimed_at: at } : null;
   });
@@ -147,7 +171,12 @@ function claim(db: DB, id: number, at: number, caps: OutboxCaps): Row | "wait" |
 /** Records a send's outcome on the row it claimed, unless the claim was taken back meanwhile (then that run's outcome stands). */
 function settle(db: DB, row: Row, result: EmailResult, at: number, production: boolean) {
   tx(db, () => {
-    const mine = "where id = ? and status in ('sending', 'posting') and claimed_at = ?";
+    const mine = `where id = ? and status in ${ANY_IN_FLIGHT} and claimed_at = ?`;
+    // Her subscription is gone at Beehiiv: nothing of hers is kept, not even the record of the deletion.
+    if (result.sent && row.kind === "unsubscribe") {
+      db.prepare(`delete from outbox ${mine}`).run(row.id, row.claimed_at);
+      return;
+    }
     // Outside production nothing can send: sendEmail prints the mail to the console, which is its delivery there.
     if (result.sent || row.kind === "email" && !production && result.reason === "not-configured") {
       db.prepare(`update outbox set status = 'sent', claimed_at = null, last_error = null, updated_at = ? ${mine}`).run(at, row.id, row.claimed_at);
@@ -168,22 +197,22 @@ function settle(db: DB, row: Row, result: EmailResult, at: number, production: b
 const lastCleanup = new WeakMap<DB, number>();
 
 /** One pass of the worker: take back expired claims, send what is due (one at a time), and once an hour drop old finished rows. */
-export async function runOutbox(db: DB, { send = sendEmail, subscribe = sendSubscription, now = Date.now, caps = outboxCaps(), production = process.env.NODE_ENV === "production" }: RunOptions = {}): Promise<void> {
+export async function runOutbox(db: DB, { send = sendEmail, subscribe = sendSubscription, unsubscribe = sendUnsubscribe, now = Date.now, caps = outboxCaps(), production = process.env.NODE_ENV === "production" }: RunOptions = {}): Promise<void> {
   const start = now();
   takeBackExpired(db, start);
   if (start - (lastCleanup.get(db) ?? -Infinity) >= HOUR_MS) {
     lastCleanup.set(db, start);
     db.prepare("delete from outbox where status in ('sent', 'failed', 'capped') and updated_at <= ?").run(start - KEEP_MS);
   }
-  const due = db.prepare("select id from outbox where status in ('pending', 'queued') and next_at <= ? order by next_at, id limit ?").all(start, BATCH) as { id: number }[];
+  const due = db.prepare(`select id from outbox where status in ${ANY_WAITING} and next_at <= ? order by next_at, id limit ?`).all(start, BATCH) as { id: number }[];
   for (const { id } of due) {
     // A mail held back by the hour's total waits a minute; the rows after it (an opt-in, outside the caps) still go.
     const row = claim(db, id, now(), caps);
     if (!row || row === "wait") continue;
     let result: EmailResult;
     try {
-      result = row.kind === "newsletter"
-        ? await subscribe(row.recipient, JSON.parse(row.body) as SubscriptionRequest)
+      result = row.kind === "newsletter" ? await subscribe(row.recipient, JSON.parse(row.body) as SubscriptionRequest)
+        : row.kind === "unsubscribe" ? await unsubscribe(row.recipient)
         : await send({ to: row.recipient, subject: row.subject, text: row.body });
     } catch {
       result = { sent: false, reason: "send-failed" };
@@ -194,7 +223,7 @@ export async function runOutbox(db: DB, { send = sendEmail, subscribe = sendSubs
 
 /** The deep check's reading: `stuck` when a row has waited unsent past STUCK_MS, or one failed for good within a day. */
 export function outboxHealth(db: DB, now = Date.now()): "ok" | "stuck" {
-  const late = db.prepare("select 1 from outbox where status in ('pending', 'sending', 'queued', 'posting') and created_at <= ? limit 1").get(now - STUCK_MS);
+  const late = db.prepare(`select 1 from outbox where status in ('pending', 'sending', 'queued', 'posting', 'erase_queued', 'erasing') and created_at <= ? limit 1`).get(now - STUCK_MS);
   const failed = db.prepare("select 1 from outbox where status = 'failed' and updated_at > ? limit 1").get(now - DAY_MS);
   return late || failed ? "stuck" : "ok";
 }

@@ -21,7 +21,7 @@ describe("database", () => {
 
   it("migrates a fresh database to the newest user_version, with foreign keys on", () => {
     const db = openDb(":memory:");
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(40);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(41);
     expect(one<{ foreign_keys: number }>(db, "pragma foreign_keys").foreign_keys).toBe(1);
     expect(one<{ busy_timeout?: number; timeout?: number }>(db, "pragma busy_timeout")).toEqual({ timeout: 5000 });
   });
@@ -41,11 +41,11 @@ describe("database", () => {
     const db = openDb(":memory:");
     const dir = mkdtempSync(join(tmpdir(), "twc-mig-"));
     for (const name of readdirSync(MIGRATIONS_DIR)) copyFileSync(join(MIGRATIONS_DIR, name), join(dir, name));
-    writeFileSync(join(dir, "0041_bad.sql"), "create table half (id integer); select * from missing_table;");
-    expect(() => migrate(db, dir)).toThrow(/0041_bad\.sql/);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(40);
+    writeFileSync(join(dir, "0042_bad.sql"), "create table half (id integer); select * from missing_table;");
+    expect(() => migrate(db, dir)).toThrow(/0042_bad\.sql/);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(41);
     expect(one(db, "select name from sqlite_master where name = 'half'")).toBeUndefined();
-    expect(() => migrate(db, dir)).toThrow(/0041/);
+    expect(() => migrate(db, dir)).toThrow(/0042/);
   });
 
   it("0040 rebuilds the outbox for newsletter rows, keeping every row, its topic and the three indexes", () => {
@@ -62,7 +62,9 @@ describe("database", () => {
     insert.run(9, "bo@x.test", "Hi", "sending", 2, 5, null, null);
     insert.run(12, "cy@x.test", "Bye", "capped", 0, null, "recipient-cap", null);
     const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
-    migrate(db);
+    const upTo40 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) <= 40) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo40, name));
+    migrate(db, upTo40);
     expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(40);
     expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before);
     expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
@@ -76,6 +78,39 @@ describe("database", () => {
     expect(db.prepare("select count(*) as n from outbox where status = 'pending' and kind = 'newsletter'").get()).toEqual({ n: 0 });
     expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('sms', 'a@x.test', 's', 'b', 1, 1, 1)").run()).toThrow(/CHECK/);
     expect(db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', 'd@x.test', 's', 'b', 1, 1, 1) returning id").get()).toEqual({ id: 14 });
+  });
+
+  it("0041 rebuilds the outbox for a Beehiiv deletion, keeping every row of a populated 0040 database, its topic and the three indexes", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma foreign_keys = on");
+    const upTo40 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) <= 40) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo40, name));
+    migrate(db, upTo40);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(40);
+    expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, created_at, updated_at) values ('unsubscribe', 'a@x.test', 's', '{}', 'erase_queued', 1, 1, 1)").run()).toThrow(/CHECK/);
+    const insert = db.prepare(`insert into outbox (id, kind, recipient, subject, body, status, attempts, next_at, claimed_at, last_error, created_at, updated_at, topic)
+      values (?, ?, ?, ?, ?, ?, ?, 10, ?, ?, 1, 2, ?)`);
+    insert.run(7, "email", "ana@x.test", "Moved", "A line.", "pending", 1, null, "send-failed", "event:e1");
+    insert.run(9, "email", "bo@x.test", "Hi", "A line.", "sending", 2, 5, null, null);
+    insert.run(10, "newsletter", "cy@x.test", "newsletter", "{}", "queued", 0, null, null, null);
+    insert.run(11, "newsletter", "di@x.test", "newsletter", "{}", "posting", 1, 5, null, null);
+    insert.run(12, "email", "ed@x.test", "Bye", "A line.", "capped", 0, null, "recipient-cap", null);
+    insert.run(13, "newsletter", "fe@x.test", "newsletter", "{}", "failed", 6, null, "send-failed", null);
+    const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
+    migrate(db);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(41);
+    expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before);
+    expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
+      .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);
+    expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
+    db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, created_at, updated_at) values ('unsubscribe', 'a@x.test', 'unsubscribe', '{}', 'erase_queued', 1, 1, 1)").run();
+    db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, claimed_at, created_at, updated_at) values ('unsubscribe', 'b@x.test', 'unsubscribe', '{}', 'erasing', 1, 1, 1, 1)").run();
+    // A release from before 0041 claims only `pending` and `queued`: a deletion is never either, and no other kind takes its statuses.
+    for (const [kind, status] of [["unsubscribe", "pending"], ["unsubscribe", "queued"], ["unsubscribe", "posting"], ["email", "erase_queued"], ["newsletter", "erasing"]]) {
+      expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, claimed_at, created_at, updated_at) values (?, 'a@x.test', 's', 'b', ?, 1, 1, 1, 1)").run(kind, status)).toThrow(/CHECK/);
+    }
+    expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, created_at, updated_at) values ('unsubscribe', 'a@x.test', 's', 'b', 'erasing', 1, 1, 1)").run()).toThrow(/CHECK/);
+    expect(db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', 'd@x.test', 's', 'b', 1, 1, 1) returning id").get()).toEqual({ id: 16 });
   });
 
   it("0018 adds the North Brooklyn neighborhoods after any others, and leaves a row an admin already made", () => {

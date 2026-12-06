@@ -5,7 +5,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import {
-  INVALID_LINK, adminReviews, markReviewDone, mintReviewLink, openReview, reviewLinkStates, reviewRequest, revokeReviewLink, submitReview,
+  INVALID_LINK, adminReviews, markReviewDone, memberReviewHistory, mintReviewLink, openReview, reviewLinkStates, reviewRequest, revokeReviewLink, submitReview,
 } from "./member-links.server";
 import { checkReview, reviewEntries } from "./schema";
 
@@ -165,6 +165,50 @@ describe("admin reviews", () => {
     markReviewDone(as(ADMIN), { id: review!.id });
     markReviewDone(as(ADMIN), { id: review!.id });
     expect(stored()).toEqual(before.map((row) => ({ ...(row as object), status: "done" })));
+  });
+});
+
+describe("past reviews and the handled click (audit A-29)", () => {
+  const log = () => db.prepare("select actor_id, kind, subject_type, subject_id, detail from audit_log order by id").all().map((r) => ({ ...r }));
+
+  it("a handled review is still returned in her details, with the permissions she gave and when it was handled", () => {
+    const first = tokenOf(mintReviewLink(as(ADMIN), { member_id: BEA }).url);
+    submitReview(as(null), { token: first, ...answers({ membership: "keep" }) });
+    const [old] = adminReviews(as(ADMIN));
+    markReviewDone(as(ADMIN), { id: old!.id });
+    const second = tokenOf(mintReviewLink(as(ADMIN), { member_id: BEA }).url);
+    submitReview(as(null), { token: second, ...answers({ membership: "contact_me" }) });
+    expect(adminReviews(as(ADMIN)).map((r) => r.answers.membership)).toEqual(["contact_me"]);
+    const history = memberReviewHistory(as(ADMIN));
+    expect(Object.keys(history)).toEqual([BEA]);
+    expect(history[BEA]!.map((r) => [r.answers.membership, r.status, r.handled_at === null])).toEqual([["contact_me", "new", true], ["keep", "done", false]]);
+    expect(history[BEA]![1]!.id).toBe(old!.id);
+  });
+
+  it("is admin-only", () => {
+    expect(() => memberReviewHistory(as(null))).toThrow(/sign in/i);
+    expect(() => memberReviewHistory(as(BEA))).toThrow(/Admins only/);
+  });
+
+  it("each Mark handled writes one audit_log row: who, the review and her id, never her answers", () => {
+    const token = tokenOf(mintReviewLink(as(ADMIN), { member_id: BEA }).url);
+    submitReview(as(null), { token, ...answers() });
+    const [review] = adminReviews(as(ADMIN));
+    markReviewDone(as(ADMIN), { id: review!.id });
+    expect(log()).toEqual([{ actor_id: ADMIN, kind: "review.handled", subject_type: "member_review", subject_id: review!.id, detail: JSON.stringify({ member: BEA }) }]);
+    expect(JSON.stringify(log())).not.toMatch(/bea@x\.test|Bea Lopez/i);
+    // A repeat (a stale second tab, a double click) changes nothing and logs nothing: the first handled date stands.
+    markReviewDone(as(ADMIN), { id: review!.id });
+    expect(log()).toHaveLength(1);
+  });
+
+  it("a refused click (no such review, or not an admin) writes no row", () => {
+    expect(() => markReviewDone(as(ADMIN), { id: "no-such-review" })).toThrow(/couldn’t find/);
+    const token = tokenOf(mintReviewLink(as(ADMIN), { member_id: BEA }).url);
+    submitReview(as(null), { token, ...answers() });
+    const [review] = adminReviews(as(ADMIN));
+    expect(() => markReviewDone(as(BEA), { id: review!.id })).toThrow(/Admins only/);
+    expect(log()).toEqual([]);
   });
 });
 

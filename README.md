@@ -511,7 +511,7 @@ Each line, and how to settle it:
 The two memory budgets are on the server already. A new server gets them, before the units start, with
 `install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa.service.d/90-vps-budget.conf && install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf && systemctl daemon-reload`
 (*undo:* `rm` both and `systemctl daemon-reload`); the order of a whole rebuild is the rebuild runbook's. The apex
-coming-soon page's `index.html` and its Archivo font are listed too; there the server's copy leads, and a change is
+coming-soon site's two pages (`index.html`, `constellations/index.html`) and everything they load are listed too; there the server's copy leads, and a change is
 brought back into `deploy/apex-coming-soon/` (its README).
 
 Not checked: `/etc/systemd/system/service.d/10-vps-default.conf` (the server's default for every service, not this
@@ -569,8 +569,12 @@ gone anyone could sign in as one and read the members-only directory.
 ### Roster (real members on the canvas pages)
 
 The canvas pages' member charts, cards and strips read the club's real members from `${DATA_DIR}/roster/`:
-`roster.json` (`{"consent": ["Full Name"], "leads": {"NB": "…", "WQ": "…"}, "members": [{"name", "hood", "constellation", "file", "role"?,
-"business"?, "founder"?, "line"?}]}`) and the `.webp` photos it names (lowercase `a-z0-9-` file names). It is
+`roster.json` (`{"consent": ["Full Name"], "leads": {"NB": "…", "WQ": "…"}, "members": [{"name", "email", "hood", "constellation", "file", "role"?,
+"business"?, "founder"?, "line"?}]}`) and the `.webp` photos it names (lowercase `a-z0-9-` file names). Each entry
+follows the member it names (the owner's answer to question 29, audit A-30): `email` is her account's address here, and
+the entry shows, with its photo, only while that account is an approved member listed in the directory. Declined,
+unlisted, deleted or with no `email`, she is off every chart, card and strip, and a lead's seat says only that it is
+taken; nothing in the file needs editing when she leaves. The email itself never leaves the server. It is
 member data, so it is **never committed** (this repository is public) and never under `public/` or `src/`: on the
 VPS it lives beside the database, and its photos are served only by `/media/roster/<file>`. Only approved
 members and admins see it, PIN or no PIN; anyone else gets only the names of the founder and leads listed in
@@ -581,6 +585,17 @@ the service:
 ```
 scp -r roster/ vps:/var/lib/twc-natasa/data/ && ssh vps 'chown -R www-data: /var/lib/twc-natasa/data/roster'
 ```
+
+**Server step for audit A-30 (after deploying the release that keys entries; until it is done the canvas pages show no
+members). Never upload the keyed file before that deploy: the release before it sends every field of an entry but the
+file name, so members would receive each other's sign-in addresses.**
+
+1. Deploy the release that keys entries, and confirm it is live (`/healthz`).
+2. On a machine with the roster files, add `"email": "<her account's address>"` to each entry in `roster/roster.json`
+   (the address she signs in with; an admin finds it in All members).
+3. Copy the folder up with the `scp` line above.
+4. Open `/constellations` as an approved member: each member who is listed in the directory shows; one who is not is
+   missing, as intended.
 
 ### Demo data (preview only)
 

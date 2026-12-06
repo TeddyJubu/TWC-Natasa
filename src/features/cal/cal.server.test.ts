@@ -556,6 +556,80 @@ describe("Cal hung (audit A-32)", () => {
     error.mockRestore();
   });
 
+  it("hands its readers the last good list after 1.5 s instead of holding them for the 10 s timeout (A-85)", async () => {
+    answer = eventsApi([event("supper")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 61_000);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // Cal is slow, not gone: it answers with a new list after 5 s.
+    let release: () => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const call = { url: new URL(String(input)), method: init?.method ?? "GET", body: undefined, headers: new Headers(init?.headers) };
+      calls.push(call);
+      await new Promise<void>((resolve) => { release = resolve; setTimeout(resolve, 5_000); });
+      return eventsApi([event("supper"), event("walk")])(call);
+    }));
+    let first: string[] | undefined, second: string[] | undefined;
+    void listPublicEvents(plain.db, {}).then((l) => { first = l.events.map((e) => e.uid); });
+    await vi.advanceTimersByTimeAsync(500);
+    void listPublicEvents(plain.db, {}).then((l) => { second = l.events.map((e) => e.uid); });
+    await vi.advanceTimersByTimeAsync(999);
+    expect([first, second]).toEqual([undefined, undefined]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([first, second]).toEqual([["supper"], ["supper"]]);
+    expect(error).toHaveBeenCalledWith("[cal] refresh is slow; serving the last good copy");
+    // The refresh went on in the background; once Cal answers, the next reader gets the new list without asking again.
+    await vi.advanceTimersByTimeAsync(5_000);
+    release();
+    const asked = calls.length;
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper", "walk"]);
+    expect(calls.length).toBe(asked);
+    error.mockRestore();
+  });
+
+  it("stops handing out a copy that aged past six hours while its refresh was out, once the refresh fails", async () => {
+    answer = eventsApi([event("supper")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 6 * 60 * 60_000 - 5_000); // five seconds short of STALE_MAX
+    hang();
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const early = listPublicEvents(plain.db, {});
+    early.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000); // handed the copy at 1.5 s, still young enough; then the refresh gives up
+    expect((await early).events.map((e) => e.uid)).toEqual(["supper"]);
+    expect(error).toHaveBeenCalledWith("[cal] refresh is slow; serving the last good copy");
+    // The copy is now past six hours: the readers behind the failed refresh get the failure, not it.
+    await expect(listPublicEvents(plain.db, {})).rejects.toMatchObject({ status: 503 });
+    error.mockRestore();
+  });
+
+  it("never hands out a copy from before a write, even to a refresh begun before it, nor to one after it", async () => {
+    answer = eventsApi([event("supper")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 61_000);
+    // Cal answers an RSVP at once and the list only after 5 s, with the event the write changed.
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const call = { url: new URL(String(input)), method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined, headers: new Headers(init?.headers) };
+      calls.push(call);
+      if (call.url.pathname.endsWith("/rsvp")) return ok({ uid: "r1", status: "GOING", plusOnes: 0 });
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+      return eventsApi([event("supper", { goingCount: 1 })])(call);
+    }));
+    const going = (l: { events: { goingCount: number }[] }) => l.events.map((e) => e.goingCount);
+    let before: number[] | undefined, after: number[] | undefined;
+    void listPublicEvents(plain.db, {}).then((l) => { before = going(l); });
+    await vi.advanceTimersByTimeAsync(500);
+    await sendRsvp("supper", { name: "Rosa", email: "rosa@x.test", status: "GOING" }, "unknown");
+    void listPublicEvents(plain.db, {}).then((l) => { after = going(l); });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect([before, after]).toEqual([undefined, undefined]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect([before, after]).toEqual([[1], [1]]);
+  });
+
   it("with no good copy yet, one hung read fails the requests behind it at once", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     hang();
