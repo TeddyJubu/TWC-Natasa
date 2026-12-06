@@ -245,6 +245,9 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
   const [edited, setEdited] = React.useState(false);
   const edits = React.useRef(0);
   const sentAt = React.useRef(0);
+  // A new event once its first save created it: a later save here (after Stay, when it was saved with typing still
+  // unsaved) changes that event instead of creating another.
+  const created = React.useRef<AdminCalEvent | null>(null);
   const set = <K extends keyof typeof d>(key: K, value: (typeof d)[K]) => { edits.current += 1; setEdited(true); setD((v) => ({ ...v, [key]: value })); };
   // Publish, above this form, changes who can see it: follow it, or the next save here would change it back.
   const current = event?.visibility;
@@ -256,15 +259,19 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     if (editing) setD((v) => ({ ...v, rsvpPlace: place ?? "site", rsvpUrl, lumaId: lumaId ?? "" }));
   }, [editing, place, rsvpUrl, lumaId]);
   const save = useMutation({
-    mutationFn: (body: unknown) => saveCalEventFn({ data: { ...(event ? { uid: event.uid, version: (base ?? event).version } : {}), event: body, ...(business ? { business } : {}) } }),
+    mutationFn: (body: unknown) => {
+      const into = event ?? created.current;
+      return saveCalEventFn({ data: { ...(into ? { uid: into.uid, version: (event ? base ?? event : into).version } : {}), event: body, ...(business ? { business } : {}) } });
+    },
     onSuccess: async (saved) => {
       // First, so the list that comes back next is the copy these fields are now from.
       if (event) setBase(saved);
+      else created.current = saved;
       const caughtUp = edits.current === sentAt.current;
       if (caughtUp) setEdited(false);
       await invalidateCal(queryClient);
       // What was kept: a pasted link loses its query, and a web address is tidied (or stays, when left blank).
-      if (event) setD((v) => ({ ...v, slug: saved.slug, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
+      setD((v) => ({ ...v, slug: saved.slug, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
       toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved");
       // Saved: the new event's page is where its details are now, so nothing is left to ask about.
       if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid }, ignoreBlocker: caughtUp });
