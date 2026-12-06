@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
 // Account settings' "Two-step sign-in" row for an admin account (audit A-23).
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
-const auth = vi.hoisted(() => ({ $fetch: vi.fn() }));
+const auth = vi.hoisted(() => ({ $fetch: vi.fn(), listAccounts: vi.fn() }));
 const emitted = vi.hoisted(() => [] as string[]);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@/app/auth-events", async (orig) => ({ ...(await orig<object>()), emitAuthEvent: (e: string) => emitted.push(e) }));
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { TwoStepSettings } from "./SecondFactor";
 
 const URI = "otpauth://totp/The%20Women%E2%80%99s%20Collective:ada%40x.test?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=The%20Women%E2%80%99s%20Collective";
 
+beforeEach(() => auth.listAccounts.mockResolvedValue({ data: [{ providerId: "credential" }], error: null }));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -47,12 +49,22 @@ describe("TwoStepSettings", () => {
     expect(screen.queryByLabelText("Key")).toBeNull();
   });
 
-  it("a session without the code: admin tools wait for a sign-in with it", () => {
+  it("a session without the code: admin tools wait for a sign-in with it, and a failed sign-out says so", () => {
     const signOut = vi.fn();
-    render(<TwoStepSettings state="sign-in-again" onSignOut={signOut} />);
+    const { rerender } = render(<TwoStepSettings state="sign-in-again" onSignOut={signOut} />);
     expect(screen.getByText(/need a sign-in with your authenticator code/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /sign out and sign in again/i }));
     expect(signOut).toHaveBeenCalled();
+    rerender(<TwoStepSettings state="sign-in-again" onSignOut={signOut} signOutError="We couldn’t sign you out. Please try again." />);
+    expect(screen.getByRole("alert").textContent).toMatch(/couldn’t sign you out/);
+  });
+
+  it("a Google-only admin is sent to choose a password first, since setting it up asks for one", async () => {
+    auth.listAccounts.mockResolvedValue({ data: [{ providerId: "google" }], error: null });
+    render(<TwoStepSettings state="set-up" onSignOut={() => {}} />);
+    const link = await screen.findByRole("link", { name: /choose a password/i });
+    expect(link.getAttribute("href")).toBe("/auth?mode=forgot");
+    expect(screen.queryByRole("button", { name: /set up/i })).toBeNull();
   });
 
   it("on: says so, and offers nothing to change", () => {

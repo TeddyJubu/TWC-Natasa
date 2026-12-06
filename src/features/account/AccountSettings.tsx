@@ -18,7 +18,7 @@ import { viewerQuery } from "@/features/members/queries";
 export function AccountSettings({ email, no }: { email?: string; no: number }) {
   // Admin accounts only: two-step sign-in, which admin tools need (audit A-23).
   const secondFactor = useQuery(viewerQuery).data?.secondFactor;
-  const { signOut } = useSignOut();
+  const { signOut, error: signOutError } = useSignOut();
   return (
     <Letter id="settings" no={no} title="Account settings" subtitle="How you sign in, and your account">
       <div className="air-rule">
@@ -32,7 +32,7 @@ export function AccountSettings({ email, no }: { email?: string; no: number }) {
           </div>
         )}
         <ChangePassword />
-        {secondFactor && <TwoStepSettings state={secondFactor} onSignOut={() => void signOut()} />}
+        {secondFactor && <TwoStepSettings state={secondFactor} onSignOut={() => void signOut()} signOutError={signOutError} />}
         <DeleteAccount />
       </div>
     </Letter>

@@ -117,6 +117,12 @@ describe("admin second factor (audit A-23)", () => {
     expect((await call("/two-factor/verify-backup-code", { code: backupCodes[0] }, again)).status).toBe(401);
   });
 
+  const refusal = async (path: string, cookie: string) => {
+    const res = await call(path, { password: "correct horse" }, cookie);
+    return [path, res.status, ((await res.json()) as { code?: string }).code];
+  };
+  const MANAGED = ["/two-factor/get-totp-uri", "/two-factor/disable", "/two-factor/generate-backup-codes"];
+
   it("a session from before she turned it on stays no admin's, and can't read or change her second factor", async () => {
     const ada = await admin();
     const older = await ada.signIn();
@@ -124,11 +130,25 @@ describe("admin second factor (audit A-23)", () => {
     const actor = await actorOf(older);
     expect(actor).toMatchObject({ unprovenAdmin: "second-factor" });
     expect(viewer({ db, actor })).toMatchObject({ admin: false, secondFactor: "sign-in-again" });
-    for (const [path, body] of [["/two-factor/get-totp-uri", { password: "correct horse" }], ["/two-factor/disable", { password: "correct horse" }], ["/two-factor/enable", { password: "correct horse" }], ["/two-factor/generate-backup-codes", { password: "correct horse" }]] as const) {
-      const res = await call(path, body, older);
-      expect([path, res.status, ((await res.json()) as { code?: string }).code]).toEqual([path, 403, "SECOND_FACTOR_REQUIRED"]);
-    }
+    for (const path of MANAGED) expect(await refusal(path, older)).toEqual([path, 403, "TWO_FACTOR_MANAGED"]);
+    expect(await refusal("/two-factor/enable", older)).toEqual(["/two-factor/enable", 403, "SECOND_FACTOR_REQUIRED"]);
     expect(db.prepare(`select twoFactorEnabled from "user" where id = ?`).get(ada.id)).toEqual({ twoFactorEnabled: 1 });
+  });
+
+  it("even a session that passed it can't read the key, mint backup codes or turn it off; past 12 hours it can't turn it on again", async () => {
+    const ada = await admin();
+    const { cookie } = await enroll(await ada.signIn());
+    for (const path of MANAGED) expect(await refusal(path, cookie)).toEqual([path, 403, "TWO_FACTOR_MANAGED"]);
+    db.prepare("update session set createdAt = ? where userId = ?").run(new Date(Date.now() - ADMIN_SESSION_MS - 60_000).toISOString(), ada.id);
+    expect(await refusal("/two-factor/enable", cookie)).toEqual(["/two-factor/enable", 403, "SECOND_FACTOR_REQUIRED"]);
+    expect(await actorOf(cookie)).toMatchObject({ unprovenAdmin: "expired" });
+    expect(db.prepare("select count(*) as n from twoFactor where userId = ?").get(ada.id)).toEqual({ n: 1 });
+  });
+
+  it("one factor per account (0037's unique index)", async () => {
+    const ada = await admin();
+    db.prepare("insert into twoFactor (id, secret, backupCodes, userId) values ('t1', 's', 'b', ?)").run(ada.id);
+    expect(() => db.prepare("insert into twoFactor (id, secret, backupCodes, userId) values ('t2', 's', 'b', ?)").run(ada.id)).toThrow(/UNIQUE/);
   });
 
   it("an admin's session lasts 12 hours from her code; a member's is untouched", () => {

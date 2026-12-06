@@ -10,6 +10,7 @@ import { getDb, type DB } from "./db";
 import { appUrl, sendEmail } from "./email";
 import { clearFailures, release, reserve } from "./ceilings";
 import { assertStillProven, beforeVerification, confirming } from "./confirm-email";
+import { sessionProof } from "./guard";
 import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { claimForAccount } from "@/features/members/claim";
@@ -176,12 +177,16 @@ export function createAuth(db: DB) {
           const token = (ctx.query as { token?: unknown } | undefined)?.token;
           throw ctx.redirect(confirmPage(typeof token === "string" ? token : ""));
         }
-        // Once her second factor is on, only a session that passed it may read or change it: a Google sign-in, or a
-        // session from before, could otherwise read the authenticator's secret or put in one of its own.
+        // Of the plugin's endpoints only signing in with a code and turning it on are open: reading the authenticator's
+        // key, new backup codes or turning it off would let a session that holds her password, but not her phone, take
+        // it over, so losing both goes through the club (scripts/reset-second-factor.ts). Turning it on, once it is on,
+        // needs a session that passed it within the admin limit.
         if (ctx.path.startsWith("/two-factor/") && !SECOND_FACTOR_PATHS.has(ctx.path)) {
+          if (ctx.path !== "/two-factor/enable") {
+            throw new APIError("FORBIDDEN", { code: "TWO_FACTOR_MANAGED", message: "Ask the club to reset two-step sign-in." });
+          }
           const session = await getSessionFromCtx(ctx);
-          const proven = (session?.session as { secondFactor?: unknown } | undefined)?.secondFactor;
-          if (session?.user && (session.user as { twoFactorEnabled?: unknown }).twoFactorEnabled && proven !== true && proven !== 1) {
+          if (session?.user && (session.user as { twoFactorEnabled?: unknown }).twoFactorEnabled && sessionProof(session.session as { secondFactor?: unknown; createdAt: Date }) !== "proven") {
             throw new APIError("FORBIDDEN", { code: "SECOND_FACTOR_REQUIRED", message: "Sign in again with your authenticator code to change two-step sign-in." });
           }
         }

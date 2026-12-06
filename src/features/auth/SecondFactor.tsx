@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
@@ -79,8 +80,18 @@ type Setup = { uri: string; codes: string[] };
  * for her authenticator app and her backup codes, then a code to turn it on (that session becomes an admin's).
  * "sign-in-again": this session didn't pass it (or is past 12 hours), so admin tools wait for a sign-in with the code.
  */
-export function TwoStepSettings({ state, onSignOut }: { state: "on" | "set-up" | "sign-in-again"; onSignOut: () => void }) {
+export function TwoStepSettings({ state, onSignOut, signOutError }: { state: "on" | "set-up" | "sign-in-again"; onSignOut: () => void; signOutError?: string | null }) {
   const [step, setStep] = React.useState<"idle" | "password" | "code" | "done">("idle");
+  // Setting it up asks for her password; a Google-only account has none until a reset gives it one.
+  const [hasPassword, setHasPassword] = React.useState(true);
+  React.useEffect(() => {
+    if (state !== "set-up") return;
+    let active = true;
+    void authCall((auth) => auth.listAccounts()).then(({ data }) => {
+      if (active && data) setHasPassword(data.some((a: { providerId: string }) => a.providerId === "credential"));
+    });
+    return () => { active = false; };
+  }, [state]);
   const [setup, setSetup] = React.useState<Setup | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -118,6 +129,7 @@ export function TwoStepSettings({ state, onSignOut }: { state: "on" | "set-up" |
         <span className="flex min-w-0 flex-col items-end gap-2 text-right">
           <span className="text-[13px]/[1.5] text-app-muted">Admin tools need a sign-in with your authenticator code, and last 12 hours.</span>
           <button type="button" onClick={onSignOut} className={secondaryButton}>Sign out and sign in again</button>
+          {signOutError && <span role="alert" className="text-sm text-danger">{signOutError}</span>}
         </span>
       </div>
     );
@@ -127,6 +139,17 @@ export function TwoStepSettings({ state, onSignOut }: { state: "on" | "set-up" |
       <div className="air-mrow">
         <span className="air-lbl">Two-step sign-in</span>
         <span className="text-[13px] font-medium text-ink">On</span>
+      </div>
+    );
+  }
+  if (step === "idle" && !hasPassword) {
+    return (
+      <div className="air-mrow">
+        <span className="air-lbl">Two-step sign-in</span>
+        <span className="flex min-w-0 flex-col items-end gap-2 text-right">
+          <span className="text-[13px]/[1.5] text-app-muted">Admin tools need it, and it needs a password. You sign in with Google, so choose a password first: we’ll email you a link.</span>
+          <Link to="/auth" search={{ mode: "forgot" }} className={secondaryButton}>Choose a password</Link>
+        </span>
       </div>
     );
   }

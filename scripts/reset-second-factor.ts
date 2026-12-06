@@ -39,9 +39,16 @@ if (version !== latest) {
   console.error(`The database is at migration ${version}, this checkout at ${latest}. Deploy first: the server migrates at startup.`);
   process.exit(2);
 }
-const result = resetSecondFactor(openDb(path), values.email, { dryRun: !values.apply });
+// A dry run reads through a read-only connection: openDb would write its migration ledger and journal mode.
+const db = values.apply ? openDb(path) : new DatabaseSync(path, { readOnly: true });
+const result = resetSecondFactor(db, values.email, { dryRun: !values.apply });
+db.close();
 if (!result.found) {
   console.error("No account has that address.");
+  process.exit(1);
+}
+if (!result.wasOn) {
+  console.error("That account doesn't have two-step sign-in on; nothing to reset.");
   process.exit(1);
 }
 console.log(values.apply ? "applied" : "DRY RUN — nothing was written (add --apply to write)");

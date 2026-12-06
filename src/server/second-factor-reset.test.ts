@@ -36,11 +36,14 @@ describe("resetSecondFactor", () => {
     expect(db.prepare("select role from user_roles where user_id = 'a1' and role = 'admin'").get()).toEqual({ role: "admin" });
   });
 
-  it("an unknown address changes nothing", () => {
+  it("an unknown address, or an account without two-step sign-in, changes nothing", () => {
     const db = openDb(":memory:");
     enrolledAdmin(db);
     expect(resetSecondFactor(db, "nobody@x.test", { dryRun: false })).toEqual({ found: false, wasOn: false, sessionsEnded: 0 });
-    expect(state(db)).toMatchObject({ on: 1, secrets: 1, sessions: 2 });
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('m1', 'Mia', 'mia@x.test', 1, '2026-12-06', '2026-12-06')`).run();
+    db.prepare("insert into session (id, expiresAt, token, createdAt, updatedAt, userId) values ('s9', '2099-01-01', 'tok-s9', '2026-12-06', '2026-12-06', 'm1')").run();
+    expect(resetSecondFactor(db, "mia@x.test", { dryRun: false })).toEqual({ found: true, wasOn: false, sessionsEnded: 0 });
+    expect(state(db)).toMatchObject({ on: 1, secrets: 1, sessions: 3, audit: [] });
   });
 
   it("the script: a dry run by default, --apply writes, an unknown address exits 1", () => {
@@ -51,10 +54,12 @@ describe("resetSecondFactor", () => {
       enrolledAdmin(db);
       db.close();
       const run = (...args: string[]) => execFileSync(process.execPath, ["--experimental-strip-types", "--no-warnings", "scripts/reset-second-factor.ts", "--db", path, ...args], { encoding: "utf8" });
+      const stateAt = () => { const at = openDb(path); try { return state(at); } finally { at.close(); } };
       expect(run("--email", "ada@x.test")).toMatch(/DRY RUN/);
-      expect(state(openDb(path))).toMatchObject({ on: 1, sessions: 2 });
+      expect(stateAt()).toMatchObject({ on: 1, sessions: 2 });
       expect(run("--email", "ada@x.test", "--apply")).toMatch(/applied/);
-      expect(state(openDb(path))).toMatchObject({ on: 0, secrets: 0, sessions: 0 });
+      expect(stateAt()).toMatchObject({ on: 0, secrets: 0, sessions: 0 });
+      expect(() => run("--email", "ada@x.test", "--apply")).toThrow(/doesn’t have two-step sign-in on|doesn't have two-step sign-in on/);
       expect(() => run("--email", "nobody@x.test", "--apply")).toThrow(/No account has that address/);
     } finally {
       rmSync(dir, { recursive: true, force: true });

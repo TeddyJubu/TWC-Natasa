@@ -13,5 +13,6 @@ create table twoFactor (
   failedVerificationCount integer not null default 0,
   lockedUntil date
 );
-create index twoFactor_userId on twoFactor (userId);
+-- One factor per account: two enrollments racing would leave which secret counts to chance.
+create unique index twoFactor_userId on twoFactor (userId);
 create index twoFactor_secret on twoFactor (secret);

@@ -7,18 +7,22 @@ import { tx, type DB } from "./db.ts";
 
 export type SecondFactorReset = { found: boolean; wasOn: boolean; sessionsEnded: number };
 
-/** Finds the account by address (any case). A dry run reads only; otherwise removes, ends and records in one step. */
+/**
+ * Finds the account by address (any case). Only an account with two-step sign-in on is touched; any other is
+ * reported and left as it is. A dry run reads only (a read-only connection will do); otherwise it removes, signs out
+ * and records in one transaction, counting the sessions it actually ended.
+ */
 export function resetSecondFactor(db: DB, email: string, { dryRun }: { dryRun: boolean }): SecondFactorReset {
   const user = db.prepare(`select id, twoFactorEnabled from "user" where lower(email) = lower(?)`).get(email.trim()) as { id: string; twoFactorEnabled: number } | undefined;
   if (!user) return { found: false, wasOn: false, sessionsEnded: 0 };
-  const sessions = (db.prepare("select count(*) as n from session where userId = ?").get(user.id) as { n: number }).n;
-  const result = { found: true, wasOn: user.twoFactorEnabled === 1, sessionsEnded: sessions };
-  if (dryRun) return result;
-  tx(db, () => {
+  if (user.twoFactorEnabled !== 1) return { found: true, wasOn: false, sessionsEnded: 0 };
+  if (dryRun) return { found: true, wasOn: true, sessionsEnded: (db.prepare("select count(*) as n from session where userId = ?").get(user.id) as { n: number }).n };
+  const sessionsEnded = tx(db, () => {
     db.prepare("delete from twoFactor where userId = ?").run(user.id);
     db.prepare(`update "user" set twoFactorEnabled = 0 where id = ?`).run(user.id);
-    db.prepare("delete from session where userId = ?").run(user.id);
-    logAudit(db, { actor: null, kind: "account.second_factor_reset", subject: { type: "user", id: user.id }, detail: { sessions_ended: sessions } });
+    const ended = Number(db.prepare("delete from session where userId = ?").run(user.id).changes);
+    logAudit(db, { actor: null, kind: "account.second_factor_reset", subject: { type: "user", id: user.id }, detail: { sessions_ended: ended } });
+    return ended;
   });
-  return result;
+  return { found: true, wasOn: true, sessionsEnded };
 }

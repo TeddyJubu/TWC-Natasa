@@ -454,6 +454,7 @@ describe("/auth two-step sign-in (audit A-23)", () => {
     auth.$fetch.mockResolvedValueOnce({ data: { token: "t" }, error: null });
     fill(/backup code/i, "abcde-fghij");
     submit(/^sign in$/i);
-    await vi.waitFor(() => expect(auth.$fetch).toHaveBeenLastCalledWith("/two-factor/verify-backup-code", { method: "POST", body: { code: "abcde-fghij" } }));
+    await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
+    expect(auth.$fetch).toHaveBeenLastCalledWith("/two-factor/verify-backup-code", { method: "POST", body: { code: "abcde-fghij" } });
   });
 });

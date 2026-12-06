@@ -45,12 +45,19 @@ export const ADMIN_SESSION_MS = 12 * 60 * 60_000;
  * second factor (`session.secondFactor`, set only by the two-factor verify endpoints, auth.server.ts) and within
  * ADMIN_SESSION_MS of that; otherwise she is signed in with no admin power until she signs in again with her code.
  */
-export function sessionActor(db: DB, user: { id: string; email: string }, session: { secondFactor?: unknown; createdAt: Date | string | number }, now = Date.now()): SignedIn {
+export function sessionActor(db: DB, user: { id: string; email: string }, session: SessionProof, now = Date.now()): SignedIn {
   const actor = { id: user.id, email: user.email };
   if (!hasAdminRole(db, user.id)) return actor;
-  if (session.secondFactor !== true && session.secondFactor !== 1) return { ...actor, unprovenAdmin: "second-factor" };
-  if (now - new Date(session.createdAt).getTime() > ADMIN_SESSION_MS) return { ...actor, unprovenAdmin: "expired" };
-  return actor;
+  const proof = sessionProof(session, now);
+  return proof === "proven" ? actor : { ...actor, unprovenAdmin: proof };
+}
+
+type SessionProof = { secondFactor?: unknown; createdAt: Date | string | number };
+
+/** Whether a session was made by passing a second factor, and is still within ADMIN_SESSION_MS of it. */
+export function sessionProof(session: SessionProof, now = Date.now()): "proven" | "second-factor" | "expired" {
+  if (session.secondFactor !== true && session.secondFactor !== 1) return "second-factor";
+  return now - new Date(session.createdAt).getTime() > ADMIN_SESSION_MS ? "expired" : "proven";
 }
 export const isMember = (db: DB, id: string | undefined) =>
   !!id && !!db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(id);
