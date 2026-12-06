@@ -197,7 +197,7 @@ function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL, keepLast
   if (usable()) {
     const stale = new Promise<unknown>((resolve) => {
       slow = setTimeout(() => {
-        if (!usable()) return;
+        if (!good || !usable()) return;
         console.error("[cal] refresh is slow; serving the last good copy");
         if (good.value && typeof good.value === "object") servedStale.add(good.value);
         resolve(good.value);
