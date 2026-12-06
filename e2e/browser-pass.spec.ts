@@ -1,0 +1,127 @@
+// One headless-browser pass over the built server (audit O-16, A-55): the home page, /join, the events' month view and
+// signing in to /account, each failing on a console error, an uncaught error or a Content Security Policy violation.
+// It also holds the computed-style checks the stylesheet tests can't make: the month grid's chip (C-7, A-45) and the
+// sticky header's height against the page's scroll-padding (C-8, A-46). It starts the build in dist/ itself (`bun run
+// build` first) against a stand-in Cal (e2e/fake-cal.ts), on a scratch DATA_DIR, with an account it makes there.
+import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { APP_ORIGIN, startBuiltServer, type BuiltServer } from "../test-built/harness";
+import { startFakeCal, type FakeCal } from "./fake-cal";
+
+let server: BuiltServer;
+let cal: FakeCal;
+const EMAIL = "browser-pass@example.com";
+const PASSWORD = "a long browser-pass password";
+
+test.beforeAll(async () => {
+  cal = await startFakeCal();
+  server = await startBuiltServer({ cal: cal.origin });
+  const signUp = await fetch(`${server.origin}/api/auth/sign-up/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: APP_ORIGIN },
+    body: JSON.stringify({ name: "Browser Pass", email: EMAIL, password: PASSWORD }),
+  });
+  expect(signUp.status, await signUp.text()).toBe(200);
+  // The confirmation email goes nowhere here, so the address is confirmed in the database, as its link would.
+  const db = new DatabaseSync(join(server.dataDir, "twc.db"));
+  db.prepare('update "user" set emailVerified = 1 where email = ?').run(EMAIL);
+  db.close();
+});
+test.afterAll(async () => {
+  await server?.stop();
+  await cal?.stop();
+});
+
+/** Everything the page reports going wrong: console errors, uncaught errors and CSP violations, as text. */
+async function watch(page: Page): Promise<string[]> {
+  const problems: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
+  page.on("pageerror", (e) => problems.push(`uncaught: ${e.message}`));
+  page.on("requestfailed", (r) => { if (!/ERR_ABORTED/.test(r.failure()?.errorText ?? "")) problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`); });
+  await page.exposeFunction("__cspViolation", (text: string) => problems.push(`csp: ${text}`));
+  await page.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (e) => {
+      (window as unknown as { __cspViolation: (t: string) => void }).__cspViolation(`${e.violatedDirective} blocked ${e.blockedURI}`);
+    });
+  });
+  return problems;
+}
+
+/** Opens a page, waits until it is quiet and checks it answered 200 with its h1. */
+async function open(page: Page, path: string) {
+  const response = await page.goto(`${server.origin}${path}`, { waitUntil: "networkidle" });
+  expect(response?.status(), path).toBe(200);
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+}
+
+test.use({ viewport: { width: 1280, height: 900 } });
+
+test("the home page draws with no console error or CSP violation, and its scroll-padding is the sticky header's height (C-8)", async ({ page }) => {
+  const problems = await watch(page);
+  await open(page, "/");
+  const measure = () => page.evaluate(() => ({
+    header: document.querySelector(".twc-header")!.getBoundingClientRect().height,
+    padding: parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop),
+    compact: document.querySelector(".twc-header--compact") !== null,
+  }));
+  const full = await measure();
+  expect(full).toEqual({ header: 115, padding: 115, compact: false });
+  await page.mouse.wheel(0, 2000);
+  await expect(page.locator(".twc-header--compact")).toHaveCount(1);
+  await expect.poll(measure).toEqual({ header: 60, padding: 60, compact: true });
+  expect(problems).toEqual([]);
+});
+
+test("/join draws with no console error or CSP violation", async ({ page }) => {
+  const problems = await watch(page);
+  await open(page, "/join");
+  expect(problems).toEqual([]);
+});
+
+test("the month view draws its chips one line high in 11px type (C-7), with no console error or CSP violation", async ({ page }) => {
+  const problems = await watch(page);
+  await open(page, `/events?view=calendar&month=${cal.month}`);
+  const chip = page.locator(".twc-cal .twc-e").first();
+  await expect(chip).toBeVisible();
+  const style = await chip.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { fontSize: s.fontSize, fontWeight: s.fontWeight, whiteSpace: s.whiteSpace, display: s.display, overflow: s.overflow };
+  });
+  expect(style).toEqual({ fontSize: "11px", fontWeight: "600", whiteSpace: "nowrap", display: "flex", overflow: "hidden" });
+  const box = (await chip.boundingBox())!;
+  expect(box.height).toBeLessThan(24);
+  expect(problems).toEqual([]);
+});
+
+test("signing in on /auth reaches /account with no console error or CSP violation", async ({ page }) => {
+  const problems = await watch(page);
+  // The server's APP_URL is https://built.test (production refuses any other kind) and Better Auth trusts only that
+  // origin, while Chrome always sends the page's own: so the sign-in call is made from here with that Origin, and its
+  // answer, cookies included, handed to the page as if the browser had made it.
+  await page.route("**/api/auth/**", async (route) => {
+    if (route.request().method() === "GET") return route.continue();
+    await route.fulfill({ response: await route.fetch({ headers: { ...route.request().headers(), origin: APP_ORIGIN } }) });
+  });
+  await open(page, "/auth");
+  await page.getByLabel("Email").fill(EMAIL);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await expect(page).toHaveURL(/\/account$/, { timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(problems).toEqual([]);
+});
+
+test("the watch itself catches an inline script the policy blocks and an uncaught error", async ({ page }) => {
+  const problems = await watch(page);
+  await open(page, "/join");
+  await page.evaluate(() => {
+    const script = document.createElement("script");
+    script.textContent = "window.__ran = true";
+    document.body.append(script);
+    setTimeout(() => { throw new Error("browser-pass self-check"); });
+  });
+  await expect.poll(() => problems.join("\n")).toMatch(/csp: script-src[\s\S]*uncaught: browser-pass self-check|uncaught: browser-pass self-check[\s\S]*csp: script-src/);
+  expect(await page.evaluate(() => (window as unknown as { __ran?: boolean }).__ran)).toBeUndefined();
+});

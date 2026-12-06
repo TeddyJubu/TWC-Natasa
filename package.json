@@ -15,9 +15,10 @@
     "test:built": "vitest run --config vitest.built.config.ts",
     "test:cal-contract": "vitest run --config vitest.cal-contract.config.ts",
     "test:e2e": "playwright test",
+    "test:browser": "playwright test e2e/browser-pass.spec.ts",
     "typecheck": "node --max-old-space-size=2048 node_modules/typescript/bin/tsc --noEmit -p tsconfig.json && node --max-old-space-size=2048 node_modules/typescript/bin/tsc --noEmit -p tsconfig.eve.json && node --max-old-space-size=2048 node_modules/typescript/bin/tsc --noEmit -p tsconfig.scripts.json",
     "typecheck:eve": "node --max-old-space-size=2048 node_modules/typescript/bin/tsc --noEmit -p eve/tsconfig.json",
-    "check": "bun run typecheck && bun run lint && bun run test && bun run build && bun run test:built",
+    "check": "bun run typecheck && bun run lint && bun run test && bun run build && bun run test:built && bun run test:browser",
     "migration:check": "bun run scripts/migration-check.ts",
     "migration:seed": "bun run scripts/seed-manifest.ts"
   },
