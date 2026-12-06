@@ -204,7 +204,7 @@ describe("the sign-in guard, with the preview gate in front", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Her account" })).toBeTruthy();
     await quiet();
     expect(visits).toEqual(["/admin", "/account"]);
-    expect(count("/_serverFn/session")).toBe(2); // the sign-in guard, once per address
+    expect(count("/_serverFn/session")).toBe(1); // the sign-in guard, once: /account had its answer from the cache
   });
 
   it("/admin signed out goes to sign-in, as every page behind the guard does", async () => {

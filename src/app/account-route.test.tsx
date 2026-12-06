@@ -619,7 +619,8 @@ describe("/account", () => {
       ["loading", new Promise(() => {})],
       ["failed", new Error("offline")],
     ])("hides the empty state while events are %s", async (_label, result) => {
-      fake.results = [result as never];
+      // A failure is the read and its one retry, with the calendar feed's own read (no answer) between them.
+      fake.results = (result instanceof Error ? [result, undefined, result] : [result]) as never;
       renderWithQueries(<Page />, [
         viewer(),
         [["profile", "u1"], { profile: base, avatarUrl: undefined }],
@@ -630,6 +631,7 @@ describe("/account", () => {
       ]);
       await act(() => new Promise((r) => setTimeout(r, 20)));
       expect(fake.calls[0]).toEqual(["eventsFn", { from: expect.any(String) }]);
+      if (result instanceof Error) expect(fake.calls.map(([fn]) => fn).slice(0, 3)).toEqual(["eventsFn", "calendarFeedFn", "eventsFn"]);
       expect(screen.queryByText(/no events on the calendar yet/i)).toBeNull();
     });
 
