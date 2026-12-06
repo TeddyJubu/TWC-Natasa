@@ -688,11 +688,11 @@ https://cal.thewomenscollective.club/events` prints 404, and a POST to `/api/com
 
 | Page | What it is |
 |---|---|
-| `/events`, `/events/<slug>` | Public list, month calendar, event page and RSVP. An event is Link only (opens only by link, with `noindex`), Members only (approved members and admins, signed in) or Public. |
+| `/events`, `/events/<slug>` | Public list, month calendar, event page and RSVP. An event is a Draft (admins only, until published), Link only (opens only by link, with `noindex`), Members only (approved members and admins, signed in) or Public. |
 | `/embed/events` | A bare list for framing. Same-site only until a partner origin is added to `frame-ancestors`. |
 | `/book`, `/book/<type>` | Pick a time and book. |
 | `/booking/<uid>?seat=` | The attendee's private manage link: reschedule, cancel, add guests. Never server-rendered, always `noindex`. |
-| `/admin/events`, `/new`, `/<uid>` | Create (as a Link only draft until published to everyone or to members), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting; a spot opening on a full event with a waitlist emails the admins. |
+| `/admin/events`, `/new`, `/<uid>` | Create (as a Draft, which only admins can open, until published to everyone, to members or to anyone with its link), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting (a draft's move emails nobody); a spot opening on a full event with a waitlist emails the admins. |
 | `/admin/appointments` | Cal bookings and appointment types. Headshot requests stay in `/admin/bookings`. |
 | `/api/calendar/<token>.ics` | A member's private calendar feed (below). |
 
@@ -738,7 +738,7 @@ On `/account` (the Members' calendar card) and `/calendar`, an approved member o
 calendar": the site makes her a private link, `https://<site>/api/calendar/<token>.ics`, shows it once with buttons for Google
 and for Apple or Outlook, and keeps only its SHA-256 (`calendar_feeds`, migration 0025). "Get a new link" replaces it and
 "Turn off" deletes it; deleting her account deletes it too. The feed holds public and members-only events from 30 days
-back, cancelled ones marked cancelled, never a Link only one. Every fetch checks that the link's owner is still an
+back, cancelled ones marked cancelled, never a Link only one or a draft. Every fetch checks that the link's owner is still an
 approved member or admin, so it stops the moment she isn't; any link that doesn't open gets the same 404. If Cal can't be
 read, or would list more than 1,000 events in a period, the feed answers 503, so calendar apps keep their last copy
 instead of losing events. It shares the pages' one-minute cache, so a change can take a minute longer to reach it. Google refreshes a subscribed

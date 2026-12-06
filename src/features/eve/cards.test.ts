@@ -399,7 +399,7 @@ describe("events and appointments", () => {
   it("a new event that wouldn't pass the form's own check gets no card", async () => {
     await expect(propose(ctx(), "create_event", { event: { title: "Supper" } })).rejects.toThrow(/start/i);
     expect((await cardFor("create_event", { business: "Club", event: { title: "Supper", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "link", capacity: 8 } })).rows)
-      .toEqual(expect.arrayContaining([{ label: "Who can see it", after: "Only people with its link (a draft)" }, { label: "Capacity", after: "8" }, { label: "Calendar", after: "Club" }, { label: "Place", after: "None" }]));
+      .toEqual(expect.arrayContaining([{ label: "Who can see it", after: "Only people with its link" }, { label: "Capacity", after: "8" }, { label: "Calendar", after: "Club" }, { label: "Place", after: "None" }]));
   });
 
   /** Every write the calendar is asked for, with its body; a PATCH is kept, as the calendar keeps it. */

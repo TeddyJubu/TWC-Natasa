@@ -1,10 +1,25 @@
-// Server-only: what we keep about a Cal event that Cal has no field for (event_settings, 0023, 0024 and 0026).
+// Server-only: what we keep about a Cal event that Cal has no field for (event_settings, 0023, 0024, 0026 and 0034).
 import type { DB } from "@/server/db";
 import { outsideLink, type OutsideRsvp } from "./types";
 
 /** Every members-only event's uid, in one read: lists check against it instead of asking once per event. */
 export const membersOnlyUids = (db: DB): ReadonlySet<string> =>
   new Set((db.prepare("select event_uid from event_settings where members_only = 1").all() as { event_uid: string }[]).map((r) => r.event_uid));
+
+/** Every draft's uid (audit A-39): only admins may open these. */
+export const draftUids = (db: DB): ReadonlySet<string> =>
+  new Set((db.prepare("select event_uid from event_settings where draft = 1").all() as { event_uid: string }[]).map((r) => r.event_uid));
+
+/** Every event something is kept about here, in one read. */
+export const settledUids = (db: DB): ReadonlySet<string> =>
+  new Set((db.prepare("select event_uid from event_settings").all() as { event_uid: string }[]).map((r) => r.event_uid));
+
+export function setDraft(db: DB, uid: string, on: boolean): void {
+  db.prepare(
+    `insert into event_settings (event_uid, draft) values (?, ?)
+     on conflict (event_uid) do update set draft = excluded.draft, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+  ).run(uid, on ? 1 : 0);
+}
 
 export function setMembersOnly(db: DB, uid: string, on: boolean): void {
   db.prepare(

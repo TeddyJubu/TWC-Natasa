@@ -36,13 +36,13 @@ export const Route = createFileRoute("/events_/$slug")({
       return { event: null, viewer: await viewer }; // Cal is down: the page renders and offers a retry.
     }
   },
-  // This page's HTML can hold an internal event, or a call's link only a member or admin is sent, so no browser may
+  // This page's HTML can hold an internal event or a draft, or a call's link only a member or admin is sent, so no browser may
   // keep it for Back or a reopened tab.
   headers: ({ loaderData }) => {
     const e = loaderData?.event;
     // Read from the event itself, not from who was looking: that check can fail while the event still holds the link.
     const link = !!e && publicLocation(e.location) !== (e.location?.trim() || null);
-    return e?.membersOnly || link ? { "Cache-Control": "private, no-store" } : undefined;
+    return e?.membersOnly || e?.draft || link ? { "Cache-Control": "private, no-store" } : undefined;
   },
   head: ({ loaderData, params }) => {
     const e = loaderData?.event;
@@ -79,10 +79,10 @@ function GatheringPage() {
   const { slug } = Route.useParams();
   const { business } = Route.useSearch();
   const loaded = Route.useLoaderData();
-  // A members-only event, or a member's copy that holds a call's link, is drawn from the loader but never becomes the
+  // A members-only event or a draft, or a member's copy that holds a call's link, is drawn from the loader but never becomes the
   // query's starting data: a reset (signing out) would put it back, and the loader, run again, would believe it.
   const first = loaded?.event ?? undefined;
-  const held = !!first && (first.membersOnly || publicLocation(first.location) !== (first.location?.trim() || null));
+  const held = !!first && (first.membersOnly || first.draft || publicLocation(first.location) !== (first.location?.trim() || null));
   const query = useQuery({ ...calEventQuery(slug, business), initialData: held ? undefined : first });
   const latest = query.data ?? first;
   // Approved members (and admins) answer as themselves; a failed check falls back to the guest form. The loader's
