@@ -60,6 +60,8 @@ describe("the worker", () => {
     await run(db, send, at + RETRY_AFTER_MS[0] - 1);
     expect(send).toHaveBeenCalledTimes(1);
     for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
+      // The pause after each failed try is the schedule's, growing.
+      expect(row(db, id)!.next_at).toBe(at + RETRY_AFTER_MS[attempt - 1]);
       at = row(db, id)!.next_at;
       await run(db, send, at);
     }
@@ -155,6 +157,25 @@ describe("a worker stopped mid-send (a restart)", () => {
     release({ sent: false, reason: "send-failed" });
     await first;
     expect(row(db, id)).toMatchObject({ status: "sent", attempts: 2 });
+  });
+});
+
+describe("a stopped worker's last try", () => {
+  it("is not sent a seventh time: a claim lost on the last try is failed, with its audit row", async () => {
+    const db = openDb(":memory:");
+    const id = enqueueEmail(db, mail(), T0);
+    db.prepare("update outbox set status = 'sending', claimed_at = ?, attempts = ? where id = ?").run(T0, MAX_ATTEMPTS, id);
+    const { send } = provider();
+    await run(db, send, T0 + LEASE_MS);
+    expect(send).not.toHaveBeenCalled();
+    expect(row(db, id)).toMatchObject({ status: "failed", attempts: MAX_ATTEMPTS, last_error: "lease-expired" });
+    expect(audit(db)).toEqual([{ kind: "outbox.failed", subject_id: String(id), detail: JSON.stringify({ attempts: MAX_ATTEMPTS, code: "lease-expired" }) }]);
+  });
+
+  it("refuses any last_error but its fixed codes", () => {
+    const db = openDb(":memory:");
+    const id = enqueueEmail(db, mail(), T0);
+    expect(() => db.prepare("update outbox set last_error = 'quota exceeded for user@example.com' where id = ?").run(id)).toThrow(/CHECK/);
   });
 });
 

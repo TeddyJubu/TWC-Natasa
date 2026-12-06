@@ -14,7 +14,7 @@ create table outbox (
   attempts integer not null default 0 check (attempts >= 0),
   next_at integer not null,
   claimed_at integer,
-  last_error text check (last_error is null or (length(last_error) <= 40 and last_error glob '[a-z]*')),
+  last_error text check (last_error is null or last_error in ('not-configured', 'send-failed', 'recipient-cap', 'lease-expired')),
   created_at integer not null,
   updated_at integer not null,
   check ((status = 'sending') = (claimed_at is not null))

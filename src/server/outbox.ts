@@ -59,11 +59,22 @@ type Row = { id: number; recipient: string; subject: string; body: string; attem
 export type Send = (email: Email) => Promise<EmailResult>;
 type RunOptions = { send?: Send; now?: () => number; caps?: OutboxCaps; production?: boolean };
 
-/** A row that lost its worker (a restart mid-send) is due again once its lease has run out; the attempt is counted. */
+/**
+ * A row that lost its worker (a restart mid-send) is due again once its lease has run out; the attempt is counted, so
+ * one whose lost send was its last try is `failed` instead, like any other last failure.
+ */
 function takeBackExpired(db: DB, at: number) {
-  db.prepare(
-    "update outbox set status = 'pending', claimed_at = null, next_at = ?, last_error = 'lease-expired', updated_at = ? where status = 'sending' and claimed_at <= ?",
-  ).run(at, at, at - LEASE_MS);
+  tx(db, () => {
+    const lost = db.prepare("select id, attempts from outbox where status = 'sending' and claimed_at <= ?").all(at - LEASE_MS) as { id: number; attempts: number }[];
+    for (const { id, attempts } of lost) {
+      if (attempts >= MAX_ATTEMPTS) {
+        db.prepare("update outbox set status = 'failed', claimed_at = null, last_error = 'lease-expired', updated_at = ? where id = ?").run(at, id);
+        logAudit(db, { actor: null, kind: "outbox.failed", subject: { type: "outbox", id: String(id) }, detail: { attempts, code: "lease-expired" } });
+      } else {
+        db.prepare("update outbox set status = 'pending', claimed_at = null, next_at = ?, last_error = 'lease-expired', updated_at = ? where id = ?").run(at, at, id);
+      }
+    }
+  });
 }
 
 /**
