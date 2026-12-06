@@ -540,7 +540,7 @@ describe("/join?area=queens", () => {
   });
 
   it.each([["brownstone-brooklyn", "Brownstone Brooklyn"], ["uptown-manhattan", "Uptown Manhattan"], ["downtown-manhattan", "Downtown Manhattan"]])(
-    "/join?area=%s asks about %s and sends its area",
+    "/join?area=%s asks about %s and carries its area in the form (stored: application-alert.test.ts)",
     (id, name) => {
       vi.spyOn(Route, "useSearch").mockReturnValue({ area: id } as never);
       renderSignedOut();

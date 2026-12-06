@@ -462,12 +462,14 @@ describe("/admin", () => {
           application("a2", "Lu Smith", { neighborhood: "Tribeca" }),
           application("a3", "Ana Cruz"),
           application("a4", "Bo Lee", { neighborhood: "Atlantis" }),
+          application("a5", "Cy Hart", { neighborhood: "Greenpoint, Brooklyn" }),
+          application("a6", "Di Vane", { neighborhood: "Elsewhere", user_id: "u4", answers: { area: "Downtown Manhattan" } }),
         ],
-        members: [...members, member("u2", "Ida Moss", { neighborhood: "Park Slope" })],
+        members: [...members, member("u2", "Ida Moss", { neighborhood: "Park Slope" }), member("u4", "Di Vane", { neighborhood: null })],
       });
       const apps = card("Applications");
       const options = selectOptions(within(apps).getByLabelText("Constellation")).map((o) => o.textContent);
-      expect(options).toEqual(["Every constellation", "North Brooklyn (0)", "Western Queens (1)", "Brownstone Brooklyn (0)", "Uptown Manhattan (1)", "Downtown Manhattan (1)", "No constellation (1)"]);
+      expect(options).toEqual(["Every constellation", "North Brooklyn (1)", "Western Queens (1)", "Brownstone Brooklyn (0)", "Uptown Manhattan (1)", "Downtown Manhattan (2)", "No constellation (1)"]);
       chooseValue(within(apps).getByLabelText("Constellation"), "uptown");
       expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Pia Baker"]);
       chooseValue(within(apps).getByLabelText("Constellation"), "none");
@@ -475,6 +477,8 @@ describe("/admin", () => {
       const all = card("All members");
       chooseValue(within(all).getByLabelText("Constellation"), "sb");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Ida Moss"]);
+      chooseValue(within(all).getByLabelText("Constellation"), "downtown");
+      expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Di Vane"]);
     });
 
     it("show the account's address, the application's beside it when it differs, and find her by either (A-27)", () => {

@@ -17,7 +17,10 @@ const CON_OF_AREA: Record<string, ConId> = { "north-brooklyn": "nb", queens: "wq
 const conOfAreaId = (id: string | undefined): ConId | undefined => (id && Object.hasOwn(CON_OF_AREA, id) ? CON_OF_AREA[id] : undefined);
 
 /** A member's constellation: her neighborhood's on the map, else her area's. */
-export const conOf = (hood: string): ConId | undefined => conOfHood(hood) ?? conOfAreaId(areaOfPlace(hood)?.id);
+export const conOf = (hood: string): ConId | undefined => {
+  const name = hood.split(",")[0]!.trim(); // imported records may say "Greenpoint, Brooklyn"
+  return conOfHood(name) ?? conOfAreaId(areaOfPlace(name)?.id);
+};
 
 /** An application's constellation: the area she applied through (its stored name), else her neighborhood's. */
 export const conOfApplication = (area: unknown, hood: string | null | undefined): ConId | undefined =>

@@ -668,11 +668,14 @@ export function MembersPanel({ query = "" }: { query?: string }) {
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
   const appFor = React.useMemo(() => newestByUser(apps.data ?? []), [apps.data]);
   const openAppFor = React.useMemo(() => newestByUser(apps.data ?? [], { open: true }), [apps.data]);
+  // Her neighborhood's constellation, else the area on her newest application (a profile can be approved with none).
+  const memberCon = (m: { id: string; neighborhood: string | null }) =>
+    (m.neighborhood ? conOf(m.neighborhood) : undefined) ?? conOfApplication(appFor.get(m.id)?.answers.area, undefined);
   // The neighborhoods members actually have, so the filter never offers an empty choice.
   const hoods = [...new Set(all.map((m) => m.neighborhood).filter((n): n is string => !!n))].sort((a, b) => a.localeCompare(b));
   const list = all.filter((m) => (!status || m.status === status)
     && (!hood || (hood === NO_HOOD ? !m.neighborhood : m.neighborhood === hood))
-    && conMatches(m.neighborhood ? conOf(m.neighborhood) : undefined, con)
+    && conMatches(memberCon(m), con)
     && matchesSearch(query, [m.full_name, m.email, "applicationEmail" in m ? m.applicationEmail : null, m.business]));
   const page = usePage(list);
   return (
@@ -683,7 +686,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
         <div className={cn(pad, "flex flex-wrap gap-4 py-4")}>
           <FilterSelect id="members-status" label="Status" value={status} options={MEMBER_FILTER} onChange={setStatus} />
           <FilterSelect id="members-constellation" label="Constellation" value={con} onChange={setCon}
-            options={constellationOptions(all.map((m) => (m.neighborhood ? conOf(m.neighborhood) : undefined)))} />
+            options={constellationOptions(all.map(memberCon))} />
           <FilterSelect id="members-hood" label="Neighborhood" value={hood} onChange={setHood}
             options={[{ value: "", label: "Any neighborhood" }, ...hoods.map((n) => ({ value: n, label: n })), { value: NO_HOOD, label: "No neighborhood" }]} />
         </div>
@@ -1834,7 +1837,7 @@ function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
         <span aria-hidden className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-(--hood)" style={hoodStyle(hood.color)}>
           {logoSrc && <img src={logoSrc} srcSet={constellationLogoSrcSet(logoSrc)} sizes="22px" alt="" className="size-5.5 object-contain" />}
         </span>
-        <h3 className="min-w-0 font-display text-xl/[1.3] break-words text-ink">{hood.name}</h3>
+        <h4 className="min-w-0 font-display text-xl/[1.3] break-words text-ink">{hood.name}</h4>
         <span className="twc-index mr-auto">{hood.slug} · order {hood.sort_order}</span>
         <Chip tone={hood.active ? "ok" : "muted"}>{hood.active ? "Active" : "Inactive"}</Chip>
       </div>
