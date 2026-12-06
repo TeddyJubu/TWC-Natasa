@@ -1,7 +1,8 @@
 // Server-only: telling the people on an event (Going, Maybe, the waitlist) that it was cancelled or moved. Cal keeps
 // the RSVPs but writes to no one when an admin changes a community event, so the site does. Plain text, one email per
-// person, each through sendEmail(); a failed send is logged and never undoes the change.
-import { appUrl, sendEmail } from "@/server/email";
+// person, each a row in the outbox (src/server/outbox.ts, task E-15a), whose worker sends, retries and records it; a
+// failed send never undoes the change.
+import { appUrl } from "@/server/email";
 import { firstName, oneLine } from "@/server/notify";
 import { formatRange } from "./time";
 import { RSVP_PLACE_NAME, type OutsideRsvp } from "./types";
@@ -55,13 +56,4 @@ export function uniqueRecipients(people: Recipient[]): Recipient[] {
     if (key && !seen.has(key)) seen.set(key, { name: p.name, email: key });
   }
   return [...seen.values()];
-}
-
-/** Sends in the background, one at a time; the caller answers the admin without waiting for every inbox. */
-export function sendAll(mails: { to: string; subject: string; text: string }[], what: string): void {
-  void (async () => {
-    let failed = 0;
-    for (const mail of mails) if (!(await sendEmail(mail).catch(() => ({ sent: false }))).sent) failed++;
-    if (failed) console.error(`[cal] ${what}: ${failed} of ${mails.length} emails not sent`);
-  })();
 }

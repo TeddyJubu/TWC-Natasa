@@ -1,0 +1,88 @@
+# The sandbox Cal for the Cal contract suite (README "Cal contract"; /opt/cal-sandbox/compose.yaml). Started and removed
+# by twc-natasa-cal-contract for one run: the live Cal's images at the tag under test, its own empty Postgres and Redis,
+# and Mailpit for every email it sends. Never the live Cal's database, volumes, network or .env: its own .env is written
+# fresh for the run (random secrets) and removed with it. Web and API listen on loopback only, never behind Caddy.
+name: cal-sandbox
+
+x-app: &app
+  restart: "no"
+  env_file: .env
+  logging:
+    driver: json-file
+    options: { max-size: 5m, max-file: "1" }
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_started }
+    mailpit: { condition: service_started }
+  networks: [internal, published]
+
+services:
+  postgres:
+    container_name: cal-sandbox-postgres
+    image: postgres:17-alpine
+    restart: "no"
+    environment:
+      POSTGRES_USER: cal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: cal
+    command: >-
+      postgres -c shared_buffers=64MB -c effective_cache_size=192MB -c work_mem=4MB
+      -c maintenance_work_mem=32MB -c max_connections=60
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U cal -d cal]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    mem_limit: 384m
+    memswap_limit: 384m
+    networks: [internal]
+
+  redis:
+    container_name: cal-sandbox-redis
+    image: redis:7-alpine
+    restart: "no"
+    command: redis-server --save "" --appendonly no --maxmemory 48mb --maxmemory-policy allkeys-lru
+    mem_limit: 64m
+    memswap_limit: 64m
+    networks: [internal]
+
+  # Every email the sandbox sends (to its owner, to the contract's attendee) stops here; nothing leaves the VPS.
+  mailpit:
+    container_name: cal-sandbox-mailpit
+    image: axllent/mailpit:v1.21
+    restart: "no"
+    mem_limit: 64m
+    memswap_limit: 64m
+    networks: [internal]
+
+  web:
+    <<: *app
+    container_name: cal-sandbox-web
+    image: cal-web:${CAL_IMAGE_TAG:?}
+    environment:
+      NODE_OPTIONS: --max-old-space-size=900
+    ports:
+      - "127.0.0.1:3190:3000"
+    mem_limit: 1280m
+    memswap_limit: 1280m
+
+  api:
+    <<: *app
+    container_name: cal-sandbox-api
+    image: cal-api:${CAL_IMAGE_TAG:?}
+    environment:
+      NODE_OPTIONS: --max-old-space-size=720
+    ports:
+      - "127.0.0.1:3191:3181"
+    mem_limit: 1200m
+    memswap_limit: 1200m
+
+volumes:
+  postgres:
+
+networks:
+  internal:
+    internal: true
+  published:

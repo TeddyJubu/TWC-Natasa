@@ -129,8 +129,9 @@ the outcome on the row. A send cut off by a restart is sent again once its two-m
 case a mail can arrive twice. Caps (audit A-19): at most 10 mails to one address in 24 hours (the rest are `capped`,
 never sent, and logged as `outbox.capped`) and 200 in all per hour (the rest wait); the server settings
 `OUTBOX_PER_RECIPIENT_DAY` and `OUTBOX_PER_HOUR` change them. Finished rows go 30 days after they finish, and deleting
-an account deletes the rows to her address. Nothing is on it yet: the application, contact, form and newsletter sends
-move onto it in M-7a, the decision mails in M-7b, the event mails in E-15a.
+an account deletes the rows to her address. The event change and cancel mails are on it (E-15a), under the topic `event:<uid>` (migration
+0036): a cancel retires the event's unsent mails, a later move replaces each person's, and a "can't go" retires hers; the application,
+contact, form and newsletter sends move onto it in M-7a, the decision mails in M-7b.
 
 `GET /status/mail` is its deep check for an outside monitor: `200 ok`, or `503 stuck` when a mail has waited unsent
 more than 15 minutes or one failed for good within the last day. It says nothing else, is open past the site PIN, and
@@ -761,7 +762,7 @@ https://cal.thewomenscollective.club/events` prints 404, and a POST to `/api/com
 | `/embed/events` | A bare list for framing. Same-site only until a partner origin is added to `frame-ancestors`. |
 | `/book`, `/book/<type>` | Pick a time and book. |
 | `/booking/<uid>?seat=` | The attendee's private manage link: reschedule, cancel, add guests. Never server-rendered, always `noindex`. |
-| `/admin/events`, `/new`, `/<uid>` | Create (as a Draft, which only admins can open, until published to everyone, to members or to anyone with its link), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting (a draft's move emails nobody); a spot opening on a full event with a waitlist emails the admins. |
+| `/admin/events`, `/new`, `/<uid>` | Create (as a Draft, which only admins can open, until published to everyone, to members or to anyone with its link), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting through the outbox (a draft's move emails nobody; if who that is can't be read from Cal, the change is refused and nothing changes); a spot opening on a full event with a waitlist emails the admins. |
 | `/admin/appointments` | Cal bookings and appointment types. Headshot requests stay in `/admin/bookings`. |
 | `/calendar.ics` | The club's public calendar feed, which `/events`' "Subscribe to our calendar" offers (below). |
 | `/api/calendar/<token>.ics` | A member's private calendar feed (below). |
@@ -781,7 +782,8 @@ its form can open on our page, after a tap. Only the link's address is kept, nev
 own key. Nobody who already answered here is moved, deleted or told.
 
 Redeploy Cal: images are built off this VPS by the fork's `twc-vps-images.yml` workflow (branch `deploy/twc-vps`), never here,
-because the disk is small. Load the new images, set `CAL_IMAGE_TAG` in `/opt/cal/.env`, then:
+because the disk is small. Load the new images and run the Cal contract against them (below) with
+`twc-natasa-cal-contract <new tag>`; only when it passes, set `CAL_IMAGE_TAG` in `/opt/cal/.env`, then:
 
 ```sh
 cd /opt/cal && flock /run/lock/vps-heavy.lock docker compose -p cal up -d
@@ -806,6 +808,42 @@ It skips itself for any `thewomenscollective.club` site or attendee. Remove the 
 itself and clicks header links with real mouse input 0, 100 and 300 ms after each page's `load` event, counted from when it has
 read the page's heading and found the link (a few milliseconds), so it covers TWCN-8's dead early click from ~0.3 s down.
 With `E2E_BASE_URL` (and `E2E_PIN_COOKIE` behind the PIN) it clicks on that deployment instead, sending nothing.
+
+### Cal contract
+
+`bun run test:cal-contract` (`cal-contract/`) runs the app's own Cal code against a sandbox Cal, with nothing stubbed: it
+saves a public event, reads it back and lists it, RSVPs to it, lists the RSVP, reads an unknown event as not found, reads
+the event types, and cancels the event. The unit tests fake Cal's answers; this is what checks that the fork still gives
+them, so it is run against each release of the fork before that release replaces the live Cal (audit O-17). It needs the
+sandbox's `CAL_CONTRACT_API_URL` (Cal's API origin, without `/v2`), `CAL_CONTRACT_WEB_URL` (its web, for RSVPs) and
+`CAL_CONTRACT_API_KEY`, and skips itself without them. It fails, rather than skipping, on any `thewomenscollective.club`
+host and the live Cal's gateway ports (`172.18.0.1:3180`, `:3181`), since it writes events and RSVPs and Cal emails its
+host for each (`cal-contract/target.ts`, tested in `src/app/cal-contract-target.test.ts`).
+
+On the VPS, `twc-natasa-cal-contract <CAL_IMAGE_TAG>` (as root, under `/run/lock/vps-heavy.lock`) runs it against a
+sandbox Cal on that tag's images: compose project `cal-sandbox` (`deploy/cal-sandbox/compose.yaml`, installed as
+`/opt/cal-sandbox/compose.yaml`), with its own empty Postgres and Redis and Mailpit for every email, web and API on
+`127.0.0.1:3190` and `:3191` only, never behind Caddy. It writes the sandbox's `.env` fresh (random secrets, nothing
+from `/opt/cal/.env`), starts web (whose start runs Cal's migrations), seeds one owner and one API key the way the fork
+stores one (the SHA-256 hex of the key after `cal_`; only the hash reaches the database, on stdin), starts the API, runs
+the suite as `twc-build` from a fresh clone of `/opt/twc-natasa` with the key in its environment, and removes the
+sandbox, its volume, its `.env` and the clone whatever the outcome (an earlier sandbox it can't remove first stops the
+run). It never holds member data or a restored dump. It exits 0 only when the suite passed and the sandbox is gone
+(`src/app/deploy-scripts.test.ts`). The sandbox needs about 2.9 GB while it runs and nothing between runs.
+
+Installing it (once, as root):
+
+1. **The files.** `install -d -m 700 /opt/cal-sandbox && install -m 600 /opt/twc-natasa/deploy/cal-sandbox/compose.yaml
+   /opt/cal-sandbox/compose.yaml && install -m 755 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-cal-contract
+   /usr/local/sbin/`. *Undo:* `rm -r /opt/cal-sandbox /usr/local/sbin/twc-natasa-cal-contract`.
+2. **A first run on the live tag.** `twc-natasa-cal-contract "$(sed -n 's/^CAL_IMAGE_TAG=//p' /opt/cal/.env)"` ends
+   with "the Cal contract passed against cal-web:…" (the first start runs every Cal migration, so allow 10 to 15
+   minutes). `docker ps -a --filter name=cal-sandbox` then lists nothing and `ls -A /opt/cal-sandbox` only
+   `compose.yaml`. If it stops with "did not come up", `docker compose -p cal-sandbox logs web api` (run while it waits)
+   names the setting Cal wanted. *Undo:* `docker compose -p cal-sandbox -f /opt/cal-sandbox/compose.yaml down -v` (the
+   script does this itself) and `docker image rm axllent/mailpit:v1.21`.
+3. **The drift check.** The next `twc-natasa-drift` run lists both files as matching (`deploy/installed-files`).
+   *Undo:* none needed.
 
 ### Public calendar feed
 

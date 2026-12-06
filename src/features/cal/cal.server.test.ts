@@ -164,19 +164,22 @@ describe("members-only events (0023)", () => {
 
   describe("saving who can see it", () => {
     const body = (visibility: string) => ({
-      title: "Inner circle", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility, showAttendees: false,
+      title: "Inner circle", ...at, timeZone: "America/New_York", visibility, showAttendees: false,
     });
     const marked = (uid: string) => ({ ...(db.prepare("select members_only from event_settings where event_uid = ?").get(uid) ?? { members_only: 0 }) });
     let hiddenInCal: boolean | undefined;
+    // One time for the saves and for what Cal answers, so a save is never read as a move: a move would email.
+    let at = { startTime: future(2), endTime: future(3) };
     let patchStatus = 200;
     beforeEach(() => {
+      at = { startTime: future(2), endTime: future(3) };
       hiddenInCal = undefined;
       patchStatus = 200;
       answer = (c) => {
         if (c.method === "PATCH" && patchStatus !== 200) return new Response("down", { status: patchStatus });
         if (c.method !== "GET") hiddenInCal = (c.body as { hidden?: boolean }).hidden;
         const uid = /community-events\/([\w-]+)/.exec(c.url.pathname)?.[1] ?? "fresh";
-        return ok(event(uid, { hidden: hiddenInCal ?? uid !== "shown" }));
+        return ok(event(uid, { ...at, hidden: hiddenInCal ?? uid !== "shown" }));
       };
     });
 
