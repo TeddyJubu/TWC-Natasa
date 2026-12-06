@@ -134,7 +134,8 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 | Script | What it does |
 |---|---|
 | `bun run dev` | Dev server on http://localhost:8080 |
-| `bun run typecheck` | `tsc --noEmit` |
+| `bun run typecheck` | `tsc --noEmit` over three programs, one after the other: the app (`tsconfig.json`), the admin chat's Eve client (`tsconfig.eve.json`) and the scripts, `e2e/` and `playwright.config.ts` (`tsconfig.scripts.json`) |
+| `bun run typecheck:eve` | `tsc --noEmit` over Eve itself (`eve/tsconfig.json`, `eve/agent`); needs `bun install` in `eve/` first. CI runs it in its own job |
 | `bun run lint` | ESLint |
 | `bun run test` | Vitest: unit, route, server-function and access-rule tests (in-memory SQLite) |
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
@@ -1121,7 +1122,12 @@ Admins can't be created from the app; the first one is added by hand, once:
 `.github/workflows/check.yml` runs on pull requests and on every push to `main` (each commit on `main` keeps its own
 result); a branch is checked through its pull request only, so the required check "typecheck, lint, test, build" runs
 once per head and no cancelled duplicate blocks the merge: Node from `.node-version` and bun 1.3.4 (Toolchain, above),
-`bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite. A job of its own,
+`bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite. A second job, "eve
+typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`. Eve's prompt spec
+(`eve/agent/generated/spec.json`) is checked against the component library it comes from by
+`src/features/eve/genui/spec.test.ts`; after a component change, `WRITE_EVE_SPEC=1 bunx vitest run
+src/features/eve/genui/spec.test.ts` rewrites it.
+A third job,
 "dependency audit", writes `bun audit` for the app and for `eve/` into the run's summary; it is a report: what it
 finds never fails the run, and it is not a required check. Dependabot (`.github/dependabot.yml`) opens one grouped update a month each for the app, `eve/` and
 the workflow's actions, checked and reviewed like any other pull request (its alerts don't read `bun.lock`, which
