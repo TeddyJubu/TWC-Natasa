@@ -32,6 +32,8 @@ const LIST_TTL = 60_000;
 const FAILURE_TTL = 10_000;
 /** How old the last good copy may be and still be served when a refresh fails (audit A-32). */
 const STALE_MAX = 6 * 60 * 60_000;
+/** How long a page waits on a refresh before it is given the last good copy instead (audit A-85: a hung Cal held each reader for 10 s). */
+const SLOW_REFRESH = 1_500;
 const PAGE = 100;
 // ponytail: reads at most this many of each period into memory; page through the API when a calendar outgrows it.
 const MAX_PAGES = 10;
@@ -150,23 +152,32 @@ const servedStale = new WeakSet<object>();
 /**
  * A read shared for `ttl`. A failed one is remembered for FAILURE_TTL, so the requests behind it fail at once instead
  * of each waiting out a hung Cal; with `keepLast`, the last good answer (at most STALE_MAX old) is served instead of
- * the failure, until a refresh after FAILURE_TTL brings a new one.
+ * the failure, until a refresh after FAILURE_TTL brings a new one. With `keepLast` and a good copy, a refresh that
+ * hasn't answered within SLOW_REFRESH hands its readers that copy (marked stale, so the feeds still refuse it) and
+ * goes on in the background; its answer replaces the copy when it comes. A write's `invalidate` drops the entry, so the
+ * read after a write still waits for Cal.
  */
 function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL, keepLast = false): Promise<T> {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < hit.ttl) return hit.value as Promise<T>;
   if (cache.size > 500) cache.clear();
   const entry = { at: Date.now(), ttl, value: Promise.resolve() as Promise<unknown> };
+  const good = keepLast ? lastGood.get(key) : undefined;
+  let slow: ReturnType<typeof setTimeout> | undefined;
   entry.value = load().then(
     (value) => {
+      clearTimeout(slow);
       // Only the read still in the cache may set it: one dropped by a write, or overtaken, is already out of date.
-      if (keepLast && cache.get(key) === entry) lastGood.set(key, { at: Date.now(), value });
+      if (keepLast && cache.get(key) === entry) {
+        lastGood.set(key, { at: Date.now(), value });
+        entry.value = Promise.resolve(value);
+      }
       return value;
     },
     (error: unknown) => {
+      clearTimeout(slow);
       entry.at = Date.now();
       entry.ttl = FAILURE_TTL;
-      const good = keepLast ? lastGood.get(key) : undefined;
       if (good && Date.now() - good.at <= STALE_MAX) {
         console.error("[cal] refresh failed; serving the last good copy");
         if (good.value && typeof good.value === "object") servedStale.add(good.value);
@@ -176,6 +187,17 @@ function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL, keepLast
     },
   );
   entry.value.catch(() => undefined);
+  if (good && Date.now() - good.at <= STALE_MAX) {
+    const stale = new Promise<unknown>((resolve) => {
+      slow = setTimeout(() => {
+        console.error("[cal] refresh is slow; serving the last good copy");
+        if (good.value && typeof good.value === "object") servedStale.add(good.value);
+        resolve(good.value);
+      }, SLOW_REFRESH);
+    });
+    entry.value = Promise.race([entry.value, stale]);
+    entry.value.catch(() => undefined);
+  }
   cache.set(key, entry);
   return entry.value as Promise<T>;
 }

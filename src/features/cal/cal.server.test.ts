@@ -556,6 +556,46 @@ describe("Cal hung (audit A-32)", () => {
     error.mockRestore();
   });
 
+  it("hands its readers the last good list after 1.5 s instead of holding them for the 10 s timeout (A-85)", async () => {
+    answer = eventsApi([event("supper")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 61_000);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // Cal is slow, not gone: it answers with a new list after 5 s.
+    let release: () => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const call = { url: new URL(String(input)), method: init?.method ?? "GET", body: undefined, headers: new Headers(init?.headers) };
+      calls.push(call);
+      await new Promise<void>((resolve) => { release = resolve; setTimeout(resolve, 5_000); });
+      return eventsApi([event("supper"), event("walk")])(call);
+    }));
+    let first: string[] | undefined, second: string[] | undefined;
+    void listPublicEvents(plain.db, {}).then((l) => { first = l.events.map((e) => e.uid); });
+    await vi.advanceTimersByTimeAsync(500);
+    void listPublicEvents(plain.db, {}).then((l) => { second = l.events.map((e) => e.uid); });
+    await vi.advanceTimersByTimeAsync(999);
+    expect([first, second]).toEqual([undefined, undefined]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([first, second]).toEqual([["supper"], ["supper"]]);
+    expect(error).toHaveBeenCalledWith("[cal] refresh is slow; serving the last good copy");
+    // The refresh went on in the background; once Cal answers, the next reader gets the new list without asking again.
+    await vi.advanceTimersByTimeAsync(5_000);
+    release();
+    const asked = calls.length;
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper", "walk"]);
+    expect(calls.length).toBe(asked);
+    error.mockRestore();
+  });
+
+  it("still waits for Cal after a write: the read after an invalidation is never the old copy", async () => {
+    answer = eventsApi([event("supper")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    clearCalCache();
+    answer = eventsApi([event("walk")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["walk"]);
+  });
+
   it("with no good copy yet, one hung read fails the requests behind it at once", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     hang();
