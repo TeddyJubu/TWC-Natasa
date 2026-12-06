@@ -658,17 +658,18 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
           )}
         </Decisions>
       )}
-      <RemoveApplication id={app.id} name={app.full_name} claimable={app.status === "approved" && !app.user_id} />
+      <RemoveApplication id={app.id} name={app.full_name} claimable={app.status === "approved" && !app.user_id} busy={decisions.pending} />
     </Item>
   );
 }
 
-function RemoveApplication({ id, name, claimable }: { id: string; name: string; claimable: boolean }) {
+/** `busy`: a decision on this card is in flight, so removal waits for it. */
+function RemoveApplication({ id, name, claimable, busy }: { id: string; name: string; claimable: boolean; busy: boolean }) {
   const remove = useRemoveApplication();
   const lose = claimable ? " It is approved and not yet claimed, so signing up with its address will no longer let her in." : "";
   return (
     <div className="flex flex-col items-start gap-2">
-      <button type="button" className={dangerButton} disabled={remove.isPending} aria-label={`Remove ${name}’s application`}
+      <button type="button" className={dangerButton} disabled={busy || remove.isPending} aria-label={`Remove ${name}’s application`}
         onClick={() => void askConfirm(`Remove ${name}’s application for good? Its answers, notes and logged actions are deleted; her account and membership don’t change.${lose} This can’t be undone.`, "Remove application", true)
           .then((yes) => { if (yes) remove.mutate(id); })}>
         Remove application

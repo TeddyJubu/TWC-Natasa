@@ -193,10 +193,10 @@ export async function downloadCsv(kind: "applications" | "members"): Promise<voi
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-// Removing an application takes its notes and logged actions with it, and may move every count that waits on an admin.
+// Removing an application takes its notes, logged actions and decision emails with it (invalidate adds the counts).
 export const removeApplicationMutation = (qc: QueryClient) => ({
   mutationFn: (id: string) => removeApplicationFn({ data: { id, confirm: true } }),
-  onSuccess: () => invalidate(qc, [["admin"]]),
+  onSuccess: () => invalidate(qc, [["admin", "applications"], ["admin", "notes"], ["admin", "logged-actions"], ["admin", "decision-mails"]]),
 });
 
 export const useReviewApplication = () => useMutation(reviewApplicationMutation(useQueryClient()));

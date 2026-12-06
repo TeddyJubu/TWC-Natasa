@@ -39,6 +39,18 @@ describe("removeApplication", () => {
     expect(JSON.stringify(log())).not.toMatch(/ria@|Ria/);
   });
 
+  it("takes its decision emails, waiting or sent and to any address, and leaves another application's", () => {
+    const id = application("ria@x.test", "approved");
+    const other = application("bea@x.test", "approved");
+    const mail = (topic: string, to: string, status: string) =>
+      db.prepare("insert into outbox (kind, recipient, subject, body, topic, status, next_at, created_at, updated_at) values ('email', ?, 'S', 'B', ?, ?, 0, 0, 0)").run(to, topic, status);
+    mail(`welcome:${id}`, "ria@x.test", "pending");
+    mail(`decline:application:${id}`, "ria.old@x.test", "sent");
+    mail(`welcome:${other}`, "bea@x.test", "pending");
+    removeApplication(as(ADMIN), { id, confirm: true });
+    expect(db.prepare("select topic from outbox").all().map((r) => (r as { topic: string }).topic)).toEqual([`welcome:${other}`]);
+  });
+
   it("moves nothing about her: a member stays approved after her approved application goes", () => {
     user(RIA, "ria@x.test");
     const id = application("ria@x.test", "approved", RIA);

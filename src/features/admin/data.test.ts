@@ -130,7 +130,7 @@ describe("admin mutations", () => {
     fake.results = [undefined];
     await new MutationObserver(qc, removeApplicationMutation(qc)).mutate("a1");
     expect(fake.calls).toEqual([["removeApplicationFn", { id: "a1", confirm: true }]]);
-    expect(keys(spy)).toEqual(expect.arrayContaining([["admin"], ["admin", "counts"]]));
+    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "notes"], ["admin", "logged-actions"], ["admin", "decision-mails"], ["admin", "counts"]]);
   });
 
   it("removing a member sends confirm: true and refreshes every list she was on, after a refusal too", async () => {
