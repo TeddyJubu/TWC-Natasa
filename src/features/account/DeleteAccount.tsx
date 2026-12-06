@@ -80,7 +80,7 @@ export function DeleteAccount() {
     queryClient.clear();
     emitAuthEvent("SIGNED_OUT");
     // The account is gone: an unsaved-changes guard on the page has nothing left to keep.
-    navigate({ to: "/", replace: true, ignoreBlocker: true });
+    void navigate({ to: "/", replace: true, ignoreBlocker: true });
   }
 
   if (!confirming) {

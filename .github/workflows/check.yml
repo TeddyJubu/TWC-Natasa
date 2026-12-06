@@ -41,6 +41,8 @@ jobs:
       - run: bun run build
       # After the build: starts the built server on a scratch folder and checks it over HTTP (test-built/).
       - run: bun run test:built
+      # The browser pass (audit O-16): the built server in the runner's Chrome, against a stand-in Cal (e2e/).
+      - run: bun run test:browser
 
   # Eve's own program (eve/agent), against the packages eve/bun.lock installs. Not part of the app's check above: the
   # server's gate never installs eve/, and the deploy rebuilds Eve by hand (README "Eve").

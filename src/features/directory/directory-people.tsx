@@ -3,33 +3,12 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { Dialog, DialogClose, DialogContent } from "@ui-sdk/react/dialog";
-import { cn, formatCatalogueNumber, initials, safeHref, type MemberProfile } from "@/index";
+import { cn, formatCatalogueNumber, initials, safeHref } from "@/index";
 import { mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
-import { areaOfPlace } from "@/features/applications/schema";
 import { memberSlug } from "@/features/members/queries";
-import { conName, conOfHood, type ConId } from "./DirectoryMap";
+import { whereOf, type Person } from "./people";
 
-/** One card in the grid. */
-export type Person = {
-  key: string; name: string; role: string; business: string; hood: string; con?: ConId; image?: string;
-  /** Her own line (her bio). */
-  line?: string;
-  /** The database record, when she is a member the viewer may read. */
-  member?: MemberProfile;
-};
-
-/** A member's constellation: her neighborhood's on the map, else her area's (the club's Queens is Western Queens). */
-const conOf = (hood: string): ConId | undefined => {
-  const area = areaOfPlace(hood)?.id;
-  return conOfHood(hood) ?? (area === "north-brooklyn" ? "nb" : area === "queens" ? "wq" : undefined);
-};
-
-export function fromMember(m: MemberProfile): Person {
-  return { key: m.id, name: m.name, role: m.role, business: m.business, hood: m.neighborhood, con: m.neighborhood ? conOf(m.neighborhood) : undefined, image: m.image, line: m.bio.trim() || undefined, member: m };
-}
-
-export const whereOf = (p: Person) => [p.hood, p.con && conName(p.con)].filter(Boolean).join(" · ");
 
 function Portrait({ person: p }: { person: Person }) {
   return p.image ? <img src={p.image} alt="" loading="lazy" decoding="async" /> : <span className="dcard-mono">{initials(p.name)}</span>;

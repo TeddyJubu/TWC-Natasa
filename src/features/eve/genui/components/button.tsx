@@ -56,7 +56,7 @@ export const Button = defineComponent({
             action?.type === BuiltinActionType.OpenUrl
               ? { url: (action as { url: string }).url }
               : (action as { params?: Record<string, unknown> })?.params;
-          triggerAction(label, formName, { type: actionType, params: actionParams });
+          void triggerAction(label, formName, { type: actionType, params: actionParams });
         }}
       >
         {label}

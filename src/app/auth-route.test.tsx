@@ -9,6 +9,7 @@ const auth = vi.hoisted(() => ({
   signUp: { email: vi.fn() },
   requestPasswordReset: vi.fn(),
   sendVerificationEmail: vi.fn(),
+  $fetch: vi.fn(),
 }));
 const emitted = vi.hoisted(() => [] as string[]);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
@@ -469,5 +470,41 @@ describe("/auth after a password reset", () => {
     const validate = Route.options.validateSearch as (s: Record<string, unknown>) => unknown;
     expect(validate({ reset: "done" })).toEqual({ reset: "done" });
     expect(validate({ reset: "yes", mode: "forgot" })).toEqual({ mode: "forgot" });
+  });
+});
+
+describe("/auth two-step sign-in (audit A-23)", () => {
+  async function toCodeStep() {
+    auth.signIn.email.mockResolvedValue({ data: { twoFactorRedirect: true, twoFactorMethods: ["totp"] }, error: null });
+    renderWithQueries(<Page />);
+    fill(/email/i, "ada@x.test");
+    fill(/password/i, "correct horse");
+    submit(/^log in$/i);
+    return screen.findByRole("heading", { name: /enter your code/i });
+  }
+
+  it("after the password, asks for the authenticator code; signed in only once it passes", async () => {
+    await toCodeStep();
+    expect(emitted).toEqual([]);
+    auth.$fetch.mockResolvedValue({ data: { token: "t" }, error: null });
+    fill(/^code$/i, "123 456");
+    submit(/^sign in$/i);
+    await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
+    expect(auth.$fetch).toHaveBeenCalledWith("/two-factor/verify-totp", { method: "POST", body: { code: "123456" } });
+  });
+
+  it("says a wrong code plainly, and takes a backup code instead", async () => {
+    await toCodeStep();
+    auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "INVALID_CODE", status: 401 } });
+    fill(/^code$/i, "000000");
+    submit(/^sign in$/i);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/didn’t work/);
+    expect(emitted).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: /use a backup code/i }));
+    auth.$fetch.mockResolvedValueOnce({ data: { token: "t" }, error: null });
+    fill(/backup code/i, "abcde-fghij");
+    submit(/^sign in$/i);
+    await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
+    expect(auth.$fetch).toHaveBeenLastCalledWith("/two-factor/verify-backup-code", { method: "POST", body: { code: "abcde-fghij" } });
   });
 });

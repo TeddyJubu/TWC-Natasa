@@ -148,7 +148,7 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 
 `src/app/secrets.test.ts` fails the test suite if a tracked file assigns a value to `BETTER_AUTH_SECRET`,
 `CF_EMAIL_API_TOKEN` or `GOOGLE_CLIENT_SECRET`, or if `.env` holds anything but `VITE_` values.
-`src/app/sitemap.test.ts` keeps `public/sitemap.xml` in step with the canonical list in `src/app/seo.ts`.
+`/sitemap.xml` is a server route (`src/routes/sitemap[.]xml.ts`, built by `src/server/sitemap.ts`) at run time on `APP_URL`; `src/app/sitemap.test.ts` keeps it in step with the canonical list in `src/app/seo.ts`.
 
 ## Scripts
 
@@ -157,12 +157,13 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 | `bun run dev` | Dev server on http://localhost:8080 |
 | `bun run typecheck` | `tsc --noEmit` over three programs, one after the other: the app (`tsconfig.json`), the admin chat's Eve client (`tsconfig.eve.json`) and the scripts, `e2e/` and `playwright.config.ts` (`tsconfig.scripts.json`) |
 | `bun run typecheck:eve` | `tsc --noEmit` over Eve itself (`eve/tsconfig.json`, `eve/agent`); needs `bun install` in `eve/` first. CI runs it in its own job |
-| `bun run lint` | ESLint |
+| `bun run lint` | ESLint with type information (the promise rules), failing on any warning |
 | `bun run test` | Vitest: unit, route, server-function and access-rule tests (in-memory SQLite) |
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
 | `bun run start` | Production server (`node server.mjs`) on `HOST:PORT` |
 | `bun run test:built` | The built-server suite (`test-built/`): starts `node server.mjs` over `dist/` on a scratch `DATA_DIR` and checks it over HTTP. Needs `bun run build` first |
-| `bun run check` | typecheck + lint + test + build + test:built (CI runs the same) |
+| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
+| `bun run check` | typecheck + lint + test + build + test:built + test:browser (CI runs the same) |
 
 ## Database
 
@@ -206,6 +207,31 @@ sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip
 sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/claim-accounts.ts --apply  # then a second run prints zeros
 ```
 
+### Two-step sign-in for admins
+
+Admin tools need a second factor (audit A-23): an authenticator app's code, or a backup code, at each sign-in, and an
+admin's sign-in lasts 12 hours. On her first sign-in after the deploy that brought it, an admin signs in as before
+(email and password, or Google) and is taken from any admin page to Account settings on `/account`. Setting it up
+asks for her password, so an admin who has only ever used Google first presses **Email me a link** there: the reset
+email gives a Google-only account its password, and she signs in with it. Then
+**Two-step sign-in → Set up** asks for her password, shows a key to add to an authenticator app (Google Authenticator,
+1Password, Authy…) and ten backup codes to save, then asks for the app's 6-digit code. From then on `/auth` asks for
+the code after her password. A Google sign-in never opens admin tools.
+
+#### Recovering two-step sign-in
+
+If an admin has lost both her authenticator app and her backup codes, confirm it is her (in person or by phone; anyone
+with her password and this reset could put in their own authenticator), then on the VPS:
+
+```sh
+cd /opt/twc-natasa-releases/current
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/reset-second-factor.ts --email <her address>          # dry run
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/reset-second-factor.ts --email <her address> --apply  # removes it and signs her out everywhere
+```
+
+She then signs in with her password and sets it up again from Account settings. Her password and admin role are
+unchanged (a lost password is reset from `/auth` first), and each reset is a row in `audit_log`.
+
 ## Hosting and deploy
 
 The site runs on our VPS (Ubuntu 24.04, Node 22): Caddy terminates TLS and proxies to the Node server at
@@ -215,10 +241,10 @@ The site runs on our VPS (Ubuntu 24.04, Node 22): Caddy terminates TLS and proxi
 It fast-forwards the checkout `/opt/twc-natasa` to `origin/main` (the hand-run scripts' installs and Eve use it),
 then clones the commit into its own release folder, `/opt/twc-natasa-releases/<sha>`, and runs the gate there as the
 build user `twc-build` (below), which can read neither `app.env` nor the data and isn't root: `bun install
---frozen-lockfile --backend=copyfile`, typecheck, tests and build. The release is the build user's only while the gate
+--frozen-lockfile --backend=copyfile`, typecheck, lint, tests and build. The release is the build user's only while the gate
 runs, then root's again, before anything reads it, and a release it left holding a symbolic link outside
 `node_modules` or a hard link to a file with a link outside the release is refused there. The install and the build get a second try
-after 30 seconds, since a registry hiccup or a killed worker is not the commit's fault; typecheck and tests run once.
+after 30 seconds, since a registry hiccup or a killed worker is not the commit's fault; typecheck, lint and tests run once.
 Any failure stops there, removes that release and leaves the running site untouched (a failed commit is tried once;
 the next push retries, and so does `rm /var/lib/twc-natasa-deploy/failed-sha`), and the admins get an email naming
 the commit and the failing step (Alerts, below).
@@ -427,7 +453,8 @@ rehearsal, as `www-data`, passes through it). *Undo:* `userdel -r twc-build`.
 ### Gate memory (once, by hand)
 
 The gate's typecheck gives each `tsc` run a 2 GiB heap (`--max-old-space-size=2048` in `package.json`'s `typecheck`;
-the two runs, the app's and Eve's, one after the other, never together). On 2026-12-06 the app's run kept about 1.0 GiB
+the runs one after the other, never together), and so does its lint, which reads the same three programs for its
+promise rules (about 2 GiB resident on a Mac in December 2026). On 2026-12-06 the app's run kept about 1.0 GiB
 live, at the old 1 GiB cap, and died there on the server ("Ineffective mark-compacts near heap limit") while the next
 commit passed; Eve's needs about 0.4 GiB. The deploy unit's drop-in
 (`deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf`) gives the whole gate `MemoryHigh=2560M` and
@@ -1219,3 +1246,13 @@ script, the refusal of a path the router would read differently, the PIN gate op
 freshly migrated database, and `/media`. It runs after the build, so it is not part of `bun run test` and the server's
 deploy does not run it. A defect the audit found and a later task fixes is written as an expected failure (`it.fails`);
 the fix turns it into a plain test.
+
+The browser pass (`bun run test:browser`, `e2e/browser-pass.spec.ts`, audit O-16) starts the same build, against a
+stand-in Cal API (`e2e/fake-cal.ts`: two events on one evening three days ahead, nothing fetched from anywhere else; the month view opens on their month), and opens it in headless
+Chrome: the home page, `/join`, the events' month view and signing in on `/auth` to `/account`, with an account made
+in the scratch database. Each page fails on a console error, an uncaught error, a failed request or a Content Security
+Policy violation, and a self-check proves the watch sees a blocked inline script. It also holds the computed-style
+checks the stylesheet tests can't make: the month grid's chip is 11px, one line (A-45), and the page's
+`scroll-padding-top` is the sticky header's height, full and compact (A-46). The server's APP_URL stays
+`https://built.test`, as production requires https, so the sign-in call is replayed from the test with that Origin.
+It runs last in `bun run check` and in CI, never in the server's deploy, which has no browser.

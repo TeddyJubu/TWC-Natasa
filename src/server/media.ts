@@ -85,7 +85,7 @@ export function removeMediaFolder(bucket: "avatars" | "feed", folder: string): v
  * every file in her folder.
  */
 export function canSeeAvatarFolder(db: DB, actor: Actor, ownerId: string): boolean {
-  if (actor?.id === ownerId || isAdmin(db, actor?.id)) return true;
+  if (actor?.id === ownerId || isAdmin(db, actor)) return true;
   return isMember(db, actor?.id)
     && !!db.prepare("select 1 from profiles where id = ? and status = 'approved' and directory_visible = 1").get(ownerId);
 }
@@ -95,7 +95,7 @@ export function canSeeAvatarFolder(db: DB, actor: Actor, ownerId: string): boole
  * A deleted post's files are deleted with it.
  */
 export const canSeeFeedFolder = (db: DB, actor: Actor, authorId: string): boolean =>
-  (isMember(db, actor?.id) || isAdmin(db, actor?.id)) && (isMember(db, authorId) || isAdmin(db, authorId));
+  (isMember(db, actor?.id) || isAdmin(db, actor)) && (isMember(db, authorId) || isAdmin(db, authorId));
 
 export const notFound = () => new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" } });
 

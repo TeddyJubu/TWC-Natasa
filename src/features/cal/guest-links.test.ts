@@ -1,4 +1,4 @@
-// A guest's link to her own RSVP (migration 0038, audit A-34, task E-15b): only its hash is kept, it works once and
+// A guest's link to her own RSVP (migration 0039, audit A-34, task E-15b): only its hash is kept, it works once and
 // only until its time, using it retires every link she holds for the event, and her account's deletion takes them.
 import { describe, expect, it } from "vitest";
 import { beforeAccountDelete } from "@/server/account-delete";

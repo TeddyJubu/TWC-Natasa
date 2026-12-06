@@ -5,7 +5,7 @@ import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { coverPath } from "@/server/covers";
 import { appUrl } from "@/server/email";
-import { isAdmin, isMember, requireAdmin, requireMember } from "@/server/guard";
+import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
@@ -352,7 +352,7 @@ const forMembers: Listed = (db) => {
   const [inner, drafts] = [membersOnlyUids(db), draftUids(db)];
   return (e) => (e.hidden !== true || inner.has(e.uid)) && !drafts.has(e.uid);
 };
-const isInsider = ({ db, actor }: Ctx) => isMember(db, actor?.id) || isAdmin(db, actor?.id);
+const isInsider = ({ db, actor }: Ctx) => isMember(db, actor?.id) || isAdmin(db, actor);
 
 export function filterListed(events: RawEvent[], { tab = "upcoming", category, month, after, q, now = Date.now() }: EventFilter, show: (e: RawEvent) => boolean, insider = false, places: ReadonlyMap<string, KeptPlace> = new Map()): RawEvent[] {
   const direction = tab === "past" ? -1 : 1;
@@ -454,7 +454,7 @@ export async function getPublicEvent(c: Ctx, slugOrUid: string, business?: strin
   const acc = account(business);
   const event = (await allEvents(acc)).find((e) => e.slug === slugOrUid || e.uid === slugOrUid);
   const membersOnly = !!event && membersOnlyUids(c.db).has(event.uid);
-  if (!event || (membersOnly && !isInsider(c)) || !openTo(c.db, event.uid, c.actor?.id)) throw notFound("That event");
+  if (!event || (membersOnly && !isInsider(c)) || !openTo(c.db, event.uid, c.actor)) throw notFound("That event");
   const draft = draftUids(c.db).has(event.uid);
   return { ...toPublicEvent(event, acc.name, outsideRsvps(c.db).get(event.uid), isInsider(c), eventPlaces(c.db).get(event.uid)), unlisted: membersOnly || event.hidden === true, membersOnly, ...(draft ? { draft } : {}) };
 }
@@ -463,7 +463,7 @@ export async function getPublicEvent(c: Ctx, slugOrUid: string, business?: strin
 export async function coverSource(c: Ctx, uid: string, business?: string): Promise<{ url: string; unlisted: boolean; membersOnly: boolean; draft?: boolean } | null> {
   const event = (await allEvents(account(business))).find((e) => e.uid === uid);
   const membersOnly = membersOnlyUids(c.db).has(uid);
-  if (!event?.coverImageUrl || (membersOnly && !isInsider(c)) || !openTo(c.db, uid, c.actor?.id)) return null;
+  if (!event?.coverImageUrl || (membersOnly && !isInsider(c)) || !openTo(c.db, uid, c.actor)) return null;
   return { url: event.coverImageUrl, unlisted: membersOnly || event.hidden === true, membersOnly, ...(draftUids(c.db).has(uid) ? { draft: true } : {}) };
 }
 
@@ -559,11 +559,11 @@ export async function memberRsvps({ db, actor }: Ctx): Promise<string[]> {
 }
 
 /** A draft is the admins' alone (audit A-39): for anyone else it is an event that doesn't exist. */
-function openTo(db: DB, uid: string, actorId?: string): boolean {
-  return !draftUids(db).has(uid) || isAdmin(db, actorId);
+function openTo(db: DB, uid: string, actor: Actor): boolean {
+  return !draftUids(db).has(uid) || isAdmin(db, actor);
 }
-function notDraft(db: DB, uid: string, actorId?: string) {
-  if (!openTo(db, uid, actorId)) throw notFound("That event");
+function notDraft(db: DB, uid: string, actor: Actor) {
+  if (!openTo(db, uid, actor)) throw notFound("That event");
 }
 
 /** An event takes RSVPs in one place: with an outside link, ours are closed to visitors, members and admins alike. */
@@ -576,7 +576,7 @@ function takenHere(db: DB, uid: string) {
 export async function memberEventRsvp({ db, actor }: Ctx, input: unknown): Promise<MemberEventRsvp> {
   const who = requireMember(db, actor);
   const uid = uidOf(isObject(input) ? input.eventId : undefined);
-  notDraft(db, uid, who.id);
+  notDraft(db, uid, who);
   const mine = await ownRsvp(account(), uid, who.email);
   return { status: mine?.status ?? null, plusOnes: mine?.plusOnes ?? 0, waitlisted: onWaitlist(db, uid, who.email) };
 }
@@ -592,7 +592,7 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   const status = typeof input.going === "boolean" ? (input.going ? "GOING" : "NOT_GOING") : input.status;
   if (!RSVP_STATUSES.includes(status as RsvpStatus)) throw bad("RSVP");
   const uid = uidOf(input.eventId);
-  notDraft(db, uid, who.id);
+  notDraft(db, uid, who);
   takenHere(db, uid);
   const acc = account();
   const mine = await ownRsvp(acc, uid, who.email);
@@ -704,7 +704,7 @@ export async function setMemberWaitlist({ db, actor }: Ctx, input: unknown): Pro
   const who = requireMember(db, actor);
   if (!isObject(input) || typeof input.on !== "boolean") throw bad("waitlist");
   const uid = uidOf(input.eventId);
-  notDraft(db, uid, who.id);
+  notDraft(db, uid, who);
   takenHere(db, uid);
   if (!input.on) return leaveWaitlist(db, uid, who.email);
   await joinWaitlist(db, account(), uid, { name: memberName(db, who), email: who.email, userId: who.id });
@@ -1379,7 +1379,7 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
   });
 }
 
-// ---- A guest's confirmation and her own link (migration 0038; audit A-34, task E-15b; owner's answer to question 10) ----
+// ---- A guest's confirmation and her own link (migration 0039; audit A-34, task E-15b; owner's answer to question 10) ----
 
 const manageUrl = (token: string) => `${appUrl()}/rsvp#token=${token}`;
 const GUEST_LINK_GONE = "This link has been used or has expired. Your newest email from us has a fresh one, or ask for one on the event's page.";

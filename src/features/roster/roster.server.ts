@@ -45,7 +45,7 @@ export function readRoster(s = stored()): Roster {
 
 /** Approved members and admins only, behind the PIN or not. */
 export function canSeeRoster(db: DB, actor: Actor): boolean {
-  return isMember(db, actor?.id) || isAdmin(db, actor?.id);
+  return isMember(db, actor?.id) || isAdmin(db, actor);
 }
 
 export function roster({ db, actor }: Ctx): Roster {

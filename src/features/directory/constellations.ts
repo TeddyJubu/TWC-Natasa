@@ -1,0 +1,15 @@
+// The five constellations and where a neighborhood falls among them, for the directory's map, cards and filters.
+import { CONSTELLATIONS as CANVAS } from "@/app/canvas/constellations";
+import GEO from "./map-geo.json";
+
+export type ConId = "nb" | "wq" | "sb" | "uptown" | "downtown";
+const ID = { NB: "nb", WQ: "wq", SB: "sb", UP: "uptown", DT: "downtown" } as const satisfies Record<(typeof CANVAS)[number]["short"], ConId>;
+/** The five constellations, named and labelled as the home page has them (`src/app/canvas/constellations.ts`). */
+export const CONSTELLATIONS: { id: ConId; name: string; status: string }[] = CANVAS.map((c) => ({ id: ID[c.short], name: c.name, status: c.status }));
+export const conName = (id: ConId) => CONSTELLATIONS.find((c) => c.id === id)!.name;
+
+const hoods = GEO as unknown as { con: Record<ConId, { hoods: Record<string, unknown> }> };
+/** The neighborhood a name belongs to on the map, if the map draws it. */
+export function conOfHood(hood: string): ConId | undefined {
+  return (Object.keys(hoods.con) as ConId[]).find((id) => Object.hasOwn(hoods.con[id].hoods, hood));
+}
