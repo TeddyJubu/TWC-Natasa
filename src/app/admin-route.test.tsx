@@ -70,7 +70,7 @@ const settle = () => act(() => new Promise((r) => setTimeout(r, 20)));
 const member = (id: string, full_name: string, over: Record<string, unknown> = {}) => ({
   id, full_name, status: "approved", directory_visible: true, public_profile: false, catalogue_number: 3,
   role_title: "", business: "", neighborhood: "Astoria", specialty: "", bio: "", looking_for: "", website: "",
-  avatar_path: null, member_since: null, created_at: "", updated_at: "", email: null, newsletter: null, applications: 0, ...over,
+  avatar_path: null, member_since: null, created_at: "", updated_at: "", email: null, applicationEmail: null, newsletter: null, applications: 0, ...over,
 });
 const members = [member("admin-1", "Natasa Admin"), member("u1", "Rosa Diaz", { email: "rosa@x.test" })];
 
@@ -465,6 +465,18 @@ describe("/admin", () => {
       chooseValue(within(all).getByLabelText("Neighborhood"), "");
       chooseValue(within(all).getByLabelText("Status"), "approved");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Natasa Admin", "Rosa Diaz"]);
+    });
+
+    it("show the account's address, the application's beside it when it differs, and find her by either (A-27)", () => {
+      renderAdmin({ members: [...members, member("u3", "June Park", { email: "june@x.test", applicationEmail: "june.old@x.test" })] });
+      const all = card("All members");
+      const row = within(all).getByRole("rowheader", { name: "June Park" }).closest("tr")!;
+      expect(within(row).getByText("june@x.test")).toBeTruthy();
+      expect(within(row).getByText("Applied as june.old@x.test")).toBeTruthy();
+      const rosa = within(all).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!;
+      expect(within(rosa).queryByText(/Applied as/)).toBeNull();
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "june.old" } });
+      expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["June Park"]);
     });
 
     it("imported members who haven't signed up are read-only rows, in name order, with their own filter", () => {
