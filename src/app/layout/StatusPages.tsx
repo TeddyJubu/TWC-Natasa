@@ -40,7 +40,8 @@ export function StatusPage({ script, title, intro, children, bare: asked }: {
 
 // Both load their links from the server, which also asks for the PIN where one is needed.
 export function NotFound() {
-  const underEvents = useLocation().pathname.startsWith("/events/");
+  const { pathname, href } = useLocation();
+  const underEvents = pathname.startsWith("/events/");
   return (
     <StatusPage
       script="page not found"
@@ -48,7 +49,7 @@ export function NotFound() {
       intro="The link may be old, or the page may have moved. Head home and find your people from there."
     >
       {/* The same for every address under /events, so it says nothing about any one event. */}
-      {underEvents && <p className="basis-full text-sm">If this is a members’ event, <a href="/auth" className="twc-inlink">log in to see it</a>.</p>}
+      {underEvents && <p className="basis-full text-sm">If this is a members’ event, <a href={`/auth?next=${encodeURIComponent(href)}`} className="twc-inlink">log in to see it</a>.</p>}
       <a href="/" className="twc-btn">Back to home <Icon name="arrow" className="twc-arrow" /></a>
       <nav aria-label="Try instead" className="flex flex-wrap gap-x-2 text-sm text-sb-muted">
         {QUICK.map((l, i) => (
