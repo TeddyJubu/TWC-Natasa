@@ -1,4 +1,5 @@
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -20,7 +21,7 @@ describe("database", () => {
 
   it("migrates a fresh database to the newest user_version, with foreign keys on", () => {
     const db = openDb(":memory:");
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(39);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(40);
     expect(one<{ foreign_keys: number }>(db, "pragma foreign_keys").foreign_keys).toBe(1);
     expect(one<{ busy_timeout?: number; timeout?: number }>(db, "pragma busy_timeout")).toEqual({ timeout: 5000 });
   });
@@ -40,11 +41,35 @@ describe("database", () => {
     const db = openDb(":memory:");
     const dir = mkdtempSync(join(tmpdir(), "twc-mig-"));
     for (const name of readdirSync(MIGRATIONS_DIR)) copyFileSync(join(MIGRATIONS_DIR, name), join(dir, name));
-    writeFileSync(join(dir, "0040_bad.sql"), "create table half (id integer); select * from missing_table;");
-    expect(() => migrate(db, dir)).toThrow(/0040_bad\.sql/);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(39);
+    writeFileSync(join(dir, "0041_bad.sql"), "create table half (id integer); select * from missing_table;");
+    expect(() => migrate(db, dir)).toThrow(/0041_bad\.sql/);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(40);
     expect(one(db, "select name from sqlite_master where name = 'half'")).toBeUndefined();
-    expect(() => migrate(db, dir)).toThrow(/0040/);
+    expect(() => migrate(db, dir)).toThrow(/0041/);
+  });
+
+  it("0040 rebuilds the outbox for newsletter rows, keeping every row, its topic and the three indexes", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma foreign_keys = on");
+    const upTo39 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) <= 39) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo39, name));
+    migrate(db, upTo39);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(39);
+    expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('newsletter', 'a@x.test', 's', 'b', 1, 1, 1)").run()).toThrow(/CHECK/);
+    const insert = db.prepare(`insert into outbox (id, kind, recipient, subject, body, status, attempts, next_at, claimed_at, last_error, created_at, updated_at, topic)
+      values (?, 'email', ?, ?, 'A line.', ?, ?, 10, ?, ?, 1, 2, ?)`);
+    insert.run(7, "ana@x.test", "Moved", "pending", 1, null, "send-failed", "event:e1");
+    insert.run(9, "bo@x.test", "Hi", "sending", 2, 5, null, null);
+    insert.run(12, "cy@x.test", "Bye", "capped", 0, null, "recipient-cap", null);
+    const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
+    migrate(db);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(40);
+    expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before);
+    expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
+      .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);
+    db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('newsletter', 'a@x.test', 'newsletter', '{}', 1, 1, 1)").run();
+    expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('sms', 'a@x.test', 's', 'b', 1, 1, 1)").run()).toThrow(/CHECK/);
+    expect(db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', 'd@x.test', 's', 'b', 1, 1, 1) returning id").get()).toEqual({ id: 14 });
   });
 
   it("0018 adds the North Brooklyn neighborhoods after any others, and leaves a row an admin already made", () => {

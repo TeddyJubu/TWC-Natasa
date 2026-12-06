@@ -1,9 +1,9 @@
 // Server-only: membership applications. Anyone may apply (0001 "Anyone applies"): anonymously (unlinked) or
 // signed in (linked to herself). Applicants can't arrive pre-reviewed or link to someone else.
 import { assertFormOpen } from "@/features/forms-state/forms-state.server";
-import { subscribeIfConsented } from "@/server/beehiiv";
+import { queueSubscription } from "@/server/beehiiv";
 import type { Ctx } from "@/server/context.server";
-import type { DB } from "@/server/db";
+import { tx, type DB } from "@/server/db";
 import { appUrl, signupUrl } from "@/server/email";
 import { confirmFooter, confirmSubmitter, firstName, notifyAdmins, oneLine } from "@/server/notify";
 import { AccessError } from "@/server/guard";
@@ -58,25 +58,21 @@ export function submitApplication({ db, actor }: Ctx, input: unknown, key?: stri
 }
 
 /**
- * Tells every admin a new application is waiting: who applied and where to read it. No answers (OPS-384 retired the
- * legacy-key dump). Never throws: the row is already stored.
+ * Queues a mail telling every admin a new application is waiting: who applied and where to read it. No answers
+ * (OPS-384 retired the legacy-key dump). Never throws: the row is already stored.
  */
-export async function alertApplication(db: DB, { fullName }: Pick<Stored, "fullName">): Promise<void> {
-  try {
-    const text = [`${oneLine(fullName)} has sent a membership application.`, "",
-      `Read it in the Applications card: ${appUrl()}/admin/applications`].join("\n");
-    if (!(await notifyAdmins(db, { subject: oneLine(`New application: ${fullName}`), text }))) console.warn("[application] stored, but no admin email went out");
-  } catch {
-    console.warn("[application] stored, but the admin alert failed");
-  }
+export function alertApplication(db: DB, { fullName }: Pick<Stored, "fullName">): void {
+  const text = [`${oneLine(fullName)} has sent a membership application.`, "",
+    `Read it in the Applications card: ${appUrl()}/admin/applications`].join("\n");
+  if (!notifyAdmins(db, { subject: oneLine(`New application: ${fullName}`), text })) console.warn("[application] stored, but no admin alert was queued");
 }
 
 /**
- * Short thank-you to the applicant after a successful store, with what happens next (the same true facts as
+ * Queues a short thank-you to the applicant after a successful store, with what happens next (the same true facts as
  * /join/thanks: no review time, price or payment) and the Create account link. No admin links. Never throws: the row is
  * already stored.
  */
-export async function confirmApplication({ email, fullName }: Stored): Promise<void> {
+export function confirmApplication(db: DB, { email, fullName }: Stored): void {
   const hi = firstName(fullName);
   const text = [
     `Hi ${hi},`, "",
@@ -88,7 +84,7 @@ export async function confirmApplication({ email, fullName }: Stored): Promise<v
     signupUrl(), "",
     confirmFooter("membership application"),
   ].join("\n");
-  await confirmSubmitter({ to: email, subject: "We got your application", text }, "[application]");
+  confirmSubmitter(db, { to: email, subject: "We got your application", text }, "[application]");
 }
 
 /**
@@ -102,17 +98,21 @@ export function newsletterConsent(answers: Record<string, unknown>): boolean {
   return n === "yes" && answers.email_subscription_consent === "yes";
 }
 
-/** After the application is stored: the opt-in goes to Beehiiv only with consent. A failure never touches the application. */
-export async function optInApplicant(db: DB, { email, fullName, answers }: Stored, quiet = false): Promise<void> {
-  await subscribeIfConsented(db, {
-    email, name: fullName, consent: newsletterConsent(answers), quiet, utm: { source: "nbwc.site", medium: "membership", campaign: "membership-optin" },
-  }).catch(() => console.warn("[newsletter] application stored, but the newsletter opt-in failed"));
+/** After the application is stored: the opt-in is queued for Beehiiv only with consent. A failure never touches the application. */
+export function optInApplicant(db: DB, { email, fullName, answers }: Stored, quiet = false): void {
+  try {
+    queueSubscription(db, {
+      email, name: fullName, consent: newsletterConsent(answers), quiet, utm: { source: "nbwc.site", medium: "membership", campaign: "membership-optin" },
+    });
+  } catch {
+    console.warn("[newsletter] application stored, but the newsletter opt-in was not queued");
+  }
 }
 
 /**
  * Site applications (never imported ones) that opted in but whose address is not in `newsletter_subscribers`: the
  * opt-ins that went nowhere while the Beehiiv keys were missing. Oldest first, one per address. Read-only; the
- * backfill script sends them through optInApplicant() (quiet: no Beehiiv confirmation), so consent and the
+ * backfill script queues them through optInApplicant() (quiet: no Beehiiv confirmation), so consent and the
  * already-known check still apply.
  */
 export function missedOptIns(db: DB): Stored[] {
@@ -159,10 +159,13 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
     } catch {
       throw bad("application");
     }
-    const stored = submitApplication(c, input, key);
-    if (!stored) return;
-    await optInApplicant(c.db, stored);
-    await alertApplication(c.db, stored);
-    await confirmApplication(stored);
+    // The application and its mails are one transaction: the request answers once they are stored, before any send.
+    tx(c.db, () => {
+      const stored = submitApplication(c, input, key);
+      if (!stored) return;
+      optInApplicant(c.db, stored);
+      alertApplication(c.db, stored);
+      confirmApplication(c.db, stored);
+    });
   });
 }

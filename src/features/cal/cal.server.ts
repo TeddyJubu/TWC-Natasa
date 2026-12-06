@@ -664,7 +664,7 @@ async function alertOpenSpot(db: DB, acc: Account, uid: string): Promise<void> {
   const mail = await check;
   if (!mail) return;
   try {
-    await notifyAdmins(db, mail);
+    notifyAdmins(db, mail);
   } catch (error) {
     console.error("[cal] spot alert:", (error as Error).message);
   }

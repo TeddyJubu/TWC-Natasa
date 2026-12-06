@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { beforeAccountDelete } from "./account-delete";
 import { openDb, tx, type DB } from "./db";
 import type { Email, EmailResult } from "./email";
-import { enqueueEmail, KEEP_MS, retireEmails, LEASE_MS, MAX_ATTEMPTS, outboxHealth, RETRY_AFTER_MS, runOutbox, STUCK_MS, type OutboxCaps } from "./outbox";
+import { enqueueEmail, enqueueSubscription, KEEP_MS, retireEmails, LEASE_MS, MAX_ATTEMPTS, outboxHealth, RETRY_AFTER_MS, runOutbox, STUCK_MS, type OutboxCaps } from "./outbox";
 
 const T0 = Date.UTC(2026, 11, 6, 12);
 const CAPS: OutboxCaps = { perRecipientDay: 10, perHour: 200 };
@@ -151,6 +151,21 @@ describe("the worker", () => {
     expect(row(db, ids[2])!.status).toBe("pending");
     await run(db, send, T0 + 60 * 60_000 + 1, caps);
     expect(row(db, ids[2])!.status).toBe("sent");
+  });
+
+  it("a newsletter subscribe (0040) goes to Beehiiv's sender, outside both caps, and never counts towards them", async () => {
+    const db = openDb(":memory:");
+    const caps = { perRecipientDay: 1, perHour: 1 };
+    const utm = { source: "s", medium: "m", campaign: "c" };
+    const first = enqueueEmail(db, mail("ana@x.test"), T0);
+    const subs = [enqueueSubscription(db, "Ana@X.test", { utm, quiet: false }, T0), enqueueSubscription(db, "bo@x.test", { utm, quiet: true }, T0)];
+    const second = enqueueEmail(db, mail("cy@x.test"), T0);
+    const { sent, send } = provider();
+    const subscribe = vi.fn(async () => ({ sent: true }) as const);
+    await runOutbox(db, { send, subscribe, now: () => T0, caps, production: true });
+    expect(subscribe.mock.calls).toEqual([["ana@x.test", { utm, quiet: false }], ["bo@x.test", { utm, quiet: true }]]);
+    expect(sent.map((m) => m.to)).toEqual(["ana@x.test"]);
+    expect([first, ...subs, second].map((id) => row(db, id)!.status)).toEqual(["sent", "sent", "sent", "pending"]);
   });
 
   it("two runs at once never send one row twice", async () => {

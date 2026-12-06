@@ -1,6 +1,7 @@
-// firstName / confirmFooter: greeting-safe names and the fixed confirmation footer.
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { adminAddresses, confirmFooter, firstName, notifyAdmins, oneLine } from "./notify";
+// firstName / confirmFooter: greeting-safe names and the fixed confirmation footer; notifyAdmins and confirmSubmitter queue.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openDb, type DB } from "./db";
+import { adminAddresses, confirmFooter, confirmSubmitter, firstName, notifyAdmins, oneLine } from "./notify";
 
 describe("firstName", () => {
   it("takes the first word of a plain name", () => {
@@ -47,43 +48,49 @@ describe("adminAddresses", () => {
   });
 });
 
-describe("notifyAdmins", () => {
-  const db = { prepare: () => ({ all: () => [{ email: "admin-a@x.test" }, { email: "admin-b@x.test" }, { email: "admin-c@x.test" }] }) } as unknown as Parameters<typeof notifyAdmins>[0];
+describe("notifyAdmins / confirmSubmitter (outbox rows, task M-7a)", () => {
   const alert = { subject: "New application: Rosa Diaz", text: "From rosa@x.test" };
+  const queued = (db: DB) => db.prepare("select kind, recipient, subject, status from outbox order by id").all().map((r) => ({ ...r }));
+  let db: DB;
+  beforeEach(() => {
+    db = openDb(":memory:");
+    for (const [id, email] of [["a", "admin-a@x.test"], ["b", "admin-b@x.test"]]) {
+      db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, '', ?, 1, '2026-01-01', '2026-01-01')`).run(id, email);
+      db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(id);
+    }
+  });
   afterEach(() => {
     vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
-  const failing = (sends: (to: string) => boolean) => {
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("CF_EMAIL_ACCOUNT_ID", "acct-123");
-    vi.stubEnv("CF_EMAIL_API_TOKEN", "cf-secret-token");
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
-      const [to] = (JSON.parse(init.body as string) as { to: string[] }).to;
-      return new Response(JSON.stringify({ success: sends(to), errors: [{ code: 10001, message: `${to} refused` }] }), { status: sends(to) ? 200 : 403 });
-    }));
-    const lines: string[] = [];
-    for (const level of ["warn", "error", "info", "log"] as const) vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); });
-    return lines;
-  };
 
-  it("logs a lost alert by its place in the list and its reason code, never the address", async () => {
-    const lines = failing((to) => to === "admin-b@x.test");
-    expect(await notifyAdmins(db, alert)).toBe(true);
-    const ours = lines.filter((line) => line.startsWith("[notify]"));
-    expect(ours).toEqual([
-      "[notify] admin alert not sent (send-failed): recipient 1 of 3",
-      "[notify] admin alert not sent (send-failed): recipient 3 of 3",
+  it("queues one mail per admin and sends nothing itself", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    expect(notifyAdmins(db, alert)).toBe(true);
+    expect(queued(db)).toEqual([
+      { kind: "email", recipient: "admin-a@x.test", subject: alert.subject, status: "pending" },
+      { kind: "email", recipient: "admin-b@x.test", subject: alert.subject, status: "pending" },
     ]);
-    for (const line of lines) expect(line).not.toMatch(/@|x\.test|admin-|Rosa|cf-secret-token/);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("says so the same way when nothing is set up to send, for the club inbox too", async () => {
-    const lines = failing(() => false);
-    vi.stubEnv("CF_EMAIL_API_TOKEN", "");
-    vi.stubEnv("ADMIN_ALERT_TO", "inbox@club.test");
-    expect(await notifyAdmins(db, alert)).toBe(false);
-    expect(lines).toEqual(["[notify] admin alert not sent (not-configured): recipient 1 of 1"]);
+  it("a mail that can't be stored is logged by its place in the list, never the address, and the others are still queued", () => {
+    vi.stubEnv("ADMIN_ALERT_TO", "x, inbox@club.test");
+    const lines: string[] = [];
+    vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => { lines.push(args.join(" ")); });
+    expect(notifyAdmins(db, alert)).toBe(true);
+    expect(queued(db).map((r) => r.recipient)).toEqual(["inbox@club.test"]);
+    expect(lines).toEqual(["[notify] admin alert to recipient 1 of 2 not queued: Error"]);
+  });
+
+  it("is false when there is nobody to tell", () => {
+    db.prepare("delete from user_roles").run();
+    expect(notifyAdmins(db, alert)).toBe(false);
+    expect(queued(db)).toEqual([]);
+  });
+
+  it("queues the submitter's confirmation, its subject cut to what a row holds", () => {
+    confirmSubmitter(db, { to: "Rosa@X.test", subject: "x".repeat(400), text: "Thanks" }, "[test]");
+    expect(queued(db)).toEqual([{ kind: "email", recipient: "rosa@x.test", subject: "x".repeat(300), status: "pending" }]);
   });
 });

@@ -5,8 +5,11 @@
 // retries a failure after a growing pause, enforces the caps per recipient and in total, and records every outcome
 // on the row. A claim is a lease: a worker that stops mid-send (a deploy's restart) leaves the row `sending`, and
 // once the lease has run out the next run takes it back, so a row is sent at least once and may, in that case only,
-// go twice. `outboxHealth` is the deep check's reading (src/routes/status.mail.ts).
+// go twice. `outboxHealth` is the deep check's reading (src/routes/status.mail.ts). A row of kind 'newsletter'
+// (migration 0040, task M-7a) is a Beehiiv subscribe instead of a mail, sent by `sendSubscription` with the same
+// retries and outside both caps; when it fails for good the address's claim in `newsletter_subscribers` is released.
 import { logAudit } from "./audit-log";
+import { sendSubscription, type SubscriptionRequest } from "./beehiiv";
 import { tx, type DB } from "./db";
 import { sendEmail, type Email, type EmailResult } from "./email";
 
@@ -55,6 +58,15 @@ export function enqueueEmail(db: DB, email: Email & { topic?: string }, now = Da
   return row.id;
 }
 
+/** Stores one Beehiiv subscribe for `address`, inside the caller's transaction, for the worker to send. */
+export function enqueueSubscription(db: DB, address: string, request: SubscriptionRequest, now = Date.now()): number {
+  const row = tx(db, () => db.prepare(
+    "insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('newsletter', ?, 'newsletter', ?, ?, ?, ?) returning id",
+  ).get(normalized(address), JSON.stringify(request), now, now, now) as { id: number });
+  wake();
+  return row.id;
+}
+
 /**
  * Deletes the unsent mails stored under a topic (migration 0036), or only those to one address, so a mail that no
  * longer holds is never sent or retried: a move's details after the event is cancelled or moved again, a call's link
@@ -67,9 +79,14 @@ export function retireEmails(db: DB, topic: string, recipient?: string): number 
     : db.prepare("delete from outbox where topic = ? and recipient = ? and status in ('pending', 'sending')").run(topic, normalized(recipient))).changes as number);
 }
 
-type Row = { id: number; recipient: string; subject: string; body: string; attempts: number; claimed_at: number };
+type Row = { id: number; kind: "email" | "newsletter"; recipient: string; subject: string; body: string; attempts: number; claimed_at: number };
 export type Send = (email: Email) => Promise<EmailResult>;
-type RunOptions = { send?: Send; now?: () => number; caps?: OutboxCaps; production?: boolean };
+export type Subscribe = (address: string, request: SubscriptionRequest) => Promise<EmailResult>;
+type RunOptions = { send?: Send; subscribe?: Subscribe; now?: () => number; caps?: OutboxCaps; production?: boolean };
+
+/** A subscribe that failed for good gives the address back, so her next opt-in is tried again (an imported row stays). */
+const releaseClaim = (db: DB, address: string) =>
+  db.prepare("delete from newsletter_subscribers where email = ? and legacy_id is null").run(address);
 
 /**
  * A row that lost its worker (a restart mid-send) is due again once its lease has run out; the attempt is counted, so
@@ -77,11 +94,12 @@ type RunOptions = { send?: Send; now?: () => number; caps?: OutboxCaps; producti
  */
 function takeBackExpired(db: DB, at: number) {
   tx(db, () => {
-    const lost = db.prepare("select id, attempts from outbox where status = 'sending' and claimed_at <= ?").all(at - LEASE_MS) as { id: number; attempts: number }[];
-    for (const { id, attempts } of lost) {
+    const lost = db.prepare("select id, kind, recipient, attempts from outbox where status = 'sending' and claimed_at <= ?").all(at - LEASE_MS) as Pick<Row, "id" | "kind" | "recipient" | "attempts">[];
+    for (const { id, kind, recipient, attempts } of lost) {
       if (attempts >= MAX_ATTEMPTS) {
         db.prepare("update outbox set status = 'failed', claimed_at = null, last_error = 'lease-expired', updated_at = ? where id = ?").run(at, id);
         logAudit(db, { actor: null, kind: "outbox.failed", subject: { type: "outbox", id: String(id) }, detail: { attempts, code: "lease-expired" } });
+        if (kind === "newsletter") releaseClaim(db, recipient);
       } else {
         db.prepare("update outbox set status = 'pending', claimed_at = null, next_at = ?, last_error = 'lease-expired', updated_at = ? where id = ?").run(at, at, id);
       }
@@ -95,15 +113,16 @@ function takeBackExpired(db: DB, at: number) {
  */
 function claim(db: DB, id: number, at: number, caps: OutboxCaps): Row | "wait" | null {
   return tx(db, () => {
-    const row = db.prepare("select id, recipient, subject, body, attempts from outbox where id = ? and status = 'pending' and next_at <= ?").get(id, at) as Omit<Row, "claimed_at"> | undefined;
+    const row = db.prepare("select id, kind, recipient, subject, body, attempts from outbox where id = ? and status = 'pending' and next_at <= ?").get(id, at) as Omit<Row, "claimed_at"> | undefined;
     if (!row) return null;
-    const lastHour = db.prepare("select count(*) as n from outbox where (status = 'sent' and updated_at > ?) or status = 'sending'").get(at - HOUR_MS) as { n: number };
-    if (lastHour.n >= caps.perHour) {
+    const mail = row.kind === "email";
+    const lastHour = db.prepare("select count(*) as n from outbox where kind = 'email' and ((status = 'sent' and updated_at > ?) or status = 'sending')").get(at - HOUR_MS) as { n: number };
+    if (mail && lastHour.n >= caps.perHour) {
       db.prepare("update outbox set next_at = ?, updated_at = ? where id = ?").run(at + 60_000, at, id);
       return "wait";
     }
-    const toHer = db.prepare("select count(*) as n from outbox where recipient = ? and ((status = 'sent' and updated_at > ?) or status = 'sending')").get(row.recipient, at - DAY_MS) as { n: number };
-    if (toHer.n >= caps.perRecipientDay) {
+    const toHer = db.prepare("select count(*) as n from outbox where kind = 'email' and recipient = ? and ((status = 'sent' and updated_at > ?) or status = 'sending')").get(row.recipient, at - DAY_MS) as { n: number };
+    if (mail && toHer.n >= caps.perRecipientDay) {
       db.prepare("update outbox set status = 'capped', last_error = 'recipient-cap', updated_at = ? where id = ?").run(at, id);
       logAudit(db, { actor: null, kind: "outbox.capped", subject: { type: "outbox", id: String(id) }, detail: { cap: caps.perRecipientDay } });
       return null;
@@ -118,13 +137,15 @@ function settle(db: DB, row: Row, result: EmailResult, at: number, production: b
   tx(db, () => {
     const mine = "where id = ? and status = 'sending' and claimed_at = ?";
     // Outside production nothing can send: sendEmail prints the mail to the console, which is its delivery there.
-    if (result.sent || !production && result.reason === "not-configured") {
+    if (result.sent || row.kind === "email" && !production && result.reason === "not-configured") {
       db.prepare(`update outbox set status = 'sent', claimed_at = null, last_error = null, updated_at = ? ${mine}`).run(at, row.id, row.claimed_at);
       return;
     }
     if (row.attempts >= MAX_ATTEMPTS) {
       const done = db.prepare(`update outbox set status = 'failed', claimed_at = null, last_error = ?, updated_at = ? ${mine}`).run(result.reason, at, row.id, row.claimed_at);
-      if (done.changes) logAudit(db, { actor: null, kind: "outbox.failed", subject: { type: "outbox", id: String(row.id) }, detail: { attempts: row.attempts, code: result.reason } });
+      if (!done.changes) return;
+      logAudit(db, { actor: null, kind: "outbox.failed", subject: { type: "outbox", id: String(row.id) }, detail: { attempts: row.attempts, code: result.reason } });
+      if (row.kind === "newsletter") releaseClaim(db, row.recipient);
       return;
     }
     const pause = RETRY_AFTER_MS[Math.min(row.attempts, RETRY_AFTER_MS.length) - 1];
@@ -135,7 +156,7 @@ function settle(db: DB, row: Row, result: EmailResult, at: number, production: b
 const lastCleanup = new WeakMap<DB, number>();
 
 /** One pass of the worker: take back expired claims, send what is due (one at a time), and once an hour drop old finished rows. */
-export async function runOutbox(db: DB, { send = sendEmail, now = Date.now, caps = outboxCaps(), production = process.env.NODE_ENV === "production" }: RunOptions = {}): Promise<void> {
+export async function runOutbox(db: DB, { send = sendEmail, subscribe = sendSubscription, now = Date.now, caps = outboxCaps(), production = process.env.NODE_ENV === "production" }: RunOptions = {}): Promise<void> {
   const start = now();
   takeBackExpired(db, start);
   if (start - (lastCleanup.get(db) ?? -Infinity) >= HOUR_MS) {
@@ -149,7 +170,9 @@ export async function runOutbox(db: DB, { send = sendEmail, now = Date.now, caps
     if (!row) continue;
     let result: EmailResult;
     try {
-      result = await send({ to: row.recipient, subject: row.subject, text: row.body });
+      result = row.kind === "newsletter"
+        ? await subscribe(row.recipient, JSON.parse(row.body) as SubscriptionRequest)
+        : await send({ to: row.recipient, subject: row.subject, text: row.body });
     } catch {
       result = { sent: false, reason: "send-failed" };
     }
