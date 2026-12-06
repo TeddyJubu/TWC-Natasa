@@ -1,8 +1,10 @@
 // The Beehiiv consent gate (FIX-IN-REBUILD CRM-182, OPS-450/520/521): nothing is sent without an explicit tick, nothing is
 // sent twice, the imported list (consent null) is never replayed, and the application path needs BOTH of its answers.
+// An opt-in is an outbox row (migration 0040, task M-7a): queued with the change, sent by the worker (`deliver`).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "./db";
-import { subscribeIfConsented, type Optin } from "./beehiiv";
+import { queueSubscription, type Optin } from "./beehiiv";
+import { MAX_ATTEMPTS, RETRY_AFTER_MS, runOutbox } from "./outbox";
 import { missedOptIns, newsletterConsent, optInApplicant, submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 
@@ -11,6 +13,10 @@ const optin = (extra: Partial<Optin> = {}): Optin => ({ email: "Rosa@X.test ", n
 let db: DB;
 let fetchMock: ReturnType<typeof vi.fn>;
 const rows = () => db.prepare("select email, source, consent from newsletter_subscribers order by email").all();
+const NOW = Date.now() + 60_000;
+/** One pass of the outbox worker at `at`. */
+const deliver = (at = NOW) => runOutbox(db, { now: () => at, production: true });
+const queue = () => db.prepare("select kind, recipient, body, status, attempts, last_error from outbox order by id").all().map((r) => ({ ...r }));
 
 beforeEach(() => {
   db = openDb(":memory:");
@@ -24,9 +30,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("subscribeIfConsented", () => {
-  it("subscribes once with explicit consent: normalised address, no reactivation, double opt-in, and records it", async () => {
-    expect(await subscribeIfConsented(db, optin())).toEqual({ subscribed: true });
+describe("queueSubscription", () => {
+  it("queues once with explicit consent and records it; the worker sends: normalised address, no reactivation, double opt-in", async () => {
+    expect(queueSubscription(db, optin())).toEqual({ queued: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(rows()).toEqual([{ email: "rosa@x.test", source: "website", consent: 1 }]);
+    expect(queue()).toEqual([{ kind: "newsletter", recipient: "rosa@x.test", body: JSON.stringify({ utm, quiet: false }), status: "queued", attempts: 0, last_error: null }]);
+    await deliver();
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api.beehiiv.com/v2/publications/pub_test-1/subscriptions");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer test-key-not-a-secret");
@@ -34,23 +44,57 @@ describe("subscribeIfConsented", () => {
       email: "rosa@x.test", reactivate_existing: false, send_welcome_email: true, double_opt_override: "on",
       utm_source: "nbwc.site", utm_medium: "membership", utm_campaign: "membership-optin",
     });
-    expect(rows()).toEqual([{ email: "rosa@x.test", source: "website", consent: 1 }]);
+    expect(queue()).toMatchObject([{ status: "sent", attempts: 1 }]);
   });
 
-  it.each([undefined, null, false, 0, 1, "yes", "true", "on"])("never subscribes on consent %j", async (consent) => {
-    expect(await subscribeIfConsented(db, optin({ consent }))).toEqual({ subscribed: false, reason: "no-consent" });
-    expect(fetchMock).not.toHaveBeenCalled();
+  it("the claim and its row commit together: a row that can't be stored leaves no claim", () => {
+    db.exec("create trigger no_newsletter before insert on outbox when new.kind = 'newsletter' begin select raise(abort, 'refused'); end");
+    expect(() => queueSubscription(db, optin())).toThrow(/refused/);
     expect(rows()).toEqual([]);
   });
 
-  it("never subscribes an address that is already on the list — imported Beehiiv rows (consent null) and explicit no's included", async () => {
+  it("deleting her account before the opt-in is sent gives the address back, so she can opt in again", async () => {
+    const { beforeAccountDelete } = await import("./account-delete");
+    queueSubscription(db, optin());
+    beforeAccountDelete(db, { id: "u-1", email: "Rosa@X.test" });
+    expect([rows(), queue()]).toEqual([[], []]);
+    expect(queueSubscription(db, optin())).toEqual({ queued: true });
+  });
+
+  it("an opt-in already on its way to Beehiiv keeps its claim when her account is deleted", async () => {
+    const { beforeAccountDelete } = await import("./account-delete");
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((r) => { answer = r; }));
+    queueSubscription(db, optin());
+    const sending = deliver();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    beforeAccountDelete(db, { id: "u-1", email: "rosa@x.test" });
+    answer(new Response("{}", { status: 201 }));
+    await sending;
+    expect([rows(), queue()]).toEqual([[{ email: "rosa@x.test", source: "website", consent: 1 }], []]);
+  });
+
+  it("never stores the key in the outbox", () => {
+    queueSubscription(db, optin());
+    expect(JSON.stringify(queue())).not.toContain("test-key-not-a-secret");
+  });
+
+  it.each([undefined, null, false, 0, 1, "yes", "true", "on"])("never queues on consent %j", async (consent) => {
+    expect(queueSubscription(db, optin({ consent }))).toEqual({ queued: false, reason: "no-consent" });
+    await deliver();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(rows()).toEqual([]);
+    expect(queue()).toEqual([]);
+  });
+
+  it("never queues an address that is already on the list — imported Beehiiv rows (consent null) and explicit no's included", () => {
     db.prepare("insert into newsletter_subscribers (legacy_id, email, source, consent) values ('newsletter-1', 'old@x.test', 'beehiiv', null)").run();
     db.prepare("insert into newsletter_subscribers (email, source, consent) values ('no@x.test', 'website', 0)").run();
     db.prepare("insert into newsletter_subscribers (email, source, consent) values ('yes@x.test', 'website', 1)").run();
     for (const email of ["old@x.test", "OLD@x.test", "no@x.test", "yes@x.test"]) {
-      expect(await subscribeIfConsented(db, optin({ email }))).toEqual({ subscribed: false, reason: "already-known" });
+      expect(queueSubscription(db, optin({ email }))).toEqual({ queued: false, reason: "already-known" });
     }
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(queue()).toEqual([]);
     expect(rows()).toEqual([
       { email: "no@x.test", source: "website", consent: 0 },
       { email: "old@x.test", source: "beehiiv", consent: null },
@@ -58,43 +102,59 @@ describe("subscribeIfConsented", () => {
     ]);
   });
 
-  it("replaying the same opt-in sends nothing the second time", async () => {
-    await subscribeIfConsented(db, optin());
-    expect(await subscribeIfConsented(db, optin())).toEqual({ subscribed: false, reason: "already-known" });
+  it("replaying the same opt-in queues nothing the second time", async () => {
+    queueSubscription(db, optin());
+    expect(queueSubscription(db, optin())).toEqual({ queued: false, reason: "already-known" });
+    await deliver();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it("two racing sends for one address make one call", async () => {
-    const both = await Promise.all([subscribeIfConsented(db, optin()), subscribeIfConsented(db, optin())]);
-    expect(both.filter((r) => r.subscribed)).toHaveLength(1);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("is not configured without a valid key and publication id: nothing sent, nothing recorded", async () => {
+  it("is not configured without a valid key and publication id: nothing queued, nothing recorded", () => {
     for (const [key, publication] of [[undefined, "pub"], ["test-key-not-a-secret", undefined], ["short", "pub"], ["test-key-not-a-secret", "bad id!"]]) {
       vi.stubEnv("BEEHIIV_API_KEY", key ?? "");
       vi.stubEnv("BEEHIIV_PUBLICATION_ID", publication ?? "");
-      expect(await subscribeIfConsented(db, optin())).toEqual({ subscribed: false, reason: "not-configured" });
+      expect(queueSubscription(db, optin())).toEqual({ queued: false, reason: "not-configured" });
     }
-    expect(fetchMock).not.toHaveBeenCalled();
     expect(rows()).toEqual([]);
+    expect(queue()).toEqual([]);
   });
 
-  it("rejects a bad address before any call", async () => {
+  it("rejects a bad address before anything is stored", () => {
     for (const email of ["", "nobody", "a@b", "a@@b.co", `${"a".repeat(250)}@x.test`]) {
-      expect(await subscribeIfConsented(db, optin({ email }))).toEqual({ subscribed: false, reason: "invalid-email" });
+      expect(queueSubscription(db, optin({ email }))).toEqual({ queued: false, reason: "invalid-email" });
     }
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(queue()).toEqual([]);
   });
 
-  it("a Beehiiv refusal or a network error releases the claim, so a later opt-in can retry, and leaks no detail", async () => {
-    fetchMock.mockResolvedValueOnce(new Response("secret upstream text", { status: 500 }));
-    expect(await subscribeIfConsented(db, optin())).toEqual({ subscribed: false, reason: "send-failed" });
-    fetchMock.mockRejectedValueOnce(new Error("boom"));
-    expect(await subscribeIfConsented(db, optin())).toEqual({ subscribed: false, reason: "send-failed" });
-    expect(rows()).toEqual([]);
-    expect(await subscribeIfConsented(db, optin())).toEqual({ subscribed: true });
+  it("a Beehiiv refusal or a network error is retried with a fixed code; failing for good releases the claim, so a later opt-in can retry", async () => {
+    fetchMock.mockResolvedValue(new Response("secret upstream text", { status: 500 }));
+    queueSubscription(db, optin());
+    let at = NOW;
+    await deliver(at);
+    expect(queue()).toMatchObject([{ status: "queued", attempts: 1, last_error: "send-failed" }]);
     expect(rows()).toHaveLength(1);
+    fetchMock.mockRejectedValueOnce(new Error("boom"));
+    for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
+      at += RETRY_AFTER_MS[attempt - 1]!;
+      await deliver(at);
+    }
+    expect(queue()).toMatchObject([{ status: "failed", attempts: MAX_ATTEMPTS, last_error: "send-failed" }]);
+    expect(JSON.stringify(queue())).not.toContain("secret upstream text");
+    expect(rows()).toEqual([]);
+    fetchMock.mockResolvedValue(new Response("{}", { status: 201 }));
+    expect(queueSubscription(db, optin())).toEqual({ queued: true });
+    await deliver(at);
+    expect(rows()).toHaveLength(1);
+  });
+
+  it("an imported address is never released by a failure", async () => {
+    db.prepare("insert into newsletter_subscribers (legacy_id, email, source, consent) values ('newsletter-2', 'rosa@x.test', 'beehiiv', null)").run();
+    db.prepare("insert into outbox (kind, recipient, subject, body, status, attempts, next_at, created_at, updated_at) values ('newsletter', 'rosa@x.test', 'newsletter', ?, 'queued', ?, ?, ?, ?)")
+      .run(JSON.stringify({ utm, quiet: false }), MAX_ATTEMPTS - 1, NOW, NOW, NOW);
+    fetchMock.mockResolvedValue(new Response("", { status: 500 }));
+    await deliver();
+    expect(queue()).toMatchObject([{ status: "failed" }]);
+    expect(rows()).toEqual([{ email: "rosa@x.test", source: "beehiiv", consent: null }]);
   });
 });
 
@@ -121,11 +181,12 @@ describe("applying", () => {
     optInApplicant(db, submitApplication({ db, actor: null }, sampleApplication(email, { fullName: "New", answers }))!);
 
   it("subscribes the applicant who opted in, and only that applicant", async () => {
-    await apply({ newsletter: { subscribe: true, emailConsent: true } });
-    await apply({ newsletter: { subscribe: false } }, "no@x.test");
+    apply({ newsletter: { subscribe: true, emailConsent: true } });
+    apply({ newsletter: { subscribe: false } }, "no@x.test");
     // Asked for the newsletter without ticking its consent: the form's check refuses it, so nothing is stored or sent.
     expect(() => apply({ newsletter: { subscribe: true } }, "half@x.test")).toThrow(/unsubscribe/);
-    await apply({}, "silent@x.test");
+    apply({}, "silent@x.test");
+    await deliver();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string).email).toBe("new@x.test");
     expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 3 });
@@ -133,13 +194,15 @@ describe("applying", () => {
 
   it("keeps the application when Beehiiv throws", async () => {
     fetchMock.mockRejectedValue(new Error("down"));
-    await expect(apply({ newsletter: { subscribe: true, emailConsent: true } })).resolves.toBeUndefined();
+    expect(apply({ newsletter: { subscribe: true, emailConsent: true } })).toBeUndefined();
+    await deliver();
     expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 1 });
   });
 
   it("an applicant already on the imported list is not re-sent", async () => {
     db.prepare("insert into newsletter_subscribers (legacy_id, email, source, consent) values ('newsletter-9', 'new@x.test', 'beehiiv', null)").run();
-    await apply({ newsletter: { subscribe: true, emailConsent: true } });
+    apply({ newsletter: { subscribe: true, emailConsent: true } });
+    await deliver();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -150,7 +213,7 @@ describe("missedOptIns (backfill after the keys were missing)", () => {
 
   it("lists site opt-ins never recorded, once per address; skips no-consent, imported and already-known rows", async () => {
     vi.stubEnv("BEEHIIV_API_KEY", ""); // the keys were missing: the opt-in went nowhere and recorded nothing
-    await optInApplicant(db, store("Lost@x.test", yes));
+    optInApplicant(db, store("Lost@x.test", yes));
     store("lost@x.test", yes);
     store("no@x.test", { newsletter: { subscribe: false } });
     // An imported application: the import writes it, with its legacy id (the form never sends one).
@@ -160,11 +223,12 @@ describe("missedOptIns (backfill after the keys were missing)", () => {
     expect(missedOptIns(db).map((s) => s.email)).toEqual(["Lost@x.test"]);
 
     vi.stubEnv("BEEHIIV_API_KEY", "test-key-not-a-secret");
-    for (const missed of missedOptIns(db)) await optInApplicant(db, missed, true);
+    for (const missed of missedOptIns(db)) optInApplicant(db, missed, true);
+    await deliver();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string)).toMatchObject({
       email: "lost@x.test", send_welcome_email: false, double_opt_override: "off", reactivate_existing: false,
     });
-    expect(missedOptIns(db)).toEqual([]); // sent once: a second run sends nothing
+    expect(missedOptIns(db)).toEqual([]); // queued once: a second run queues nothing
   });
 });

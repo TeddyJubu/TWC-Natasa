@@ -24,6 +24,10 @@ export function beforeAccountDelete(db: DB, user: DeletedUser): void {
   db.prepare("delete from legacy_members where user_id = ? or email = lower(?)").run(user.id, user.email);
   // Her own waitlist places cascade; one she joined as a guest with the same email goes too.
   db.prepare("delete from event_waitlist where email = lower(?)").run(user.email);
+  // An opt-in still waiting gives its claim back with its row, so the address can opt in again later (migration 0040).
+  // One in flight (`posting`) keeps it: Beehiiv may already have taken it, and the claim is the record of that.
+  db.prepare(`delete from newsletter_subscribers where email = lower(trim(?)) and legacy_id is null
+    and exists (select 1 from outbox where kind = 'newsletter' and recipient = lower(trim(?)) and status = 'queued')`).run(user.email, user.email);
   // Mail still waiting for her, and the record of what was sent (the outbox keeps addresses; audit section 4.4).
   db.prepare("delete from outbox where recipient = lower(trim(?))").run(user.email);
   // Her links to an RSVP she sent as a guest (0039): they name her address.

@@ -1,6 +1,7 @@
 // The admin alert for a new member review: sent after POST /api/review stores one, to every admin, never for a bot or a
 // bad link, and never able to fail the request (the review is already stored and the link used).
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { runOutbox } from "@/server/outbox";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import type { Email, EmailResult } from "@/server/email";
@@ -22,11 +23,14 @@ let db: DB;
 const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
 const addUser = (who: string, email: string) =>
   db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, '', ?, 1, ?, ?)`).run(who, email, "2026-01-01", "2026-01-01");
-const post = (body: unknown) => {
+/** Posts, then runs the outbox worker once: the alerts are outbox rows (task M-7a), sent through the mocked sendEmail. */
+const post = async (body: unknown) => {
   const text = JSON.stringify(body);
-  return reviewRequest(as(null), new Request("https://new.example/api/review", {
+  const res = await reviewRequest(as(null), new Request("https://new.example/api/review", {
     method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": "203.0.113.9" },
   }));
+  await runOutbox(db);
+  return res;
 };
 const review = (token: string, extra: Record<string, unknown> = {}) => ({ token, full_name: "Bea Lopez", email: "bea@x.test", membership: "keep", ...extra });
 const newToken = () => new URL(mintReviewLink(as(ADMIN), { member_id: BEA }).url).searchParams.get("t")!;

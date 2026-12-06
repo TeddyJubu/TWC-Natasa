@@ -66,13 +66,13 @@ export function adminSpotlights({ db, actor }: Ctx): AdminSpotlight[] {
  * Tells every admin a Spotlight answer is waiting (the stored row, not the form post): who sent it and where to
  * read it. No answer dump. Never throws: the answer is already stored and the link used.
  */
-export async function alertSpotlight(db: DB, spotlightId: string): Promise<void> {
+export function alertSpotlight(db: DB, spotlightId: string): void {
   try {
     const r = db.prepare("select full_name from spotlight_answers where id = ?").get(spotlightId) as { full_name: string } | undefined;
     if (!r) return;
     const text = [`${oneLine(r.full_name)} has sent a Weekly Spotlight answer.`, "",
       `Read it in the Spotlight answers card: ${appUrl()}/admin/spotlight`].join("\n");
-    if (!(await notifyAdmins(db, { subject: oneLine(`Spotlight answer: ${r.full_name}`), text }))) console.warn("[spotlight] stored, but no admin email went out");
+    if (!notifyAdmins(db, { subject: oneLine(`Spotlight answer: ${r.full_name}`), text })) console.warn("[spotlight] stored, but no admin alert was queued");
   } catch {
     console.warn("[spotlight] stored, but the admin alert failed");
   }
@@ -92,7 +92,10 @@ export function spotlightRequest(c: Ctx, request: Request): Promise<Response> {
     } catch {
       throw bad("answers");
     }
-    const id = submitSpotlight(c, input);
-    if (id) await alertSpotlight(c.db, id);
+    // The answer and its admin alert are one transaction: no stored answer without its alert (the outbox sends it).
+    tx(c.db, () => {
+      const id = submitSpotlight(c, input);
+      if (id) alertSpotlight(c.db, id);
+    });
   });
 }

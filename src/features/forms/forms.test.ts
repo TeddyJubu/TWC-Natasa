@@ -8,6 +8,7 @@ const sent = vi.hoisted(() => ({ mails: [] as Email[] }));
 vi.mock("@/server/email", () => ({ sendEmail: async (mail: Email) => (sent.mails.push(mail), { sent: true }) }));
 import { DEMO_FORMS } from "./fixtures";
 import { toCsv } from "@/features/admin/format";
+import { runOutbox } from "@/server/outbox";
 import { adminFormResponses, availability, CLOSED, CLOSED_MESSAGE_MAX, confirmationEmail, FULL, deleteAdminForm, DUPLICATE, formRequest, formResponsesCsv, openForm, responseEntries, saveAdminForm, setFormOpen } from "./forms.server";
 import { FORM_CHANGED, VERSION_NEEDED } from "./patch";
 import { checkAnswers, checkQuestions, type Question } from "./schema";
@@ -518,9 +519,13 @@ describe("schedule, answer limit and confirmation (0015)", () => {
 
   it("emails a confirmation only when the form asks for one, with the form's name and never the answers", async () => {
     expect((await answer("a@x.test")).status).toBe(204);
+    await runOutbox(db);
     expect(sent.mails).toEqual([]);
     resave({ confirm: true });
     expect((await send("salon-rsvp", { answers: { ...good, email: "B@X.test", note: "visit https://spam.test" } })).status).toBe(204);
+    // Answered before the send (task M-7a): the confirmation is an outbox row until the worker runs.
+    expect(sent.mails).toEqual([]);
+    await runOutbox(db);
     expect(sent.mails).toHaveLength(1);
     const mail = sent.mails[0]!;
     expect(mail).toMatchObject({ to: "b@x.test", subject: "We got your answers: Salon RSVP (demo)" });

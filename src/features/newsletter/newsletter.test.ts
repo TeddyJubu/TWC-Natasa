@@ -1,10 +1,12 @@
 // The email-only newsletter sign-up: the shared check and POST /api/newsletter (size, per-IP limit, consent,
-// honeypot, the same answer for a new and a known address, and Beehiiv only through subscribeIfConsented()).
+// honeypot, the same answer for a new and a known address, and Beehiiv only through queueSubscription(): an outbox
+// row the worker sends after the answer, task M-7a).
 // Beehiiv is a stubbed fetch: nothing leaves the machine.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import { checkSignup, SIGNUP_ERRORS } from "./schema";
 import { newsletterRequest } from "./newsletter.server";
+import { runOutbox } from "@/server/outbox";
 
 let db: DB;
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -62,8 +64,11 @@ describe("checkSignup", () => {
 });
 
 describe("POST /api/newsletter", () => {
-  it("subscribes a new address through Beehiiv once, records it, and answers 204", async () => {
+  it("answers 204 once the sign-up is queued and recorded, before Beehiiv is called; the outbox then subscribes it once", async () => {
     expect((await send("192.0.2.1")).status).toBe(204);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(rows()).toEqual([{ email: "rosa@x.test", source: "website", consent: 1 }]);
+    await runOutbox(db, { production: true, now: () => Date.now() + 1000 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sentBodies()[0]).toMatchObject({ email: "rosa@x.test", reactivate_existing: false, utm_medium: "website", utm_campaign: "newsletter-signup" });
     expect(rows()).toEqual([{ email: "rosa@x.test", source: "website", consent: 1 }]);
@@ -76,6 +81,7 @@ describe("POST /api/newsletter", () => {
       const res = await send("192.0.2.2", { ...good, email });
       expect([res.status, await res.text()]).toEqual([204, ""]);
     }
+    expect(db.prepare("select count(*) as n from outbox").get()).toEqual({ n: 0 });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(rows()).toEqual([
       { email: "left@x.test", source: "website", consent: 0 },
@@ -124,14 +130,11 @@ describe("POST /api/newsletter", () => {
     expect((await send("192.0.2.8")).status).toBe(204);
   });
 
-  it("answers 503 when Beehiiv fails or isn't set up, keeping no claim, and logs no address", async () => {
+  it("answers 503 when Beehiiv isn't set up, keeping no claim, and logs no address", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    fetchMock.mockResolvedValueOnce(new Response("nope", { status: 500 }));
+    vi.stubEnv("BEEHIIV_API_KEY", "");
     const failed = await send("192.0.2.9");
     expect([failed.status, (await failed.json()).error]).toEqual([503, "We couldn’t add you just now. Please try again in a little while."]);
-    expect(rows()).toEqual([]);
-    vi.stubEnv("BEEHIIV_API_KEY", "");
-    expect((await send("192.0.2.9")).status).toBe(503);
     expect(rows()).toEqual([]);
     expect(warn.mock.calls.flat().join(" ")).not.toContain("rosa");
   });
