@@ -1,5 +1,5 @@
 {
-  "include": ["src/**/*.ts", "src/**/*.tsx", "test-built/**/*.ts", "vite.config.ts", "vitest.config.ts", "vitest.built.config.ts"],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "test-built/**/*.ts", "cal-contract/**/*.ts", "vite.config.ts", "vitest.config.ts", "vitest.built.config.ts", "vitest.cal-contract.config.ts"],
   "exclude": ["src/features/eve/EveChat.tsx", "src/features/eve/eve-llm.ts", "src/features/eve/genui"],
   "compilerOptions": {
     "target": "ES2022",

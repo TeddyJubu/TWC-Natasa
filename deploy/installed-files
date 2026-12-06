@@ -21,7 +21,9 @@ file deploy/twc-natasa/twc-natasa-backup /usr/local/sbin/twc-natasa-backup
 file deploy/twc-natasa/twc-natasa-restore-drill /usr/local/sbin/twc-natasa-restore-drill
 file deploy/twc-natasa/twc-natasa-alert /usr/local/sbin/twc-natasa-alert
 file deploy/twc-natasa/twc-natasa-drift /usr/local/sbin/twc-natasa-drift
+file deploy/twc-natasa/twc-natasa-cal-contract /usr/local/sbin/twc-natasa-cal-contract
 file deploy/cal/compose.yaml /opt/cal/compose.yaml
+file deploy/cal-sandbox/compose.yaml /opt/cal-sandbox/compose.yaml
 file deploy/apex-coming-soon/index.html /opt/nbwc/site/index.html
 file deploy/apex-coming-soon/archivo-latin-wdth-normal.woff2 /opt/nbwc/site/archivo-latin-wdth-normal.woff2
 caddy deploy/caddy/new.thewomenscollective.club.caddy /opt/nbwc/Caddyfile
