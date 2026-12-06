@@ -85,13 +85,15 @@ function WhereToJoin({ link }: { link: string }) {
   return (
     <div className="flex flex-col gap-1.5 border-t border-sb-ink pt-3">
       <span className="twc-eyebrow text-sb-ink">Where to join</span>
-      <EventLocation location={link} map />
+      <EventLocation location={link} join map />
     </div>
   );
 }
 
 const calendarEntry = (event: CalEvent, link?: string) => ({
-  uid: event.uid, title: event.title, description: event.description, location: link ?? event.location,
+  // The place and how to join both: a hybrid event's address stays beside the call's link.
+  uid: event.uid, title: event.title, description: event.description,
+  location: [event.location, link ?? event.joinDetails].filter((part, i, all) => part && all.indexOf(part) === i).join(" · ") || null,
   startTime: event.startTime, endTime: event.endTime,
   url: typeof window === "undefined" ? undefined : `${window.location.origin}/events/${encodeURIComponent(event.slug)}`,
 });

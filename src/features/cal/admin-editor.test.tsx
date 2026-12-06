@@ -200,7 +200,7 @@ describe("an event that changed since it was opened", () => {
     expect(save).not.toHaveBeenCalled();
     expect(notice()).toBeNull();
     expect(value(/^Title/)).toBe("Renamed in another tab");
-    expect(value(/^Location/)).toBe("The garden");
+    expect(value(/^Address/)).toBe("The garden");
     expect(value(/^Description/)).toBe("Bring a friend");
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
@@ -401,7 +401,7 @@ describe("unsaved changes (audit A-48)", () => {
     fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Coffee Club" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
-    fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: "The bakery" } });
+    fireEvent.change(screen.getByLabelText(/^Address/), { target: { value: "The bakery" } });
     answer({ ...event, title: "Coffee Club", version: 4 });
     await waitFor(() => expect(screen.getByText("Saved")).toBeTruthy());
     expect(unsaved()).toBe(true);
@@ -417,7 +417,7 @@ describe("unsaved changes (audit A-48)", () => {
     fireEvent.change(screen.getByLabelText(/^Ends/), { target: { value: "2030-03-01T21:00" } });
     fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: "The bakery" } });
+    fireEvent.change(screen.getByLabelText(/^Address/), { target: { value: "The bakery" } });
     fireEvent.change(screen.getByLabelText(/^Web address/), { target: { value: "supper-club" } });
     answer({ ...event, title: "Supper", version: 1 });
     await waitFor(() => expect(screen.getByText("Saved")).toBeTruthy());
@@ -455,7 +455,7 @@ describe("unsaved changes (audit A-48)", () => {
       return <><button type="button" onClick={() => setCurrent({ ...event, title: "Renamed in Cal", version: 4 })}>reload</button><EventEditorForm event={current} /></>;
     }
     renderWithQueries(<Reload />);
-    fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: "The bakery" } });
+    fireEvent.change(screen.getByLabelText(/^Address/), { target: { value: "The bakery" } });
     expect(unsaved()).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "reload" }));
     fireEvent.click(await screen.findByRole("button", { name: "Load the latest" }));

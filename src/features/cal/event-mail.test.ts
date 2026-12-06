@@ -3,7 +3,7 @@ import { openDb, type DB } from "@/server/db";
 import { runOutbox } from "@/server/outbox";
 import { addAdminRsvp, adminEvents, cancelAdminEvent, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
 import { cancelledMail, changedFacts, changedMail, cleanNote, uniqueRecipients } from "./event-mail.server";
-import { setOutsideRsvp } from "./event-settings.server";
+import { setOutsideRsvp, setPlace } from "./event-settings.server";
 import { formatRange } from "./time";
 import { checkEvent } from "./types";
 
@@ -78,11 +78,35 @@ describe("moving an event", () => {
     await settled();
     const textTo = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
     for (const answered of ["ana@x.test", "bea@x.test"]) {
-      expect(textTo(answered)).toContain("Where: https://zoom.us/j/5550001111");
-      expect(textTo(answered)).toContain("https://zoom.us/j/1110002222");
+      // Since E-9 the place is what everyone is shown, and the call's details are their own line (the old ones are gone).
+      expect(textTo(answered)).toContain("Where: Online\nJoin: https://zoom.us/j/5550001111");
+      expect(textTo(answered)).not.toContain("https://zoom.us/j/1110002222");
     }
+    expect(textTo("dee@x.test")).not.toContain("Join:");
     expect(textTo("dee@x.test")).toContain("Where: Online");
     expect(textTo("dee@x.test")).not.toContain("zoom.us");
+  });
+
+  it("a stored place (E-9): new joining details alone are a move, and the venue's words never hide it", async () => {
+    setPlace(db, "e1", { mode: "hybrid", joinDetails: "Dial in 646-555-0100 PIN 4411" });
+    current = stored({ location: "Zoom Bar, 99 Wythe Ave" });
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { mode: "hybrid", location: "Zoom Bar, 99 Wythe Ave", joinDetails: "Dial in 646-555-0100 PIN 9999" } });
+    expect(result.notified).toBe(3);
+    await settled();
+    const textTo = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    expect(textTo("ana@x.test")).toContain("Where: Zoom Bar, 99 Wythe Ave\nJoin: Dial in 646-555-0100 PIN 9999");
+    expect(textTo("dee@x.test")).toContain("Where: Zoom Bar, 99 Wythe Ave");
+    expect(textTo("dee@x.test")).not.toContain("646-555");
+  });
+
+  it("a stored place's new address reaches the waitlist too, without the call's details", async () => {
+    setPlace(db, "e1", { mode: "hybrid", joinDetails: "Dial in 646-555-0100 PIN 4411" });
+    current = stored({ location: "Zoom Bar, 99 Wythe Ave" });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { mode: "hybrid", location: "The Virtual Lounge, 5 Bedford Ave", joinDetails: "Dial in 646-555-0100 PIN 4411" } });
+    await settled();
+    const textTo = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    expect(textTo("dee@x.test")).toContain("Where: The Virtual Lounge, 5 Bedford Ave");
+    expect(textTo("dee@x.test")).not.toContain("646-555");
   });
 
   it("emails nobody about a draft's new time, place or call link (A-39)", async () => {

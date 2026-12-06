@@ -14,10 +14,11 @@ import { addCalRsvpFn, cancelCalEventFn, saveCalEventFn, saveCalEventTypeFn } fr
 import {
   adminBusinessesQuery, adminCalBookingsQuery, adminCalEventsQuery, adminCalEventTypesQuery, adminCalRsvpsQuery, adminCalWaitlistQuery, invalidateCal,
 } from "./queries";
+import { locationKind, publicLocation } from "./event-state";
 import { formatRange, isoToWall, timeZones, wallToIso } from "./time";
 import {
   checkEvent, checkEventType, checkRsvp, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_PLACES, RSVP_STATUSES, slugify,
-  type AdminBooking, type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
+  type AdminBooking, type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventMode, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
 } from "./types";
 import { ConfirmDialog, FormField } from "./ui";
 import { useToast } from "./use-toast";
@@ -203,6 +204,21 @@ export function GatheringsPanel() {
   );
 }
 
+/**
+ * How people come, as the editor starts it (E-9): what was saved, or for an event saved before, a reading of its old
+ * location that only fills the fields in. The admin's save is what makes it a stored fact. A new event starts in person.
+ */
+function placeFields(source?: AdminCalEvent): { mode: EventMode; address: string; joinDetails: string } {
+  if (source?.placeKept && source.mode) {
+    return { mode: source.mode, address: source.mode === "online" ? "" : source.location ?? "", joinDetails: source.joinDetails ?? "" };
+  }
+  const old = source?.location?.trim() ?? "";
+  if (!old || locationKind(old) === "place") return { mode: "in_person", address: old, joinDetails: "" };
+  // A link-free "Online" says nothing about how to join; anything else is the call's details.
+  // Cal's internal `integrations:*` value is no link anyone can use, as the server reads it too.
+  return { mode: "online", address: "", joinDetails: publicLocation(old) === old || /^integrations:/i.test(old) ? "" : old };
+}
+
 /** The editor's fields for an event, a copy of one (`template`: a week on, without its web address), or a blank one. */
 function editorFields(event?: AdminCalEvent, template?: AdminCalEvent) {
   const source = event ?? template;
@@ -212,7 +228,7 @@ function editorFields(event?: AdminCalEvent, template?: AdminCalEvent) {
   const times = template && !event ? nextWeekly(start, end, isoToWall(new Date().toISOString(), zone)) : { start, end };
   return {
     title: source?.title ?? "", slug: event?.slug ?? "", description: source?.description ?? "", category: source?.category ?? "",
-    coverImageUrl: source?.coverImageUrl ?? "", location: source?.location ?? "", timeZone: zone, ...times,
+    coverImageUrl: source?.coverImageUrl ?? "", ...placeFields(source), timeZone: zone, ...times,
     capacity: source?.capacity === null || source?.capacity === undefined ? "" : String(source.capacity),
     // A new event (or copy) is a draft until it is published.
     visibility: event?.visibility ?? ("draft" as EventVisibility), showAttendees: source?.showAttendees ?? true,
@@ -221,7 +237,7 @@ function editorFields(event?: AdminCalEvent, template?: AdminCalEvent) {
   };
 }
 /** Whether two copies of an event agree on everything the editor holds as typed. Who can see it and where people RSVP aren't here: the form follows those by itself. */
-const DETAILS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "capacity", "showAttendees"] as const;
+const DETAILS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "showAttendees"] as const;
 const sameDetails = (a: AdminCalEvent, b: AdminCalEvent) => DETAILS.every((key) => a[key] === b[key]);
 
 /**
@@ -310,7 +326,8 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     // A copy keeps its title, so its web address gets the new date unless the admin typed one.
     const slug = d.slug || (template && !event ? `${d.title} ${d.start.slice(0, 10)}` : "");
     const raw = {
-      title: d.title, slug, description: d.description, category: matchCategory(d.category, known), coverImageUrl: d.coverImageUrl, location: d.location,
+      title: d.title, slug, description: d.description, category: matchCategory(d.category, known), coverImageUrl: d.coverImageUrl,
+      mode: d.mode, location: d.mode === "online" ? "" : d.address, joinDetails: d.mode === "in_person" ? "" : d.joinDetails,
       timeZone: d.timeZone, capacity: d.capacity, visibility: d.visibility, showAttendees: d.showAttendees,
       // Left out when untouched, so an old tab can't undo a choice made since.
       ...(editing && d.rsvpPlace === kept.rsvpPlace && d.rsvpUrl === kept.rsvpUrl && d.lumaId === kept.lumaId ? {}
@@ -318,13 +335,14 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       startTime: wallToIso(d.start, d.timeZone) ?? "", endTime: wallToIso(d.end, d.timeZone) ?? "",
     };
     const checked = checkEvent(raw);
-    if (!checked.ok) return setErrors(checked.errors);
+    // The address is `location` to the check.
+    if (!checked.ok) return setErrors({ ...checked.errors, ...(checked.errors.location ? { address: checked.errors.location } : {}) });
     setErrors({});
     sentAt.current = edits.current;
     sentD.current = d;
     return save.mutate(checked.value);
   };
-  const text = (key: "title" | "slug" | "coverImageUrl" | "location" | "rsvpUrl" | "lumaId", label: string, hint?: string, required?: boolean) => (
+  const text = (key: "title" | "slug" | "coverImageUrl" | "address" | "joinDetails" | "rsvpUrl" | "lumaId", label: string, hint?: string, required?: boolean) => (
     <FormField label={label} hint={hint} error={errors[key]} required={required}>
       {(p) => <input {...p} className={fieldClass} value={d[key]} onChange={(e) => set(key, e.target.value)} />}
     </FormField>
@@ -348,7 +366,20 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       <FormField label="Time zone" hint="The times above are read in this zone." error={errors.timeZone}>
         {(p) => <SelectControl {...p} className={fieldClass} value={d.timeZone} onValueChange={(zone) => set("timeZone", zone)}>{zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}</SelectControl>}
       </FormField>
-      {text("location", "Location")}
+      <FormField label="How people come" error={errors.mode}>
+        {(p) => (
+          <SelectControl {...p} className={fieldClass} value={d.mode} onValueChange={(mode) => set("mode", mode as EventMode)}>
+            <option value="in_person">In person</option>
+            <option value="online">Online</option>
+            <option value="hybrid">In person and online</option>
+          </SelectControl>
+        )}
+      </FormField>
+      {base && !base.placeKept && base.location && (
+        <p className="text-sm">Filled in from its old location, “{base.location}”. Check these before you save: what you save here is what visitors are shown.</p>
+      )}
+      {d.mode !== "online" && text("address", "Address", "Shown to everyone, with a map link.", d.mode === "hybrid")}
+      {d.mode !== "in_person" && text("joinDetails", "Joining details", "The call’s link or dial-in. Only members, admins and guests who RSVP Going or Maybe get it.")}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <FormField label="Category" hint={known.length ? "Pick one in use, or type a new one." : undefined} error={errors.category}>
           {(p) => (
