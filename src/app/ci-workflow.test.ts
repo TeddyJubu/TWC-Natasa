@@ -58,6 +58,25 @@ describe("CI workflow", () => {
     }
   });
 
+  it("holds the after-launch majors (SYE-43) and @ui-sdk back from the app's update, each above the version installed", () => {
+    const dependabot = readFileSync(new URL("../../.github/dependabot.yml", import.meta.url), "utf8");
+    const app = dependabot.split("\n  - package-ecosystem: ")[1];
+    const ignored = [...app.matchAll(/- dependency-name: "([^"]+)"(?:\n {8}versions: \[">=([\d.]+)"\])?/g)].map(([, name, from]) => ({ name, from }));
+    expect(ignored.map(({ name }) => name)).toEqual(["@ui-sdk/*", "@tanstack/react-table", "react-day-picker", "recharts", "jsdom", "@vitejs/plugin-react", "eslint", "@eslint/js", "eslint-plugin-react-hooks", "eslint-plugin-react-refresh", "globals", "typescript", "zustand", "@types/node"]);
+    expect(ignored[0].from, "@ui-sdk is held at every version").toBeUndefined();
+    const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+    const installed = (name: string) => pkg.dependencies[name] ?? pkg.devDependencies[name];
+    const below = (version: string, from: string) => {
+      const [a, b] = [version, from].map((v) => v.split(".").map(Number));
+      const at = b.findIndex((n, i) => (a[i] ?? 0) !== n);
+      return at !== -1 && (a[at] ?? 0) < b[at];
+    };
+    for (const { name, from } of ignored.slice(1)) {
+      expect(from, name).toBeDefined();
+      expect(below(installed(name), from!), `${name} ${installed(name)} is already at ${from}: take the line out`).toBe(true);
+    }
+  });
+
   it("runs the browser pass after the built suite, in the required job and in `bun run check` (audit O-16)", () => {
     const scripts = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
     const app = /^ {2}app:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
