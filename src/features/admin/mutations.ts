@@ -9,7 +9,7 @@ import { postApi } from "@/app/api";
 import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
   addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
-  editLoggedActionFn, removeLoggedActionFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
+  editLoggedActionFn, removeLoggedActionFn, removeMemberFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
   setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn,
 } from "./fns";
 import type { LoggedActionKind } from "./format";
@@ -134,6 +134,13 @@ export const setMemberStatusMutation = (qc: QueryClient) => ({
   onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"]]),
 });
 
+// Removing a member takes her from every admin list (her applications, notes, messages and sign-up too) and every
+// member-facing one.
+export const removeMemberMutation = (qc: QueryClient) => ({
+  mutationFn: (id: string) => removeMemberFn({ data: { id, confirm: true } }),
+  onSuccess: () => invalidate(qc, [["admin"], ["directory"], ["public-profiles"], ["intros"]]),
+});
+
 // Her neighborhood shows on the directory, her public page and in intros.
 export const setMemberNeighborhoodMutation = (qc: QueryClient) => ({
   mutationFn: (data: { id: string; neighborhood: string | null }) => setMemberNeighborhoodFn({ data }),
@@ -189,6 +196,7 @@ export const useReviewApplication = () => useMutation(reviewApplicationMutation(
 export const useSetMemberStatus = () => useMutation(setMemberStatusMutation(useQueryClient()));
 /** "Send it again" for a welcome that did not go: the welcome on its own, to an approved application. */
 export const useResendWelcome = () => useMutation({ mutationFn: emailApproval });
+export const useRemoveMember = () => useMutation(removeMemberMutation(useQueryClient()));
 export const useSetMemberNeighborhood = () => useMutation(setMemberNeighborhoodMutation(useQueryClient()));
 export const useSetBookingStatus = () => useMutation(setBookingStatusMutation(useQueryClient()));
 export const useCreateNeighborhood = () => useMutation(createNeighborhoodMutation(useQueryClient()));
