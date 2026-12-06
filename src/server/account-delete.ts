@@ -1,13 +1,11 @@
 // Server-only: what Better Auth's user.deleteUser (POST /api/auth/delete-user, src/server/auth.server.ts) does
-// around removing the "user" row. Her profile, roles, sessions, accounts, RSVPs, bookings, member links, reviews,
-// Spotlight answers, feed posts, loves and replies go with it through `on delete cascade`; applications only lose
-// their user_id there, so they are deleted here, with every one sent from her email. Her imported record
-// (legacy_members, 0004) would only lose its user_id and, unclaimed again, approve and refill the next account
-// verified with that email (even after an admin's decline), so it goes here too.
+// around removing the "user" row. Before it, `erasePerson` removes everything the app keeps about her, by her account
+// and her address, the account row included, in one transaction; Better Auth's own delete of that row and her
+// sessions then finds nothing, and does not fail. Her upload folders go after.
 import { APIError } from "better-auth/api";
 import type { DB } from "./db.ts";
+import { erasePerson, eraseUploads } from "./erase-person.ts";
 import { isAdmin } from "./guard.ts";
-import { removeMediaFolder } from "./media.ts";
 
 type DeletedUser = { id: string; email: string };
 
@@ -15,23 +13,15 @@ type DeletedUser = { id: string; email: string };
 export const hasPassword = (db: DB, userId: string) =>
   !!db.prepare("select 1 from account where userId = ? and providerId = 'credential' and password is not null").get(userId);
 
-/** Before the row goes: admins can't delete themselves this way; then her applications and imported record (by account or email). */
+/** Before the row goes: admins can't delete themselves this way; then everything about her goes, in one transaction. */
 export function beforeAccountDelete(db: DB, user: DeletedUser): void {
   if (isAdmin(db, user.id)) {
     throw new APIError("FORBIDDEN", { code: "ADMIN_CANNOT_DELETE", message: "An admin account can’t be deleted from here." });
   }
-  db.prepare("delete from applications where user_id = ? or lower(email) = lower(?)").run(user.id, user.email);
-  db.prepare("delete from legacy_members where user_id = ? or email = lower(?)").run(user.id, user.email);
-  // Her own waitlist places cascade; one she joined as a guest with the same email goes too.
-  db.prepare("delete from event_waitlist where email = lower(?)").run(user.email);
-  // Mail still waiting for her, and the record of what was sent (the outbox keeps addresses; audit section 4.4).
-  db.prepare("delete from outbox where recipient = lower(trim(?))").run(user.email);
-  // Her links to an RSVP she sent as a guest (0039): they name her address.
-  db.prepare("delete from guest_rsvp_links where email = lower(trim(?))").run(user.email);
+  erasePerson(db, { userId: user.id, email: user.email });
 }
 
 /** After the row is gone: her upload folders (portraits and logos, newsfeed photos). */
 export function afterAccountDelete(user: DeletedUser): void {
-  removeMediaFolder("avatars", user.id);
-  removeMediaFolder("feed", user.id);
+  eraseUploads(user.id);
 }
