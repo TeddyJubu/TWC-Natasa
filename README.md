@@ -780,7 +780,8 @@ create a listed test event and event type, then
 It skips itself for any `thewomenscollective.club` site or attendee. Remove the test data afterward.
 
 `bun run test:e2e` also runs `e2e/early-click.spec.ts`, which needs nothing set: after `bun run build` it starts the build
-itself and clicks header links with real mouse input 0, 100 and 300 ms after each page loads (TWCN-8's dead early click).
+itself and clicks header links with real mouse input 0, 100 and 300 ms after each page's `load` event, counted from when it has
+read the page's heading and found the link (a few milliseconds), so it covers TWCN-8's dead early click from ~0.3 s down.
 With `E2E_BASE_URL` (and `E2E_PIN_COOKIE` behind the PIN) it clicks on that deployment instead, sending nothing.
 
 ### Public calendar feed
