@@ -3,7 +3,8 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { isRedirect } from "@tanstack/react-router";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { queryDefaults } from "@/app/query-defaults";
 import { chooseValue, renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 import { FORM_CHANGED, SHEET_CHANGED } from "@/features/forms/patch";
@@ -86,7 +87,7 @@ vi.mock("@/app/layout/confirm", async (orig) => ({
 }));
 
 describe("_admin guard", () => {
-  const beforeLoad = () => (GuardRoute.options.beforeLoad as (ctx: unknown) => Promise<unknown>)({});
+  const beforeLoad = () => (GuardRoute.options.beforeLoad as (ctx: unknown) => Promise<unknown>)({ context: { queryClient: new QueryClient({ defaultOptions: queryDefaults }) } });
   const redirectsToAccount = async () => {
     const thrown = await beforeLoad().then(() => null, (e: unknown) => e);
     expect(isRedirect(thrown)).toBe(true);
@@ -200,7 +201,7 @@ describe("/admin", () => {
     });
 
     it("Home shows a card only for what waits, and a failed list is never read as nothing waiting", async () => {
-      fake.results = [new Error("offline")];
+      fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
       renderAdmin({ inbox: FETCH }, [], Page);
       await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Some of this couldn’t load, so there may be more waiting."));
       const main = within(screen.getByRole("main"));
@@ -856,7 +857,7 @@ describe("/admin", () => {
     });
 
     it("says when reviewer names can't load, with a Retry, instead of hiding it", async () => {
-      fake.results = [new Error("offline")];
+      fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
       renderAdmin({ applications: [application("a1", "Pia Pending", { status: "approved", reviewed_by: "admin-1" })], members: FETCH });
       const alert = await within(card("Applications")).findByRole("alert");
       expect(alert.textContent).toMatch(/member names/i);
@@ -867,7 +868,7 @@ describe("/admin", () => {
     });
 
     it("shows a load error with a Retry that refetches", async () => {
-      fake.results = [new Error("offline")];
+      fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
       renderAdmin({ applications: FETCH });
       const alert = await within(card("Applications")).findByRole("alert");
       fake.results = [[application("a1", "Pia Pending")]];
@@ -890,7 +891,7 @@ describe("/admin", () => {
   });
 
   it("bookings: when member names fail, shows an inline error with Retry instead of Unknown member", async () => {
-    fake.results = [new Error("offline")];
+    fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
     renderAdmin({ bookings: [booking], members: FETCH });
     await settle();
     const bookings = card("Headshot bookings");

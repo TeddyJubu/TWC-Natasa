@@ -3,6 +3,7 @@ import { createRouter } from "@tanstack/react-router";
 import { getGlobalStartContext } from "@tanstack/react-start";
 import { routeTree } from "./routeTree.gen";
 import { ErrorPage, NotFound } from "@/app/layout/StatusPages";
+import { queryDefaults } from "@/app/query-defaults";
 
 /**
  * The request's CSP nonce from securityHeadersMiddleware (src/app/security-headers.ts), on the server only: the
@@ -17,7 +18,7 @@ export function requestNonce(): string | undefined {
 }
 
 export const getRouter = () => {
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({ defaultOptions: queryDefaults });
 
   const router = createRouter({
     routeTree,

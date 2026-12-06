@@ -619,7 +619,8 @@ describe("/account", () => {
       ["loading", new Promise(() => {})],
       ["failed", new Error("offline")],
     ])("hides the empty state while events are %s", async (_label, result) => {
-      fake.results = [result as never];
+      // A failure is the read and its one retry, with the calendar feed's own read (no answer) between them.
+      fake.results = (result instanceof Error ? [result, undefined, result] : [result]) as never;
       renderWithQueries(<Page />, [
         viewer(),
         [["profile", "u1"], { profile: base, avatarUrl: undefined }],
