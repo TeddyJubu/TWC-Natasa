@@ -29,6 +29,27 @@ beforeAll(() => {
 });
 afterAll(() => vi.unstubAllEnvs());
 
+/** A JPEG's first bytes padded to `size`: as large as an upload may be, and readable as a JPEG by its magic. */
+const bigJpeg = (size: number) => {
+  const bytes = new Uint8Array(size);
+  bytes.set(TINY.jpg);
+  for (let i = TINY.jpg.length; i < size; i++) bytes[i] = i % 251;
+  return bytes;
+};
+/** Every chunk a response body hands on, in order. */
+async function chunks(response: Response): Promise<Uint8Array[]> {
+  const out: Uint8Array[] = [];
+  const reader = response.body!.getReader();
+  for (let r = await reader.read(); !r.done; r = await reader.read()) out.push(r.value);
+  return out;
+}
+const joined = (parts: Uint8Array[]) => {
+  const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { all.set(p, at); at += p.length; }
+  return all;
+};
+
 describe("uploads", () => {
   it("are typed by their first bytes only", () => {
     expect([sniffImage(PNG), sniffImage(JPG), sniffImage(WEBP)]).toEqual(["png", "jpg", "webp"]);
@@ -107,6 +128,27 @@ describe("serveMedia", () => {
     expect(get(`/media/avatars/${OWNER}/avatar-1.png`).status).toBe(404);
     expect(own(`/media/avatars/${OWNER}/avatar-1.png`).status).toBe(200);
     db.prepare("update profiles set directory_visible = 1 where id = ?").run(OWNER);
+  });
+
+  it("streams a large file in chunks instead of reading it whole, with its length, type and every byte (audit A-85)", async () => {
+    const big = bigJpeg(5 * 1024 * 1024);
+    writeFileSync(join(dir, "uploads", "neighborhood-logos", "big.jpg"), big);
+    const res = get("/media/neighborhood-logos/big.jpg");
+    expect([res.status, res.headers.get("Content-Type"), res.headers.get("Content-Length"), res.headers.get("X-Content-Type-Options")])
+      .toEqual([200, "image/jpeg", String(big.length), "nosniff"]);
+    const parts = await chunks(res);
+    expect(Math.max(...parts.map((p) => p.length))).toBeLessThanOrEqual(64 * 1024);
+    expect(joined(parts)).toEqual(big);
+  });
+
+  it("opens nothing for a response that is never read, and stops at the length it was sent with", async () => {
+    const file = join(dir, "uploads", "neighborhood-logos", "grows.jpg");
+    writeFileSync(file, bigJpeg(100_000));
+    const res = get("/media/neighborhood-logos/grows.jpg");
+    writeFileSync(file, bigJpeg(300_000)); // replaced after the answer's headers went out
+    expect(res.headers.get("Content-Length")).toBe("100000");
+    expect(joined(await chunks(res)).length).toBe(100_000);
+    get("/media/neighborhood-logos/grows.jpg"); // never read: no file handle is left open behind it
   });
 
   it("sends a weak ETag and Last-Modified, and answers a matching revalidation with a 304", () => {

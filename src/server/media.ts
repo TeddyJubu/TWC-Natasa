@@ -1,7 +1,8 @@
 // Uploaded images under `${DATA_DIR}/uploads/<bucket>/…` and the visibility rules of the old storage policies.
 // Buckets: `avatars/<owner id>/<kind>-<ts>.<ext>` (portraits and business logos, private),
 // `feed/<author id>/<post id>-<n>.<ext>` (newsfeed photos, members only) and `neighborhood-logos/<slug>.<ext>` (public brand assets).
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { open, type FileHandle } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { dataDir, type DB } from "./db.ts";
 import { AccessError, isAdmin, isMember, type Actor } from "./guard.ts";
@@ -134,16 +135,58 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
   };
   // A revalidation is answered from the stat alone: the 304 has no body, and visibility was checked above.
   if (requestHeaders && notModified(requestHeaders, cache.ETag, mtime)) return new Response(null, { status: 304, headers: cache });
-  let bytes: Buffer;
+  return imageResponse(file, stat.size, cache) ?? notFound();
+}
+
+/** How much of a file one read hands on. */
+const CHUNK = 64 * 1024;
+
+/**
+ * A stored image as a response, or null when its first bytes are no PNG, JPEG or WebP (or it can't be opened). Only
+ * those first bytes are read here; the rest streams in chunks as the client takes them, so a 5 MB file never holds the
+ * event loop (audit A-85: a whole-file synchronous read did, for every request in flight). The file opens on the first
+ * read, and a response that is never read opens nothing; at most `size` bytes go out, the length it was sent with.
+ */
+export function imageResponse(file: string, size: number, headers: Record<string, string>): Response | null {
+  const head = new Uint8Array(12);
   try {
-    bytes = readFileSync(file);
+    const fd = openSync(file, "r");
+    try {
+      readSync(fd, head, 0, head.length, 0);
+    } finally {
+      closeSync(fd);
+    }
   } catch {
-    return notFound();
+    return null;
   }
-  const ext = sniffImage(bytes);
-  if (!ext) return notFound();
-  return new Response(new Uint8Array(bytes), {
-    headers: { "Content-Type": TYPES[ext], "X-Content-Type-Options": "nosniff", ...cache },
+  const ext = sniffImage(head);
+  if (!ext) return null;
+  let handle: FileHandle | undefined;
+  let sent = 0;
+  const done = async () => { await handle?.close().catch(() => undefined); handle = undefined; };
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        handle ??= await open(file, "r");
+        const chunk = new Uint8Array(Math.min(CHUNK, size - sent));
+        const { bytesRead } = chunk.length ? await handle.read(chunk, 0, chunk.length, sent) : { bytesRead: 0 };
+        if (bytesRead === 0) {
+          await done();
+          if (sent < size) controller.error(new Error("file shorter than its length"));
+          else controller.close();
+          return;
+        }
+        sent += bytesRead;
+        controller.enqueue(chunk.subarray(0, bytesRead));
+      } catch (error) {
+        await done();
+        controller.error(error);
+      }
+    },
+    cancel: done,
+  }, { highWaterMark: 0 });
+  return new Response(body, {
+    headers: { "Content-Type": TYPES[ext], "Content-Length": String(size), "X-Content-Type-Options": "nosniff", ...headers },
   });
 }
 

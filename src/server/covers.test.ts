@@ -215,6 +215,25 @@ describe("what gets stored", () => {
   });
 });
 
+describe("a large cover", () => {
+  it("streams in chunks instead of being read whole, with every byte (audit A-85)", async () => {
+    const url = fresh();
+    await serve(url, async () => TINY.jpg);
+    const big = new Uint8Array(3 * 1024 * 1024);
+    big.set(TINY.jpg);
+    for (let i = TINY.jpg.length; i < big.length; i++) big[i] = i % 251;
+    writeFileSync(join(dir, "uploads", "covers", hashOf(url)), big);
+    const res = await serve(url, async () => TINY.jpg);
+    expect([res.status, res.headers.get("Content-Length")]).toEqual([200, String(big.length)]);
+    const reader = res.body!.getReader();
+    const first = await reader.read();
+    expect(first.value!.length).toBeLessThanOrEqual(64 * 1024);
+    let total = first.value!.length;
+    for (let r = await reader.read(); !r.done; r = await reader.read()) total += r.value.length;
+    expect(total).toBe(big.length);
+  });
+});
+
 describe("the fetch queue", () => {
   it("shares one download between simultaneous requests", async () => {
     const url = fresh();
