@@ -584,7 +584,7 @@ the service:
 scp -r roster/ vps:/var/lib/twc-natasa/data/ && ssh vps 'chown -R www-data: /var/lib/twc-natasa/data/roster'
 ```
 
-**Server step for M-13 (after deploying the release that keys entries; until it is done the canvas pages show no
+**Server step for audit A-30 (after deploying the release that keys entries; until it is done the canvas pages show no
 members). Never upload the keyed file before that deploy: the release before it sends every field of an entry but the
 file name, so members would receive each other's sign-in addresses.**
 
