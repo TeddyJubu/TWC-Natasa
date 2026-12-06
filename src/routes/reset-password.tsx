@@ -44,9 +44,11 @@ function ResetPassword() {
     setBusy(true); setError(null);
     const password = String(new FormData(e.currentTarget).get("password") ?? "");
     const { error } = await authCall((auth) => auth.resetPassword({ newPassword: password, token: token ?? "" }));
+    // Sessions are revoked on reset, so she signs in with the new password; /auth says it worked. A reset that
+    // confirmed her address ("I don't know it" on /confirm-email) signed her in on its answer: on to her account.
+    const signedIn = !error && !!(await authCall((auth) => auth.getSession())).data;
     setBusy(false);
-    // Sessions are revoked on reset, so she signs in with the new password; /auth says it worked.
-    if (!error) navigate({ to: "/auth", search: { reset: "done" } });
+    if (!error) navigate(signedIn ? { to: "/account" } : { to: "/auth", search: { reset: "done" } });
     else if (unreachable(error)) setError(UNREACHABLE_TEXT);
     else if (error.code === "INVALID_TOKEN") setStatus("expired");
     else setError(error.code?.startsWith("PASSWORD_TOO") && error.message ? error.message : SAVE_FAILED); // the rule, or one safe line

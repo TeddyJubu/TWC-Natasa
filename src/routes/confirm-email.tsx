@@ -86,7 +86,7 @@ function ConfirmEmail() {
         )}
         {status === "reset" && (
           <p role="status" className="twc-lede">
-            We’ve sent you a link to choose a new password. Once it’s saved, your email is confirmed and you can log in with it.
+            We’ve sent you a link to choose a new password. Once it’s saved, your email is confirmed and you’re signed in.
           </p>
         )}
         {status === "ready" && (

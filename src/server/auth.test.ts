@@ -276,7 +276,14 @@ describe("confirming an address takes its password (audit A-09)", () => {
     expect(await confirmEmail(auth, tokenIn(link), { forgot: true })).toEqual({ status: "reset", cookies: [] });
     expect(verified(id)).toBe(0);
     expect(sent.map((m) => [m.to, m.subject])).toEqual([["rosa@x.test", "Confirm your email"], ["rosa@x.test", "Reset your password"]]);
-    await auth.api.resetPassword({ body: { newPassword: "rosa's own password", token: tokenIn(linkIn(sent[1].text)) } });
+    // As the reset page sends it: the answer itself signs her in.
+    const reset = await auth.handler(new Request(`${APP}/api/auth/reset-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: APP, "cf-connecting-ip": `203.0.113.${testIp}` },
+      body: JSON.stringify({ newPassword: "rosa's own password", token: tokenIn(linkIn(sent[1].text)) }),
+    }));
+    expect(reset.status).toBe(200);
+    expect(reset.headers.getSetCookie().join("; ")).toMatch(/session_token=/);
     expect(verified(id)).toBe(1);
     expect(status(id)).toBe("approved");
     expect((await signIn("rosa@x.test", "rosa's own password")).status).toBe(200);
@@ -291,6 +298,37 @@ describe("confirming an address takes its password (audit A-09)", () => {
     expect(first.cookies.join("; ")).toMatch(/session_token=/);
     expect(verified(id)).toBe(1);
     expect(await confirm(linkIn(sent[0].text), "anything")).toEqual({ status: "already", cookies: [] });
+  });
+
+  it("a reset of an address already confirmed signs no one in: she logs in with the new password", async () => {
+    await signUp("rosa@x.test");
+    await confirm(linkIn(sent[0].text));
+    await auth.api.requestPasswordReset({ body: { email: "rosa@x.test", redirectTo: "/reset-password" } });
+    const reset = await auth.handler(new Request(`${APP}/api/auth/reset-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: APP, "cf-connecting-ip": `203.0.113.${testIp}` },
+      body: JSON.stringify({ newPassword: "a new password", token: tokenIn(linkIn(sent[1].text)) }),
+    }));
+    expect(reset.status).toBe(200);
+    expect(reset.headers.getSetCookie().join("; ")).not.toMatch(/session_token=[^;]/);
+  });
+
+  it("a reset that lands between the password check and the session leaves no session from the old password", async () => {
+    const id = await signUp("rosa@x.test");
+    const ctx = await auth.$context;
+    const verify = ctx.password.verify;
+    // The reset finishes while the typed password is being checked.
+    ctx.password.verify = async (input) => {
+      const ok = await verify(input);
+      db.prepare("update account set password = 'replaced by a reset' where userId = ? and providerId = 'credential'").run(id);
+      return ok;
+    };
+    try {
+      await expect(confirm(linkIn(sent[0].text))).rejects.toMatchObject({ status: 409, code: "PASSWORD_CHANGED" });
+    } finally {
+      ctx.password.verify = verify;
+    }
+    expect(row(`select count(*) as n from session where userId = ?`, id)).toEqual({ n: 0 });
   });
 
   it("a wrong password counts against the account's sign-in ceiling", async () => {
@@ -316,6 +354,23 @@ describe("confirming an address takes its password (audit A-09)", () => {
     expect(await answer(ok.clone())).toEqual([200, { status: "confirmed" }]);
     expect(ok.headers.get("cache-control")).toBe("no-store");
     expect(ok.headers.getSetCookie().join("; ")).toMatch(/session_token=/);
+  });
+
+  it("POST /api/confirm-email: 10 password tries per client IP per 10 minutes, and \"I don't know it\" stays open after them", async () => {
+    await signUp("rosa@x.test");
+    const token = tokenIn(linkIn(sent[0].text));
+    const post = (body: object, ip: string) => {
+      const text = JSON.stringify(body);
+      return confirmEmailRequest(auth, new Request(`${APP}/api/confirm-email`, { method: "POST", body: text,
+        headers: { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(text)), "cf-connecting-ip": ip } }));
+    };
+    const burst = `198.51.100.${testIp}`;
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await post({ token: "nope", password: "x" }, burst)).status);
+    expect(statuses).toEqual([...Array(10).fill(400), 429]);
+    expect((await post({ token: "nope", password: "x" }, `198.51.100.${testIp + 100}`)).status).toBe(400);
+    const reset = await post({ token, forgot: true }, burst);
+    expect([reset.status, await reset.json()]).toEqual([200, { status: "reset" }]);
   });
 });
 

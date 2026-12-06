@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
-const auth = vi.hoisted(() => ({ resetPassword: vi.fn() }));
+const auth = vi.hoisted(() => ({ resetPassword: vi.fn(), getSession: vi.fn() }));
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@tanstack/react-router", async (orig) => ({
@@ -17,7 +17,10 @@ import { Route } from "@/routes/reset-password";
 const Page = Route.options.component as React.ComponentType;
 
 // Better Auth's emailed link (/api/auth/reset-password/<token>) redirects here with ?token=… or ?error=INVALID_TOKEN.
-beforeEach(() => window.history.replaceState(null, "", "/reset-password"));
+beforeEach(() => {
+  window.history.replaceState(null, "", "/reset-password");
+  auth.getSession.mockResolvedValue({ data: null, error: null });
+});
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -73,6 +76,15 @@ describe("/reset-password", () => {
     await save();
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/auth", search: { reset: "done" } }));
     expect(auth.resetPassword).toHaveBeenCalledWith({ newPassword: "a-new-password", token: "tok-123" });
+  });
+
+  it("a reset that confirmed her address signed her in: on to her account (\"I don't know it\", A-09)", async () => {
+    withToken();
+    auth.resetPassword.mockResolvedValue({ data: { status: true }, error: null });
+    auth.getSession.mockResolvedValue({ data: { user: { id: "u1" }, session: {} }, error: null });
+    renderWithQueries(<Page />);
+    await save();
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/account" }));
   });
 
   it("treats an invalid token on save as an expired link", async () => {

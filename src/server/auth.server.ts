@@ -2,12 +2,13 @@
 // server functions read the session through src/server/context.server.ts.
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { setSessionCookie } from "better-auth/cookies";
 import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
 import { afterAccountDelete, beforeAccountDelete, hasPassword } from "./account-delete";
 import { getDb, type DB } from "./db";
 import { appUrl, sendEmail } from "./email";
 import { clearFailures, release, reserve } from "./ceilings";
-import { beforeVerification, confirming } from "./confirm-email";
+import { assertStillProven, beforeVerification, confirming } from "./confirm-email";
 import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { claimForAccount } from "@/features/members/claim";
@@ -60,6 +61,8 @@ export function createAuth(db: DB) {
   const googleSecret = env("GOOGLE_CLIENT_SECRET");
   // Called only from hooks, once `auth` below exists.
   const context = (): Promise<Late> => auth.$context;
+  // A reset that confirmed her address, by request, so the after-hook can sign her in on its answer.
+  const confirmedByReset = new WeakMap<Request, string>();
   const auth = betterAuth({
     // Better Auth shares the app's one connection, so it must never hold a transaction across an `await` (it would
     // across a password hash): another request's write would join it and be rolled back with a failed sign-up.
@@ -95,9 +98,12 @@ export function createAuth(db: DB) {
       revokeSessionsOnPasswordReset: true,
       // A new password ends a lockout (ceilings.ts) and confirms the address: the link came to her mailbox, and the
       // password is now hers, whoever signed up with it ("I don't know it" on /confirm-email, audit A-09).
-      onPasswordReset: async ({ user }) => {
+      // Such a reset also signs her in (the after-hook), so "I don't know it" needs no third email.
+      onPasswordReset: async ({ user }, request) => {
         clearFailures(db, "sign-in", user.email);
-        if (!user.emailVerified) await (await context()).internalAdapter.updateUser(user.id, { emailVerified: true });
+        if (user.emailVerified) return;
+        await (await context()).internalAdapter.updateUser(user.id, { emailVerified: true });
+        if (request) confirmedByReset.set(request, user.id);
       },
       sendResetPassword: async ({ user, url }) => {
         void sendEmail({ to: user.email, subject: "Reset your password", text: resetText(url) });
@@ -137,7 +143,13 @@ export function createAuth(db: DB) {
       user: { create: { before: async (user) => ({ data: { ...user, name: [...(user.name ?? "")].slice(0, NAME_MAX).join("") } }) } },
       // Each sign-in gives a verified account the applications and imported record that reached the database after
       // it was made (audit A-08); the sign-up triggers only see an account being made or verified.
-      session: { create: { after: async (session) => claimAtSignIn(db, session.userId) } },
+      // A confirmation's session is refused if a reset changed the password after it was checked (confirm-email.ts).
+      session: {
+        create: {
+          before: async (session) => assertStillProven(db, session.userId),
+          after: async (session) => claimAtSignIn(db, session.userId),
+        },
+      },
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
@@ -165,6 +177,12 @@ export function createAuth(db: DB) {
       after: createAuthMiddleware(async (ctx) => {
         const returned = ctx.context.returned;
         if (ctx.path === "/sign-in/email" && !(returned instanceof APIError && returned.statusCode === 401)) release(db, "sign-in", signInEmail(ctx.body));
+        const confirmedId = ctx.path === "/reset-password" && ctx.request ? confirmedByReset.get(ctx.request) : undefined;
+        if (confirmedId && !(returned instanceof APIError)) {
+          const session = await ctx.context.internalAdapter.createSession(confirmedId);
+          const user = await ctx.context.internalAdapter.findUserById(confirmedId);
+          if (session && user) await setSessionCookie(ctx, { session, user });
+        }
       }),
     },
   });
