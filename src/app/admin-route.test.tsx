@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { isRedirect } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { queryDefaults } from "@/app/query-defaults";
-import { chooseValue, renderWithQueries } from "@/test/dom";
+import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 import { FORM_CHANGED, SHEET_CHANGED } from "@/features/forms/patch";
 
@@ -453,6 +453,28 @@ describe("/admin", () => {
       chooseValue(within(all).getByLabelText("Neighborhood"), "");
       chooseValue(within(all).getByLabelText("Status"), "approved");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Natasa Admin", "Rosa Diaz"]);
+    });
+
+    it("a constellation filter counts each one's applications and members, by the area applied for, else the neighborhood", () => {
+      renderAdmin({
+        applications: [
+          application("a1", "Pia Baker", { answers: { area: "Uptown Manhattan" }, neighborhood: "Harlem" }),
+          application("a2", "Lu Smith", { neighborhood: "Tribeca" }),
+          application("a3", "Ana Cruz"),
+          application("a4", "Bo Lee", { neighborhood: "Atlantis" }),
+        ],
+        members: [...members, member("u2", "Ida Moss", { neighborhood: "Park Slope" })],
+      });
+      const apps = card("Applications");
+      const options = selectOptions(within(apps).getByLabelText("Constellation")).map((o) => o.textContent);
+      expect(options).toEqual(["Every constellation", "North Brooklyn (0)", "Western Queens (1)", "Brownstone Brooklyn (0)", "Uptown Manhattan (1)", "Downtown Manhattan (1)", "No constellation (1)"]);
+      chooseValue(within(apps).getByLabelText("Constellation"), "uptown");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Pia Baker"]);
+      chooseValue(within(apps).getByLabelText("Constellation"), "none");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Bo Lee"]);
+      const all = card("All members");
+      chooseValue(within(all).getByLabelText("Constellation"), "sb");
+      expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Ida Moss"]);
     });
 
     it("imported members who haven't signed up are read-only rows, in name order, with their own filter", () => {
@@ -1502,6 +1524,13 @@ describe("/admin", () => {
   describe("neighborhoods", () => {
     const hood = { slug: "astoria", name: "Astoria", color: "#ff9a1f", logo_path: null, logoUrl: null, active: true, sort_order: 1, created_at: "" };
     const open = () => renderAdmin({ neighborhoods: [hood] });
+
+    it("groups the neighborhoods under their constellations, then the ones in none", () => {
+      renderAdmin({ neighborhoods: [hood, { ...hood, slug: "tribeca", name: "Tribeca" }, { ...hood, slug: "ridgewood", name: "Ridgewood" }] });
+      const groups = within(card("Neighborhoods")).getAllByRole("heading", { level: 3 }).filter((h) => h.id.startsWith("hoods-")).map((h) => h.textContent);
+      expect(groups).toEqual(["Western Queens", "Downtown Manhattan", "Not in a constellation"]);
+      expect(within(screen.getByRole("region", { name: "Downtown Manhattan" })).getByDisplayValue("Tribeca")).toBeTruthy();
+    });
 
     it("shows the slug read-only for an existing row, its hint attached", () => {
       open();

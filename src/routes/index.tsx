@@ -28,9 +28,9 @@ export const Route = createFileRoute("/")({
       : [];
     return {
       meta: [
-        { title: "The Women’s Collective — North Brooklyn and Queens" },
-        { name: "description", content: "A community for women building businesses, careers, creative work, and real relationships close to home in North Brooklyn and Queens." },
-        { property: "og:title", content: "The Women’s Collective — North Brooklyn and Queens" },
+        { title: "The Women’s Collective — Brooklyn, Queens and Manhattan" },
+        { name: "description", content: "A community for women building businesses, careers, creative work, and real relationships close to home in Brooklyn, Queens and Manhattan." },
+        { property: "og:title", content: "The Women’s Collective — Brooklyn, Queens and Manhattan" },
         { property: "og:description", content: "Find your people, share what you do, and help someone else shine." },
         { property: "og:type", content: "website" },
         { name: "twitter:card", content: "summary_large_image" },

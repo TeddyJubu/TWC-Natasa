@@ -509,18 +509,21 @@ describe("/join neighborhoods", () => {
 });
 
 describe("plain /join", () => {
-  it("asks for the area first: both areas, no form and no assumed answer", () => {
+  it("asks for the area first: all five areas, no form and no assumed answer", () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({} as never);
     renderSignedOut();
     expect(screen.getByRole("heading", { name: "Which area is yours?", level: 2 })).toBeTruthy();
     expect(screen.getByRole("link", { name: /^North Brooklyn(?! ·)/ })).toBeTruthy(); // not the footer's constellations line
     expect(screen.getByRole("link", { name: /^Queens/ })).toBeTruthy();
+    for (const name of ["Brownstone Brooklyn", "Uptown Manhattan", "Downtown Manhattan"]) {
+      expect(screen.getByRole("link", { name: new RegExp(`^${name}(?! ·)`) }).getAttribute("href")).toContain("area=");
+    }
     expect(document.querySelector("input[name=area]")).toBeNull();
     expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
     expectNoSkippedHeadings();
   });
 
-  it("names the chosen area above the form and offers the other", () => {
+  it("names the chosen area above the form and offers the others", () => {
     renderSignedOut();
     expect(screen.getByText("North Brooklyn").tagName).toBe("B");
     expect(screen.getByRole("link", { name: "Switch to Queens" })).toBeTruthy();
@@ -535,6 +538,17 @@ describe("/join?area=queens", () => {
     expect(screen.getByRole("group", { name: /connection to Queens/i })).toBeTruthy();
     expect((document.querySelector("input[name=area]") as HTMLInputElement).value).toBe("queens");
   });
+
+  it.each([["brownstone-brooklyn", "Brownstone Brooklyn"], ["uptown-manhattan", "Uptown Manhattan"], ["downtown-manhattan", "Downtown Manhattan"]])(
+    "/join?area=%s asks about %s and sends its area",
+    (id, name) => {
+      vi.spyOn(Route, "useSearch").mockReturnValue({ area: id } as never);
+      renderSignedOut();
+      expect(screen.getByRole("group", { name: new RegExp(`connection to ${name}`, "i") })).toBeTruthy();
+      expect((document.querySelector("input[name=area]") as HTMLInputElement).value).toBe(id);
+      expect((Route.options.validateSearch as (raw: Record<string, unknown>) => unknown)({ area: id })).toEqual({ area: id });
+    },
+  );
 
   it("drops an unknown area from the address", () => {
     const validate = Route.options.validateSearch as (raw: Record<string, unknown>) => unknown;
