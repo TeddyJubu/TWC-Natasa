@@ -56,7 +56,7 @@ const eventsApi = (events: RawEvent[]) => (c: Call) => {
 };
 
 describe("the Cal configuration", () => {
-  it("reads an empty CAL_ACCOUNTS as none, and uses CAL_API_KEY", () => {
+  it("reads an empty CAL_ACCOUNTS as no accounts rather than refusing the configuration", () => {
     vi.stubEnv("CAL_ACCOUNTS", "");
     expect(businesses()).toEqual([]);
   });
