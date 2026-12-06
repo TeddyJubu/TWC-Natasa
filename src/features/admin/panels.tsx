@@ -21,7 +21,7 @@ import {
 } from "./queries";
 import {
   LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useRemoveMessage, useCreateNeighborhood, useDeleteNote,
-  useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
+  useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
 import { decisionText, resendText, type Decision } from "./decision";
@@ -879,7 +879,25 @@ function MemberDetails({ member, name, app, actions, reviews }: {
           : "No application linked to this account."}
       </p>
       {answers.length > 0 && <AnswerList entries={answers} />}
+      {!member.admin && <RemoveMember id={member.id} name={name} />}
     </Disclosure>
+  );
+}
+
+/** Removing her for good (audit A-28): confirmed, then everything the club keeps about her goes, as when she deletes her own account. */
+function RemoveMember({ id, name }: { id: string; name: string }) {
+  const remove = useRemoveMember();
+  return (
+    <div className="flex flex-col gap-2 border-t border-app-rule px-3.5 py-3.5">
+      <div>
+        <button type="button" className={dangerButton} disabled={remove.isPending}
+          onClick={() => void askConfirm(`Remove ${name} for good? Her account, profile, applications, notes, messages and form answers are deleted, she is signed out, her upcoming RSVPs become “can’t go” and she is taken off the newsletter. This can’t be undone.`, "Remove member", true)
+            .then((yes) => { if (yes) remove.mutate(id); })}>
+          Remove member
+        </button>
+      </div>
+      <MutationError mutation={remove} />
+    </div>
   );
 }
 

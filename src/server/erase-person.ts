@@ -13,22 +13,26 @@
 // - `eve_*`: admins' own rows; an admin is never erased (it throws), by id or by address.
 // Outside the app: Cal's own record of the events she signed up for, Eve's conversations (ended within 30 days) and
 // the backups (30 days), which the account page names.
+import { rmSync } from "node:fs";
 import { beehiivConfigured } from "./beehiiv.ts";
 import type { DB } from "./db.ts";
 import { tx } from "./db.ts";
 import { enqueueUnsubscribe } from "./outbox.ts";
 import { hasAdminRole } from "./guard.ts";
-import { removeMediaFolder } from "./media.ts";
+import { foldersSetAside, removeMediaFolder, setMediaFolderAside, type FolderAside } from "./media.ts";
 
-/** Who to erase: her account, when she has one, and the address everything else is keyed by. */
-export type Person = { userId: string | null; email: string };
+/**
+ * Who to erase: her account, when she has one, and the address everything else is keyed by. An address that was never
+ * proved hers (an unconfirmed account removed by an admin) is `null`: then only what her account holds goes.
+ */
+export type Person = { userId: string; email: string | null } | { userId: null; email: string };
 
 /**
  * Deletes every row the app keeps about her, in one transaction, the account row included. Without a `userId`, an
  * account with her address is hers, and goes too.
  */
 export function erasePerson(db: DB, { userId, email }: Person): void {
-  const address = email.trim().toLowerCase();
+  const address = email === null ? null : email.trim().toLowerCase();
   tx(db, () => {
     const id = userId ?? (db.prepare(`select id from "user" where lower(trim(email)) = ?`).get(address) as { id: string } | undefined)?.id ?? "";
     // Admins are never erased: their account goes only after another admin takes the role away.
@@ -58,11 +62,39 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     mine("delete from outbox where lower(trim(recipient)) = :address");
     // Queued whenever Beehiiv is set up, since she may be on the list from before this app kept a record, and whenever
     // a claim said she is on it. An opt-in already in flight lands first; this deletes it after.
-    if (claimed || beehiivConfigured()) enqueueUnsubscribe(db, address);
+    if (address !== null && (claimed || beehiivConfigured())) enqueueUnsubscribe(db, address);
     // Better Auth's tokens for her (a password reset's value is her id).
     mine("delete from verification where value = :id or lower(trim(identifier)) = :address");
     if (id) mine(`delete from "user" where id = :id`);
   });
+}
+
+/**
+ * Her upload folders moved aside, both or neither: a removal that rolls back restores them, one that commits drops
+ * them (an admin's removal, M-9a, so a failure never leaves a restored profile pointing at deleted photos).
+ */
+export function setUploadsAside(userId: string): FolderAside {
+  const done: FolderAside[] = [];
+  const restore = () => { for (const f of [...done].reverse()) f.restore(); };
+  try {
+    for (const bucket of ["avatars", "feed"] as const) done.push(setMediaFolderAside(bucket, userId));
+  } catch (error) {
+    restore();
+    throw error;
+  }
+  return { restore, drop: () => { for (const f of done) f.drop(); } };
+}
+
+/**
+ * Deletes the folders set aside whose account is gone: a removal whose own delete failed after its commit leaves
+ * them, and the next removal finishes it. One whose account is still there belongs to a removal still running (or
+ * rolled back and restoring), so it stays.
+ */
+export function dropUploadsSetAside(db: DB): void {
+  const gone = (id: string) => !db.prepare(`select 1 from "user" where id = ?`).get(id);
+  for (const bucket of ["avatars", "feed"] as const) {
+    for (const { path, folder } of foldersSetAside(bucket)) if (gone(folder)) rmSync(path, { recursive: true, force: true });
+  }
 }
 
 /** After the commit: her upload folders (portraits and logos, newsfeed photos). */
