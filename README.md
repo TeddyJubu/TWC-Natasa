@@ -818,7 +818,7 @@ Installing it (once, as root):
    minutes). `docker ps -a --filter name=cal-sandbox` then lists nothing and `ls -A /opt/cal-sandbox` only
    `compose.yaml`. A failed run prints the sandbox's last 200 lines from `api` and `web` before it removes the sandbox,
    and the suite prints the first answer from Cal that wasn't OK, with its status and the first 2,000 characters of its
-   body. The deploy never installs this script: after a change to it, install it again as in step 1. *Undo:* `docker
+   body, or the first call that got no answer, with its error. The deploy never installs this script: after a change to it, install it again as in step 1. *Undo:* `docker
    compose -p cal-sandbox -f /opt/cal-sandbox/compose.yaml down -v` (the script does this itself) and `docker image rm
    axllent/mailpit:v1.21`.
 3. **The drift check.** The next `twc-natasa-drift` run lists both files as matching (`deploy/installed-files`).
