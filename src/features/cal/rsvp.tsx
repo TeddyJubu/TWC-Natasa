@@ -5,12 +5,13 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
+import { Refusal } from "@/app/refusal";
 import { setRsvpFn } from "@/features/events/fns";
 import { isEnded, isFull } from "./event-state";
 import { CapacityBar, EventLocation } from "./events-ui";
 import { setMemberWaitlistFn } from "./fns";
 import {
-  CalRequestError, eventOf, forgetCount, forgetEndedRsvps, forgetRsvp, invalidateCal, noteForgotten, joinWaitlist, keepUntil, lastRsvp, memberEventRsvpQuery, refreshKeep,
+  eventOf, forgetCount, forgetEndedRsvps, forgetRsvp, invalidateCal, noteForgotten, joinWaitlist, keepUntil, lastRsvp, memberEventRsvpQuery, refreshKeep,
   rememberWaitlist, sendRsvp, storedRsvp, storeRsvp, waitlistedHere, type LastRsvp,
 } from "./queries";
 import { checkRsvp, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
@@ -168,7 +169,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       void invalidateCal(queryClient);
       onSaved(rsvp, CONFIRMED[saved.status], link);
     } catch (error) {
-      const failure = error instanceof CalRequestError ? error : new CalRequestError("Something went wrong. Please try again.", "UNAVAILABLE", 0);
+      const failure = error instanceof Refusal ? error : new Refusal("Something went wrong. Please try again.", 0, "UNAVAILABLE");
       // A seat taken in the meantime closes Going, so the answer moves to Maybe, with the waitlist offered beside it.
       setStatus(failure.code === "EVENT_FULL" ? "MAYBE" : answer);
       setProblem({ code: failure.code, message: failure.message });
@@ -199,7 +200,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       void invalidateCal(queryClient);
       onWaitlisted?.(checked.value.email);
     } catch (error) {
-      const failure = error instanceof CalRequestError ? error : new CalRequestError("Something went wrong. Please try again.", "UNAVAILABLE", 0);
+      const failure = error instanceof Refusal ? error : new Refusal("Something went wrong. Please try again.", 0, "UNAVAILABLE");
       setProblem({ code: failure.code, message: failure.message });
       if (failure.code === "RSVP_ELSEWHERE") void invalidateCal(queryClient);
     } finally {
