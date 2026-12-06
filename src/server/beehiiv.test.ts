@@ -63,7 +63,7 @@ describe("queueSubscription", () => {
     expect(queueSubscription(db, optin())).toEqual({ queued: true });
   });
 
-  it("an opt-in already on its way to Beehiiv keeps its claim when her account is deleted", async () => {
+  it("an opt-in already on its way to Beehiiv lands, and the deletion queued with her erasure removes it after (her claim goes at once)", async () => {
     const { beforeAccountDelete } = await import("./account-delete");
     let answer!: (r: Response) => void;
     fetchMock.mockReturnValueOnce(new Promise<Response>((r) => { answer = r; }));
