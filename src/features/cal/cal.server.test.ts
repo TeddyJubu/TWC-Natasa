@@ -588,6 +588,23 @@ describe("Cal hung (audit A-32)", () => {
     error.mockRestore();
   });
 
+  it("stops handing out a copy that aged past six hours while its refresh was out, once the refresh fails", async () => {
+    answer = eventsApi([event("supper")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 6 * 60 * 60_000 - 5_000); // five seconds short of STALE_MAX
+    hang();
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const early = listPublicEvents(plain.db, {});
+    early.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000); // handed the copy at 1.5 s, still young enough; then the refresh gives up
+    expect((await early).events.map((e) => e.uid)).toEqual(["supper"]);
+    expect(error).toHaveBeenCalledWith("[cal] refresh is slow; serving the last good copy");
+    // The copy is now past six hours: the readers behind the failed refresh get the failure, not it.
+    await expect(listPublicEvents(plain.db, {})).rejects.toMatchObject({ status: 503 });
+    error.mockRestore();
+  });
+
   it("never hands out a copy from before a write, even to a refresh begun before it, nor to one after it", async () => {
     answer = eventsApi([event("supper")]);
     expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);

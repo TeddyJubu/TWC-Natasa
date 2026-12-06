@@ -185,8 +185,13 @@ function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL, keepLast
       if (good && Date.now() - good.at <= STALE_MAX) {
         console.error("[cal] refresh failed; serving the last good copy");
         if (good.value && typeof good.value === "object") servedStale.add(good.value);
+        entry.value = Promise.resolve(good.value);
         return good.value;
       }
+      // The readers behind it get the failure, not a copy a slow refresh handed out that has aged out since.
+      const failed = Promise.reject(error);
+      failed.catch(() => undefined);
+      entry.value = failed;
       throw error;
     },
   );
