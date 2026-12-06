@@ -295,7 +295,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(r.status, r.out).toBe(0);
       expect(r.out).toContain(`deployed ${SHA}`);
       expect(r.out).toContain("Eve rebuilt and restarted");
-      expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build", "install --frozen-lockfile --backend=copyfile"]);
+      expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run lint", "run test", "run build", "install --frozen-lockfile --backend=copyfile"]);
       expect(calls("node24")).toEqual(["node_modules/.bin/eve build"]);
       expect(calls("systemctl")).toEqual(["restart twc-natasa.service", "is-enabled --quiet twc-eve.service", "restart twc-eve.service", "is-active --quiet twc-eve.service"]);
       expect(calls("curl").filter((c) => c.includes("eve.test"))).toEqual(["--max-time 2 -s -o /dev/null -w %{http_code} http://eve.test/"]);
@@ -334,7 +334,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(r.out).toContain("eve/ unchanged: Eve left running");
       expect(calls("node24")).toEqual([]);
       expect(calls("systemctl")).not.toContain("restart twc-eve.service");
-      expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]);
+      expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run lint", "run test", "run build"]);
     });
 
     it("refuses to build Eve with a node other than eve/.node-version's, and keeps the app's deploy", () => {
@@ -345,7 +345,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       expect(r.out).toContain("Eve's node: v24.22.2 (pinned v24.22.3)");
       expect(log("alert")).toContain("SUBJECT Eve not updated with 0123456: Eve's node v24.22.2, not eve/.node-version's v24.22.3 failed");
       expect(calls("node24")).toEqual([]);
-      expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]);
+      expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run lint", "run test", "run build"]);
       expect(calls("systemctl")).not.toContain("restart twc-eve.service");
       expect(state("eve-built-tree")).toBeNull();
     });
@@ -432,7 +432,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(calls("git")).toContain("merge --ff-only origin/main");
     expect(calls("git")).toContain(`clone -q --no-hardlinks --no-checkout ${join(dir, "repo")} ${join(dir, "releases", SHA)}`);
     expect(calls("git")).toContain(`-C ${join(dir, "releases", SHA)} checkout -q --detach ${SHA}`);
-    expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]);
+    expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run lint", "run test", "run build"]);
     expect(releases()).toEqual([SHA, "current"]);
     expect(current()).toBe(join(dir, "releases", SHA));
     expect(readFileSync(join(dir, "releases", SHA, "dist/client/.release-assets"), "utf8")).toBe(`app-${SHA}.js\n`);
@@ -470,7 +470,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     const gate = calls("runuser");
     expect(gate).toHaveLength(4);
     for (const call of gate) expect(call).toMatch(new RegExp(`^-u twc-build -- env -i PATH=\\S+ HOME=/var/lib/twc-natasa-build XDG_CACHE_HOME=/var/lib/twc-natasa-build/\\.cache bun `));
-    expect(gate.map((c) => c.replace(/^.* bun /, ""))).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]);
+    expect(gate.map((c) => c.replace(/^.* bun /, ""))).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run lint", "run test", "run build"]);
     // The build user owns the release only while the gate runs; root has it back before the asset list and the group.
     expect(calls("chown")).toEqual([`-R twc-build:twc-build ${release}`, `-R root:root ${release}`]);
     const order = readFileSync(join(SCRIPTS, "twc-natasa-deploy"), "utf8");
@@ -803,8 +803,8 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   });
 
   it.each([
-    ["the install", "install*", ["install --frozen-lockfile --backend=copyfile", "install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build"]],
-    ["the build", "*build", ["install --frozen-lockfile --backend=copyfile", "run typecheck", "run test", "run build", "run build"]],
+    ["the install", "install*", ["install --frozen-lockfile --backend=copyfile", "install --frozen-lockfile --backend=copyfile", "run typecheck", "run lint", "run test", "run build"]],
+    ["the build", "*build", ["install --frozen-lockfile --backend=copyfile", "run typecheck", "run lint", "run test", "run build", "run build"]],
   ])("tries %s once more after a pause, and deploys when the second try works", (_, pattern, steps) => {
     const r = deploy({ bun: failsFirst(pattern, 1) })();
     expect(r.out).toContain("failed; trying once more in 30s");
@@ -825,6 +825,12 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(log("systemctl")).toBe("");
     expect(state("failed-sha")).toBe(SHA);
     expect(go().out).toContain(`skipping failed ${SHA}`);
+  });
+
+  it("stops on a lint failure, as on any other gate step, before the tests (audit O-13b)", () => {
+    expect(deploy({ bun: '[ "$2" = lint ] && exit 1; exit 0' })().status).toBe(1);
+    expect(calls("bun")).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run lint"]);
+    expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed: bun run lint\n");
   });
 
   it("does not run a failing typecheck or test a second time", () => {

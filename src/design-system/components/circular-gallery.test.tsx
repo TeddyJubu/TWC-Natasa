@@ -206,3 +206,17 @@ describe("CircularGalleryEngine identity", () => {
     expect(ogl.state.renderers).toHaveLength(2);
   });
 });
+
+describe("CircularGalleryEngine font", () => {
+  it("still builds when the browser can't load its font, drawing with the fallback", async () => {
+    const fonts = { load: vi.fn(() => Promise.reject(new Error("bad font"))) };
+    Object.defineProperty(document, "fonts", { value: fonts, configurable: true });
+    try {
+      await mount();
+      expect(fonts.load).toHaveBeenCalled();
+      expect(ogl.state.renderers).toHaveLength(1);
+    } finally {
+      Reflect.deleteProperty(document, "fonts");
+    }
+  });
+});

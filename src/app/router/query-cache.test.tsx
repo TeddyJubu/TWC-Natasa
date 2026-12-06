@@ -102,7 +102,7 @@ describe("offline", () => {
     app.router.options.context.queryClient.removeQueries({ queryKey: ["session"] }); // older than its 30 s
     onlineManager.setOnline(false);
     server.handle("sessionFn", () => { throw new TypeError("Failed to fetch"); });
-    await act(() => { void app.router.navigate({ to: "/directory" }); });
+    await act(async () => { void app.router.navigate({ to: "/directory" }); });
     expect(await screen.findByRole("heading", { level: 1, name: "That page didn’t load." })).toBeTruthy();
   });
 
@@ -113,7 +113,7 @@ describe("offline", () => {
     app.router.options.context.queryClient.removeQueries();
     onlineManager.setOnline(false);
     server.handle("sessionFn", () => { throw new TypeError("Failed to fetch"); });
-    await act(() => { void app.router.navigate({ to: "/admin/$section", params: { section: "members" } }); });
+    await act(async () => { void app.router.navigate({ to: "/admin/$section", params: { section: "members" } }); });
     expect(await screen.findByRole("heading", { level: 1, name: "That page didn’t load." })).toBeTruthy();
   });
 
@@ -124,7 +124,7 @@ describe("offline", () => {
     app.router.options.context.queryClient.removeQueries({ queryKey: ["viewer"] });
     onlineManager.setOnline(false);
     server.handle("viewerFn", () => { throw new TypeError("Failed to fetch"); });
-    await act(() => { void app.router.navigate({ to: "/admin/$section", params: { section: "members" } }); });
+    await act(async () => { void app.router.navigate({ to: "/admin/$section", params: { section: "members" } }); });
     expect(await screen.findByRole("heading", { level: 1, name: "Her account" }, { timeout: 5_000 })).toBeTruthy();
     expect(server.count("viewerFn")).toBe(3); // the first page's, then this read and its one retry
   });

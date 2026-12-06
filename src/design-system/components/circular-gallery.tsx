@@ -28,8 +28,9 @@ function autoBind(instance: object): void {
 }
 
 const DEFAULT_FONT = '800 30px "Archivo"';
+/** The font, once the browser has it; a font it can't load is drawn with the fallback rather than not at all. */
 async function resolveFont(font: string): Promise<string> {
-  await document.fonts?.load(font);
+  await document.fonts?.load(font).catch(() => undefined);
   return font;
 }
 
@@ -775,7 +776,7 @@ export const CircularGalleryEngine = React.forwardRef<HTMLDivElement, CircularGa
     const resolvedTextColor = textColor ?? getComputedStyle(containerRef.current).color;
     let app: App | undefined;
     let isMounted = true;
-    resolveFont(font).then(resolvedFont => {
+    void resolveFont(font).then(resolvedFont => {
       if (!isMounted || !containerRef.current) return;
       app = new App(containerRef.current, {
         items: engineItems,

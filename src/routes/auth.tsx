@@ -123,7 +123,7 @@ function AuthPage() {
     let active = true;
     void getAuthClient()
       .then((auth) => auth.getSession())
-      .then(({ data }) => { if (active && data) navigate({ to: "/account" }); }, () => {});
+      .then(({ data }) => { if (active && data) void navigate({ to: "/account" }); }, () => {});
     return () => { active = false; };
   }, [navigate]);
 
@@ -139,7 +139,7 @@ function AuthPage() {
       else if (error) fail(SIGN_IN_FAILED);
       else {
         emitAuthEvent("SIGNED_IN");
-        navigate({ to: "/account" });
+        void navigate({ to: "/account" });
       }
     } else if (mode === "signup") {
       // The emailed link lands on /verified whatever this says (auth.server.ts); kept in step for clarity.

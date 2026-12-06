@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const MiB = 1024 ** 2;
-const typecheck: string = JSON.parse(readFileSync("package.json", "utf8")).scripts.typecheck;
+const scripts: Record<string, string> = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+const typecheck = scripts.typecheck;
 const dropIn = readFileSync("deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf", "utf8");
 /** systemd's sizes: a plain number is bytes, K/M/G/T are powers of 1024. */
 const bytes = (key: string) => {
@@ -23,6 +24,10 @@ describe("the gate's typecheck fits its unit's memory", () => {
       expect(Number(/--max-old-space-size=(\d+)/.exec(run)![1]), run).toBeGreaterThanOrEqual(2048);
     }
     expect(typecheck).not.toMatch(/(^|[^&])&([^&]|$)|\bconcurrently\b|run-p\b/);
+  });
+
+  it("runs lint, type-aware since O-13b, with the same explicit heap, failing on a warning", () => {
+    expect(scripts.lint).toMatch(/^node --max-old-space-size=2048 node_modules\/eslint\/bin\/eslint\.js --max-warnings=0 \.$/);
   });
 
   it("gives the deploy unit room for the largest heap and node's own memory beside it", () => {
