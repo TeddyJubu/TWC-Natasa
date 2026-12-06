@@ -511,7 +511,7 @@ Each line, and how to settle it:
 The two memory budgets are on the server already. A new server gets them, before the units start, with
 `install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa.service.d/90-vps-budget.conf && install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf && systemctl daemon-reload`
 (*undo:* `rm` both and `systemctl daemon-reload`); the order of a whole rebuild is the rebuild runbook's. The apex
-coming-soon page's `index.html` and its Archivo font are listed too; there the server's copy leads, and a change is
+coming-soon site's two pages (`index.html`, `constellations/index.html`) and everything they load are listed too; there the server's copy leads, and a change is
 brought back into `deploy/apex-coming-soon/` (its README).
 
 Not checked: `/etc/systemd/system/service.d/10-vps-default.conf` (the server's default for every service, not this

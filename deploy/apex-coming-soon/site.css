@@ -1,0 +1,184 @@
+/* The design system's light theme (DESIGN.md "Live public site": the canvas's 01 Programme), copied from the app:
+   tokens from src/styles.css (@theme --color-sb-*), primitives from src/app/twc.css, the section frame and constellation
+   bands from src/app/twc-sections.css, the section head from src/app/twc-home.css. Fonts are self-hosted, SIL OFL 1.1
+   (fonts-OFL.txt). Change a value there first, then here. */
+@font-face { font-family: "Archivo"; src: url(archivo-latin-wdth-normal.woff2) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-style: normal; font-display: swap; }
+@font-face { font-family: "Instrument Serif"; src: url(instrument-serif-latin-400-normal.woff2) format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Instrument Serif"; src: url(instrument-serif-latin-400-italic.woff2) format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url(ibm-plex-mono-latin-500-normal.woff2) format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url(ibm-plex-mono-latin-600-normal.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+
+:root {
+  color-scheme: light;
+  --font-sans: "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-plex: "IBM Plex Mono", ui-monospace, monospace;
+  /* Roles */
+  --color-sb-ink: #151414;
+  --color-sb-ground: #f1f4f8;
+  --color-sb-paper: #ffffff;
+  --color-sb-muted: #525a66;
+  --color-sb-cream: #e7ecf2;
+  --color-sb-blue-ink: #1f2bd8;
+  /* Ink on a colour field: the same in both themes (white fails AA on the band colours) */
+  --field-ink: #151414;
+  /* Constellation bands (band-red lightened so ink passes AA) */
+  --color-sb-band-lime: #63d873;
+  --color-sb-band-purple: #a685e2;
+  --color-sb-sky: #4fa6de;
+  --color-sb-band-butter: #f8de6e;
+  --color-sb-band-red: #ec4a43;
+  /* Space, shape, depth, motion */
+  --twc-space-8: 8px; --twc-space-16: 16px; --twc-space-18: 18px; --twc-space-24: 24px;
+  --twc-space-40: 40px; --twc-space-60: 60px; --twc-space-90: 90px;
+  --twc-radius-pill: 999px; --twc-border-hairline: 1px; --twc-border-control: 1.5px;
+  --twc-shadow-band: 0 -6px 14px rgb(0 0 0 / 0.08);
+  --twc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --twc-press-dur: 150ms; --twc-learn-dur: 350ms; --twc-learn-shift: 3px;
+  --twc-gut: 40px;
+}
+@media (max-width: 1100px) { :root { --twc-gut: 20px; } }
+/* Dark: the design system's own dark values (theme.css .dark: canvas #000, surface #121212, ink #fff, muted #c9c9c9).
+   The colour fields keep --field-ink. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-sb-ink: #ffffff;
+  --color-sb-ground: #000000;
+  --color-sb-paper: #121212;
+  --color-sb-muted: #c9c9c9;
+  --color-sb-cream: #1f1f1f;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body { margin: 0; background: var(--color-sb-ground); color: var(--color-sb-ink); font: 400 15px/1.45 var(--font-sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+img, svg { display: block; }
+:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 3px; }
+#main:focus { outline: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.skip { position: fixed; left: 16px; top: -80px; z-index: 50; padding: 12px 20px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); font-weight: 600; text-decoration: none; }
+.skip:focus { top: 16px; outline: 2px solid var(--color-sb-blue-ink); outline-offset: 2px; }
+
+/* ---- Pill (twc-btn) ---- */
+.twc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 11px 22px;
+  border: var(--twc-border-control) solid var(--color-sb-ink); border-radius: var(--twc-radius-pill); cursor: pointer; text-decoration: none; text-align: center;
+  font: 600 14px/1.45 var(--font-sans); background: var(--color-sb-ink); color: var(--color-sb-paper);
+  transition: background-color 200ms var(--twc-ease), color 200ms var(--twc-ease), border-color 200ms var(--twc-ease), scale var(--twc-press-dur) var(--twc-ease); }
+.twc-btn:active { scale: 0.97; }
+.twc-btn .twc-arrow { width: 16px; height: 16px; transition: translate var(--twc-learn-dur) var(--twc-ease); }
+.twc-btn:hover .twc-arrow { translate: var(--twc-learn-shift) 0; }
+.twc-btn--outline { background: transparent; color: var(--color-sb-ink); border-color: currentColor; }
+.twc-btn--outline:hover { background: var(--color-sb-ink); color: var(--color-sb-paper); border-color: var(--color-sb-ink); }
+.twc-btn--sm { min-height: 0; padding: 7px 14px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+@media (min-width: 400px) { .twc-btn { white-space: nowrap; } }
+
+/* ---- Labels and headings ---- */
+.twc-eyebrow { font: 600 12px/16px var(--font-sans); letter-spacing: 0.16em; text-transform: uppercase; color: var(--color-sb-muted); }
+.twc-display { font: 400 clamp(3rem, 7.4vw, 6.4rem)/0.92 var(--font-serif); letter-spacing: -0.025em; margin: 0; }
+.twc-h3 { font: 400 clamp(1.8rem, 3vw, 2.75rem)/1 var(--font-serif); margin: 0; }
+.twc-display i, .twc-h3 i { font-style: italic; }
+.twc-lede { font: 400 17px/1.45 var(--font-sans); color: var(--color-sb-muted); max-width: 52ch; margin: 0; }
+
+/* ---- Header (twc-header, bare: the lockup, then the one Join pill) ---- */
+.twc-header { position: sticky; top: 0; z-index: 40; display: flex; justify-content: space-between; align-items: center; gap: var(--twc-space-24); padding: 18px var(--twc-gut) 16px;
+  background: color-mix(in srgb, var(--color-sb-ground) 82%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.twc-header__lockup { width: auto; height: 81px; }
+/* The lockup is ink on transparent; dark turns it white */
+:root[data-theme="dark"] .twc-header__lockup { filter: invert(1); }
+@media (max-width: 1100px) { .twc-header { position: relative; } .twc-header__lockup { height: 61px; } }
+.cs-tools { display: flex; align-items: center; gap: var(--twc-space-8); }
+/* Round icon controls beside Join: the theme switch and the stars' pause */
+.cs-icon-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: var(--twc-border-control) solid var(--color-sb-ink); border-radius: 50%;
+  background: transparent; color: var(--color-sb-ink); cursor: pointer; transition: background-color 200ms var(--twc-ease), color 200ms var(--twc-ease), scale var(--twc-press-dur) var(--twc-ease); }
+.cs-icon-btn:hover { background: var(--color-sb-ink); color: var(--color-sb-ground); }
+.cs-icon-btn:active { scale: 0.94; }
+.cs-icon-btn svg { width: 18px; height: 18px; }
+.cs-icon-btn[hidden] { display: none; }
+/* Each button shows the icon of what it does next */
+:root[data-theme="dark"] .cs-ic-moon, :root:not([data-theme="dark"]) .cs-ic-sun { display: none; }
+.cs-pause[aria-pressed="true"] .cs-ic-pause, .cs-pause:not([aria-pressed="true"]) .cs-ic-play { display: none; }
+
+/* ---- Galaxy (React Bits Galaxy, ported to plain WebGL2 below): a fixed layer behind everything ---- */
+.cs-galaxy { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
+.twc-header, main, .twc-footer { position: relative; z-index: 1; }
+.twc-header { z-index: 40; }
+
+/* ---- Section frame ---- */
+.twc-sec { border-top: var(--twc-border-hairline) solid var(--color-sb-ink); padding: var(--twc-space-60) var(--twc-gut); }
+.twc-sec--tight { padding-block: var(--twc-space-40); }
+
+/* The hero: "Coming soon." first and biggest, so nobody takes this for the full site; the tagline, words and pills under it */
+.cs-hero { padding-top: var(--twc-space-60); padding-bottom: var(--twc-space-60); }
+.cs-hero .twc-eyebrow { display: block; margin-bottom: var(--twc-space-24); }
+.cs-soon { margin: 0; font: 400 clamp(4.5rem, 16vw, 14rem)/0.86 var(--font-serif); letter-spacing: -0.035em; }
+.cs-soon i, .cs-tagline i { font-style: italic; }
+.cs-hero__row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: var(--twc-space-40); align-items: end; margin-top: var(--twc-space-40); }
+.cs-tagline { margin: 0; max-width: 22ch; font: 400 clamp(1.9rem, 3.6vw, 3.25rem)/1 var(--font-serif); }
+.cs-hero__side { display: flex; flex-direction: column; gap: var(--twc-space-24); }
+.cs-hero__side .twc-lede { color: var(--color-sb-ink); }
+.cs-acts { display: flex; flex-wrap: wrap; gap: var(--twc-space-8); }
+@media (max-width: 1100px) { .cs-hero { padding-top: var(--twc-space-40); } .cs-hero__row { grid-template-columns: 1fr; } }
+
+/* The five constellations (constellations/index.html) as a short list: a colour dot, the name and its neighborhoods, where it stands, one link */
+.cs-list { list-style: none; margin: var(--twc-space-24) 0 0; padding: 0; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
+.cs-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) 190px auto; align-items: center; gap: 6px var(--twc-space-24); padding: 18px 0; border-bottom: var(--twc-border-hairline) solid var(--color-sb-ink); }
+.cs-swatch { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--color-sb-ink); }
+.cs-row__name { margin: 0; font: 800 clamp(26px, 2.6vw, 36px)/1 var(--font-display); font-stretch: 62%; letter-spacing: -0.01em; text-transform: uppercase; }
+.cs-row__hoods { margin: 4px 0 0; font: 400 14px/1.4 var(--font-sans); color: var(--color-sb-muted); }
+.cs-row__st { margin: 0; font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-sb-muted); }
+.cs-row .twc-btn { min-height: 40px; }
+@media (max-width: 640px) {
+  .cs-row { grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; }
+  .cs-swatch { margin-top: 4px; }
+  .cs-row__st { grid-column: 2; grid-row: 2; }
+  .cs-row .twc-btn { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
+}
+.twc-c-band-lime { background: var(--color-sb-band-lime); } .twc-c-band-purple { background: var(--color-sb-band-purple); }
+.twc-c-sky { background: var(--color-sb-sky); } .twc-c-band-butter { background: var(--color-sb-band-butter); }
+.twc-c-band-red { background: var(--color-sb-band-red); }
+
+/* ---- Footer (twc-footer): a giant line over Plex Mono columns, white under a thin ink rule ---- */
+.twc-footer { background: var(--color-sb-paper); color: var(--color-sb-ink); border-top: 1px solid var(--color-sb-ink); padding: var(--twc-space-60) var(--twc-gut) 26px; }
+.twc-footer__big { margin: 0; font: 900 clamp(2.7rem, 7.95vw, 7.65rem)/0.82 var(--font-display); letter-spacing: -0.055em; white-space: nowrap; }
+.twc-footer__cols { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: var(--twc-space-24); margin-top: 70px; font: 400 12.5px/1.6 var(--font-plex); }
+.twc-footer__cols p { margin: 0; }
+.twc-footer__cols .mt-2 { margin-top: 8px; }
+.twc-footer__wm { font: 400 22px/1.1 var(--font-serif); }
+.twc-footer__cols a { color: inherit; text-decoration: none; }
+.twc-footer__cols a:hover, .twc-footer__cols a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 1100px) { .twc-footer__cols { grid-template-columns: 1fr 1fr; } .twc-footer__big { white-space: normal; } }
+@media (max-width: 600px) { .twc-footer__cols { grid-template-columns: 1fr; } }
+
+/* ---- Star trail (the app's ImageTrail): mostly ink, every third a band colour ---- */
+.trail { position: fixed; inset: 0; z-index: 30; pointer-events: none; overflow: hidden; }
+.trail svg { position: absolute; left: 0; top: 0; width: 48px; height: 48px; opacity: 0; will-change: transform, opacity; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .twc-btn, .twc-btn .twc-arrow { transition: none; }
+  .twc-btn:active { scale: none; }
+  .cs-icon-btn { transition: none; }
+  .cs-icon-btn:active { scale: none; }
+}
+
+/* Constellations page: an open constellation's whole row is its form's link (the name is the link; its ::after covers the row) */
+.cs-page-hero { padding-top: var(--twc-space-60); padding-bottom: var(--twc-space-40); }
+.cs-page-hero .twc-eyebrow { display: block; margin-bottom: var(--twc-space-24); }
+.cs-page-title { margin: 0; font: 400 clamp(3.2rem, 9vw, 8rem)/0.9 var(--font-serif); letter-spacing: -0.03em; }
+.cs-page-title i { font-style: italic; }
+.cs-page-hero .twc-lede { margin-top: var(--twc-space-24); color: var(--color-sb-ink); }
+.cs-page-list { border-top: 0; padding-top: 0; }
+.cs-list--page { margin-top: 0; }
+.cs-row { position: relative; }
+.cs-row__link { color: inherit; text-decoration: none; }
+.cs-row__link::after { content: ""; position: absolute; inset: 0; }
+.cs-row__link:focus-visible { outline: none; }
+.cs-row:has(.cs-row__link:focus-visible) { outline: 2px solid var(--color-sb-ink); outline-offset: 2px; }
+.cs-row--open { transition: background-color 200ms var(--twc-ease); }
+.cs-row--open:hover { background: color-mix(in srgb, var(--color-sb-ink) 5%, transparent); }
+.cs-row--open:hover .twc-btn--outline { background: var(--color-sb-ink); color: var(--color-sb-paper); }
+.cs-row--open:hover .twc-arrow { translate: var(--twc-learn-shift) 0; }
+.cs-row__later { margin: 0; font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-sb-muted); text-align: right; }
+@media (max-width: 640px) { .cs-row__later, .cs-row .twc-btn { grid-column: 3; grid-row: 1 / span 2; align-self: center; } }
+@media (prefers-reduced-motion: reduce) { .cs-row--open { transition: none; } .cs-row--open:hover .twc-arrow { translate: none; } }

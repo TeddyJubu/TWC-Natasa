@@ -1267,6 +1267,20 @@ describe("twc-natasa-drift", { timeout: 30_000 }, () => {
     for (const f of [...files("deploy/twc-natasa"), ...files("deploy/eve")]) expect(listed, f).toContain(f);
   });
 
+  it("lists every local file the apex coming-soon pages load, and every file of that folder but its README and Archivo's licence", () => {
+    const site = "deploy/apex-coming-soon";
+    const listed = new Set(manifest.map(([, src, dst]) => `${src} ${dst}`));
+    const sources = ["index.html", "constellations/index.html", "site.css"].map((f) => readFileSync(`${site}/${f}`, "utf8"));
+    const local = sources.flatMap((text) => [...text.matchAll(/(?:href|src)=(?:"([^"#]*)"|'([^'#]*)')|url\(\s*["']?([^"')]+?)["']?\s*\)/g)].map((m) => m[1] ?? m[2] ?? (m[3]!.startsWith("/") ? m[3]! : `/${m[3]}`)))
+      .map((ref) => ref.split("?")[0]!)
+      .filter((ref) => ref.startsWith("/") && !ref.startsWith("//"))
+      .map((ref) => (ref.endsWith("/") ? `${ref}index.html` : ref).slice(1));
+    expect(local).toContain("constellations/index.html");
+    for (const rel of new Set(local)) expect(listed, rel).toContain(`${site}/${rel} /opt/nbwc/site/${rel}`);
+    const files = readdirSync(site, { recursive: true, encoding: "utf8" }).filter((f) => statSync(`${site}/${f}`).isFile() && f !== "README.md" && f !== "archivo-OFL.txt");
+    for (const f of files) expect(listed, f).toContain(`${site}/${f} /opt/nbwc/site/${f}`);
+  });
+
   it("says nothing and emails nobody when every installed file is the repository's", () => {
     installAll();
     const r = drift();
