@@ -20,7 +20,7 @@ type Item = {
   evidence?: string;
 };
 
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dirname, "..");
 const INV = join(ROOT, "migration/inventory");
 const OUT = join(ROOT, "migration/manifest.json");
 const preserve = process.argv.includes("--preserve");
