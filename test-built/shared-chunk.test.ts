@@ -24,7 +24,8 @@ describe("the JavaScript every page loads", () => {
     server = await startBuiltServer();
     const lists = await Promise.all(PAGES.map(async (path) => {
       const response = await fetch(server.origin + path);
-      expect(response.status, path).toBe(200);
+      // This server has no Cal, so /events is drawn in its outage state and answers 503 (audit A-32); its scripts are the same.
+      expect(response.status, path).toBe(path === "/events" ? 503 : 200);
       return scriptsOf(await response.text());
     }));
     const common = [...lists[0]!].filter((asset) => lists.every((list) => list.has(asset)));

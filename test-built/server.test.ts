@@ -105,6 +105,16 @@ describe("the built server", () => {
     expect(await response.text()).toContain("Disallow:");
   });
 
+  // Audit A-32 (task E-6b): this server has no Cal, as in an outage. The event pages are drawn, say so, and answer 503.
+  it.each(["/events", "/events?view=calendar", "/events/supper", "/embed/events", "/book", "/book/coffee"])("%s answers 503 in a Cal outage, with the page's own words, never stored", async (path) => {
+    const response = await request(server, path);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("retry-after")).toBe("60");
+    expect(await response.text()).toMatch(/We couldn’t load (the calendar|this event|the appointments|this appointment) right now/);
+    expectSecurityHeaders(response);
+  });
+
   it("answers an unknown page with a 404 that still carries the headers", async () => {
     const response = await request(server, "/no-such-page");
     expect(response.status).toBe(404);

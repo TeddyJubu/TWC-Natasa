@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { loadedOrUnavailable, loadFailed } from "@/app/loader-outcome";
 import { jsonLdScript, parseSiteUrl } from "@/app/seo";
 import { MonthCalendar } from "@/features/cal/calendar";
 import {
@@ -33,7 +34,7 @@ const listParams = (search: GatheringsSearch): EventsParams =>
  * then either the list's first page or the calendar's month with its neighbours (the grid's outside days) and, for a
  * month with no event of its own, what comes after it (`after`: the answer for `month` under the address's filters).
  */
-export type EventsLoad = { next?: EventPage; page?: EventPage; month?: string; months?: Record<string, EventPage>; after?: EventPage };
+export type EventsLoad = { next?: EventPage; page?: EventPage; month?: string; months?: Record<string, EventPage>; after?: EventPage; failed?: true };
 
 const monthName = (month: string, withYear = false) =>
   new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1, 15))
@@ -42,19 +43,22 @@ const monthName = (month: string, withYear = false) =>
 export const Route = createFileRoute("/events")({
   validateSearch: (raw: Record<string, unknown>): GatheringsSearch => parseGatheringsSearch(raw),
   loaderDeps: ({ search }) => search,
-  // The calendar is public, so it is in the server's HTML. If Cal is down the page still renders and says so.
+  // The calendar is public, so it is in the server's HTML. If Cal is down the page still renders and says so, and the
+  // server answers 503 (audit A-32): the list's first page, or the calendar's own month, is the read that decides it.
   loader: async ({ context, deps }): Promise<EventsLoad> => {
     const q = context.queryClient;
     const soft = <T,>(p: Promise<T>) => p.catch(() => undefined);
     if (deps.view !== "calendar") {
-      const [next, page] = await Promise.all([soft(q.ensureQueryData(calNextQuery(deps.business))), soft(q.ensureQueryData(calEventsQuery(listParams(deps))))]);
-      return { next, page };
+      const [next, page] = await Promise.all([soft(q.ensureQueryData(calNextQuery(deps.business))), loadedOrUnavailable(() => q.ensureQueryData(calEventsQuery(listParams(deps))))]);
+      return loadFailed(page) ? { next, failed: true } : { next, page };
     }
     const next = await soft(q.ensureQueryData(calNextQuery(deps.business)));
     const month = deps.month ?? openingMonth(currentMonth(), next?.events[0]);
-    const loaded = await Promise.all(gridMonths(month).map(async (m) => [m, await soft(q.ensureQueryData(calMonthQuery(m, filtersOf(deps))))] as const));
-    const months = Object.fromEntries(loaded.filter((entry): entry is readonly [string, EventPage] => !!entry[1]));
-    const after = months[month]?.events.length === 0 ? await soft(q.ensureQueryData(calAfterQuery(month, filtersOf(deps)))) : undefined;
+    const read = (m: string) => q.ensureQueryData(calMonthQuery(m, filtersOf(deps)));
+    const loaded = await Promise.all(gridMonths(month).map(async (m) => [m, m === month ? await loadedOrUnavailable(() => read(m)) : await soft(read(m))] as const));
+    const months = Object.fromEntries(loaded.filter((entry): entry is readonly [string, EventPage] => !!entry[1] && !loadFailed(entry[1])));
+    if (!months[month]) return { next, month, months, failed: true };
+    const after = months[month].events.length === 0 ? await soft(q.ensureQueryData(calAfterQuery(month, filtersOf(deps)))) : undefined;
     return { next, month, months, after };
   },
   head: ({ loaderData }) => {
@@ -114,7 +118,8 @@ function GatheringsPage() {
   const events = calendarView ? grid.events : list.data?.pages.flatMap((p) => p.events) ?? [];
   const first = calendarView ? grid.data : list.data?.pages[0];
   const pending = calendarView ? grid.isPending : list.isPending;
-  const error = calendarView ? grid.isError : list.isError;
+  // The loader's failure draws the error at once (the server's HTML too, whatever the query's own state there) until a read brings the page its data.
+  const error = !!loaded?.failed || (calendarView ? grid.isError : list.isError);
   const retry = () => void (calendarView ? grid.refetch() : list.refetch());
   const searching = !!(search.category || search.q);
   // Nothing at all lies ahead (the live calendar's usual state today): there is nothing to search, filter or lay out
