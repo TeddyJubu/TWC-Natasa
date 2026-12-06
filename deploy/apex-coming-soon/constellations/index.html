@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Constellations — The Women’s Collective</title>
+<meta name="description" content="The five constellations of The Women’s Collective. North Brooklyn and Western Queens are open for applications now.">
+<link rel="canonical" href="https://thewomenscollective.club/constellations/">
+
+<meta property="og:type" content="website">
+<meta property="og:title" content="Constellations — The Women’s Collective">
+<meta property="og:description" content="Find your people. Membership applications are open now.">
+<meta property="og:url" content="https://thewomenscollective.club/constellations/">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#f1f4f8">
+<meta name="color-scheme" content="light dark">
+<script>
+/* The theme before first paint: a saved choice, else the device's. Storage can be blocked, so every read is guarded. */
+(function () {
+  var t = null;
+  try { t = localStorage.getItem("twc-theme"); } catch (e) {}
+  if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  document.documentElement.dataset.theme = t;
+})();
+</script>
+
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+
+
+<link rel="stylesheet" href="/site.css?v=20261130">
+</head>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<canvas class="cs-galaxy" aria-hidden="true"></canvas>
+
+<header class="twc-header">
+  <a class="twc-logo" href="/">
+    <img class="twc-header__lockup" src="/the-womens-collective-club-lockup-ink.webp" width="783" height="480" alt="">
+    <span class="sr-only">The Women’s Collective Club, home</span>
+  </a>
+  <div class="cs-tools">
+    <button type="button" class="cs-icon-btn cs-theme" aria-label="Dark mode" aria-pressed="false" title="Dark mode">
+      <svg class="cs-ic-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <svg class="cs-ic-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+    <button type="button" class="cs-icon-btn cs-pause" aria-label="Pause stars" aria-pressed="false" title="Pause stars" hidden>
+      <svg class="cs-ic-pause" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.5 5v14M15.5 5v14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <svg class="cs-ic-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section class="twc-sec cs-page-hero" aria-labelledby="title">
+    <span class="twc-eyebrow">Join the Collective</span>
+    <h1 id="title" class="cs-page-title">Five <i>constellations.</i></h1>
+    <p class="twc-lede">Each neighborhood group is a constellation: coffees, Zooms and happy hours with women who live near you. Choose yours to apply. North Brooklyn and Western Queens are live now; the other three are forming and taking applications.</p>
+  </section>
+
+  <section class="twc-sec twc-sec--tight cs-page-list" aria-label="The constellations">
+    <ul class="cs-list cs-list--page">
+      <li class="cs-row cs-row--open">
+        <span class="cs-swatch twc-c-band-lime" aria-hidden="true"></span>
+        <div><h2 class="cs-row__name"><a class="cs-row__link" href="https://join.thewomenscollective.club/join?area=north-brooklyn">North Brooklyn<span class="sr-only">: apply to join</span></a></h2><p class="cs-row__hoods">Greenpoint · Williamsburg · Bushwick</p></div>
+        <p class="cs-row__st">Live · Founding 50</p>
+        <span class="twc-btn twc-btn--sm twc-btn--outline" aria-hidden="true">Apply <svg class="twc-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </li>
+      <li class="cs-row cs-row--open">
+        <span class="cs-swatch twc-c-band-purple" aria-hidden="true"></span>
+        <div><h2 class="cs-row__name"><a class="cs-row__link" href="https://join.thewomenscollective.club/join?area=queens">Western Queens<span class="sr-only">: apply to join</span></a></h2><p class="cs-row__hoods">Astoria · Long Island City · Hunters Point · Sunnyside · Woodside · Jackson Heights</p></div>
+        <p class="cs-row__st">Live</p>
+        <span class="twc-btn twc-btn--sm twc-btn--outline" aria-hidden="true">Apply <svg class="twc-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </li>
+      <li class="cs-row cs-row--open">
+        <span class="cs-swatch twc-c-sky" aria-hidden="true"></span>
+        <div><h2 class="cs-row__name"><a class="cs-row__link" href="https://join.thewomenscollective.club/join?area=brownstone-brooklyn">Brownstone Brooklyn<span class="sr-only">: apply to join</span></a></h2><p class="cs-row__hoods">Red Hook · Carroll Gardens · Cobble Hill · Boerum Hill · Park Slope</p></div>
+        <p class="cs-row__st">Launching next</p>
+        <span class="twc-btn twc-btn--sm twc-btn--outline" aria-hidden="true">Apply <svg class="twc-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </li>
+      <li class="cs-row cs-row--open">
+        <span class="cs-swatch twc-c-band-butter" aria-hidden="true"></span>
+        <div><h2 class="cs-row__name"><a class="cs-row__link" href="https://join.thewomenscollective.club/join?area=uptown-manhattan">Uptown Manhattan<span class="sr-only">: apply to join</span></a></h2><p class="cs-row__hoods">Lincoln Square · Upper West Side · Central Park West · Carnegie Hill · Upper East Side</p></div>
+        <p class="cs-row__st">Ambassador wanted</p>
+        <span class="twc-btn twc-btn--sm twc-btn--outline" aria-hidden="true">Apply <svg class="twc-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </li>
+      <li class="cs-row cs-row--open">
+        <span class="cs-swatch twc-c-band-red" aria-hidden="true"></span>
+        <div><h2 class="cs-row__name"><a class="cs-row__link" href="https://join.thewomenscollective.club/join?area=downtown-manhattan">Downtown Manhattan<span class="sr-only">: apply to join</span></a></h2><p class="cs-row__hoods">West Village · Greenwich Village · SoHo · Hudson Square · Tribeca</p></div>
+        <p class="cs-row__st">Ambassador wanted</p>
+        <span class="twc-btn twc-btn--sm twc-btn--outline" aria-hidden="true">Apply <svg class="twc-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </li>
+    </ul>
+  </section>
+</main>
+
+
+
+<footer class="twc-footer">
+  <p class="twc-footer__big" aria-hidden="true">find your people.</p>
+  <div class="twc-footer__cols">
+    <div>
+      <p class="twc-footer__wm">The Women’s <i>Collective</i></p>
+      <p class="mt-2">A local-first network of women in business, one neighborhood at a time.</p>
+    </div>
+    <div>
+      <p><a href="/constellations/">Constellations</a></p>
+      <p>North Brooklyn · Western Queens · Brownstone Brooklyn · Uptown Manhattan · Downtown Manhattan</p>
+    </div>
+    <div>
+      <p>Contact</p>
+      <p><a href="mailto:info@thewomenscollective.club">info@thewomenscollective.club</a></p>
+    </div>
+    <div>
+      <p>Small print</p>
+      <p>&copy; The Women’s Collective. The full website is coming soon.</p>
+    </div>
+  </div>
+</footer>
+
+<script src="/site.js?v=20261130"></script>
+</body>
+</html>
