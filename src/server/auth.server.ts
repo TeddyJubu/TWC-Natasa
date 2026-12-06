@@ -2,11 +2,13 @@
 // server functions read the session through src/server/context.server.ts.
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { setSessionCookie } from "better-auth/cookies";
 import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
 import { afterAccountDelete, beforeAccountDelete, hasPassword } from "./account-delete";
 import { getDb, type DB } from "./db";
 import { appUrl, sendEmail } from "./email";
 import { clearFailures, release, reserve } from "./ceilings";
+import { assertStillProven, beforeVerification, confirming } from "./confirm-email";
 import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { claimForAccount } from "@/features/members/claim";
@@ -16,20 +18,19 @@ const env = (name: string) => process.env[name] || undefined;
 
 const verificationText = (url: string) => `Welcome to The Women’s Collective!
 
-Confirm your email address to finish creating your account:
+Confirm your email address to finish creating your account. You’ll be asked for the password you chose:
 ${url}
 
 If you didn’t sign up, you can ignore this email.
 `;
 
-// Every confirmation link lands on /verified, whichever flow sent it (sign-up, an unverified sign-in, a resend):
-// the sign-in call can't carry a callbackURL, since Better Auth would redirect a successful sign-in there too.
-// Better Auth appends ?error=TOKEN_EXPIRED|INVALID_TOKEN|… to it when the link fails.
-function toVerifiedPage(url: string) {
-  const link = new URL(url);
-  link.searchParams.set("callbackURL", "/verified");
-  return link.toString();
-}
+// Every confirmation link, whichever flow sent it (sign-up, an unverified sign-in, a resend), opens /confirm-email,
+// which asks for the password before anything is verified (confirm-email.ts, audit A-09). The token rides in the
+// fragment, which no request, log or Referer carries.
+const confirmPage = (token: string) => `${appUrl()}/confirm-email#token=${encodeURIComponent(token)}`;
+
+/** Better Auth's own context, for the hooks that need its adapter or password check after it is built. */
+type Late = { internalAdapter: { updateUser(id: string, data: { emailVerified: boolean }): Promise<unknown> }; password: { verify(input: { hash: string; password: string }): Promise<boolean> } };
 
 const resetText = (url: string) => `Someone asked to reset the password for your Women’s Collective account.
 
@@ -58,7 +59,11 @@ export function createAuth(db: DB) {
   const base = appUrl();
   const googleId = env("GOOGLE_CLIENT_ID");
   const googleSecret = env("GOOGLE_CLIENT_SECRET");
-  return betterAuth({
+  // Called only from hooks, once `auth` below exists.
+  const context = (): Promise<Late> => auth.$context;
+  // A reset that confirmed her address, by request, so the after-hook can sign her in on its answer.
+  const confirmedByReset = new WeakMap<Request, string>();
+  const auth = betterAuth({
     // Better Auth shares the app's one connection, so it must never hold a transaction across an `await` (it would
     // across a password hash): another request's write would join it and be rolled back with a failed sign-up.
     // Handed the connection itself, the adapter turns transactions on with no way to say no, so it gets the same
@@ -91,8 +96,15 @@ export function createAuth(db: DB) {
       requireEmailVerification: true,
       minPasswordLength: 8,
       revokeSessionsOnPasswordReset: true,
-      // A new password ends a lockout (ceilings.ts): she has just proved the address is hers.
-      onPasswordReset: async ({ user }) => clearFailures(db, "sign-in", user.email),
+      // A new password ends a lockout (ceilings.ts) and confirms the address: the link came to her mailbox, and the
+      // password is now hers, whoever signed up with it ("I don't know it" on /confirm-email, audit A-09).
+      // Such a reset also signs her in (the after-hook), so "I don't know it" needs no third email.
+      onPasswordReset: async ({ user }, request) => {
+        clearFailures(db, "sign-in", user.email);
+        if (user.emailVerified) return;
+        await (await context()).internalAdapter.updateUser(user.id, { emailVerified: true });
+        if (request) confirmedByReset.set(request, user.id);
+      },
       sendResetPassword: async ({ user, url }) => {
         void sendEmail({ to: user.email, subject: "Reset your password", text: resetText(url) });
       },
@@ -102,8 +114,13 @@ export function createAuth(db: DB) {
       sendOnSignIn: true,
       autoSignInAfterVerification: true,
       // Verifying flips user.emailVerified; the user_verified trigger (0001_init.sql) then links applications.
-      sendVerificationEmail: async ({ user, url }) => {
-        void sendEmail({ to: user.email, subject: "Confirm your email", text: verificationText(toVerifiedPage(url)) });
+      sendVerificationEmail: async ({ user, token }) => {
+        void sendEmail({ to: user.email, subject: "Confirm your email", text: verificationText(confirmPage(token)) });
+      },
+      // Only with the account's password (confirm-email.ts); a bare link verifies nothing.
+      beforeEmailVerification: async (user) => {
+        const { password } = await context();
+        await beforeVerification(db, (hash, typed) => password.verify({ hash, password: typed }), user);
       },
     },
     socialProviders: googleId && googleSecret ? { google: { clientId: googleId, clientSecret: googleSecret } } : {},
@@ -126,7 +143,13 @@ export function createAuth(db: DB) {
       user: { create: { before: async (user) => ({ data: { ...user, name: [...(user.name ?? "")].slice(0, NAME_MAX).join("") } }) } },
       // Each sign-in gives a verified account the applications and imported record that reached the database after
       // it was made (audit A-08); the sign-up triggers only see an account being made or verified.
-      session: { create: { after: async (session) => claimAtSignIn(db, session.userId) } },
+      // A confirmation's session is refused if a reset changed the password after it was checked (confirm-email.ts).
+      session: {
+        create: {
+          before: async (session) => assertStillProven(db, session.userId),
+          after: async (session) => claimAtSignIn(db, session.userId),
+        },
+      },
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
@@ -134,6 +157,11 @@ export function createAuth(db: DB) {
         // the ceiling; the after-hook gives the count back unless the answer was a wrong password.
         if (ctx.path === "/sign-in/email" && !reserve(db, "sign-in", signInEmail(ctx.body))) {
           throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many wrong passwords for this account. Please wait 15 minutes, or reset your password." });
+        }
+        // A link sent before /confirm-email existed opens it, with its token; nothing is verified here.
+        if (ctx.path === "/verify-email" && !confirming()) {
+          const token = (ctx.query as { token?: unknown } | undefined)?.token;
+          throw ctx.redirect(confirmPage(typeof token === "string" ? token : ""));
         }
         if (ctx.path !== "/delete-user") return;
         const body = (ctx.body ?? {}) as { password?: unknown; token?: unknown };
@@ -149,9 +177,16 @@ export function createAuth(db: DB) {
       after: createAuthMiddleware(async (ctx) => {
         const returned = ctx.context.returned;
         if (ctx.path === "/sign-in/email" && !(returned instanceof APIError && returned.statusCode === 401)) release(db, "sign-in", signInEmail(ctx.body));
+        const confirmedId = ctx.path === "/reset-password" && ctx.request ? confirmedByReset.get(ctx.request) : undefined;
+        if (confirmedId && !(returned instanceof APIError)) {
+          const session = await ctx.context.internalAdapter.createSession(confirmedId);
+          const user = await ctx.context.internalAdapter.findUserById(confirmedId);
+          if (session && user) await setSessionCookie(ctx, { session, user });
+        }
       }),
     },
   });
+  return auth;
 }
 
 let shared: ReturnType<typeof createAuth> | undefined;

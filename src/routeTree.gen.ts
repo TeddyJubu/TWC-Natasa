@@ -17,6 +17,7 @@ import { Route as BookRouteImport } from './routes/book'
 import { Route as CalendarDoticsRouteImport } from './routes/calendar[.]ics'
 import { Route as ColorsRouteImport } from './routes/colors'
 import { Route as ComponentsRouteImport } from './routes/components'
+import { Route as ConfirmEmailRouteImport } from './routes/confirm-email'
 import { Route as ConstellationsRouteImport } from './routes/constellations'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as EventsRouteImport } from './routes/events'
@@ -44,6 +45,7 @@ import { Route as AuthenticatedFeedRouteImport } from './routes/_authenticated/f
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiApplicationsRouteImport } from './routes/api/applications'
 import { Route as ApiBookRouteImport } from './routes/api/book'
+import { Route as ApiConfirmEmailRouteImport } from './routes/api/confirm-email'
 import { Route as ApiContactRouteImport } from './routes/api/contact'
 import { Route as ApiEveProposalsRouteImport } from './routes/api/eve-proposals'
 import { Route as ApiEveToolsRouteImport } from './routes/api/eve-tools'
@@ -116,6 +118,11 @@ const ColorsRoute = ColorsRouteImport.update({
 const ComponentsRoute = ComponentsRouteImport.update({
   id: '/components',
   path: '/components',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfirmEmailRoute = ConfirmEmailRouteImport.update({
+  id: '/confirm-email',
+  path: '/confirm-email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConstellationsRoute = ConstellationsRouteImport.update({
@@ -251,6 +258,11 @@ const ApiApplicationsRoute = ApiApplicationsRouteImport.update({
 const ApiBookRoute = ApiBookRouteImport.update({
   id: '/api/book',
   path: '/api/book',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiConfirmEmailRoute = ApiConfirmEmailRouteImport.update({
+  id: '/api/confirm-email',
+  path: '/api/confirm-email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiContactRoute = ApiContactRouteImport.update({
@@ -438,6 +450,7 @@ export interface FileRoutesByFullPath {
   '/calendar.ics': typeof CalendarDoticsRoute
   '/colors': typeof ColorsRoute
   '/components': typeof ComponentsRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/constellations': typeof ConstellationsRoute
   '/contact': typeof ContactRoute
   '/events': typeof EventsRoute
@@ -464,6 +477,7 @@ export interface FileRoutesByFullPath {
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
   '/api/book': typeof ApiBookRoute
+  '/api/confirm-email': typeof ApiConfirmEmailRoute
   '/api/contact': typeof ApiContactRoute
   '/api/eve-proposals': typeof ApiEveProposalsRoute
   '/api/eve-tools': typeof ApiEveToolsRoute
@@ -507,6 +521,7 @@ export interface FileRoutesByTo {
   '/calendar.ics': typeof CalendarDoticsRoute
   '/colors': typeof ColorsRoute
   '/components': typeof ComponentsRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/constellations': typeof ConstellationsRoute
   '/contact': typeof ContactRoute
   '/events': typeof EventsRoute
@@ -533,6 +548,7 @@ export interface FileRoutesByTo {
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
   '/api/book': typeof ApiBookRoute
+  '/api/confirm-email': typeof ApiConfirmEmailRoute
   '/api/contact': typeof ApiContactRoute
   '/api/eve-proposals': typeof ApiEveProposalsRoute
   '/api/eve-tools': typeof ApiEveToolsRoute
@@ -578,6 +594,7 @@ export interface FileRoutesById {
   '/calendar.ics': typeof CalendarDoticsRoute
   '/colors': typeof ColorsRoute
   '/components': typeof ComponentsRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/constellations': typeof ConstellationsRoute
   '/contact': typeof ContactRoute
   '/events': typeof EventsRoute
@@ -605,6 +622,7 @@ export interface FileRoutesById {
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
   '/api/book': typeof ApiBookRoute
+  '/api/confirm-email': typeof ApiConfirmEmailRoute
   '/api/contact': typeof ApiContactRoute
   '/api/eve-proposals': typeof ApiEveProposalsRoute
   '/api/eve-tools': typeof ApiEveToolsRoute
@@ -650,6 +668,7 @@ export interface FileRouteTypes {
     | '/calendar.ics'
     | '/colors'
     | '/components'
+    | '/confirm-email'
     | '/constellations'
     | '/contact'
     | '/events'
@@ -676,6 +695,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/api/applications'
     | '/api/book'
+    | '/api/confirm-email'
     | '/api/contact'
     | '/api/eve-proposals'
     | '/api/eve-tools'
@@ -719,6 +739,7 @@ export interface FileRouteTypes {
     | '/calendar.ics'
     | '/colors'
     | '/components'
+    | '/confirm-email'
     | '/constellations'
     | '/contact'
     | '/events'
@@ -745,6 +766,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/api/applications'
     | '/api/book'
+    | '/api/confirm-email'
     | '/api/contact'
     | '/api/eve-proposals'
     | '/api/eve-tools'
@@ -789,6 +811,7 @@ export interface FileRouteTypes {
     | '/calendar.ics'
     | '/colors'
     | '/components'
+    | '/confirm-email'
     | '/constellations'
     | '/contact'
     | '/events'
@@ -816,6 +839,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/api/applications'
     | '/api/book'
+    | '/api/confirm-email'
     | '/api/contact'
     | '/api/eve-proposals'
     | '/api/eve-tools'
@@ -861,6 +885,7 @@ export interface RootRouteChildren {
   CalendarDoticsRoute: typeof CalendarDoticsRoute
   ColorsRoute: typeof ColorsRoute
   ComponentsRoute: typeof ComponentsRoute
+  ConfirmEmailRoute: typeof ConfirmEmailRoute
   ConstellationsRoute: typeof ConstellationsRoute
   ContactRoute: typeof ContactRoute
   EventsRoute: typeof EventsRoute
@@ -883,6 +908,7 @@ export interface RootRouteChildren {
   ApiSplatRoute: typeof ApiSplatRoute
   ApiApplicationsRoute: typeof ApiApplicationsRoute
   ApiBookRoute: typeof ApiBookRoute
+  ApiConfirmEmailRoute: typeof ApiConfirmEmailRoute
   ApiContactRoute: typeof ApiContactRoute
   ApiEveProposalsRoute: typeof ApiEveProposalsRoute
   ApiEveToolsRoute: typeof ApiEveToolsRoute
@@ -969,6 +995,13 @@ declare module '@tanstack/react-router' {
       path: '/components'
       fullPath: '/components'
       preLoaderRoute: typeof ComponentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confirm-email': {
+      id: '/confirm-email'
+      path: '/confirm-email'
+      fullPath: '/confirm-email'
+      preLoaderRoute: typeof ConfirmEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/constellations': {
@@ -1158,6 +1191,13 @@ declare module '@tanstack/react-router' {
       path: '/api/book'
       fullPath: '/api/book'
       preLoaderRoute: typeof ApiBookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/confirm-email': {
+      id: '/api/confirm-email'
+      path: '/api/confirm-email'
+      fullPath: '/api/confirm-email'
+      preLoaderRoute: typeof ApiConfirmEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/contact': {
@@ -1457,6 +1497,7 @@ const rootRouteChildren: RootRouteChildren = {
   CalendarDoticsRoute: CalendarDoticsRoute,
   ColorsRoute: ColorsRoute,
   ComponentsRoute: ComponentsRoute,
+  ConfirmEmailRoute: ConfirmEmailRoute,
   ConstellationsRoute: ConstellationsRoute,
   ContactRoute: ContactRoute,
   EventsRoute: EventsRoute,
@@ -1479,6 +1520,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSplatRoute: ApiSplatRoute,
   ApiApplicationsRoute: ApiApplicationsRoute,
   ApiBookRoute: ApiBookRoute,
+  ApiConfirmEmailRoute: ApiConfirmEmailRoute,
   ApiContactRoute: ApiContactRoute,
   ApiEveProposalsRoute: ApiEveProposalsRoute,
   ApiEveToolsRoute: ApiEveToolsRoute,

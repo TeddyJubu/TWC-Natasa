@@ -3,10 +3,10 @@
 // other page, API, upload and server function still needs the PIN. No imports: vite.config.ts reads PUBLIC_FNS too.
 
 /** Form pages and sign-in, matched exactly; `/f/<slug>` and `/f/<slug>/thanks` by prefix. */
-export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/review", "/contact", "/partnerships", "/spotlight", "/auth", "/reset-password", "/verified"]);
+export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/review", "/contact", "/partnerships", "/spotlight", "/auth", "/reset-password", "/verified", "/confirm-email"]);
 /** The body-taking routes those pages post to; `/api/forms/<slug>` and Better Auth's `/api/auth/*` by prefix. */
 // `/api/eve-tools` is the Eve service on this machine, which has no PIN cookie; every call needs its signed admin token.
-export const OPEN_APIS = new Set(["/api/applications", "/api/contact", "/api/partnerships", "/api/review", "/api/spotlight", "/api/eve-tools"]);
+export const OPEN_APIS = new Set(["/api/applications", "/api/confirm-email", "/api/contact", "/api/partnerships", "/api/review", "/api/spotlight", "/api/eve-tools"]);
 // `/api/calendar/<token>.ics` is the members' private calendar feed: calendar apps send no cookie, and the token in the
 // path is the credential, checked on every request (src/features/calendar-feed/).
 const OPEN_PREFIXES = ["/f/", "/api/forms/", "/api/auth/", "/api/calendar/", "/assets/"];
