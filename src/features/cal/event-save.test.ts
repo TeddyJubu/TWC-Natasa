@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
+import { runOutbox } from "@/server/outbox";
 import { adminEvent, adminEvents, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
 import { EVENT_CHANGED } from "./types";
 
@@ -28,7 +29,8 @@ let patchStatus: number;
 let patchGate: Promise<void> | null;
 const ctx = () => ({ db, actor: { id: ADMIN, email: "a@x.test" } });
 const row = () => db.prepare("select version, members_only from event_settings where event_uid = 'e1'").get();
-const settled = () => new Promise((r) => setTimeout(r, 0));
+// The event mails are outbox rows (task E-15a): one run of its worker sends them, through the mocked sendEmail.
+const settled = () => runOutbox(db);
 
 beforeEach(() => {
   send.mockReset().mockResolvedValue({ sent: true });

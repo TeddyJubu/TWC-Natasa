@@ -3,15 +3,16 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { CalAccounts, clientFromEnv, type CalClient } from "@teddyjubu/cal-agent-tools";
 import type { Ctx } from "@/server/context.server";
-import type { DB } from "@/server/db";
+import { tx, type DB } from "@/server/db";
 import { coverPath } from "@/server/covers";
 import { appUrl } from "@/server/email";
 import { isAdmin, isMember, requireAdmin, requireMember } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
+import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
-import { cancelledMail, changedFacts, changedMail, cleanNote, sendAll, uniqueRecipients, type Recipient } from "./event-mail.server";
+import { cancelledMail, changedFacts, changedMail, cleanNote, uniqueRecipients, type Recipient } from "./event-mail.server";
 import { claimVersion, draftUids, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setDraft, setMembersOnly, setOutsideRsvp, settledUids } from "./event-settings.server";
 import { isOnline, publicLocation } from "./event-state";
 import { monthKey } from "./time";
@@ -581,6 +582,7 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   });
   invalidate(acc);
   if (status === "GOING") leaveWaitlist(db, uid, who.email);
+  if (status === "NOT_GOING") withdrawn(db, uid, who.email);
   await alertOpenSpot(db, acc, uid);
 }
 
@@ -766,6 +768,43 @@ async function peopleOn(db: DB, acc: Account, uid: string): Promise<{ people: Re
 }
 const nobody = { people: [] as Recipient[], answered: new Set<string>() };
 
+/** Why a change that would email people stops before anything is written: who they are couldn't be read (audit A-06). */
+const RECIPIENTS_UNREAD = "We couldn’t read who’s on this event to tell them, so nothing was changed. Please try again in a moment.";
+/** peopleOn for a change about to be made: a failed read refuses the change, never sends it to nobody. */
+async function peopleToTell(db: DB, acc: Account, uid: string) {
+  try {
+    return await peopleOn(db, acc, uid);
+  } catch (error) {
+    console.error("[cal] recipients unread:", error instanceof CalError ? error.status : "unknown");
+    throw new CalError(RECIPIENTS_UNREAD, 503, "UNAVAILABLE");
+  }
+}
+
+/**
+ * What a move's mails are stored under in the outbox (migration 0036), so a cancel, a later move or a withdrawal can
+ * retire them. A cancel's mails carry none: nothing that comes after a cancel takes its notice back.
+ */
+const moveTopic = (uid: string) => `event:${uid}`;
+
+/**
+ * The mails for one change, stored in the outbox in one transaction (audit section 4.4); the worker sends them. With a
+ * topic, each replaces any unsent mail under it to the same person: the newest details are the ones she gets.
+ */
+function enqueueAll(db: DB, mails: { to: string; subject: string; text: string }[], topic?: string): number {
+  return tx(db, () => {
+    for (const mail of mails) {
+      if (topic) retireEmails(db, topic, mail.to);
+      enqueueEmail(db, { ...mail, topic });
+    }
+    return mails.length;
+  });
+}
+
+/** She said she can't go: an event mail still waiting for her (which may hold the call's link) is never sent. */
+function withdrawn(db: DB, uid: string, email: string) {
+  retireEmails(db, moveTopic(uid), email);
+}
+
 /** A change's fields laid over the event as stored: what was sent changes, everything else stays. */
 const laidOver = (stored: AdminCalEvent, event: Record<string, unknown>) =>
   ({ ...storedFields(stored), ...Object.fromEntries(Object.entries(event).filter(([, value]) => value !== undefined)) });
@@ -804,10 +843,12 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   const draft = visibility === "draft";
   if (members && acc.name !== account().name) throw new CalError(OWN_CALENDAR_ONLY, 400, "BAD_REQUEST");
   const body = { ...fields, hidden: visibility !== "public" };
-  // Eve's Confirm: the people counted for the card the admin agreed to are the most this save emails.
+  // Who a move must tell, read before anything is written: if it can't be read, the change is refused (audit A-06), and
+  // it is who is told if the read after the write fails. Eve's Confirm: these are the most the save emails.
+  const toTell = uid && before && moves(before, change) && !draft ? await peopleToTell(db, acc, uid) : nobody;
   let counted: Awaited<ReturnType<typeof peopleOn>> | undefined;
   if (agreed && uid && before && stored) {
-    counted = moves(before, change) && !draft ? await peopleOn(db, acc, uid) : nobody;
+    counted = toTell;
     agreed({ before: stored, after: change, current: eventVersion(db, uid) === input.version, emailed: counted.people.length });
   }
   // Taken before anything is written, here or in Cal: of two saves made from the same copy, the second stops here.
@@ -838,14 +879,14 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   const moved = counted ? counted.people.length > 0 : changedFacts(before ?? readBack, current);
   // A draft is no one's business but the admins': its new time or place, or a call's link, goes to nobody (A-39).
   if (before && !draft && before.status === "SCHEDULED" && current.status === "SCHEDULED" && !isPast(before) && moved) {
-    const fresh = await peopleOn(db, acc, current.uid).catch(() => counted ?? nobody);
     // Read again after the write, so nobody who withdrew meanwhile gets the call link; never anyone the card didn't count.
+    // If that read fails, the people read before are told without the link: whether each still comes isn't known.
+    const fresh = await peopleOn(db, acc, current.uid).catch(() => ({ people: toTell.people, answered: new Set<string>() }));
     const agreedTo = counted && new Set(counted.people.map((p) => p.email.trim().toLowerCase()));
     const people = agreedTo ? fresh.people.filter((p) => agreedTo.has(p.email.trim().toLowerCase())) : fresh.people;
     const { answered } = fresh;
     const forWaiting = <T extends { location: string | null }>(facts: T): T => ({ ...facts, location: publicLocation(facts.location) });
-    sendAll(people.map((p) => (answered.has(p.email) ? changedMail(before, current, p) : changedMail(forWaiting(before), forWaiting(current), p))), "event change");
-    notified = people.length;
+    notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(before, current, p) : changedMail(forWaiting(before), forWaiting(current), p))), moveTopic(current.uid));
   }
   if (uid) await alertOpenSpot(db, acc, uid);
   return { ...after, notified, waiting: waitingCount(db, after.uid) };
@@ -894,14 +935,21 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   const note = cleanNote(isObject(input) ? input.note : undefined);
   const acc = account(businessOf(input));
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-  const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleOn(db, acc, uid).catch(() => nobody) : nobody;
+  // Who to tell is read first: a cancel that couldn't tell anyone is refused, never sent to nobody (audit A-06).
+  const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody;
   agreed?.({ event: toAdminEvent(db, acc.name)(event), emailed: people.length, past: isPast(event) });
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} });
   invalidate(acc);
-  db.prepare("delete from event_waitlist where event_uid = ?").run(uid);
-  db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
-  sendAll(people.map((p) => cancelledMail(event, p, note)), "event cancel");
-  return { notified: people.length };
+  // The waitlist goes with the cancel, and the mails to everyone on it are stored in the same transaction, in place of
+  // any move mail not yet sent (a move's details must never follow its cancel). The cancel's own mails carry no topic,
+  // so neither a repeat cancel nor a guest's Can't go takes them back.
+  const notified = tx(db, () => {
+    db.prepare("delete from event_waitlist where event_uid = ?").run(uid);
+    db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
+    retireEmails(db, moveTopic(uid));
+    return enqueueAll(db, people.map((p) => cancelledMail(event, p, note)));
+  });
+  return { notified };
 }
 
 /** What a change to an event would do, for Eve's confirm card: saveAdminEvent's own reading of it, with nothing written. */
@@ -946,6 +994,7 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body });
   invalidate(acc);
   if (body.status === "GOING") leaveWaitlist(db, uid, body.email);
+  if (body.status === "NOT_GOING") withdrawn(db, uid, body.email);
   await alertOpenSpot(db, acc, uid);
 }
 
@@ -1239,6 +1288,8 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     const result = await sendRsvp(uid, input, ip, businessOf(input));
     // A seat after all: her waiting place is no longer needed.
     if (result.status === "GOING" && isObject(input) && typeof input.email === "string") leaveWaitlist(db, uidOf(uid), input.email);
+    // Can't go: an event mail still waiting for her, with the call's link in it, is never sent.
+    if (result.status === "NOT_GOING" && isObject(input) && typeof input.email === "string") withdrawn(db, uidOf(uid), input.email);
     await alertOpenSpot(db, account(businessOf(input)), uidOf(uid));
     return { ...result, ...(await callLink(account(businessOf(input)), uidOf(uid), result.status)) };
   });
