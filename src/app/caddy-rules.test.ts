@@ -65,3 +65,27 @@ describe("the Cal host closes Cal's own event pages and community-events API", (
     expect(readme).toMatch(/`CAL_WEB_PRIVATE_URL` must stay\s+set/);
   });
 });
+
+describe("the site blocks as the server has them (README \"Drift check\" compares the server's with these)", () => {
+  /** Whether `rule`'s lines appear in `block` one after another, in order. */
+  const inside = (rule: string[], block: string[]) => block.some((_, i) => rule.every((line, j) => block[i + j] === line));
+  const block = (host: string) => read(`${host}.caddy`).split("\n").filter((line) => line.trim() && !line.trimStart().startsWith("#"));
+
+  for (const [host, rule] of [
+    ["new.thewomenscollective.club", "app-cloudflare-only.caddy"],
+    ["cal.thewomenscollective.club", "cal-host-closed-paths.caddy"],
+  ]) {
+    it(`${host}: one whole block, opened by its host and closed by a lone brace, holding ${rule}`, () => {
+      const text = read(`${host}.caddy`);
+      expect(text.startsWith(`${host} {\n`)).toBe(true);
+      expect(text.endsWith("\n}\n")).toBe(true);
+      expect(text.split("\n").filter((line) => line === "}")).toHaveLength(1);
+      expect(inside(lines(read(rule)), block(host)), rule).toBe(true);
+    });
+  }
+
+  it("sends the app to its bridge address and Cal's web and API to theirs", () => {
+    expect(block("new.thewomenscollective.club")).toContain("\treverse_proxy 172.18.0.1:8788");
+    expect(block("cal.thewomenscollective.club")).toEqual(expect.arrayContaining(["\t\treverse_proxy 172.18.0.1:3181", "\t\treverse_proxy 172.18.0.1:3180"]));
+  });
+});

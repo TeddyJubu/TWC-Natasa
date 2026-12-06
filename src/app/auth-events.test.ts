@@ -37,14 +37,13 @@ describe("handleAuthEvent", () => {
 });
 
 describe("signing out and members-only events", () => {
-  it("drops every list and event page that could hold one, and keeps the public list", () => {
+  it("drops every list and event page that could hold one, and the public list too: the whole cache goes (A-72)", () => {
     const client = new QueryClient();
     const keys = [["cal", "member-events", {}], ["cal", "event", "inner", null], ["cal", "admin", "events", {}], ["events"], ["rsvps", "u1"]];
     for (const key of keys) client.setQueryData(key, { secret: true });
     client.setQueryData(["cal", "events", {}], { events: [] });
     handleAuthEvent("SIGNED_OUT", client, () => undefined);
-    for (const key of keys) expect(client.getQueryData(key), key.join("/")).toBeUndefined();
-    expect(client.getQueryData(["cal", "events", {}])).toEqual({ events: [] });
+    for (const key of [...keys, ["cal", "events", {}]]) expect(client.getQueryData(key), key.join("/")).toBeUndefined();
   });
   it("reruns the page's loader only after the caches are clear, so it can't read an old answer", () => {
     const client = new QueryClient();

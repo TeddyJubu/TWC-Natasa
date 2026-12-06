@@ -54,9 +54,10 @@ function flagDuplicates<A extends Parameters<typeof duplicatesOf>[0][number]>(db
 
 export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   requireAdmin(db, actor);
-  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate"> & { answers: string })[];
+  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate"> & { answers: string; idempotency_key?: string | null })[];
   const duplicates = flagDuplicates(db, rows);
-  return sortApplications(rows.map((row) => ({
+  // The applicant's idempotency key (0033) is hers to replay a send with; it never leaves the server.
+  return sortApplications(rows.map(({ idempotency_key: _key, ...row }) => ({
     ...row, answers: JSON.parse(row.answers) as { [key: string]: Json }, duplicate: duplicates.get(row.id) ?? null,
   })));
 }

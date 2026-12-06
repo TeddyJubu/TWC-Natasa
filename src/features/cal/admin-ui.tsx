@@ -71,8 +71,9 @@ export function PublicLinkCopy({ slug, title }: { slug: string; title?: string }
   return <><button type="button" className={cn(secondaryButton, "whitespace-nowrap")} aria-label={title ? `Copy link to ${title}` : undefined} onClick={() => void copy()}>Copy link</button>{toastNode}</>;
 }
 
-const VISIBILITY_LABEL: Record<EventVisibility, string> = { link: "Link only", members: "Members only", public: "Public" };
+const VISIBILITY_LABEL: Record<EventVisibility, string> = { draft: "Draft", link: "Link only", members: "Members only", public: "Public" };
 const VISIBILITY_HINT: Record<EventVisibility, string> = {
+  draft: "Not published. Only admins can open it, even with the link.",
   link: "Off the calendar and out of search. Anyone with the link can open it.",
   members: "Approved members see it when signed in. Nobody else can open it, even with the link.",
   public: "On the calendar, for everyone.",
@@ -212,7 +213,7 @@ function editorFields(event?: AdminCalEvent, template?: AdminCalEvent) {
     coverImageUrl: source?.coverImageUrl ?? "", location: source?.location ?? "", timeZone: zone, ...times,
     capacity: source?.capacity === null || source?.capacity === undefined ? "" : String(source.capacity),
     // A new event (or copy) is a draft until it is published.
-    visibility: event?.visibility ?? ("link" as EventVisibility), showAttendees: source?.showAttendees ?? true,
+    visibility: event?.visibility ?? ("draft" as EventVisibility), showAttendees: source?.showAttendees ?? true,
     // A copy is a new event: its RSVP page elsewhere isn't this one's.
     rsvpPlace: (event?.rsvp?.place ?? "site") as RsvpPlace | "site", rsvpUrl: event?.rsvp?.url ?? "", lumaId: event?.rsvp?.lumaId ?? "",
   };
@@ -222,7 +223,7 @@ const DETAILS = ["title", "slug", "description", "category", "coverImageUrl", "s
 const sameDetails = (a: AdminCalEvent, b: AdminCalEvent) => DETAILS.every((key) => a[key] === b[key]);
 
 /**
- * Create, edit or duplicate an event. A new event starts as Link only (a draft) until an admin
+ * Create, edit or duplicate an event. A new event starts as a Draft, which only admins can open, until an admin
  * publishes it; a duplicate (`template`) takes everything but the web address, a week on from the original.
  * A change is sent with the version of the copy its fields came from (`base`), so one made from an older copy is
  * refused; when the event's details move on under the form, it says so and offers the latest instead of saving over them.
@@ -370,7 +371,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       )}
       {save.isError && !moved && <p role="alert" className="twc-error">{messageOf(save.error)}</p>}
       {/* In its own box: a Card's rows take the side padding off a form's direct children, the pill's included. */}
-      <div><button type="submit" className={mainButton} disabled={save.isPending || moved}>{save.isPending ? "Saving…" : event ? "Save changes" : d.visibility === "link" ? "Save draft" : "Create and publish"}</button></div>
+      <div><button type="submit" className={mainButton} disabled={save.isPending || moved}>{save.isPending ? "Saving…" : event ? "Save changes" : d.visibility === "draft" ? "Save draft" : "Create and publish"}</button></div>
       {toastNode}
     </form>
   );
@@ -421,7 +422,7 @@ function CoverUpload({ onUploaded }: { onUploaded: (url: string) => void }) {
   );
 }
 
-/** A Link only, scheduled event is a draft: this says so above the editor and publishes it in one press. */
+/** A scheduled draft says so above the editor and publishes it in one press. */
 export function PublishBar({ event, business }: { event: AdminCalEvent; business?: string }) {
   const queryClient = useQueryClient();
   const publish = useMutation({
@@ -429,10 +430,10 @@ export function PublishBar({ event, business }: { event: AdminCalEvent; business
     mutationFn: (visibility: EventVisibility) => saveCalEventFn({ data: { uid: event.uid, version: event.version, event: { visibility }, ...(business ? { business } : {}) } }),
     onSettled: () => invalidateCal(queryClient),
   });
-  if (event.visibility !== "link" || event.status === "CANCELLED") return null;
+  if (event.visibility !== "draft" || event.status === "CANCELLED") return null;
   return (
     <div role="status" className="flex flex-wrap items-center justify-between gap-3 border border-ink bg-app-pending px-4 py-3 text-ink">
-      <p className="text-sm"><strong>Not published.</strong> It isn’t on the calendar or in search; only people with its link can open it.</p>
+      <p className="text-sm"><strong>Not published.</strong> It isn’t on the calendar or in search, and only admins can open it.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={secondaryButton} disabled={publish.isPending} onClick={() => publish.mutate("members")}>Publish to members only</button>
         <button type="button" className={mainButton} disabled={publish.isPending} onClick={() => publish.mutate("public")}>{publish.isPending ? "Publishing…" : "Publish"}</button>
