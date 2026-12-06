@@ -148,7 +148,7 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 
 `src/app/secrets.test.ts` fails the test suite if a tracked file assigns a value to `BETTER_AUTH_SECRET`,
 `CF_EMAIL_API_TOKEN` or `GOOGLE_CLIENT_SECRET`, or if `.env` holds anything but `VITE_` values.
-`src/app/sitemap.test.ts` keeps `public/sitemap.xml` in step with the canonical list in `src/app/seo.ts`.
+`/sitemap.xml` is a server route (`src/routes/sitemap[.]xml.ts`, built by `src/server/sitemap.ts`) at run time on `APP_URL`; `src/app/sitemap.test.ts` keeps it in step with the canonical list in `src/app/seo.ts`.
 
 ## Scripts
 
