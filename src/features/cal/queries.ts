@@ -5,6 +5,7 @@ import {
   adminBusinessesFn, adminCalBookingsFn, adminCalEventFn, adminCalEventsFn, adminCalEventTypesFn, adminCalRsvpsFn, adminCalWaitlistFn, calBookingFn,
   calEventFn, calEventsFn, calEventTypeFn, calEventTypesFn, calSlotsFn, memberCalEventsFn, memberEventRsvpFn,
 } from "./fns";
+import { postApi } from "@/app/api";
 import { shiftMonth } from "./time";
 import type { BookingStatusFilter, EventList, EventTab, RsvpInput, RsvpResult, RsvpStatus } from "./types";
 
@@ -121,28 +122,8 @@ export function invalidateCal(queryClient: QueryClient) {
   ]);
 }
 
-/** A refused post: the server's message plus Cal's code. `NETWORK` means it never got an answer. */
-export class CalRequestError extends Error {
-  readonly code: string;
-  readonly status: number;
-  constructor(message: string, code: string, status: number) {
-    super(message);
-    this.code = code;
-    this.status = status;
-  }
-}
-
-export async function postCal<T>(path: string, body: object): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(path, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
-  } catch {
-    throw new CalRequestError("We couldn’t reach the server. Check your connection and try again.", "NETWORK", 0);
-  }
-  const data = (await response.json().catch(() => undefined)) as { error?: string; code?: string } | undefined;
-  if (!response.ok) throw new CalRequestError(data?.error || "Something went wrong. Please try again.", data?.code ?? "UNAVAILABLE", response.status);
-  return data as T;
-}
+/** Cal's posts throw the app's one client error, a `Refusal` with Cal's code; `NETWORK` means no answer (`postApi`). */
+export const postCal = <T>(path: string, body: object): Promise<T> => postApi<T>(path, body);
 
 export const sendRsvp = (eventUid: string, input: RsvpInput & { business?: string }) =>
   postCal<RsvpResult>(`/api/gatherings/${encodeURIComponent(eventUid)}/rsvp`, input);
