@@ -607,13 +607,13 @@ describe("access rules (ported from the RLS checks)", () => {
   it("admin reaches Cal (the control for the refusals above)", () => reachesCal(() => adminEvents(as(A), {})));
   // ---------- Inbox (0002): anyone writes through the two forms; only admins read or archive ----------
   const inboxed = (email: string) => get<{ status: string } | undefined>("select status from inbox_messages where email = ?", email);
-  it("anon can send a contact message and a partnership inquiry", async () => {
-    await receiveMessage(anon(), "contact", { name: "Vi", email: "vi@x.test", topic: "Press", message: "Hi", consent: true });
-    await receiveMessage(anon(), "partnership", { name: "Jo", email: "jo@x.test", business: "Jo’s Bakery", collaboration_type: "host", message: "Hi", consent: true });
+  it("anon can send a contact message and a partnership inquiry", () => {
+    receiveMessage(anon(), "contact", { name: "Vi", email: "vi@x.test", topic: "Press", message: "Hi", consent: true });
+    receiveMessage(anon(), "partnership", { name: "Jo", email: "jo@x.test", business: "Jo’s Bakery", collaboration_type: "host", message: "Hi", consent: true });
     expect([inboxed("vi@x.test")?.status, inboxed("jo@x.test")?.status]).toEqual(["new", "new"]);
   });
-  it("a sender cannot set a message's status or kind", async () => {
-    await receiveMessage(anon(), "contact", { name: "Sly", email: "sly@x.test", topic: "Press", message: "Hi", consent: true, status: "archived", kind: "partnership" });
+  it("a sender cannot set a message's status or kind", () => {
+    receiveMessage(anon(), "contact", { name: "Sly", email: "sly@x.test", topic: "Press", message: "Hi", consent: true, status: "archived", kind: "partnership" });
     expect(get<{ status: string; kind: string }>("select status, kind from inbox_messages where email = 'sly@x.test'")).toEqual({ status: "new", kind: "contact" });
   });
   it.each([["anon", null], ["pending member", C], ["approved member", B]])("%s cannot read or archive the inbox", (_who, who) => {
