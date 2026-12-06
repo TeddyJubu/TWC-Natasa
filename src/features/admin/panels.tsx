@@ -6,7 +6,7 @@ import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useQuery, type UseMutationResult } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn, constellationLogoSrcSet, initials, SelectControl } from "@/index";
-import { fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { dangerButton, fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, InlineError, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { Icon } from "@/app/layout/icons";
 import { sectionItem, type AdminSection } from "@/app/layout/shell-nav";
@@ -24,6 +24,7 @@ import {
   useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
+import { useRemoveImportedMember } from "./mutations";
 import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
 import { useWaiting } from "./waiting";
@@ -781,8 +782,28 @@ function ImportedRow({ member }: { member: ImportedMember }) {
       <td className={cell}>No</td>
       <td className={cn(cell, "twc-index whitespace-nowrap")}>—</td>
       <td className={cn(cell, "break-all")}>{member.email}</td>
-      <td className={cn(cell, meta)}>Approved automatically when they sign up with this email.</td>
+      <td className={cell}>
+        <p className={meta}>Approved automatically when they sign up with this email.</p>
+        <RemoveImported id={member.id} name={member.full_name || "Unnamed member"} />
+      </td>
     </tr>
+  );
+}
+
+/** Removing an imported record nobody has claimed (audit A-28): confirmed, then it and its imported Spotlight answers go. */
+function RemoveImported({ id, name }: { id: string; name: string }) {
+  const remove = useRemoveImportedMember();
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      <div>
+        <button type="button" className={dangerButton} disabled={remove.isPending} aria-label={`Remove ${name}’s imported record`}
+          onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and any Spotlight answers imported with it are deleted, and signing up with this email will no longer approve her.`, "Remove record", true)
+            .then((yes) => { if (yes) remove.mutate(id); })}>
+          Remove
+        </button>
+      </div>
+      <MutationError mutation={remove} />
+    </div>
   );
 }
 
