@@ -614,7 +614,7 @@ https://cal.thewomenscollective.club/events` prints 404, and a POST to `/api/com
 | `/embed/events` | A bare list for framing. Same-site only until a partner origin is added to `frame-ancestors`. |
 | `/book`, `/book/<type>` | Pick a time and book. |
 | `/booking/<uid>?seat=` | The attendee's private manage link: reschedule, cancel, add guests. Never server-rendered, always `noindex`. |
-| `/admin/events`, `/new`, `/<uid>` | Create (as a Draft, which only admins can open, until published to everyone or to members), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting; a spot opening on a full event with a waitlist emails the admins. |
+| `/admin/events`, `/new`, `/<uid>` | Create (as a Draft, which only admins can open, until published to everyone, to members or to anyone with its link), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting (a draft's move emails nobody); a spot opening on a full event with a waitlist emails the admins. |
 | `/admin/appointments` | Cal bookings and appointment types. Headshot requests stay in `/admin/bookings`. |
 | `/api/calendar/<token>.ics` | A member's private calendar feed (below). |
 

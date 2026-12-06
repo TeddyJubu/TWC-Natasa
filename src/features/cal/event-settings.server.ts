@@ -10,6 +10,10 @@ export const membersOnlyUids = (db: DB): ReadonlySet<string> =>
 export const draftUids = (db: DB): ReadonlySet<string> =>
   new Set((db.prepare("select event_uid from event_settings where draft = 1").all() as { event_uid: string }[]).map((r) => r.event_uid));
 
+/** Every event something is kept about here, in one read. */
+export const settledUids = (db: DB): ReadonlySet<string> =>
+  new Set((db.prepare("select event_uid from event_settings").all() as { event_uid: string }[]).map((r) => r.event_uid));
+
 export function setDraft(db: DB, uid: string, on: boolean): void {
   db.prepare(
     `insert into event_settings (event_uid, draft) values (?, ?)

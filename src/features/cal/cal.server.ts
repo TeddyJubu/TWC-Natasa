@@ -12,7 +12,7 @@ import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { cancelledMail, changedFacts, changedMail, cleanNote, sendAll, uniqueRecipients, type Recipient } from "./event-mail.server";
-import { claimVersion, draftUids, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setDraft, setMembersOnly, setOutsideRsvp } from "./event-settings.server";
+import { claimVersion, draftUids, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setDraft, setMembersOnly, setOutsideRsvp, settledUids } from "./event-settings.server";
 import { isOnline, publicLocation } from "./event-state";
 import { monthKey } from "./time";
 import {
@@ -419,15 +419,16 @@ export async function getPublicEvent(c: Ctx, slugOrUid: string, business?: strin
   const event = (await allEvents(acc)).find((e) => e.slug === slugOrUid || e.uid === slugOrUid);
   const membersOnly = !!event && membersOnlyUids(c.db).has(event.uid);
   if (!event || (membersOnly && !isInsider(c)) || !openTo(c.db, event.uid, c.actor?.id)) throw notFound("That event");
-  return { ...toPublicEvent(event, acc.name, outsideRsvps(c.db).get(event.uid), isInsider(c)), unlisted: membersOnly || event.hidden === true, membersOnly };
+  const draft = draftUids(c.db).has(event.uid);
+  return { ...toPublicEvent(event, acc.name, outsideRsvps(c.db).get(event.uid), isInsider(c)), unlisted: membersOnly || event.hidden === true, membersOnly, ...(draft ? { draft } : {}) };
 }
 
 /** The cover behind `/media/covers/<uid>`: the same reach as the event page, by uid only. */
-export async function coverSource(c: Ctx, uid: string, business?: string): Promise<{ url: string; unlisted: boolean; membersOnly: boolean } | null> {
+export async function coverSource(c: Ctx, uid: string, business?: string): Promise<{ url: string; unlisted: boolean; membersOnly: boolean; draft?: boolean } | null> {
   const event = (await allEvents(account(business))).find((e) => e.uid === uid);
   const membersOnly = membersOnlyUids(c.db).has(uid);
   if (!event?.coverImageUrl || (membersOnly && !isInsider(c)) || !openTo(c.db, uid, c.actor?.id)) return null;
-  return { url: event.coverImageUrl, unlisted: membersOnly || event.hidden === true, membersOnly };
+  return { url: event.coverImageUrl, unlisted: membersOnly || event.hidden === true, membersOnly, ...(draftUids(c.db).has(uid) ? { draft: true } : {}) };
 }
 
 /** Listed events for the sitemap: never a hidden or members-only one. An unreachable calendar simply adds nothing. */
@@ -793,7 +794,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   // Eve's Confirm: the people counted for the card the admin agreed to are the most this save emails.
   let counted: Awaited<ReturnType<typeof peopleOn>> | undefined;
   if (agreed && uid && before && stored) {
-    counted = moves(before, change) ? await peopleOn(db, acc, uid) : nobody;
+    counted = moves(before, change) && !draft ? await peopleOn(db, acc, uid) : nobody;
     agreed({ before: stored, after: change, current: eventVersion(db, uid) === input.version, emailed: counted.people.length });
   }
   // Taken before anything is written, here or in Cal: of two saves made from the same copy, the second stops here.
@@ -804,7 +805,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   if (uid && draft) setDraft(db, uid, true);
   const saved = uid
     ? await underWay(acc, uid, call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body }))
-    : await call<RawEvent>(acc, "community-events", { body });
+    : await created(db, acc, body, { members, draft });
   if (!uid || !members) setMembersOnly(db, saved.uid, members);
   if (!uid || !draft) setDraft(db, saved.uid, draft);
   if (rsvp !== undefined) setOutsideRsvp(db, saved.uid, rsvp);
@@ -822,7 +823,8 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   let notified = 0;
   // With a confirmed card, the move it was confirmed on decides, so the save emails no one the card left out.
   const moved = counted ? counted.people.length > 0 : changedFacts(before ?? readBack, current);
-  if (before && before.status === "SCHEDULED" && current.status === "SCHEDULED" && !isPast(before) && moved) {
+  // A draft is no one's business but the admins': its new time or place, or a call's link, goes to nobody (A-39).
+  if (before && !draft && before.status === "SCHEDULED" && current.status === "SCHEDULED" && !isPast(before) && moved) {
     const fresh = await peopleOn(db, acc, current.uid).catch(() => counted ?? nobody);
     // Read again after the write, so nobody who withdrew meanwhile gets the call link; never anyone the card didn't count.
     const agreedTo = counted && new Set(counted.people.map((p) => p.email.trim().toLowerCase()));
@@ -834,6 +836,30 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   }
   if (uid) await alertOpenSpot(db, acc, uid);
   return { ...after, notified, waiting: waitingCount(db, after.uid) };
+}
+
+/**
+ * Creates an event in Cal. When the answer never comes (Cal may have made it all the same), a restricted event Cal now
+ * holds under this title and start, with nothing kept about it here, is marked draft or members-only before the error
+ * goes on: an event the admin meant to keep closed is never left open to anyone with its link.
+ */
+async function created(db: DB, acc: Account, body: { title: string; startTime: string }, restrict: { members: boolean; draft: boolean }): Promise<RawEvent> {
+  try {
+    return await call<RawEvent>(acc, "community-events", { body });
+  } catch (error) {
+    if (restrict.members || restrict.draft) {
+      invalidate(acc, true);
+      const start = Date.parse(body.startTime);
+      const known = settledUids(db);
+      const made = await allEvents(acc).catch(() => [] as RawEvent[]);
+      for (const e of made) {
+        if (known.has(e.uid) || e.title !== body.title || Date.parse(e.startTime) !== start) continue;
+        if (restrict.members) setMembersOnly(db, e.uid, true);
+        if (restrict.draft) setDraft(db, e.uid, true);
+      }
+    }
+    throw error;
+  }
 }
 
 export type CancelPreview = { event: AdminCalEvent; emailed: number; past: boolean };

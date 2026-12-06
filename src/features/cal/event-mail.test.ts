@@ -82,6 +82,13 @@ describe("moving an event", () => {
     expect(textTo("dee@x.test")).not.toContain("zoom.us");
   });
 
+  it("emails nobody about a draft's new time, place or call link (A-39)", async () => {
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { ...input({ startTime: future(3), endTime: future(3.1), location: "https://zoom.us/j/5550001111" }), visibility: "draft" } });
+    await settled();
+    expect(result.notified).toBe(0);
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("emails nobody for a new title or description", async () => {
     const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ title: "Supper club II", description: "More" }) });
     await settled();
