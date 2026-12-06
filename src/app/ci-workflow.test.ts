@@ -57,6 +57,13 @@ describe("CI workflow", () => {
     }
   });
 
+  it("runs the browser pass after the built suite, in the required job and in `bun run check` (audit O-16)", () => {
+    const scripts = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
+    expect(code).toMatch(/- run: bun run test:built\n(?: {6}#.*\n)* {6}- run: bun run test:browser\n/);
+    expect(scripts["test:browser"]).toBe("playwright test e2e/browser-pass.spec.ts");
+    expect(scripts.check).toMatch(/bun run test:built && bun run test:browser$/);
+  });
+
   it("keeps the required job's name", () => {
     expect(code).toMatch(/^ {4}name: typecheck, lint, test, build$/m);
   });

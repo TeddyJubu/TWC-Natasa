@@ -162,7 +162,8 @@ never asks Beehiiv to reactivate someone who left. Applications need the newslet
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
 | `bun run start` | Production server (`node server.mjs`) on `HOST:PORT` |
 | `bun run test:built` | The built-server suite (`test-built/`): starts `node server.mjs` over `dist/` on a scratch `DATA_DIR` and checks it over HTTP. Needs `bun run build` first |
-| `bun run check` | typecheck + lint + test + build + test:built (CI runs the same) |
+| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
+| `bun run check` | typecheck + lint + test + build + test:built + test:browser (CI runs the same) |
 
 ## Database
 
@@ -1218,3 +1219,13 @@ script, the refusal of a path the router would read differently, the PIN gate op
 freshly migrated database, and `/media`. It runs after the build, so it is not part of `bun run test` and the server's
 deploy does not run it. A defect the audit found and a later task fixes is written as an expected failure (`it.fails`);
 the fix turns it into a plain test.
+
+The browser pass (`bun run test:browser`, `e2e/browser-pass.spec.ts`, audit O-16) starts the same build, against a
+stand-in Cal API (`e2e/fake-cal.ts`: two events next month, nothing fetched from anywhere else), and opens it in headless
+Chrome: the home page, `/join`, the events' month view and signing in on `/auth` to `/account`, with an account made
+in the scratch database. Each page fails on a console error, an uncaught error, a failed request or a Content Security
+Policy violation, and a self-check proves the watch sees a blocked inline script. It also holds the computed-style
+checks the stylesheet tests can't make: the month grid's chip is 11px, one line (A-45), and the page's
+`scroll-padding-top` is the sticky header's height, full and compact (A-46). The server's APP_URL stays
+`https://built.test`, as production requires https, so the sign-in call is replayed from the test with that Origin.
+It runs last in `bun run check` and in CI, never in the server's deploy, which has no browser.
