@@ -7,10 +7,12 @@ import { cleanup } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { EveLauncher } from "./EveLauncher";
 
+// Unmounted while the timers are still fake, then the removal timer is run out, so none is left for a later test.
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.useRealTimers();
   cleanup();
+  vi.runOnlyPendingTimers();
+  vi.useRealTimers();
 });
 
 describe("EveLauncher", () => {
