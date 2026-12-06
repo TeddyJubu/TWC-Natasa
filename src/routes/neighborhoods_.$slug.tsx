@@ -13,6 +13,7 @@ import { neighborhoodPhoto } from "@/features/neighborhoods/photos";
 import { HoodLogo } from "@/features/neighborhoods/HoodLogo";
 import { areaOfPlace } from "@/features/applications/schema";
 import { breadcrumbLd, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
+import { siteUrl } from "@/app/site-url";
 
 export const Route = createFileRoute("/neighborhoods_/$slug")({
   // Unknown or inactive slugs are a real 404. No member data: her neighbors are members-only, loaded in the browser.
@@ -25,7 +26,7 @@ export const Route = createFileRoute("/neighborhoods_/$slug")({
     const name = loaderData?.hood.name;
     const title = `${name ?? "Neighborhood"} — The Women’s Collective`;
     const description = `The Women’s Collective in ${name ?? "your neighborhood"}: one corner of our constellation, with events close to home.`;
-    const raw = import.meta.env.VITE_SITE_URL as string | undefined;
+    const raw = siteUrl();
     const site = parseSiteUrl(raw);
     const path = loaderData ? `/neighborhoods/${loaderData.hood.slug}` : undefined;
     const canonical = path ? canonicalTags(raw, path) : { meta: [], links: [] };
