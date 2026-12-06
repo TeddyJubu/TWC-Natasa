@@ -7,7 +7,7 @@ import {
 } from "./fns";
 import { postApi } from "@/app/api";
 import { shiftMonth } from "./time";
-import type { BookingStatusFilter, EventList, EventTab, RsvpInput, RsvpResult, RsvpStatus } from "./types";
+import type { BookingStatusFilter, EventList, EventTab, GuestRsvpView, RsvpInput, RsvpResult, RsvpStatus } from "./types";
 
 const FRESH = 60_000;
 /**
@@ -127,6 +127,13 @@ export const postCal = <T>(path: string, body: object): Promise<T> => postApi<T>
 
 export const sendRsvp = (eventUid: string, input: RsvpInput & { business?: string }) =>
   postCal<RsvpResult>(`/api/gatherings/${encodeURIComponent(eventUid)}/rsvp`, input);
+/** A guest's own link: `readGuestRsvp` shows her answer, `changeGuestRsvp` changes it once (task E-15b). */
+export const readGuestRsvp = (token: string) => postCal<GuestRsvpView>("/api/gatherings/manage", { token });
+export const changeGuestRsvp = (token: string, status: RsvpStatus) =>
+  postCal<{ status: RsvpStatus; emailed: boolean }>("/api/gatherings/manage", { token, status });
+/** "Email me my link": her link to change an answer this address already gave (task E-15b). */
+export const askForLink = (eventUid: string, input: { email: string; business?: string }) =>
+  postCal<{ sent: true }>(`/api/gatherings/${encodeURIComponent(eventUid)}/rsvp-link`, input);
 export const joinWaitlist = (eventUid: string, input: { name: string; email: string; business?: string }) =>
   postCal<{ waitlisted: true }>(`/api/gatherings/${encodeURIComponent(eventUid)}/waitlist`, input);
 export const sendBooking = (input: object) => postCal<{ uid: string; seatUid: string | null }>("/api/book", input);
@@ -160,6 +167,17 @@ export function lastRsvp(eventUid: string): LastRsvp | undefined {
     return value?.email && value.status ? { email: value.email, name: value.name ?? "", status: value.status, plusOnes: value.plusOnes ?? 0 } : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/** Her answer changed through her emailed link: what this device shows for it follows, if it is hers. */
+export function keepChangedRsvp(eventUid: string, email: string, status: RsvpStatus) {
+  const kept = lastRsvp(eventUid);
+  if (!kept || kept.email !== email.trim().toLowerCase()) return;
+  try {
+    window.localStorage.setItem(`twc-rsvp-last:${eventUid}`, JSON.stringify({ ...kept, status, plusOnes: status === "GOING" ? kept.plusOnes : 0 }));
+  } catch {
+    // Private windows can refuse; the event's page then shows what it kept.
   }
 }
 

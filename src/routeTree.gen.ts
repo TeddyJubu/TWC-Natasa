@@ -35,6 +35,7 @@ import { Route as PartnershipsRouteImport } from './routes/partnerships'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as ReviewRouteImport } from './routes/review'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
+import { Route as RsvpRouteImport } from './routes/rsvp'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SpotlightRouteImport } from './routes/spotlight'
 import { Route as TypographyRouteImport } from './routes/typography'
@@ -75,9 +76,11 @@ import { Route as ApiBookingUidRouteImport } from './routes/api/booking.$uid'
 import { Route as ApiCalendarTokenRouteImport } from './routes/api/calendar.$token'
 import { Route as ApiEveSplatRouteImport } from './routes/api/eve.$'
 import { Route as ApiFormsSlugRouteImport } from './routes/api/forms.$slug'
+import { Route as ApiGatheringsManageRouteImport } from './routes/api/gatherings.manage'
 import { Route as FSlugThanksRouteImport } from './routes/f.$slug_.thanks'
 import { Route as AuthenticatedAdminAdminSectionRouteImport } from './routes/_authenticated/_admin/admin_.$section'
 import { Route as ApiGatheringsUidRsvpRouteImport } from './routes/api/gatherings.$uid.rsvp'
+import { Route as ApiGatheringsUidRsvpLinkRouteImport } from './routes/api/gatherings.$uid.rsvp-link'
 import { Route as ApiGatheringsUidWaitlistRouteImport } from './routes/api/gatherings.$uid.waitlist'
 import { Route as AuthenticatedAdminAdminEventsUidRouteImport } from './routes/_authenticated/_admin/admin_.events.$uid'
 import { Route as AuthenticatedAdminAdminEventsNewRouteImport } from './routes/_authenticated/_admin/admin_.events.new'
@@ -211,6 +214,11 @@ const ReviewRoute = ReviewRouteImport.update({
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
   id: '/robots.txt',
   path: '/robots.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RsvpRoute = RsvpRouteImport.update({
+  id: '/rsvp',
+  path: '/rsvp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
@@ -413,6 +421,11 @@ const ApiFormsSlugRoute = ApiFormsSlugRouteImport.update({
   path: '/api/forms/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiGatheringsManageRoute = ApiGatheringsManageRouteImport.update({
+  id: '/api/gatherings/manage',
+  path: '/api/gatherings/manage',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FSlugThanksRoute = FSlugThanksRouteImport.update({
   id: '/f/$slug_/thanks',
   path: '/f/$slug/thanks',
@@ -429,6 +442,12 @@ const ApiGatheringsUidRsvpRoute = ApiGatheringsUidRsvpRouteImport.update({
   path: '/api/gatherings/$uid/rsvp',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiGatheringsUidRsvpLinkRoute =
+  ApiGatheringsUidRsvpLinkRouteImport.update({
+    id: '/api/gatherings/$uid/rsvp-link',
+    path: '/api/gatherings/$uid/rsvp-link',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiGatheringsUidWaitlistRoute =
   ApiGatheringsUidWaitlistRouteImport.update({
     id: '/api/gatherings/$uid/waitlist',
@@ -486,6 +505,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/review': typeof ReviewRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/rsvp': typeof RsvpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
   '/typography': typeof TypographyRoute
@@ -525,9 +545,11 @@ export interface FileRoutesByFullPath {
   '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
+  '/api/gatherings/manage': typeof ApiGatheringsManageRoute
   '/f/$slug/thanks': typeof FSlugThanksRoute
   '/admin/$section': typeof AuthenticatedAdminAdminSectionRoute
   '/api/gatherings/$uid/rsvp': typeof ApiGatheringsUidRsvpRoute
+  '/api/gatherings/$uid/rsvp-link': typeof ApiGatheringsUidRsvpLinkRoute
   '/api/gatherings/$uid/waitlist': typeof ApiGatheringsUidWaitlistRoute
   '/admin/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/admin/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
@@ -560,6 +582,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/review': typeof ReviewRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/rsvp': typeof RsvpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
   '/typography': typeof TypographyRoute
@@ -599,9 +622,11 @@ export interface FileRoutesByTo {
   '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
+  '/api/gatherings/manage': typeof ApiGatheringsManageRoute
   '/f/$slug/thanks': typeof FSlugThanksRoute
   '/admin/$section': typeof AuthenticatedAdminAdminSectionRoute
   '/api/gatherings/$uid/rsvp': typeof ApiGatheringsUidRsvpRoute
+  '/api/gatherings/$uid/rsvp-link': typeof ApiGatheringsUidRsvpLinkRoute
   '/api/gatherings/$uid/waitlist': typeof ApiGatheringsUidWaitlistRoute
   '/admin/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/admin/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
@@ -636,6 +661,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/review': typeof ReviewRoute
   '/robots.txt': typeof RobotsDottxtRoute
+  '/rsvp': typeof RsvpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
   '/typography': typeof TypographyRoute
@@ -676,9 +702,11 @@ export interface FileRoutesById {
   '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
+  '/api/gatherings/manage': typeof ApiGatheringsManageRoute
   '/f/$slug_/thanks': typeof FSlugThanksRoute
   '/_authenticated/_admin/admin_/$section': typeof AuthenticatedAdminAdminSectionRoute
   '/api/gatherings/$uid/rsvp': typeof ApiGatheringsUidRsvpRoute
+  '/api/gatherings/$uid/rsvp-link': typeof ApiGatheringsUidRsvpLinkRoute
   '/api/gatherings/$uid/waitlist': typeof ApiGatheringsUidWaitlistRoute
   '/_authenticated/_admin/admin_/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/_authenticated/_admin/admin_/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
@@ -713,6 +741,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/review'
     | '/robots.txt'
+    | '/rsvp'
     | '/sitemap.xml'
     | '/spotlight'
     | '/typography'
@@ -752,9 +781,11 @@ export interface FileRouteTypes {
     | '/api/calendar/$token'
     | '/api/eve/$'
     | '/api/forms/$slug'
+    | '/api/gatherings/manage'
     | '/f/$slug/thanks'
     | '/admin/$section'
     | '/api/gatherings/$uid/rsvp'
+    | '/api/gatherings/$uid/rsvp-link'
     | '/api/gatherings/$uid/waitlist'
     | '/admin/events/$uid'
     | '/admin/events/new'
@@ -787,6 +818,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/review'
     | '/robots.txt'
+    | '/rsvp'
     | '/sitemap.xml'
     | '/spotlight'
     | '/typography'
@@ -826,9 +858,11 @@ export interface FileRouteTypes {
     | '/api/calendar/$token'
     | '/api/eve/$'
     | '/api/forms/$slug'
+    | '/api/gatherings/manage'
     | '/f/$slug/thanks'
     | '/admin/$section'
     | '/api/gatherings/$uid/rsvp'
+    | '/api/gatherings/$uid/rsvp-link'
     | '/api/gatherings/$uid/waitlist'
     | '/admin/events/$uid'
     | '/admin/events/new'
@@ -862,6 +896,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/review'
     | '/robots.txt'
+    | '/rsvp'
     | '/sitemap.xml'
     | '/spotlight'
     | '/typography'
@@ -902,9 +937,11 @@ export interface FileRouteTypes {
     | '/api/calendar/$token'
     | '/api/eve/$'
     | '/api/forms/$slug'
+    | '/api/gatherings/manage'
     | '/f/$slug_/thanks'
     | '/_authenticated/_admin/admin_/$section'
     | '/api/gatherings/$uid/rsvp'
+    | '/api/gatherings/$uid/rsvp-link'
     | '/api/gatherings/$uid/waitlist'
     | '/_authenticated/_admin/admin_/events/$uid'
     | '/_authenticated/_admin/admin_/events/new'
@@ -939,6 +976,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   ReviewRoute: typeof ReviewRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
+  RsvpRoute: typeof RsvpRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   SpotlightRoute: typeof SpotlightRoute
   TypographyRoute: typeof TypographyRoute
@@ -973,8 +1011,10 @@ export interface RootRouteChildren {
   ApiCalendarTokenRoute: typeof ApiCalendarTokenRoute
   ApiEveSplatRoute: typeof ApiEveSplatRoute
   ApiFormsSlugRoute: typeof ApiFormsSlugRoute
+  ApiGatheringsManageRoute: typeof ApiGatheringsManageRoute
   FSlugThanksRoute: typeof FSlugThanksRoute
   ApiGatheringsUidRsvpRoute: typeof ApiGatheringsUidRsvpRoute
+  ApiGatheringsUidRsvpLinkRoute: typeof ApiGatheringsUidRsvpLinkRoute
   ApiGatheringsUidWaitlistRoute: typeof ApiGatheringsUidWaitlistRoute
 }
 
@@ -1160,6 +1200,13 @@ declare module '@tanstack/react-router' {
       path: '/robots.txt'
       fullPath: '/robots.txt'
       preLoaderRoute: typeof RobotsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rsvp': {
+      id: '/rsvp'
+      path: '/rsvp'
+      fullPath: '/rsvp'
+      preLoaderRoute: typeof RsvpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sitemap.xml': {
@@ -1442,6 +1489,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiFormsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/gatherings/manage': {
+      id: '/api/gatherings/manage'
+      path: '/api/gatherings/manage'
+      fullPath: '/api/gatherings/manage'
+      preLoaderRoute: typeof ApiGatheringsManageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/f/$slug_/thanks': {
       id: '/f/$slug_/thanks'
       path: '/f/$slug/thanks'
@@ -1461,6 +1515,13 @@ declare module '@tanstack/react-router' {
       path: '/api/gatherings/$uid/rsvp'
       fullPath: '/api/gatherings/$uid/rsvp'
       preLoaderRoute: typeof ApiGatheringsUidRsvpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gatherings/$uid/rsvp-link': {
+      id: '/api/gatherings/$uid/rsvp-link'
+      path: '/api/gatherings/$uid/rsvp-link'
+      fullPath: '/api/gatherings/$uid/rsvp-link'
+      preLoaderRoute: typeof ApiGatheringsUidRsvpLinkRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/gatherings/$uid/waitlist': {
@@ -1575,6 +1636,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   ReviewRoute: ReviewRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
+  RsvpRoute: RsvpRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   SpotlightRoute: SpotlightRoute,
   TypographyRoute: TypographyRoute,
@@ -1609,8 +1671,10 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCalendarTokenRoute: ApiCalendarTokenRoute,
   ApiEveSplatRoute: ApiEveSplatRoute,
   ApiFormsSlugRoute: ApiFormsSlugRoute,
+  ApiGatheringsManageRoute: ApiGatheringsManageRoute,
   FSlugThanksRoute: FSlugThanksRoute,
   ApiGatheringsUidRsvpRoute: ApiGatheringsUidRsvpRoute,
+  ApiGatheringsUidRsvpLinkRoute: ApiGatheringsUidRsvpLinkRoute,
   ApiGatheringsUidWaitlistRoute: ApiGatheringsUidWaitlistRoute,
 }
 export const routeTree = rootRouteImport

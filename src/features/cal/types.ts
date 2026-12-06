@@ -17,8 +17,6 @@ export type CalEvent = {
   goingCount: number; maybeCount: number; spotsLeft: number | null; attendees: string[];
   /** Set when people RSVP elsewhere; our counts and names are then left out. */
   rsvp?: OutsideRsvp | null;
-  /** Names the call link a visitor isn't shown, without revealing it: the link a guest kept from her RSVP is shown only while this still matches. */
-  joinKey?: string;
   /**
    * How people come (audit A-35, task E-9): the admin's stored answer, or for an event saved before it, the server's
    * reading of Cal's text. `location` is then only ever where to go (a place's address) or "Online", never a link.
@@ -97,9 +95,14 @@ export type OwnerRsvp = {
   uid: string; name: string; email: string; status: RsvpStatus; plusOnes: number; note: string | null;
   createdAt: string; updatedAt: string;
 };
-/** `location` is an online event's call link (with its `joinKey`), sent only with a guest's own Going or Maybe; the page itself says "Online". */
-export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; location?: string; joinKey?: string };
-export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE";
+/** What a guest's own link (`/rsvp`, task E-15b) shows: the event, her answer, and how to join while she is coming. */
+export type GuestRsvpView = {
+  /** `membersOnly`: its page opens only for signed-in members, so it isn't linked here. */
+  event: CalEvent; business: string | null; membersOnly: boolean; rsvp: { name: string; email: string; status: RsvpStatus; plusOnes: number } | null; joinDetails: string | null;
+};
+/** `emailed`: a confirmation with her own link is on its way (task E-15b); `joining`: it says how to join. */
+export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; emailed?: boolean; joining?: boolean };
+export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE" | "ENDED";
 /** A signed-in member's own answer for one event, and whether she is waiting for a place (event_waitlist, 0021). */
 export type MemberEventRsvp = { status: RsvpStatus | null; plusOnes: number; waitlisted: boolean };
 /** One person waiting for a place at a full event, for the admin only. */
