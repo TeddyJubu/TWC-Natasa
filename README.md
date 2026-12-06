@@ -121,6 +121,27 @@ A send gets 10 seconds; one that fails or runs out of time leaves one line in th
 `[email] send failed (status 403, code 10001)` (the HTTP status and the error code, or `timeout`; never an address):
 `journalctl -u twc-natasa | grep 'email\] send failed'`.
 
+The outbox (`src/server/outbox.ts`, migration 0035; audit section 4.4, task S-14) is the way out for mail that
+announces a change: `enqueueEmail()` writes a row in the same transaction as the change, so the request answers once
+the row is stored, and one worker in the app sends it (through `sendEmail()`), retries a failure after 1, 5 and 15
+minutes, then 1 and 3 hours (six tries in all; then `failed`, with an `outbox.failed` row in `audit_log`), and records
+the outcome on the row. A send cut off by a restart is sent again once its two-minute claim runs out, so in that one
+case a mail can arrive twice. Caps (audit A-19): at most 10 mails to one address in 24 hours (the rest are `capped`,
+never sent, and logged as `outbox.capped`) and 200 in all per hour (the rest wait); the server settings
+`OUTBOX_PER_RECIPIENT_DAY` and `OUTBOX_PER_HOUR` change them. Finished rows go 30 days after they finish, and deleting
+an account deletes the rows to her address. Nothing is on it yet: the application, contact, form and newsletter sends
+move onto it in M-7a, the decision mails in M-7b, the event mails in E-15a.
+
+`GET /status/mail` is its deep check for an outside monitor: `200 ok`, or `503 stuck` when a mail has waited unsent
+more than 15 minutes or one failed for good within the last day. It says nothing else, is open past the site PIN, and
+is not the deploy's health check (`/healthz` stays "ok" only, so a mail outage never fails or rolls back a release).
+Server steps (none are needed for the deploy; the monitor is P-10's):
+
+1. After the deploy, `curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/status/mail`
+   prints `200`.
+2. To watch it, add an HTTP monitor in Better Stack on that address that alerts on any status but 200 (undo: delete
+   the monitor).
+
 Newsletter: `subscribeIfConsented()` (`src/server/beehiiv.ts`) is the only way to Beehiiv. It needs an explicit `true`,
 skips any address already in `newsletter_subscribers` (the imported list has `consent` null and is never re-sent) and
 never asks Beehiiv to reactivate someone who left. Applications need the newsletter answer **and** the email consent.

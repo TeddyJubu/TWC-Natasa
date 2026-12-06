@@ -63,6 +63,7 @@ import { Route as JoinThanksRouteImport } from './routes/join_.thanks'
 import { Route as MediaSplatRouteImport } from './routes/media/$'
 import { Route as MembersSlugRouteImport } from './routes/members_.$slug'
 import { Route as NeighborhoodsSlugRouteImport } from './routes/neighborhoods_.$slug'
+import { Route as StatusMailRouteImport } from './routes/status.mail'
 import { Route as AuthenticatedAdminAdminRouteImport } from './routes/_authenticated/_admin/admin'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiBookingUidRouteImport } from './routes/api/booking.$uid'
@@ -347,6 +348,11 @@ const NeighborhoodsSlugRoute = NeighborhoodsSlugRouteImport.update({
   path: '/neighborhoods/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StatusMailRoute = StatusMailRouteImport.update({
+  id: '/status/mail',
+  path: '/status/mail',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedAdminAdminRoute = AuthenticatedAdminAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
@@ -477,6 +483,7 @@ export interface FileRoutesByFullPath {
   '/media/$': typeof MediaSplatRoute
   '/members/$slug': typeof MembersSlugRoute
   '/neighborhoods/$slug': typeof NeighborhoodsSlugRoute
+  '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
@@ -545,6 +552,7 @@ export interface FileRoutesByTo {
   '/media/$': typeof MediaSplatRoute
   '/members/$slug': typeof MembersSlugRoute
   '/neighborhoods/$slug': typeof NeighborhoodsSlugRoute
+  '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
@@ -616,6 +624,7 @@ export interface FileRoutesById {
   '/media/$': typeof MediaSplatRoute
   '/members_/$slug': typeof MembersSlugRoute
   '/neighborhoods_/$slug': typeof NeighborhoodsSlugRoute
+  '/status/mail': typeof StatusMailRoute
   '/_authenticated/_admin/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
@@ -686,6 +695,7 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/members/$slug'
     | '/neighborhoods/$slug'
+    | '/status/mail'
     | '/admin'
     | '/api/auth/$'
     | '/api/booking/$uid'
@@ -754,6 +764,7 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/members/$slug'
     | '/neighborhoods/$slug'
+    | '/status/mail'
     | '/admin'
     | '/api/auth/$'
     | '/api/booking/$uid'
@@ -824,6 +835,7 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/members_/$slug'
     | '/neighborhoods_/$slug'
+    | '/status/mail'
     | '/_authenticated/_admin/admin'
     | '/api/auth/$'
     | '/api/booking/$uid'
@@ -890,6 +902,7 @@ export interface RootRouteChildren {
   MediaSplatRoute: typeof MediaSplatRoute
   MembersSlugRoute: typeof MembersSlugRoute
   NeighborhoodsSlugRoute: typeof NeighborhoodsSlugRoute
+  StatusMailRoute: typeof StatusMailRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiBookingUidRoute: typeof ApiBookingUidRoute
   ApiCalendarTokenRoute: typeof ApiCalendarTokenRoute
@@ -1280,6 +1293,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NeighborhoodsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/status/mail': {
+      id: '/status/mail'
+      path: '/status/mail'
+      fullPath: '/status/mail'
+      preLoaderRoute: typeof StatusMailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/_admin/admin': {
       id: '/_authenticated/_admin/admin'
       path: '/admin'
@@ -1478,6 +1498,7 @@ const rootRouteChildren: RootRouteChildren = {
   MediaSplatRoute: MediaSplatRoute,
   MembersSlugRoute: MembersSlugRoute,
   NeighborhoodsSlugRoute: NeighborhoodsSlugRoute,
+  StatusMailRoute: StatusMailRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiBookingUidRoute: ApiBookingUidRoute,
   ApiCalendarTokenRoute: ApiCalendarTokenRoute,

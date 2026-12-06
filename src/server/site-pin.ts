@@ -9,8 +9,8 @@ import { clientIp, rateLimit } from "./request";
 
 export const PIN_COOKIE = "twc_pin";
 export const PIN_PATH = "/__pin";
-/** Answered without the PIN: the icons the PIN page shows, and the deploy's health check. */
-const OPEN = new Set(["/favicon.ico", "/favicon.png", "/apple-touch-icon.png", "/healthz"]);
+/** Answered without the PIN: the icons the PIN page shows, the deploy's health check and the outbox's deep check (status only). */
+const OPEN = new Set(["/favicon.ico", "/favicon.png", "/apple-touch-icon.png", "/healthz", "/status/mail"]);
 const MAX_AGE = 60 * 60 * 24 * 30;
 // 10 tries per client IP per 10 minutes, in memory (see rateLimit); and 50 wrong PINs an hour from everyone together,
 // in SQLite (ceilings.ts), so new addresses or a restart earn no more guesses.
