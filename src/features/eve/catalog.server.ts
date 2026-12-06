@@ -96,7 +96,7 @@ function nameOf(c: Ctx, kind: Kind, id: unknown): string {
 }
 /** The page's words for a decision, without its Resend button. */
 const said = ({ text, ok }: Outcome): Outcome => ({ text, ok });
-const emailOf = (result: DeclineEmailResult) => (result.sent ? "sent" : result.reason);
+const emailOf = (result: DeclineEmailResult) => (result.queued ? "queued" : result.reason);
 function decided(c: Ctx, kind: Kind, i: Record<string, unknown>, result: unknown): Outcome {
   const name = nameOf(c, kind, i.id);
   if (i.status === "approved") return said(decisionText(name, { did: "approved", ...(result as ApproveAndWelcomeResult) }));
@@ -117,11 +117,8 @@ function noteExists(c: Ctx, i: unknown) {
   if (!c.db.prepare("select 1 from admin_notes where id = ?").get(id)) throw new AccessError("That note wasn’t found.", 404);
 }
 function resent(name: string, result: ApprovalEmailResult): Outcome {
-  if (result.sent) return { text: resendText(name, true), ok: true };
-  if (result.reason === "not-approved") return { text: `The welcome email to ${name} was not sent: the application isn’t approved.`, ok: false };
-  if (result.reason === "not-configured") return { text: `The welcome email to ${name} was not sent: email isn’t set up.`, ok: false };
-  // Only this attempt is known: an earlier welcome may have reached her.
-  return { text: `The welcome email to ${name} failed to send.`, ok: false };
+  if (result.queued) return { text: resendText(name, true), ok: true };
+  return { text: `The welcome email to ${name} was not sent: the application isn’t approved.`, ok: false };
 }
 
 const OPERATIONS: Record<string, EveOperation> = {

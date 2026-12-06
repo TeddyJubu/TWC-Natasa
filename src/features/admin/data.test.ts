@@ -61,7 +61,7 @@ describe("admin mutations", () => {
     expect(fake.calls).toEqual([["approveAndWelcomeFn", { kind: "application", id: "a1" }]]);
     expect(emailApproval).not.toHaveBeenCalled();
     expect(decision).toEqual({ did: "approved", applicationId: "a1", welcome: { sent: true } });
-    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"]]);
+    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"]]);
   });
 
   it("a decline sends no email", async () => {
@@ -101,7 +101,7 @@ describe("admin mutations", () => {
     fake.results = [null];
     await new MutationObserver(qc, setMemberStatusMutation(qc)).mutate({ id: "u1", status: "declined" });
     expect(fake.calls).toEqual([["setMemberStatusFn", { id: "u1", status: "declined" }]]);
-    expect(keys(spy)).toEqual([["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"]]);
+    expect(keys(spy)).toEqual([["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"]]);
   });
 
   it("approving a member is the same one call, and carries back what the server did", async () => {

@@ -15,9 +15,9 @@ import { useNeighborhoods } from "@/features/neighborhoods/queries";
 import { pickerNames } from "@/features/neighborhoods/options";
 import {
   adminActionsQuery, adminApplicationsQuery, adminBookingsQuery, adminInboxQuery, adminLoggedActionsQuery,
-  adminImportedMembersQuery, adminMembersQuery, adminNeighborhoodsQuery, adminNewsletterQuery, adminNotesQuery,
+  adminImportedMembersQuery, adminMembersQuery, adminNeighborhoodsQuery, adminNewsletterQuery, adminNotesQuery, decisionMailsQuery,
   type AdminApplication, type AdminBooking, type AdminMember, type AdminNeighborhood, type AdminNote,
-  type ImportedMember, type InboxMessage, type LoggedAction,
+  type ImportedMember, type InboxMessage, type LoggedAction, type MailState,
 } from "./queries";
 import {
   LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useCreateNeighborhood, useDeleteNote,
@@ -107,28 +107,57 @@ function useDecisions<R extends Review>(mutation: UseMutationResult<Decision, Er
 
 /** The outcome line: what the decision did, as an alert when the person still hasn't been told or it was refused. */
 function DecisionOutcome({ name, decision, error, onDismiss }: { name: string; decision: Decision | undefined; error: unknown; onDismiss: () => void }) {
-  const resend = useResendWelcome();
   const ref = React.useRef<HTMLDivElement>(null);
   // The button that was pressed may be gone with its row, so the answer is brought into view.
   React.useEffect(() => { ref.current?.scrollIntoView?.({ block: "nearest" }); }, []);
-  const said = decision ? decisionText(name, decision) : { text: `${name}: ${errorMessage(error)}`, ok: false, resend: null };
-  const again = resend.data ?? (resend.isError ? { sent: false } : null);
-  const ok = again ? again.sent : said.ok;
-  const application = said.resend;
+  const said = decision ? decisionText(name, decision) : { text: `${name}: ${errorMessage(error)}`, ok: false };
   return (
     <div ref={ref} className={cn(pad, "flex scroll-mt-28 flex-wrap items-center gap-2.5 border-b border-app-rule py-3.5")}>
-      <p role={ok ? "status" : "alert"} className={cn("min-w-0 flex-1 basis-64 text-sm", ok ? "text-ink" : "text-danger")}>
-        {again ? resendText(name, again.sent) : said.text}
-      </p>
-      {application && !again?.sent && (
-        <button type="button" className={secondaryButton} disabled={resend.isPending} aria-label={`Send the welcome email to ${name} again`}
-          onClick={() => resend.mutate(application)}>
-          Send it again
-        </button>
-      )}
+      <p role={said.ok ? "status" : "alert"} className={cn("min-w-0 flex-1 basis-64 text-sm", said.ok ? "text-ink" : "text-danger")}>{said.text}</p>
       <button type="button" className={secondaryButton} aria-label="Dismiss this message" onClick={onDismiss}>Dismiss</button>
     </div>
   );
+}
+
+/** A person's decision emails, read from the outbox (task M-7b): each welcome and decline email's delivery state. */
+type PersonMails = { name: string; welcome: { applicationId: string; mail: MailState } | null; decline: MailState | null };
+
+const MAIL_WORDS: Record<MailState["state"], string> = { waiting: "waiting to send", sent: "sent", failed: "failed, so this person hasn’t been told" };
+
+/** One line per decision email, with Send it again on a welcome that failed (audit A-12). */
+function DecisionMails({ name, welcome, decline }: PersonMails) {
+  const resend = useResendWelcome();
+  if (!welcome && !decline) return null;
+  const line = (label: string, mail: MailState) => (
+    <p role={mail.state === "failed" ? "alert" : undefined} className={cn("text-sm", mail.state === "failed" ? "text-danger" : meta)}>
+      {label}: {MAIL_WORDS[mail.state]}{mail.state === "waiting" ? "" : ` · ${formatDate(mail.at)}`}
+    </p>
+  );
+  return (
+    <div className="flex flex-col gap-1.5">
+      {welcome && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          {line("Welcome email", welcome.mail)}
+          {welcome.mail.state === "failed" && (
+            <button type="button" className={secondaryButton} disabled={resend.isPending} aria-label={`Send the welcome email to ${name} again`}
+              onClick={() => resend.mutate(welcome.applicationId)}>
+              Send it again
+            </button>
+          )}
+          {resend.data && !resend.data.queued && <p role="alert" className="text-sm text-danger">{resendText(name, false)}</p>}
+        </div>
+      )}
+      {decline && line("Decline email", decline)}
+    </div>
+  );
+}
+
+/** A person's welcome and decline mails from the topics they were written under (welcome by application, decline by application or member). */
+function mailsFor(mails: Record<string, MailState> | undefined, name: string, applicationIds: (string | null | undefined)[], memberId?: string): PersonMails {
+  const ids = applicationIds.filter((id): id is string => !!id);
+  const welcomeId = ids.find((id) => mails?.[`welcome:${id}`]);
+  const decline = ids.map((id) => mails?.[`decline:application:${id}`]).find(Boolean) ?? (memberId ? mails?.[`decline:member:${memberId}`] : undefined);
+  return { name, welcome: welcomeId ? { applicationId: welcomeId, mail: mails![`welcome:${welcomeId}`]! } : null, decline: decline ?? null };
 }
 
 /** Waiting on an admin (pending, requested) in sun; approved/confirmed in mint; an open form in blue gel, an always-on one in green gel; declined in danger. */
@@ -513,6 +542,7 @@ function reviewOptions(current: string) {
 
 export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const apps = useQuery(adminApplicationsQuery);
+  const mails = useQuery(decisionMailsQuery);
   const members = useQuery(adminMembersQuery);
   const notes = useQuery(adminNotesQuery);
   const logged = useQuery(adminLoggedActionsQuery);
@@ -539,7 +569,7 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
           ? <Empty>{all.length ? "No applications match." : "No applications yet."}</Empty>
           : page.rows.map((app) => (
             <ApplicationRow key={app.id} app={app} members={members.data ?? []} notes={notesFor(notes.data, "application_id", app.id)}
-              actions={actionsFor(logged.data, "application_id", app.id)} decisions={decisions} />
+              actions={actionsFor(logged.data, "application_id", app.id)} decisions={decisions} mails={mailsFor(mails.data, app.full_name, [app.id])} />
           ))}
         {page.more}
       </QueryGate>
@@ -547,8 +577,8 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   );
 }
 
-function ApplicationRow({ app, members, notes, actions, decisions }: {
-  app: AdminApplication; members: AdminMember[]; notes: AdminNote[]; actions: LoggedAction[]; decisions: Decide;
+function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
+  app: AdminApplication; members: AdminMember[]; notes: AdminNote[]; actions: LoggedAction[]; decisions: Decide; mails: PersonMails;
 }) {
   const by = reviewerName(app.reviewed_by, members);
   const closedBy = reviewerName(app.closed_by, members);
@@ -570,6 +600,7 @@ function ApplicationRow({ app, members, notes, actions, decisions }: {
       {app.status !== "pending" && (
         <p className={meta}>{humanizeKey(app.status)} {formatDate(app.reviewed_at)}{by && ` by ${by}`}</p>
       )}
+      <DecisionMails {...mails} />
       {app.closed_as && (
         <p className={meta}>Closed as a duplicate {formatDate(app.closed_at)}{closedBy && ` by ${closedBy}`}. It takes no decision while it is closed.</p>
       )}
@@ -645,6 +676,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
   const notes = useQuery(adminNotesQuery);
   const logged = useQuery(adminLoggedActionsQuery);
   const apps = useQuery(adminApplicationsQuery);
+  const mails = useQuery(decisionMailsQuery);
   const [status, setStatus] = React.useState("");
   const [hood, setHood] = React.useState("");
   const decisions = useDecisions(useSetMemberStatus());
@@ -688,7 +720,8 @@ export function MembersPanel({ query = "" }: { query?: string }) {
               </thead>
               <tbody>{page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} /> : (
                 <MemberRow key={m.id} member={m} link={links.data?.[m.id] ?? null} spotlight={spotlightLinks.data?.[m.id] ?? null}
-                  notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decideOn={openAppFor.get(m.id) ?? null} decisions={decisions} />
+                  notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decideOn={openAppFor.get(m.id) ?? null} decisions={decisions}
+                  mails={mailsFor(mails.data, m.full_name || "Unnamed member", [openAppFor.get(m.id)?.id, appFor.get(m.id)?.id], m.id)} />
               )))}</tbody>
             </table>
           </div>
@@ -715,9 +748,9 @@ function ImportedRow({ member }: { member: ImportedMember }) {
 }
 
 /** `app` is her newest application on file (her Details); `decideOn`, the newest open one, which a decision on her writes to. */
-function MemberRow({ member, link, spotlight, notes, actions, app, decideOn, decisions }: {
+function MemberRow({ member, link, spotlight, notes, actions, app, decideOn, decisions, mails }: {
   member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[];
-  app: AdminApplication | null; decideOn: AdminApplication | null; decisions: Decide<MemberReview>;
+  app: AdminApplication | null; decideOn: AdminApplication | null; decisions: Decide<MemberReview>; mails: PersonMails;
 }) {
   const name = member.full_name || "Unnamed member";
   return (
@@ -738,6 +771,7 @@ function MemberRow({ member, link, spotlight, notes, actions, app, decideOn, dec
             declineTo={{ name: decideOn?.full_name ?? member.full_name, email: decideOn?.email ?? member.email ?? null }}
             onDecide={(status, sendDeclineEmail) => decisions.decide(name, { id: member.id, status, sendDeclineEmail })}
           />
+          <DecisionMails {...mails} />
           {member.status === "approved" && <ReviewLink memberId={member.id} name={name} link={link} />}
           {member.status === "approved" && <ReviewLink purpose="spotlight" memberId={member.id} name={name} link={spotlight} />}
           <MemberDetails member={member} name={name} app={app} actions={actions} />

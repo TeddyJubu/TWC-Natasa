@@ -1,27 +1,39 @@
 // Server-only: a decline the admin chose to send the kind email with. Declining without it stays on the plain paths.
 import type { Ctx } from "@/server/context.server";
-import { appUrl, sendEmail, type EmailResult } from "@/server/email";
+import { tx, type DB } from "@/server/db";
+import { appUrl } from "@/server/email";
+import { enqueueEmail } from "@/server/outbox";
 import { requireAdmin } from "@/server/guard";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { reviewApplication, setMemberStatus } from "./admin.server";
 import { DECLINE_SUBJECT, declineText } from "./decline-email";
 
-/** Fixed codes, never upstream text. Every one but `already-declined` means the decline itself went through. */
+/**
+ * Fixed codes. Every one but `already-declined` means the decline itself went through. `queued` means the email is an
+ * outbox row (task M-7b) under `topic`, whose state the admin reads (decisionMails).
+ */
 export type DeclineEmailResult =
-  | { sent: true }
-  | { sent: false; reason: "already-declined" | "no-address" | Exclude<EmailResult, { sent: true }>["reason"] };
+  | { queued: true; topic: string }
+  | { queued: false; reason: "already-declined" | "no-address" };
 
-type Recipient = { email: string | null; full_name: string };
+/** Where a decline is written: an application's own address (topic by the application), else her account's (by member). */
+type Recipient = { email: string | null; full_name: string; topic: string };
+
+export const declineTopic = (kind: "application" | "member", id: string) => `decline:${kind}:${id}`;
 
 /** A member's newest application (not one closed as a duplicate), as the welcome email uses; her account when she has none. */
-const memberRecipient = (db: Ctx["db"], id: string) =>
-  (db.prepare("select email, full_name from applications where user_id = ? and closed_as is null order by created_at desc, id desc limit 1").get(id)
-    ?? db.prepare(`select u.email, p.full_name from profiles p left join "user" u on u.id = p.id where p.id = ?`).get(id)) as Recipient | undefined;
+const memberRecipient = (db: DB, id: string): Recipient | undefined => {
+  const app = db.prepare("select id, email, full_name from applications where user_id = ? and closed_as is null order by created_at desc, id desc limit 1")
+    .get(id) as { id: string; email: string; full_name: string } | undefined;
+  if (app) return { email: app.email, full_name: app.full_name, topic: declineTopic("application", app.id) };
+  const own = db.prepare(`select u.email, p.full_name from profiles p left join "user" u on u.id = p.id where p.id = ?`).get(id) as Omit<Recipient, "topic"> | undefined;
+  return own && { ...own, topic: declineTopic("member", id) };
+};
 
 /**
- * Declines and sends once. Only a real change sends, so a double click or a replay can't email twice, and undoing then
+ * Declines and queues the email once. Only a real change sends, so a double click or a replay can't email twice, and undoing then
  * declining again is a new decision. Nothing awaits between the status read and the write, so two requests can't both
- * see the change. The decline is saved before the send: a failed send leaves it standing and is reported.
+ * see the change. The decline is saved first (its own transaction, as reviewApplication needs), then the email queued.
  */
 export async function declineAndEmail(c: Ctx, input: unknown): Promise<DeclineEmailResult> {
   requireAdmin(c.db, c.actor);
@@ -31,17 +43,19 @@ export async function declineAndEmail(c: Ctx, input: unknown): Promise<DeclineEm
   const row = c.db.prepare(kind === "application" ? "select status from applications where id = ?" : "select status from profiles where id = ?")
     .get(id) as { status: string } | undefined;
   if (!row) throw bad(kind);
-  if (row.status === "declined") return { sent: false, reason: "already-declined" };
+  if (row.status === "declined") return { queued: false, reason: "already-declined" };
 
   let to: Recipient | undefined;
   if (kind === "application") {
     reviewApplication(c, { id, status: "declined" });
-    to = c.db.prepare("select email, full_name from applications where id = ?").get(id) as Recipient | undefined;
+    const app = c.db.prepare("select email, full_name from applications where id = ?").get(id) as Omit<Recipient, "topic"> | undefined;
+    to = app && { ...app, topic: declineTopic("application", id) };
   } else {
     setMemberStatus(c, { id, status: "declined" });
     to = memberRecipient(c.db, id);
   }
-  if (!to?.email) return { sent: false, reason: "no-address" };
-  return sendEmail({ to: to.email, subject: DECLINE_SUBJECT, text: declineText(to.full_name, `${appUrl()}/contact`) })
-    .catch((): DeclineEmailResult => ({ sent: false, reason: "send-failed" }));
+  if (!to?.email) return { queued: false, reason: "no-address" };
+  const { email, full_name, topic } = to;
+  tx(c.db, () => enqueueEmail(c.db, { to: email, subject: DECLINE_SUBJECT, text: declineText(full_name, `${appUrl()}/contact`), topic }));
+  return { queued: true, topic };
 }

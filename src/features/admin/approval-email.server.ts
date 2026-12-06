@@ -1,18 +1,31 @@
-// Server-only: the approval welcome email. Callers check the admin first (admin.server.ts approvalEmail).
-import type { DB } from "@/server/db";
-import { sendEmail, signupUrl, type EmailResult } from "@/server/email";
+// Server-only: the approval welcome email, an outbox row under the topic `welcome:<application id>` (audit A-12, task
+// M-7b): the worker sends and retries it, and its row is the delivery state the admin reads (decisionMails). Callers
+// check the admin first (admin.server.ts approvalEmail).
+import { tx, type DB } from "@/server/db";
+import { signupUrl } from "@/server/email";
+import { enqueueEmail } from "@/server/outbox";
 
-/** Reasons are fixed codes, never upstream text, so no secret or provider message reaches the browser. */
-export type ApprovalEmailResult = { sent: true } | { sent: false; reason: "not-approved" | Exclude<EmailResult, { sent: true }>["reason"] };
+/** Reasons are fixed codes, never upstream text. */
+export type ApprovalEmailResult = { queued: true } | { queued: false; reason: "not-approved" };
 
-/** Emails the applicant of an approved application. Never sends for declines: the status must be `approved` now. */
-export async function sendApprovalEmail(db: DB, applicationId: string): Promise<ApprovalEmailResult> {
-  const app = db.prepare("select email, full_name, status from applications where id = ?").get(applicationId) as
-    | { email: string; full_name: string; status: string }
-    | undefined;
-  if (app?.status !== "approved") return { sent: false, reason: "not-approved" };
-  // Create account, where she types her address (the link carries none): most approved applicants have no account yet.
-  return sendEmail({ to: app.email, subject: "Welcome to The Women’s Collective", text: welcomeText(app.full_name, signupUrl()) });
+export const welcomeTopic = (applicationId: string) => `welcome:${applicationId}`;
+
+/**
+ * Queues the welcome to the applicant of an approved application. Never for declines: the status must be `approved`
+ * now. A welcome still waiting to go is not doubled: asking again while one waits answers queued and adds nothing.
+ */
+export function queueApprovalEmail(db: DB, applicationId: string): ApprovalEmailResult {
+  return tx(db, (): ApprovalEmailResult => {
+    const app = db.prepare("select email, full_name, status from applications where id = ?").get(applicationId) as
+      | { email: string; full_name: string; status: string }
+      | undefined;
+    if (app?.status !== "approved") return { queued: false, reason: "not-approved" };
+    const topic = welcomeTopic(applicationId);
+    if (db.prepare("select 1 from outbox where topic = ? and status in ('pending', 'sending')").get(topic)) return { queued: true };
+    // Create account, where she types her address (the link carries none): most approved applicants have no account yet.
+    enqueueEmail(db, { to: app.email, subject: "Welcome to The Women’s Collective", text: welcomeText(app.full_name, signupUrl()), topic });
+    return { queued: true };
+  });
 }
 
 const welcomeText = (name: string, signIn: string) => `Dear ${name},

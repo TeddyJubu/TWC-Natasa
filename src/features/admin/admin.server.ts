@@ -13,7 +13,7 @@ import {
   attachEmails, duplicatesOf, isCalendarDate, LOGGED_ACTION_KINDS, sortApplications, toCsv, validateNeighborhood,
   type ActionKind, type Duplicate, type LoggedActionKind,
 } from "./format";
-import { sendApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
+import { queueApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
 import { prefillProfileFromApplication } from "@/features/members/prefill-from-application";
 import { accountFor, claimForAccount } from "@/features/members/claim";
 
@@ -237,10 +237,26 @@ export function setMemberNeighborhood({ db, actor }: Ctx, input: unknown): void 
   });
 }
 
-/** The welcome email for an approved application (after reviewApplication or setMemberStatus). */
-export function approvalEmail({ db, actor }: Ctx, applicationId: string): Promise<ApprovalEmailResult> {
+/** The welcome email for an approved application (after reviewApplication or setMemberStatus): queued, Send it again included. */
+export async function approvalEmail({ db, actor }: Ctx, applicationId: string): Promise<ApprovalEmailResult> {
   requireAdmin(db, actor);
-  return sendApprovalEmail(db, applicationId);
+  return queueApprovalEmail(db, applicationId);
+}
+
+/** A decision email's delivery state, from its newest outbox row (task M-7b): rows go 30 days after they finish. */
+export type MailState = { state: "waiting" | "sent" | "failed"; at: string };
+
+/**
+ * Each welcome (`welcome:<application id>`) and decline (`decline:<kind>:<id>`) email's delivery state, by topic:
+ * the newest row under it. Capped counts as failed: it was never sent. Never an address or a body.
+ */
+export function decisionMails({ db, actor }: Ctx): Record<string, MailState> {
+  requireAdmin(db, actor);
+  const rows = db.prepare(`select o.topic, o.status, o.updated_at from outbox o
+    where (o.topic like 'welcome:%' or o.topic like 'decline:%')
+      and o.id = (select max(id) from outbox n where n.topic = o.topic)`).all() as { topic: string; status: string; updated_at: number }[];
+  const state = (status: string): MailState["state"] => (status === "sent" ? "sent" : status === "failed" || status === "capped" ? "failed" : "waiting");
+  return Object.fromEntries(rows.map((r) => [r.topic, { state: state(r.status), at: new Date(r.updated_at).toISOString() }]));
 }
 
 export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
