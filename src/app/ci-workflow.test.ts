@@ -44,6 +44,7 @@ describe("CI workflow", () => {
     expect(audit).toMatch(/^ {4}name: dependency audit$/m);
     expect(audit).toContain("for dir in . eve; do");
     expect(audit).toContain('(cd "$dir" && bun audit $recorded 2>&1) || true');
+    expect(audit).toContain('recorded=""\n            [ "$dir" = . ] && recorded="--ignore=');
     expect(audit).toContain('tee -a "$GITHUB_STEP_SUMMARY"');
   });
 

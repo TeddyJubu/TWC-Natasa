@@ -22,9 +22,9 @@ const PATCHED: Record<string, { floors: string[]; advisories: string }> = {
   minimatch: { floors: ["3.1.5", "11.0.8"], advisories: "GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4" },
 };
 
-/** The advisories recorded as not reaching the server, each with the README's reason in short. */
+/** The advisories recorded as not reaching the server, each with its reason as the README words it. */
 const RECORDED: Record<string, string> = {
-  "GHSA-mrhx-c7xc-m3w5": "zod: the two nested zod 3 copies zod.test.ts lists",
+  "GHSA-mrhx-c7xc-m3w5": "GHSA-mrhx-c7xc-m3w5 (zod), for the two nested zod 3 copies that `src/app/zod.test.ts` lists, with the shared copy held at the patched pin there",
 };
 
 /** Every copy of `name` the lockfile installs: the shared one and each nested under a library. */
@@ -76,7 +76,7 @@ describe("the advisories recorded as not reaching the server", () => {
   });
 
   it("each have their reason in the README", () => {
-    const readme = readFileSync("README.md", "utf8");
-    for (const id of Object.keys(RECORDED)) expect(readme, id).toContain(id);
+    const readme = readFileSync("README.md", "utf8").replace(/\s+/g, " ");
+    for (const [id, reason] of Object.entries(RECORDED)) expect(readme, id).toContain(reason);
   });
 });
