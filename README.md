@@ -719,6 +719,7 @@ https://cal.thewomenscollective.club/events` prints 404, and a POST to `/api/com
 | `/booking/<uid>?seat=` | The attendee's private manage link: reschedule, cancel, add guests. Never server-rendered, always `noindex`. |
 | `/admin/events`, `/new`, `/<uid>` | Create (as a Draft, which only admins can open, until published to everyone, to members or to anyone with its link), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting (a draft's move emails nobody); a spot opening on a full event with a waitlist emails the admins. |
 | `/admin/appointments` | Cal bookings and appointment types. Headshot requests stay in `/admin/bookings`. |
+| `/calendar.ics` | The club's public calendar feed, which `/events`' "Subscribe to our calendar" offers (below). |
 | `/api/calendar/<token>.ics` | A member's private calendar feed (below). |
 
 Posts go through `/api/gatherings/<uid>/rsvp`, `/api/book` and `/api/booking/<uid>`, each CSRF-checked and rate-limited. Cal
@@ -756,6 +757,16 @@ whoever the attendee is. Run it by hand on a staging app connected to a sandbox 
 create a listed test event and event type, then
 `E2E_SANDBOX_CAL=yes E2E_ATTENDEE_EMAIL=… E2E_BASE_URL=… E2E_PIN_COOKIE=… E2E_EVENT_SLUG=… E2E_EVENT_TITLE=… E2E_TYPE_SLUG=… E2E_TYPE_TITLE=… bun run test:e2e`.
 It skips itself for any `thewomenscollective.club` site or attendee. Remove the test data afterward.
+
+### Public calendar feed
+
+`/events` offers "Subscribe to our calendar": Google (`calendar/render?cid=<webcal>`) and Apple or Outlook (`webcal://`)
+subscribe to `https://<site>/calendar.ics`, our own feed (audit A-33; the owner's answer to question 21: no Google sync,
+so the hand-kept Google calendar the buttons used to open is no longer linked). The server builds it from Cal on each
+fetch: the listed events from 30 days back, cancelled ones marked cancelled, each with its page as its link; never a
+members-only, Link only or draft event, and a call's link is "Online". It is behind the site PIN like every public page,
+`public, max-age=300` (`private` while the PIN is on); if Cal can't be read, or only a stale copy or a list cut short
+(more than 1,000 events in a period) is at hand, it answers 503 rather than an empty or partial calendar.
 
 ### Members' calendar feed
 

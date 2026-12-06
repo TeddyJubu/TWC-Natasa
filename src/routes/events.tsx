@@ -12,7 +12,8 @@ import { Icon } from "@/app/layout/twc";
 import { openingMonth, parseGatheringsSearch, upcomingSpan, type GatheringsSearch, type GatheringsView } from "@/features/cal/event-state";
 import { calEventsFn } from "@/features/cal/fns";
 import { calAfterQuery, calEventsQuery, calMonthQuery, calNextQuery, gridMonths, useGridEvents, type EventsParams, type MonthFilters } from "@/features/cal/queries";
-import { CLUB_CALENDAR_GOOGLE, CLUB_CALENDAR_ICAL, monthKey } from "@/features/cal/time";
+import { monthKey } from "@/features/cal/time";
+import { subscribeLinks } from "@/features/calendar-feed/queries";
 import type { EventList as EventPage } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
 import { gatheringsLd } from "@/features/events/structured-data";
@@ -79,6 +80,13 @@ export const Route = createFileRoute("/events")({
   },
   component: GatheringsPage,
 });
+
+/**
+ * Our own public feed (audit A-33): Google adds it by its address, and Apple and Outlook subscribe to it over webcal.
+ * Both need the site's absolute address; without one (no valid VITE_SITE_URL) the page offers no link that can't work.
+ */
+const SITE = parseSiteUrl(import.meta.env.VITE_SITE_URL as string | undefined);
+const feed = SITE ? subscribeLinks(`${SITE}/calendar.ics`) : null;
 
 function GatheringsPage() {
   const search = Route.useSearch();
@@ -200,16 +208,18 @@ function GatheringsPage() {
           {list.isFetchNextPageError && <ErrorBanner message="We couldn’t load more events." onRetry={() => void list.fetchNextPage()} />}
         </section>
 
-        <section aria-labelledby="subscribe" className="twc-panel twc-panel--wide twc-c-butter border-t border-sb-ink">
-          <h2 id="subscribe">Subscribe to our <i>calendar</i></h2>
-          <p className="copy">Add it once, and new events and changes appear as your calendar refreshes, each with its RSVP link.</p>
-          <div className="twc-panel__acts">
-            <a className="twc-btn" href={CLUB_CALENDAR_GOOGLE} target="_blank" rel="noopener noreferrer">
-              Google Calendar<span className="sr-only"> (opens in a new tab)</span>
-            </a>
-            <a className="twc-btn twc-btn--outline" href={CLUB_CALENDAR_ICAL}>Apple or Outlook</a>
-          </div>
-        </section>
+        {feed && (
+          <section aria-labelledby="subscribe" className="twc-panel twc-panel--wide twc-c-butter border-t border-sb-ink">
+            <h2 id="subscribe">Subscribe to our <i>calendar</i></h2>
+            <p className="copy">Add it once, and new events and changes appear as your calendar refreshes, each with its RSVP link.</p>
+            <div className="twc-panel__acts">
+              <a className="twc-btn" href={feed.google} target="_blank" rel="noopener noreferrer">
+                Google Calendar<span className="sr-only"> (opens in a new tab)</span>
+              </a>
+              <a className="twc-btn twc-btn--outline" href={feed.webcal}>Apple or Outlook</a>
+            </div>
+          </section>
+        )}
 
         <section className="twc-duo" aria-label="Guests and hosts">
           <div className="twc-panel twc-panel--short twc-c-ev-mint">
