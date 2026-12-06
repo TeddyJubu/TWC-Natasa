@@ -1121,7 +1121,11 @@ Admins can't be created from the app; the first one is added by hand, once:
 `.github/workflows/check.yml` runs on pull requests and on every push to `main` (each commit on `main` keeps its own
 result); a branch is checked through its pull request only, so the required check "typecheck, lint, test, build" runs
 once per head and no cancelled duplicate blocks the merge: Node from `.node-version` and bun 1.3.4 (Toolchain, above),
-`bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite.
+`bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite. A job of its own,
+"dependency audit", writes `bun audit` for the app and for `eve/` into the run's summary; it is a report and never
+fails the run. Dependabot (`.github/dependabot.yml`) opens one grouped update a month each for the app, `eve/` and
+the workflow's actions, checked and reviewed like any other pull request (its alerts don't read `bun.lock`, which
+is why the report is here).
 
 The built-server suite (`bun run test:built`, `test-built/`) starts the build the way production runs it
 (`node server.mjs`, `NODE_ENV=production`, a scratch `DATA_DIR`, random secrets) and checks over HTTP what the unit tests
