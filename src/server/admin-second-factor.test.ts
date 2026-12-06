@@ -145,7 +145,7 @@ describe("admin second factor (audit A-23)", () => {
     expect(db.prepare("select count(*) as n from twoFactor where userId = ?").get(ada.id)).toEqual({ n: 1 });
   });
 
-  it("one factor per account (0037's unique index)", async () => {
+  it("one factor per account (0038's unique index)", async () => {
     const ada = await admin();
     db.prepare("insert into twoFactor (id, secret, backupCodes, userId) values ('t1', 's', 'b', ?)").run(ada.id);
     expect(() => db.prepare("insert into twoFactor (id, secret, backupCodes, userId) values ('t2', 's', 'b', ?)").run(ada.id)).toThrow(/UNIQUE/);

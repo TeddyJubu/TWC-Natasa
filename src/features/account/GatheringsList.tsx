@@ -82,7 +82,7 @@ function Ticket({ ev, plan, color, ready, busy, onChange }: {
   const maybe = plan?.status === "MAYBE";
   const waiting = !!plan?.waitlisted && !going;
   // The place's name, a call as "Online": a list never prints a link (the event's page has it for members).
-  const where = placeName(ev.location);
+  const where = placeName(ev);
   const named = (verb: string, prep: string) => <>{verb}<span className="sr-only"> {prep} {ev.title}</span></>;
   const seat = (label: string) => (
     <button type="button" disabled={busy || !ready} onClick={() => onChange({ eventId: ev.id, going: true })} className={cn(secondaryButton, "shrink-0")}>
