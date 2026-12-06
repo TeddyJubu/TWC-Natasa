@@ -122,12 +122,12 @@ function DecisionOutcome({ name, decision, error, onDismiss }: { name: string; d
 }
 
 /** A person's decision emails, read from the outbox (task M-7b): each welcome and decline email's delivery state. */
-type PersonMails = { name: string; welcome: { applicationId: string; mail: MailState } | null; decline: MailState | null };
+type PersonMails = { name: string; welcome: { applicationId: string; mail: MailState } | null; decline: MailState | null; resendable?: boolean };
 
 const MAIL_WORDS: Record<MailState["state"], string> = { waiting: "waiting to send", sent: "sent", failed: "failed, so this person hasn’t been told" };
 
 /** One line per decision email, with Send it again on a welcome that failed (audit A-12). */
-function DecisionMails({ name, welcome, decline }: PersonMails) {
+function DecisionMails({ name, welcome, decline, resendable = true }: PersonMails) {
   const resend = useResendWelcome();
   if (!welcome && !decline) return null;
   const line = (label: string, mail: MailState) => (
@@ -140,7 +140,7 @@ function DecisionMails({ name, welcome, decline }: PersonMails) {
       {welcome && (
         <div className="flex flex-wrap items-center gap-2.5">
           {line("Welcome email", welcome.mail)}
-          {welcome.mail.state === "failed" && (
+          {welcome.mail.state === "failed" && resendable && (
             <button type="button" className={secondaryButton} disabled={resend.isPending} aria-label={`Send the welcome email to ${name} again`}
               onClick={() => resend.mutate(welcome.applicationId)}>
               Send it again
@@ -156,7 +156,7 @@ function DecisionMails({ name, welcome, decline }: PersonMails) {
 
 /** Without the delivery states a row would look as if no email was ever queued: say they didn't load instead. */
 function MailsError({ query }: { query: { isError: boolean; refetch: () => unknown } }) {
-  return query.isError ? <InlineError message="We couldn’t load whether the decision emails went right now." onRetry={() => void query.refetch()} /> : null;
+  return query.isError ? <InlineError message="We couldn’t load the decision emails’ delivery states right now." onRetry={() => void query.refetch()} /> : null;
 }
 
 /** A person's welcome and decline mails from the topics they were written under (welcome by application, decline by application or member). */
@@ -759,7 +759,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
               <tbody>{page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} /> : (
                 <MemberRow key={m.id} member={m} link={links.data?.[m.id] ?? null} spotlight={spotlightLinks.data?.[m.id] ?? null}
                   notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decideOn={openAppFor.get(m.id) ?? null} decisions={decisions}
-                  mails={mailsFor(mails.data, m.full_name || "Unnamed member", appIdsFor.get(m.id) ?? [], m.id)}
+                  mails={{ ...mailsFor(mails.data, m.full_name || "Unnamed member", appIdsFor.get(m.id) ?? [], m.id), resendable: m.status === "approved" }}
                   reviews={reviews.isSuccess ? reviews.data?.[m.id] ?? [] : null} />
               )))}</tbody>
             </table>

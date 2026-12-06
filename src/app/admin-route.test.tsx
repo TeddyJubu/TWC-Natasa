@@ -1595,10 +1595,21 @@ describe("/admin", () => {
     await waitFor(() => expect(emailApproval.mock.calls).toEqual([["app-3"]]));
   });
 
+  it("members: a declined member's failed welcome shows, with no Send it again", () => {
+    renderAdmin({
+      members: [member("u2", "Lena Ortiz", { status: "declined" })],
+      applications: [application("app-3", "Lena Ortiz", { status: "approved", user_id: "u2" })],
+      "decision-mails": { "welcome:app-3": { state: "failed", at: "2026-10-08T12:00:00Z" } },
+    });
+    const row = screen.getByRole("row", { name: /Lena Ortiz/ });
+    expect(within(row).getByText(/Welcome email: failed/)).toBeTruthy();
+    expect(within(row).queryByRole("button", { name: "Send the welcome email to Lena Ortiz again" })).toBeNull();
+  });
+
   it("a failed delivery-state load says so on both cards, never reads as no email queued", async () => {
     fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
     renderAdmin({ members: [member("u2", "Lena Ortiz", { status: "approved" })], "decision-mails": FETCH });
-    const message = "We couldn’t load whether the decision emails went right now.";
+    const message = "We couldn’t load the decision emails’ delivery states right now.";
     await waitFor(() => expect(within(card("All members")).getAllByRole("alert").map((a) => a.textContent)).toContain(`${message}Try again`));
     expect(within(card("Applications")).getAllByRole("alert").map((a) => a.textContent)).toContain(`${message}Try again`);
   });

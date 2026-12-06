@@ -11,15 +11,17 @@ export type ApprovalEmailResult = { queued: true } | { queued: false; reason: "n
 
 /**
  * Queues the welcome to the applicant of an approved application. Never for declines: the status must be `approved`
- * now. A welcome still waiting to go is not doubled: asking again while one waits answers queued and adds nothing.
+ * now, and her profile's too when the application is linked to one. A welcome still waiting to go is not doubled: asking again while one waits answers queued and adds nothing.
  * Inside an approval's transaction (approveAndWelcome) it joins it, so the approval and its welcome land together.
  */
 export function queueApprovalEmail(db: DB, applicationId: string): ApprovalEmailResult {
   return tx(db, (): ApprovalEmailResult => {
-    const app = db.prepare("select email, full_name, status from applications where id = ?").get(applicationId) as
-      | { email: string; full_name: string; status: string }
+    // Her membership decides too: an older application stays approved when she is declined later, and is no welcome.
+    const app = db.prepare(`select a.email, a.full_name, a.status, p.status as member from applications a
+      left join profiles p on p.id = a.user_id where a.id = ?`).get(applicationId) as
+      | { email: string; full_name: string; status: string; member: string | null }
       | undefined;
-    if (app?.status !== "approved") return { queued: false, reason: "not-approved" };
+    if (app?.status !== "approved" || (app.member !== null && app.member !== "approved")) return { queued: false, reason: "not-approved" };
     const topic = welcomeTopic(applicationId);
     if (db.prepare("select 1 from outbox where topic = ? and status in ('pending', 'sending')").get(topic)) return { queued: true };
     // Create account, where she types her address (the link carries none): most approved applicants have no account yet.

@@ -242,7 +242,11 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (appl
     }
     if (changed && status === "approved") prefillProfileFromApplication(db, id, { fromApproval: true });
     if (changed) {
-      retireContradicted(db, status, { applicationId: app?.id, memberId: id });
+      // Every application of hers, not only the newest: an older one's welcome or decline must not arrive after this.
+      retireContradicted(db, status, { memberId: id });
+      for (const { id: applicationId } of db.prepare("select id from applications where user_id = ?").all(id) as { id: string }[]) {
+        retireContradicted(db, status, { applicationId });
+      }
       then?.(app?.id ?? null);
     }
     return app?.id ?? null;

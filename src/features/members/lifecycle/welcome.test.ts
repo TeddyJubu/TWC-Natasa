@@ -125,10 +125,10 @@ describe("a decision and its email (task M-7b)", () => {
   it("land together: when the email can't be queued, the approval isn't saved either", async () => {
     const application = w.apply("nora@lifecycle.test");
     w.db.exec("alter table outbox rename to outbox_gone");
-    await expect(w.approve("application", application)).rejects.toThrow();
+    await expect(w.approve("application", application)).rejects.toThrow(/no such table: outbox/);
     expect(w.application(application).status).toBe("pending");
     const vera = w.signUp("vera@lifecycle.test");
-    await expect(w.declineWithEmail("member", vera)).rejects.toThrow();
+    await expect(w.declineWithEmail("member", vera)).rejects.toThrow(/no such table: outbox/);
     expect(w.member(vera)).toBe("pending");
   });
 
@@ -156,6 +156,22 @@ describe("a decision and its email (task M-7b)", () => {
     await w.deliver();
     w.decide(second, "declined");
     expect(w.mails()).toEqual({ [`welcome:${second}`]: "sent" });
+  });
+});
+
+describe("a member declined after an approval", () => {
+  it("an older application's waiting welcome is taken back, and none can be sent again", async () => {
+    const vera = w.signUp("vera@lifecycle.test");
+    const older = w.apply("vera.old@lifecycle.test", vera);
+    w.db.prepare("update applications set created_at = '2025-01-01T00:00:00.000Z' where id = ?").run(older);
+    await w.approve("application", older);
+    w.apply("vera@lifecycle.test", vera);
+    w.decideMember(vera, "declined");
+    expect(w.application(older).status).toBe("approved");
+    expect(w.mails()).toEqual({});
+    expect(await w.resendWelcome(older)).toEqual({ queued: false, reason: "not-approved" });
+    await w.deliver();
+    expect(mail.sent).toEqual([]);
   });
 });
 
