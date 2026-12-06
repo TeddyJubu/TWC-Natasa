@@ -93,6 +93,12 @@ export function serveRosterPhoto(db: DB, actor: Actor, pathname: string, headers
   try { stat = statSync(file); } catch { return notFound(); }
   const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
   const base = { "Cache-Control": "private, no-cache", ETag: etag, "Last-Modified": stat.mtime.toUTCString() };
-  if (headers && notModified(headers, etag, stat.mtimeMs)) return new Response(null, { status: 304, headers: base });
-  return imageResponse(file, stat, base) ?? notFound();
+  // Its bytes first: a file that is no image is a 404 on a revalidation too, never a 304 that keeps an older copy.
+  const image = imageResponse(file, stat, base);
+  if (!image) return notFound();
+  if (headers && notModified(headers, etag, stat.mtimeMs)) {
+    void image.body?.cancel();
+    return new Response(null, { status: 304, headers: base });
+  }
+  return image;
 }
