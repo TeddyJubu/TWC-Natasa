@@ -340,16 +340,33 @@ describe("draft events (audit A-39, 0034)", () => {
     await expect(getPublicEvent(as(null), "draft")).rejects.toMatchObject({ status: 404 });
   });
 
+  it("a create Cal refuses outright changes no event already there", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const start = future(4);
+    const twin = event("twin", { title: "Supper", startTime: start });
+    answer = (c) => (c.method === "POST" ? Response.json({ status: "error", error: { message: "slug taken" } }, { status: 400 }) : eventsApi([shown, twin])(c));
+    const body = { title: "Supper", startTime: start, endTime: future(5), timeZone: "America/New_York", visibility: "draft", showAttendees: false };
+    await expect(saveAdminEvent(as(ADMIN), { event: body })).rejects.toBeTruthy();
+    expect((await getPublicEvent(as(null), "twin")).uid).toBe("twin");
+  });
+
   it("a draft Cal made though its answer never came is marked here before the error goes on", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const start = future(4);
-    // Cal made it (hidden, as asked) and then the answer was lost; another hidden event with the same title stays as it was.
+    // Cal made it (hidden, as asked) and then the answer was lost. An event already there under the same title and start
+    // (never saved here), and another hidden one with the same title, stay as they were.
     const lost = event("lost", { title: "Supper", startTime: start, hidden: true });
+    const twin = event("twin", { title: "Supper", startTime: start });
     const other = event("other", { title: "Supper", startTime: future(5), hidden: true });
-    answer = (c) => (c.method === "POST" ? new Response("gone", { status: 502 }) : eventsApi([shown, link, draft, bare, lost, other])(c));
+    let posted = false;
+    answer = (c) => {
+      if (c.method === "POST") { posted = true; return new Response("gone", { status: 502 }); }
+      return eventsApi(posted ? [shown, link, draft, bare, twin, lost, other] : [shown, link, draft, bare, twin, other])(c);
+    };
     const body = { title: "Supper", startTime: start, endTime: future(5), timeZone: "America/New_York", visibility: "draft", showAttendees: false };
     await expect(saveAdminEvent(as(ADMIN), { event: body })).rejects.toMatchObject({ status: 503 });
     for (const [, c] of nonAdmins()) await expect(getPublicEvent(c, "lost")).rejects.toMatchObject({ status: 404 });
+    expect((await getPublicEvent(as(null), "twin")).uid).toBe("twin");
     expect((await getPublicEvent(as(null), "other")).uid).toBe("other");
     expect((await getPublicEvent(as(null), "link")).uid).toBe("link");
   });

@@ -18,7 +18,7 @@ const MAX_DOWNLOADS = 3;
 // Small on purpose: these are copies that can be downloaded again, on a small disk, and the nightly backup excludes them.
 export const COVER_LIMITS = { files: 200, bytes: 50 * 1024 * 1024 };
 
-/** What Cal says about an event's cover; `unlisted` keeps it out of shared caches, `membersOnly` out of every cache. */
+/** What Cal says about an event's cover; `unlisted` keeps it out of shared caches, `membersOnly` and `draft` out of every cache. */
 export type CoverSource = (uid: string, business?: string) => Promise<{ url: string; unlisted: boolean; membersOnly?: boolean; draft?: boolean } | null>;
 type Fetcher = (url: string) => Promise<Uint8Array>;
 

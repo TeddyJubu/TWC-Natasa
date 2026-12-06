@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
-import { addAdminRsvp, adminEvents, cancelAdminEvent, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
+import { addAdminRsvp, adminEvents, cancelAdminEvent, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
 import { cancelledMail, changedFacts, changedMail, cleanNote, uniqueRecipients } from "./event-mail.server";
 import { setOutsideRsvp } from "./event-settings.server";
 import { checkEvent } from "./types";
@@ -87,6 +87,12 @@ describe("moving an event", () => {
     await settled();
     expect(result.notified).toBe(0);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("Eve's card for a draft's move counts nobody, as the save emails nobody (A-39)", async () => {
+    const move = { startTime: future(3), endTime: future(3.1) };
+    expect((await changePreview(ctx(), { uid: "e1", version: 0, event: { ...move, visibility: "draft" } })).emailed).toBe(0);
+    expect((await changePreview(ctx(), { uid: "e1", version: 0, event: move })).emailed).toBe(3);
   });
 
   it("emails nobody for a new title or description", async () => {

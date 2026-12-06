@@ -839,21 +839,27 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
 }
 
 /**
- * Creates an event in Cal. When the answer never comes (Cal may have made it all the same), a restricted event Cal now
- * holds under this title and start, with nothing kept about it here, is marked draft or members-only before the error
- * goes on: an event the admin meant to keep closed is never left open to anyone with its link.
+ * Creates an event in Cal. When the answer never comes (Cal may have made it all the same), an event Cal now holds
+ * under this title and start that it did not hold just before the create, with nothing kept about it here, is marked
+ * draft or members-only before the error goes on: an event the admin meant to keep closed is never left open to anyone
+ * with its link, and no event that was already there changes. Without that first list (Cal down) nothing is marked.
  */
 async function created(db: DB, acc: Account, body: { title: string; startTime: string }, restrict: { members: boolean; draft: boolean }): Promise<RawEvent> {
+  let before: ReadonlySet<string> | null = null;
+  if (restrict.members || restrict.draft) {
+    invalidate(acc, true);
+    before = await allEvents(acc).then((events) => new Set(events.map((e) => e.uid)), () => null);
+  }
   try {
     return await call<RawEvent>(acc, "community-events", { body });
   } catch (error) {
-    if (restrict.members || restrict.draft) {
+    if (before) {
       invalidate(acc, true);
       const start = Date.parse(body.startTime);
       const known = settledUids(db);
       const made = await allEvents(acc).catch(() => [] as RawEvent[]);
       for (const e of made) {
-        if (known.has(e.uid) || e.title !== body.title || Date.parse(e.startTime) !== start) continue;
+        if (before.has(e.uid) || known.has(e.uid) || e.title !== body.title || Date.parse(e.startTime) !== start) continue;
         if (restrict.members) setMembersOnly(db, e.uid, true);
         if (restrict.draft) setDraft(db, e.uid, true);
       }
@@ -896,7 +902,7 @@ export async function changePreview({ db, actor }: Ctx, input: unknown): Promise
   const before = toAdminEvent(db, acc.name)(raw);
   const after = checked(checkEvent(laidOver(before, input.event)));
   if (after.visibility === "members" && acc.name !== account().name) throw new CalError(OWN_CALENDAR_ONLY, 400, "BAD_REQUEST");
-  const emailed = moves(raw, after) ? (await peopleOn(db, acc, uid)).people.length : 0;
+  const emailed = moves(raw, after) && after.visibility !== "draft" ? (await peopleOn(db, acc, uid)).people.length : 0;
   return { before, after, current: eventVersion(db, uid) === input.version, emailed };
 }
 
