@@ -1,5 +1,6 @@
 // Removing an imported record nobody has claimed (audit A-28, task M-9b), through the lifecycle world's real moves.
 import { beforeEach, describe, expect, it } from "vitest";
+import { importLegacy } from "@/server/legacy-import";
 import { world } from "@/features/members/lifecycle/world";
 import { IMPORT_CLAIMED, removeImportedMember } from "./remove-import.server";
 
@@ -15,12 +16,20 @@ const remove = (id = ID, confirm: unknown = true) => removeImportedMember(w.admi
 describe("removing an imported record", () => {
   it("removes it and its imported Spotlight answers, writes one log row, and a later sign-up with its address is not approved by it", () => {
     w.importMember(EMAIL);
-    w.db.prepare(`insert into spotlight_answers (legacy_id, legacy_member_id, full_name, answers) values ('sa-1', ?, 'Nell', '{}')`).run(ID);
+    w.importMember("other@lifecycle.test");
+    // The old site kept her approved application beside her member record: imported, it would approve her sign-up.
+    importLegacy(w.db, { applications: [{ record_id: ID.slice(2), email: EMAIL, status: "approved", answers: { full_name: "Nell" } }] });
+    const site = w.apply(EMAIL); // one sent on this site: an admin's to decide, so it stays
+    for (const [answer, member] of [["sa-1", ID], ["sa-2", "m-other@lifecycle.test"]])
+      w.db.prepare(`insert into spotlight_answers (legacy_id, legacy_member_id, full_name, answers) values (?, ?, 'N', '{}')`).run(answer, member);
     const admin = w.db.prepare(`select id from "user" where email = 'admin@lifecycle.test'`).get() as { id: string };
+    expect(count("select count(*) as n from applications where legacy_id is not null")).toBe(1);
 
     remove();
-    expect([count("select count(*) as n from legacy_members"), count("select count(*) as n from spotlight_answers")]).toEqual([0, 0]);
-    expect(log()).toEqual([{ actor_id: admin.id, kind: "import.removed", subject_type: "legacy_member", subject_id: ID, detail: JSON.stringify({ spotlight_answers: 1 }) }]);
+    expect(w.db.prepare("select legacy_id from legacy_members").all().map((r) => ({ ...r }))).toEqual([{ legacy_id: "m-other@lifecycle.test" }]);
+    expect(w.db.prepare("select legacy_member_id from spotlight_answers").all().map((r) => ({ ...r }))).toEqual([{ legacy_member_id: "m-other@lifecycle.test" }]);
+    expect(w.db.prepare("select id from applications").all().map((r) => ({ ...r }))).toEqual([{ id: site }]);
+    expect(log()).toEqual([{ actor_id: admin.id, kind: "import.removed", subject_type: "legacy_member", subject_id: ID, detail: JSON.stringify({ spotlight_answers: 1, applications: 1 }) }]);
 
     const nell = w.signUp(EMAIL);
     expect(w.member(nell)).toBe("pending");

@@ -541,6 +541,13 @@ describe("/admin", () => {
       fireEvent.click(button);
       await waitFor(() => expect(fake.calls.filter((c) => c[0] === "removeImportedMemberFn")).toEqual([["removeImportedMemberFn", { id: "m-1", confirm: true }]]));
       expect((await within(row).findByRole("alert")).textContent).toMatch(/belongs to an account now/);
+
+      // Once it goes through, the lists are read again and the row is gone.
+      fake.results = [null, []];
+      fireEvent.click(button);
+      await waitFor(() => expect(within(card("All members")).queryByRole("rowheader", { name: "Nell Ames" })).toBeNull());
+      expect(fake.calls.filter((c) => c[0] === "removeImportedMemberFn")).toHaveLength(2);
+      expect(fake.calls.at(-1)?.[0]).not.toBe("removeImportedMemberFn");
     });
 
     it("a member's Details show her newest application with its origin, and save a corrected neighborhood", async () => {
