@@ -358,7 +358,7 @@ describe("focus rings", () => {
   // Audit A-49, owner's answer to question 26: nothing on the directory map takes focus (the select and the cards are
   // the keyboard path; directory-route.test.tsx), so it keeps no focus style that would suggest otherwise.
   it("a directory map area, callout or star has no focus style, since none of them takes focus", () => {
-    expect(app).not.toMatch(/\.(mcon|mcall|mk)(--[a-z]+)?(:is\([^)]*)?:focus/);
+    expect(app).not.toMatch(/\.(mcon|mcall|mk)\b[^{},]*:focus/);
   });
 
   it("the rule that hides the ring on focus targets is layered with the kit's rings, so a target's own ring (the feed post) wins", () => {
