@@ -24,7 +24,7 @@ export const Route = createFileRoute("/join")({
     return { ...state, copy };
   }),
   head: ({ match }) => {
-    const where = areaById(match.search.area)?.name ?? "North Brooklyn and Queens";
+    const where = areaById(match.search.area)?.name ?? "Brooklyn, Queens and Manhattan";
     return { meta: [
       { title: "Join The Women’s Collective — Membership application" },
       { name: "description", content: `Apply to The Women’s Collective, a community connecting women across ${where}.` },

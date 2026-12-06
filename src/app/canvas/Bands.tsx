@@ -135,8 +135,9 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
           {c.live
             ? <JoinButton className="[&_.twc-arrow]:hidden">Join {c.name}</JoinButton>
             : <span className="twc-cband__acts">
-                {c.news && <Link to="/" hash="letter" className="twc-btn">Get launch news</Link>}
-                <Link to="/contact" className={c.news ? "twc-btn twc-btn--outline" : "twc-btn"}>Apply to lead it</Link>
+                <JoinButton className="[&_.twc-arrow]:hidden">Join {c.name}</JoinButton>
+                {c.news && <Link to="/" hash="letter" className="twc-btn twc-btn--outline">Get launch news</Link>}
+                <Link to="/contact" className="twc-btn twc-btn--outline">Apply to lead it</Link>
               </span>}
         </div>
         <div className="twc-cband__chart">

@@ -34,7 +34,7 @@ export const Route = createFileRoute("/_authenticated/calendar")({
   head: () => ({
     meta: [
       { title: "Calendar — The Women’s Collective" },
-      { name: "description", content: "The month’s events across North Brooklyn and Queens." },
+      { name: "description", content: "The month’s events across Brooklyn, Queens and Manhattan." },
       { name: "robots", content: "noindex" },
     ],
   }),

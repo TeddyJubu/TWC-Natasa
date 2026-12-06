@@ -49,10 +49,10 @@ describe.each([["/fellowship", Fellowship], ["/partnerships", Partnerships]] as 
 
 });
 
-// One club, two areas (owner's decision, 2026-11-23): the fellowship speaks for the whole club.
-it("/fellowship names both areas", () => {
+// One club (owner's decisions, 2026-11-23 and 2026-12-07): the fellowship speaks for the whole club, in all three boroughs.
+it("/fellowship names the club's boroughs", () => {
   show(Fellowship);
-  expect(main().textContent).toMatch(/North Brooklyn and Queens/);
+  expect(main().textContent).toMatch(/Brooklyn, Queens and Manhattan/);
 });
 
 describe.each([

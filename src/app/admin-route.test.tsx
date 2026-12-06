@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { isRedirect } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { queryDefaults } from "@/app/query-defaults";
-import { chooseValue, renderWithQueries } from "@/test/dom";
+import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 import { FORM_CHANGED, SHEET_CHANGED } from "@/features/forms/patch";
 
@@ -121,14 +121,26 @@ describe("_admin guard", () => {
 });
 
 const FETCH = Symbol("fetch");
-type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "review-history" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter";
+type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "review-history" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts";
+/** The sidebar's counts (adminCountsFn, audit A-44) as the server would give them for these lists: the server's own
+ *  rule is tested in admin.server.test.ts; a list left to fetch counts nothing here. */
+const countsOf = (d: Record<string, unknown>) => {
+  const list = (k: string) => (Array.isArray(d[k]) ? d[k] as { status?: string; closed_as?: string | null }[] : []);
+  return {
+    inbox: list("inbox").filter((m) => m.status === "new").length,
+    applications: list("applications").filter((a) => a.status === "pending" && !a.closed_as).length,
+    reviews: list("reviews").length,
+    bookings: list("bookings").filter((b) => b.status === "requested").length,
+  };
+};
 const formsState = [
   { kind: "application", open: true, message: "", updated_at: "2026-11-10T00:00:00Z", updated_by: null },
   { kind: "review", open: true, message: "", updated_at: "2026-11-10T00:00:00Z", updated_by: null },
 ];
 /** Seeds every admin read (empty lists, plus `members`) unless overridden; FETCH leaves that read to the queued fake results. */
 function renderAdmin(over: Partial<Record<AdminKey, unknown>> = {}, extra: [unknown[], unknown][] = [], Component: React.ComponentType = AllPanels) {
-  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], ...over };
+  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], counts: undefined, ...over };
+  if (data.counts === undefined) data.counts = countsOf(data);
   // "review-history" is the members' review history, read under ["admin", "reviews", "history"].
   const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [k === "review-history" ? ["admin", "reviews", "history"] : ["admin", k], v] as [unknown[], unknown]);
   return renderWithQueries(<Component />, [...seed, ...extra]);
@@ -173,6 +185,14 @@ describe("/admin", () => {
       expect(screen.getByRole("link", { name: "Admin activity" }).getAttribute("href")).toBe("/admin/activity");
       expect(screen.getByRole("link", { name: /your account/ }).getAttribute("href")).toBe("/account");
       expect(screen.getByRole("button", { name: /sign out/i })).toBeTruthy();
+    });
+
+    it("the badge is the server's counts, read on their own and not from the lists on the page", async () => {
+      fake.results = [{ inbox: 0, applications: 3, reviews: 0, bookings: 0 }];
+      renderAdmin({ applications: [application("a1", "Pia Baker")], counts: FETCH }, [], Page);
+      const nav = screen.getAllByRole("navigation", { name: "Main" })[0];
+      expect(await within(nav).findByRole("link", { name: /3 waiting/ })).toBeTruthy();
+      expect(fake.calls).toEqual([["adminCountsFn"]]);
     });
 
     it("an application closed as a duplicate waits on nobody: it is not in the badge or on Home's count", () => {
@@ -454,6 +474,32 @@ describe("/admin", () => {
       chooseValue(within(all).getByLabelText("Neighborhood"), "");
       chooseValue(within(all).getByLabelText("Status"), "approved");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Natasa Admin", "Rosa Diaz"]);
+    });
+
+    it("a constellation filter counts each one's applications and members, by the area applied for, else the neighborhood", () => {
+      renderAdmin({
+        applications: [
+          application("a1", "Pia Baker", { answers: { area: "Uptown Manhattan" }, neighborhood: "Harlem" }),
+          application("a2", "Lu Smith", { neighborhood: "Tribeca" }),
+          application("a3", "Ana Cruz"),
+          application("a4", "Bo Lee", { neighborhood: "Atlantis" }),
+          application("a5", "Cy Hart", { neighborhood: "Greenpoint, Brooklyn" }),
+          application("a6", "Di Vane", { neighborhood: "Elsewhere", user_id: "u4", answers: { area: "Downtown Manhattan" } }),
+        ],
+        members: [...members, member("u2", "Ida Moss", { neighborhood: "Park Slope" }), member("u4", "Di Vane", { neighborhood: null })],
+      });
+      const apps = card("Applications");
+      const options = selectOptions(within(apps).getByLabelText("Constellation")).map((o) => o.textContent);
+      expect(options).toEqual(["Every constellation", "North Brooklyn (1)", "Western Queens (1)", "Brownstone Brooklyn (0)", "Uptown Manhattan (1)", "Downtown Manhattan (2)", "No constellation (1)"]);
+      chooseValue(within(apps).getByLabelText("Constellation"), "uptown");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Pia Baker"]);
+      chooseValue(within(apps).getByLabelText("Constellation"), "none");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Bo Lee"]);
+      const all = card("All members");
+      chooseValue(within(all).getByLabelText("Constellation"), "sb");
+      expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Ida Moss"]);
+      chooseValue(within(all).getByLabelText("Constellation"), "downtown");
+      expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Di Vane"]);
     });
 
     it("show the account's address, the application's beside it when it differs, and find her by either (A-27)", () => {
@@ -1534,6 +1580,13 @@ describe("/admin", () => {
   describe("neighborhoods", () => {
     const hood = { slug: "astoria", name: "Astoria", color: "#ff9a1f", logo_path: null, logoUrl: null, active: true, sort_order: 1, created_at: "" };
     const open = () => renderAdmin({ neighborhoods: [hood] });
+
+    it("groups the neighborhoods under their constellations, then the ones in none", () => {
+      renderAdmin({ neighborhoods: [hood, { ...hood, slug: "tribeca", name: "Tribeca" }, { ...hood, slug: "ridgewood", name: "Ridgewood" }] });
+      const groups = within(card("Neighborhoods")).getAllByRole("heading", { level: 3 }).filter((h) => h.id.startsWith("hoods-")).map((h) => h.textContent);
+      expect(groups).toEqual(["Western Queens", "Downtown Manhattan", "Not in a constellation"]);
+      expect(within(screen.getByRole("region", { name: "Downtown Manhattan" })).getByDisplayValue("Tribeca")).toBeTruthy();
+    });
 
     it("shows the slug read-only for an existing row, its hint attached", () => {
       open();

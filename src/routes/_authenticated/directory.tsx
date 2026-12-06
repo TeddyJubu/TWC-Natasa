@@ -22,7 +22,7 @@ export const Route = createFileRoute("/_authenticated/directory")({
   head: () => ({
     meta: [
       { title: "Members — The Women’s Collective" },
-      { name: "description", content: "The member directory: one card for every member across North Brooklyn and Queens." },
+      { name: "description", content: "The member directory: one card for every member across Brooklyn, Queens and Manhattan." },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -66,8 +66,8 @@ function DirectoryPage() {
   const loading = viewer.isPending || (member && list.isPending);
   const failed = viewer.isError || list.isError;
   const lead = member
-    ? `Search ${all.length || "no"} ${all.length === 1 ? "member" : "members"} across North Brooklyn and Queens: a designer in Greenpoint, a bookkeeper in Astoria.`
-    : "The women of the Collective, across North Brooklyn and Queens.";
+    ? `Search ${all.length || "no"} ${all.length === 1 ? "member" : "members"} across Brooklyn, Queens and Manhattan: a designer in Greenpoint, a bookkeeper in Astoria.`
+    : "The women of the Collective, across Brooklyn, Queens and Manhattan.";
 
   return (
     <AppPage trail={false}>

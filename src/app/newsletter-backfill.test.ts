@@ -76,7 +76,7 @@ describe("a scratch run", { timeout: 60_000 }, () => {
     expect(listed).not.toContain(KEY);
     expect(listed).not.toContain(KEY_NAME);
     // The key did reach the script: --confirm refuses to run without it (next test), and here it ran.
-    expect(out).toContain("0 sent; 0 left");
+    expect(out).toContain("0 queued for the app to send; 0 left");
     expect(status).toBe(0);
   });
 

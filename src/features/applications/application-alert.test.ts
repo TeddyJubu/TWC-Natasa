@@ -1,5 +1,5 @@
-// The admin alert for a new membership application: sent after POST /api/applications stores one, to every admin, and
-// never able to fail the request (the application is already stored). No answer dump (OPS-384 retired).
+// The admin alert for a new membership application: queued with the application by POST /api/applications, to every
+// admin, and never able to fail the request; the outbox sends it after the answer (task M-7a). No answer dump (OPS-384 retired).
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
@@ -15,9 +15,10 @@ vi.mock("@/server/email", async (orig) => ({
 }));
 
 import { adminApplications } from "@/features/admin/admin.server";
+import { runOutbox } from "@/server/outbox";
 import { submitApplicationRequest } from "./applications.server";
 import { sampleApplication } from "./fixtures";
-import { NOT_FROM_THE_FORM } from "./schema";
+import { AREAS, NOT_FROM_THE_FORM, areaById } from "./schema";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ADMIN, ADMIN2] = [id("a"), id("d")];
@@ -25,11 +26,14 @@ let db: DB;
 const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
 const addUser = (who: string, email: string) =>
   db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, '', ?, 1, ?, ?)`).run(who, email, "2026-01-01", "2026-01-01");
-const post = (body: unknown, ip = "203.0.113.9") => {
+/** Posts, then runs the outbox worker once: the mails are outbox rows (task M-7a), sent through the mocked sendEmail. */
+const post = async (body: unknown, ip = "203.0.113.9", { deliver = true } = {}) => {
   const text = JSON.stringify(body);
-  return submitApplicationRequest(as(null), new Request("https://new.example/api/applications", {
+  const res = await submitApplicationRequest(as(null), new Request("https://new.example/api/applications", {
     method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": ip },
   }));
+  if (deliver) await runOutbox(db);
+  return res;
 };
 const apply = ({ email = "bea@x.test", ...extra }: { email?: string; fullName?: string } = {}) =>
   sampleApplication(email, { fullName: "Bea Lopez", answers: { story: "private notes" }, ...extra });
@@ -115,6 +119,20 @@ describe("application-received alert", () => {
     expect(db.prepare("select count(*) as n from applications").get()).toEqual({ n: 2 });
   });
 
+  it("answers before any mail is sent (audit A-06): the alerts and confirmation wait in the outbox, stored with the application", async () => {
+    sent.result = () => new Promise(() => undefined);
+    expect((await post(apply(), "203.0.113.13", { deliver: false })).status).toBe(204);
+    expect(sent.mails).toEqual([]);
+    expect(db.prepare("select recipient, status from outbox order by recipient").all().map((r) => ({ ...r }))).toEqual([
+      { recipient: "admin2@x.test", status: "pending" }, { recipient: "admin@x.test", status: "pending" }, { recipient: "bea@x.test", status: "pending" },
+    ]);
+  });
+
+  it("a refused application leaves no mail behind", async () => {
+    expect((await post({ ...apply(), status: "approved" }, "203.0.113.14", { deliver: false })).status).toBe(400);
+    expect(db.prepare("select count(*) as n from outbox").get()).toEqual({ n: 0 });
+  });
+
   it("strips line breaks from the applicant's name so it can't inject a header", async () => {
     await post(apply({ fullName: "Bea\r\nBcc: x@evil.test" }), "203.0.113.12");
     const admin = sent.mails.find((m) => m.subject.startsWith("New application:"));
@@ -167,12 +185,14 @@ describe("one application per send (audit A-26)", () => {
   const KEY = "3b2f1c9e-6a4d-4f0e-9c1b-2d7e8f9a0b1c";
   // Each send from its own address, clear of the per-IP limit (5 per 10 minutes) the other sends here share.
   let host = 0;
-  const keyed = (body: unknown, key: string, ip = `198.51.100.${++host}`) => {
+  const keyed = async (body: unknown, key: string, ip = `198.51.100.${++host}`) => {
     const text = JSON.stringify(body);
-    return submitApplicationRequest(as(null), new Request("https://new.example/api/applications", {
+    const res = await submitApplicationRequest(as(null), new Request("https://new.example/api/applications", {
       method: "POST", body: text,
       headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": ip, "idempotency-key": key },
     }));
+    await runOutbox(db);
+    return res;
   };
   const count = () => (db.prepare("select count(*) as n from applications").get() as { n: number }).n;
 
@@ -242,5 +262,27 @@ describe("one application per send (audit A-26)", () => {
     expect((await keyed({ ...apply(), honeypot: "x" }, KEY)).status).toBe(204);
     expect((await keyed(apply(), KEY)).status).toBe(204);
     expect(count()).toBe(1);
+  });
+});
+
+describe("the five areas", () => {
+  it("stores an application from each forming constellation's link with its area, and the admin's list shows it", async () => {
+    const opened = [["brownstone-brooklyn", "Park Slope"], ["uptown-manhattan", "Upper West Side"], ["downtown-manhattan", "Tribeca"]] as const;
+    expect(AREAS.map((a) => a.id)).toEqual(["north-brooklyn", "queens", ...opened.map(([id]) => id)]);
+    for (const [i, [id, hood]] of opened.entries()) {
+      const area = areaById(id)!;
+      const body = sampleApplication(`area${i}@x.test`, { fullName: `Applicant ${area.name}`, neighborhood: hood, answers: { area: area.name } });
+      expect((await post(body, `203.0.113.${40 + i}`)).status).toBe(204);
+    }
+    const rows = adminApplications(as(ADMIN));
+    expect(rows.map((r) => [r.full_name, r.answers.area, r.neighborhood]).sort()).toEqual([
+      ["Applicant Brownstone Brooklyn", "Brownstone Brooklyn", "Park Slope"],
+      ["Applicant Downtown Manhattan", "Downtown Manhattan", "Tribeca"],
+      ["Applicant Uptown Manhattan", "Uptown Manhattan", "Upper West Side"],
+    ]);
+  });
+
+  it("refuses an area that is not one of the five", async () => {
+    expect((await post(sampleApplication("mars@x.test", { answers: { area: "Mars" } }))).status).toBe(400);
   });
 });

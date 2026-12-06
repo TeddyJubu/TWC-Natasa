@@ -47,6 +47,9 @@ describe("areaOfPlace", () => {
   it("finds a neighborhood's area, and none for a place on neither list", () => {
     expect(areaOfPlace(" greenpoint ")?.name).toBe("North Brooklyn");
     expect(areaOfPlace("Astoria")?.name).toBe("Queens");
+    expect(areaOfPlace("Park Slope")?.name).toBe("Brownstone Brooklyn");
+    expect(areaOfPlace("upper west side")?.name).toBe("Uptown Manhattan");
+    expect(areaOfPlace("Tribeca")?.name).toBe("Downtown Manhattan");
     for (const unknown of ["Bayside", "", null, undefined]) expect(areaOfPlace(unknown)).toBeUndefined();
   });
 });
@@ -60,6 +63,11 @@ describe("parseApplication", () => {
   it("records the area of the link, and names that area when its question is left empty", () => {
     expect(parseApplication(formData({ area: "queens", neighborhood: "Astoria" })).answers.area).toBe("Queens");
     expect(() => parseApplication(formData({ area: "nope" }))).toThrow(/choose your area/i);
+    for (const [id, name] of [["brownstone-brooklyn", "Brownstone Brooklyn"], ["uptown-manhattan", "Uptown Manhattan"], ["downtown-manhattan", "Downtown Manhattan"]]) {
+      const parsed = parseApplication(formData({ area: id }));
+      expect(parsed.answers.area).toBe(name);
+      expect(checkApplication(JSON.parse(JSON.stringify(parsed))).answers.area).toBe(name);
+    }
     expect(() => parseApplication(formData({ area: "queens", neighborhood: "Astoria" }, ["connection"]))).toThrow(/connection to Queens/);
   });
 
