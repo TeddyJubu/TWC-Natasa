@@ -101,10 +101,11 @@ describe("/events/<slug>", () => {
   it("Cal down: the loader's outcome is a failed event, not an error page (audit A-32)", async () => {
     const failing = new QueryClient();
     fake.results = [{ signedIn: false, member: false, admin: false, declined: false }, new Error("The calendar isn’t responding.")];
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const load = Route.options.loader as (c: unknown) => Promise<EventPageData>;
     loaderData = await load({ context: { queryClient: failing }, params: { slug: "supper" }, deps: {} });
     expect(loaderData.event).toBeNull();
+    warn.mockRestore();
     // The server's HTML and its 503 are the built suite's (test-built/server.test.ts): only there does a query not fetch.
   });
 
@@ -118,6 +119,16 @@ describe("/events/<slug>", () => {
     await queryClient.resetQueries({ queryKey: ["viewer"] }).catch(() => undefined);
     loaderData = { event: detail(), viewer: null };
     rerender(<QueryClientProvider client={queryClient}><Page /></QueryClientProvider>);
+    expect(await screen.findByLabelText(/Your name/)).toBeTruthy();
+  });
+
+  it("a failed check after a sign-out draws the guest form, even before the loader runs again (audit A-72)", async () => {
+    loaderData = { event: detail(), viewer: { ...signedOut, signedIn: true, member: true } };
+    fake.results = [{ ...signedOut, signedIn: true, member: true }];
+    const { queryClient } = renderWithQueries(<Page />);
+    expect(screen.queryByLabelText(/Your name/)).toBeNull();
+    fake.results = [new Error("down")];
+    await queryClient.resetQueries({ queryKey: ["viewer"] }).catch(() => undefined);
     expect(await screen.findByLabelText(/Your name/)).toBeTruthy();
   });
 

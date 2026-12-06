@@ -96,9 +96,10 @@ function GatheringPage() {
   // Approved members (and admins) answer as themselves; a failed check falls back to the guest form. The loader's
   // answer is drawn until the query has its own, so the server's HTML and the first browser render show the same panel;
   // it is never the query's starting data (audit A-72): a sign-out resets the query, and a reset would put a member's
-  // answer straight back. The loader, run again on the sign-out, then has the visitor's.
+  // answer straight back. The loader, run again on the sign-out, then has the visitor's. A read that failed once the
+  // query asked for itself leaves the guest form, never the loader's member.
   const viewer = useQuery({ ...viewerQuery, retry: false });
-  const who = viewer.data ?? loaded?.viewer ?? undefined;
+  const who = viewer.data ?? (viewer.isError ? undefined : loaded?.viewer ?? undefined);
   const member = !!(who?.member || who?.admin);
   // Whatever copy is on hand, someone who isn't a member or admin is never drawn a call's link.
   const event = latest && !member ? { ...latest, location: publicLocation(latest.location) } : latest;

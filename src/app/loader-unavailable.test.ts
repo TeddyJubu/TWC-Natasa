@@ -1,7 +1,7 @@
 // A loader read whose failure is an outage (audit A-32, task E-6b): the page is drawn from `{ failed: true }` on the
 // server too, and the request is marked so securityHeadersMiddleware answers 503.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { notFound } from "@tanstack/react-router";
+import { isNotFound, notFound } from "@tanstack/react-router";
 
 const start = vi.hoisted(() => ({ context: undefined as unknown, throws: false }));
 vi.mock("@tanstack/react-start", async (orig) => ({
@@ -54,6 +54,16 @@ describe("loadedOrUnavailable()", () => {
     vi.stubEnv("SSR", true);
     start.throws = true;
     expect(await loadedOrUnavailable(down)).toEqual({ failed: true });
+  });
+
+  it("takes a 404 refusal (a business no longer configured) for the page's not-found, not an outage", async () => {
+    const page: PageAnswer = {};
+    start.context = { page };
+    vi.stubEnv("SSR", true);
+    const refused = Object.assign(new Error("That business wasn’t found."), { status: 404, code: "NOT_FOUND" });
+    const thrown = await loadedOrUnavailable(async () => { throw refused; }).catch((e: unknown) => e);
+    expect(isNotFound(thrown)).toBe(true);
+    expect(page).toEqual({});
   });
 
   it("lets a not-found through, which marks nothing", async () => {
