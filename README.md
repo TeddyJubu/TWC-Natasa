@@ -224,8 +224,8 @@ The deploy and backup scripts and their units are tracked in `deploy/twc-natasa/
 through the repo and is then installed by hand (Backup → Install). `src/app/deploy-scripts.test.ts` runs them against
 fixtures with a fake `curl` and `rclone`, and the deploy's whole run (gate, retry, snapshot, rehearsal, assets, switch,
 restart, smoke, switch back) with a fake `git`, `bun`, `node` and `systemctl` and every path pointed into a
-scratch folder by its `TWC_*` settings. The app's unit is tracked too (`deploy/twc-natasa/twc-natasa.service`); its
-memory drop-in `90-vps-budget.conf` is still only on the server.
+scratch folder by its `TWC_*` settings. The app's unit is tracked too (`deploy/twc-natasa/twc-natasa.service`), and so
+are both units' memory drop-ins `90-vps-budget.conf` (the deploy's: "Gate memory" below).
 
 Layout on the VPS:
 
@@ -398,6 +398,36 @@ rehearsal, as `www-data`, passes through it). *Undo:* `userdel -r twc-build`.
    `stat -c '%U:%G' /opt/twc-natasa-releases/current/package.json` prints `root:www-data`; and
    `ls -ld /var/lib/twc-natasa-build/.cache` shows `twc-build` as its owner (the gate's cache). If the gate fails
    there for a reason the commit doesn't explain, undo step 4 and send the journal.
+
+### Gate memory (once, by hand)
+
+The gate's typecheck gives each `tsc` run a 2 GiB heap (`--max-old-space-size=2048` in `package.json`'s `typecheck`;
+the two runs, the app's and Eve's, one after the other, never together). On 2026-12-06 the app's run kept about 1.0 GiB
+live, at the old 1 GiB cap, and died there on the server ("Ineffective mark-compacts near heap limit") while the next
+commit passed; Eve's needs about 0.4 GiB. The deploy unit's drop-in
+(`deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf`) gives the whole gate `MemoryHigh=2560M` and
+`MemoryMax=3G`, room for that heap and node's own memory beside it; `src/app/gate-memory.test.ts` holds the two
+together. Install it as soon as the pull request that brings it is merged, before its deploy runs: that commit's
+typecheck may grow past the old `MemoryMax=1400M`. As root:
+
+1. **Stop deploys.** `systemctl stop twc-natasa-deploy.timer`, then wait until `systemctl is-active
+   twc-natasa-deploy.service` prints `inactive`. *Undo:* `systemctl start twc-natasa-deploy.timer`.
+2. **Keep the installed copy.** `cp -p /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf /root/90-vps-budget.conf.before-gate-memory-$(date -u +%Y%m%dT%H%M%SZ)`.
+   *Undo:* nothing to undo; this is the copy step 3's undo uses.
+3. **Install the drop-in, from the merged commit.**
+
+   ```sh
+   git -C /opt/twc-natasa fetch -q origin main
+   git -C /opt/twc-natasa show origin/main:deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf > /root/90-vps-budget.conf.new
+   grep -x 'MemoryMax=3G' /root/90-vps-budget.conf.new && install -m 644 /root/90-vps-budget.conf.new /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf
+   systemctl daemon-reload
+   ```
+
+   `systemctl show twc-natasa-deploy.service -p MemoryHigh -p MemoryMax` prints `MemoryHigh=2684354560` and
+   `MemoryMax=3221225472`. *Undo:* copy step 2's file back over it and `systemctl daemon-reload`.
+4. **Deploys back on.** `systemctl start twc-natasa-deploy.timer`; the next run deploys the merged commit.
+   `journalctl -u twc-natasa-deploy -n 80` ends with `deployed <sha>`, and no line says `heap out of memory`; the next
+   drift check reports nothing for the drop-in. *Undo:* step 1.
 
 ### Drift check
 

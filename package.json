@@ -14,7 +14,7 @@
     "test": "vitest run",
     "test:built": "vitest run --config vitest.built.config.ts",
     "test:e2e": "playwright test",
-    "typecheck": "node --max-old-space-size=1024 node_modules/typescript/bin/tsc --noEmit -p tsconfig.json && node --max-old-space-size=1024 node_modules/typescript/bin/tsc --noEmit -p tsconfig.eve.json",
+    "typecheck": "node --max-old-space-size=2048 node_modules/typescript/bin/tsc --noEmit -p tsconfig.json && node --max-old-space-size=2048 node_modules/typescript/bin/tsc --noEmit -p tsconfig.eve.json",
     "check": "bun run typecheck && bun run lint && bun run test && bun run build && bun run test:built",
     "migration:check": "bun run scripts/migration-check.ts",
     "migration:seed": "bun run scripts/seed-manifest.ts"
