@@ -867,7 +867,7 @@ describe("/admin", () => {
         const dialog = within(row).getByRole("alertdialog", { name: "Decline Lena Ortiz?" });
         expect(within(dialog).getByText("applied@x.test")).toBeTruthy();
         expect(dialog.textContent).toMatch(/Dear Lena O\.,/);
-        fake.results = [{ sent: true }];
+        fake.results = [{ queued: true, topic: "decline:member:u2" }];
         fireEvent.click(within(dialog).getByRole("button", { name: "Decline and send email" }));
         await waitFor(() => expect(sent()).toEqual([["declineAndEmailFn", { kind: "member", id: "u2" }]]));
         expect(fake.calls.some((c) => c[0] === "setMemberStatusFn")).toBe(false);
@@ -1517,7 +1517,7 @@ describe("/admin", () => {
     renderAdmin({ members: [member("u2", "Lena Ortiz", { status: "pending", catalogue_number: null, email: "lena@x.test" })] });
     const row = screen.getByRole("row", { name: /Lena Ortiz/ });
     expect(row.textContent).toMatch(/lena@x\.test/);
-    fake.results = [{ applicationId: null, welcome: { sent: false, reason: "no-application" } }];
+    fake.results = [{ applicationId: null, welcome: { queued: false, reason: "no-application" } }];
     fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
     expect(confirm).toHaveBeenCalledWith("Approve Lena Ortiz?");
     await waitFor(() => expect(fake.calls[0]).toEqual(["approveAndWelcomeFn", { kind: "member", id: "u2" }]));

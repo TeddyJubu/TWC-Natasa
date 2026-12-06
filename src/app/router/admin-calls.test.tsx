@@ -39,7 +39,7 @@ describe("an admin's tab change", () => {
     await settle();
     expect(app.router.state.location.pathname).toBe("/admin/members");
     const asked = server.calls.slice(before).map((c) => c.fn);
-    expect(before).toBe(7);
+    expect(before).toBe(8);
     expect(asked).toEqual(["adminImportedMembersFn", "reviewLinkStatesFn", "reviewLinkStatesFn"]);
     for (const list of ["adminInboxFn", "adminBookingsFn", "adminReviewsFn"]) expect(server.count(list), list).toBe(0);
     expect(server.count("adminCountsFn")).toBe(1);
