@@ -735,7 +735,8 @@ its form can open on our page, after a tap. Only the link's address is kept, nev
 own key. Nobody who already answered here is moved, deleted or told.
 
 Redeploy Cal: images are built off this VPS by the fork's `twc-vps-images.yml` workflow (branch `deploy/twc-vps`), never here,
-because the disk is small. Load the new images, set `CAL_IMAGE_TAG` in `/opt/cal/.env`, then:
+because the disk is small. Load the new images and run the Cal contract against them (below) with
+`twc-natasa-cal-contract <new tag>`; only when it passes, set `CAL_IMAGE_TAG` in `/opt/cal/.env`, then:
 
 ```sh
 cd /opt/cal && flock /run/lock/vps-heavy.lock docker compose -p cal up -d
@@ -765,8 +766,32 @@ them, so it is run against each release of the fork before that release replaces
 sandbox's `CAL_CONTRACT_API_URL` (Cal's API origin, without `/v2`), `CAL_CONTRACT_WEB_URL` (its web, for RSVPs) and
 `CAL_CONTRACT_API_KEY`, and skips itself without them. It refuses any `thewomenscollective.club` host and the live Cal's
 gateway ports (`172.18.0.1:3180`, `:3181`), since it writes events and RSVPs and Cal emails its host for each
-(`cal-contract/target.ts`, tested in `src/app/cal-contract-target.test.ts`). The sandbox itself, and the step that runs
-the suite in "Redeploy Cal" above, come in a later change.
+(`cal-contract/target.ts`, tested in `src/app/cal-contract-target.test.ts`).
+
+On the VPS, `twc-natasa-cal-contract <CAL_IMAGE_TAG>` (as root, under `/run/lock/vps-heavy.lock`) runs it against a
+sandbox Cal on that tag's images: compose project `cal-sandbox` (`deploy/cal-sandbox/compose.yaml`, installed as
+`/opt/cal-sandbox/compose.yaml`), with its own empty Postgres and Redis and Mailpit for every email, web and API on
+`127.0.0.1:3190` and `:3191` only, never behind Caddy. It writes the sandbox's `.env` fresh (random secrets, nothing
+from `/opt/cal/.env`), starts web (whose start runs Cal's migrations), seeds one owner and one API key the way the fork
+stores one (the SHA-256 hex of the key after `cal_`; only the hash reaches the database, on stdin), starts the API, runs
+the suite as `twc-build` from a fresh clone of `/opt/twc-natasa` with the key in its environment, and removes the
+sandbox, its volume, its `.env` and the clone whatever the outcome. It never holds member data or a restored dump. It
+exits 0 only when the suite passed (`src/app/deploy-scripts.test.ts`). The sandbox needs about 2.9 GB while it runs and
+nothing between runs.
+
+Installing it (once, as root):
+
+1. **The files.** `install -d -m 700 /opt/cal-sandbox && install -m 600 /opt/twc-natasa/deploy/cal-sandbox/compose.yaml
+   /opt/cal-sandbox/compose.yaml && install -m 755 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-cal-contract
+   /usr/local/sbin/`. *Undo:* `rm -r /opt/cal-sandbox /usr/local/sbin/twc-natasa-cal-contract`.
+2. **A first run on the live tag.** `twc-natasa-cal-contract "$(sed -n 's/^CAL_IMAGE_TAG=//p' /opt/cal/.env)"` ends
+   with "the Cal contract passed against cal-web:…" (the first start runs every Cal migration, so allow 10 to 15
+   minutes). `docker ps -a --filter name=cal-sandbox` then lists nothing and `ls -A /opt/cal-sandbox` only
+   `compose.yaml`. If it stops with "did not come up", `docker compose -p cal-sandbox logs web api` (run while it waits)
+   names the setting Cal wanted. *Undo:* `docker compose -p cal-sandbox -f /opt/cal-sandbox/compose.yaml down -v` (the
+   script does this itself) and `docker image rm axllent/mailpit:v1.21`.
+3. **The drift check.** The next `twc-natasa-drift` run lists both files as matching (`deploy/installed-files`).
+   *Undo:* none needed.
 
 ### Members' calendar feed
 

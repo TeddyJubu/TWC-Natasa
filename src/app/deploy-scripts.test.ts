@@ -2,6 +2,7 @@
 // curl and rclone on PATH: the alert keeps its token off every command line, the backup never deletes and fails loudly,
 // and the restore drill passes on a good copy and fails on a bad one without touching the live data.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -90,7 +91,7 @@ function uploadsArchive(folder: string, archive: string, roster: { photos: strin
 
 describe("deploy/twc-natasa scripts", { timeout: 30_000 }, () => {
   it("parse", () => {
-    for (const s of ["twc-natasa-alert", "twc-natasa-backup", "twc-natasa-deploy", "twc-natasa-drift", "twc-natasa-restore-drill"]) {
+    for (const s of ["twc-natasa-alert", "twc-natasa-backup", "twc-natasa-cal-contract", "twc-natasa-deploy", "twc-natasa-drift", "twc-natasa-restore-drill"]) {
       expect(spawnSync("bash", ["-n", join(SCRIPTS, s)]).status, s).toBe(0);
     }
   });
@@ -1324,5 +1325,89 @@ describe("twc-natasa-drift", { timeout: 30_000 }, () => {
     const missing = run("twc-natasa-drift", [], { TWC_REPO: join(dir, "nowhere"), TWC_ROOT: root(), TWC_STATE_DIR: join(dir, "state"), TWC_ALERT: join(dir, "bin/alert") });
     expect(missing.status).toBe(1);
     expect(missing.out).toContain("can't read");
+  });
+});
+
+describe("twc-natasa-cal-contract", { timeout: 30_000 }, () => {
+  const TAG = "v2026.12.01";
+  /** The script with its paths in the test folder and docker, curl, git, flock, chown, runuser and sleep faked. The
+   * fake runuser keeps the suite's environment in runuser.env and answers the suite with `suite`'s exit status. */
+  const contract = ({ tag = TAG, web = "200", api = "401", suite = 0 } = {}) => {
+    mkdirSync(join(dir, "sandbox"), { recursive: true });
+    mkdirSync(join(dir, "work"), { recursive: true });
+    writeFileSync(join(dir, "sandbox/compose.yaml"), readFileSync(resolve("deploy/cal-sandbox/compose.yaml")));
+    for (const name of ["flock", "chown", "sleep"]) fake(name);
+    fake("docker", 'case "$*" in *"exec -i"*) { echo STDIN; cat; } >> "$log" ;; esac');
+    fake("curl", `case "$*" in *127.0.0.1:3190*) printf ${web} ;; *127.0.0.1:3191*) printf ${api} ;; *) printf 000 ;; esac`);
+    fake("git", '[ "$1" = clone ] && mkdir -p "$5"');
+    fake("runuser", `shift 3\ncase "$*" in *test:cal-contract*) env | sort > "$log.env"; exit ${suite} ;; esac`);
+    return run("twc-natasa-cal-contract", tag ? [tag] : [], {
+      TWC_PATH: `${join(dir, "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`,
+      TWC_REPO: join(dir, "repo"),
+      TWC_CAL_SANDBOX: join(dir, "sandbox"),
+      TWC_LOCK_DIR: dir,
+      TWC_WORK_ROOT: join(dir, "work"),
+      TWC_CAL_WAIT_SECONDS: "10",
+      ROOT_ONLY_PROBE: "root's",
+    });
+  };
+  const suiteEnv = () => Object.fromEntries(readFileSync(join(dir, "runuser.log.env"), "utf8").trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  const composeCalls = () => log("docker").split("\n").filter((l) => l.startsWith("ARGS compose")).map((l) => l.replace(/^ARGS compose -p cal-sandbox -f \S+ --project-directory \S+ /, ""));
+
+  it("runs the suite as the build user against an empty sandbox on the tag, seeded with a hashed key, then removes it", () => {
+    const r = contract();
+    expect(r.out).toContain(`the Cal contract passed against cal-web:${TAG}`);
+    expect(r.status).toBe(0);
+    expect(composeCalls()).toEqual([
+      "down -v --remove-orphans", "up -d postgres redis mailpit web", "up -d api", "down -v --remove-orphans",
+    ]);
+    const env = suiteEnv();
+    expect(env).toMatchObject({ CAL_CONTRACT_API_URL: "http://127.0.0.1:3191", CAL_CONTRACT_WEB_URL: "http://127.0.0.1:3190" });
+    expect(env.CAL_CONTRACT_API_KEY).toMatch(/^cal_[0-9a-f]{32}$/);
+    expect(env.ROOT_ONLY_PROBE).toBeUndefined();
+    const key = env.CAL_CONTRACT_API_KEY.slice(4);
+    const seed = log("docker").slice(log("docker").indexOf("STDIN"));
+    expect(seed).toContain(`'${createHash("sha256").update(key).digest("hex")}'`);
+    expect(seed).not.toContain(key);
+    expect(seed).not.toMatch(/thewomenscollective/);
+    for (const name of ["docker", "curl", "git", "runuser", "chown", "flock"]) expect(log(name)).not.toContain(key);
+    expect(existsSync(join(dir, "sandbox/.env"))).toBe(false);
+    expect(readdirSync(join(dir, "work"))).toEqual([]);
+  });
+
+  it("fails when the suite fails, and still removes the sandbox and its .env", () => {
+    const r = contract({ suite: 1 });
+    expect(r.status).toBe(1);
+    expect(r.out).toContain("the Cal contract FAILED");
+    expect(composeCalls().at(-1)).toBe("down -v --remove-orphans");
+    expect(existsSync(join(dir, "sandbox/.env"))).toBe(false);
+  });
+
+  it("gives up on a web that never comes up without seeding or starting the API", () => {
+    const r = contract({ web: "000" });
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain(`the sandbox's web (cal-web:${TAG}) did not come up`);
+    expect(log("docker")).not.toContain("STDIN");
+    expect(composeCalls()).not.toContain("up -d api");
+    expect(composeCalls().at(-1)).toBe("down -v --remove-orphans");
+  });
+
+  it("refuses to run without a tag", () => {
+    expect(contract({ tag: "" }).status).toBe(2);
+    expect(log("docker")).toBe("");
+  });
+
+  it("keeps the sandbox off the live Cal: its own project, loopback ports, mail to Mailpit", () => {
+    const compose = readFileSync(resolve("deploy/cal-sandbox/compose.yaml"), "utf8");
+    expect(compose).toMatch(/^name: cal-sandbox$/m);
+    expect([...compose.matchAll(/^ {6}- "(.+)"$/gm)].map((m) => m[1])).toEqual(["127.0.0.1:3190:3000", "127.0.0.1:3191:3181"]);
+    expect([...compose.matchAll(/container_name: (\S+)/g)].map((m) => m[1])).toEqual([
+      "cal-sandbox-postgres", "cal-sandbox-redis", "cal-sandbox-mailpit", "cal-sandbox-web", "cal-sandbox-api",
+    ]);
+    expect(compose).not.toMatch(/172\.18\.0\.1|\/opt\/cal\/|external:/);
+    expect(compose).toMatch(/env_file: \.env\n/);
+    const script = readFileSync(join(SCRIPTS, "twc-natasa-cal-contract"), "utf8");
+    expect(script).toContain("EMAIL_SERVER_HOST=mailpit");
+    expect(script).not.toMatch(/\/opt\/cal\/|pg_restore|\.dump/);
   });
 });
