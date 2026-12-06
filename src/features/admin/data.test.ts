@@ -61,7 +61,7 @@ describe("admin mutations", () => {
     expect(fake.calls).toEqual([["approveAndWelcomeFn", { kind: "application", id: "a1" }]]);
     expect(emailApproval).not.toHaveBeenCalled();
     expect(decision).toEqual({ did: "approved", applicationId: "a1", welcome: { sent: true } });
-    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"]]);
+    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"], ["admin", "counts"]]);
   });
 
   it("a decline sends no email", async () => {
@@ -101,7 +101,7 @@ describe("admin mutations", () => {
     fake.results = [null];
     await new MutationObserver(qc, setMemberStatusMutation(qc)).mutate({ id: "u1", status: "declined" });
     expect(fake.calls).toEqual([["setMemberStatusFn", { id: "u1", status: "declined" }]]);
-    expect(keys(spy)).toEqual([["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"]]);
+    expect(keys(spy)).toEqual([["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"], ["admin", "counts"]]);
   });
 
   it("approving a member is the same one call, and carries back what the server did", async () => {
@@ -130,7 +130,7 @@ describe("admin mutations", () => {
     fake.results = [null];
     await new MutationObserver(qc, setBookingStatusMutation(qc)).mutate({ id: "b1", status: "confirmed" });
     expect(fake.calls).toEqual([["setBookingStatusFn", { id: "b1", status: "confirmed" }]]);
-    expect(keys(spy)).toEqual([["admin", "bookings"]]);
+    expect(keys(spy)).toEqual([["admin", "bookings"], ["admin", "counts"]]); // and the sidebar's badges (A-44)
   });
 
   it("rejects with the server's error and invalidates nothing", async () => {
@@ -142,7 +142,7 @@ describe("admin mutations", () => {
 
   // Listed literally on purpose: a rename cascades to profiles and events, so every cache showing one refreshes.
   const hoodKeys = [
-    ["neighborhoods"], ["admin", "neighborhoods"], ["admin", "members"], ["directory"], ["public-profiles"], ["intros"], ["profile"], ["events"],
+    ["neighborhoods"], ["admin", "neighborhoods"], ["admin", "members"], ["directory"], ["public-profiles"], ["intros"], ["profile"], ["events"], ["admin", "counts"],
   ];
 
   it("creating a neighborhood saves the row first, then uploads the logo for that slug", async () => {

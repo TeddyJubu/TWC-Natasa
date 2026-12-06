@@ -95,6 +95,11 @@ export const updateNeighborhoodFn = createServerFn({ method: "POST" })
     return serve((c) => m.updateNeighborhood(c, data));
   });
 
+export const adminCountsFn = createServerFn().handler(async () => {
+  const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
+  return serve(m.adminCounts);
+});
+
 export const adminInboxFn = createServerFn().handler(async () => {
   const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
   return serve(m.adminInbox);

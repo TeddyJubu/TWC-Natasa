@@ -41,7 +41,7 @@ export function useMarkReviewDone() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => markReviewDoneFn({ data: { id } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "reviews"] }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ["admin", "reviews"] }), qc.invalidateQueries({ queryKey: ["admin", "counts"] })]),
   });
 }
 
