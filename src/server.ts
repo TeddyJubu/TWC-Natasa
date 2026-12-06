@@ -5,6 +5,7 @@ import { authSecret, checkProductionEnv } from "@/server/secret";
 import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 import { startOutbox } from "@/server/outbox";
+import { startUnverifiedPurge } from "@/server/purge-unverified";
 
 // Also in front of everything: the assistant's tools route answers this machine only.
 export { hostOnly } from "@/server/host-only";
@@ -19,5 +20,7 @@ checkProductionEnv();
 checkDemoBeforeLaunch(getDb());
 // The one outbox worker of this process (audit section 4.4): what is due goes out, a restart's unfinished send is taken back.
 startOutbox(getDb());
+// Accounts never confirmed are removed after 30 days, at start and daily (audit A-09, question 36).
+startUnverifiedPurge(getDb());
 
 export default createServerEntry({ fetch: (request) => handler.fetch(request) });
