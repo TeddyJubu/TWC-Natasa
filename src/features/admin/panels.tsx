@@ -2,6 +2,7 @@
 import * as React from "react";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { askConfirm } from "@/app/layout/confirm";
+import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useQuery, type UseMutationResult } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn, constellationLogoSrcSet, initials, SelectControl } from "@/index";
@@ -1366,12 +1367,7 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
   // Once stored, a box is no longer this admin's draft (typing done while the save was on its way stays one).
   const settle = (sent: Record<string, string>) => setEdits((now) => Object.fromEntries(Object.entries(now).filter(([text, value]) => sent[text] !== value)));
   const groups = [...new Set(fields.map((f) => f.group))];
-  React.useEffect(() => {
-    if (!unsaved) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
+  useUnsavedGuard(unsaved > 0, "this form’s wording");
   return (
     <form aria-label="Wording" className="flex flex-col" onSubmit={(e) => { e.preventDefault(); save.mutate({ form, values: changes }, { onSuccess: () => settle(changes) }); }}>
       {groups.map((group, gi) => {

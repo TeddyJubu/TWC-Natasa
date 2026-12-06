@@ -8,6 +8,7 @@ import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { fieldClass, linkClass, primaryButton, mainButton, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, EmptySlot, InlineError, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { Icon } from "@/app/layout/icons";
+import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { matchCategory, nextWeekly, rsvpCsv, rsvpTotals, STATUS_LABEL, useAdminBusiness } from "./admin-state";
 import { addCalRsvpFn, cancelCalEventFn, saveCalEventFn, saveCalEventTypeFn } from "./fns";
 import {
@@ -240,7 +241,16 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
   const listId = React.useId();
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const zones = React.useMemo(() => timeZones(d.timeZone), [d.timeZone]);
-  const set = <K extends keyof typeof d>(key: K, value: (typeof d)[K]) => setD((v) => ({ ...v, [key]: value }));
+  // Edited since it opened, was saved or took the latest copy: what the admin typed, not what the form follows by itself.
+  // Counted, so a save clears it only when nothing was typed while it was on its way (that typing is still unsaved).
+  const [edited, setEdited] = React.useState(false);
+  const edits = React.useRef(0);
+  const sentAt = React.useRef(0);
+  const sentD = React.useRef(d);
+  // A new event once its first save created it: a later save here (after Stay, when it was saved with typing still
+  // unsaved) changes that event instead of creating another.
+  const created = React.useRef<AdminCalEvent | null>(null);
+  const set = <K extends keyof typeof d>(key: K, value: (typeof d)[K]) => { edits.current += 1; setEdited(true); setD((v) => ({ ...v, [key]: value })); };
   // Publish, above this form, changes who can see it: follow it, or the next save here would change it back.
   const current = event?.visibility;
   React.useEffect(() => { if (current) setD((v) => ({ ...v, visibility: current })); }, [current]);
@@ -251,15 +261,29 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     if (editing) setD((v) => ({ ...v, rsvpPlace: place ?? "site", rsvpUrl, lumaId: lumaId ?? "" }));
   }, [editing, place, rsvpUrl, lumaId]);
   const save = useMutation({
-    mutationFn: (body: unknown) => saveCalEventFn({ data: { ...(event ? { uid: event.uid, version: (base ?? event).version } : {}), event: body, ...(business ? { business } : {}) } }),
+    mutationFn: (body: unknown) => {
+      const into = event ?? created.current;
+      return saveCalEventFn({ data: { ...(into ? { uid: into.uid, version: (event ? base ?? event : into).version } : {}), event: body, ...(business ? { business } : {}) } });
+    },
     onSuccess: async (saved) => {
       // First, so the list that comes back next is the copy these fields are now from.
       if (event) setBase(saved);
+      else created.current = saved;
+      const caughtUp = edits.current === sentAt.current;
+      if (caughtUp) setEdited(false);
       await invalidateCal(queryClient);
-      // What was kept: a pasted link loses its query, and a web address is tidied (or stays, when left blank).
-      if (event) setD((v) => ({ ...v, slug: saved.slug, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
+      // What was kept: a pasted link loses its query, and a web address is tidied (or stays, when left blank). Each one
+      // only where it is still what was sent: what was typed there while the save was on its way is still unsaved.
+      const kept = (now: string, was: string, stored: string) => (now === was ? stored : now);
+      setD((v) => ({
+        ...v,
+        slug: kept(v.slug, sentD.current.slug, saved.slug),
+        rsvpUrl: kept(v.rsvpUrl, sentD.current.rsvpUrl, saved.rsvp?.url ?? ""),
+        lumaId: kept(v.lumaId, sentD.current.lumaId, saved.rsvp?.lumaId ?? ""),
+      }));
       toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved");
-      if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid } });
+      // Saved: the new event's page is where its details are now, so nothing is left to ask about.
+      if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid }, ignoreBlocker: caughtUp });
     },
     onError: () => invalidateCal(queryClient), // it may already be closed here, or have changed: show it as it is now
   });
@@ -274,9 +298,11 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     if (!latest) return;
     setD(editorFields(latest));
     setBase(latest);
+    setEdited(false);
     setErrors({});
     save.reset();
   };
+  useUnsavedGuard(edited, "this event");
   const submit = () => {
     // Enter in a field submits too, whatever the button says.
     if (moved || save.isPending) return undefined;
@@ -293,6 +319,8 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     const checked = checkEvent(raw);
     if (!checked.ok) return setErrors(checked.errors);
     setErrors({});
+    sentAt.current = edits.current;
+    sentD.current = d;
     return save.mutate(checked.value);
   };
   const text = (key: "title" | "slug" | "coverImageUrl" | "location" | "rsvpUrl" | "lumaId", label: string, hint?: string, required?: boolean) => (

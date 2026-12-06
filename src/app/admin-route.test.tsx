@@ -14,6 +14,9 @@ vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
 const emailApproval = vi.fn(async (_id: string) => ({ sent: true }) as { sent: true } | { sent: false; reason: string });
 vi.mock("@/features/admin/approval-email", () => ({ emailApproval: (id: string) => emailApproval(id) }));
 const navigate = vi.hoisted(() => vi.fn());
+// The unsaved-changes guard (audit A-48; its own test is src/app/layout/unsaved-guard.test.tsx): what each editor tells it.
+const guard = vi.hoisted(() => vi.fn<(dirty: boolean, what: string) => void>());
+vi.mock("@/app/layout/unsaved-guard", () => ({ useUnsavedGuard: guard }));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useNavigate: () => navigate }));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/member-links/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
@@ -1188,6 +1191,20 @@ describe("/admin", () => {
       fireEvent.click(status.getByRole("switch", { name: /Open for answers/ }));
       expect(confirm).toHaveBeenCalled();
       await waitFor(() => expect(fake.calls[0]).toEqual(["setFormOpenFn", { id: "demo0001", open: false, message: "Full for now." }]));
+    });
+
+    it("guards unsaved wording and unsaved questions, each in its own words (audit A-48)", () => {
+      const unsaved = (what: string) => guard.mock.calls.filter(([, w]) => w === what).at(-1)?.[0];
+      renderFormPage("contact", {}, ["contact", {}]);
+      expect(unsaved("this form’s wording")).toBe(false);
+      fireEvent.change(within(card("Wording")).getByLabelText("Send message"), { target: { value: "Send it" } });
+      expect(unsaved("this form’s wording")).toBe(true);
+      cleanup();
+
+      renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "questions");
+      expect(unsaved("this form’s name, intro, questions and thank-you")).toBe(false);
+      fireEvent.change(within(screen.getByRole("form", { name: "Questions" })).getAllByLabelText("Question")[0], { target: { value: "Full name" } });
+      expect(unsaved("this form’s name, intro, questions and thank-you")).toBe(true);
     });
 
     it("your own form: saving questions after closing it keeps it closed (the editor never owns open/closed)", async () => {

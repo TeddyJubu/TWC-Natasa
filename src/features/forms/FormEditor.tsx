@@ -5,6 +5,7 @@
 import * as React from "react";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { askConfirm } from "@/app/layout/confirm";
+import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { cn, SelectControl } from "@/index";
 import { primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
@@ -61,13 +62,8 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed
   const id = (field: string) => `${idPrefix}-${field}`;
   const qs = values.questions;
 
-  // Leaving the page with unsaved words asks first (the browser's own prompt).
-  React.useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  // Leaving the page with unsaved words asks first: another page in the shell's dialog, the tab in the browser's.
+  useUnsavedGuard(dirty, "this form’s name, intro, questions and thank-you");
 
   // A newly added question or choice gets focus.
   React.useEffect(() => {

@@ -13,6 +13,8 @@ vi.mock("./fns", async (original) => ({
   adminBusinessesFn: vi.fn().mockResolvedValue([]),
 }));
 vi.mock("@/app/api", async (original) => ({ ...(await original<typeof import("@/app/api")>()), postApi: post }));
+// No router here, so the event editor's unsaved-changes guard has nothing to block (its own test: unsaved-guard.test.tsx).
+vi.mock("@/app/layout/unsaved-guard", () => ({ useUnsavedGuard: () => undefined }));
 vi.mock("@/app/resize-image", async (original) => ({ ...(await original<typeof import("@/app/resize-image")>()), resizeImage: (file: File) => Promise.resolve(file) }));
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()), useNavigate: () => vi.fn(),
