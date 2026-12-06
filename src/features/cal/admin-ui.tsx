@@ -270,8 +270,9 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       const caughtUp = edits.current === sentAt.current;
       if (caughtUp) setEdited(false);
       await invalidateCal(queryClient);
-      // What was kept: a pasted link loses its query, and a web address is tidied (or stays, when left blank).
-      setD((v) => ({ ...v, slug: saved.slug, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
+      // What was kept: a pasted link loses its query, and a web address is tidied (or stays, when left blank). Not over
+      // what was typed while the save was on its way, which is still unsaved.
+      if (caughtUp) setD((v) => ({ ...v, slug: saved.slug, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
       toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved");
       // Saved: the new event's page is where its details are now, so nothing is left to ask about.
       if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid }, ignoreBlocker: caughtUp });

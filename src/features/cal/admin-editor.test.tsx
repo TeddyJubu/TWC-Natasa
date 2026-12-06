@@ -418,6 +418,7 @@ describe("unsaved changes (audit A-48)", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: "The bakery" } });
+    fireEvent.change(screen.getByLabelText(/^Web address/), { target: { value: "supper-club" } });
     answer({ ...event, title: "Supper", version: 1 });
     await waitFor(() => expect(screen.getByText("Saved")).toBeTruthy());
     expect(unsaved()).toBe(true);
@@ -425,7 +426,7 @@ describe("unsaved changes (audit A-48)", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(sent(0).uid).toBeUndefined();
-    expect(sent(1)).toMatchObject({ uid: "evt1", version: 1, event: { location: "The bakery" } });
+    expect(sent(1)).toMatchObject({ uid: "evt1", version: 1, event: { location: "The bakery", slug: "supper-club" } });
   });
 
   it("are dropped with the draft when the admin loads the latest copy", async () => {
