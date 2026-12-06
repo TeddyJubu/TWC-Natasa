@@ -99,8 +99,10 @@ describe("deploy/twc-natasa scripts", { timeout: 30_000 }, () => {
       if (statSync(join(SCRIPTS, s)).isDirectory()) continue;
       const script = readFileSync(join(SCRIPTS, s), "utf8");
       if (!/pipefail/.test(script)) continue;
-      const lines = script.split("\n").map((line, i) => [i + 1, line] as const).filter(([, line]) => !line.trimStart().startsWith("#"));
-      expect(lines.filter(([, line]) => /\|\s*grep\s+-\w*q/.test(line)).map(([n]) => `${s}:${n}`)).toEqual([]);
+      // Comment lines blanked (so line numbers hold), then matched across lines: `producer |` may end one line.
+      const code = script.split("\n").map((line) => (line.trimStart().startsWith("#") ? "" : line)).join("\n");
+      const found = [...code.matchAll(/(?<!\|)\|(?!\|)[\s\\]*grep\s+-\w*q/g)].map((m) => `${s}:${code.slice(0, m.index).split("\n").length}`);
+      expect(found).toEqual([]);
     }
   });
 
