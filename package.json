@@ -13,6 +13,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:built": "vitest run --config vitest.built.config.ts",
+    "test:cal-contract": "vitest run --config vitest.cal-contract.config.ts",
     "test:e2e": "playwright test",
     "typecheck": "node --max-old-space-size=2048 node_modules/typescript/bin/tsc --noEmit -p tsconfig.json && node --max-old-space-size=2048 node_modules/typescript/bin/tsc --noEmit -p tsconfig.eve.json",
     "check": "bun run typecheck && bun run lint && bun run test && bun run build && bun run test:built",
