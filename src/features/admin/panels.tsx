@@ -691,7 +691,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
               <tbody>{page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} /> : (
                 <MemberRow key={m.id} member={m} link={links.data?.[m.id] ?? null} spotlight={spotlightLinks.data?.[m.id] ?? null}
                   notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decideOn={openAppFor.get(m.id) ?? null} decisions={decisions}
-                  reviews={reviews.data?.[m.id] ?? []} />
+                  reviews={reviews.isSuccess ? reviews.data?.[m.id] ?? [] : null} />
               )))}</tbody>
             </table>
           </div>
@@ -720,7 +720,7 @@ function ImportedRow({ member }: { member: ImportedMember }) {
 /** `app` is her newest application on file (her Details); `decideOn`, the newest open one, which a decision on her writes to. */
 function MemberRow({ member, link, spotlight, notes, actions, app, decideOn, decisions, reviews }: {
   member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[];
-  app: AdminApplication | null; decideOn: AdminApplication | null; decisions: Decide<MemberReview>; reviews: PastReview[];
+  app: AdminApplication | null; decideOn: AdminApplication | null; decisions: Decide<MemberReview>; reviews: PastReview[] | null;
 }) {
   const name = member.full_name || "Unnamed member";
   return (
@@ -762,7 +762,7 @@ const NO_HOOD = " none"; // names are saved trimmed, so this is never one
  * application's answers, without leaving the card.
  */
 function MemberDetails({ member, name, app, actions, reviews }: {
-  member: AdminMember; name: string; app: AdminApplication | null; actions: LoggedAction[]; reviews: PastReview[];
+  member: AdminMember; name: string; app: AdminApplication | null; actions: LoggedAction[]; reviews: PastReview[] | null;
 }) {
   const save = useSetMemberNeighborhood();
   const { data: hoodList = [] } = useNeighborhoods();
@@ -809,11 +809,12 @@ function MemberDetails({ member, name, app, actions, reviews }: {
 }
 
 /** Her reviews, waiting and handled: what she answered, the permissions she gave included, stays on her record (audit A-29). */
-function PastReviews({ name, reviews }: { name: string; reviews: PastReview[] }) {
+function PastReviews({ name, reviews }: { name: string; reviews: PastReview[] | null }) {
   return (
     <section aria-label={`Member reviews from ${name}`} className="flex flex-col gap-2 border-t border-app-rule px-3.5 py-3.5">
-      <h4 className={meta}>Member reviews</h4>
-      {reviews.length === 0 ? <p className={meta}>No review answered yet.</p> : (
+      <h3 className={meta}>Member reviews</h3>
+      {/* null until the history has loaded: "none" is said only once it is known (a failed load has its own error above). */}
+      {reviews === null ? null : reviews.length === 0 ? <p className={meta}>No review answered yet.</p> : (
         <ul className="flex flex-col gap-2">
           {reviews.map((r) => (
             <li key={r.id}>

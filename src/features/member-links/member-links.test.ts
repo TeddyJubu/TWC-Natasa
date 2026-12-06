@@ -197,6 +197,9 @@ describe("past reviews and the handled click (audit A-29)", () => {
     markReviewDone(as(ADMIN), { id: review!.id });
     expect(log()).toEqual([{ actor_id: ADMIN, kind: "review.handled", subject_type: "member_review", subject_id: review!.id, detail: JSON.stringify({ member: BEA }) }]);
     expect(JSON.stringify(log())).not.toMatch(/bea@x\.test|Bea Lopez/i);
+    // A repeat (a stale second tab, a double click) changes nothing and logs nothing: the first handled date stands.
+    markReviewDone(as(ADMIN), { id: review!.id });
+    expect(log()).toHaveLength(1);
   });
 
   it("a refused click (no such review, or not an admin) writes no row", () => {

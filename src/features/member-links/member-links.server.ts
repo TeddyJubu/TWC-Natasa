@@ -114,14 +114,21 @@ export function memberReviewHistory({ db, actor }: Ctx): Record<string, PastRevi
   return byMember;
 }
 
-/** Marks a review handled, and records who clicked and when in audit_log in the same transaction (audit A-29). */
+/**
+ * Marks a review handled, and records who did and when in audit_log in the same transaction (audit A-29). Only the
+ * move from waiting to handled is logged: a repeat (a second tab, a double click) changes nothing and writes no row,
+ * so the handled date stays the first one.
+ */
 export function markReviewDone({ db, actor }: Ctx, input: unknown): void {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("review");
   const id = str(input.id, "review", 64);
   tx(db, () => {
-    const review = db.prepare("update member_reviews set status = 'done' where id = ? returning member_id").get(id) as { member_id: string } | undefined;
-    if (!review) throw new AccessError("We couldn’t find that review. It may have been removed; reload the page.", 404);
+    const review = db.prepare("update member_reviews set status = 'done' where id = ? and status = 'new' returning member_id").get(id) as { member_id: string } | undefined;
+    if (!review) {
+      if (db.prepare("select 1 from member_reviews where id = ?").get(id)) return;
+      throw new AccessError("We couldn’t find that review. It may have been removed; reload the page.", 404);
+    }
     logAudit(db, { actor: me.id, kind: "review.handled", subject: { type: "member_review", id }, detail: { member: review.member_id } });
   });
 }

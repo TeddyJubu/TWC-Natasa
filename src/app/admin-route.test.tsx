@@ -610,6 +610,12 @@ describe("/admin", () => {
       expect(within(card("All members")).getByRole("region", { name: "Member reviews from Natasa Admin" }).textContent).toMatch(/No review answered yet\./);
     });
 
+    it("says no review was answered only once her reviews have loaded", () => {
+      fake.results = [new Promise(() => undefined)];
+      renderAdmin({ "review-history": FETCH });
+      expect(within(card("All members")).getByRole("region", { name: "Member reviews from Rosa Diaz" }).textContent).not.toMatch(/No review answered yet/);
+    });
+
     it("lists who did what, newest first, and names removed people plainly", () => {
       renderAdmin({ actions: [
         { id: 2, action: "neighborhood", application_id: null, member_id: "u1", detail: "Astoria", created_at: "2026-11-02T10:00:00Z", actor_name: "Natasa", subject_name: "Rosa Diaz" },
