@@ -1138,6 +1138,11 @@ typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`
 (`eve/agent/generated/spec.json`) is checked against the component library it comes from by
 `src/features/eve/genui/spec.test.ts`; after a component change, `WRITE_EVE_SPEC=1 bunx vitest run
 src/features/eve/genui/spec.test.ts` rewrites it.
+A third job,
+"dependency audit", writes `bun audit` for the app and for `eve/` into the run's summary; it is a report: what it
+finds never fails the run, and it is not a required check. Dependabot (`.github/dependabot.yml`) opens one grouped update a month each for the app, `eve/` and
+the workflow's actions, checked and reviewed like any other pull request (its alerts don't read `bun.lock`, which
+is why the report is here).
 
 The built-server suite (`bun run test:built`, `test-built/`) starts the build the way production runs it
 (`node server.mjs`, `NODE_ENV=production`, a scratch `DATA_DIR`, random secrets) and checks over HTTP what the unit tests

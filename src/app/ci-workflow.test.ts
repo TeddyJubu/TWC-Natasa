@@ -39,6 +39,24 @@ describe("CI workflow", () => {
     expect(scripts["typecheck:eve"]).toMatch(/tsc --noEmit -p eve\/tsconfig\.json$/);
   });
 
+  it("reports bun audit for the app and Eve in a job that never fails the run (audit O-13c)", () => {
+    const audit = code.slice(code.indexOf("\n  audit:\n"));
+    expect(audit).toMatch(/^ {4}name: dependency audit$/m);
+    expect(audit).toContain("for dir in . eve; do");
+    expect(audit).toContain('(cd "$dir" && bun audit 2>&1) || true');
+    expect(audit).toContain('tee -a "$GITHUB_STEP_SUMMARY"');
+  });
+
+  it("updates the app's, Eve's and the actions' dependencies once a month, each as one grouped pull request", () => {
+    const dependabot = readFileSync(new URL("../../.github/dependabot.yml", import.meta.url), "utf8");
+    const updates = dependabot.split("\n  - package-ecosystem: ").slice(1);
+    expect(updates.map((u) => `${u.split("\n")[0]} ${/directory: (\S+)/.exec(u)?.[1]}`)).toEqual(["bun /", "bun /eve", "github-actions /"]);
+    for (const u of updates) {
+      expect(u).toMatch(/interval: monthly\n/);
+      expect(u).toMatch(/groups:\n {6}\w+:\n {8}patterns: \["\*"\]/);
+    }
+  });
+
   it("keeps the required job's name", () => {
     expect(code).toMatch(/^ {4}name: typecheck, lint, test, build$/m);
   });
