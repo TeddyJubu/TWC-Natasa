@@ -25,9 +25,9 @@ export type ApproveAndWelcomeResult = { applicationId: string | null; welcome: W
  * Approves an application, or a member directly, and queues the welcome once. The approval is reviewApplication's or
  * setMemberStatus's own, with their refusals (an application from someone who is already a member is never approved
  * again, so she gets no second welcome). Only a real change sends, so a double click or a replay can't email twice.
- * Nothing awaits between the status read and the write, so two requests can't both see the change. The approval is
- * saved first, in its own transaction (reviewApplication's claim must outlive a refused decision); the welcome is
- * queued right after it, and a failed send shows on its outbox row with Send it again.
+ * Nothing awaits between the status read and the write, so two requests can't both see the change. The welcome is
+ * queued in the approval's own transaction (reviewApplication's claim keeps its own, before it, so it outlives a
+ * refused decision), and a failed send shows on its outbox row with Send it again.
  */
 // Async for its callers (the page's server function, Eve, the lifecycle suite), though nothing in it waits now.
 export async function approveAndWelcome(c: Ctx, input: unknown): Promise<ApproveAndWelcomeResult> {
@@ -42,10 +42,13 @@ export async function approveAndWelcome(c: Ctx, input: unknown): Promise<Approve
   // A replay on an approved application changes nothing and is answered as such, before reviewApplication, which
   // refuses approving one that comes from a member (she is one now, by this very approval).
   if (kind === "application" && before.status === "approved") return { applicationId: id, welcome: { queued: false, reason: "already-approved" } };
+  // The welcome is queued inside the approval's transaction: both land, or neither does.
+  let welcome: WelcomeResult | undefined;
+  const queue = (applicationId: string | null) => { if (applicationId) welcome = queueApprovalEmail(c.db, applicationId); };
   let applicationId: string | null = id;
-  if (kind === "application") reviewApplication(c, { id, status: "approved" });
-  else applicationId = setMemberStatus(c, { id, status: "approved" });
+  if (kind === "application") reviewApplication(c, { id, status: "approved" }, () => queue(id));
+  else applicationId = setMemberStatus(c, { id, status: "approved" }, queue);
   if (before.status === "approved") return { applicationId, welcome: { queued: false, reason: "already-approved" } };
   if (!applicationId) return { applicationId, welcome: { queued: false, reason: "no-application" } };
-  return { applicationId, welcome: queueApprovalEmail(c.db, applicationId) };
+  return { applicationId, welcome: welcome ?? { queued: false, reason: "already-approved" } };
 }

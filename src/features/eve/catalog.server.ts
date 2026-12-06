@@ -117,7 +117,7 @@ function noteExists(c: Ctx, i: unknown) {
   if (!c.db.prepare("select 1 from admin_notes where id = ?").get(id)) throw new AccessError("That note wasn’t found.", 404);
 }
 function resent(name: string, result: ApprovalEmailResult): Outcome {
-  if (result.queued) return { text: resendText(name, true), ok: true };
+  if (result.queued) return { text: resendText(name, result), ok: true };
   return { text: `The welcome email to ${name} was not sent: the application isn’t approved.`, ok: false };
 }
 

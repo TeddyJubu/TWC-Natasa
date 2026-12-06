@@ -1,5 +1,6 @@
 // What a decision on an application or a member did, and the words the card shows for it (audit A-12). The card keeps
 // the outcome, not the row: a decided row often leaves the list, and "the email was not sent" must not leave with it.
+import type { ApprovalNotice } from "./approval-email";
 import type { WelcomeResult } from "./approve-welcome.server";
 import type { DeclineEmailResult } from "./decline-email.server";
 
@@ -44,5 +45,8 @@ export function decisionText(name: string, decision: Decision): DecisionText {
 }
 
 /** After "Send it again" on a welcome that did not go. */
-export const resendText = (name: string, queued: boolean): DecisionText["text"] =>
-  queued ? `The welcome email to ${name} is on its way again.` : `The welcome email to ${name} couldn’t be queued, so this person hasn’t been told.`;
+export function resendText(name: string, notice: ApprovalNotice): DecisionText["text"] {
+  if (notice.queued) return `The welcome email to ${name} is on its way again.`;
+  if (notice.reason === "not-approved") return `The welcome email to ${name} wasn’t queued: the application isn’t approved, so this person hasn’t been told.`;
+  return `We couldn’t confirm the welcome email to ${name} was queued. Its line above shows whether it is waiting; if it still says failed, try again.`;
+}

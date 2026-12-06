@@ -1557,7 +1557,7 @@ describe("/admin", () => {
     expect(within(screen.getByRole("row", { name: /Pat Pending/ })).queryByRole("button", { name: /undo decline/i })).toBeNull();
   });
 
-  it("members: approve is the same one command; a welcome that failed is sent again from her row, to her newest application", async () => {
+  it("members: approve is the same one command, and the welcome it queues is followed on her row", async () => {
     renderAdmin({ members: [member("u2", "Lena Ortiz", { status: "pending", catalogue_number: null })] });
     const row = screen.getByRole("row", { name: /Lena Ortiz/ });
     fake.results = [{ applicationId: "app-9", welcome: { queued: true } }];
@@ -1578,6 +1578,29 @@ describe("/admin", () => {
     fake.results = [{ "welcome:app-9": { state: "waiting", at: "2026-11-08T12:05:00Z" } }];
     fireEvent.click(within(row).getByRole("button", { name: "Send the welcome email to Lena Ortiz again" }));
     await waitFor(() => expect(emailApproval.mock.calls).toEqual([["app-9"]]));
+  });
+
+  it("members: a welcome written to an older application of hers shows on her row too, with Send it again to that one", async () => {
+    renderAdmin({
+      members: [member("u2", "Lena Ortiz", { status: "approved" })],
+      applications: [
+        application("app-9", "Lena Ortiz", { status: "pending", user_id: "u2", created_at: "2026-11-05T15:00:00Z" }),
+        application("app-3", "Lena Ortiz", { status: "approved", user_id: "u2", created_at: "2026-10-01T15:00:00Z" }),
+      ],
+      "decision-mails": { "welcome:app-3": { state: "failed", at: "2026-10-08T12:00:00Z" } },
+    });
+    const row = screen.getByRole("row", { name: /Lena Ortiz/ });
+    expect(within(row).getByRole("alert").textContent).toBe("Welcome email: failed, so this person hasn’t been told · Oct 8, 2026");
+    fireEvent.click(within(row).getByRole("button", { name: "Send the welcome email to Lena Ortiz again" }));
+    await waitFor(() => expect(emailApproval.mock.calls).toEqual([["app-3"]]));
+  });
+
+  it("a failed delivery-state load says so on both cards, never reads as no email queued", async () => {
+    fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
+    renderAdmin({ members: [member("u2", "Lena Ortiz", { status: "approved" })], "decision-mails": FETCH });
+    const message = "We couldn’t load whether the decision emails went right now.";
+    await waitFor(() => expect(within(card("All members")).getAllByRole("alert").map((a) => a.textContent)).toContain(`${message}Try again`));
+    expect(within(card("Applications")).getAllByRole("alert").map((a) => a.textContent)).toContain(`${message}Try again`);
   });
 
   describe("neighborhoods", () => {

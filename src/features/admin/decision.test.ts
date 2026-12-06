@@ -27,7 +27,11 @@ describe("the words for a decision's outcome", () => {
   });
 
   it("after sending again", () => {
-    expect(resendText("Rosa", true)).toBe("The welcome email to Rosa is on its way again.");
-    expect(resendText("Rosa", false)).toBe("The welcome email to Rosa couldn’t be queued, so this person hasn’t been told.");
+    expect(resendText("Rosa", { queued: true })).toBe("The welcome email to Rosa is on its way again.");
+    expect(resendText("Rosa", { queued: false, reason: "not-approved" }))
+      .toBe("The welcome email to Rosa wasn’t queued: the application isn’t approved, so this person hasn’t been told.");
+    // A lost answer may have queued it: never say she hasn't been told when the row may say waiting.
+    expect(resendText("Rosa", { queued: false, reason: "unconfirmed" }))
+      .toBe("We couldn’t confirm the welcome email to Rosa was queued. Its line above shows whether it is waiting; if it still says failed, try again.");
   });
 });

@@ -146,12 +146,17 @@ function DecisionMails({ name, welcome, decline }: PersonMails) {
               Send it again
             </button>
           )}
-          {resend.data && !resend.data.queued && <p role="alert" className="text-sm text-danger">{resendText(name, false)}</p>}
+          {resend.data && !resend.data.queued && <p role="alert" className="text-sm text-danger">{resendText(name, resend.data)}</p>}
         </div>
       )}
       {decline && line("Decline email", decline)}
     </div>
   );
+}
+
+/** Without the delivery states a row would look as if no email was ever queued: say they didn't load instead. */
+function MailsError({ query }: { query: { isError: boolean; refetch: () => unknown } }) {
+  return query.isError ? <InlineError message="We couldn’t load whether the decision emails went right now." onRetry={() => void query.refetch()} /> : null;
 }
 
 /** A person's welcome and decline mails from the topics they were written under (welcome by application, decline by application or member). */
@@ -579,6 +584,7 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
         <NamesError members={members} />
         {notes.isError && <InlineError message="We couldn’t load notes right now." onRetry={() => void notes.refetch()} />}
         {logged.isError && <InlineError message="We couldn’t load logged actions right now." onRetry={() => void logged.refetch()} />}
+        <MailsError query={mails} />
         {list.length === 0
           ? <Empty>{all.length ? "No applications match." : "No applications yet."}</Empty>
           : page.rows.map((app) => (
@@ -701,6 +707,14 @@ export function MembersPanel({ query = "" }: { query?: string }) {
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
   const appFor = React.useMemo(() => newestByUser(apps.data ?? []), [apps.data]);
   const openAppFor = React.useMemo(() => newestByUser(apps.data ?? [], { open: true }), [apps.data]);
+  // Every application of hers, newest first: a welcome written to an older one (approved from its own row) is hers too.
+  const appIdsFor = React.useMemo(() => {
+    const out = new Map<string, string[]>();
+    for (const a of [...(apps.data ?? [])].sort((x, y) => y.created_at.localeCompare(x.created_at))) {
+      if (a.user_id) out.set(a.user_id, [...(out.get(a.user_id) ?? []), a.id]);
+    }
+    return out;
+  }, [apps.data]);
   // Her neighborhood's constellation, else the area on her newest application (a profile can be approved with none).
   const memberCon = (m: { id: string; neighborhood: string | null }) =>
     (m.neighborhood ? conOf(m.neighborhood) : undefined) ?? conOfApplication(appFor.get(m.id)?.answers.area, undefined);
@@ -728,6 +742,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
         {spotlightLinks.isError && <InlineError message="We couldn’t load Spotlight links right now." onRetry={() => void spotlightLinks.refetch()} />}
         {notes.isError && <InlineError message="We couldn’t load notes right now." onRetry={() => void notes.refetch()} />}
         {logged.isError && <InlineError message="We couldn’t load logged actions right now." onRetry={() => void logged.refetch()} />}
+        <MailsError query={mails} />
         {apps.isError && <InlineError message="We couldn’t load applications right now." onRetry={() => void apps.refetch()} />}
         {reviews.isError && <InlineError message="We couldn’t load member reviews right now." onRetry={() => void reviews.refetch()} />}
         {list.length === 0 ? <Empty>{all.length ? "No members match." : "No member profiles yet."}</Empty> : (
@@ -744,7 +759,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
               <tbody>{page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} /> : (
                 <MemberRow key={m.id} member={m} link={links.data?.[m.id] ?? null} spotlight={spotlightLinks.data?.[m.id] ?? null}
                   notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decideOn={openAppFor.get(m.id) ?? null} decisions={decisions}
-                  mails={mailsFor(mails.data, m.full_name || "Unnamed member", [openAppFor.get(m.id)?.id, appFor.get(m.id)?.id], m.id)}
+                  mails={mailsFor(mails.data, m.full_name || "Unnamed member", appIdsFor.get(m.id) ?? [], m.id)}
                   reviews={reviews.isSuccess ? reviews.data?.[m.id] ?? [] : null} />
               )))}</tbody>
             </table>

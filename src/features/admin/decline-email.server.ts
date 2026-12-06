@@ -1,12 +1,13 @@
 // Server-only: a decline the admin chose to send the kind email with. Declining without it stays on the plain paths.
 import type { Ctx } from "@/server/context.server";
-import { tx, type DB } from "@/server/db";
+import type { DB } from "@/server/db";
 import { appUrl } from "@/server/email";
 import { enqueueEmail } from "@/server/outbox";
 import { requireAdmin } from "@/server/guard";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { reviewApplication, setMemberStatus } from "./admin.server";
 import { DECLINE_SUBJECT, declineText } from "./decline-email";
+import { declineTopic } from "./mail-topics";
 
 /**
  * Fixed codes. Every one but `already-declined` means the decline itself went through. `queued` means the email is an
@@ -18,8 +19,6 @@ export type DeclineEmailResult =
 
 /** Where a decline is written: an application's own address (topic by the application), else her account's (by member). */
 type Recipient = { email: string | null; full_name: string; topic: string };
-
-export const declineTopic = (kind: "application" | "member", id: string) => `decline:${kind}:${id}`;
 
 /** A member's newest application (not one closed as a duplicate), as the welcome email uses; her account when she has none. */
 const memberRecipient = (db: DB, id: string): Recipient | undefined => {
@@ -33,7 +32,7 @@ const memberRecipient = (db: DB, id: string): Recipient | undefined => {
 /**
  * Declines and queues the email once. Only a real change sends, so a double click or a replay can't email twice, and undoing then
  * declining again is a new decision. Nothing awaits between the status read and the write, so two requests can't both
- * see the change. The decline is saved first (its own transaction, as reviewApplication needs), then the email queued.
+ * see the change. The email is queued inside the decline's own transaction, so the two land together or not at all.
  */
 export async function declineAndEmail(c: Ctx, input: unknown): Promise<DeclineEmailResult> {
   requireAdmin(c.db, c.actor);
@@ -45,17 +44,19 @@ export async function declineAndEmail(c: Ctx, input: unknown): Promise<DeclineEm
   if (!row) throw bad(kind);
   if (row.status === "declined") return { queued: false, reason: "already-declined" };
 
-  let to: Recipient | undefined;
+  let result: DeclineEmailResult = { queued: false, reason: "already-declined" };
+  const queue = (to: Recipient | undefined) => {
+    if (!to?.email) return void (result = { queued: false, reason: "no-address" });
+    enqueueEmail(c.db, { to: to.email, subject: DECLINE_SUBJECT, text: declineText(to.full_name, `${appUrl()}/contact`), topic: to.topic });
+    result = { queued: true, topic: to.topic };
+  };
   if (kind === "application") {
-    reviewApplication(c, { id, status: "declined" });
-    const app = c.db.prepare("select email, full_name from applications where id = ?").get(id) as Omit<Recipient, "topic"> | undefined;
-    to = app && { ...app, topic: declineTopic("application", id) };
+    reviewApplication(c, { id, status: "declined" }, () => {
+      const app = c.db.prepare("select email, full_name from applications where id = ?").get(id) as Omit<Recipient, "topic"> | undefined;
+      queue(app && { ...app, topic: declineTopic("application", id) });
+    });
   } else {
-    setMemberStatus(c, { id, status: "declined" });
-    to = memberRecipient(c.db, id);
+    setMemberStatus(c, { id, status: "declined" }, () => queue(memberRecipient(c.db, id)));
   }
-  if (!to?.email) return { queued: false, reason: "no-address" };
-  const { email, full_name, topic } = to;
-  tx(c.db, () => enqueueEmail(c.db, { to: email, subject: DECLINE_SUBJECT, text: declineText(full_name, `${appUrl()}/contact`), topic }));
-  return { queued: true, topic };
+  return result;
 }

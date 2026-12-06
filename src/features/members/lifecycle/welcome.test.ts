@@ -90,6 +90,14 @@ describe("an approval whose welcome did not go", () => {
     expect(w.application(application).status).toBe("approved");
   });
 
+  it("fails too when sending isn't configured, after the same retries", async () => {
+    const application = w.apply("olive@lifecycle.test");
+    mail.failing = async () => ({ sent: false, reason: "not-configured" });
+    expect((await w.approve("application", application)).welcome).toEqual({ queued: true });
+    await w.deliver();
+    expect(w.mails()).toEqual({ [`welcome:${application}`]: "failed" });
+  });
+
   it("can be sent again on its own, to the same application, and then shows as sent", async () => {
     const application = w.apply("nora@lifecycle.test");
     mail.failing = async () => ({ sent: false, reason: "send-failed" });
@@ -110,6 +118,44 @@ describe("an approval whose welcome did not go", () => {
     expect(await w.resendWelcome(application)).toEqual({ queued: true });
     await w.deliver();
     expect(mail.sent).toHaveLength(1);
+  });
+});
+
+describe("a decision and its email (task M-7b)", () => {
+  it("land together: when the email can't be queued, the approval isn't saved either", async () => {
+    const application = w.apply("nora@lifecycle.test");
+    w.db.exec("alter table outbox rename to outbox_gone");
+    await expect(w.approve("application", application)).rejects.toThrow();
+    expect(w.application(application).status).toBe("pending");
+    const vera = w.signUp("vera@lifecycle.test");
+    await expect(w.declineWithEmail("member", vera)).rejects.toThrow();
+    expect(w.member(vera)).toBe("pending");
+  });
+
+  it("an undone decline takes back its email while it waits, for an application and for a member", async () => {
+    const application = w.apply("nora@lifecycle.test");
+    expect(await w.declineWithEmail("application", application)).toEqual({ queued: true, topic: `decline:application:${application}` });
+    w.decide(application, "pending");
+    const vera = w.signUp("vera@lifecycle.test");
+    expect(await w.declineWithEmail("member", vera)).toEqual({ queued: true, topic: `decline:member:${vera}` });
+    w.decideMember(vera, "pending");
+    expect(w.mails()).toEqual({});
+    await w.deliver();
+    expect(mail.sent).toEqual([]);
+  });
+
+  it("a decline after an approval takes back the welcome still waiting; a sent one stays on record", async () => {
+    const first = w.apply("nora@lifecycle.test");
+    await w.approve("application", first);
+    w.decide(first, "declined");
+    await w.deliver();
+    expect(mail.sent).toEqual([]);
+
+    const second = w.apply("olive@lifecycle.test");
+    await w.approve("application", second);
+    await w.deliver();
+    w.decide(second, "declined");
+    expect(w.mails()).toEqual({ [`welcome:${second}`]: "sent" });
   });
 });
 

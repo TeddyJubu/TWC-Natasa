@@ -2,7 +2,8 @@
 // What an admin's tab change asks the server, under the app's real router, guards and pages (audit A-44: 19 calls for
 // Applications → All members, 10 more on returning to the tab). C-5's cache took the tab change down to 3; the
 // sidebar's badges read one counts function instead of four whole lists, so the first admin page asks 7 times, not 9
-// (the inbox, every application, every review and every booking, only to count them).
+// (the inbox, every application, every review and every booking, only to count them); 8 since its rows show whether
+// each decision email went (decisionMailsFn, task M-7b).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen } from "@testing-library/react";
 import { closeApp, openApp, quietConsole, server, settle } from "@/test/app-router";

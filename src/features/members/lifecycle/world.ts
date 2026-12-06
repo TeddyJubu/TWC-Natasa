@@ -7,6 +7,7 @@ import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 import { adminApplications, approvalEmail, closeAsDuplicate, decisionMails, reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
 import { approveAndWelcome } from "@/features/admin/approve-welcome.server";
+import { declineAndEmail } from "@/features/admin/decline-email.server";
 import { claimAll, claimForAccount } from "@/features/members/claim";
 import { importLegacy } from "@/server/legacy-import";
 import { MAX_ATTEMPTS, RETRY_AFTER_MS, runOutbox } from "@/server/outbox";
@@ -49,6 +50,8 @@ export function world() {
     decide: (application: string, status: Status) => reviewApplication(admin(), { id: application, status }),
     /** Approve and welcome, as the Approve button of either card does it: an application, or a member herself. */
     approve: (kind: "application" | "member", id: string) => approveAndWelcome(admin(), { kind, id }),
+    /** Decline with the kind email, as the Decline dialog's "Decline and send email" does it. */
+    declineWithEmail: (kind: "application" | "member", id: string) => declineAndEmail(admin(), { kind, id }),
     /** The welcome on its own, for one that did not go the first time. */
     resendWelcome: (application: string) => approvalEmail(admin(), application),
     /**

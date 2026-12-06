@@ -4,15 +4,15 @@
 import { tx, type DB } from "@/server/db";
 import { signupUrl } from "@/server/email";
 import { enqueueEmail } from "@/server/outbox";
+import { welcomeTopic } from "./mail-topics";
 
 /** Reasons are fixed codes, never upstream text. */
 export type ApprovalEmailResult = { queued: true } | { queued: false; reason: "not-approved" };
 
-export const welcomeTopic = (applicationId: string) => `welcome:${applicationId}`;
-
 /**
  * Queues the welcome to the applicant of an approved application. Never for declines: the status must be `approved`
  * now. A welcome still waiting to go is not doubled: asking again while one waits answers queued and adds nothing.
+ * Inside an approval's transaction (approveAndWelcome) it joins it, so the approval and its welcome land together.
  */
 export function queueApprovalEmail(db: DB, applicationId: string): ApprovalEmailResult {
   return tx(db, (): ApprovalEmailResult => {

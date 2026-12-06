@@ -14,6 +14,7 @@ import {
   type ActionKind, type Duplicate, type LoggedActionKind,
 } from "./format";
 import { queueApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
+import { retireContradicted } from "./mail-topics";
 import { prefillProfileFromApplication } from "@/features/members/prefill-from-application";
 import { accountFor, claimForAccount } from "@/features/members/claim";
 
@@ -153,7 +154,7 @@ export const DECLINE_THE_MEMBER = "She is an approved member, and declining an a
  * Approving also prefills blank profile fields from that application (private draft; visibility stays off).
  * The applications_review trigger only timestamps the row (0031); the profile is set here, by the same rule.
  */
-export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
+export function reviewApplication({ db, actor }: Ctx, input: unknown, then?: () => void): void {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("review");
   const id = str(input.id, "application", 64);
@@ -177,9 +178,12 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
     const changed = db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, id, status).changes > 0;
     if (!changed) return;
     logAction(db, me.id, status, { application_id: id });
-    if (!app.user_id) return;
-    db.prepare("update profiles set status = ? where id = ? and status is not ? and status is not 'approved'").run(status, app.user_id, status);
-    if (status === "approved") prefillProfileFromApplication(db, app.user_id, { fromApproval: true });
+    retireContradicted(db, status, { applicationId: id, memberId: app.user_id });
+    if (app.user_id) {
+      db.prepare("update profiles set status = ? where id = ? and status is not ? and status is not 'approved'").run(status, app.user_id, status);
+      if (status === "approved") prefillProfileFromApplication(db, app.user_id, { fromApproval: true });
+    }
+    then?.();
   });
 }
 
@@ -220,7 +224,7 @@ export function closeAsDuplicate({ db, actor }: Ctx, input: unknown): void {
  * It claims nothing: an application she sent signed out is linked at her next sign-in, or by deciding on it.
  * Returns that newest application's id (null when she has none), for the welcome email.
  */
-export function setMemberStatus({ db, actor }: Ctx, input: unknown): string | null {
+export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (applicationId: string | null) => void): string | null {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("review");
   const id = str(input.id, "member", 64);
@@ -237,6 +241,10 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown): string | nu
       db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, app.id, status);
     }
     if (changed && status === "approved") prefillProfileFromApplication(db, id, { fromApproval: true });
+    if (changed) {
+      retireContradicted(db, status, { applicationId: app?.id, memberId: id });
+      then?.(app?.id ?? null);
+    }
     return app?.id ?? null;
   });
 }

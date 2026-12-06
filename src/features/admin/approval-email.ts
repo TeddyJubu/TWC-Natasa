@@ -13,15 +13,18 @@ export const sendApprovalEmailFn = createServerFn({ method: "POST" })
     return serve((c) => approvalEmail(c, data.applicationId));
   });
 
-/** What /admin shows after Send it again: the welcome is queued (its row then shows sent or failed), or why not. */
-export type ApprovalNotice = { queued: true } | { queued: false; reason: string };
+/**
+ * What /admin shows after Send it again: the welcome is queued (its row then shows sent or failed), or why not.
+ * `unconfirmed`: the call failed without an answer, so it may or may not be queued; her row says which.
+ */
+export type ApprovalNotice = { queued: true } | { queued: false; reason: "not-approved" | "unconfirmed" };
 
 /** Queues the welcome to the applicant of an approved application as the signed-in admin. Never throws: the approval already stands. */
 export async function emailApproval(applicationId: string): Promise<ApprovalNotice> {
   try {
     const result = await sendApprovalEmailFn({ data: { applicationId } });
-    return result.queued ? result : { queued: false, reason: "the application isn’t approved" };
+    return result.queued ? result : { queued: false, reason: "not-approved" };
   } catch {
-    return { queued: false, reason: "it couldn’t be queued" };
+    return { queued: false, reason: "unconfirmed" };
   }
 }
