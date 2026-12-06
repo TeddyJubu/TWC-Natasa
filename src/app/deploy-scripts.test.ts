@@ -468,7 +468,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(go().status).toBe(0);
     const release = join(dir, "releases", SHA);
     const gate = calls("runuser");
-    expect(gate).toHaveLength(4);
+    expect(gate).toHaveLength(5);
     for (const call of gate) expect(call).toMatch(new RegExp(`^-u twc-build -- env -i PATH=\\S+ HOME=/var/lib/twc-natasa-build XDG_CACHE_HOME=/var/lib/twc-natasa-build/\\.cache bun `));
     expect(gate.map((c) => c.replace(/^.* bun /, ""))).toEqual(["install --frozen-lockfile --backend=copyfile", "run typecheck", "run lint", "run test", "run build"]);
     // The build user owns the release only while the gate runs; root has it back before the asset list and the group.
@@ -477,7 +477,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(order.indexOf(`chown -R root:root "$release"`)).toBeGreaterThan(order.indexOf("twice as_builder bun run build"));
     expect(order.indexOf(`chown -R root:root "$release"`)).toBeLessThan(order.indexOf(`readable "$release"\n`));
     // Nothing of the gate runs as root.
-    expect(calls("bun")).toHaveLength(4);
+    expect(calls("bun")).toHaveLength(5);
   });
 
   it("lets the build user reach its own release by name, without listing the others", () => {
