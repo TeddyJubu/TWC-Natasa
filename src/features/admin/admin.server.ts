@@ -35,6 +35,8 @@ export type AdminApplication = {
  */
 export type AdminMember = Profile & {
   email: string | null; applicationEmail: string | null; newsletter: { consent: 0 | 1 | null } | null; applications: number;
+  /** She holds the admin role, so she can't be removed until it is taken away. */
+  admin: boolean;
 };
 /** An old-site member (legacy_members, 0004) with no account here yet: read-only until she signs up. */
 export type ImportedMember = { id: string; email: string; full_name: string; business: string; neighborhood: string | null; member_since: string | null };
@@ -75,6 +77,7 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
   const accounts = new Map((db.prepare(`select id, email from "user"`).all() as { id: string; email: string }[]).map((u) => [u.id, u.email]));
   const newsletter = new Map((db.prepare("select email, consent from newsletter_subscribers").all() as { email: string; consent: 0 | 1 | null }[])
     .map((n) => [n.email, { consent: n.consent }]));
+  const admins = new Set((db.prepare("select user_id from user_roles where role = 'admin'").all() as { user_id: string }[]).map((r) => r.user_id));
   return attachEmails(profiles, emails).map(({ email: applied, ...m }) => {
     const signsInWith = accounts.get(m.id);
     const account = signsInWith?.toLowerCase();
@@ -83,7 +86,7 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
     const applicationEmail = applied && applied.toLowerCase() !== account ? applied : null;
     return {
       ...m, email: signsInWith ?? applied, applicationEmail: signsInWith ? applicationEmail : null,
-      newsletter: newsletter.get(account ?? "") ?? newsletter.get(applied?.toLowerCase() ?? "") ?? null, applications,
+      newsletter: newsletter.get(account ?? "") ?? newsletter.get(applied?.toLowerCase() ?? "") ?? null, applications, admin: admins.has(m.id),
     };
   }).sort((a, b) => a.full_name.localeCompare(b.full_name));
 }
