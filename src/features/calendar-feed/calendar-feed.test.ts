@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearCalCache, type RawEvent } from "@/features/cal/cal.server";
-import { setMembersOnly } from "@/features/cal/event-settings.server";
+import { setDraft, setMembersOnly } from "@/features/cal/event-settings.server";
 import { buildIcs } from "@/features/cal/time";
 import type { Ctx } from "@/server/context.server";
 import { openDb, type DB } from "@/server/db";
-import { calendarFeedResponse, calendarFeedState, mintCalendarFeed, turnOffCalendarFeed } from "./calendar-feed.server";
+import { calendarFeedResponse, calendarFeedState, mintCalendarFeed, publicCalendarResponse, turnOffCalendarFeed } from "./calendar-feed.server";
 import { subscribeLinks } from "./queries";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
@@ -237,5 +237,43 @@ describe("GET /api/calendar/<token>.ics", () => {
     mintCalendarFeed(as(BEA));
     db.prepare(`delete from "user" where id = ?`).run(BEA);
     expect(db.prepare("select count(*) as n from calendar_feeds").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("GET /calendar.ics, the public feed (audit A-33)", () => {
+  it("holds the listed events from 30 days back, cancelled ones marked; never a members-only, link-only or draft one", async () => {
+    upcoming = [...upcoming, event("draft", { title: "Unpublished supper" }), event("call", { title: "Zoom coffee", location: "https://zoom.us/j/5550001111" })];
+    setDraft(db, "draft", true);
+    const res = await publicCalendarResponse(db);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/calendar; charset=utf-8");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300");
+    const ics = unfold(await res.text());
+    expect(ics).toContain("X-WR-CALNAME:The Women’s Collective\r\n");
+    const uids = [...ics.matchAll(/^UID:(.+)@thewomenscollective\.club$/gm)].map((m) => m[1]);
+    expect(uids).toEqual(["recent", "public", "call", "off"]);
+    expect(ics).toContain("SUMMARY:Cancelled: Cancelled picnic\r\nSTATUS:CANCELLED");
+    expect(ics).toContain("URL:https://club.test/events/public");
+    // A call's link goes only to people who are on the event, never into a feed anyone can read.
+    expect(ics).toContain("LOCATION:Online");
+    expect(ics).not.toContain("zoom.us");
+    for (const hidden of ["Members’ salon", "Link-only draft", "Unpublished supper", "Long ago"]) expect(ics).not.toContain(hidden);
+  });
+
+  it("with Cal down, answers 503 and stores nothing, never an empty calendar that would wipe subscribers' copies", async () => {
+    calUp = false;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const res = await publicCalendarResponse(db);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(res.headers.get("Retry-After")).toBe("600");
+    expect(await res.text()).not.toContain("VCALENDAR");
+  });
+
+  it("answers HEAD with the headers only", async () => {
+    const res = await publicCalendarResponse(db, true);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/calendar; charset=utf-8");
+    expect(await res.text()).toBe("");
   });
 });

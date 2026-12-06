@@ -393,21 +393,34 @@ export const FEED_DAYS = 30;
  */
 export async function memberFeedEvents({ db, actor }: Ctx, now = Date.now()): Promise<CalEvent[]> {
   requireMember(db, actor);
+  return feedEvents(db, forMembers, true, now);
+}
+
+/**
+ * The public feed (/calendar.ics, audit A-33): the listed events of the club's calendar that ended at most FEED_DAYS
+ * ago, cancelled ones included, oldest first, as a visitor sees them (a call's link is "Online"); never a link-only,
+ * members-only or draft one. Like the members' feed, it throws a 503 rather than give an incomplete calendar.
+ */
+export async function publicFeedEvents(db: DB, now = Date.now()): Promise<CalEvent[]> {
+  return feedEvents(db, publicly, false, now);
+}
+
+async function feedEvents(db: DB, listed: Listed, insider: boolean, now: number): Promise<CalEvent[]> {
   const acc = account();
   const events = await allEvents(acc);
   if (truncated.has(events)) {
-    console.error("[cal] the members' feed needs every event, and Cal has more than MAX_PAGES pages");
+    console.error("[cal] a calendar feed needs every event, and Cal has more than MAX_PAGES pages");
     throw unavailable();
   }
-  // A stale copy would replace members' newer copies; a 503 lets their calendar apps keep what they have.
+  // A stale copy would replace subscribers' newer copies; a 503 lets their calendar apps keep what they have.
   if (servedStale.has(events)) throw unavailable();
-  const show = forMembers(db);
+  const show = listed(db);
   const outside = outsideRsvps(db);
   const from = now - FEED_DAYS * 86_400_000;
   return events
     .filter((e) => show(e) && Date.parse(e.endTime) >= from)
     .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime))
-    .map((e) => toPublicEvent(e, acc.name, outside.get(e.uid), true));
+    .map((e) => toPublicEvent(e, acc.name, outside.get(e.uid), insider));
 }
 
 /**

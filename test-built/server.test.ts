@@ -97,6 +97,14 @@ describe("the built server", () => {
     expect(nonceOf(response)).toBeUndefined();
   });
 
+  it("serves the public calendar feed at /calendar.ics: with no Cal, a 503 that is never stored (audit A-33)", async () => {
+    const response = await request(server, "/calendar.ics");
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("retry-after")).toBe("600");
+    expectSecurityHeaders(response);
+  });
+
   it("serves a static text file as UTF-8 with the security headers", async () => {
     const response = await request(server, "/robots.txt");
     expect(response.status).toBe(200);
