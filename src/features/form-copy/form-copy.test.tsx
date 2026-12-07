@@ -38,11 +38,14 @@ afterEach(() => {
 });
 
 describe("on the pages", () => {
-  it("states no headshot cost, on the application or the account card", () => {
+  it("states no headshot cost on the application, and the account card names only the server's price (SYE-86)", () => {
     const { container } = render(<FormCopyProvider copy={{}}><ApplicationForm area={AREAS[0]!} submit={async () => undefined} /></FormCopyProvider>);
     const cost = /\bpaid\b|\bpayment\b|\bfees?\b|\bprices?\b|included with/i;
     expect(container.textContent).not.toMatch(cost);
-    expect(readFileSync("src/features/account/HeadshotBooking.tsx", "utf8")).not.toMatch(cost);
+    // The headshot price is PRICE.headshot, named only from plans.ts: the card shows the server's cents, never an amount of its own.
+    const card = readFileSync("src/features/account/HeadshotBooking.tsx", "utf8");
+    expect(card).not.toMatch(/\$\s?\d/);
+    expect(card).toMatch(/formatCents\(cents\)/);
   });
 
   it("the application shows replaced section and field wording, and the defaults elsewhere", () => {

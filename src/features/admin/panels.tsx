@@ -2362,7 +2362,7 @@ function BookingRow({ booking, name }: { booking: AdminBooking; name: string }) 
             const why = reason.trim();
             if (!why) return document.getElementById(reasonId)?.focus();
             void askConfirm(`Refund ${name}’s ${formatCents(booking.payment_cents ?? 0)} in full and decline her request? Her email gives your reason.`, "Refund session", true)
-              .then((yes) => { if (yes) refund.mutate({ id: booking.id, reason: why }, { onSuccess: () => setReason(null) }); });
+              .then((yes) => { if (yes && booking.payment_id) refund.mutate({ id: booking.id, payment: booking.payment_id, reason: why }, { onSuccess: () => setReason(null) }); });
           }}
         >
           <label htmlFor={reasonId} className="text-sm text-ink">Reason (her email gives it)</label>

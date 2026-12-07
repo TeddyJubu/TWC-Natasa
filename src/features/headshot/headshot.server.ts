@@ -72,7 +72,11 @@ function includedLeft(db: DB, userId: string, b: BookingRow | undefined, now: nu
   return paid + (included ? 1 : 0) < allowed;
 }
 
-/** What her next request costs: `cents` to pay, or null when it needs no payment (payments off, covered or included). */
+/**
+ * What her next request costs: `cents` to pay, or null when it needs no payment (payments off, covered or included);
+ * and `confirming`, whether a payment page of hers is still open, which the card waits on only when Stripe sent her
+ * back paid.
+ */
 export function headshotTerms({ db, actor }: Ctx, env: Env = process.env, now = Date.now()): { cents: number | null; confirming: boolean } {
   const me = requireMember(db, actor);
   if (!paymentsEnabled(env)) return { cents: null, confirming: false };
@@ -134,8 +138,9 @@ export async function openHeadshotCheckout(db: DB, userId: string, f: HeadshotFi
     return { url: null, id, email };
   });
   if (step.url) return { url: step.url };
+  // Back from a payment, the card waits for the webhook (`#headshot-paid`); back from a cancel, she can send it again.
   const back = `${appUrl(env)}/account#headshot`;
-  return { url: await openCheckout(db, { id: step.id, purpose: "headshot", cents: HEADSHOT_CENTS, email: step.email, product: "Headshot session", success: back, cancel: back }, env, now) };
+  return { url: await openCheckout(db, { id: step.id, purpose: "headshot", cents: HEADSHOT_CENTS, email: step.email, product: "Headshot session", success: `${back}-paid`, cancel: back }, env, now) };
 }
 
 // ---- The headshot as a one-off payment ----
@@ -186,6 +191,15 @@ function unmatched(db: DB, { id, session, cents, subject }: { id: string; sessio
     text: `Stripe says Checkout ${session} was paid${cents === null ? "" : ` (${formatCents(cents)})`}, but it doesn't match headshot payment ${id}. Check it in Stripe's dashboard and refund it there if it shouldn't stand.`,
   });
 }
+
+const refundTry = (row: OneOffRow): number => {
+  try {
+    const n = (JSON.parse(row.context ?? "null") as { refund_try?: unknown } | null)?.refund_try;
+    return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+};
 
 const reasonOf = (row: OneOffRow): string => {
   try {
@@ -245,16 +259,21 @@ export function refundHeadshot({ db, actor }: Ctx, input: unknown, env: Env = pr
   if (!paymentsEnabled(env)) throw refused("Not found", 404, "NOT_FOUND");
   if (!isObject(input) || input.confirm !== true) throw refused("Confirm the refund first.", 400, "BAD_REQUEST");
   const id = str(input.id, "booking", 64);
+  const payment = str(input.payment, "payment", 64);
   const reason = oneLine(str(input.reason, "reason", 300));
   if (!reason) throw refused("Please give the reason she'll read.", 400, "BAD_REQUEST");
   tx(db, () => {
     const b = db.prepare("select user_id, payment_id from headshot_bookings where id = ?").get(id) as { user_id: string; payment_id: string | null } | undefined;
     if (!b) throw refused("We couldn’t find that headshot request. It may have been removed; reload the page.", 404, "NOT_FOUND");
+    // The session the admin was looking at: a request she has since replaced with a new paid one is not refunded by it.
+    if (b.payment_id !== payment) throw refused("This request has changed since you opened it. Reload the page.", 409, "STALE");
     const row = b.payment_id ? db.prepare("select * from event_tickets where id = ?").get(b.payment_id) as OneOffRow | undefined : undefined;
     if (!row || !["seated", "refunding", "refund_failed"].includes(row.status)) throw refused("This request has no payment to refund.", 409, "NOT_PAID");
     if (row.status === "refunding") return;
     if (!queueRefund(db, row, "admin", now, { from: ["seated", "refund_failed"] })) return;
-    if (row.context !== null) db.prepare("update event_tickets set context = json_set(context, '$.reason', ?) where id = ?").run(reason, row.id);
+    // A retry after a refund Stripe failed is a new refund at Stripe (its own key, `refund_try`); its tries in the worker keep that key.
+    db.prepare("update event_tickets set context = json_set(coalesce(context, '{}'), '$.reason', ?, '$.refund_try', ?) where id = ?")
+      .run(reason, row.status === "refund_failed" ? refundTry(row) + 1 : refundTry(row), row.id);
     db.prepare("update headshot_bookings set status = 'declined' where id = ?").run(id);
     logAudit(db, { actor: admin.id, kind: "headshot.refund_asked", subject: { type: "member", id: b.user_id }, detail: { payment: row.id, cents: row.cents } });
   });

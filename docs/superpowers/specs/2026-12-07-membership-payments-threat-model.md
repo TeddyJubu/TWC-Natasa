@@ -121,6 +121,25 @@ The test is named as `file` › "test name". Anything a test can't prove before 
 
 - **B7b** (#190): the admin's refund within 14 days, cancel now, and the Business trial month. The `refund` job's checks against Stripe's invoice belong here once it merges.
 
+### The headshot payment (SYE-86: `headshotCheckout`, `bookHeadshot`, `refundHeadshot`, and the webhook's one-off handling)
+
+| Threat | What stops it | Proof |
+| --- | --- | --- |
+| She sets her own price, or the request carries one | `HEADSHOT_CENTS` is `PRICE.headshot` × 100, chosen by the server. The request carries only her date, time and notes | `headshot-payment.test.ts` › "with payments on, a request opens a payment-mode Checkout for PRICE.headshot in cents…" |
+| A request is written unpaid | With payments on, `bookHeadshot` writes only a change her booking covers, or her included Business session; anything else is 402, and the booking is written only from the signed `checkout.session.completed` whose session and amount match the row | `headshot-payment.test.ts` › "writes no booking until the signed checkout.session.completed…"; › "with payments on, …" |
+| A free session that never runs out | A free request (included, or from before payments) that an admin declined covers nothing, and the included session counts once a New York year | `headshot-payment.test.ts` › "gives no free session back for a free request an admin declined…"; › "gives a Business member her first session of the New York year…" |
+| A replayed event writes two bookings or sends two emails | `billing_events` stores each event once, and a row past `open`/`expired` takes no second payment | `headshot-payment.test.ts` › "… one booking and one email however often it is replayed" |
+| A paid Checkout that matches no row is dropped | It is a `headshot.unmatched` row and an admin alert | the one-off module's `unmatched`, as tickets' (`tickets.test.ts` › "doesn't take a paid session whose amount isn't the ticket's…") |
+| Someone other than an admin refunds, or one refund goes out twice | `refundHeadshot` is `requireAdmin`, needs `confirm: true` and a reason, and changes nothing while a refund is under way | `headshot-payment.test.ts` › "refunds only for an admin with a reason, once for two clicks…" |
+| A refund lands on a session she paid for later | The admin's request names the payment she saw; a booking whose payment has changed is refused (409 `STALE`) | `headshot-payment.test.ts` › "refunds only the session the admin was looking at…" |
+| A retry after a failed refund replays the failed one | Each retry after `refund_failed` is a new refund at Stripe under its own key (`refund_try`); the worker's own retries keep the key | `headshot-payment.test.ts` › "marks a failed refund refund_failed with an admin alert, and Refund tries again" |
+| A refund made in Stripe's dashboard leaves a live booking | `charge.refunded` for a paid, fulfilled or failed-refund row ends it and declines the request | `headshot-payment.test.ts` › "declines the request when the payment is refunded in Stripe's dashboard"; › "ends a refund that failed here when Stripe's dashboard refunds it" |
+| A dashboard refund that arrives before its Checkout's completion | Not yet stopped: the row has no payment intent then. Tickets T3 (#222) adds `stripe_refunds_seen` for exactly this, and the one-off module takes it when T3 lands | — |
+| Her request's details outlive her account | `erasePerson` nulls the row's address, name, `context` and a headshot's `subject` | `headshot-payment.test.ts` › "leaves no address or request details on her payment rows after erasure"; `erase-person.test.ts` |
+| Live while payments are off | `headshotCheckout` answers 404 and `bookHeadshot` behaves as before | `headshot-payment.test.ts` › "with payments off, a request is requested at once and nothing is asked of Stripe" |
+
+For the live dry run: one real $20 headshot through Checkout to a written request, then Refund session from /admin, and a refund from the dashboard on a second one.
+
 ## For B8's live dry run
 
 None of these can be proved against the fake. Each is a check on the sandbox, and then live, before `PAYMENTS_ENABLED=true` on the live site:

@@ -162,7 +162,7 @@ export const setBookingStatusMutation = (qc: QueryClient) => ({
 
 /** Refund session (SYE-86): her headshot payment refunded in full, with the reason her email gives, and her request declined. */
 export const refundHeadshotMutation = (qc: QueryClient) => ({
-  mutationFn: ({ id, reason }: { id: string; reason: string }) => refundHeadshotFn({ data: { id, reason, confirm: true } }),
+  mutationFn: ({ id, payment, reason }: { id: string; payment: string; reason: string }) => refundHeadshotFn({ data: { id, payment, reason, confirm: true } }),
   onSuccess: () => invalidate(qc, [["admin", "bookings"]]),
 });
 

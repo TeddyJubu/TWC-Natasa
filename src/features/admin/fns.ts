@@ -106,7 +106,7 @@ export const setBookingStatusFn = createServerFn({ method: "POST" })
   });
 
 export const refundHeadshotFn = createServerFn({ method: "POST" })
-  .validator(pass<{ id: string; reason: string; confirm: true }>)
+  .validator(pass<{ id: string; payment: string; reason: string; confirm: true }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("@/features/headshot/headshot.server")]);
     return serve((c) => m.refundHeadshot(c, data));

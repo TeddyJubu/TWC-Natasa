@@ -9,6 +9,7 @@ import { bookHeadshot, headshotCheckout, headshotPayment } from "@/features/even
 import { setBookingStatus } from "@/features/admin/admin.server";
 import { erasePerson } from "@/server/erase-person";
 import { runOneOffWork } from "@/features/one-off/purposes.server";
+import { createRefund } from "@/server/stripe.server";
 import { HEADSHOT_CENTS, bookIfCovered, openHeadshotCheckout, refundHeadshot } from "./headshot.server";
 
 const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
@@ -58,6 +59,7 @@ function admin() {
   db.prepare("insert into user_roles (user_id, role) values ('adm', 'admin')").run();
   return { db, actor: { id: "adm", email: "ada@x.test", secondFactor: true } } as unknown as Ctx;
 }
+const paymentOf = (id = ROSA) => booking(id)?.payment_id ?? "";
 const bookingId = (id = ROSA) => (db.prepare("select id from headshot_bookings where user_id = ?").get(id) as { id: string }).id;
 
 beforeEach(async () => {
@@ -94,7 +96,7 @@ describe("the headshot payment", () => {
     expect(() => bookHeadshot(as(ROSA), ASK)).toThrow(expect.objectContaining({ status: 402 }));
     const { url } = await headshotCheckout(as(ROSA), { ...ASK, cents: 1, unit_amount: 50 });
     const session = fake.objects.get(sessionOf(lastPayment().id))!;
-    expect(session).toMatchObject({ mode: "payment", amount_total: 2000, customer_email: "rosa@x.test", url, success_url: "https://club.test/account#headshot" });
+    expect(session).toMatchObject({ mode: "payment", amount_total: 2000, customer_email: "rosa@x.test", url, success_url: "https://club.test/account#headshot-paid", cancel_url: "https://club.test/account#headshot" });
     expect(session.metadata).toEqual({ ticket: lastPayment().id, purpose: "headshot" });
     expect(lastPayment()).toMatchObject({ purpose: "headshot", subject: ROSA, cents: 2000, status: "open" });
     expect(JSON.parse(lastPayment().context!)).toEqual(ASK);
@@ -197,11 +199,11 @@ describe("the headshot payment", () => {
     const a = admin();
     await paid();
     const id = bookingId();
-    expect(() => refundHeadshot(as(ROSA), { id, reason: "x", confirm: true }, env, clock)).toThrow(expect.objectContaining({ status: 403 }));
-    expect(() => refundHeadshot(a, { id, reason: "  ", confirm: true }, env, clock)).toThrow(expect.objectContaining({ status: 400 }));
-    expect(() => refundHeadshot(a, { id, reason: "Snowed in" }, env, clock)).toThrow(expect.objectContaining({ status: 400 }));
-    refundHeadshot(a, { id, reason: "The studio is closed that week.", confirm: true }, env, clock);
-    refundHeadshot(a, { id, reason: "The studio is closed that week.", confirm: true }, env, clock);
+    expect(() => refundHeadshot(as(ROSA), { id, payment: paymentOf(), reason: "x", confirm: true }, env, clock)).toThrow(expect.objectContaining({ status: 403 }));
+    expect(() => refundHeadshot(a, { id, payment: paymentOf(), reason: "  ", confirm: true }, env, clock)).toThrow(expect.objectContaining({ status: 400 }));
+    expect(() => refundHeadshot(a, { id, payment: paymentOf(), reason: "Snowed in" }, env, clock)).toThrow(expect.objectContaining({ status: 400 }));
+    refundHeadshot(a, { id, payment: paymentOf(), reason: "The studio is closed that week.", confirm: true }, env, clock);
+    refundHeadshot(a, { id, payment: paymentOf(), reason: "The studio is closed that week.", confirm: true }, env, clock);
     expect(booking()?.status).toBe("declined");
     expect(lastPayment()).toMatchObject({ status: "refunding", refund_reason: "admin" });
     await work();
@@ -214,22 +216,35 @@ describe("the headshot payment", () => {
     expect(audit()).toEqual(["headshot.paid", "headshot.refund_asked", "headshot.refunded"]);
     // A new request after it is paid again.
     expect(headshotPayment(as(ROSA)).cents).toBe(2000);
-    expect(() => refundHeadshot(a, { id, reason: "again", confirm: true }, env, clock)).toThrow(expect.objectContaining({ status: 409 }));
+    expect(() => refundHeadshot(a, { id, payment: paymentOf(), reason: "again", confirm: true }, env, clock)).toThrow(expect.objectContaining({ status: 409 }));
   });
 
   it("marks a failed refund refund_failed with an admin alert, and Refund tries again", async () => {
     const a = admin();
     await paid();
-    refundHeadshot(a, { id: bookingId(), reason: "Studio closed", confirm: true }, env, clock);
+    refundHeadshot(a, { id: bookingId(), payment: paymentOf(), reason: "Studio closed", confirm: true }, env, clock);
     fake.failNext(400, "invalid_request_error");
     await work();
     expect(lastPayment().status).toBe("refund_failed");
     expect(audit()).toContain("headshot.refund_failed");
     expect(mail().some((m) => m.recipient === "ada@x.test" && m.subject === "A headshot refund didn't go through")).toBe(true);
-    refundHeadshot(a, { id: bookingId(), reason: "Studio closed", confirm: true }, env, clock);
+    refundHeadshot(a, { id: bookingId(), payment: paymentOf(), reason: "Studio closed", confirm: true }, env, clock);
     expect(lastPayment().status).toBe("refunding");
-    await work();
+    // The retry is a new refund at Stripe, under its own key, never a replay of the one that failed.
+    const keys: string[] = [];
+    await runOneOffWork(db, { env, refund: (input, key, options) => (keys.push(key), createRefund(input, key, options)) }, () => clock);
+    expect(keys).toEqual([`headshot-refund:${lastPayment().id}:1`]);
     expect(lastPayment().status).toBe("refunded");
+  });
+
+  it("refunds only the session the admin was looking at, never one she has since paid for in its place", async () => {
+    const a = admin();
+    const first = await paid();
+    db.prepare("update headshot_bookings set status = 'confirmed', preferred_date = '2026-12-01'").run();
+    await paid(ROSA, { ...ASK, preferred_date: "2027-01-10" });
+    expect(() => refundHeadshot(a, { id: bookingId(), payment: first, reason: "Old session", confirm: true }, env, clock)).toThrow(expect.objectContaining({ status: 409, code: "STALE" }));
+    expect(booking()?.status).toBe("requested");
+    expect(payments().map((p) => p.status)).toEqual(["seated", "seated"]);
   });
 
   it("declines the request when the payment is refunded in Stripe's dashboard (charge.refunded)", async () => {
@@ -247,7 +262,7 @@ describe("the headshot payment", () => {
   it("ends a refund that failed here when Stripe's dashboard refunds it", async () => {
     const a = admin();
     await paid();
-    refundHeadshot(a, { id: bookingId(), reason: "Studio closed", confirm: true }, env, clock);
+    refundHeadshot(a, { id: bookingId(), payment: paymentOf(), reason: "Studio closed", confirm: true }, env, clock);
     fake.failNext(400, "invalid_request_error");
     await work();
     expect(lastPayment().status).toBe("refund_failed");

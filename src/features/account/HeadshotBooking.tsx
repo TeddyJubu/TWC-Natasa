@@ -36,8 +36,10 @@ export function HeadshotBooking({ userId, approved, applied, declined }: { userI
 
 function Booking({ userId }: { userId: string }) {
   const terms = useQuery(headshotPaymentQuery(userId));
-  // A payment being confirmed (back from Stripe's page): both are read again until the webhook has written her request.
-  const confirming = terms.data?.confirming ?? false;
+  // Back from Stripe's page paid (`#headshot-paid`): both are read again until the webhook has written her request.
+  // Back from a cancel, her open page is no reason to wait: sending again reopens it.
+  const [returnedPaid] = React.useState(() => typeof window !== "undefined" && window.location.hash === "#headshot-paid");
+  const confirming = returnedPaid && (terms.data?.confirming ?? false);
   const bookingState = useQuery({ ...bookingQuery(userId), refetchInterval: confirming ? 3000 : false });
   useQuery({ ...headshotPaymentQuery(userId), refetchInterval: confirming ? 3000 : false });
   const cents = terms.data?.cents ?? null;

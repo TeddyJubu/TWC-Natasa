@@ -186,12 +186,24 @@ function giveUpRefund(db: DB, purpose: Purpose, row: OneOffRow, code: string) {
   purpose.refundFailed(db, row, code);
 }
 
+/** One refund at Stripe per key: a row's later refund (`context.refund_try`, after one Stripe failed) gets its own. */
+function refundKey(row: OneOffRow): string {
+  let n = 0;
+  try {
+    const t = (JSON.parse(row.context ?? "null") as { refund_try?: unknown } | null)?.refund_try;
+    if (typeof t === "number" && Number.isInteger(t) && t > 0) n = t;
+  } catch {
+    n = 0;
+  }
+  return `${row.purpose}-refund:${row.id}${n ? `:${n}` : ""}`;
+}
+
 async function refund(db: DB, purpose: Purpose, row: OneOffRow, deps: WorkDeps, now: number) {
   if (!row.payment_intent_id) return tx(db, () => giveUpRefund(db, purpose, row, "no-payment"));
   // Asked once (keyed by the row); a refund Stripe left pending is read again by its id, never asked for twice.
   const answer = row.refund_id
     ? await deps.retrieve(row.refund_id, { env: deps.env })
-    : await deps.refund({ paymentIntent: row.payment_intent_id, amount: row.cents }, `${row.purpose}-refund:${row.id}`, { env: deps.env });
+    : await deps.refund({ paymentIntent: row.payment_intent_id, amount: row.cents }, refundKey(row), { env: deps.env });
   if (!answer.ok) {
     if (!retryable(answer.code)) return tx(db, () => giveUpRefund(db, purpose, row, answer.code));
     return retryOrGiveUp(db, row, answer.code, now, () => giveUpRefund(db, purpose, row, answer.code));
