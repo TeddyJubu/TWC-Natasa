@@ -33,7 +33,8 @@ export type CalEvent = {
  */
 export const EVENT_ACCESS = ["members", "guests", "ticketed"] as const;
 export type EventAccessKind = (typeof EVENT_ACCESS)[number];
-export type EventAccess = { kind: EventAccessKind; memberPrice: string | null; guestPrice: string | null };
+/** `atDoor`: a ticketed event paid in person at the door (SYE-69), which keeps the member and guest RSVP. */
+export type EventAccess = { kind: EventAccessKind; memberPrice: string | null; guestPrice: string | null; atDoor?: true };
 export const EVENT_ACCESS_LABEL: Record<EventAccessKind, string> = {
   members: "Included for members of its constellation",
   guests: "Open to guests",
@@ -41,8 +42,10 @@ export const EVENT_ACCESS_LABEL: Record<EventAccessKind, string> = {
 };
 /** A list's one word on who an event is for. */
 export const ACCESS_TAG: Record<EventAccessKind, string> = { members: "Included for members", guests: "Guests welcome", ticketed: "Ticketed" };
-/** Visitors answer here only when the event is open to guests, or says nothing about who it is for. */
-export const guestsWelcome = (access: EventAccess | null | undefined) => !access || access.kind === "guests";
+/** A ticketed event with no way to answer yet: no tickets exist, so nobody RSVPs ("Tickets open soon"). One paid at the door takes answers. */
+export const ticketsSoon = (access: EventAccess | null | undefined) => access?.kind === "ticketed" && !access.atDoor;
+/** Visitors answer here only when the event is open to guests, is paid at the door, or says nothing about who it is for. */
+export const guestsWelcome = (access: EventAccess | null | undefined) => !access || access.kind === "guests" || (access.kind === "ticketed" && !!access.atDoor);
 // Call providers' hosts: one of these anywhere in the text is a call, even without a path ("meet.google.com, code 1234").
 // The host must end there: "daily.co.uk" or "webex.com.au" is somebody's own site, not the provider.
 export const CALL_HOST = /(?:^|[^a-z0-9])(zoom\.us|zoom\.com|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|jit\.si|gotomeeting\.com|gotomeet\.me|bluejeans\.com|daily\.co|discord\.gg|skype\.com)(?![a-z0-9-]|\.[a-z0-9])/i;
@@ -239,7 +242,7 @@ function checkAccess(raw: unknown): CheckResult<EventAccess | null> {
   if (guestPrice.length > PRICE_MAX) errors.guestPrice = `Please keep the price under ${PRICE_MAX} characters.`;
   if (!memberPrice && !guestPrice) errors.memberPrice = "Add the member price, the guest price or both.";
   if (Object.keys(errors).length) return fail(errors);
-  return { ok: true, value: { kind, memberPrice: memberPrice || null, guestPrice: guestPrice || null } };
+  return { ok: true, value: { kind, memberPrice: memberPrice || null, guestPrice: guestPrice || null, ...(input.atDoor === true ? { atDoor: true as const } : {}) } };
 }
 
 export type EventInput = {

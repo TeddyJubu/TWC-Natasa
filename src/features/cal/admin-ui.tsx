@@ -239,17 +239,17 @@ function editorFields(event?: AdminCalEvent, template?: AdminCalEvent) {
 }
 /** Who it's for, as the editor holds it: "" says nothing. */
 const accessFields = (access: EventAccess | null | undefined) => ({
-  access: (access?.kind ?? "") as EventAccessKind | "", memberPrice: access?.memberPrice ?? "", guestPrice: access?.guestPrice ?? "",
+  access: (access?.kind ?? "") as EventAccessKind | "", memberPrice: access?.memberPrice ?? "", guestPrice: access?.guestPrice ?? "", atDoor: !!access?.atDoor,
 });
 const accessUnchanged = (d: ReturnType<typeof accessFields>, stored: EventAccess | null | undefined) => {
   const was = accessFields(stored);
-  return d.access === was.access && (d.access !== "ticketed" || (d.memberPrice.trim() === was.memberPrice && d.guestPrice.trim() === was.guestPrice));
+  return d.access === was.access && (d.access !== "ticketed" || (d.memberPrice.trim() === was.memberPrice && d.guestPrice.trim() === was.guestPrice && d.atDoor === was.atDoor));
 };
 const ACCESS_HINT: Record<EventAccessKind | "", string> = {
   "": "Not said: visitors RSVP as guests.",
   members: "Visitors see “Join to attend”, and can’t RSVP as guests.",
   guests: "Visitors RSVP as guests on the event’s page.",
-  ticketed: "Visitors see the prices and “Tickets open soon”, and can’t RSVP as guests. Type each price as it should read.",
+  ticketed: "Visitors see the prices and “Tickets open soon”, and nobody RSVPs, unless it is paid at the door. Type each price as it should read.",
 };
 /** Whether two copies of an event agree on everything the editor holds as typed. Who can see it and where people RSVP aren't here: the form follows those by itself. */
 const DETAILS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "showAttendees"] as const;
@@ -347,7 +347,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       mode: d.mode, location: d.mode === "online" ? "" : d.address, joinDetails: d.mode === "in_person" ? "" : d.joinDetails,
       timeZone: d.timeZone, capacity: d.capacity, visibility: d.visibility, showAttendees: d.showAttendees,
       ...(editing && accessUnchanged(d, event?.access) ? {}
-        : { access: d.access ? { kind: d.access, memberPrice: d.memberPrice, guestPrice: d.guestPrice } : null }),
+        : { access: d.access ? { kind: d.access, memberPrice: d.memberPrice, guestPrice: d.guestPrice, ...(d.access === "ticketed" && d.atDoor ? { atDoor: true as const } : {}) } : null }),
       // Left out when untouched, so an old tab can't undo a choice made since.
       ...(editing && d.rsvpPlace === kept.rsvpPlace && d.rsvpUrl === kept.rsvpUrl && d.lumaId === kept.lumaId ? {}
         : { rsvp: d.rsvpPlace === "site" ? null : { place: d.rsvpPlace, url: d.rsvpUrl, lumaId: d.lumaId } }),
@@ -433,6 +433,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
         <>
           {text("memberPrice", "Member price", "As it should read, such as $30. Leave it blank and no member price is shown.")}
           {text("guestPrice", "Guest price", "As it should read, such as $45. Leave it blank and no guest price is shown.")}
+          <Toggle label="Paid at the door" description="Members and guests RSVP here as usual, and the page says “Pay at the door” instead of “Tickets open soon”. Nothing is charged here." checked={d.atDoor} onCheckedChange={(on) => set("atDoor", on)} />
         </>
       )}
       <FormField label="Where people RSVP" hint={d.rsvpPlace === "site" ? "On the event’s page here." : `The event’s page links there. If the time or place changes, change it on ${RSVP_PLACE_NAME[d.rsvpPlace]} too.`}>

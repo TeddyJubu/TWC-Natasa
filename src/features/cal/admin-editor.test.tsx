@@ -462,3 +462,31 @@ describe("unsaved changes (audit A-48)", () => {
     expect(unsaved()).toBe(false);
   });
 });
+
+describe("paid at the door (SYE-69)", () => {
+  const ticketed = { ...event, access: { kind: "ticketed" as const, memberPrice: "$15", guestPrice: "$30" } };
+  beforeEach(() => { list.mockResolvedValue({ events: [], total: 0, categories: [] }); save.mockResolvedValue(event); });
+
+  it("is offered on a ticketed event only, and sent with its prices when ticked", async () => {
+    const { unmount } = renderWithQueries(<EventEditorForm event={event} />);
+    expect(screen.queryByRole("switch", { name: /Paid at the door/ })).toBeNull();
+    unmount();
+    renderWithQueries(<EventEditorForm event={ticketed} />);
+    const door = screen.getByRole("switch", { name: /Paid at the door/ });
+    expect(door.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(door);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent().event.access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true });
+  });
+
+  it("opens ticked when stored, and unticking it sends the event ticketed as before", async () => {
+    renderWithQueries(<EventEditorForm event={{ ...ticketed, access: { ...ticketed.access, atDoor: true } }} />);
+    const door = screen.getByRole("switch", { name: /Paid at the door/ });
+    expect(door.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(door);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent().event.access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30" });
+  });
+});
