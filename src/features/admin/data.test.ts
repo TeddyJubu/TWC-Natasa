@@ -4,14 +4,14 @@ import { fake } from "@/test/fake-fns";
 
 vi.mock("@/features/admin/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
-const emailApproval = vi.hoisted(() => vi.fn(async (_id: string) => ({ sent: true }) as { sent: true } | { sent: false; reason: string }));
+const emailApproval = vi.hoisted(() => vi.fn(async (_id: string) => ({ queued: true }) as { queued: true } | { queued: false; reason: string }));
 vi.mock("./approval-email", () => ({ emailApproval: (id: string) => emailApproval(id) }));
 
 import {
   adminApplicationsQuery, adminBookingsQuery, adminMembersQuery, adminNeighborhoodsQuery,
 } from "./queries";
 import {
-  createNeighborhood, createNeighborhoodMutation, reviewApplicationMutation, setBookingStatusMutation,
+  createNeighborhood, createNeighborhoodMutation, removeApplicationMutation, removeMemberMutation, reviewApplicationMutation, setBookingStatusMutation,
   setMemberStatusMutation, updateNeighborhood, updateNeighborhoodMutation,
 } from "./mutations";
 
@@ -53,20 +53,22 @@ describe("admin mutations", () => {
     return { qc, spy: vi.spyOn(qc, "invalidateQueries") };
   };
 
-  it("reviewing an application saves it, emails an approval and refreshes applications, members, directory, public cards and intros", async () => {
+  it("approving an application is one call, approve and welcome, and refreshes applications, members, directory, public cards and intros", async () => {
     const { qc, spy } = setup();
-    fake.results = [null];
-    const notice = await new MutationObserver(qc, reviewApplicationMutation(qc)).mutate({ id: "a1", status: "approved" });
-    expect(fake.calls).toEqual([["reviewApplicationFn", { id: "a1", status: "approved" }]]);
-    expect(emailApproval).toHaveBeenCalledWith("a1");
-    expect(notice).toEqual({ sent: true });
-    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"]]);
+    fake.results = [{ applicationId: "a1", welcome: { queued: true } }];
+    const decision = await new MutationObserver(qc, reviewApplicationMutation(qc)).mutate({ id: "a1", status: "approved" });
+    // No second call from the browser for the welcome: a closed tab can't leave her approved and untold.
+    expect(fake.calls).toEqual([["approveAndWelcomeFn", { kind: "application", id: "a1" }]]);
+    expect(emailApproval).not.toHaveBeenCalled();
+    expect(decision).toEqual({ did: "approved", applicationId: "a1", welcome: { queued: true } });
+    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["admin", "counts"]]);
   });
 
   it("a decline sends no email", async () => {
     const { qc } = setup();
     fake.results = [null];
-    expect(await new MutationObserver(qc, reviewApplicationMutation(qc)).mutate({ id: "a1", status: "declined" })).toBeNull();
+    expect(await new MutationObserver(qc, reviewApplicationMutation(qc)).mutate({ id: "a1", status: "declined" })).toEqual({ did: "declined", email: "not-asked" });
+    expect(fake.calls).toEqual([["reviewApplicationFn", { id: "a1", status: "declined" }]]);
     expect(emailApproval).not.toHaveBeenCalled();
   });
 
@@ -75,9 +77,9 @@ describe("admin mutations", () => {
     ["member", setMemberStatusMutation],
   ] as const)("%s: only the admin's explicit choice takes the sending path", async (kind, mutation) => {
     const { qc, spy } = setup();
-    fake.results = [{ sent: false, reason: "send-failed" }];
+    fake.results = [{ queued: false, reason: "no-address" }];
     expect(await new MutationObserver(qc, mutation(qc)).mutate({ id: "x1", status: "declined", sendDeclineEmail: true }))
-      .toEqual({ decline: true, ok: false, message: "Declined, but the email failed to send, so this person hasn’t been told." });
+      .toEqual({ did: "declined", email: "no-address" });
     expect(fake.calls).toEqual([["declineAndEmailFn", { kind, id: "x1" }]]);
     expect(keys(spy)).toContainEqual(["admin", "applications"]);
     fake.reset();
@@ -89,7 +91,7 @@ describe("admin mutations", () => {
   it("undo-decline (back to pending) sends no email", async () => {
     const { qc } = setup();
     fake.results = [null];
-    expect(await new MutationObserver(qc, reviewApplicationMutation(qc)).mutate({ id: "a1", status: "pending" })).toBeNull();
+    expect(await new MutationObserver(qc, reviewApplicationMutation(qc)).mutate({ id: "a1", status: "pending" })).toEqual({ did: "pending" });
     expect(fake.calls).toEqual([["reviewApplicationFn", { id: "a1", status: "pending" }]]);
     expect(emailApproval).not.toHaveBeenCalled();
   });
@@ -99,16 +101,48 @@ describe("admin mutations", () => {
     fake.results = [null];
     await new MutationObserver(qc, setMemberStatusMutation(qc)).mutate({ id: "u1", status: "declined" });
     expect(fake.calls).toEqual([["setMemberStatusFn", { id: "u1", status: "declined" }]]);
-    expect(keys(spy)).toEqual([["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"]]);
+    expect(keys(spy)).toEqual([["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["admin", "counts"]]);
   });
 
-  it("approving a member emails her newest application, or says there's none on file", async () => {
+  it("approving a member is the same one call, and carries back what the server did", async () => {
     const { qc } = setup();
-    fake.results = ["app-9", null];
-    expect(await new MutationObserver(qc, setMemberStatusMutation(qc)).mutate({ id: "u1", status: "approved" })).toEqual({ sent: true });
-    expect(emailApproval).toHaveBeenCalledWith("app-9");
+    fake.results = [{ applicationId: "app-9", welcome: { queued: true } }, { applicationId: null, welcome: { queued: false, reason: "no-application" } }];
+    expect(await new MutationObserver(qc, setMemberStatusMutation(qc)).mutate({ id: "u1", status: "approved" }))
+      .toEqual({ did: "approved", applicationId: "app-9", welcome: { queued: true } });
     expect(await new MutationObserver(qc, setMemberStatusMutation(qc)).mutate({ id: "u2", status: "approved" }))
-      .toEqual({ sent: false, reason: "no application on file" });
+      .toEqual({ did: "approved", applicationId: null, welcome: { queued: false, reason: "no-application" } });
+    expect(fake.calls).toEqual([["approveAndWelcomeFn", { kind: "member", id: "u1" }], ["approveAndWelcomeFn", { kind: "member", id: "u2" }]]);
+    expect(emailApproval).not.toHaveBeenCalled();
+  });
+
+  it("closing an application as a duplicate, and reopening it, is its own call: no decision and no email path", async () => {
+    const { qc, spy } = setup();
+    fake.results = [undefined, undefined];
+    expect(await new MutationObserver(qc, reviewApplicationMutation(qc)).mutate({ id: "a1", closed: true })).toEqual({ did: "closed" });
+    expect(await new MutationObserver(qc, reviewApplicationMutation(qc)).mutate({ id: "a1", closed: false })).toEqual({ did: "reopened" });
+    expect(fake.calls).toEqual([["closeAsDuplicateFn", { id: "a1", closed: true }], ["closeAsDuplicateFn", { id: "a1", closed: false }]]);
+    expect(keys(spy)).toContainEqual(["admin", "applications"]);
+    expect(emailApproval).not.toHaveBeenCalled();
+  });
+
+  it("removing an application sends confirm: true and refreshes every admin list and count", async () => {
+    const { qc, spy } = setup();
+    fake.results = [undefined];
+    await new MutationObserver(qc, removeApplicationMutation(qc)).mutate("a1");
+    expect(fake.calls).toEqual([["removeApplicationFn", { id: "a1", confirm: true }]]);
+    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "notes"], ["admin", "logged-actions"], ["admin", "decision-mails"], ["admin", "counts"]]);
+  });
+
+  it("removing a member sends confirm: true and refreshes every list she was on, after a refusal too", async () => {
+    const lists = [["admin"], ["directory"], ["public-profiles"], ["intros"], ["feed"], ["events"], ["rsvps"]];
+    const { qc, spy } = setup();
+    fake.results = [undefined, denied];
+    await new MutationObserver(qc, removeMemberMutation(qc)).mutate("m1");
+    expect(fake.calls).toEqual([["removeMemberFn", { id: "m1", confirm: true }]]);
+    expect(keys(spy)).toEqual(expect.arrayContaining(lists));
+    spy.mockClear();
+    await expect(new MutationObserver(qc, removeMemberMutation(qc)).mutate("m1")).rejects.toBe(denied);
+    expect(keys(spy)).toEqual(expect.arrayContaining(lists));
   });
 
   it("a booking status change saves it and refreshes admin bookings", async () => {
@@ -116,7 +150,7 @@ describe("admin mutations", () => {
     fake.results = [null];
     await new MutationObserver(qc, setBookingStatusMutation(qc)).mutate({ id: "b1", status: "confirmed" });
     expect(fake.calls).toEqual([["setBookingStatusFn", { id: "b1", status: "confirmed" }]]);
-    expect(keys(spy)).toEqual([["admin", "bookings"]]);
+    expect(keys(spy)).toEqual([["admin", "bookings"], ["admin", "counts"]]); // and the sidebar's badges (A-44)
   });
 
   it("rejects with the server's error and invalidates nothing", async () => {
@@ -128,7 +162,7 @@ describe("admin mutations", () => {
 
   // Listed literally on purpose: a rename cascades to profiles and events, so every cache showing one refreshes.
   const hoodKeys = [
-    ["neighborhoods"], ["admin", "neighborhoods"], ["admin", "members"], ["directory"], ["public-profiles"], ["intros"], ["profile"], ["events"],
+    ["neighborhoods"], ["admin", "neighborhoods"], ["admin", "members"], ["directory"], ["public-profiles"], ["intros"], ["profile"], ["events"], ["admin", "counts"],
   ];
 
   it("creating a neighborhood saves the row first, then uploads the logo for that slug", async () => {

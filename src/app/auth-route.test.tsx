@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
+import { rememberPreview } from "@/app/site-preview";
 
 const auth = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -9,11 +10,13 @@ const auth = vi.hoisted(() => ({
   signUp: { email: vi.fn() },
   requestPasswordReset: vi.fn(),
   sendVerificationEmail: vi.fn(),
+  $fetch: vi.fn(),
 }));
 const emitted = vi.hoisted(() => [] as string[]);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@/app/auth-events", async (orig) => ({ ...(await orig<object>()), emitAuthEvent: (e: string) => emitted.push(e) }));
-vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
+const navigate = vi.hoisted(() => vi.fn());
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useNavigate: () => navigate }));
 
 import { Route } from "@/routes/auth";
 
@@ -34,6 +37,9 @@ afterEach(() => {
 const fill = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const submit = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
+/** authCall logs a call that got no answer; this test expects one, so it keeps the console quiet for itself only. */
+const quietWarn = () => { const spy = vi.spyOn(console, "warn").mockImplementation(() => {}); onTestFinished(() => spy.mockRestore()); };
+
 describe("/auth Google sign-in", () => {
   const googleButton = () => screen.queryByRole("button", { name: /continue with google/i });
 
@@ -51,6 +57,15 @@ describe("/auth Google sign-in", () => {
     renderWithQueries(<Page />);
     fireEvent.click(googleButton()!);
     await vi.waitFor(() => expect(auth.signIn.social).toHaveBeenCalledWith({ provider: "google", callbackURL: "/account", errorCallbackURL: "/auth" }));
+  });
+
+  it("when on, comes back from Google to the page she was going to, and to the form with it on an error", async () => {
+    vi.stubEnv("VITE_GOOGLE_AUTH", "true");
+    search.mockReturnValue({ next: "/feed" });
+    auth.signIn.social.mockResolvedValue({ data: {}, error: null });
+    renderWithQueries(<Page />);
+    fireEvent.click(googleButton()!);
+    await vi.waitFor(() => expect(auth.signIn.social).toHaveBeenCalledWith({ provider: "google", callbackURL: "/feed", errorCallbackURL: "/auth?next=%2Ffeed" }));
   });
 
   it("when on, shows an OAuth error as an alert", async () => {
@@ -77,6 +92,76 @@ describe("/auth", () => {
     },
   );
 
+  it("moves focus to the message after a failed sign-in, each time, so a keyboard user is never left on the page", async () => {
+    auth.signIn.email.mockResolvedValue({ data: null, error: { message: "Invalid email or password", status: 401 } });
+    renderWithQueries(<Page />);
+    fill(/email/i, "a@x.test");
+    fill(/password/i, "wrongpass");
+    const button = screen.getByRole("button", { name: /^log in$/i });
+    button.focus();
+    fireEvent.submit(button.closest("form")!);
+    const alert = await screen.findByRole("alert");
+    await vi.waitFor(() => expect(document.activeElement).toBe(alert));
+    button.focus();
+    fireEvent.submit(button.closest("form")!);
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("alert")));
+    expect(auth.signIn.email).toHaveBeenCalledTimes(2);
+  });
+
+  // Audit A-51, the owner's answer to question 23: two failures get their own sentence. "Not confirmed" is answered only
+  // after the right password (Better Auth's 403, which sends a new link); "too many" is the per-address ceiling or the
+  // per-IP limit (429), counted for every address typed, so neither tells a stranger which emails have accounts.
+  it.each([
+    ["an unconfirmed address (the right password)", { status: 403, code: "EMAIL_NOT_VERIFIED", message: "Email not verified" }, /confirm your email first\. We’ve just sent a new link/],
+    ["any other refusal (a 403 that isn't about the address)", { status: 403, code: "INVALID_ORIGIN", message: "Invalid origin" }, /didn’t match/],
+    ["too many wrong passwords for the address", { status: 429, code: "TOO_MANY_ATTEMPTS", message: "Too many wrong passwords for this account." }, /too many tries for now\. Please wait 15 minutes/i],
+    ["too many sign-ins from one place", { status: 429, message: "Too many requests. Please try again later." }, /too many tries for now/i],
+  ])("says the right thing for %s", async (_label, error, sentence) => {
+    auth.signIn.email.mockResolvedValue({ data: null, error });
+    renderWithQueries(<Page />);
+    fill(/email/i, "a@x.test");
+    fill(/password/i, "rightpass");
+    submit(/^log in$/i);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(sentence);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("signs in and goes on to the page she was going to, given as ?next= (A-51)", async () => {
+    search.mockReturnValue({ next: "/events/supper?business=x" });
+    auth.signIn.email.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+    renderWithQueries(<Page />);
+    fill(/email/i, "a@x.test");
+    fill(/password/i, "rightpass");
+    submit(/^log in$/i);
+    // From the server, so the PIN gate sees it, and in place of /auth, so Back never reopens it.
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ href: "/events/supper?business=x", replace: true, reloadDocument: true }));
+  });
+
+  it("once the PIN is off (SITE_PIN unset), goes on to ?next= in the browser, with no full page load", async () => {
+    rememberPreview(false);
+    try {
+      search.mockReturnValue({ next: "/events/supper" });
+      auth.signIn.email.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+      renderWithQueries(<Page />);
+      fill(/email/i, "a@x.test");
+      fill(/password/i, "rightpass");
+      submit(/^log in$/i);
+      await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ href: "/events/supper", replace: true, reloadDocument: false }));
+    } finally {
+      rememberPreview(undefined);
+    }
+  });
+
+  it.each([
+    ["//evil.test/x", undefined], ["/\\evil.test", undefined], ["https://evil.test", undefined], [" /account", undefined], ["/auth", undefined],
+    ["/AUTH?mode=signup", undefined], ["/api/auth/sign-out", undefined], ["/_serverFn/abc", undefined], [`/${"x".repeat(2000)}`, undefined],
+    ["/feed", "/feed"], ["/events/supper#rsvp", "/events/supper#rsvp"], ["/authors", "/authors"],
+  ])("takes ?next=%s only as a same-site page: %s", (next, kept) => {
+    const validate = Route.options.validateSearch as (raw: Record<string, unknown>) => { next?: string };
+    expect(validate({ next }).next).toBe(kept);
+  });
+
   it("signs in, announces it to the app and opens /account", async () => {
     auth.signIn.email.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
     renderWithQueries(<Page />);
@@ -85,6 +170,40 @@ describe("/auth", () => {
     submit(/^log in$/i);
     await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
     expect(auth.signIn.email).toHaveBeenCalledWith({ email: "a@x.test", password: "rightpass" });
+    expect(navigate).toHaveBeenCalledWith({ to: "/account", replace: true });
+  });
+
+  // Audit A-50: Better Auth's client rejects when the request never gets an answer (offline, or its chunk is gone
+  // after a deploy). Every call gives the button back and says so, never the sign-in failure's words.
+  it.each([
+    ["log in", /^log in$/i, () => auth.signIn.email, "signin"],
+    ["create account", /^create account$/i, () => auth.signUp.email, "signup"],
+    ["send reset link", /send reset link/i, () => auth.requestPasswordReset, "forgot"],
+  ] as const)("a call that gets no answer (%s) gives the button back and says it couldn't reach the server", async (_, button, fn, mode) => {
+    fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    quietWarn();
+    search.mockReturnValue(mode === "signup" ? { mode: "signup" } : {});
+    renderWithQueries(<Page />);
+    if (mode === "forgot") fireEvent.click(screen.getByRole("button", { name: /forgot password/i }));
+    if (mode === "signup") fill(/name/i, "Rosa Diaz");
+    fill(/email/i, "a@x.test");
+    if (mode !== "forgot") fill(/^password/i, "pass-word-1");
+    submit(button);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t reach the server/);
+    const again = screen.getByRole("button", { name: button });
+    expect(again.hasAttribute("disabled")).toBe(false);
+    expect(again.getAttribute("aria-busy")).toBeNull();
+    // The connection failed, not her answers: no field is marked invalid.
+    expect(screen.getByLabelText(/email/i).getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("Google that gets no answer says it couldn't reach the server", async () => {
+    vi.stubEnv("VITE_GOOGLE_AUTH", "true");
+    quietWarn();
+    auth.signIn.social.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderWithQueries(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: /continue with google/i }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t reach the server/);
   });
 
   it("clears the error when switching to forgot-password mode", async () => {
@@ -277,12 +396,18 @@ describe("/auth", () => {
       auth.sendVerificationEmail.mockResolvedValue(result);
       renderWithQueries(<Page />);
       await signUp();
-      await screen.findByRole("status");
-      (document.activeElement as HTMLElement).blur();
+      // The notice takes focus in an effect that runs after the commit that shows it (`sentCount` in auth.tsx), so
+      // focus is awaited, never read on the same tick as the text: under load the poll can land between the two.
+      const note = await screen.findByRole("status");
+      await vi.waitFor(() => expect(document.activeElement).toBe(note)); // the sign-up's own focus, before the blur
+      note.blur();
+      expect(document.activeElement).not.toBe(note);
       fireEvent.click(screen.getByRole("button", { name: "Send the link again" }));
-      await vi.waitFor(() => expect(screen.getByRole("status").textContent).toMatch(/sent again: if this email is waiting to be confirmed, a fresh link is on its way/i));
+      await vi.waitFor(() => {
+        expect(screen.getByRole("status").textContent).toMatch(/sent again: if this email is waiting to be confirmed, a fresh link is on its way/i);
+        expect(document.activeElement).toBe(screen.getByRole("status"));
+      });
       expect(auth.sendVerificationEmail).toHaveBeenCalledWith({ email: "rosa@x.test", callbackURL: "/verified" });
-      expect(document.activeElement).toBe(screen.getByRole("status"));
       expect(screen.queryByRole("alert")).toBeNull();
     });
 
@@ -361,5 +486,41 @@ describe("/auth after a password reset", () => {
     const validate = Route.options.validateSearch as (s: Record<string, unknown>) => unknown;
     expect(validate({ reset: "done" })).toEqual({ reset: "done" });
     expect(validate({ reset: "yes", mode: "forgot" })).toEqual({ mode: "forgot" });
+  });
+});
+
+describe("/auth two-step sign-in (audit A-23)", () => {
+  async function toCodeStep() {
+    auth.signIn.email.mockResolvedValue({ data: { twoFactorRedirect: true, twoFactorMethods: ["totp"] }, error: null });
+    renderWithQueries(<Page />);
+    fill(/email/i, "ada@x.test");
+    fill(/password/i, "correct horse");
+    submit(/^log in$/i);
+    return screen.findByRole("heading", { name: /enter your code/i });
+  }
+
+  it("after the password, asks for the authenticator code; signed in only once it passes", async () => {
+    await toCodeStep();
+    expect(emitted).toEqual([]);
+    auth.$fetch.mockResolvedValue({ data: { token: "t" }, error: null });
+    fill(/^code$/i, "123 456");
+    submit(/^sign in$/i);
+    await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
+    expect(auth.$fetch).toHaveBeenCalledWith("/two-factor/verify-totp", { method: "POST", body: { code: "123456" } });
+  });
+
+  it("says a wrong code plainly, and takes a backup code instead", async () => {
+    await toCodeStep();
+    auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "INVALID_CODE", status: 401 } });
+    fill(/^code$/i, "000000");
+    submit(/^sign in$/i);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/didn’t work/);
+    expect(emitted).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: /use a backup code/i }));
+    auth.$fetch.mockResolvedValueOnce({ data: { token: "t" }, error: null });
+    fill(/backup code/i, "abcde-fghij");
+    submit(/^sign in$/i);
+    await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
+    expect(auth.$fetch).toHaveBeenLastCalledWith("/two-factor/verify-backup-code", { method: "POST", body: { code: "abcde-fghij" } });
   });
 });

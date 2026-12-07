@@ -1,8 +1,8 @@
 // The canvas program's facts for a real event (docs/design-canvas/, EVENTS + EV_FIELD). Cal stores no
 // constellation, so it is read from what the admin wrote, and an event that doesn't say gets no tag.
 import { queensOptions } from "@/features/applications/schema";
-import { byEventDay, isFull, locationKind } from "@/features/cal/event-state";
-import type { CalEvent } from "@/features/cal/types";
+import { byEventDay, isFull, placeText } from "@/features/cal/event-state";
+import type { CalEvent, EventMode } from "@/features/cal/types";
 import { CONSTELLATIONS } from "./constellations";
 
 const PLACES = CONSTELLATIONS.map((c) => {
@@ -15,24 +15,30 @@ const named = (text: string) => {
 };
 const ALL = /\ball[- ]constellations?\b/i;
 
-/** Where it is, as a visitor may read it: a place's name, a call as "Online" or the admin's own "Online · …" words
- *  (never a link or a meeting number), nothing for any other link. */
-function whereOf(location: string | null): string | null {
-  const place = location?.trim();
-  if (!place) return null;
-  const kind = locationKind(place);
-  if (kind === "place" || (/^online\b/i.test(place) && !/:|www\.|@|\.\w+\/|\d{3}/i.test(place))) return place;
-  return kind === "online" || /zoom|meet\.google|teams/i.test(place) ? "Online" : null;
-}
-
 /** The one constellation an event's title names, else its place's; "all" for one for everyone (online, or it says so). */
-function constellationOf(e: Pick<CalEvent, "title" | "location">) {
+function constellationOf(e: Pick<CalEvent, "title" | "location" | "mode">) {
   if (ALL.test(e.title)) return "all" as const;
-  return named(e.title) ?? named(e.location ?? "") ?? (/^online\b/i.test(whereOf(e.location) ?? "") ? ("all" as const) : undefined);
+  // Read from the place as everyone is sent it, so a member and a visitor see the same colour.
+  const place = placeText(e);
+  const online = e.mode === undefined ? /^online\b/i.test(place ?? "") : e.mode === "online";
+  return named(e.title) ?? named(place ?? "") ?? (online ? ("all" as const) : undefined);
 }
 
 // Canvas EV_FIELD; it has no event in the two constellations not yet led, so those take the plain fields left over.
 const FIELD = { NB: "twc-c-ev-mint", WQ: "twc-c-lilac", SB: "twc-c-ev-sky", UP: "twc-c-butter", DT: "twc-c-blush" } as const;
+
+/**
+ * The colour an event wears wherever it is a programme row or a title band (home, /events, /calendar's list, the embed,
+ * its own page): its constellation's field, periwinkle for one for everyone or one that names none. One function, so
+ * one event is one colour on every page; the month grid's chips are the other meaning, its kind (`kindClass`).
+ */
+export function eventField(e: Pick<CalEvent, "title" | "location" | "mode">): string {
+  const con = constellationOf(e);
+  return con && con !== "all" ? FIELD[con.short] : "twc-c-ev-peri";
+}
+
+/** The place's name as a list shows it ("Online" for a call, never its link); its address is on the event's page. */
+export const placeName = (e: { location: string | null | undefined; mode?: EventMode | null }) => placeText(e)?.split(",")[0].trim() || null;
 
 export type ProgramRow = {
   field: string; tag?: string; weekday: string; date: string; month: string; time: string; where: string | null; note: string | null;
@@ -44,11 +50,11 @@ export function programRow(e: CalEvent): ProgramRow {
   const at = new Date(e.startTime);
   const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: e.timeZone, ...o }).format(at);
   return {
-    field: own ? FIELD[own.short] : "twc-c-ev-peri",
+    field: eventField(e),
     tag: own ? own.name : con === "all" ? "All constellations" : undefined,
     weekday: fmt({ weekday: "short" }), date: fmt({ day: "numeric" }), month: fmt({ month: "long" }),
     time: fmt({ hour: "numeric", minute: "2-digit" }).replace(/\s?([AP]M)$/, (_, m: string) => ` ${m.toLowerCase()}`),
-    where: whereOf(e.location)?.split(",")[0].trim() || null, // the place's name; its address is on the event's page
+    where: placeName(e),
     note: e.status === "CANCELLED" ? "Cancelled" : isFull(e) ? "Full: see the waitlist" : null,
   };
 }

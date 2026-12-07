@@ -5,13 +5,14 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
+import { Refusal } from "@/app/refusal";
 import { setRsvpFn } from "@/features/events/fns";
 import { isEnded, isFull } from "./event-state";
-import { CapacityBar } from "./events-ui";
+import { CapacityBar, EventLocation } from "./events-ui";
 import { setMemberWaitlistFn } from "./fns";
 import {
-  CalRequestError, invalidateCal, joinWaitlist, lastRsvp, memberEventRsvpQuery, rememberWaitlist, sendRsvp, storedRsvp, storeRsvp,
-  waitlistedHere, type LastRsvp,
+  eventOf, forgetCount, forgetEndedRsvps, forgetRsvp, invalidateCal, noteForgotten, joinWaitlist, keepUntil, lastRsvp, memberEventRsvpQuery, refreshKeep,
+  askForLink, rememberWaitlist, sendRsvp, storedRsvp, storeRsvp, waitlistedHere, type LastRsvp,
 } from "./queries";
 import { checkRsvp, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
 import { AddToCalendar, FormField, OutsideRsvpLink } from "./ui";
@@ -54,13 +55,32 @@ function reveal(el: HTMLElement | null) {
   el.scrollIntoView?.({ behavior: still ? "auto" : "smooth", block: "nearest" });
   el.focus({ preventScroll: true });
 }
-const calendarEntry = (event: CalEvent) => ({
-  uid: event.uid, title: event.title, description: event.description, location: event.location,
+/** How to join an online event: on a guest's own link's page (`/rsvp`), never beside the event's public page. */
+export function WhereToJoin({ link }: { link: string }) {
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-sb-ink pt-3">
+      <span className="twc-eyebrow text-sb-ink">Where to join</span>
+      <EventLocation location={link} join map />
+    </div>
+  );
+}
+
+const calendarEntry = (event: CalEvent, link?: string) => ({
+  // The place and how to join both: a hybrid event's address stays beside the call's link.
+  uid: event.uid, title: event.title, description: event.description,
+  location: [event.location, link ?? event.joinDetails].filter((part, i, all) => part && all.indexOf(part) === i).join(" · ") || null,
   startTime: event.startTime, endTime: event.endTime,
   url: typeof window === "undefined" ? undefined : `${window.location.origin}/events/${encodeURIComponent(event.slug)}`,
 });
 
-export function RsvpConfirmation({ event, rsvp, onChange }: { event: CalEvent; rsvp: LastRsvp; onChange: () => void }) {
+/**
+ * `link`: an online event's call link, shown to a guest who is going or a maybe on her own link's page. `emailed`: her
+ * answer was just sent and a confirmation is on its way, with her link and, while she is coming, how to join (task E-15b).
+ */
+export function RsvpConfirmation({ event, rsvp, link, emailed, onChange }: {
+  event: CalEvent; rsvp: LastRsvp; link?: string; emailed?: Emailed | null; onChange: () => void;
+}) {
+  const join = rsvp.status !== "NOT_GOING" ? link : undefined;
   return (
     <div className="flex flex-col gap-4">
       <p className="font-display text-[32px] font-extrabold leading-none [font-stretch:75%]">{CONFIRMED[rsvp.status]}</p>
@@ -68,16 +88,26 @@ export function RsvpConfirmation({ event, rsvp, onChange }: { event: CalEvent; r
         {rsvp.name ? `${rsvp.name} · ` : ""}{rsvp.email}
         {rsvp.status === "GOING" && rsvp.plusOnes > 0 ? ` · bringing ${rsvp.plusOnes}` : ""}
       </p>
-      {rsvp.status !== "NOT_GOING" && <AddToCalendar entry={calendarEntry(event)} />}
+      {emailed && <p className="text-sm">{EMAILED(emailed.joining)}</p>}
+      {join && <WhereToJoin link={join} />}
+      {rsvp.status !== "NOT_GOING" && <AddToCalendar entry={calendarEntry(event, join)} />}
       <button type="button" className="twc-btn twc-btn--outline twc-btn--sm w-fit" onClick={onChange}>Change my RSVP</button>
     </div>
   );
 }
 
-type Problem = { code: string; message: string };
+/** What a guest is told once her answer is in: the call's details go only by email (owner's answer, question 10). */
+/** Her answer's confirmation is on its way; `joining`, the server says, when it carries how to join. */
+type Emailed = { joining: boolean };
+const EMAILED = (joining: boolean) =>
+  `We’ve emailed you a confirmation${joining ? " with how to join" : ""} and a link to change your answer.`;
+const LINK_SENT = "If this email has answered this event, we’ve sent it a link to change the answer.";
+
+/** A refusal to show; `waitlist` when it answered a waitlist sign-up, so Try again joins again instead of sending an RSVP. */
+type Problem = { code: string; message: string; waitlist?: true };
 
 export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
-  event: CalEvent; initial?: LastRsvp; business?: string; onSaved: (rsvp: LastRsvp, message: string) => void;
+  event: CalEvent; initial?: LastRsvp; business?: string; onSaved: (rsvp: LastRsvp, message: string, emailed: Emailed | null) => void;
   onWaitlisted?: (email: string) => void;
 }) {
   const queryClient = useQueryClient();
@@ -90,6 +120,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [problem, setProblem] = React.useState<Problem | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [linkSent, setLinkSent] = React.useState(false);
   // Each refused check moves focus to the first field it marked, instead of leaving it on the button.
   const form = React.useRef<HTMLFormElement>(null);
   const [checks, setChecks] = React.useState(0);
@@ -115,17 +146,39 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
     setBusy(true);
     try {
       const rsvpUid = storedRsvp(event.uid, checked.value.email);
+      // "Not you? Forget this device", here or in another tab, while it sends: nothing comes back to this device.
+      // Leaving the page meanwhile is no forget, so the answer is still kept for her to change.
+      const asked = forgetCount(event.uid);
       const saved = await sendRsvp(event.uid, { ...checked.value, ...(rsvpUid ? { rsvpUid } : {}), ...(business ? { business } : {}) });
       const rsvp: LastRsvp = { email: checked.value.email, name: checked.value.name, status: saved.status, plusOnes: saved.plusOnes ?? 0 };
-      storeRsvp(event.uid, rsvp, saved.uid);
+      if (forgetCount(event.uid) !== asked) return;
+      // The end first: nothing is kept on a device that can't also keep when to forget it.
+      if (keepUntil(event.uid, event.endTime)) storeRsvp(event.uid, rsvp, saved.uid);
       void invalidateCal(queryClient);
-      onSaved(rsvp, CONFIRMED[saved.status]);
+      onSaved(rsvp, CONFIRMED[saved.status], saved.emailed ? { joining: !!saved.joining } : null);
     } catch (error) {
-      const failure = error instanceof CalRequestError ? error : new CalRequestError("Something went wrong. Please try again.", "UNAVAILABLE", 0);
+      const failure = error instanceof Refusal ? error : new Refusal("Something went wrong. Please try again.", 0, "UNAVAILABLE");
       // A seat taken in the meantime closes Going, so the answer moves to Maybe, with the waitlist offered beside it.
       setStatus(failure.code === "EVENT_FULL" ? "MAYBE" : answer);
       setProblem({ code: failure.code, message: failure.message });
       if (failure.code === "RSVP_ELSEWHERE") void invalidateCal(queryClient);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** RSVP_EXISTS: her link, sent to the address she typed; the answer is the same whether or not it has answered. */
+  const sendLink = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await askForLink(event.uid, { email: email.trim(), ...(business ? { business } : {}) });
+      setLinkSent(true);
+      setProblem({ code: "LINK_SENT", message: LINK_SENT });
+    } catch (error) {
+      const failure = error instanceof Refusal ? error : new Refusal("Something went wrong. Please try again.", 0, "UNAVAILABLE");
+      // Its own refusal (too many tries, no answer), with the button kept to try again.
+      setProblem({ code: "LINK_FAILED", message: failure.message });
     } finally {
       setBusy(false);
     }
@@ -145,13 +198,15 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
     setProblem(null);
     setBusy(true);
     try {
+      const asked = forgetCount(event.uid);
       await joinWaitlist(event.uid, { name: checked.value.name, email: checked.value.email, ...(business ? { business } : {}) });
-      rememberWaitlist(event.uid, checked.value.email);
+      if (forgetCount(event.uid) !== asked) return;
+      if (keepUntil(event.uid, event.endTime)) rememberWaitlist(event.uid, checked.value.email);
       void invalidateCal(queryClient);
       onWaitlisted?.(checked.value.email);
     } catch (error) {
-      const failure = error instanceof CalRequestError ? error : new CalRequestError("Something went wrong. Please try again.", "UNAVAILABLE", 0);
-      setProblem({ code: failure.code, message: failure.message });
+      const failure = error instanceof Refusal ? error : new Refusal("Something went wrong. Please try again.", 0, "UNAVAILABLE");
+      setProblem({ code: failure.code, message: failure.message, waitlist: true });
       if (failure.code === "RSVP_ELSEWHERE") void invalidateCal(queryClient);
     } finally {
       setBusy(false);
@@ -168,8 +223,14 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       <FormField label="Your name" required error={errors.name}>
         {(p) => <input {...p} className="twc-input" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />}
       </FormField>
-      <FormField label="Email" required error={errors.email} hint="Only the host sees this.">
-        {(p) => <input {...p} type="email" className="twc-input" autoComplete="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />}
+      {/* A changed address would be a second guest, not this answer changed (audit A-34): it stays as it was sent. */}
+      <FormField label="Email" required error={errors.email} hint={initial ? "Your answer stays with this address. Not you? Forget this device below." : "Only the host sees this."}>
+        {(p) => (
+          <input
+            {...p} type="email" className="twc-input" autoComplete="email" maxLength={254} value={email} readOnly={!!initial}
+            onChange={(e) => { if (!initial) { setEmail(e.target.value); if (linkSent) { setLinkSent(false); setProblem(null); } } }}
+          />
+        )}
       </FormField>
       {status === "GOING" && (
         <FormField label="Guests you’re bringing" error={errors.plusOnes}>
@@ -180,8 +241,11 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
         {(p) => <textarea {...p} className="twc-input" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}
       </FormField>
       {problem && (
-        <div className="twc-notice twc-notice--danger flex flex-col items-start gap-3">
-          <p>{problem.code === "RSVP_EXISTS" ? "This email has already RSVP’d from another device. Open the page there to change it, or use a different email." : problem.message}</p>
+        <div className={cn("twc-notice flex flex-col items-start gap-3", problem.code !== "LINK_SENT" && "twc-notice--danger")}>
+          <p>{problem.code === "RSVP_EXISTS" && !linkSent ? "This email has already RSVP’d. Use the link in the email we sent you to change it, or use a different email." : problem.message}</p>
+          {(problem.code === "RSVP_EXISTS" || problem.code === "LINK_FAILED") && !linkSent && (
+            <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void sendLink()}>Email me my link</button>
+          )}
           {problem.code === "EVENT_FULL" && (
             <div className="flex flex-wrap gap-2">
               {offerWaitlist && <button type="button" className="twc-btn twc-btn--sm" disabled={busy} onClick={() => void waitlist()}>Join the waitlist</button>}
@@ -191,8 +255,8 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
           {problem.code === "SPOTS_OPEN" && (
             <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void submit("GOING")}>RSVP as going</button>
           )}
-          {(problem.code === "NETWORK" || problem.code === "UNAVAILABLE") && (
-            <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void submit(status)}>Try again</button>
+          {(problem.code === "NETWORK" || problem.code === "UNAVAILABLE" || problem.code === "INTERNAL") && (
+            <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void (problem.waitlist ? waitlist() : submit(status))}>Try again</button>
           )}
         </div>
       )}
@@ -222,6 +286,13 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
   // A form (or a tapped answer) that turns into the outside button takes focus with it: keep the reader in the panel.
   const panel = React.useRef<HTMLElement>(null);
   const elsewhere = !!event.rsvp;
+  // What a guest's device kept for an event goes once the event is over, this one and any other (audit A-34).
+  const ended = isEnded(event);
+  React.useEffect(() => {
+    if (ended) forgetRsvp(event.uid);
+    else refreshKeep(event.uid, event.endTime);
+    forgetEndedRsvps();
+  }, [event.uid, event.endTime, ended]);
   const was = React.useRef(elsewhere);
   React.useEffect(() => {
     if (elsewhere && !was.current && document.activeElement === document.body) panel.current?.focus({ preventScroll: true });
@@ -229,9 +300,9 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
   }, [elsewhere]);
   return (
     // tabIndex: the page's early "RSVP" button on small screens moves focus here.
-    <aside ref={panel} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card flex flex-col gap-5 self-start bg-sb-cream outline-none lg:sticky lg:top-28">
-      <h2 id="rsvp-title" className="twc-h3">Are you coming?</h2>
-      <CapacityBar event={event} />
+    <aside ref={panel} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card flex flex-col gap-5 self-start bg-sb-cream outline-none lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
+      <h2 id="rsvp-title" className="twc-h3">{event.status === "CANCELLED" ? "Cancelled" : isEnded(event) ? "Ended" : "Are you coming?"}</h2>
+      {event.status !== "CANCELLED" && !isEnded(event) && <CapacityBar event={event} />}
       {/* Members answer through her account on the club's own calendar; another business's event takes the form. */}
       {closed ? <p>{closed}</p> : event.rsvp ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />
         : checking ? <p role="status" className="text-sm">Loading…</p> : member && !business ? <MemberRsvp event={event} />
@@ -268,6 +339,8 @@ function OutsideRsvpPanel({ title, rsvp }: { title: string; rsvp: OutsideRsvp })
 function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; business?: string; memberHint?: boolean }) {
   const [saved, setSaved] = React.useState<LastRsvp | undefined>(undefined);
   const [waiting, setWaiting] = React.useState<string | undefined>(undefined);
+  // Whether the answer on screen was just sent, so its confirmation email is on the way.
+  const [emailed, setEmailed] = React.useState<Emailed | null>(null);
   const [editing, setEditing] = React.useState(false);
   const [announce, setAnnounce] = React.useState("");
   // After a send the form gives way to a short outcome; focus (and, on a phone, the screen) follows it there.
@@ -278,6 +351,43 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
     setSaved(lastRsvp(event.uid));
     setWaiting(waitlistedHere(event.uid));
   }, [event.uid]);
+  // A call link kept on this device by an older page goes: the details live only in her email now (task E-15b).
+  React.useEffect(() => {
+    try {
+      window.localStorage.removeItem(`twc-rsvp-link:${event.uid}`);
+    } catch {
+      // Blocked storage kept nothing.
+    }
+  }, [event.uid]);
+  const [resets, setResets] = React.useState(0);
+  // Forgotten in another tab: this one lets go of what it shows too, and of any answer still on its way.
+  React.useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && (e.newValue !== null || eventOf(e.key) !== event.uid)) return;
+      if (lastRsvp(event.uid) || waitlistedHere(event.uid)) return;
+      noteForgotten(event.uid);
+      setSaved(undefined);
+      setWaiting(undefined);
+      setEmailed(null);
+      setEditing(false);
+      setResets((n) => n + 1); // a form left open starts empty, not with what was typed into it
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [event.uid]);
+  const forget = () => {
+    forgetRsvp(event.uid);
+    setSaved(undefined);
+    setWaiting(undefined);
+    setEmailed(null);
+    setEditing(false);
+    setAnnounce("This device no longer keeps your RSVP.");
+    setForgot((n) => n + 1);
+  };
+  // The button goes with what it forgot: focus moves to the empty form's name field.
+  const fresh = React.useRef<HTMLDivElement>(null);
+  const [forgot, setForgot] = React.useState(0);
+  React.useEffect(() => { if (forgot) fresh.current?.querySelector<HTMLElement>("input:not([type='radio'])")?.focus(); }, [forgot]);
   const full = isFull(event);
   return (
     <>
@@ -290,18 +400,21 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
         </div>
       ) : saved && !editing ? (
         <div ref={outcome} tabIndex={-1} className="outline-none">
-          <RsvpConfirmation event={event} rsvp={saved} onChange={() => { setEditing(true); setAnnounce(""); }} />
+          <RsvpConfirmation event={event} rsvp={saved} emailed={emailed} onChange={() => { setEditing(true); setAnnounce(""); }} />
         </div>
       ) : (
-        <>
-          {memberHint && <p className="text-sm">Member? <Link to="/auth" className="twc-link">Log in</Link> to answer in one tap.</p>}
+        <div ref={fresh} className="contents">
+          {memberHint && <p className="text-sm">Member? <Link to="/auth" search={{ next: `/events/${event.slug}` }} className="twc-link">Log in</Link> to answer in one tap.</p>}
           {full && !saved && <p className="text-sm">This event is full. Join the waitlist, or say maybe.</p>}
           <RsvpForm
-            key={saved ? `${saved.email}-${saved.status}` : "new"} event={event} initial={saved} business={business}
-            onSaved={(rsvp, message) => { setSaved(rsvp); setEditing(false); setAnnounce(message); setSent((n) => n + 1); }}
+            key={`${saved ? `${saved.email}-${saved.status}` : "new"}-${resets}`} event={event} initial={saved} business={business}
+            onSaved={(rsvp, message, sentMail) => { setSaved(rsvp); setEmailed(sentMail); setEditing(false); setAnnounce(message); setSent((n) => n + 1); }}
             onWaitlisted={(email) => { setWaiting(email); setEditing(false); setAnnounce(WAITLISTED); setSent((n) => n + 1); }}
           />
-        </>
+        </div>
+      )}
+      {(saved || waiting) && (
+        <button type="button" className="twc-link w-fit text-sm" onClick={forget}>Not you? Forget this device</button>
       )}
       <p role="status" aria-live="polite" className="sr-only">{announce}</p>
     </>

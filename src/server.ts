@@ -1,17 +1,29 @@
 // Start's default server entry, plus what server.mjs puts in front of everything, static assets included: the security
-// headers, the private-preview PIN gate and the edge helpers (redirect, asset caching, gzip). Refuses to start without a usable BETTER_AUTH_SECRET, or in production without an https APP_URL, or with demo members left and no SITE_PIN.
+// headers, the canonical-path door, the private-preview PIN gate and the edge helpers (body limit, redirect, asset caching, gzip). Refuses to start without a usable BETTER_AUTH_SECRET, or in production without an https APP_URL, or with demo members left and no SITE_PIN.
 import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { authSecret, checkProductionEnv } from "@/server/secret";
 import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
+import { startOutbox } from "@/server/outbox";
+import { startUnverifiedPurge } from "@/server/purge-unverified";
+import { startWaitlistPurge } from "@/features/cal/cal.server";
 
+// Also in front of everything: the assistant's tools route answers this machine only.
+export { hostOnly } from "@/server/host-only";
 export { withSecurityHeaders } from "@/app/security-headers";
+export { canonicalPath } from "@/server/canonical";
 export { pinGate } from "@/server/site-pin";
-export { compressResponse, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withTextCharset } from "@/server/edge";
+export { MAX_BODY, bodyLimit, compressResponse, tooLargeResponse, withBodyLimit, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withTextCharset } from "@/server/edge";
 
 // Fail at startup, not on the first sign-in.
 authSecret();
 checkProductionEnv();
 checkDemoBeforeLaunch(getDb());
+// The one outbox worker of this process (audit section 4.4): what is due goes out, a restart's unfinished send is taken back.
+startOutbox(getDb());
+// Accounts never confirmed are removed after 30 days, at start and daily (audit A-09, question 36).
+startUnverifiedPurge(getDb());
+// Waitlists go 30 days after their event (audit A-22, task E-18, question 36).
+startWaitlistPurge(getDb());
 
 export default createServerEntry({ fetch: (request) => handler.fetch(request) });

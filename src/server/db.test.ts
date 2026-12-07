@@ -1,9 +1,10 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NEIGHBORHOOD_SEED } from "@/features/neighborhoods/queries";
-import { migrate, openDb, tx } from "./db";
+import { MIGRATIONS_DIR, migrate, openDb, tx } from "./db";
 
 const one = <T,>(db: ReturnType<typeof openDb>, sql: string, ...args: (string | number | null)[]) => db.prepare(sql).get(...args) as T;
 
@@ -20,7 +21,7 @@ describe("database", () => {
 
   it("migrates a fresh database to the newest user_version, with foreign keys on", () => {
     const db = openDb(":memory:");
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(25);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(41);
     expect(one<{ foreign_keys: number }>(db, "pragma foreign_keys").foreign_keys).toBe(1);
     expect(one<{ busy_timeout?: number; timeout?: number }>(db, "pragma busy_timeout")).toEqual({ timeout: 5000 });
   });
@@ -39,36 +40,77 @@ describe("database", () => {
   it("applies only migrations newer than user_version, and rolls back a failing one", () => {
     const db = openDb(":memory:");
     const dir = mkdtempSync(join(tmpdir(), "twc-mig-"));
-    writeFileSync(join(dir, "0001_init.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0002_inbox.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0003_member_links.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0004_legacy_import.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0005_custom_forms.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0006_admin_notes.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0007_admin_actions.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0008_spotlight_answers.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0009_logged_actions.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0010_forms_state.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0011_form_copy.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0012_card_color.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0013_feed.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0014_feed_indexes.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0015_form_schedule.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0016_events_wording.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0017_contact_wording.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0018_north_brooklyn_neighborhoods.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0019_application_draft.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0020_eve.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0021_event_waitlist.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0022_event_spot_alerts.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0023_event_settings.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0024_event_rsvp_place.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0025_calendar_feeds.sql"), "this would fail if it ran again");
-    writeFileSync(join(dir, "0026_bad.sql"), "create table half (id integer); select * from missing_table;");
-    expect(() => migrate(db, dir)).toThrow(/0026_bad\.sql/);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(25);
+    for (const name of readdirSync(MIGRATIONS_DIR)) copyFileSync(join(MIGRATIONS_DIR, name), join(dir, name));
+    writeFileSync(join(dir, "0042_bad.sql"), "create table half (id integer); select * from missing_table;");
+    expect(() => migrate(db, dir)).toThrow(/0042_bad\.sql/);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(41);
     expect(one(db, "select name from sqlite_master where name = 'half'")).toBeUndefined();
-    expect(() => migrate(db, dir)).toThrow(/0026/);
+    expect(() => migrate(db, dir)).toThrow(/0042/);
+  });
+
+  it("0040 rebuilds the outbox for newsletter rows, keeping every row, its topic and the three indexes", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma foreign_keys = on");
+    const upTo39 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) <= 39) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo39, name));
+    migrate(db, upTo39);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(39);
+    expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('newsletter', 'a@x.test', 's', 'b', 1, 1, 1)").run()).toThrow(/CHECK/);
+    const insert = db.prepare(`insert into outbox (id, kind, recipient, subject, body, status, attempts, next_at, claimed_at, last_error, created_at, updated_at, topic)
+      values (?, 'email', ?, ?, 'A line.', ?, ?, 10, ?, ?, 1, 2, ?)`);
+    insert.run(7, "ana@x.test", "Moved", "pending", 1, null, "send-failed", "event:e1");
+    insert.run(9, "bo@x.test", "Hi", "sending", 2, 5, null, null);
+    insert.run(12, "cy@x.test", "Bye", "capped", 0, null, "recipient-cap", null);
+    const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
+    const upTo40 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) <= 40) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo40, name));
+    migrate(db, upTo40);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(40);
+    expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before);
+    expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
+      .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);
+    db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, created_at, updated_at) values ('newsletter', 'a@x.test', 'newsletter', '{}', 'queued', 1, 1, 1)").run();
+    // A release from before 0040 reads only `pending` and `sending`: a newsletter row can never be either, so after a
+    // rollback it is never taken for a mail; and a mail is never `queued`.
+    for (const [kind, status] of [["newsletter", "pending"], ["newsletter", "sending"], ["email", "queued"], ["email", "posting"]]) {
+      expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, claimed_at, created_at, updated_at) values (?, 'a@x.test', 's', 'b', ?, 1, 1, 1, 1)").run(kind, status)).toThrow(/CHECK/);
+    }
+    expect(db.prepare("select count(*) as n from outbox where status = 'pending' and kind = 'newsletter'").get()).toEqual({ n: 0 });
+    expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('sms', 'a@x.test', 's', 'b', 1, 1, 1)").run()).toThrow(/CHECK/);
+    expect(db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', 'd@x.test', 's', 'b', 1, 1, 1) returning id").get()).toEqual({ id: 14 });
+  });
+
+  it("0041 rebuilds the outbox for a Beehiiv deletion, keeping every row of a populated 0040 database, its topic and the three indexes", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma foreign_keys = on");
+    const upTo40 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) <= 40) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo40, name));
+    migrate(db, upTo40);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(40);
+    expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, created_at, updated_at) values ('unsubscribe', 'a@x.test', 's', '{}', 'erase_queued', 1, 1, 1)").run()).toThrow(/CHECK/);
+    const insert = db.prepare(`insert into outbox (id, kind, recipient, subject, body, status, attempts, next_at, claimed_at, last_error, created_at, updated_at, topic)
+      values (?, ?, ?, ?, ?, ?, ?, 10, ?, ?, 1, 2, ?)`);
+    insert.run(7, "email", "ana@x.test", "Moved", "A line.", "pending", 1, null, "send-failed", "event:e1");
+    insert.run(9, "email", "bo@x.test", "Hi", "A line.", "sending", 2, 5, null, null);
+    insert.run(10, "newsletter", "cy@x.test", "newsletter", "{}", "queued", 0, null, null, null);
+    insert.run(11, "newsletter", "di@x.test", "newsletter", "{}", "posting", 1, 5, null, null);
+    insert.run(12, "email", "ed@x.test", "Bye", "A line.", "capped", 0, null, "recipient-cap", null);
+    insert.run(13, "newsletter", "fe@x.test", "newsletter", "{}", "failed", 6, null, "send-failed", null);
+    const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
+    migrate(db);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(41);
+    expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before);
+    expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
+      .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);
+    expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
+    db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, created_at, updated_at) values ('unsubscribe', 'a@x.test', 'unsubscribe', '{}', 'erase_queued', 1, 1, 1)").run();
+    db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, claimed_at, created_at, updated_at) values ('unsubscribe', 'b@x.test', 'unsubscribe', '{}', 'erasing', 1, 1, 1, 1)").run();
+    // A release from before 0041 claims only `pending` and `queued`: a deletion is never either, and no other kind takes its statuses.
+    for (const [kind, status] of [["unsubscribe", "pending"], ["unsubscribe", "queued"], ["unsubscribe", "posting"], ["email", "erase_queued"], ["newsletter", "erasing"]]) {
+      expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, claimed_at, created_at, updated_at) values (?, 'a@x.test', 's', 'b', ?, 1, 1, 1, 1)").run(kind, status)).toThrow(/CHECK/);
+    }
+    expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, status, next_at, created_at, updated_at) values ('unsubscribe', 'a@x.test', 's', 'b', 'erasing', 1, 1, 1)").run()).toThrow(/CHECK/);
+    expect(db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', 'd@x.test', 's', 'b', 1, 1, 1) returning id").get()).toEqual({ id: 16 });
   });
 
   it("0018 adds the North Brooklyn neighborhoods after any others, and leaves a row an admin already made", () => {
@@ -150,5 +192,65 @@ describe("database", () => {
     tx(db, () => db.prepare("update catalogue_seq set last = 20").run());
     expect(() => tx(db, () => { db.prepare("update catalogue_seq set last = 99").run(); throw new Error("no"); })).toThrow("no");
     expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(20);
+  });
+
+  it("tx joins a transaction it opened itself", () => {
+    const db = openDb(":memory:");
+    expect(() => tx(db, () => {
+      tx(db, () => db.prepare("update catalogue_seq set last = 30").run());
+      throw new Error("outer");
+    })).toThrow("outer");
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).not.toBe(30);
+    tx(db, () => tx(db, () => db.prepare("update catalogue_seq set last = 31").run()));
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(31);
+  });
+
+  it("tx refuses a transaction it did not open, runs nothing, and works again once that one ends", () => {
+    const db = openDb(":memory:");
+    let called = false;
+    const write = () => { called = true; return db.prepare("update catalogue_seq set last = 40").run(); };
+    db.exec("begin");
+    expect(() => tx(db, write)).toThrow(/did not open/);
+    expect(called).toBe(false);
+    expect(db.isTransaction).toBe(true); // the other transaction is left as it was
+    db.exec("rollback");
+    tx(db, write);
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(40);
+  });
+
+  it("tx refuses a callback that returns a promise and keeps none of its writes", async () => {
+    const db = openDb(":memory:");
+    const before = one<{ last: number }>(db, "select last from catalogue_seq").last;
+    const later = async () => { db.prepare("update catalogue_seq set last = 60").run(); await Promise.resolve(); };
+    // @ts-expect-error an async callback does not typecheck
+    expect(() => tx(db, later)).toThrow(/synchronous/);
+    expect(db.isTransaction).toBe(false);
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(before);
+    // @ts-expect-error nor does one inside another transaction
+    expect(() => tx(db, () => tx(db, later))).toThrow(/synchronous/);
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(before);
+  });
+
+  it("a refused callback that fails after its await doesn't become an unhandled rejection", async () => {
+    const db = openDb(":memory:");
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const failsLater = (async () => { await Promise.resolve(); throw new Error("after the await"); }) as unknown as () => void;
+      expect(() => tx(db, failsLater)).toThrow(/synchronous/);
+      await new Promise((done) => setTimeout(done, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
+  it("tx can run everything and keep nothing, for a dry run, but never inside another transaction", () => {
+    const db = openDb(":memory:");
+    const before = one<{ last: number }>(db, "select last from catalogue_seq").last;
+    expect(tx(db, () => (db.prepare("update catalogue_seq set last = 50").run(), "report"), "rollback")).toBe("report");
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(before);
+    expect(db.isTransaction).toBe(false);
+    expect(() => tx(db, () => tx(db, () => 1, "rollback"))).toThrow(/dry run/);
   });
 });

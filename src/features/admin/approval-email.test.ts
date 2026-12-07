@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
-import { approvalEmail } from "./admin.server";
+import { runOutbox } from "@/server/outbox";
+import { approvalEmail, decisionMails } from "./admin.server";
 
 const fetchMock = vi.fn();
 const ADMIN = "00000000-0000-4000-8000-00000000000a";
@@ -30,32 +31,44 @@ afterEach(() => {
 });
 
 describe("approvalEmail", () => {
-  it("refuses a caller who isn't an admin, before reading or sending anything", () => {
-    expect(() => approvalEmail(as(MEMBER), addApp("approved"))).toThrow(/admins only/i);
-    expect(fetchMock).not.toHaveBeenCalled();
+  it("refuses a caller who isn't an admin, before reading or queueing anything", async () => {
+    await expect(approvalEmail(as(MEMBER), addApp("approved"))).rejects.toThrow(/admins only/i);
+    expect(() => decisionMails(as(MEMBER))).toThrow(/admins only/i);
+    expect(db.prepare("select count(*) as n from outbox").get()).toEqual({ n: 0 });
   });
 
   it("refuses an application that isn't approved, or doesn't exist", async () => {
-    expect(await approvalEmail(as(ADMIN), addApp("declined"))).toEqual({ sent: false, reason: "not-approved" });
-    expect(await approvalEmail(as(ADMIN), "missing")).toEqual({ sent: false, reason: "not-approved" });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await approvalEmail(as(ADMIN), addApp("declined"))).toEqual({ queued: false, reason: "not-approved" });
+    expect(await approvalEmail(as(ADMIN), "missing")).toEqual({ queued: false, reason: "not-approved" });
+    expect(db.prepare("select count(*) as n from outbox").get()).toEqual({ n: 0 });
   });
 
-  it("returns not-configured without the Cloudflare settings", async () => {
+  it("without the Cloudflare settings the welcome waits, retried, until it fails for good; the admin reads failed", async () => {
     vi.stubEnv("CF_EMAIL_API_TOKEN", "");
-    expect(await approvalEmail(as(ADMIN), addApp("approved"))).toEqual({ sent: false, reason: "not-configured" });
+    const id = addApp("approved");
+    expect(await approvalEmail(as(ADMIN), id)).toEqual({ queued: true });
+    await runOutbox(db, { now: () => Date.now() + 1000, production: true });
+    expect(decisionMails(as(ADMIN))[`welcome:${id}`]!.state).toBe("waiting");
+    db.prepare("update outbox set attempts = 5, next_at = 0").run();
+    await runOutbox(db, { now: () => Date.now() + 1000, production: true });
+    expect(decisionMails(as(ADMIN))[`welcome:${id}`]!.state).toBe("failed");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("sends one plain-text welcome email linking to Create account at APP_URL/auth, her address filled in", async () => {
+  it("sends one plain-text welcome email linking to Create account at APP_URL/auth, with no address in it", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true, result: {} })));
-    expect(await approvalEmail(as(ADMIN), addApp("approved"))).toEqual({ sent: true });
+    const id = addApp("approved");
+    expect(await approvalEmail(as(ADMIN), id)).toEqual({ queued: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await runOutbox(db, { now: () => Date.now() + 1000, production: true });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(decisionMails(as(ADMIN))[`welcome:${id}`]!.state).toBe("sent");
     const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
     expect(body.to).toEqual(["rosa@x.test"]);
     expect(body.subject).toBe("Welcome to The Women’s Collective");
     expect(body.text).toContain("Dear Rosa Diaz,");
     // The wording stays; only the link opens Create account, since most approved applicants have no account yet.
-    expect(body.text).toContain("Sign in (or create your account with this email address) to set up your member card, see upcoming events and meet other members:\nhttps://thewomenscollective.club/auth?mode=signup&email=rosa%40x.test\n");
+    expect(body.text).toContain("Sign in (or create your account with this email address) to set up your member card, see upcoming events and meet other members:\nhttps://thewomenscollective.club/auth?mode=signup\n");
+    expect(body.text).not.toMatch(/rosa%40|rosa@x\.test|email=/);
   });
 });

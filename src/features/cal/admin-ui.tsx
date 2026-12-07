@@ -7,19 +7,45 @@ import { postApi } from "@/app/api";
 import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { fieldClass, linkClass, primaryButton, mainButton, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, EmptySlot, InlineError, Toggle, type ChipTone } from "@/app/layout/app-ui";
+import { Icon } from "@/app/layout/icons";
+import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { matchCategory, nextWeekly, rsvpCsv, rsvpTotals, STATUS_LABEL, useAdminBusiness } from "./admin-state";
 import { addCalRsvpFn, cancelCalEventFn, saveCalEventFn, saveCalEventTypeFn } from "./fns";
 import {
   adminBusinessesQuery, adminCalBookingsQuery, adminCalEventsQuery, adminCalEventTypesQuery, adminCalRsvpsQuery, adminCalWaitlistQuery, invalidateCal,
 } from "./queries";
+import { locationKind, publicLocation } from "./event-state";
 import { formatRange, isoToWall, timeZones, wallToIso } from "./time";
 import {
   checkEvent, checkEventType, checkRsvp, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_PLACES, RSVP_STATUSES, slugify,
-  type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
+  type AdminBooking, type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventMode, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
 } from "./types";
-import { ConfirmDialog, FormField, useToast } from "./ui";
+import { ConfirmDialog, FormField } from "./ui";
+import { useToast } from "./use-toast";
 
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
+
+// Below 78rem (the sidebar, the room kept for Eve and the events table at its natural width, about 1220px) a table has no room for its columns:
+// its rows are drawn as a list of stacked rows instead (one or the other, never both).
+const NARROW = "not all and (min-width: 78rem)";
+const watchNarrow = (changed: () => void) => {
+  const query = window.matchMedia?.(NARROW);
+  query?.addEventListener?.("change", changed);
+  return () => query?.removeEventListener?.("change", changed);
+};
+const useNarrow = () => React.useSyncExternalStore(watchNarrow, () => window.matchMedia?.(NARROW).matches ?? false, () => false);
+
+const region = "overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent";
+// Long words (a link in a note, an address) break instead of pushing the row past the page, which would clip them.
+const stackedRow = "flex flex-col items-start gap-2.5 border-b border-app-rule px-4 py-4 wrap-anywhere last:border-0 *:max-w-full";
+
+/** A date on two lines that never break inside: the day over its times, or the start over the end when it runs past midnight. */
+function When({ start, end, timeZone }: { start: string; end: string; timeZone: string }) {
+  const text = formatRange(start, end, timeZone, "en-US");
+  const [first, ...rest] = text.split(" · ");
+  const lines = rest.length === 1 ? [first, rest[0]] : text.split(/(?<= –) /);
+  return <>{lines.map((line) => <span key={line} className="block whitespace-nowrap">{line}</span>)}</>;
+}
 
 export function BusinessSwitcher({ value, onChange }: { value?: string; onChange: (business?: string) => void }) {
   const names = useQuery({ ...adminBusinessesQuery, retry: false });
@@ -35,7 +61,7 @@ export function BusinessSwitcher({ value, onChange }: { value?: string; onChange
   );
 }
 
-export function PublicLinkCopy({ slug }: { slug: string }) {
+export function PublicLinkCopy({ slug, title }: { slug: string; title?: string }) {
   const { toast, toastNode } = useToast();
   const copy = async () => {
     try {
@@ -45,11 +71,12 @@ export function PublicLinkCopy({ slug }: { slug: string }) {
       toast("Couldn’t copy. The link is on the event’s public page.");
     }
   };
-  return <><button type="button" className={cn(secondaryButton, "whitespace-nowrap")} onClick={() => void copy()}>Copy link</button>{toastNode}</>;
+  return <><button type="button" className={cn(secondaryButton, "whitespace-nowrap")} aria-label={title ? `Copy link to ${title}` : undefined} onClick={() => void copy()}>Copy link</button>{toastNode}</>;
 }
 
-const VISIBILITY_LABEL: Record<EventVisibility, string> = { link: "Link only", members: "Members only", public: "Public" };
+const VISIBILITY_LABEL: Record<EventVisibility, string> = { draft: "Draft", link: "Link only", members: "Members only", public: "Public" };
 const VISIBILITY_HINT: Record<EventVisibility, string> = {
+  draft: "Not published. Only admins can open it, even with the link.",
   link: "Off the calendar and out of search. Anyone with the link can open it.",
   members: "Approved members see it when signed in. Nobody else can open it, even with the link.",
   public: "On the calendar, for everyone.",
@@ -63,42 +90,77 @@ const eventChip = (e: AdminCalEvent): [ChipTone, string] =>
 const spotForWaitlist = (e: AdminCalEvent) =>
   !e.rsvp && (e.waiting ?? 0) > 0 && e.status === "SCHEDULED" && Date.parse(e.endTime) > Date.now() && e.capacity !== null && (e.spotsLeft ?? 0) > 0;
 
+/**
+ * A table from 78rem (a date takes two lines); below it each event is a stacked row of a list, its controls at the row's
+ * start, where the floating Eve button never is.
+ */
 export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[]; caption: string }) {
+  const narrow = useNarrow();
+  const cells = (e: AdminCalEvent) => {
+    const [tone, label] = eventChip(e);
+    return {
+      name: (
+        <>
+          <Link to="/admin/events/$uid" params={{ uid: e.uid }} className="font-display text-lg text-ink underline-offset-2 hover:underline">{e.title}</Link>
+          {e.visibility !== "public" && <span className="ml-2 align-middle"><Chip>{VISIBILITY_LABEL[e.visibility]}</Chip></span>}
+          {e.rsvp && <span className="ml-2 align-middle"><Chip>RSVP on {RSVP_PLACE_NAME[e.rsvp.place]}</Chip></span>}
+          {e.category && <span className="block text-sm text-app-muted">{e.category}</span>}
+        </>
+      ),
+      when: <When start={e.startTime} end={e.endTime} timeZone={e.timeZone} />,
+      status: <Chip tone={tone}>{label}</Chip>,
+      counts: (
+        <>
+          <span className="block whitespace-nowrap"><span className="font-plex tabular-nums">{e.goingCount}{e.capacity !== null ? ` / ${e.capacity}` : ""}</span> going</span>
+          <span className="block text-sm whitespace-nowrap text-app-muted">{e.maybeCount} maybe · {e.waiting ?? 0} waiting</span>
+          {spotForWaitlist(e) && <span className="mt-1.5 block"><Chip tone="pending">Spot open</Chip></span>}
+        </>
+      ),
+      actions: (
+        <>
+          <Link to="/admin/events/$uid" params={{ uid: e.uid }} className={cn(secondaryButton, "whitespace-nowrap")} aria-label={`Open ${e.title}`}>Open</Link>
+          <PublicLinkCopy slug={e.slug} title={e.title} />
+        </>
+      ),
+    };
+  };
+  if (narrow) {
+    return (
+      <ul role="list" aria-label={caption}>
+        {events.map((e) => {
+          const c = cells(e);
+          return (
+            <li key={e.uid} className={stackedRow}>
+              <div className="min-w-0">{c.name}</div>
+              <p className="text-sm">{c.when}</p>
+              <div className="flex flex-wrap items-start gap-x-4 gap-y-2">{c.status}<div>{c.counts}</div></div>
+              <div className="flex flex-wrap gap-2">{c.actions}</div>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
   return (
-    <div role="region" aria-label={caption} tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent">
-      <table className="w-full min-w-[46rem] text-left text-[15px]">
+    <div role="region" aria-label={caption} tabIndex={0} className={region}>
+      <table className="w-full min-w-[44rem] text-left text-[15px]">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-app-rule">
-            {["Event", "When", "Status", "Going", "Maybe", "Waiting"].map((h) => <th key={h} scope="col" className="twc-eyebrow px-4 py-3.5 whitespace-nowrap">{h}</th>)}
-            <th scope="col" className="px-4 py-2.5"><span className="sr-only">Actions</span></th>
+            {["Event", "When", "Status", "RSVPs"].map((h) => <th key={h} scope="col" className="twc-eyebrow px-3 py-3.5 whitespace-nowrap first:pl-4">{h}</th>)}
+            <th scope="col" className="py-2.5 pr-4 pl-3"><span className="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
           {events.map((e) => {
-            const [tone, label] = eventChip(e);
+            const c = cells(e);
             return (
               <tr key={e.uid} className="border-b border-app-rule align-middle last:border-0">
-                <th scope="row" className="min-w-52 px-4 py-3 font-normal">
-                  <Link to="/admin/events/$uid" params={{ uid: e.uid }} className="font-display text-lg text-ink underline-offset-2 hover:underline">{e.title}</Link>
-                  {e.visibility !== "public" && <span className="ml-2 align-middle"><Chip>{VISIBILITY_LABEL[e.visibility]}</Chip></span>}
-                  {e.rsvp && <span className="ml-2 align-middle"><Chip>RSVP on {RSVP_PLACE_NAME[e.rsvp.place]}</Chip></span>}
-                  {e.category && <span className="block text-sm text-app-muted">{e.category}</span>}
-                </th>
-                <td className="px-4 py-3 text-sm">{formatRange(e.startTime, e.endTime, e.timeZone, "en-US")}</td>
-                <td className="px-4 py-3"><Chip tone={tone}>{label}</Chip></td>
-                <td className="px-4 py-3 font-plex whitespace-nowrap tabular-nums">{e.goingCount}{e.capacity !== null ? ` / ${e.capacity}` : ""}</td>
-                <td className="px-4 py-3 font-plex tabular-nums">{e.maybeCount}</td>
-                <td className="px-4 py-3">
-                  <span className="font-plex tabular-nums">{e.waiting ?? 0}</span>
-                  {spotForWaitlist(e) && <span className="ml-2 align-middle"><Chip tone="pending">Spot open</Chip></span>}
-                </td>
-                <td className="px-4 py-3">
-                  <div className="flex gap-2">
-                    <Link to="/admin/events/$uid" params={{ uid: e.uid }} className={cn(secondaryButton, "whitespace-nowrap")} aria-label={`Open ${e.title}`}>Open</Link>
-                    <PublicLinkCopy slug={e.slug} />
-                  </div>
-                </td>
+                <th scope="row" className="py-3 pr-3 pl-4 font-normal">{c.name}</th>
+                <td className="px-3 py-3 text-sm">{c.when}</td>
+                <td className="px-3 py-3">{c.status}</td>
+                <td className="px-3 py-3">{c.counts}</td>
+                <td className="py-3 pr-4 pl-3"><div className="flex gap-2">{c.actions}</div></td>
               </tr>
             );
           })}
@@ -127,7 +189,7 @@ export function GatheringsPanel() {
         </div>
         <BusinessSwitcher value={business} onChange={(b) => { setBusiness(b); setSkip(0); }} />
       </div>
-      {events.isError ? <div className="p-4"><InlineError message={`The calendar isn’t responding. ${messageOf(events.error)}`} onRetry={() => void events.refetch()} /></div>
+      {events.isError ? <div className="p-4"><InlineError message={messageOf(events.error)} onRetry={() => void events.refetch()} /></div>
         : events.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading events…</p>
         : !events.data.events.length ? <div className="p-4"><EmptySlot icon="calendar-days">{tab === "upcoming" ? "Nothing on the calendar yet. Add the first event." : "No past events yet."}</EmptySlot></div>
         : <AdminEventsTable events={events.data.events} caption={tab === "upcoming" ? "Upcoming events" : "Past events"} />}
@@ -143,36 +205,69 @@ export function GatheringsPanel() {
 }
 
 /**
- * Create, edit or duplicate an event. A new event starts as Link only (a draft) until an admin
+ * How people come, as the editor starts it (E-9): what was saved, or for an event saved before, a reading of its old
+ * location that only fills the fields in. The admin's save is what makes it a stored fact. A new event starts in person.
+ */
+function placeFields(source?: AdminCalEvent): { mode: EventMode; address: string; joinDetails: string } {
+  if (source?.placeKept && source.mode) {
+    return { mode: source.mode, address: source.mode === "online" ? "" : source.location ?? "", joinDetails: source.joinDetails ?? "" };
+  }
+  const old = source?.location?.trim() ?? "";
+  if (!old || locationKind(old) === "place") return { mode: "in_person", address: old, joinDetails: "" };
+  // A link-free "Online" says nothing about how to join; anything else is the call's details.
+  // Cal's internal `integrations:*` value is no link anyone can use, as the server reads it too.
+  return { mode: "online", address: "", joinDetails: publicLocation(old) === old || /^integrations:/i.test(old) ? "" : old };
+}
+
+/** The editor's fields for an event, a copy of one (`template`: a week on, without its web address), or a blank one. */
+function editorFields(event?: AdminCalEvent, template?: AdminCalEvent) {
+  const source = event ?? template;
+  const zone = source?.timeZone ?? "America/New_York";
+  const start = source ? isoToWall(source.startTime, zone) : "";
+  const end = source ? isoToWall(source.endTime, zone) : "";
+  const times = template && !event ? nextWeekly(start, end, isoToWall(new Date().toISOString(), zone)) : { start, end };
+  return {
+    title: source?.title ?? "", slug: event?.slug ?? "", description: source?.description ?? "", category: source?.category ?? "",
+    coverImageUrl: source?.coverImageUrl ?? "", ...placeFields(source), timeZone: zone, ...times,
+    capacity: source?.capacity === null || source?.capacity === undefined ? "" : String(source.capacity),
+    // A new event (or copy) is a draft until it is published.
+    visibility: event?.visibility ?? ("draft" as EventVisibility), showAttendees: source?.showAttendees ?? true,
+    // A copy is a new event: its RSVP page elsewhere isn't this one's.
+    rsvpPlace: (event?.rsvp?.place ?? "site") as RsvpPlace | "site", rsvpUrl: event?.rsvp?.url ?? "", lumaId: event?.rsvp?.lumaId ?? "",
+  };
+}
+/** Whether two copies of an event agree on everything the editor holds as typed. Who can see it and where people RSVP aren't here: the form follows those by itself. */
+const DETAILS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "showAttendees"] as const;
+const sameDetails = (a: AdminCalEvent, b: AdminCalEvent) => DETAILS.every((key) => a[key] === b[key]);
+
+/**
+ * Create, edit or duplicate an event. A new event starts as a Draft, which only admins can open, until an admin
  * publishes it; a duplicate (`template`) takes everything but the web address, a week on from the original.
+ * A change is sent with the version of the copy its fields came from (`base`), so one made from an older copy is
+ * refused; when the event's details move on under the form, it says so and offers the latest instead of saving over them.
  */
 export function EventEditorForm({ event, template, business }: { event?: AdminCalEvent; template?: AdminCalEvent; business?: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { toast, toastNode } = useToast();
-  const source = event ?? template;
   const editing = !!event;
-  const zone = source?.timeZone ?? "America/New_York";
-  const [d, setD] = React.useState(() => {
-    const start = source ? isoToWall(source.startTime, zone) : "";
-    const end = source ? isoToWall(source.endTime, zone) : "";
-    const times = template && !event ? nextWeekly(start, end, isoToWall(new Date().toISOString(), zone)) : { start, end };
-    return {
-      title: source?.title ?? "", slug: event?.slug ?? "", description: source?.description ?? "", category: source?.category ?? "",
-      coverImageUrl: source?.coverImageUrl ?? "", location: source?.location ?? "", timeZone: zone, ...times,
-      capacity: source?.capacity === null || source?.capacity === undefined ? "" : String(source.capacity),
-      // A new event (or copy) is a draft until it is published.
-      visibility: event?.visibility ?? ("link" as EventVisibility), showAttendees: source?.showAttendees ?? true,
-      // A copy is a new event: its RSVP page elsewhere isn't this one's.
-      rsvpPlace: (event?.rsvp?.place ?? "site") as RsvpPlace | "site", rsvpUrl: event?.rsvp?.url ?? "", lumaId: event?.rsvp?.lumaId ?? "",
-    };
-  });
+  const [d, setD] = React.useState(() => editorFields(event, template));
+  const [base, setBase] = React.useState(event);
   // The categories in use, offered as the field's suggestions; one typed in another case takes the used spelling.
   const known = useQuery({ ...adminCalEventsQuery({ tab: "upcoming", skip: 0, ...(business ? { business } : {}) }), retry: false }).data?.categories ?? [];
   const listId = React.useId();
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const zones = React.useMemo(() => timeZones(d.timeZone), [d.timeZone]);
-  const set = <K extends keyof typeof d>(key: K, value: (typeof d)[K]) => setD((v) => ({ ...v, [key]: value }));
+  // Edited since it opened, was saved or took the latest copy: what the admin typed, not what the form follows by itself.
+  // Counted, so a save clears it only when nothing was typed while it was on its way (that typing is still unsaved).
+  const [edited, setEdited] = React.useState(false);
+  const edits = React.useRef(0);
+  const sentAt = React.useRef(0);
+  const sentD = React.useRef(d);
+  // A new event once its first save created it: a later save here (after Stay, when it was saved with typing still
+  // unsaved) changes that event instead of creating another.
+  const created = React.useRef<AdminCalEvent | null>(null);
+  const set = <K extends keyof typeof d>(key: K, value: (typeof d)[K]) => { edits.current += 1; setEdited(true); setD((v) => ({ ...v, [key]: value })); };
   // Publish, above this form, changes who can see it: follow it, or the next save here would change it back.
   const current = event?.visibility;
   React.useEffect(() => { if (current) setD((v) => ({ ...v, visibility: current })); }, [current]);
@@ -183,21 +278,56 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     if (editing) setD((v) => ({ ...v, rsvpPlace: place ?? "site", rsvpUrl, lumaId: lumaId ?? "" }));
   }, [editing, place, rsvpUrl, lumaId]);
   const save = useMutation({
-    mutationFn: (body: unknown) => saveCalEventFn({ data: { ...(event ? { uid: event.uid } : {}), event: body, ...(business ? { business } : {}) } }),
-    onSuccess: async (saved) => {
-      await invalidateCal(queryClient);
-      // What was kept: a pasted link loses its query.
-      if (event) setD((v) => ({ ...v, rsvpUrl: saved.rsvp?.url ?? "", lumaId: saved.rsvp?.lumaId ?? "" }));
-      toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved");
-      if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid } });
+    mutationFn: (body: unknown) => {
+      const into = event ?? created.current;
+      return saveCalEventFn({ data: { ...(into ? { uid: into.uid, version: (event ? base ?? event : into).version } : {}), event: body, ...(business ? { business } : {}) } });
     },
-    onError: () => invalidateCal(queryClient), // it may already be closed here: show who can see it now
+    onSuccess: async (saved) => {
+      // First, so the list that comes back next is the copy these fields are now from.
+      if (event) setBase(saved);
+      else created.current = saved;
+      const caughtUp = edits.current === sentAt.current;
+      if (caughtUp) setEdited(false);
+      await invalidateCal(queryClient);
+      // What was kept: a pasted link loses its query, and a web address is tidied (or stays, when left blank). Each one
+      // only where it is still what was sent: what was typed there while the save was on its way is still unsaved.
+      const kept = (now: string, was: string, stored: string) => (now === was ? stored : now);
+      setD((v) => ({
+        ...v,
+        slug: kept(v.slug, sentD.current.slug, saved.slug),
+        rsvpUrl: kept(v.rsvpUrl, sentD.current.rsvpUrl, saved.rsvp?.url ?? ""),
+        lumaId: kept(v.lumaId, sentD.current.lumaId, saved.rsvp?.lumaId ?? ""),
+      }));
+      toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved");
+      // Saved: the new event's page is where its details are now, so nothing is left to ask about.
+      if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid }, ignoreBlocker: caughtUp });
+    },
+    onError: () => invalidateCal(queryClient), // it may already be closed here, or have changed: show it as it is now
   });
+  // The event as it is now, once that is no longer the copy the fields came from: a later version, or the same one
+  // with other details (a change made in Cal itself, or a copy read while another save was on its way). A change the
+  // form follows by itself (Publish above it, where people RSVP) or one that changed nothing only moves the version
+  // on; a change to what is typed here is the admin's to look at, and nothing is saved over it.
+  const latest = event && base && !save.isPending && (event.version > base.version || (event.version === base.version && !sameDetails(event, base))) ? event : null;
+  const moved = !!latest && !sameDetails(latest, base!);
+  React.useEffect(() => { if (latest && !moved) setBase(latest); }, [latest, moved]);
+  const loadLatest = () => {
+    if (!latest) return;
+    setD(editorFields(latest));
+    setBase(latest);
+    setEdited(false);
+    setErrors({});
+    save.reset();
+  };
+  useUnsavedGuard(edited, "this event");
   const submit = () => {
+    // Enter in a field submits too, whatever the button says.
+    if (moved || save.isPending) return undefined;
     // A copy keeps its title, so its web address gets the new date unless the admin typed one.
     const slug = d.slug || (template && !event ? `${d.title} ${d.start.slice(0, 10)}` : "");
     const raw = {
-      title: d.title, slug, description: d.description, category: matchCategory(d.category, known), coverImageUrl: d.coverImageUrl, location: d.location,
+      title: d.title, slug, description: d.description, category: matchCategory(d.category, known), coverImageUrl: d.coverImageUrl,
+      mode: d.mode, location: d.mode === "online" ? "" : d.address, joinDetails: d.mode === "in_person" ? "" : d.joinDetails,
       timeZone: d.timeZone, capacity: d.capacity, visibility: d.visibility, showAttendees: d.showAttendees,
       // Left out when untouched, so an old tab can't undo a choice made since.
       ...(editing && d.rsvpPlace === kept.rsvpPlace && d.rsvpUrl === kept.rsvpUrl && d.lumaId === kept.lumaId ? {}
@@ -205,11 +335,14 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       startTime: wallToIso(d.start, d.timeZone) ?? "", endTime: wallToIso(d.end, d.timeZone) ?? "",
     };
     const checked = checkEvent(raw);
-    if (!checked.ok) return setErrors(checked.errors);
+    // The address is `location` to the check.
+    if (!checked.ok) return setErrors({ ...checked.errors, ...(checked.errors.location ? { address: checked.errors.location } : {}) });
     setErrors({});
+    sentAt.current = edits.current;
+    sentD.current = d;
     return save.mutate(checked.value);
   };
-  const text = (key: "title" | "slug" | "coverImageUrl" | "location" | "rsvpUrl" | "lumaId", label: string, hint?: string, required?: boolean) => (
+  const text = (key: "title" | "slug" | "coverImageUrl" | "address" | "joinDetails" | "rsvpUrl" | "lumaId", label: string, hint?: string, required?: boolean) => (
     <FormField label={label} hint={hint} error={errors[key]} required={required}>
       {(p) => <input {...p} className={fieldClass} value={d[key]} onChange={(e) => set(key, e.target.value)} />}
     </FormField>
@@ -233,7 +366,20 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       <FormField label="Time zone" hint="The times above are read in this zone." error={errors.timeZone}>
         {(p) => <SelectControl {...p} className={fieldClass} value={d.timeZone} onValueChange={(zone) => set("timeZone", zone)}>{zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}</SelectControl>}
       </FormField>
-      {text("location", "Location")}
+      <FormField label="How people come" error={errors.mode}>
+        {(p) => (
+          <SelectControl {...p} className={fieldClass} value={d.mode} onValueChange={(mode) => set("mode", mode as EventMode)}>
+            <option value="in_person">In person</option>
+            <option value="online">Online</option>
+            <option value="hybrid">In person and online</option>
+          </SelectControl>
+        )}
+      </FormField>
+      {base && !base.placeKept && base.location && (
+        <p className="text-sm">Filled in from its old location, “{base.location}”. Check these before you save: what you save here is what visitors are shown.</p>
+      )}
+      {d.mode !== "online" && text("address", "Address", "Shown to everyone, with a map link.", d.mode === "hybrid")}
+      {d.mode !== "in_person" && text("joinDetails", "Joining details", "The call’s link or dial-in. Only members, admins and guests who RSVP Going or Maybe get it.")}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <FormField label="Category" hint={known.length ? "Pick one in use, or type a new one." : undefined} error={errors.category}>
           {(p) => (
@@ -277,8 +423,15 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
         </>
       )}
       <Toggle label="Show who’s coming" description="First names on the public page." checked={d.showAttendees} onCheckedChange={(on) => set("showAttendees", on)} />
-      {save.isError && <p role="alert" className="twc-error">{messageOf(save.error)}</p>}
-      <button type="submit" className={cn(mainButton, "w-fit")} disabled={save.isPending}>{save.isPending ? "Saving…" : event ? "Save changes" : d.visibility === "link" ? "Save draft" : "Create and publish"}</button>
+      {moved && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border border-ink bg-app-pending px-4 py-3 text-ink">
+          <p className="text-sm"><strong>This event changed since you opened it.</strong> What you typed is still here, and saving it would undo that change. Copy anything you want to keep, then load the latest.</p>
+          <button type="button" className={secondaryButton} onClick={loadLatest}>Load the latest</button>
+        </div>
+      )}
+      {save.isError && !moved && <p role="alert" className="twc-error">{messageOf(save.error)}</p>}
+      {/* In its own box: a Card's rows take the side padding off a form's direct children, the pill's included. */}
+      <div><button type="submit" className={mainButton} disabled={save.isPending || moved}>{save.isPending ? "Saving…" : event ? "Save changes" : d.visibility === "draft" ? "Save draft" : "Create and publish"}</button></div>
       {toastNode}
     </form>
   );
@@ -292,11 +445,11 @@ const COVER_TYPES = ["image/jpeg", "image/png", "image/webp"];
  */
 function CoverUpload({ onUploaded }: { onUploaded: (url: string) => void }) {
   const id = React.useId();
-  const [state, setState] = React.useState<{ busy?: boolean; done?: string; error?: string }>({});
+  const [state, setState] = React.useState<{ busy?: boolean; name?: string; error?: string }>({});
   const pick = async (picked: File | undefined) => {
     if (!picked) return;
     if (!COVER_TYPES.includes(picked.type)) return setState({ error: "Please choose a JPG, PNG or WebP image." });
-    setState({ busy: true });
+    setState({ busy: true, name: picked.name });
     try {
       const file = await resizeImage(picked, FEED_RESIZE);
       if (file.size > 5 * 1024 * 1024) throw new Error("That image is over 5 MB. Please choose a smaller one.");
@@ -305,46 +458,42 @@ function CoverUpload({ onUploaded }: { onUploaded: (url: string) => void }) {
       form.set("file", file);
       const { url } = await postApi<{ url: string }>("/api/images", form);
       onUploaded(url);
-      setState({ done: picked.name });
+      setState({ name: picked.name });
     } catch (error) {
       setState({ error: messageOf(error) });
     }
     return undefined;
   };
+  // The native input stays (hidden to the eye, not to a keyboard or a screen reader) inside the outline pill that opens it.
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">Upload a cover</label>
-      <input id={id} type="file" accept={COVER_TYPES.join(",")} disabled={state.busy} className="text-sm" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
-      <p role="status" className="text-sm text-app-muted">
-        {state.busy ? "Uploading…" : state.done ? `Uploaded ${state.done}. Save to use it.` : "JPG, PNG or WebP. It’s stored on this site."}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <label className={cn(secondaryButton, "cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-app-accent has-[:disabled]:cursor-default has-[:disabled]:opacity-50")}>
+          <Icon name="image" className="size-3.75" />Upload a cover
+          <input id={id} type="file" accept={COVER_TYPES.join(",")} aria-describedby={`${id}-hint`} disabled={state.busy} className="sr-only" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
+        {state.name && <span className="min-w-0 text-sm font-medium break-all">{state.name}</span>}
+      </div>
+      <p id={`${id}-hint`} role="status" className="twc-hint">
+        {state.busy ? "Uploading…" : state.name ? "Uploaded. Save to use it." : "JPG, PNG or WebP. It’s stored on this site."}
       </p>
       {state.error && <p role="alert" className="text-sm text-danger">{state.error}</p>}
     </div>
   );
 }
 
-/** The event as the editor would send it, for one-field changes (publish) that must not touch the rest; where people RSVP is left out, so it stays. */
-const asInput = (e: AdminCalEvent) => ({
-  title: e.title, slug: e.slug, description: e.description ?? "", category: e.category ?? "", coverImageUrl: e.coverImageUrl ?? "",
-  location: e.location ?? "", timeZone: e.timeZone, capacity: e.capacity, visibility: e.visibility, showAttendees: e.showAttendees,
-  startTime: e.startTime, endTime: e.endTime,
-});
-
-/** A Link only, scheduled event is a draft: this says so above the editor and publishes it in one press. */
+/** A scheduled draft says so above the editor and publishes it in one press. */
 export function PublishBar({ event, business }: { event: AdminCalEvent; business?: string }) {
   const queryClient = useQueryClient();
   const publish = useMutation({
-    mutationFn: (visibility: EventVisibility) => {
-      const checked = checkEvent({ ...asInput(event), visibility });
-      if (!checked.ok) throw new Error(Object.values(checked.errors)[0]);
-      return saveCalEventFn({ data: { uid: event.uid, event: checked.value, ...(business ? { business } : {}) } });
-    },
+    // Only who can see it: the server lays it over the event as it is now, so nothing else can be undone from this copy.
+    mutationFn: (visibility: EventVisibility) => saveCalEventFn({ data: { uid: event.uid, version: event.version, event: { visibility }, ...(business ? { business } : {}) } }),
     onSettled: () => invalidateCal(queryClient),
   });
-  if (event.visibility !== "link" || event.status === "CANCELLED") return null;
+  if (event.visibility !== "draft" || event.status === "CANCELLED") return null;
   return (
     <div role="status" className="flex flex-wrap items-center justify-between gap-3 border border-ink bg-app-pending px-4 py-3 text-ink">
-      <p className="text-sm"><strong>Not published.</strong> It isn’t on the calendar or in search; only people with its link can open it.</p>
+      <p className="text-sm"><strong>Not published.</strong> It isn’t on the calendar or in search, and only admins can open it.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={secondaryButton} disabled={publish.isPending} onClick={() => publish.mutate("members")}>Publish to members only</button>
         <button type="button" className={mainButton} disabled={publish.isPending} onClick={() => publish.mutate("public")}>{publish.isPending ? "Publishing…" : "Publish"}</button>
@@ -432,6 +581,7 @@ export function AddRsvpDialog({ event, business }: { event: AdminCalEvent; busin
 export function RsvpTable({ event, business }: { event: AdminCalEvent; business?: string }) {
   const rsvps = useQuery({ ...adminCalRsvpsQuery(event.uid, business), retry: false });
   const [filter, setFilter] = React.useState<RsvpStatus | "ALL">("ALL");
+  const narrow = useNarrow();
   const rows = rsvps.data ?? [];
   const shown = filter === "ALL" ? rows : rows.filter((r) => r.status === filter);
   const totals = rsvpTotals(rows);
@@ -445,7 +595,7 @@ export function RsvpTable({ event, business }: { event: AdminCalEvent; business?
   };
   return (
     <Card
-      title="RSVPs" subtitle={`${totals.going} going${totals.guests ? ` + ${totals.guests} guests = ${totals.seats} seats` : ""} · ${totals.maybe} maybe · ${totals.notGoing} can’t go`}
+      title="RSVPs" subtitle={`${totals.going} going${totals.guests ? ` + ${totals.guests} ${totals.guests === 1 ? "guest" : "guests"} = ${totals.seats} seats` : ""} · ${totals.maybe} maybe · ${totals.notGoing} can’t go`}
       action={event.rsvp ? undefined : <AddRsvpDialog event={event} business={business} />}
     >
       {event.rsvp && <p className="px-4 pt-3 text-sm">People RSVP on {RSVP_PLACE_NAME[event.rsvp.place]}. This list is who answered here before.</p>}
@@ -463,9 +613,20 @@ export function RsvpTable({ event, business }: { event: AdminCalEvent; business?
       {rsvps.isError ? <div className="p-4"><InlineError message={messageOf(rsvps.error)} onRetry={() => void rsvps.refetch()} /></div>
         : rsvps.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading RSVPs…</p>
         : !shown.length ? <div className="p-4"><EmptySlot>No RSVPs here yet.</EmptySlot></div>
-        : (
-          <div role="region" aria-label="RSVP list" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent">
-            <table className="w-full min-w-[40rem] text-left text-[15px]">
+        : narrow ? (
+          <ul role="list" aria-label="RSVP list">
+            {shown.map((r) => (
+              <li key={r.uid} className={cn(stackedRow, "gap-1.5 py-3")}>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5"><span className="font-medium">{r.name}</span><Chip tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Chip></div>
+                <a className={cn(linkClass, "max-w-full break-words")} href={`mailto:${encodeURIComponent(r.email)}`}>{r.email}</a>
+                {r.plusOnes > 0 && <p className="text-sm">+ {r.plusOnes} {r.plusOnes === 1 ? "guest" : "guests"}</p>}
+                {r.note && <p className="text-sm break-words whitespace-pre-line">{r.note}</p>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div role="region" aria-label="RSVP list" tabIndex={0} className={region}>
+            <table className="w-full min-w-[36rem] text-left text-[15px]">
               <caption className="sr-only">RSVPs for {event.title}</caption>
               <thead><tr className="border-b border-app-rule">{["Name", "Email", "Answer", "Guests", "Note"].map((h) => <th key={h} scope="col" className="twc-eyebrow px-4 py-3.5 whitespace-nowrap">{h}</th>)}</tr></thead>
               <tbody>
@@ -511,10 +672,10 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
         : list.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading the waitlist…</p>
         : !rows.length ? <div className="p-4"><EmptySlot>When the event is full, people can join the waitlist from its page.</EmptySlot></div>
         : (
-          <ol className="flex flex-col">
+          <ol role="list" className="flex flex-col">
             {rows.map((r, i) => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-2.5 last:border-0">
-                <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-2.5 wrap-anywhere last:border-0 max-lg:flex-col max-lg:items-start">
+                <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
                   <span className="tabular-nums text-app-muted">{i + 1}.</span>
                   <span className="font-medium">{r.name}</span>
                   <a className={linkClass} href={`mailto:${encodeURIComponent(r.email)}`}>{r.email}</a>
@@ -542,6 +703,18 @@ export function AdminBookingsTable({ business }: { business?: string }) {
   const [status, setStatus] = React.useState<BookingStatusFilter>("upcoming");
   const [skip, setSkip] = React.useState(0);
   const bookings = useQuery({ ...adminCalBookingsQuery({ status, skip, ...(business ? { business } : {}) }), retry: false });
+  const narrow = useNarrow();
+  const cells = (b: AdminBooking) => ({
+    name: <><span className="font-display text-lg">{b.title}</span>{b.location && <span className="block text-sm break-words text-app-muted">{b.location}</span>}</>,
+    when: <When start={b.start} end={b.end} timeZone={b.attendees[0]?.timeZone || "America/New_York"} />,
+    who: (
+      <>
+        {b.attendees.map((a) => <span key={a.email} className="block">{a.name} · <a className={cn(linkClass, "max-w-full break-words")} href={`mailto:${encodeURIComponent(a.email)}`}>{a.email}</a>{a.notes ? <span className="block text-app-muted">{a.notes}</span> : null}</span>)}
+        {b.guests.length > 0 && <span className="block text-app-muted">Guests: {b.guests.join(", ")}</span>}
+      </>
+    ),
+    status: <><Chip tone={b.status === "accepted" ? "ok" : b.status === "cancelled" || b.status === "rejected" ? "no" : "pending"}>{b.status}</Chip>{b.cancellationReason && <span className="mt-1 block text-sm text-app-muted">{b.cancellationReason}</span>}</>,
+  });
   return (
     <Card title="Bookings" subtitle="Who has booked an appointment">
       <div role="group" aria-label="Which bookings" className="flex flex-wrap gap-2 px-4 py-3">
@@ -550,23 +723,24 @@ export function AdminBookingsTable({ business }: { business?: string }) {
       {bookings.isError ? <div className="p-4"><InlineError message={messageOf(bookings.error)} onRetry={() => void bookings.refetch()} /></div>
         : bookings.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading bookings…</p>
         : !bookings.data.bookings.length ? <div className="p-4"><EmptySlot icon="calendar">Nothing here.</EmptySlot></div>
+        : narrow ? <ul role="list" aria-label="Bookings">{bookings.data.bookings.map((b) => { const c = cells(b); return <li key={b.uid} className={stackedRow}><div className="min-w-0">{c.name}</div><p className="text-sm">{c.when}</p><div className="min-w-0 text-sm">{c.who}</div><div>{c.status}</div></li>; })}</ul>
         : (
-          <div role="region" aria-label="Bookings" tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent">
-            <table className="w-full min-w-[44rem] text-left text-[15px]">
+          <div role="region" aria-label="Bookings" tabIndex={0} className={region}>
+            <table className="w-full min-w-[38rem] text-left text-[15px]">
               <caption className="sr-only">Bookings</caption>
               <thead><tr className="border-b border-app-rule">{["Appointment", "When", "Who", "Status"].map((h) => <th key={h} scope="col" className="twc-eyebrow px-4 py-3.5 whitespace-nowrap">{h}</th>)}</tr></thead>
               <tbody>
-                {bookings.data.bookings.map((b) => (
-                  <tr key={b.uid} className="border-b border-app-rule align-top last:border-0">
-                    <th scope="row" className="px-4 py-3 font-normal"><span className="font-display text-lg">{b.title}</span>{b.location && <span className="block text-sm break-words text-app-muted">{b.location}</span>}</th>
-                    <td className="px-4 py-3 text-sm">{formatRange(b.start, b.end, b.attendees[0]?.timeZone || "America/New_York", "en-US")}</td>
-                    <td className="px-4 py-3 text-sm">
-                      {b.attendees.map((a) => <span key={a.email} className="block">{a.name} · <a className={linkClass} href={`mailto:${encodeURIComponent(a.email)}`}>{a.email}</a>{a.notes ? <span className="block text-app-muted">{a.notes}</span> : null}</span>)}
-                      {b.guests.length > 0 && <span className="block text-app-muted">Guests: {b.guests.join(", ")}</span>}
-                    </td>
-                    <td className="px-4 py-3"><Chip tone={b.status === "accepted" ? "ok" : b.status === "cancelled" || b.status === "rejected" ? "no" : "pending"}>{b.status}</Chip>{b.cancellationReason && <span className="mt-1 block text-sm text-app-muted">{b.cancellationReason}</span>}</td>
-                  </tr>
-                ))}
+                {bookings.data.bookings.map((b) => {
+                  const c = cells(b);
+                  return (
+                    <tr key={b.uid} className="border-b border-app-rule align-top last:border-0">
+                      <th scope="row" className="px-4 py-3 font-normal">{c.name}</th>
+                      <td className="px-4 py-3 text-sm">{c.when}</td>
+                      <td className="px-4 py-3 text-sm">{c.who}</td>
+                      <td className="px-4 py-3">{c.status}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -628,7 +802,7 @@ function EventTypesCard({ business }: { business?: string }) {
         : (
           <ul>
             {types.data.map((t) => (
-              <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-3 last:border-0">
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-3 last:border-0 max-lg:flex-col max-lg:items-start">
                 <span className="min-w-0"><span className="font-display text-lg">{t.title}</span> <span className="text-sm text-app-muted">/book/{t.slug} · {t.lengthInMinutes} min{t.seatsPerSlot ? ` · ${t.seatsPerSlot} seats` : ""}</span></span>
                 <span className="flex items-center gap-2">{t.fields.some((f) => f.type === "number" && f.required) && <Chip tone="no">Required number field can’t be booked</Chip>}{t.hidden && <Chip>Hidden</Chip>}<button type="button" className={secondaryButton} aria-label={`Edit ${t.title}`} onClick={() => setEditing(t)}>Edit</button></span>
               </li>

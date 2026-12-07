@@ -30,12 +30,12 @@ describe("NotFound", () => {
     expect(quick.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Events", "/events"], ["Join", "/join"], ["Sign in", "/account"]]);
   });
 
-  it("under /events says the same line for every address, so it tells nobody which events exist", () => {
-    for (const path of ["/events/inner-circle", "/events/never-existed"]) {
+  it("under /events says the same line for every address, so it tells nobody which events exist; signing in comes back to it (A-51)", () => {
+    for (const path of ["/events/inner-circle", "/events/never-existed?business=rosa-studio"]) {
       window.history.replaceState(null, "", path);
       try {
         renderWithQueries(<NotFound />);
-        expect(screen.getByRole("link", { name: "log in to see it" }).getAttribute("href")).toBe("/auth");
+        expect(screen.getByRole("link", { name: "log in to see it" }).getAttribute("href")).toBe(`/auth?next=${encodeURIComponent(path)}`);
       } finally {
         window.history.replaceState(null, "", "/");
         cleanup();
@@ -47,7 +47,7 @@ describe("NotFound", () => {
 });
 
 describe("on an address that needs no PIN", () => {
-  it.each(["/f/nope", "/f/a/b/c", "/review"])("%s: the header links nowhere, so a visitor can't browse past the PIN", (path) => {
+  it.each(["/f/nope", "/f/a/b/c", "/review", "/Review", "/F/nope", "/REVIEW/"])("%s: the header links nowhere, so a visitor can't browse past the PIN", (path) => {
     window.history.replaceState(null, "", path);
     try {
       const { container } = renderWithQueries(<NotFound />);

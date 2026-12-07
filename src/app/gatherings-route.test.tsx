@@ -13,6 +13,9 @@ import { fake } from "@/test/fake-fns";
 import { Route, type EventsLoad } from "@/routes/events";
 import { parseGatheringsSearch, type GatheringsSearch } from "@/features/cal/event-state";
 import type { CalEvent, EventList } from "@/features/cal/types";
+import { rememberSiteUrl } from "@/app/site-url";
+
+afterEach(() => rememberSiteUrl(undefined)); // the origin the router hands a page (APP_URL), set per test
 
 const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
 const event = (uid: string, title: string, over: Partial<CalEvent> = {}): CalEvent => ({
@@ -50,7 +53,7 @@ const monthOf = (iso: string) => new Date(iso).toLocaleDateString("en-US", { mon
 
 describe("/events", () => {
   it("is indexable, and marks up listed gatherings as Events, escaped", () => {
-    vi.stubEnv("VITE_SITE_URL", "https://example.com");
+    rememberSiteUrl("https://example.com");
     const list = head(listLoad([event("e1", "Book club </script>")]));
     const calendar = head({ month: "2027-03", months: { "2027-03": page([event("c1", "Coffee")]) } });
     vi.unstubAllEnvs();
@@ -61,15 +64,16 @@ describe("/events", () => {
     expect(JSON.parse(calendar.scripts[0].children)["@graph"][1]).toMatchObject({ name: "Coffee" });
   });
 
-  it("offers the club's public calendar to subscribe to, in Google or any app that takes webcal", () => {
+  it("offers our own public feed to subscribe to, in Google or any app that takes webcal (audit A-33)", () => {
+    rememberSiteUrl("https://example.com");
     loaderData = listLoad([event("e1", "Supper club")]);
     renderPage();
     const section = screen.getByRole("region", { name: "Subscribe to our calendar" });
-    // The share link exactly as Google gave it, and a public feed of the same calendar.
+    // The site's own /calendar.ics, which the server builds from Cal's listed events, never a hand-kept Google calendar.
+    const site = "https://example.com";
     expect(within(section).getByRole("link", { name: /Google Calendar/ }).getAttribute("href"))
-      .toBe("https://calendar.google.com/calendar/u/0?cid=ZjgzZTgzYWZiNzUzM2FiYzYzODQxZGMwZWMzYTM1YmVjOWE3ZWU4YTk1MThiYmIwMWU3MTc1ZmUxNTE2OTc4OEBncm91cC5jYWxlbmRhci5nb29nbGUuY29t");
-    expect(within(section).getByRole("link", { name: "Apple or Outlook" }).getAttribute("href"))
-      .toBe("webcal://calendar.google.com/calendar/ical/f83e83afb7533abc63841dc0ec3a35bec9a7ee8a9518bbb01e7175fe15169788%40group.calendar.google.com/public/basic.ics");
+      .toBe(`https://calendar.google.com/calendar/render?cid=${encodeURIComponent(`${site.replace(/^https?:/, "webcal:")}/calendar.ics`)}`);
+    expect(within(section).getByRole("link", { name: "Apple or Outlook" }).getAttribute("href")).toBe(`${site.replace(/^https?:/, "webcal:")}/calendar.ics`);
   });
 
   it("opens on the program: its h1 names it, the first event comes before the experience tiles, with no client fetch", () => {
@@ -87,6 +91,27 @@ describe("/events", () => {
     expect(row.compareDocumentPosition(tiles) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(fake.calls).toEqual([]);
     expectNoSkippedHeadings();
+  });
+
+  it("names a month only when every upcoming event is in it; a list that runs on is Upcoming events, with its span", () => {
+    const [jan, feb, mar] = ["2099-01-10T17:00:00.000Z", "2099-02-10T17:00:00.000Z", "2099-03-10T17:00:00.000Z"];
+    const at = (uid: string, startTime: string) => event(uid, uid, { startTime, endTime: startTime });
+    loaderData = listLoad([at("a", jan), at("b", jan)]);
+    const one = renderPage();
+    expect(h1().textContent).toBe("Program, January");
+    expect(headMeta()).toContain("January 2099");
+    one.unmount();
+    loaderData = listLoad([at("a", jan), at("b", feb), at("c", mar)]);
+    const many = renderPage();
+    expect(h1().textContent).toBe("Upcoming events");
+    expect(headMeta()).toContain("January 2099 to March 2099");
+    expect(headMeta()).not.toContain("Month");
+    many.unmount();
+    // Two of fourteen loaded, both in January: the other twelve may not be, so no month is claimed.
+    loaderData = listLoad([at("a", jan), at("b", jan)], 14);
+    renderPage();
+    expect(h1().textContent).toBe("Upcoming events");
+    expect(headMeta()).toContain("From January 2099");
   });
 
   it("keeps the filters in the URL and drops defaults; the view toggle reads List / Calendar", () => {
@@ -188,5 +213,65 @@ describe("/events?view=calendar", () => {
     expect(within(document.querySelector<HTMLElement>('[data-day="2027-04-02"]')!).getByRole("link", { name: /April coffee/ })).toBeTruthy();
     expect(fake.calls).toEqual([]);
     expectNoSkippedHeadings();
+  });
+
+  const load = Route.options.loader as (c: unknown) => Promise<EventsLoad>;
+  const emptyMonths = (month: string) => Object.fromEntries([-1, 0, 1].map((by) => {
+    const d = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1 + by, 1));
+    return [d.toISOString().slice(0, 7), page([])];
+  }));
+
+  it("the loader asks what comes after an empty month, under the address's filters, and not after a month with events", async () => {
+    fake.results = [page([march]), page([]), page([]), page([]), page([april])];
+    const data = await load({ context: { queryClient: new QueryClient() }, deps: { view: "calendar", month: "2027-01", category: "Coffee" } });
+    expect(fake.calls.at(-1)).toEqual(["calEventsFn", { category: "Coffee", q: undefined, business: undefined, tab: "all", after: "2027-01", take: 1 }]);
+    expect(data.after?.events.map((e) => e.uid)).toEqual(["a1"]);
+    fake.reset();
+    fake.results = [page([march]), page([]), page([march]), page([])];
+    const busy = await load({ context: { queryClient: new QueryClient() }, deps: { view: "calendar", month: "2027-03" } });
+    expect(fake.calls).toHaveLength(4);
+    expect(busy.after).toBeUndefined();
+  });
+
+  it("an empty month offers the month of the next event after it, from the server's HTML", () => {
+    search = { view: "calendar", month: "2027-01" };
+    loaderData = { next: page([march]), month: "2027-01", months: emptyMonths("2027-01"), after: page([march]) };
+    renderPage();
+    const note = screen.getByRole("status");
+    expect(note.querySelector("p")!.textContent).toBe("No events in January 2027.");
+    fireEvent.click(within(note).getByRole("button", { name: "Next event: March 2027" }));
+    expect(lastSearch()).toEqual({ view: "calendar", month: "2027-03" });
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("an empty month after the last event says so with no link, never back to the next upcoming event", () => {
+    search = { view: "calendar", month: "2027-06" };
+    loaderData = { next: page([march]), month: "2027-06", months: emptyMonths("2027-06"), after: page([]) };
+    renderPage();
+    const note = screen.getByRole("status");
+    expect(note.textContent).toBe("No events in June 2027, and none announced after it yet.");
+    expect(within(note).queryByRole("button")).toBeNull();
+  });
+
+  it("under a search or category the question keeps them; without the loader's answer the page asks once", async () => {
+    search = { view: "calendar", month: "2027-01", category: "Coffee", q: "walk" };
+    loaderData = { next: page([march]), month: "2027-01", months: {} };
+    fake.results = [page([]), page([]), page([])];
+    renderPage();
+    await settle();
+    fake.results = [page([april])];
+    await settle();
+    expect(fake.calls.filter((c) => (c[1] as { after?: string }).after)).toEqual([["calEventsFn", { category: "Coffee", q: "walk", business: undefined, tab: "all", after: "2027-01", take: 1 }]]);
+  });
+
+  it("colours the chips and the legend from the page's whole category list", () => {
+    search = { view: "calendar" };
+    const all = { ...page([march]), categories: ["Book club", "Coffee", "Supper", "Walk"] };
+    loaderData = { next: page([march]), month: "2027-03", months: { "2027-02": page([]), "2027-03": all, "2027-04": page([april]) } };
+    renderPage();
+    // Supper is the second unknown of the four (Book club, Supper, Walk), whatever this month shows.
+    expect(within(document.querySelector<HTMLElement>('[data-day="2027-03-10"]')!).getByRole("link").className).toContain("twc-kind--9");
+    const legend = screen.getByRole("list", { name: "Categories" });
+    expect([...legend.querySelectorAll("li")].map((li) => [li.textContent, li.querySelector(".twc-e")!.className])).toEqual([["Supper", "twc-e twc-kind twc-kind--9"]]);
   });
 });

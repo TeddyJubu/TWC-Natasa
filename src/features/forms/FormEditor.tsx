@@ -1,15 +1,17 @@
 // The sheet on a custom form's Questions tab: the form as visitors see it, in an ink frame, with every word edited in place —
 // title, intro, questions (choices as the pills visitors tap) and the thank-you. Keys and choice values are made in
-// form-draft.ts and never shown; the link, open/closed and the closed message live on the Settings tab, so saving the
-// sheet can never undo them. Writes go through saveAdminForm → saveForm / checkQuestions.
+// form-draft.ts and never shown; the link, open/closed and the closed message live on the Settings tab, and a save
+// sends only the sheet's own words, so it can never undo them. Writes go through saveAdminForm → saveForm / checkQuestions.
 import * as React from "react";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { askConfirm } from "@/app/layout/confirm";
+import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { cn, SelectControl } from "@/index";
 import { primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import type { QuestionType } from "./schema";
 import { blankQuestion, NEEDS_CHOICES, sameQuestions, type DraftQuestion, type QuestionsDraft } from "./form-draft";
+import { SHEET_CHANGED } from "./patch";
 
 /** Question types in the words a visitor would use, grouped as in the picker. */
 const TYPE_GROUPS: [group: string, types: [QuestionType, string][]][] = [
@@ -45,22 +47,23 @@ function CompactSwitch({ label, ...control }: { label: string } & Omit<React.Com
   );
 }
 
-export function QuestionsEditor({ idPrefix, initial, busy, error, saved, onSave }: {
-  idPrefix: string; initial: QuestionsDraft; busy?: boolean; error?: string | null; saved?: boolean; onSave: (draft: QuestionsDraft) => void;
+/**
+ * `changed`: the stored words moved on while this draft was open; Save gives way to `onLoadLatest`, which drops the
+ * draft. `onDirty` tells the page whether there are unsaved words, so it knows when the sheet may follow a refetch.
+ */
+export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed, onSave, onDirty, onLoadLatest }: {
+  idPrefix: string; initial: QuestionsDraft; busy?: boolean; error?: string | null; saved?: boolean; changed?: boolean;
+  onSave: (draft: QuestionsDraft) => void; onDirty?: (dirty: boolean) => void; onLoadLatest?: () => void;
 }) {
   const [values, setValues] = React.useState(initial);
   const [focusField, setFocusField] = React.useState<string | null>(null);
   const dirty = !sameQuestions(values, initial);
+  React.useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
   const id = (field: string) => `${idPrefix}-${field}`;
   const qs = values.questions;
 
-  // Leaving the page with unsaved words asks first (the browser's own prompt).
-  React.useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  // Leaving the page with unsaved words asks first: another page in the shell's dialog, the tab in the browser's.
+  useUnsavedGuard(dirty, "this form’s name, intro, questions and thank-you");
 
   // A newly added question or choice gets focus.
   React.useEffect(() => {
@@ -97,7 +100,7 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, onSave 
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy || !dirty) return;
+    if (busy || !dirty || changed) return;
     onSave(values);
   }
   // Enter in a one-line box never saves the live form by accident; only the Save button does.
@@ -206,12 +209,18 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, onSave 
       </div>
 
       <div className="sticky bottom-0 z-10 mt-5 flex flex-wrap items-center justify-between gap-3 bg-app p-2.5 shadow-[0_0_0_1.5px_var(--color-ink),6px_6px_0_var(--color-ink)] sm:p-3.5">
-        {error
-          ? <p role="alert" className="px-1.5 text-sm text-danger">{error}</p>
+        {changed || error
+          ? <p role="alert" className="max-w-[70ch] px-1.5 text-sm text-danger">{changed ? SHEET_CHANGED : error}</p>
           : <p role="status" className="px-1.5 text-sm text-app-muted">{dirty ? "Unsaved changes" : saved ? "Saved. Visitors see this version now." : "No unsaved changes"}</p>}
         <div className="flex flex-wrap gap-2.5">
-          {dirty && <button type="button" className={secondaryButton} disabled={busy} onClick={() => setValues(initial)}>Discard changes</button>}
-          <button type="submit" className={primaryButton} disabled={busy || !dirty}>Save changes</button>
+          {changed
+            ? <button type="button" className={primaryButton} disabled={busy} onClick={onLoadLatest}>Load the latest version</button>
+            : (
+              <>
+                {dirty && <button type="button" className={secondaryButton} disabled={busy} onClick={() => setValues(initial)}>Discard changes</button>}
+                <button type="submit" className={primaryButton} disabled={busy || !dirty}>Save changes</button>
+              </>
+            )}
         </div>
       </div>
     </form>

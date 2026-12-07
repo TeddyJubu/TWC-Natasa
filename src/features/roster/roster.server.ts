@@ -4,12 +4,15 @@
 // Who sees it (owner's decision, 2026-12-01): approved members and admins only; the preview's SITE_PIN opens no member.
 // Anyone else gets only the names of the founder and the leads who agreed to be named (`consent` in roster.json, a list
 // of full names; nobody by default). A photo is a 404 for anyone but a member or admin.
+// Each entry follows the member it names (owner's answer to question 29, audit A-30): it carries her account's `email`,
+// and shows only while that account is an approved member listed in the directory. Declined, unlisted, deleted or
+// never keyed, she is off every chart, card and seat, and her photo is a 404, with no edit to the file.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Ctx } from "@/server/context.server";
 import { dataDir, type DB } from "@/server/db";
 import { isAdmin, isMember, type Actor } from "@/server/guard";
-import { notFound, notModified } from "@/server/media";
+import { imageResponse, notFound, notModified } from "@/server/media";
 
 export type Constellation = "NB" | "WQ" | "SB" | "UP" | "DT";
 export type RosterMember = {
@@ -26,7 +29,7 @@ export type RosterMember = {
 };
 export type Roster = { members: RosterMember[]; /** Who leads each constellation, by name; "" for a taken seat whose holder hasn't agreed to be named to this viewer. */ leads: Partial<Record<Constellation, string>> };
 
-type Stored = { consent?: unknown; leads?: Roster["leads"]; members?: (Omit<RosterMember, "photo"> & { file: string })[] };
+type Stored = { consent?: unknown; leads?: Roster["leads"]; members?: (Omit<RosterMember, "photo"> & { file: string; email?: unknown })[] };
 const FILE = /^[a-z0-9-]+\.webp$/;
 const dir = () => join(dataDir(), "roster");
 
@@ -38,19 +41,37 @@ function stored(): Stored {
   }
 }
 
-export function readRoster(s = stored()): Roster {
-  const members = (s.members ?? []).filter((m) => FILE.test(m.file)).map(({ file, ...m }) => ({ ...m, photo: `/media/roster/${file}` }));
-  return { members, leads: s.leads ?? {} };
+/** The addresses of approved members listed in the directory, lower case: the only entries the roster shows. */
+function listedEmails(db: DB): Set<string> {
+  return new Set((db.prepare(`select lower(u.email) as email from "user" u join profiles p on p.id = u.id
+    where p.status = 'approved' and p.directory_visible = 1`).all() as { email: string }[]).map((r) => r.email));
+}
+
+/** The file's entries that follow a listed member, and the leads among them. A lead is named by name, so she is named
+ *  only while no entry left out carries that name: a listed namesake never names a lead who switched off. Otherwise
+ *  her seat is only taken (""). */
+function shown(db: DB, s: Stored): { entries: NonNullable<Stored["members"]>; leads: Roster["leads"] } {
+  const listed = listedEmails(db);
+  const all = s.members ?? [];
+  const entries = all.filter((m) => FILE.test(m.file) && typeof m.email === "string" && listed.has(m.email.trim().toLowerCase()));
+  const names = new Set(entries.map((m) => m.name));
+  const hidden = new Set(all.filter((m) => !entries.includes(m)).map((m) => m.name));
+  return { entries, leads: Object.fromEntries(Object.entries(s.leads ?? {}).map(([con, name]) => [con, name && names.has(name) && !hidden.has(name) ? name : ""])) };
+}
+
+export function readRoster(db: DB, s = stored()): Roster {
+  const { entries, leads } = shown(db, s);
+  return { members: entries.map(({ file, email: _email, ...m }) => ({ ...m, photo: `/media/roster/${file}` })), leads };
 }
 
 /** Approved members and admins only, behind the PIN or not. */
 export function canSeeRoster(db: DB, actor: Actor): boolean {
-  return isMember(db, actor?.id) || isAdmin(db, actor?.id);
+  return isMember(db, actor?.id) || isAdmin(db, actor);
 }
 
 export function roster({ db, actor }: Ctx): Roster {
   const s = stored();
-  const { members, leads } = readRoster(s);
+  const { members, leads } = readRoster(db, s);
   if (canSeeRoster(db, actor)) return { members, leads };
   const agreed = new Set<unknown>(Array.isArray(s.consent) ? s.consent : []);
   return {
@@ -59,15 +80,25 @@ export function roster({ db, actor }: Ctx): Roster {
   };
 }
 
-/** `/media/roster/<file>`: a photo roster.json names, to a viewer who may see the roster; anything else a 404. */
+/**
+ * `/media/roster/<file>`: a photo roster.json names, to a viewer who may see the roster; anything else a 404. Served as
+ * `/media` serves an upload (`imageResponse`): its type read from its first bytes, never its name, with `nosniff`, so a
+ * file that is no PNG, JPEG or WebP is a 404 too, and streamed.
+ */
 export function serveRosterPhoto(db: DB, actor: Actor, pathname: string, headers?: Headers): Response {
   const name = pathname.slice("/media/roster/".length);
-  if (!FILE.test(name) || !canSeeRoster(db, actor) || !(stored().members ?? []).some((m) => m.file === name)) return notFound();
+  if (!FILE.test(name) || !canSeeRoster(db, actor) || !shown(db, stored()).entries.some((m) => m.file === name)) return notFound();
   const file = join(dir(), name);
   let stat;
   try { stat = statSync(file); } catch { return notFound(); }
   const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
-  const base = { "Cache-Control": "private, max-age=3600", ETag: etag, "Last-Modified": stat.mtime.toUTCString() };
-  if (headers && notModified(headers, etag, stat.mtimeMs)) return new Response(null, { status: 304, headers: base });
-  return new Response(readFileSync(file), { headers: { ...base, "Content-Type": "image/webp" } });
+  const base = { "Cache-Control": "private, no-cache", ETag: etag, "Last-Modified": stat.mtime.toUTCString() };
+  // Its bytes first: a file that is no image is a 404 on a revalidation too, never a 304 that keeps an older copy.
+  const image = imageResponse(file, stat, base);
+  if (!image) return notFound();
+  if (headers && notModified(headers, etag, stat.mtimeMs)) {
+    void image.body?.cancel();
+    return new Response(null, { status: 304, headers: base });
+  }
+  return image;
 }

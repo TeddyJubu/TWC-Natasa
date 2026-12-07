@@ -1,0 +1,226 @@
+// erasePerson (audit A-22, task M-8a): every store in the app that holds a person, seeded for her and for someone
+// else, then scanned column by column. A table the schema gains must be put in one of the lists below, so a new
+// store of people can't be missed.
+import { createHash } from "node:crypto";
+import { beforeEach, describe, expect, it } from "vitest";
+import { openDb, type DB } from "./db";
+import { erasePerson } from "./erase-person";
+import { runOutbox } from "./outbox";
+
+/** Tables erasePerson empties of her: each is seeded with a row of hers below, and none is left after. */
+const ERASED = [
+  "user", "account", "session", "verification", "twoFactor", "user_roles", "profiles", "calendar_feeds",
+  "applications", "admin_notes", "logged_actions", "logged_action_events", "legacy_members", "spotlight_answers",
+  "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
+  "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
+  "newsletter_subscribers",
+];
+/** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
+const KEPT: Record<string, string> = {
+  admin_actions: "the admins' record, ids only (A-67)",
+  audit_log: "the admins' record, ids only (A-67)",
+  failed_attempts: "hashes, never the address, gone with their window",
+};
+/** Tables that hold no member: settings, content, admins' own rows. */
+const NO_PERSON = [
+  "catalogue_seq", "custom_form_old_slugs", "custom_forms", "event_settings", "event_spot_alerts", "events",
+  "neighborhoods", "schema_migrations", "form_copy", "forms_state", "eve_proposals", "eve_sessions", "eve_usage",
+];
+
+const ROSA = "00000000-0000-4000-8000-000000000001";
+const LENA = "00000000-0000-4000-8000-000000000002";
+const AT = "2026-01-01T00:00:00.000Z";
+const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+let db: DB;
+
+/** Every value that is hers (ids of what she made, her imported record's old id), filled in by seed(). */
+type Marks = Set<string>;
+
+const one = <T,>(sql: string, ...args: (string | number | null)[]) => db.prepare(sql).get(...args) as T;
+const run = (sql: string, ...args: (string | number | null)[]) => void db.prepare(sql).run(...args);
+const marker = (marks: Marks) => (row: { id: string | number }) => (marks.add(String(row.id)), row.id);
+
+/** What her address alone holds, with or without an account: what she sent and what was sent to her. */
+function seedAddress(email: string, legacy: string): Marks {
+  const marks: Marks = new Set([email, legacy]);
+  const mark = marker(marks);
+  // Sent signed out, under her address in another case.
+  const byEmail = mark(one(`insert into applications (email, full_name) values (?, 'N') returning id`, email.toUpperCase()));
+  run(`insert into admin_notes (application_id, body) values (?, 'note')`, byEmail);
+  run(`insert into legacy_members (legacy_id, email, full_name) values (?, ?, 'N')`, legacy, email);
+  run(`insert into spotlight_answers (legacy_id, legacy_member_id, full_name, answers) values (?, ?, 'N', '{}')`, `sa-${legacy}`, legacy);
+  run(`insert into event_waitlist (event_uid, email, name) values ('uid-1', ?, 'N')`, email);
+  run(`insert into guest_rsvp_links (event_uid, email, token_hash, created_at, expires_at) values ('uid-1', ?, ?, ?, ?)`, email, hash(`g-${email}`), AT, AT);
+  run(`insert into inbox_messages (kind, name, email, topic, message) values ('contact', 'N', ?, 'Press', 'hello')`, email);
+  const form = one<{ id: string }>(`select id from custom_forms limit 1`).id;
+  run(`insert into custom_form_responses (form_id, form_version, answers, email) values (?, 1, '{}', ?)`, form, email);
+  // Her address only in a later email question: the lookup email stays empty.
+  mark(one(`insert into custom_form_responses (form_id, form_version, answers) values (?, 1, json_object('q1', 'hi', 'q2', ?)) returning id`, form, ` ${email.toUpperCase()}`));
+  run(`insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, ?, ?)`, email, AT, AT, AT);
+  run(`insert into newsletter_subscribers (email, source, consent) values (?, 'website', 1)`, email);
+  return marks;
+}
+
+function seed(id: string, email: string, legacy: string): Marks {
+  const marks: Marks = new Set([id, ...seedAddress(email, legacy)]);
+  const mark = marker(marks);
+
+  run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, email, AT, AT);
+  run(`insert into account (id, accountId, providerId, userId, createdAt, updatedAt) values (?, ?, 'credential', ?, ?, ?)`, `acc-${id}`, id, id, AT, AT);
+  run(`insert into session (id, expiresAt, token, createdAt, updatedAt, userId) values (?, ?, ?, ?, ?, ?)`, `ses-${id}`, AT, `tok-${id}`, AT, AT, id);
+  run(`insert into verification (id, identifier, value, expiresAt, createdAt, updatedAt) values (?, ?, ?, ?, ?, ?)`, `ver-${id}`, `reset-password:${id}`, id, AT, AT, AT);
+  run(`insert into twoFactor (id, secret, backupCodes, userId) values (?, 's', 'b', ?)`, `tf-${id}`, id);
+  run(`insert or ignore into user_roles (user_id, role) values (?, 'member')`, id);
+  run(`update profiles set status = 'approved' where id = ?`, id);
+  run(`insert into calendar_feeds (user_id, token_hash) values (?, ?)`, id, hash(`feed-${id}`));
+
+  // One from her account under an old address.
+  mark(one(`insert into applications (email, full_name, user_id) values (?, 'N', ?) returning id`, `old.${email}`, id));
+  const action = mark(one(`insert into logged_actions (member_id, kind, action_date) values (?, 'call', '2026-01-02') returning id`, id));
+  run(`insert into logged_action_events (action_id, event, kind, action_date) values (?, 'created', 'call', '2026-01-02')`, action);
+
+  const event = one<{ id: string }>(`select id from events limit 1`).id;
+  run(`insert into event_rsvps (user_id, event_id) values (?, ?)`, id, event);
+  run(`insert into headshot_bookings (user_id, preferred_date, preferred_time) values (?, '2026-02-01', 'morning')`, id);
+  const link = mark(one(`insert into member_links (member_id, purpose, token_hash, expires_at) values (?, 'review', ?, ?) returning id`, id, hash(`l-${id}`), AT));
+  run(`insert into member_reviews (link_id, member_id, answers) values (?, ?, '{}')`, link, id);
+  const post = mark(one(`insert into feed_posts (id, author_id, kind, body) values (?, ?, 'update', 'hello') returning id`, `post-${id}`, id));
+  run(`insert into feed_loves (post_id, member_id) values (?, ?)`, post, id);
+  run(`insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, 'hi')`, `reply-${id}`, post, id);
+  run(`insert into admin_actions (action, member_id) values ('approved', ?)`, id);
+  return marks;
+}
+
+const tables = () => (db.prepare("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'").all() as { name: string }[]).map((t) => t.name);
+const columns = (table: string) => (db.prepare(`select name from pragma_table_info(?)`).all(table) as { name: string }[]).map((c) => c.name);
+
+/** The tables holding a value of hers in any column (compared trimmed and in lower case), with the row count. */
+function holding(marks: Marks): Record<string, number> {
+  const found: Record<string, number> = {};
+  const values = JSON.stringify([...marks].map((m) => m.trim().toLowerCase()));
+  for (const table of tables()) {
+    const where = columns(table).map((c) => `lower(trim(cast("${c}" as text))) in (select value from json_each(:values))`).join(" or ");
+    const { n } = db.prepare(`select count(*) as n from "${table}" where ${where}`).get({ values }) as { n: number };
+    if (n) found[table] = n;
+  }
+  return found;
+}
+
+/** The outbox's queued Beehiiv deletion done (M-8b): until then her claim and that row hold her address. */
+const finish = () => runOutbox(db, { send: async () => ({ sent: true }), subscribe: async () => ({ sent: true }), unsubscribe: async () => ({ sent: true }), production: true });
+
+beforeEach(() => {
+  db = openDb(":memory:");
+  db.prepare(`insert into events (title, location, neighborhood, starts_at) values ('E', 'L', (select name from neighborhoods limit 1), ?)`).run(AT);
+  db.prepare(`insert into custom_forms (id, slug, name, questions) values ('form0001', 'salon', 'F', '[]')`).run();
+});
+
+describe("erasePerson", () => {
+  it("every table is listed as erased, kept or holding no member", () => {
+    const listed = new Set([...ERASED, ...Object.keys(KEPT), ...NO_PERSON]);
+    expect(tables().filter((t) => !listed.has(t)).sort()).toEqual([]);
+    expect([...listed].filter((t) => !tables().includes(t)).sort()).toEqual([]);
+  });
+
+  it("leaves her in no table but the kept ones once Beehiiv has deleted her, and leaves everyone else as she was", async () => {
+    const rosa = seed(ROSA, "rosa@x.test", "old-rosa");
+    const lena = seed(LENA, "lena@x.test", "old-lena");
+    const before = holding(rosa);
+    // The seed reaches every erased table, so the scan below proves something for each.
+    expect(ERASED.filter((t) => !before[t]).sort()).toEqual([]);
+    const others = holding(lena);
+
+    erasePerson(db, { userId: ROSA, email: " Rosa@X.test " });
+    // Until Beehiiv answers, the queued deletion is all that holds her address.
+    expect(Object.keys(holding(rosa)).filter((t) => !(t in KEPT)).sort()).toEqual(["outbox"]);
+    const lenaMail = () => db.prepare("select * from outbox where recipient = 'lena@x.test' order by id").all();
+    const lenaBefore = lenaMail();
+    await finish();
+    expect(lenaMail()).toEqual(lenaBefore);
+
+    const after = holding(rosa);
+    expect(Object.keys(after).filter((t) => !(t in KEPT)).sort()).toEqual([]);
+    expect(holding(lena)).toEqual(others);
+    expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
+  });
+
+  it("by address alone, with no account, erases what her address holds and leaves every account alone", async () => {
+    const lena = seed(LENA, "lena@x.test", "old-lena");
+    const others = holding(lena);
+    const rosa = seedAddress("rosa@x.test", "old-rosa");
+    expect(Object.keys(holding(rosa)).sort()).toEqual([
+      "admin_notes", "applications", "custom_form_responses", "event_waitlist", "guest_rsvp_links", "inbox_messages",
+      "legacy_members", "newsletter_subscribers", "outbox", "spotlight_answers",
+    ]);
+    erasePerson(db, { userId: null, email: "Rosa@x.test" });
+    await finish();
+    expect(holding(rosa)).toEqual({});
+    expect(holding(lena)).toEqual(others);
+  });
+
+  it("drops her newsletter claim at once, with an opt-in queued or in flight, and queues the deletion at Beehiiv (M-8b)", () => {
+    const queued = (email: string, status: string) => {
+      run(`insert into newsletter_subscribers (email, source, consent) values (?, 'website', 1)`, email);
+      run(`insert into outbox (kind, recipient, subject, body, status, next_at, claimed_at, created_at, updated_at)
+        values ('newsletter', ?, 's', '{}', ?, 0, ?, 0, 0)`, email, status, status === "posting" ? 0 : null);
+    };
+    queued("rosa@x.test", "queued");
+    queued("lena@x.test", "posting");
+    erasePerson(db, { userId: null, email: "rosa@x.test" });
+    erasePerson(db, { userId: null, email: "lena@x.test" });
+    expect(db.prepare("select email from newsletter_subscribers").all()).toEqual([]);
+    expect(db.prepare("select kind, recipient from outbox order by recipient").all().map((r) => ({ ...r }))).toEqual([
+      { kind: "unsubscribe", recipient: "lena@x.test" }, { kind: "unsubscribe", recipient: "rosa@x.test" },
+    ]);
+  });
+
+  it("drops her decision emails written to her application's address, not her sign-in one (M-7b)", () => {
+    const mail = (to: string, topic: string) =>
+      run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 0, 0, 0)`, to, topic);
+    for (const [id, email] of [[ROSA, "rosa@x.test"], [LENA, "lena@x.test"]]) {
+      run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, email, AT, AT);
+    }
+    const rosas = one<{ id: string }>(`insert into applications (email, full_name, user_id) values ('rosa.work@x.test', 'N', ?) returning id`, ROSA).id;
+    const lenas = one<{ id: string }>(`insert into applications (email, full_name, user_id) values ('lena.work@x.test', 'N', ?) returning id`, LENA).id;
+    mail("rosa.work@x.test", `welcome:${rosas}`);
+    mail("rosa.work@x.test", `decline:application:${rosas}`);
+    mail("rosa.work@x.test", `decline:member:${ROSA}`);
+    mail("lena.work@x.test", `welcome:${lenas}`);
+    mail("lena.work@x.test", `decline:member:${LENA}`);
+    erasePerson(db, { userId: ROSA, email: "rosa@x.test" });
+    expect(db.prepare("select topic from outbox order by topic").all().map((r) => ({ ...r })))
+      .toEqual([{ topic: `decline:member:${LENA}` }, { topic: `welcome:${lenas}` }]);
+  });
+
+  it("leaves another respondent's form answer that mentions her address", () => {
+    seedAddress("rosa@x.test", "old-rosa");
+    run(`insert into custom_form_responses (form_id, form_version, answers, email) values ('form0001', 1, json_object('referral', 'rosa@x.test'), 'lena@x.test')`);
+    erasePerson(db, { userId: null, email: "rosa@x.test" });
+    expect(db.prepare("select email from custom_form_responses").all().map((r) => ({ ...r }))).toEqual([{ email: "lena@x.test" }]);
+  });
+
+  it("never erases an admin, by id or by address, and changes nothing when it refuses", () => {
+    const rosa = seed(ROSA, "rosa@x.test", "old-rosa");
+    run("insert into user_roles (user_id, role) values (?, 'admin')", ROSA);
+    const before = holding(rosa);
+    expect(() => erasePerson(db, { userId: ROSA, email: "rosa@x.test" })).toThrow(/admin/);
+    expect(() => erasePerson(db, { userId: null, email: "rosa@x.test" })).toThrow(/admin/);
+    expect(holding(rosa)).toEqual(before);
+  });
+
+  it("by address alone, an account with her address is hers and goes too", async () => {
+    const rosa = seed(ROSA, "rosa@x.test", "old-rosa");
+    seed(LENA, "lena@x.test", "old-lena");
+    erasePerson(db, { userId: null, email: "rosa@x.test" });
+    await finish();
+    expect(Object.keys(holding(rosa)).filter((t) => !(t in KEPT))).toEqual([]);
+  });
+
+  it("is one transaction: a failure part way leaves everything where it was", () => {
+    const rosa = seed(ROSA, "rosa@x.test", "old-rosa");
+    const before = holding(rosa);
+    db.exec(`create trigger refuse before delete on "user" begin select raise(abort, 'refused'); end`);
+    expect(() => erasePerson(db, { userId: ROSA, email: "rosa@x.test" })).toThrow(/refused/);
+    expect(holding(rosa)).toEqual(before);
+  });
+});

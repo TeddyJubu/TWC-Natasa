@@ -9,6 +9,7 @@ import { clientIp } from "./request";
 import { uploadImage, uploadImageRequest } from "@/features/members/members.server";
 import { neighborhoodLogoRequest } from "@/features/admin/admin.server";
 import { submitApplicationRequest } from "@/features/applications/applications.server";
+import { sampleApplication } from "@/features/applications/fixtures";
 import { TINY } from "@/test/images";
 
 const MEMBER = "00000000-0000-4000-8000-0000000000b1";
@@ -61,9 +62,9 @@ beforeAll(() => {
 afterAll(() => vi.unstubAllEnvs());
 
 describe("clientIp", () => {
-  it("is cf-connecting-ip, else the first x-forwarded-for entry, else unknown", () => {
+  it("is cf-connecting-ip, else unknown: a sender's own x-forwarded-for is never read (audit A-05)", () => {
     expect(clientIp(new Headers({ "cf-connecting-ip": "203.0.113.5", "x-forwarded-for": "198.51.100.1, 10.0.0.1" }))).toBe("203.0.113.5");
-    expect(clientIp(new Headers({ "x-forwarded-for": " 198.51.100.1 , 10.0.0.1" }))).toBe("198.51.100.1");
+    expect(clientIp(new Headers({ "x-forwarded-for": " 198.51.100.1 , 10.0.0.1" }))).toBe("unknown");
     expect(clientIp(new Headers())).toBe("unknown");
   });
 });
@@ -127,7 +128,7 @@ describe("POST /api/neighborhood-logos", () => {
 });
 
 describe("POST /api/applications", () => {
-  const application = (email: string) => JSON.stringify({ email, fullName: "Rosa", neighborhood: "", answers: {} });
+  const application = (email: string) => JSON.stringify(sampleApplication(email));
   const send = (email: string, ip: string, actor: string | null = null) => {
     const body = application(email);
     return submitApplicationRequest(as(actor), post(body, {

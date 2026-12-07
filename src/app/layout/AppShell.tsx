@@ -6,7 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTrigger } from "@ui-sdk/react/drawer";
 import { LOCKUP, cn, initials } from "@/index";
 import { Icon, type IconName } from "./icons";
-import { useWaiting } from "@/features/admin/waiting";
+import { useWaitingCounts } from "@/features/admin/waiting";
 import { ADMIN_AREAS, areaOf, sectionItem, type AdminSection, type ShellPage } from "./shell-nav";
 import { ring, secondaryButton } from "./app-classes";
 import { AppFooter } from "./AppLayout";
@@ -47,7 +47,7 @@ function ShellLink({ section, to = "/admin", icon, label, current, badge, onNavi
 
 /** Home, the four areas, then Admin activity and Sign out; the same markup fills the sidebar and the drawer. */
 function ShellNav({ page, onSignOut, onNavigate }: { page: ShellPage; onSignOut: () => void; onNavigate?: () => void }) {
-  const { counts } = useWaiting();
+  const counts = useWaitingCounts();
   const here = areaOf(page);
   return (
     <>
@@ -119,7 +119,7 @@ export function AppShell({ page, children }: { page: ShellPage; children: React.
           <Brand />
           <ShellNav page={page} onSignOut={signOut} />
         </aside>
-        <div className="min-w-0 flex-1">
+        <div className="air-eve-clear min-w-0 flex-1">
           {error && <p role="alert" className="mx-4 mt-4 px-4 py-3 text-sm text-danger shadow-[inset_0_0_0_1.5px_currentColor] sm:mx-8">{error}</p>}
           {children}
         </div>

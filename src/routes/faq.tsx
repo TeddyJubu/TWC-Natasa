@@ -13,8 +13,8 @@ const FAQ_GROUPS: Group[] = [
     id: "membership",
     title: "Membership",
     items: [
-      { q: "Who is the collective for?", a: "Women in North Brooklyn and Queens who are building something — a business, a career, a creative practice — and want real relationships close to home. Founders, freelancers, makers, and the newly curious are all welcome. No follower count or pitch deck required." },
-      { q: "Which neighborhoods are included?", a: "In North Brooklyn: Greenpoint, Williamsburg and Bushwick. In Queens: Long Island City, Astoria, Sunnyside, Woodside, Jackson Heights, Elmhurst, East Elmhurst, Forest Hills and Rego Park. Surrounding neighborhoods are welcome too." },
+      { q: "Who is the collective for?", a: "Women in Brooklyn, Queens and Manhattan who are building something — a business, a career, a creative practice — and want real relationships close to home. Founders, freelancers, makers, and the newly curious are all welcome. No follower count or pitch deck required." },
+      { q: "Which neighborhoods are included?", a: "All five constellations take applications. Two are live: North Brooklyn (Greenpoint, Williamsburg and Bushwick) and Western Queens (Long Island City, Astoria, Sunnyside, Woodside, Jackson Heights, Elmhurst, East Elmhurst, Forest Hills and Rego Park). Three are forming: Brownstone Brooklyn (Red Hook, Carroll Gardens, Cobble Hill, Boerum Hill and Park Slope), Uptown Manhattan (Lincoln Square, the Upper West Side, Central Park West and the West 80s–90s, Carnegie Hill and the Upper East Side) and Downtown Manhattan (the West Village, Greenwich Village, SoHo, Hudson Square and Tribeca). Surrounding neighborhoods are welcome too." },
       { q: "Is the community inclusive?", a: "Yes. We welcome women from all backgrounds, including moms, married and single women, LGBTQ+ members, non-binary people who feel aligned with the community, immigrants, international members, and people from diverse cultures." },
       { q: "What happens after I apply?", a: "A real person reads every application. We’ll be in touch by email about next steps." },
       { q: "Can I create an account before I’m approved?", a: "Yes. Create your login now; your profile unlocks once the collective approves your application." },
@@ -70,7 +70,7 @@ const FAQ_LD = {
 };
 
 const TITLE = "Questions — The Women’s Collective";
-const DESCRIPTION = "Answers about membership, profiles, headshots, events and privacy at The Women’s Collective in North Brooklyn and Queens.";
+const DESCRIPTION = "Answers about membership, profiles, headshots, events and privacy at The Women’s Collective in Brooklyn, Queens and Manhattan.";
 
 export const Route = createFileRoute("/faq")({
   head: () => ({
@@ -107,7 +107,7 @@ function FaqPage() {
 
         <section className="twc-sec">
           <div className="twc-split--aside twc-split">
-            <nav aria-labelledby="toc-h" className="flex flex-col gap-3 lg:sticky lg:top-28">
+            <nav aria-labelledby="toc-h" className="flex flex-col gap-3 lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
               <span id="toc-h" className="twc-eyebrow">Topics</span>
               <ul className="twc-toc">
                 {FAQ_GROUPS.map((g, i) => (
@@ -120,7 +120,7 @@ function FaqPage() {
 
             <div className="twc-faqs flex min-w-0 flex-col gap-12">
               {FAQ_GROUPS.map((g, gi) => (
-                <section key={g.id} id={g.id} aria-labelledby={`${g.id}-h`} className="flex scroll-mt-[100px] flex-col">
+                <section key={g.id} id={g.id} aria-labelledby={`${g.id}-h`} className="flex scroll-mt-6 flex-col">
                   <h2 id={`${g.id}-h`} className="twc-eyebrow text-sb-ink">{g.title}</h2>
                   <div>
                     {g.items.map(shown).map((item, i) => (

@@ -1,12 +1,13 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { loadedOrUnavailable, loadFailed } from "@/app/loader-outcome";
 import { NotFound } from "@/app/layout/StatusPages";
 import { absoluteHttps, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
 import {
-  AttendanceSummary, AttendeeList, EventDateTime, EventDescription, EventHero, EventLocation, EventsSkeleton, HostCard, ShareButton,
+  AttendanceSummary, AttendeeList, EventDescription, EventHero, EventsSkeleton, HostCard, ShareButton,
 } from "@/features/cal/events-ui";
-import { isEnded, isFull, spotsLeft } from "@/features/cal/event-state";
+import { businessParam, isEnded, isFull, placeText, publicLocation, spotsLeft } from "@/features/cal/event-state";
 import { calEventQuery, isEventNotFound } from "@/features/cal/queries";
 import { RsvpPanel } from "@/features/cal/rsvp";
 import { formatRange } from "@/features/cal/time";
@@ -15,37 +16,52 @@ import { ErrorBanner } from "@/features/cal/ui";
 import type { viewerFn } from "@/features/auth/fns";
 import { gatheringsLd } from "@/features/events/structured-data";
 import { viewerQuery } from "@/features/members/queries";
+import { siteUrl } from "@/app/site-url";
 
 type Search = { business?: string };
 const SITE = "The Women’s Collective";
 type Viewer = Awaited<ReturnType<typeof viewerFn>>;
-/** The event (null while Cal is down) and who is looking (null if that check failed: the guest form then). */
+/**
+ * The event (null when it couldn't be read: Cal is down, and the server's answer is a 503) and who is looking (null if
+ * that check failed: the guest form then).
+ */
 export type EventPageData = { event: CalEventDetail | null; viewer: Viewer | null };
 
 export const Route = createFileRoute("/events_/$slug")({
   validateSearch: (raw: Record<string, unknown>): Search =>
-    typeof raw.business === "string" && raw.business ? { business: raw.business.slice(0, 80) } : {},
+    ({ business: businessParam(raw.business) }),
   loaderDeps: ({ search }) => ({ business: search.business }),
   // Who is looking is asked here too, so the server's HTML already holds the right RSVP panel, not "Loading…".
   loader: async ({ context, params, deps }): Promise<EventPageData> => {
     const viewer = context.queryClient.ensureQueryData(viewerQuery).catch(() => null);
-    try {
-      return { event: await context.queryClient.ensureQueryData(calEventQuery(params.slug, deps.business)), viewer: await viewer };
-    } catch (error) {
-      if (isEventNotFound(error)) throw notFound();
-      return { event: null, viewer: await viewer }; // Cal is down: the page renders and offers a retry.
-    }
+    // Cal down: the page renders and offers a retry, and the server answers 503 (audit A-32).
+    const event = await loadedOrUnavailable(async () => {
+      try {
+        return await context.queryClient.ensureQueryData(calEventQuery(params.slug, deps.business));
+      } catch (error) {
+        if (isEventNotFound(error)) throw notFound();
+        throw error;
+      }
+    });
+    return { event: loadFailed(event) ? null : event, viewer: await viewer };
   },
-  // This page's HTML can hold an internal event, so no browser may keep it for Back or a reopened tab.
-  headers: ({ loaderData }) => (loaderData?.event?.membersOnly ? { "Cache-Control": "private, no-store" } : undefined),
+  // This page's HTML can hold an internal event or a draft, or a call's link only a member or admin is sent, so no browser may
+  // keep it for Back or a reopened tab.
+  headers: ({ loaderData }) => {
+    const e = loaderData?.event;
+    // Read from the event itself, not from who was looking: that check can fail while the event still holds the link.
+    const link = !!e && (!!e.joinDetails || (e.mode === undefined && publicLocation(e.location) !== (e.location?.trim() || null)));
+    return e?.membersOnly || e?.draft || link ? { "Cache-Control": "private, no-store" } : undefined;
+  },
   head: ({ loaderData, params }) => {
     const e = loaderData?.event;
     if (!e) return { meta: [{ title: `Event — ${SITE}` }, { name: "robots", content: "noindex" }] };
     const title = `${e.title} — ${SITE}`;
     const when = formatRange(e.startTime, e.endTime, e.timeZone, "en-US");
-    const description = `${when}${e.location ? ` · ${e.location}` : ""}${e.description ? `. ${e.description.slice(0, 140)}` : ""}`;
-    const seo = e.unlisted ? { meta: [], links: [] } : canonicalTags(import.meta.env.VITE_SITE_URL as string | undefined, `/events/${params.slug}`);
-    const site = parseSiteUrl(import.meta.env.VITE_SITE_URL as string | undefined);
+    const where = placeText(e); // never a call's link, even in a member's copy of the page
+    const description = `${when}${where ? ` · ${where}` : ""}${e.description ? `. ${e.description.slice(0, 140)}` : ""}`;
+    const seo = e.unlisted ? { meta: [], links: [] } : canonicalTags(siteUrl(), `/events/${params.slug}`);
+    const site = parseSiteUrl(siteUrl());
     const image = absoluteHttps(site, e.coverSrc);
     // schema.org Event for a listed event only: an unlisted one stays out of search entirely.
     const ld = site && !e.unlisted ? gatheringsLd(site, [e]) : undefined;
@@ -72,15 +88,25 @@ function GatheringPage() {
   const { slug } = Route.useParams();
   const { business } = Route.useSearch();
   const loaded = Route.useLoaderData();
-  // A members-only event is drawn from the loader but never becomes the query's starting data: a reset (signing out)
-  // would put it back, and the loader, run again, would believe it.
+  // A members-only event or a draft, or a member's copy that holds a call's link, is drawn from the loader but never becomes the
+  // query's starting data: a reset (signing out) would put it back, and the loader, run again, would believe it.
   const first = loaded?.event ?? undefined;
-  const query = useQuery({ ...calEventQuery(slug, business), initialData: first?.membersOnly ? undefined : first });
-  const event = query.data ?? first;
+  const held = !!first && (first.membersOnly || first.draft || !!first.joinDetails
+    || (first.mode === undefined && publicLocation(first.location) !== (first.location?.trim() || null)));
+  const query = useQuery({ ...calEventQuery(slug, business), initialData: held ? undefined : first });
+  const latest = query.data ?? first;
   // Approved members (and admins) answer as themselves; a failed check falls back to the guest form. The loader's
-  // answer is the first one, so the server's HTML and the first browser render show the same panel.
-  const viewer = useQuery({ ...viewerQuery, retry: false, initialData: loaded?.viewer ?? undefined });
-  const member = !!(viewer.data?.member || viewer.data?.admin);
+  // answer is drawn until the query has its own, so the server's HTML and the first browser render show the same panel;
+  // it is never the query's starting data (audit A-72): a sign-out resets the query, and a reset would put a member's
+  // answer straight back. The loader, run again on the sign-out, then has the visitor's. A read that failed once the
+  // query asked for itself leaves the guest form, never the loader's member.
+  const viewer = useQuery({ ...viewerQuery, retry: false });
+  const who = viewer.data ?? (viewer.isError ? undefined : loaded?.viewer ?? undefined);
+  const member = !!(who?.member || who?.admin);
+  // Whatever copy is on hand, someone who isn't a member or admin is never drawn a call's link.
+  const event = latest && !member
+    ? { ...latest, joinDetails: undefined, location: latest.mode === undefined ? publicLocation(latest.location) : latest.location }
+    : latest;
   // The server has the last word, whatever an old copy of this page was loaded with.
   if (isEventNotFound(query.error)) return <NotFound />;
   return (
@@ -90,25 +116,22 @@ function GatheringPage() {
         {!event ? (
           <div className="twc-phd flex flex-col items-stretch gap-6">
             <h1 className="twc-display">Event</h1>
-            {query.isError ? <ErrorBanner message="We couldn’t load this event right now." onRetry={() => void query.refetch()} /> : <EventsSkeleton />}
+            {query.isError || loaded?.event === null
+              ? <ErrorBanner message="We couldn’t load this event right now." onRetry={() => void query.refetch()} />
+              : <EventsSkeleton />}
           </div>
         ) : (
           <>
-            <EventHero event={event} membersOnly={first?.membersOnly} />
+            <EventHero event={event} membersOnly={first?.membersOnly}><EarlyRsvp event={event} /></EventHero>
             <div className="twc-sec grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_420px]">
               <div className="flex min-w-0 flex-col gap-6">
-                <div className="flex flex-col gap-2 text-[17px]">
-                  <EventDateTime event={event} className="text-base" />
-                  {event.location && <EventLocation location={event.location} map />}
-                </div>
-                <EarlyRsvp event={event} />
                 <EventDescription text={event.description} />
                 <HostCard host={event.host} />
-                {!event.rsvp && <AttendanceSummary event={event} />}
+                {!event.rsvp && event.status !== "CANCELLED" && <AttendanceSummary event={event} />}
                 <AttendeeList names={event.attendees} />
                 <div><ShareButton title={event.title} path={`/events/${encodeURIComponent(event.slug)}`} /></div>
               </div>
-              <RsvpPanel event={event} business={business} member={member} checking={viewer.isPending} signedIn={viewer.data?.signedIn} />
+              <RsvpPanel event={event} business={business} member={member} checking={!who && viewer.isPending} signedIn={who?.signedIn} />
             </div>
           </>
         )}
@@ -119,8 +142,8 @@ function GatheringPage() {
 }
 
 /**
- * Below lg the RSVP panel comes after the description, host and guests, so the answer is one tap away up here: it
- * scrolls to the panel and moves focus into it (a button, not a #hash link, so the router's route focus stays out).
+ * Below lg the RSVP panel comes after the description, host and guests, so the answer is one tap away in the title
+ * band, under the date and place: it scrolls to the panel and moves focus into it (a button, not a #hash link, so the router's route focus stays out).
  */
 function EarlyRsvp({ event }: { event: CalEventDetail }) {
   if (event.status === "CANCELLED" || isEnded(event)) return null;
@@ -133,7 +156,7 @@ function EarlyRsvp({ event }: { event: CalEventDetail }) {
     panel.focus({ preventScroll: true });
   };
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 lg:hidden">
+    <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 lg:hidden">
       <button type="button" className="twc-btn" onClick={go}>{isFull(event) ? "Join the waitlist" : "RSVP"}</button>
       {left !== null && <span className="text-sm">{left === 1 ? "1 spot left" : `${left} spots left`}</span>}
     </div>

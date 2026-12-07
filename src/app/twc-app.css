@@ -82,9 +82,9 @@
 
 /* ---- Member header (AirShell): the canvas's Programme header — the lockup left, the member nav right, ending on
    her round avatar and dashed flag (the account menu's trigger). Sticky from 1101px; below, the nav wraps under. ---- */
-.air-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: var(--twc-space-24); padding: 18px var(--twc-gut) 16px; background: var(--color-sb-ground); }
+.air-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: var(--twc-space-24); padding: var(--twc-header-pad-top) var(--twc-gut) var(--twc-header-pad-bottom); background: var(--color-sb-ground); }
 .air-brand { display: block; flex-shrink: 0; border-radius: 2px; }
-.air-brand img { display: block; width: auto; height: 81px; }
+.air-brand img { display: block; width: auto; height: var(--twc-header-lockup); }
 .air-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; font-size: 14px; }
 .air-nav > a { min-height: 32px; display: inline-flex; align-items: center; border-radius: 2px; white-space: nowrap; text-decoration: none; }
 .air-nav > a:hover, .air-nav > a[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
@@ -198,6 +198,11 @@
 .air-mrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 12px 0; border-top: 1px solid var(--bl-air-line); font-size: 14.5px; font-weight: 600; }
 .air-mrow .air-lbl { margin: 0; }
 .air-chip { display: inline-flex; align-items: center; height: 22px; margin-left: 6px; padding: 0 9px; border-radius: var(--twc-radius-pill); background: var(--bl-air-navy); color: var(--bl-air-paper); font: 500 10.5px var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; vertical-align: 2px; }
+
+/* The admin column stays clear of the floating Eve button (eve-dock.css: fixed at the right edge, 1rem in): from lg it
+   gives up the button's width, so no row control passes under it while the page scrolls. On a wide screen the column's
+   own max-width already ends before the button and nothing moves; below lg, rows keep their controls at the start. */
+@media (min-width: 64rem) { .air-eve-clear { padding-right: 5.5rem; } }
 
 /* Dated rows (headshot session, events): a stone date block and the details, under a hairline each */
 .air-tickets { display: grid; border-top: 1px solid var(--bl-air-navy); }
@@ -513,7 +518,7 @@ a.air-entry-name:hover { text-decoration: underline; }
 .air .dir-search .twc-input { width: 100%; min-height: 40px; padding: 8px 16px 8px 42px; font-size: 14px; }
 .dir-hood { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .dir-hood-l { font: 500 11px/1 var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; }
-.dir-select { min-height: 40px; padding: 0 34px 0 14px; border-radius: var(--twc-radius-pill); background: var(--bl-air-paper); box-shadow: inset 0 0 0 1.5px var(--bl-air-navy); font: 400 14px var(--font-sans); }
+.dir-select { min-height: 40px; padding: 0 14px; border-radius: var(--twc-radius-pill); background: var(--bl-air-paper); box-shadow: inset 0 0 0 1.5px var(--bl-air-navy); font: 400 14px var(--font-sans); }
 .dir-filters { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
 .dir-filters .air-filter { min-height: 32px; padding: 0 11px; font-size: 11px; }
 .dir-count { margin-bottom: 14px; font: 500 11px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--bl-air-muted); }
@@ -561,7 +566,7 @@ a.air-entry-name:hover { text-decoration: underline; }
 
 /* The map (canvas .twc-map.dmap-wrap): a framed sheet on the hard ink shadow; every colour is a class. */
 .dmap-wrap { margin: 0; padding: 10px; border: 1.5px solid var(--bl-air-navy); background: #fbf8ef; box-shadow: 6px 6px 0 var(--bl-air-navy); }
-@media (min-width: 901px) { .dmap-wrap { position: sticky; top: 132px; } }
+@media (min-width: 901px) { .dmap-wrap { position: sticky; top: calc(var(--twc-header-h) + 17px); } }
 @media (max-width: 900px) { .dir-cols > .dmap-wrap { order: -1; } }
 .dmap-box { position: relative; border: 1.5px solid var(--bl-air-navy); }
 .dmap { display: block; width: 100%; height: auto; aspect-ratio: 600 / 736; }
@@ -570,11 +575,11 @@ a.air-entry-name:hover { text-decoration: underline; }
 .mnj { fill: #e9e4d6; }
 .mpark { stroke: #3f8f4a; stroke-width: 0.6px; vector-effect: non-scaling-stroke; }
 .mpark-fill { fill: #8fd08f; } .mpark-x { stroke: #3f8f4a; }
-.mcon { cursor: pointer; outline: none; }
+.mcon { cursor: pointer; }
 .mz { stroke: rgb(21 20 20 / 0.55); stroke-width: 0.6px; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
 .mo { fill: none; stroke: var(--bl-air-navy); stroke-width: 1.6px; vector-effect: non-scaling-stroke; }
-.mcon:hover .mz, .mcon:focus-visible .mz { filter: brightness(1.07) saturate(1.2); }
-.mcon:focus-visible .mo, .mcon.is-on .mo { stroke-width: 2.6px; }
+.mcon:hover .mz { filter: brightness(1.07) saturate(1.2); }
+.mcon.is-on .mo { stroke-width: 2.6px; }
 .mz-fill--nb { fill: var(--color-sb-band-lime); } .mz-fill--wq { fill: var(--color-sb-band-purple); } .mz-fill--sb { fill: var(--color-sb-sky); }
 .mz-fill--uptown { fill: var(--color-sb-band-butter); } .mz-fill--downtown { fill: var(--color-sb-band-red); }
 .mz-hatch--nb { fill: #2f9e45; opacity: 0.55; } .mz-hatch--wq { fill: #6e4fc0; opacity: 0.55; } .mz-hatch--sb { fill: #1f6fb0; opacity: 0.55; }
@@ -591,22 +596,22 @@ a.air-entry-name:hover { text-decoration: underline; }
 .mhubs, .mlabs { pointer-events: none; }
 .mhubs .mhub { filter: drop-shadow(0 0 0.6px #151414); }
 .mnlab { font-family: var(--font-sans); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; text-anchor: middle; dominant-baseline: middle; fill: var(--bl-air-navy); stroke: #fbf8ef; paint-order: stroke; stroke-linejoin: round; }
-.mcall { cursor: pointer; outline: none; }
+.mcall { cursor: pointer; }
 .mbox { fill: #fbf8ef; stroke: var(--bl-air-navy); stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
 .mnum { stroke: var(--bl-air-navy); stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
 .mlead { fill: none; stroke: var(--bl-air-navy); stroke-width: 1.2px; vector-effect: non-scaling-stroke; }
 .mcn { font: 800 17px var(--font-sans); text-anchor: middle; dominant-baseline: middle; fill: var(--bl-air-navy); }
 .mct { font: 800 12.5px var(--font-sans); letter-spacing: 0.04em; text-transform: uppercase; fill: var(--bl-air-navy); }
 .mcs { font: 500 10.5px var(--font-sans); fill: var(--bl-air-muted); }
-.mcall:hover .mbox, .mcall:focus-visible .mbox { fill: #fff; stroke-width: 2.6px; }
+.mcall:hover .mbox { fill: #fff; stroke-width: 2.6px; }
 .mnorth path { fill: var(--bl-air-navy); } .mnorth text { font: 800 11px var(--font-sans); text-anchor: middle; fill: var(--bl-air-navy); }
-.mk { cursor: pointer; outline: none; }
+.mk { cursor: pointer; }
 .mk-hit { fill: transparent; }
 .mstar { fill: var(--bl-air-navy); stroke: #fbf8ef; transition: fill 0.2s; }
-.mk:hover .mstar, .mk:focus-visible .mstar { stroke: var(--bl-air-navy); }
-.mk--nb:is(:hover, :focus-visible) .mstar { fill: var(--color-sb-band-lime); } .mk--wq:is(:hover, :focus-visible) .mstar { fill: var(--color-sb-band-purple); }
-.mk--sb:is(:hover, :focus-visible) .mstar { fill: var(--color-sb-sky); } .mk--uptown:is(:hover, :focus-visible) .mstar { fill: var(--color-sb-band-butter); }
-.mk--downtown:is(:hover, :focus-visible) .mstar { fill: var(--color-sb-band-red); }
+.mk:hover .mstar { stroke: var(--bl-air-navy); }
+.mk--nb:hover .mstar { fill: var(--color-sb-band-lime); } .mk--wq:hover .mstar { fill: var(--color-sb-band-purple); }
+.mk--sb:hover .mstar { fill: var(--color-sb-sky); } .mk--uptown:hover .mstar { fill: var(--color-sb-band-butter); }
+.mk--downtown:hover .mstar { fill: var(--color-sb-band-red); }
 .dmap-all { position: absolute; left: 10px; top: 10px; padding: 8px 12px; border: 1.5px solid var(--bl-air-navy); border-radius: var(--twc-radius-pill); background: #fff; color: var(--bl-air-navy); font: 500 12px/1 var(--font-sans); cursor: pointer; }
 .dmap-all:hover { background: var(--bl-air-navy); color: #fff; }
 .dmap-wrap figcaption { display: grid; gap: 8px; padding: 10px 2px 2px; }

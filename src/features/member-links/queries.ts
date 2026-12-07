@@ -2,11 +2,11 @@
 // POST /api/review. The minted URL lives only in the mint mutation's result: shown once, never cached or refetched.
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { postApi } from "@/app/api";
-import { adminReviewsFn, adminSpotlightsFn, markReviewDoneFn, mintReviewLinkFn, reviewLinkStatesFn, revokeReviewLinkFn } from "./fns";
+import { adminReviewsFn, adminSpotlightsFn, markReviewDoneFn, memberReviewHistoryFn, mintReviewLinkFn, reviewLinkStatesFn, revokeReviewLinkFn } from "./fns";
 import type { ReviewAnswers } from "./schema";
 import type { Purpose } from "./member-links.server";
 
-export type { AdminReview, LinkState, MintedLink, Purpose, ReviewPrefill } from "./member-links.server";
+export type { AdminReview, LinkState, MintedLink, PastReview, Purpose, ReviewPrefill } from "./member-links.server";
 export type { AdminSpotlight, SpotlightPrefill } from "./spotlight.server";
 
 /** Each member's newest link of that kind and its state, by member id. */
@@ -20,6 +20,9 @@ export const adminSpotlightsQuery = queryOptions({ queryKey: ["admin", "spotligh
 
 /** Reviews still waiting for a person, newest first. */
 export const adminReviewsQuery = queryOptions({ queryKey: ["admin", "reviews"], queryFn: () => adminReviewsFn() });
+
+/** Every review, waiting and handled, by member id (her details). Under ["admin", "reviews"], so marking one handled refreshes it. */
+export const memberReviewHistoryQuery = queryOptions({ queryKey: ["admin", "reviews", "history"], queryFn: () => memberReviewHistoryFn() });
 
 export function useMintReviewLink(purpose: Purpose = "review") {
   const qc = useQueryClient();
@@ -41,7 +44,7 @@ export function useMarkReviewDone() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => markReviewDoneFn({ data: { id } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "reviews"] }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ["admin", "reviews"] }), qc.invalidateQueries({ queryKey: ["admin", "counts"] })]),
   });
 }
 

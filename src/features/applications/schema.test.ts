@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { GUIDELINES, areaOfPlace, isSigningDate, parseApplication } from "./schema";
+import { GUIDELINES, areaOfPlace, checkApplication, isSigningDate, parseApplication } from "./schema";
 
 // The fixture's signing date must stay inside the one-year window whenever this runs.
 beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-23T12:00:00Z") }); });
@@ -47,14 +47,27 @@ describe("areaOfPlace", () => {
   it("finds a neighborhood's area, and none for a place on neither list", () => {
     expect(areaOfPlace(" greenpoint ")?.name).toBe("North Brooklyn");
     expect(areaOfPlace("Astoria")?.name).toBe("Queens");
+    expect(areaOfPlace("Park Slope")?.name).toBe("Brownstone Brooklyn");
+    expect(areaOfPlace("upper west side")?.name).toBe("Uptown Manhattan");
+    expect(areaOfPlace("Tribeca")?.name).toBe("Downtown Manhattan");
     for (const unknown of ["Bayside", "", null, undefined]) expect(areaOfPlace(unknown)).toBeUndefined();
   });
 });
 
 describe("parseApplication", () => {
+  it("builds what the server's check accepts as sent, over JSON", () => {
+    const parsed = parseApplication(formData());
+    expect(checkApplication(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
+  });
+
   it("records the area of the link, and names that area when its question is left empty", () => {
     expect(parseApplication(formData({ area: "queens", neighborhood: "Astoria" })).answers.area).toBe("Queens");
     expect(() => parseApplication(formData({ area: "nope" }))).toThrow(/choose your area/i);
+    for (const [id, name] of [["brownstone-brooklyn", "Brownstone Brooklyn"], ["uptown-manhattan", "Uptown Manhattan"], ["downtown-manhattan", "Downtown Manhattan"]]) {
+      const parsed = parseApplication(formData({ area: id }));
+      expect(parsed.answers.area).toBe(name);
+      expect(checkApplication(JSON.parse(JSON.stringify(parsed))).answers.area).toBe(name);
+    }
     expect(() => parseApplication(formData({ area: "queens", neighborhood: "Astoria" }, ["connection"]))).toThrow(/connection to Queens/);
   });
 

@@ -1,0 +1,28 @@
+# /etc/systemd/system/twc-natasa.service: the app, as read on the server on 2026-12-05, with one change (O-5): it starts
+# from the release the deploy switched to, /opt/twc-natasa-releases/current, instead of the checkout. systemd resolves
+# the link at each start, so a restart after the switch runs the new release. Its drop-ins are 50-alert.conf (here)
+# and 90-vps-budget.conf (the memory budget, still only on the server).
+[Unit]
+Description=The Women's Collective app (Node + SQLite), behind Caddy at new.thewomenscollective.club
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/twc-natasa-releases/current
+# Server env (APP_URL, DATA_DIR, BETTER_AUTH_SECRET, CF_EMAIL_*, HOST, PORT): root-owned, www-data readable.
+EnvironmentFile=/etc/twc-natasa/app.env
+ExecStart=/usr/local/bin/node server.mjs
+Restart=always
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/twc-natasa
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

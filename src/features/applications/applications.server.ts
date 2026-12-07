@@ -1,55 +1,78 @@
 // Server-only: membership applications. Anyone may apply (0001 "Anyone applies"): anonymously (unlinked) or
 // signed in (linked to herself). Applicants can't arrive pre-reviewed or link to someone else.
 import { assertFormOpen } from "@/features/forms-state/forms-state.server";
-import { subscribeIfConsented } from "@/server/beehiiv";
+import { queueSubscription } from "@/server/beehiiv";
 import type { Ctx } from "@/server/context.server";
-import type { DB } from "@/server/db";
+import { tx, type DB } from "@/server/db";
 import { appUrl, signupUrl } from "@/server/email";
 import { confirmFooter, confirmSubmitter, firstName, notifyAdmins, oneLine } from "@/server/notify";
-import { bad, isObject, str } from "@/server/validate";
-import { AREAS, isSigningDate } from "./schema";
+import { AccessError } from "@/server/guard";
+import { bad, isObject } from "@/server/validate";
+import { checkApplication, type ApplicationInput } from "./schema";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 
 export type Applicant = { email: string; fullName: string };
 
 export type Stored = Applicant & { answers: Record<string, unknown> };
 
-/** Stores the application; returns what was stored so the caller can act on it (the newsletter opt-in and admin alert). */
-export function submitApplication({ db, actor }: Ctx, input: unknown): Stored {
-  assertFormOpen(db, "application");
-  if (!isObject(input) || !isObject(input.answers)) throw bad("application");
-  const stored = { email: str(input.email, "email", 254), fullName: str(input.fullName, "name", 120), answers: input.answers };
-  const neighborhood = str(input.neighborhood ?? "", "neighborhood", 60);
-  // A page opened before areas existed sends none; any other value must be a real area.
-  const { area } = stored.answers;
-  if (area !== undefined && !AREAS.some((a) => a.name === area)) throw bad("area");
-  if (stored.answers.date !== undefined && !isSigningDate(stored.answers.date)) throw bad("date");
-  db.prepare("insert into applications (email, full_name, neighborhood, answers, user_id) values (?, ?, ?, ?, ?)").run(
-    stored.email, stored.fullName, neighborhood, JSON.stringify(stored.answers), actor?.id ?? null,
-  );
-  return stored;
+/** The form's key for one draft (`crypto.randomUUID()`); anything else in the header is refused. */
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{16,64}$/;
+
+/** The Idempotency-Key header: undefined when absent (a page from before migration 0033), else checked. */
+export function idempotencyKey(headers: Headers): string | undefined {
+  const key = headers.get("idempotency-key");
+  if (key === null) return undefined;
+  if (!IDEMPOTENCY_KEY.test(key)) throw new HttpError("Invalid idempotency key.", 400);
+  return key;
 }
 
+/** Has a send with this key been stored? */
+const replayed = (db: DB, key: string | undefined) =>
+  key !== undefined && db.prepare("select 1 from applications where idempotency_key = ?").get(key) !== undefined;
+
 /**
- * Tells every admin a new application is waiting: who applied and where to read it. No answers (OPS-384 retired the
- * legacy-key dump). Never throws: the row is already stored.
+ * Stores the application; returns what was stored so the caller can act on it (the newsletter opt-in and admin alert),
+ * or null for a filled honeypot, which is thanked like anyone and stores nothing, and for a replay: a send whose
+ * `key` is already stored (audit A-26) is answered as the first one was and stores and sends nothing, whatever its
+ * body now says, so a retry after an answer that never arrived can't make a second application. The form's own check
+ * (checkApplication) decides what is stored: its first problem is the 400's message.
  */
-export async function alertApplication(db: DB, { fullName }: Pick<Stored, "fullName">): Promise<void> {
+export function submitApplication({ db, actor }: Ctx, input: unknown, key?: string): Stored | null {
+  if (replayed(db, key)) return null;
+  assertFormOpen(db, "application");
+  // Before the check: a bot that fills the hidden field learns nothing from a refusal either.
+  if (isObject(input) && typeof input.honeypot === "string" && input.honeypot !== "") return null;
+  let checked: ApplicationInput;
   try {
-    const text = [`${oneLine(fullName)} has sent a membership application.`, "",
-      `Read it in the Applications card: ${appUrl()}/admin/applications`].join("\n");
-    if (!(await notifyAdmins(db, { subject: oneLine(`New application: ${fullName}`), text }))) console.warn("[application] stored, but no admin email went out");
-  } catch {
-    console.warn("[application] stored, but the admin alert failed");
+    checked = checkApplication(input);
+  } catch (error) {
+    throw new AccessError((error as Error).message, 400);
   }
+  const { email, fullName, neighborhood, answers } = checked;
+  const stored = db.prepare(`insert into applications (email, full_name, neighborhood, answers, user_id, idempotency_key)
+    values (?, ?, ?, ?, ?, ?) on conflict (idempotency_key) do nothing`).run(
+    email, fullName, neighborhood, JSON.stringify(answers), actor?.id ?? null, key ?? null,
+  );
+  if (stored.changes === 0) return null;
+  return { email, fullName, answers: answers as unknown as Record<string, unknown> };
 }
 
 /**
- * Short thank-you to the applicant after a successful store, with what happens next (the same true facts as
+ * Queues a mail telling every admin a new application is waiting: who applied and where to read it. No answers
+ * (OPS-384 retired the legacy-key dump). Never throws: the row is already stored.
+ */
+export function alertApplication(db: DB, { fullName }: Pick<Stored, "fullName">): void {
+  const text = [`${oneLine(fullName)} has sent a membership application.`, "",
+    `Read it in the Applications card: ${appUrl()}/admin/applications`].join("\n");
+  if (!notifyAdmins(db, { subject: oneLine(`New application: ${fullName}`), text })) console.warn("[application] stored, but no admin alert was queued");
+}
+
+/**
+ * Queues a short thank-you to the applicant after a successful store, with what happens next (the same true facts as
  * /join/thanks: no review time, price or payment) and the Create account link. No admin links. Never throws: the row is
  * already stored.
  */
-export async function confirmApplication({ email, fullName }: Stored): Promise<void> {
+export function confirmApplication(db: DB, { email, fullName }: Stored): void {
   const hi = firstName(fullName);
   const text = [
     `Hi ${hi},`, "",
@@ -58,10 +81,10 @@ export async function confirmApplication({ email, fullName }: Stored): Promise<v
     "1. The collective reads every application and replies by email.",
     "2. Once you're approved, we send a welcome email, and your member card, events and the members' directory open to you.",
     "3. You can create your login now, with this email address:",
-    signupUrl(email), "",
+    signupUrl(), "",
     confirmFooter("membership application"),
   ].join("\n");
-  await confirmSubmitter({ to: email, subject: "We got your application", text }, "[application]");
+  confirmSubmitter(db, { to: email, subject: "We got your application", text }, "[application]");
 }
 
 /**
@@ -75,17 +98,21 @@ export function newsletterConsent(answers: Record<string, unknown>): boolean {
   return n === "yes" && answers.email_subscription_consent === "yes";
 }
 
-/** After the application is stored: the opt-in goes to Beehiiv only with consent. A failure never touches the application. */
-export async function optInApplicant(db: DB, { email, fullName, answers }: Stored, quiet = false): Promise<void> {
-  await subscribeIfConsented(db, {
-    email, name: fullName, consent: newsletterConsent(answers), quiet, utm: { source: "nbwc.site", medium: "membership", campaign: "membership-optin" },
-  }).catch(() => console.warn("[newsletter] application stored, but the newsletter opt-in failed"));
+/** After the application is stored: the opt-in is queued for Beehiiv only with consent. A failure never touches the application. */
+export function optInApplicant(db: DB, { email, fullName, answers }: Stored, quiet = false): void {
+  try {
+    queueSubscription(db, {
+      email, name: fullName, consent: newsletterConsent(answers), quiet, utm: { source: "nbwc.site", medium: "membership", campaign: "membership-optin" },
+    });
+  } catch {
+    console.warn("[newsletter] application stored, but the newsletter opt-in was not queued");
+  }
 }
 
 /**
  * Site applications (never imported ones) that opted in but whose address is not in `newsletter_subscribers`: the
  * opt-ins that went nowhere while the Beehiiv keys were missing. Oldest first, one per address. Read-only; the
- * backfill script sends them through optInApplicant() (quiet: no Beehiiv confirmation), so consent and the
+ * backfill script queues them through optInApplicant() (quiet: no Beehiiv confirmation), so consent and the
  * already-known check still apply.
  */
 export function missedOptIns(db: DB): Stored[] {
@@ -115,10 +142,16 @@ export function applicant({ db, actor }: Ctx): Applicant | null {
 /** 5 applications per client IP per 10 minutes. */
 const allow = rateLimit(5, 10 * 60 * 1000);
 
-/** POST /api/applications (JSON, ≤ 64 KB): size and the per-IP limit are checked before the body is read. */
+/**
+ * POST /api/applications (JSON, ≤ 64 KB): size and the per-IP limit are checked before the body is read. The
+ * Idempotency-Key header makes a repeat of one send a replay (`submitApplication`), answered before the limit counts
+ * it, so a retry of a stored send never meets a 429 that says it failed.
+ */
 export function submitApplicationRequest(c: Ctx, request: Request): Promise<Response> {
   return respond(async () => {
     checkSize(request, 64 * 1024);
+    const key = idempotencyKey(request.headers);
+    if (replayed(c.db, key)) return;
     if (!allow(clientIp(request.headers))) throw new HttpError("Too many applications from here. Please try again later.", 429);
     let input: unknown;
     try {
@@ -126,9 +159,13 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
     } catch {
       throw bad("application");
     }
-    const stored = submitApplication(c, input);
-    await optInApplicant(c.db, stored);
-    await alertApplication(c.db, stored);
-    await confirmApplication(stored);
+    // The application and its mails are one transaction: the request answers once they are stored, before any send.
+    tx(c.db, () => {
+      const stored = submitApplication(c, input, key);
+      if (!stored) return;
+      optInApplicant(c.db, stored);
+      alertApplication(c.db, stored);
+      confirmApplication(c.db, stored);
+    });
   });
 }

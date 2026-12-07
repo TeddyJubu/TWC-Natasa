@@ -1,0 +1,59 @@
+# The monthly dependency update (audit O-13c, A-60): one grouped pull request a month for the app, one for Eve and one
+# for the workflow's actions. Each goes through the same check and review as any other change; nothing merges itself.
+# Dependabot's alerts don't read bun.lock, so the advisories are the "dependency audit" job's report in check.yml.
+version: 2
+updates:
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    groups:
+      app:
+        patterns: ["*"]
+    # Majors held until after launch, each with its reason in SYE-43; @ui-sdk stays on its exact pinned beta
+    # (AGENTS.md). A line goes when its update is taken or its reason changes.
+    ignore:
+      - dependency-name: "@ui-sdk/*"
+      - dependency-name: "@tanstack/react-table"
+        versions: [">=9"]
+      - dependency-name: "react-day-picker"
+        versions: [">=10"]
+      - dependency-name: "recharts"
+        versions: [">=3"]
+      - dependency-name: "jsdom"
+        versions: [">=27"]
+      - dependency-name: "@vitejs/plugin-react"
+        versions: [">=6"]
+      - dependency-name: "eslint"
+        versions: [">=10"]
+      - dependency-name: "@eslint/js"
+        versions: [">=10"]
+      - dependency-name: "eslint-plugin-react-hooks"
+        versions: [">=6"]
+      - dependency-name: "eslint-plugin-react-refresh"
+        versions: [">=0.5"]
+      - dependency-name: "globals"
+        versions: [">=16"]
+      - dependency-name: "typescript"
+        versions: [">=6"]
+      - dependency-name: "zustand"
+        versions: [">=5"]
+      - dependency-name: "@types/node"
+        versions: [">=23"]
+  - package-ecosystem: bun
+    directory: /eve
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    groups:
+      eve:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns: ["*"]

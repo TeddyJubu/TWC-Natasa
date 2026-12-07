@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# The Cal contract run (README "Cal contract", audit O-17): `twc-natasa-cal-contract <CAL_IMAGE_TAG>`, as root, before
+# that tag replaces the live Cal (README "Redeploy Cal"). It starts the sandbox Cal (/opt/cal-sandbox/compose.yaml) on
+# the tag's images with an empty database, seeds it with one owner and one API key (never member data, never a dump),
+# runs the app's `bun run test:cal-contract` against it as the build user from a fresh clone of the app's checkout, and
+# removes the sandbox, its volume and its .env whatever the outcome. Exits 0 only when the suite passed.
+set -euo pipefail
+
+export PATH=${TWC_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
+readonly TAG=${1:-}
+readonly REPO=${TWC_REPO:-/opt/twc-natasa} SANDBOX=${TWC_CAL_SANDBOX:-/opt/cal-sandbox}
+readonly LOCK_DIR=${TWC_LOCK_DIR:-/run/lock} WORK_ROOT=${TWC_WORK_ROOT:-/var/tmp}
+readonly BUILD_USER=${TWC_BUILD_USER:-twc-build} BUILD_HOME=${TWC_BUILD_HOME:-/var/lib/twc-natasa-build}
+readonly WAIT_SECONDS=${TWC_CAL_WAIT_SECONDS:-900}
+# The sandbox's loopback ports (compose.yaml); the contract refuses the live Cal's on its own (cal-contract/target.ts).
+readonly WEB=http://127.0.0.1:3190 API=http://127.0.0.1:3191
+
+[[ $TAG =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "usage: twc-natasa-cal-contract <CAL_IMAGE_TAG>" >&2; exit 2; }
+[[ -f $SANDBOX/compose.yaml ]] || { echo "no $SANDBOX/compose.yaml (README \"Cal contract\")" >&2; exit 2; }
+
+umask 077
+# One heavy job at a time on this small VPS: the sandbox needs about 2.9 GB while it runs.
+exec 8>"$LOCK_DIR/vps-heavy.lock"; flock -w 900 8 || { echo "VPS busy; run it again later" >&2; exit 1; }
+
+# Compose reads the sandbox's settings only from its .env: a value of the same name in root's environment would win.
+compose() { env -u CAL_IMAGE_TAG -u POSTGRES_PASSWORD docker compose -p cal-sandbox -f "$SANDBOX/compose.yaml" --project-directory "$SANDBOX" "$@"; }
+work=
+# Removes the sandbox, its volume, its .env and the clone; a sandbox left standing fails the run, whatever the suite said.
+cleanup() {
+  local status=$?
+  # A failed run leaves no sandbox to read afterwards, so what Cal said goes out first.
+  if (( status != 0 )) && [[ -f $SANDBOX/.env ]]; then
+    echo "--- the sandbox's last 200 lines from api and web ---" >&2
+    compose logs --no-color --tail=200 api web >&2 || true
+  fi
+  if ! compose down -v --remove-orphans >/dev/null 2>&1; then
+    echo "could not remove the sandbox: docker compose -p cal-sandbox -f $SANDBOX/compose.yaml down -v" >&2
+    status=1
+  fi
+  rm -f "$SANDBOX/.env"
+  if [[ -n $work ]]; then rm -rf "$work"; fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+hex() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+pg=$(hex 24)
+{
+  echo "CAL_IMAGE_TAG=$TAG"
+  echo "POSTGRES_PASSWORD=$pg"
+  for name in DATABASE_URL DATABASE_READ_URL DATABASE_WRITE_URL DATABASE_DIRECT_URL; do echo "$name=postgresql://cal:$pg@postgres:5432/cal"; done
+  echo "DATABASE_HOST=postgres:5432"
+  echo "REDIS_URL=redis://redis:6379"
+  echo "NEXTAUTH_SECRET=$(hex 32)"
+  echo "CALENDSO_ENCRYPTION_KEY=$(hex 16)"
+  echo "JWT_SECRET=$(hex 32)"
+  echo "NEXT_PUBLIC_WEBAPP_URL=$WEB"
+  echo "NEXTAUTH_URL=$WEB"
+  echo "WEB_APP_URL=$WEB"
+  echo "NEXT_PUBLIC_API_V2_URL=$API/v2"
+  echo "API_URL=$API"
+  echo "API_PORT=3181"
+  echo "API_KEY_PREFIX=cal_"
+  echo "NODE_ENV=production"
+  # Cal's API refuses to start without these; nothing in the contract reaches Stripe.
+  echo "STRIPE_API_KEY=sandbox-unused"
+  echo "STRIPE_WEBHOOK_SECRET=sandbox-unused"
+  echo "EMAIL_FROM=sandbox@example.com"
+  echo "EMAIL_SERVER_HOST=mailpit"
+  echo "EMAIL_SERVER_PORT=1025"
+  echo "CALCOM_TELEMETRY_DISABLED=1"
+  echo "NEXT_PUBLIC_DISABLE_SIGNUP=true"
+} > "$SANDBOX/.env"
+
+# Whatever an earlier run left behind goes first, so the database is always empty; if it can't go, nothing runs.
+compose down -v --remove-orphans >/dev/null 2>&1 || { echo "could not remove an earlier sandbox: docker compose -p cal-sandbox -f $SANDBOX/compose.yaml down -v" >&2; exit 1; }
+
+# Waits until `url` answers with `want` (a status pattern), or fails after WAIT_SECONDS.
+await() {
+  local url=$1 want=$2 what=$3 code waited=0
+  while :; do
+    code=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$url" || true)
+    [[ $code =~ ^($want)$ ]] && return 0
+    (( waited >= WAIT_SECONDS )) && { echo "$what did not come up in ${WAIT_SECONDS}s (last answer: ${code:-none})" >&2; return 1; }
+    sleep 5; waited=$((waited + 5))
+  done
+}
+
+# Web first: its start runs Cal's migrations, which the seed and the API need.
+compose up -d postgres redis mailpit web
+await "$WEB/" "2..|3.." "the sandbox's web (cal-web:$TAG)"
+
+# The owner and her key, as Cal stores one (the fork's apps/api/v2/src/lib/api-key): the key is `cal_` and 32 hex
+# characters, and Cal keeps the SHA-256 hex of the part after `cal_`. Only the hash goes into the database, on stdin.
+secret=$(hex 16)
+hash=$(printf '%s' "$secret" | sha256sum | cut -d' ' -f1)
+docker exec -i cal-sandbox-postgres psql -q -v ON_ERROR_STOP=1 -U cal -d cal >/dev/null <<SQL
+with owner as (
+  insert into users (uuid, email, username, name, "emailVerified", "completedOnboarding", "timeZone")
+  values (gen_random_uuid(), 'contract-owner@example.com', 'contract-owner', 'Contract owner', now(), true, 'America/New_York')
+  returning id
+)
+insert into "ApiKey" (id, "userId", "hashedKey", note) select 'contract-' || md5(random()::text), id, '$hash', 'contract run' from owner;
+SQL
+
+compose up -d api
+await "$API/v2/community-events" "401|403" "the sandbox's API (cal-api:$TAG)"
+
+# The suite runs as the build user, as the deploy's gate does: a clone of the checkout's commit, in a folder of its own.
+work=$(mktemp -d "$WORK_ROOT/twc-cal-contract.XXXXXX")
+git clone -q --no-hardlinks "$REPO" "$work/app"
+chown -R "$BUILD_USER:$BUILD_USER" "$work"
+cd "$work/app"
+# Nothing of root's environment comes along but the contract's settings, which carry the key in the environment, never
+# on a command line.
+as_builder() {
+  local path=$PATH name kv
+  local -a keep=()
+  for name in CAL_CONTRACT_API_URL CAL_CONTRACT_WEB_URL CAL_CONTRACT_API_KEY; do [[ -n ${!name-} ]] && keep+=("$name=${!name}"); done
+  for name in $(compgen -e); do unset "$name" 2>/dev/null || true; done
+  export PATH=$path HOME=$BUILD_HOME XDG_CACHE_HOME=$BUILD_HOME/.cache
+  for kv in ${keep[@]+"${keep[@]}"}; do export "$kv"; done
+  exec runuser -u "$BUILD_USER" -- "$@"
+}
+(as_builder bun install --frozen-lockfile --backend=copyfile)
+if (export CAL_CONTRACT_API_URL=$API CAL_CONTRACT_WEB_URL=$WEB CAL_CONTRACT_API_KEY="cal_$secret"; as_builder bun run test:cal-contract); then
+  echo "the Cal contract passed against cal-web:$TAG and cal-api:$TAG"
+else
+  echo "the Cal contract FAILED against cal-web:$TAG and cal-api:$TAG: keep the live Cal on its tag" >&2
+  exit 1
+fi

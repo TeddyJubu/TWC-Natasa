@@ -1,6 +1,7 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
-import { StatusPage } from "@/app/layout/StatusPages";
+import { LoadFailedPage, StatusPage } from "@/app/layout/StatusPages";
+import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { openSpotlightFn } from "@/features/member-links/fns";
 import { SpotlightForm } from "@/features/member-links/SpotlightForm";
 import { INVALID_SPOTLIGHT } from "@/features/member-links/spotlight";
@@ -11,13 +12,13 @@ import { INVALID_SPOTLIGHT } from "@/features/member-links/spotlight";
  * (a review token included) gets the same 404. Opening never uses the link up.
  */
 export const Route = createFileRoute("/spotlight")({
-  validateSearch: (search: Record<string, unknown>): { t?: string } => (typeof search.t === "string" ? { t: search.t } : {}),
+  validateSearch: (search: Record<string, unknown>): { t?: string } => ({ t: typeof search.t === "string" ? search.t : undefined }), // undefined, not left out (A-43)
   loaderDeps: ({ search }) => ({ t: search.t }),
-  loader: async ({ deps }) => {
+  loader: ({ deps }) => loaded(async () => {
     const prefill = deps.t ? await openSpotlightFn({ data: { token: deps.t } }) : null;
     if (!prefill) throw notFound();
     return { token: deps.t!, prefill };
-  },
+  }),
   // Loaded once: after the answers are sent the link is used, and a reload would swap the thank-you for a 404.
   shouldReload: false,
   head: () => ({
@@ -29,15 +30,20 @@ export const Route = createFileRoute("/spotlight")({
     ],
   }),
   notFoundComponent: InvalidLink,
-  component: SpotlightPage,
+  component: SpotlightRoute,
 });
 
 function InvalidLink() {
   return <StatusPage bare script="weekly spotlight" tilt="-rotate-2" title="This link isn’t valid." intro={INVALID_SPOTLIGHT}>{null}</StatusPage>;
 }
 
+/** The page, or the line that says it couldn't load (audit A-44). */
+function SpotlightRoute() {
+  return loadFailed(Route.useLoaderData()) ? <LoadFailedPage /> : <SpotlightPage />;
+}
+
 function SpotlightPage() {
-  const { token, prefill } = Route.useLoaderData();
+  const { token, prefill } = loadedData(Route.useLoaderData());
   return (
     <AppPage>
       <AppNav bare />

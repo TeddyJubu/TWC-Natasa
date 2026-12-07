@@ -23,7 +23,7 @@ export function useSignOut() {
     queryClient.clear();
     emitAuthEvent("SIGNED_OUT");
     // Signed out already: an unsaved-changes guard (/account) has nothing left to keep.
-    navigate({ to: "/auth", replace: true, ignoreBlocker: true });
+    void navigate({ to: "/auth", replace: true, ignoreBlocker: true });
   }
 
   return { signOut, error };

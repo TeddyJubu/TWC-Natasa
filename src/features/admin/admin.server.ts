@@ -13,21 +13,31 @@ import {
   attachEmails, duplicatesOf, isCalendarDate, LOGGED_ACTION_KINDS, sortApplications, toCsv, validateNeighborhood,
   type ActionKind, type Duplicate, type LoggedActionKind,
 } from "./format";
-import { sendApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
+import { queueApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
+import { retireContradicted } from "./mail-topics";
 import { prefillProfileFromApplication } from "@/features/members/prefill-from-application";
+import { accountFor, claimForAccount } from "@/features/members/claim";
 
 
 export type AdminApplication = {
   id: string; user_id: string | null; email: string; full_name: string; neighborhood: string; answers: { [key: string]: Json };
   status: MembershipStatus; created_at: string; reviewed_at: string | null; reviewed_by: string | null;
-  /** CRM-072/073: set on a pending application only (see duplicatesOf). */
+  /** Closed as a duplicate (0028): still `pending`, out of the list that waits on a decision, and takes none. */
+  closed_as: "duplicate" | null; closed_at: string | null; closed_by: string | null;
+  /** CRM-072/073: set on a pending application that isn't closed (see duplicatesOf). */
   duplicate: Duplicate | null;
 };
 /**
- * `newsletter`: the `newsletter_subscribers` row for her account (else application) email, null when she isn't on it;
- * `applications`: how many applications are linked to her account or sent from her account email (CRM-038).
+ * `email`: her account's address, the one she signs in with (audit A-27); `applicationEmail`: her newest linked
+ * application's, only when it is another address; `newsletter`: the `newsletter_subscribers` row for her account (else
+ * application) email, null when she isn't on it; `applications`: how many applications are linked to her account or
+ * sent from her account email (CRM-038).
  */
-export type AdminMember = Profile & { email: string | null; newsletter: { consent: 0 | 1 | null } | null; applications: number };
+export type AdminMember = Profile & {
+  email: string | null; applicationEmail: string | null; newsletter: { consent: 0 | 1 | null } | null; applications: number;
+  /** She holds the admin role, so she can't be removed until it is taken away. */
+  admin: boolean;
+};
 /** An old-site member (legacy_members, 0004) with no account here yet: read-only until she signs up. */
 export type ImportedMember = { id: string; email: string; full_name: string; business: string; neighborhood: string | null; member_since: string | null };
 export type AdminNeighborhood = NeighborhoodRow & { logoUrl: string | null };
@@ -35,34 +45,49 @@ export type AdminBooking = Booking;
 /** Someone who saved a seat: admin-only (the email especially). */
 const STATUSES = ["pending", "approved", "declined"] as const;
 
-export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
-  requireAdmin(db, actor);
-  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate"> & { answers: string })[];
+/** The 404 for a write whose id matches no row: without it the write would report success and change nothing. */
+export const noSuch = (what: string) => new AccessError(`We couldn’t find that ${what}. It may have been removed; reload the page.`, 404);
+
+/** The Applications card's "Possible duplicate" flags; closeAsDuplicate closes exactly what they flag. */
+function flagDuplicates<A extends Parameters<typeof duplicatesOf>[0][number]>(db: Ctx["db"], rows: A[]) {
   // Approved members by account, plus imported members who haven't signed up yet (legacy_members, 0004).
   const memberEmails = new Set((db.prepare(
     `select lower(u.email) as email from profiles p join "user" u on u.id = p.id where p.status = 'approved'
      union select email from legacy_members where user_id is null`,
   ).all() as { email: string }[]).map((r) => r.email));
   const memberIds = new Set((db.prepare("select id from profiles where status = 'approved'").all() as { id: string }[]).map((r) => r.id));
-  const duplicates = duplicatesOf(rows, memberEmails, memberIds);
-  return sortApplications(rows.map((row) => ({
+  return duplicatesOf(rows, memberEmails, memberIds);
+}
+
+export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
+  requireAdmin(db, actor);
+  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate"> & { answers: string; idempotency_key?: string | null })[];
+  const duplicates = flagDuplicates(db, rows);
+  // The applicant's idempotency key (0033) is hers to replay a send with; it never leaves the server.
+  return sortApplications(rows.map(({ idempotency_key: _key, ...row }) => ({
     ...row, answers: JSON.parse(row.answers) as { [key: string]: Json }, duplicate: duplicates.get(row.id) ?? null,
   })));
 }
 
-/** Every profile, with the email from her linked application when there is one, and her summary. Sorted by name. */
+/** Every profile, with her account's email (and her linked application's when it differs) and her summary. Sorted by name. */
 export function adminMembers({ db, actor }: Ctx): AdminMember[] {
   requireAdmin(db, actor);
   const profiles = (db.prepare("select * from profiles").all() as Parameters<typeof toProfile>[0][]).map(toProfile);
   const emails = db.prepare("select user_id, email from applications order by created_at desc").all() as { user_id: string | null; email: string }[];
-  const accounts = new Map((db.prepare(`select id, lower(email) as email from "user"`).all() as { id: string; email: string }[]).map((u) => [u.id, u.email]));
+  const accounts = new Map((db.prepare(`select id, email from "user"`).all() as { id: string; email: string }[]).map((u) => [u.id, u.email]));
   const newsletter = new Map((db.prepare("select email, consent from newsletter_subscribers").all() as { email: string; consent: 0 | 1 | null }[])
     .map((n) => [n.email, { consent: n.consent }]));
-  return attachEmails(profiles, emails).map((m) => {
-    const account = accounts.get(m.id);
+  const admins = new Set((db.prepare("select user_id from user_roles where role = 'admin'").all() as { user_id: string }[]).map((r) => r.user_id));
+  return attachEmails(profiles, emails).map(({ email: applied, ...m }) => {
+    const signsInWith = accounts.get(m.id);
+    const account = signsInWith?.toLowerCase();
     // ponytail: one pass over every application per member (~250 × ~130); index by email if the lists grow.
     const applications = emails.filter((a) => a.user_id === m.id || (account !== undefined && a.email.toLowerCase() === account)).length;
-    return { ...m, newsletter: newsletter.get(account ?? "") ?? newsletter.get(m.email?.toLowerCase() ?? "") ?? null, applications };
+    const applicationEmail = applied && applied.toLowerCase() !== account ? applied : null;
+    return {
+      ...m, email: signsInWith ?? applied, applicationEmail: signsInWith ? applicationEmail : null,
+      newsletter: newsletter.get(account ?? "") ?? newsletter.get(applied?.toLowerCase() ?? "") ?? null, applications, admin: admins.has(m.id),
+    };
   }).sort((a, b) => a.full_name.localeCompare(b.full_name));
 }
 
@@ -85,6 +110,20 @@ export function adminNeighborhoods(c: Ctx): AdminNeighborhood[] {
   return neighborhoodRows(c).map((row) => ({ ...row, logoUrl: row.logo_path ? `${mediaUrl("neighborhood-logos", row.logo_path)}?v=${version}` : null }));
 }
 
+/** What waits on an admin, by section: the sidebar's badges, counted here instead of from four whole lists (audit A-44). */
+export type AdminCounts = { inbox: number; applications: number; reviews: number; bookings: number };
+
+/** The same rules as the lists' filters: a new message, a pending application not closed as a duplicate (`isWaiting`),
+ *  a new member review, a requested booking. */
+export function adminCounts({ db, actor }: Ctx): AdminCounts {
+  requireAdmin(db, actor);
+  return db.prepare(`select
+    (select count(*) from inbox_messages where status = 'new') as inbox,
+    (select count(*) from applications where status = 'pending' and closed_as is null) as applications,
+    (select count(*) from member_reviews r join profiles p on p.id = r.member_id where r.status = 'new') as reviews,
+    (select count(*) from headshot_bookings where status = 'requested') as bookings`).get() as AdminCounts;
+}
+
 export function adminBookings({ db, actor }: Ctx): AdminBooking[] {
   requireAdmin(db, actor);
   return db.prepare("select * from headshot_bookings order by preferred_date").all() as AdminBooking[];
@@ -96,23 +135,88 @@ function logAction(db: Ctx["db"], actorId: string, action: ActionKind, subject: 
     .run(actorId, action, "application_id" in subject ? subject.application_id : null, "member_id" in subject ? subject.member_id : null, detail);
 }
 
+/** The 409 for approving an application that comes from someone who is already an approved member. */
+export const ALREADY_A_MEMBER = "She is already an approved member, so this application can’t be approved: it would send her a second welcome email. No decision was recorded.";
+/** The 409 for declining an application whose account is an approved member's. */
+/** The 409 for any decision on an application that is closed as a duplicate. */
+export const CLOSED_APPLICATION = "This application is closed as a duplicate, so it takes no decision. Reopen it first. No decision was recorded.";
+/** The 409s for closing an application that isn't pending, or that nothing else on file duplicates. */
+export const ONLY_PENDING_CLOSES = "Only a pending application can be closed as a duplicate. Nothing was changed.";
+export const NOT_A_DUPLICATE = "No other application and no member has this email, so this application isn’t a duplicate. Nothing was changed.";
+export const DECLINE_THE_MEMBER = "She is an approved member, and declining an application never ends a membership. No decision was recorded. To end her membership, decline her in All members.";
+
 /**
- * Reviews an application. The applications_review trigger timestamps it and gives a linked profile the same status;
- * reviewed_by records this admin, and only a real status change writes it. Approving also prefills blank profile
- * fields from that application (private draft; visibility stays off). Undo-decline (back to pending) does not.
+ * Reviews an application (404 for an id that matches none): its status, this admin as reviewed_by (only a real
+ * change writes it), and the linked profile. A decision never moves an approved profile (audit A-07): the profile takes it only while pending or
+ * declined, and the two decisions that used to reach a member are refused and change nothing — declining an
+ * application linked to an approved member (it ended her membership), and approving one that comes from an approved
+ * member, by its account or its email (it sent a second welcome). Undo-decline (back to pending) of such an
+ * application is allowed and leaves her approved. Ending a membership is setMemberStatus.
+ * An application with no account whose address is a verified account's is linked to it first (claimForAccount), so
+ * approving it approves her, and the two refusals hold for an application she sent signed out.
+ * Approving also prefills blank profile fields from that application (private draft; visibility stays off).
+ * The applications_review trigger only timestamps the row (0031); the profile is set here, by the same rule.
  */
-export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
+export function reviewApplication({ db, actor }: Ctx, input: unknown, then?: () => void): void {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("review");
   const id = str(input.id, "application", 64);
   const status = oneOf(input.status, STATUSES, "status");
+  // An application sent signed out by someone who has a verified account is hers (audit A-08). She is given it
+  // before the decision, in a transaction of its own: it is owed to her whatever this decision turns out to be, and a
+  // refusal below then speaks of the member the admin finds when the page reloads.
+  const unlinked = db.prepare("select email from applications where id = ? and user_id is null").get(id) as { email: string } | undefined;
+  const owner = unlinked && accountFor(db, unlinked.email);
+  if (owner) claimForAccount(db, owner);
   tx(db, () => {
-    const before = db.prepare("select user_id from applications where id = ?").get(id) as { user_id: string | null } | undefined;
+    const app = db.prepare("select user_id, email, closed_as from applications where id = ?").get(id) as { user_id: string | null; email: string; closed_as: string | null } | undefined;
+    if (!app) throw noSuch("application");
+    if (app.closed_as) throw new AccessError(CLOSED_APPLICATION, 409);
+    const approved = (where: string, value: string) =>
+      !!db.prepare(`select 1 from profiles p join "user" u on u.id = p.id where p.status = 'approved' and ${where}`).get(value);
+    const linkedMember = !!app.user_id && approved("p.id = ?", app.user_id);
+    if (status === "declined" && linkedMember) throw new AccessError(DECLINE_THE_MEMBER, 409);
+    if (status === "approved" && (linkedMember || approved("lower(u.email) = lower(?)", app.email))) throw new AccessError(ALREADY_A_MEMBER, 409);
+
     const changed = db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, id, status).changes > 0;
-    if (changed) logAction(db, me.id, status, { application_id: id });
-    if (changed && status === "approved" && before?.user_id) {
-      prefillProfileFromApplication(db, before.user_id, { fromApproval: true });
+    if (!changed) return;
+    logAction(db, me.id, status, { application_id: id });
+    retireContradicted(db, status, { applicationId: id, memberId: app.user_id });
+    if (app.user_id) {
+      db.prepare("update profiles set status = ? where id = ? and status is not ? and status is not 'approved'").run(status, app.user_id, status);
+      if (status === "approved") prefillProfileFromApplication(db, app.user_id, { fromApproval: true });
     }
+    then?.();
+  });
+}
+
+/**
+ * Closes a pending application as a duplicate, or reopens it (`closed: false`). Closing is not a decision: the status
+ * stays pending, her profile is untouched and no email follows; the application leaves the list that waits on a
+ * decision and from then on takes none (reviewApplication refuses it, setMemberStatus passes it by). Only a real
+ * duplicate closes: another application that is not itself closed, or an approved or imported member, has its
+ * address or its account. Who closed it and when are kept on the row. Closing a closed one, or reopening an open one,
+ * is the same end state and succeeds.
+ */
+export function closeAsDuplicate({ db, actor }: Ctx, input: unknown): void {
+  const me = requireAdmin(db, actor);
+  if (!isObject(input) || typeof input.closed !== "boolean") throw bad("application");
+  const id = str(input.id, "application", 64);
+  const { closed } = input;
+  tx(db, () => {
+    const app = db.prepare("select user_id, email, status, closed_as from applications where id = ?").get(id) as
+      | { user_id: string | null; email: string; status: string; closed_as: string | null } | undefined;
+    if (!app) throw noSuch("application");
+    if (!closed) {
+      db.prepare("update applications set closed_as = null, closed_at = null, closed_by = null where id = ?").run(id);
+      return;
+    }
+    if (app.closed_as) return;
+    if (app.status !== "pending") throw new AccessError(ONLY_PENDING_CLOSES, 409);
+    const rows = db.prepare("select id, email, user_id, status, closed_as from applications").all() as
+      { id: string; email: string; user_id: string | null; status: "pending" | "approved" | "declined"; closed_as: string | null }[];
+    if (!flagDuplicates(db, rows).has(id)) throw new AccessError(NOT_A_DUPLICATE, 409);
+    db.prepare("update applications set closed_as = 'duplicate', closed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), closed_by = ? where id = ?").run(me.id, id);
   });
 }
 
@@ -120,21 +224,34 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown): void {
  * Sets a profile's status directly. Approve, decline and undo-decline (back to pending) also give her newest
  * application the same decision (0004 / CRM-069), recorded as this admin. Approving prefills blank profile fields
  * from that application (private draft; visibility stays off). Undo-decline does not prefill.
+ * It claims nothing: an application she sent signed out is linked at her next sign-in, or by deciding on it.
  * Returns that newest application's id (null when she has none), for the welcome email.
  */
-export function setMemberStatus({ db, actor }: Ctx, input: unknown): string | null {
+export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (applicationId: string | null) => void): string | null {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("review");
   const id = str(input.id, "member", 64);
   const status = oneOf(input.status, STATUSES, "status");
   return tx(db, () => {
+    // No claim here (audit A-08 is claimed before an application decision, at sign-in and after an import): a decision
+    // on her acts on what the admin sees, so the status saved is the one she chose, the decline email goes where its
+    // preview said, and an application the admin never looked at is never approved, or copied into her profile, by it.
     const changed = db.prepare("update profiles set status = ? where id = ? and status is not ?").run(status, id, status).changes > 0;
     if (changed) logAction(db, me.id, status, { member_id: id });
-    const app = db.prepare("select id from applications where user_id = ? order by created_at desc, id desc limit 1").get(id) as { id: string } | undefined;
+    // Her newest application that is not closed as a duplicate: a closed one takes no decision (0028).
+    const app = db.prepare("select id from applications where user_id = ? and closed_as is null order by created_at desc, id desc limit 1").get(id) as { id: string } | undefined;
     if (changed && app) {
       db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, app.id, status);
     }
     if (changed && status === "approved") prefillProfileFromApplication(db, id, { fromApproval: true });
+    if (changed) {
+      // Every application of hers, not only the newest: an older one's welcome or decline must not arrive after this.
+      retireContradicted(db, status, { memberId: id });
+      for (const { id: applicationId } of db.prepare("select id from applications where user_id = ?").all(id) as { id: string }[]) {
+        retireContradicted(db, status, { applicationId });
+      }
+      then?.(app?.id ?? null);
+    }
     return app?.id ?? null;
   });
 }
@@ -158,27 +275,46 @@ export function setMemberNeighborhood({ db, actor }: Ctx, input: unknown): void 
   });
 }
 
-/** The welcome email for an approved application (after reviewApplication or setMemberStatus). */
-export function approvalEmail({ db, actor }: Ctx, applicationId: string): Promise<ApprovalEmailResult> {
+/** The welcome email for an approved application (after reviewApplication or setMemberStatus): queued, Send it again included. */
+export async function approvalEmail({ db, actor }: Ctx, applicationId: string): Promise<ApprovalEmailResult> {
   requireAdmin(db, actor);
-  return sendApprovalEmail(db, applicationId);
+  return queueApprovalEmail(db, applicationId);
+}
+
+/** A decision email's delivery state, from its newest outbox row (task M-7b): rows go 30 days after they finish. */
+export type MailState = { state: "waiting" | "sent" | "failed"; at: string };
+
+/**
+ * Each welcome (`welcome:<application id>`) and decline (`decline:<kind>:<id>`) email's delivery state, by topic:
+ * the newest row under it. Capped counts as failed: it was never sent. Never an address or a body.
+ */
+export function decisionMails({ db, actor }: Ctx): Record<string, MailState> {
+  requireAdmin(db, actor);
+  const rows = db.prepare(`select o.topic, o.status, o.updated_at from outbox o
+    where (o.topic like 'welcome:%' or o.topic like 'decline:%')
+      and o.id = (select max(id) from outbox n where n.topic = o.topic)`).all() as { topic: string; status: string; updated_at: number }[];
+  const state = (status: string): MailState["state"] => (status === "sent" ? "sent" : status === "failed" || status === "capped" ? "failed" : "waiting");
+  return Object.fromEntries(rows.map((r) => [r.topic, { state: state(r.status), at: new Date(r.updated_at).toISOString() }]));
 }
 
 export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
   if (!isObject(input)) throw bad("booking");
   const status = oneOf(input.status, ["requested", "confirmed", "declined"] as const, "status");
-  db.prepare("update headshot_bookings set status = ? where id = ?").run(status, str(input.id, "booking", 64));
+  if (db.prepare("update headshot_bookings set status = ? where id = ?").run(status, str(input.id, "booking", 64)).changes === 0) throw noSuch("headshot request");
 }
 
+/** The one check a created or updated neighborhood passes: a value that is sent must be one; only one left out is defaulted. */
 function neighborhoodFields(input: unknown, withSlug: boolean) {
   if (!isObject(input)) throw bad("neighborhood");
+  if (input.sort_order !== undefined && !Number.isInteger(input.sort_order)) throw bad("sort_order");
+  if (input.active !== undefined && typeof input.active !== "boolean") throw bad("active");
   const fields = {
     name: str(input.name, "name", 200).trim(),
     color: str(input.color, "color", 7),
     slug: withSlug ? str(input.slug, "slug", 100) : undefined,
-    sort_order: Number.isInteger(input.sort_order) ? (input.sort_order as number) : 0,
-    active: input.active === undefined ? true : input.active === true,
+    sort_order: (input.sort_order as number | undefined) ?? 0,
+    active: (input.active as boolean | undefined) ?? true,
   };
   const problem = validateNeighborhood(fields);
   if (problem) throw bad(`neighborhood: ${problem}`);
@@ -188,15 +324,24 @@ function neighborhoodFields(input: unknown, withSlug: boolean) {
 export function createNeighborhood({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
   const n = neighborhoodFields(input, true);
-  db.prepare("insert into neighborhoods (slug, name, color, sort_order) values (?, ?, ?, ?)").run(n.slug!, n.name, n.color, n.sort_order);
+  db.prepare("insert into neighborhoods (slug, name, color, sort_order, active) values (?, ?, ?, ?, ?)").run(n.slug!, n.name, n.color, n.sort_order, n.active ? 1 : 0);
 }
 
-/** Never the slug (it's the key). A rename cascades to profiles and events through the foreign keys. */
+/**
+ * Never the slug (it's the key). A rename cascades to profiles and events through the foreign keys. What was sent is
+ * laid over the stored row, so a field left out stays as stored instead of going to its default (audit A-03).
+ */
 export function updateNeighborhood({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
-  const n = neighborhoodFields(input, false);
-  const slug = str((input as Record<string, unknown>).slug, "slug", 100);
-  db.prepare("update neighborhoods set name = ?, color = ?, sort_order = ?, active = ? where slug = ?").run(n.name, n.color, n.sort_order, n.active ? 1 : 0, slug);
+  if (!isObject(input)) throw bad("neighborhood");
+  const slug = str(input.slug, "slug", 100);
+  const stored = db.prepare("select name, color, sort_order, active from neighborhoods where slug = ?").get(slug) as
+    | { name: string; color: string; sort_order: number; active: number } | undefined;
+  if (!stored) throw noSuch("neighborhood");
+  const sent = Object.fromEntries(Object.entries(input).filter(([key, value]) => key !== "slug" && value !== undefined));
+  const n = neighborhoodFields({ name: stored.name, color: stored.color, sort_order: stored.sort_order, active: stored.active === 1, ...sent }, false);
+  const saved = db.prepare("update neighborhoods set name = ?, color = ?, sort_order = ?, active = ? where slug = ?").run(n.name, n.color, n.sort_order, n.active ? 1 : 0, slug);
+  if (saved.changes === 0) throw noSuch("neighborhood");
 }
 
 /**
@@ -241,7 +386,7 @@ export function adminInbox({ db, actor }: Ctx): InboxMessage[] {
 export function archiveMessage({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
   if (!isObject(input)) throw bad("message");
-  db.prepare("update inbox_messages set status = 'archived' where id = ?").run(str(input.id, "message", 64));
+  if (db.prepare("update inbox_messages set status = 'archived' where id = ?").run(str(input.id, "message", 64)).changes === 0) throw noSuch("message");
 }
 
 // ---------- Notes (migration 0006, CRM-055) ----------
@@ -319,17 +464,18 @@ export function adminCsv(c: Ctx, input: unknown): CsvExport {
   if (kind === "applications") {
     const rows = adminApplications(c).map((a) => [
       a.created_at, a.full_name, a.email, a.neighborhood, typeof a.answers.business === "string" ? a.answers.business : "",
-      a.status, a.reviewed_at, yesNo(a.user_id !== null), JSON.stringify(a.answers),
+      a.closed_as ? "closed as duplicate" : a.status, a.reviewed_at, yesNo(a.user_id !== null), JSON.stringify(a.answers),
     ]);
     return { filename, csv: toCsv(["Submitted (UTC)", "Name", "Email", "Neighborhood", "Business", "Status", "Reviewed (UTC)", "Account", "Answers (JSON)"], rows) };
   }
   const rows = [
     ...adminMembers(c).map((m) => [
-      m.full_name, m.status, yesNo(m.directory_visible), m.catalogue_number, m.email, m.business, m.neighborhood, m.member_since,
+      m.full_name, m.status, yesNo(m.directory_visible), m.catalogue_number, m.email, m.applicationEmail, m.business, m.neighborhood, m.member_since,
     ]),
-    ...adminImportedMembers(c).map((m) => [m.full_name, "not signed up yet", "No", null, m.email, m.business, m.neighborhood, m.member_since]),
+    ...adminImportedMembers(c).map((m) => [m.full_name, "not signed up yet", "No", null, m.email, null, m.business, m.neighborhood, m.member_since]),
   ];
-  return { filename, csv: toCsv(["Name", "Status", "Listed", "Catalogue", "Email", "Business", "Neighborhood", "Member since"], rows) };
+  // Email is the account's, the address she signs in with (audit A-27); Application email only when hers differs.
+  return { filename, csv: toCsv(["Name", "Status", "Listed", "Catalogue", "Email", "Application email", "Business", "Neighborhood", "Member since"], rows) };
 }
 
 // ---------- Logged actions (migration 0009, CRM-057 / CRM-058): outside-the-app work, not admin_actions ----------

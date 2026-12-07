@@ -1,8 +1,10 @@
 // Uploaded images under `${DATA_DIR}/uploads/<bucket>/…` and the visibility rules of the old storage policies.
 // Buckets: `avatars/<owner id>/<kind>-<ts>.<ext>` (portraits and business logos, private),
 // `feed/<author id>/<post id>-<n>.<ext>` (newsfeed photos, members only) and `neighborhood-logos/<slug>.<ext>` (public brand assets).
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { randomBytes } from "node:crypto";
+import { closeSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { open, type FileHandle } from "node:fs/promises";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { dataDir, type DB } from "./db.ts";
 import { AccessError, isAdmin, isMember, type Actor } from "./guard.ts";
 import { imageSize, stripMetadata } from "./image-meta.ts";
@@ -56,19 +58,68 @@ export function mediaFile(bucket: Bucket, name: string): string | null {
   return file.startsWith(root + sep) ? file : null;
 }
 
-/** Stores an upload without its Exif/XMP/text metadata (location included); throws (400) if it doesn't parse. */
+/**
+ * Stores an upload without its Exif/XMP/text metadata (location included); throws (400) if it doesn't parse. The file is
+ * written beside its place under a dot name (never servable, `SEGMENT`) and renamed over it, so a reader already
+ * streaming the old one keeps reading the old one whole, and a new reader gets the new one whole.
+ */
 export function writeMedia(bucket: Bucket, name: string, bytes: Uint8Array): void {
   const file = mediaFile(bucket, name);
   if (!file) throw new AccessError("Invalid file name.", 400);
   const clean = stripMetadata(bytes);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, clean);
+  const tmp = join(dirname(file), `.${basename(file)}.${randomBytes(6).toString("hex")}.tmp`);
+  try {
+    writeFileSync(tmp, clean);
+    renameSync(tmp, file);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    throw error;
+  }
 }
 
 /** Deletes a stored file; a missing one is fine. */
 export function removeMedia(bucket: Bucket, name: string): void {
   const file = mediaFile(bucket, name);
   if (file) rmSync(file, { force: true });
+}
+
+/** A folder moved aside: `restore` puts it back, `drop` deletes it. */
+export type FolderAside = { restore(): void; drop(): void };
+
+/**
+ * Moves a member's folder in an avatars or feed bucket aside (a rename, so nothing is lost until `drop`), under a name
+ * no media path can reach (it starts with a dot); a missing one is fine.
+ */
+export function setMediaFolderAside(bucket: "avatars" | "feed", folder: string): FolderAside {
+  const none: FolderAside = { restore() {}, drop() {} };
+  if (!SEGMENT.test(folder)) return none;
+  const root = resolve(uploadsDir(), bucket);
+  const dir = resolve(root, folder);
+  if (!dir.startsWith(root + sep)) return none;
+  const aside = join(root, `.removing-${folder}-${randomBytes(4).toString("hex")}`);
+  try {
+    renameSync(dir, aside);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return none;
+    throw error;
+  }
+  return { restore: () => renameSync(aside, dir), drop: () => rmSync(aside, { recursive: true, force: true }) };
+}
+
+/** The folders set aside in a bucket, with the folder each was: `setMediaFolderAside`'s names. */
+export function foldersSetAside(bucket: "avatars" | "feed"): { path: string; folder: string }[] {
+  const root = resolve(uploadsDir(), bucket);
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return [];
+  }
+  return names.flatMap((name) => {
+    const m = /^\.removing-(.+)-[0-9a-f]{8}$/.exec(name);
+    return m && SEGMENT.test(m[1]) ? [{ path: join(root, name), folder: m[1] }] : [];
+  });
 }
 
 /** Deletes a member's whole folder in an avatars or feed bucket (account deletion); a missing one is fine. */
@@ -85,7 +136,7 @@ export function removeMediaFolder(bucket: "avatars" | "feed", folder: string): v
  * every file in her folder.
  */
 export function canSeeAvatarFolder(db: DB, actor: Actor, ownerId: string): boolean {
-  if (actor?.id === ownerId || isAdmin(db, actor?.id)) return true;
+  if (actor?.id === ownerId || isAdmin(db, actor)) return true;
   return isMember(db, actor?.id)
     && !!db.prepare("select 1 from profiles where id = ? and status = 'approved' and directory_visible = 1").get(ownerId);
 }
@@ -95,7 +146,7 @@ export function canSeeAvatarFolder(db: DB, actor: Actor, ownerId: string): boole
  * A deleted post's files are deleted with it.
  */
 export const canSeeFeedFolder = (db: DB, actor: Actor, authorId: string): boolean =>
-  (isMember(db, actor?.id) || isAdmin(db, actor?.id)) && (isMember(db, authorId) || isAdmin(db, authorId));
+  (isMember(db, actor?.id) || isAdmin(db, actor)) && (isMember(db, authorId) || isAdmin(db, authorId));
 
 export const notFound = () => new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" } });
 
@@ -134,16 +185,66 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
   };
   // A revalidation is answered from the stat alone: the 304 has no body, and visibility was checked above.
   if (requestHeaders && notModified(requestHeaders, cache.ETag, mtime)) return new Response(null, { status: 304, headers: cache });
-  let bytes: Buffer;
+  return imageResponse(file, stat, cache) ?? notFound();
+}
+
+/** How much of a file one read hands on. */
+const CHUNK = 64 * 1024;
+
+/**
+ * A stored image as a response, or null when its first bytes are no PNG, JPEG or WebP (or it can't be opened). Only
+ * those first bytes are read here (the file is opened and closed again for them); the rest streams in chunks as the
+ * client takes them, so a 5 MB file never holds the event loop (audit A-85: a whole-file synchronous read did, for
+ * every request in flight). The stream opens the file again on its first read, so a response never read holds no file
+ * open. `stat` is what the headers (length, ETag, Last-Modified) were made from: if the file the stream opens is not
+ * that one any more (replaced, or changed), the body fails instead of sending other bytes under those headers, so no
+ * cache keeps it. Uploads are renamed into place (`writeMedia`), so a file once opened never changes under the stream.
+ */
+export function imageResponse(file: string, stat: { size: number; mtimeMs: number; ino: number }, headers: Record<string, string>): Response | null {
+  const { size } = stat;
+  const head = new Uint8Array(12);
   try {
-    bytes = readFileSync(file);
+    const fd = openSync(file, "r");
+    try {
+      readSync(fd, head, 0, head.length, 0);
+    } finally {
+      closeSync(fd);
+    }
   } catch {
-    return notFound();
+    return null;
   }
-  const ext = sniffImage(bytes);
-  if (!ext) return notFound();
-  return new Response(new Uint8Array(bytes), {
-    headers: { "Content-Type": TYPES[ext], "X-Content-Type-Options": "nosniff", ...cache },
+  const ext = sniffImage(head);
+  if (!ext) return null;
+  let handle: FileHandle | undefined;
+  let sent = 0;
+  const done = async () => { await handle?.close().catch(() => undefined); handle = undefined; };
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        if (!handle) {
+          handle = await open(file, "r");
+          const now = await handle.stat();
+          if (now.ino !== stat.ino || now.size !== size || now.mtimeMs !== stat.mtimeMs) throw new Error("the file changed after its headers were sent");
+        }
+        const chunk = new Uint8Array(Math.min(CHUNK, size - sent));
+        const { bytesRead } = chunk.length ? await handle.read(chunk, 0, chunk.length, sent) : { bytesRead: 0 };
+        if (bytesRead === 0) {
+          await done();
+          if (sent < size) controller.error(new Error("file shorter than its length"));
+          else controller.close();
+          return;
+        }
+        sent += bytesRead;
+        controller.enqueue(chunk.subarray(0, bytesRead));
+      } catch (error) {
+        await done();
+        controller.error(error);
+      }
+    },
+    cancel: done,
+  }, { highWaterMark: 0 });
+  return new Response(body, {
+    headers: { "Content-Type": TYPES[ext], "Content-Length": String(size), "X-Content-Type-Options": "nosniff", ...headers },
   });
 }
 

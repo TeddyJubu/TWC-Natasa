@@ -2,7 +2,6 @@
 // /api/partnerships (size, per-IP limit, storage in inbox_messages, honeypot, delivery).
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
-import { rateLimit } from "@/server/request";
 import type { Email, EmailResult } from "@/server/email";
 
 const sent = vi.hoisted(() => ({ mails: [] as Email[], result: (_to: string): EmailResult => ({ sent: true }) }));
@@ -13,8 +12,9 @@ vi.mock("@/server/email", () => ({
   },
 }));
 
-import { checkContact, checkPartnership, LIMITS, TOPICS } from "./schema";
+import { checkContact, checkPartnership, LIMITS, NOT_FROM_THE_FORM, TOPICS } from "./schema";
 import { contactEmail, inboxRequest, partnershipEmail, type InboxKind } from "./contact.server";
+import { runOutbox } from "@/server/outbox";
 
 const good = { name: "Rosa Diaz", email: "rosa@x.test", topic: TOPICS[2], message: "Coffee next week?", consent: true as const };
 /** The public-pages partnership form's contract (migration/briefs/admin-inbox.md). */
@@ -35,6 +35,7 @@ beforeAll(() => {
 });
 afterEach(() => {
   db.prepare("delete from inbox_messages").run();
+  db.prepare("delete from outbox").run();
   sent.mails = [];
   sent.result = () => ({ sent: true });
 });
@@ -96,15 +97,20 @@ describe("checkContact", () => {
 });
 
 describe("checkPartnership", () => {
-  it("trims a good inquiry; business is optional", () => {
+  it("trims a good inquiry; business is required, as the form asks", () => {
     const { kind: _k, honeypot: _h, ...value } = partner;
     expect(checkPartnership({ ...partner, business: " Ruiz Bakery " })).toEqual({ value });
-    expect(checkPartnership({ ...partner, business: undefined })).toEqual({ value: { ...value, business: "" } });
+    for (const business of [undefined, "", "  "]) expect(checkPartnership({ ...partner, business })).toEqual({ errors: { business: "Please tell us the name of your business." } });
+  });
+
+  it("refuses a key the form never sends, or another kind", () => {
+    expect(checkPartnership({ ...partner, status: "archived" })).toEqual({ errors: { form: NOT_FROM_THE_FORM } });
+    expect(checkPartnership({ ...partner, kind: "contact" })).toEqual({ errors: { form: NOT_FROM_THE_FORM } });
   });
 
   it("names every problem in form order, including the five collaboration types", () => {
     const checked = checkPartnership({ name: "", email: "", collaboration_type: "invest", business: "x".repeat(121), message: "" });
-    expect("errors" in checked && Object.keys(checked.errors)).toEqual(["name", "business", "email", "collaboration_type", "message", "consent"]);
+    expect("errors" in checked && Object.keys(checked.errors)).toEqual(["name", "email", "business", "collaboration_type", "message", "consent"]);
     for (const t of ["host", "teach", "supply", "support", "other"]) expect(checkPartnership({ ...partner, collaboration_type: t })).toHaveProperty("value");
   });
 });
@@ -129,24 +135,6 @@ describe("partnershipEmail", () => {
   });
 });
 
-describe("rateLimit", () => {
-  it("allows `limit` per IP per window, then refuses until the window has passed", () => {
-    const allow = rateLimit(2, 1000);
-    expect([allow("a", 0), allow("a", 1), allow("a", 2), allow("b", 2)]).toEqual([true, true, false, true]);
-    expect(allow("a", 1001)).toBe(true);
-  });
-
-  it("drops keys whose window has passed once it holds maxKeys, and keeps the live ones", () => {
-    const allow = rateLimit(1, 1000, 3);
-    ["a", "b", "c"].forEach((ip) => allow(ip, 0));
-    allow("d", 1200); // a, b and c are past their window
-    expect(allow.size).toBe(1);
-    ["e", "f", "g"].forEach((ip) => allow(ip, 1300)); // the sweep at "g" finds nothing expired
-    expect(allow.size).toBe(4);
-    expect([allow("d", 1300), allow("a", 1300)]).toEqual([false, true]);
-  });
-});
-
 describe("POST /api/contact", () => {
   it("stores the message for the inbox, emails every admin and a confirmation to the sender, and answers 204", async () => {
     expect((await send("192.0.2.10")).status).toBe(204);
@@ -154,6 +142,10 @@ describe("POST /api/contact", () => {
       kind: "contact", name: "Rosa Diaz", email: "rosa@x.test", topic: "Partnerships", business: null, collaboration_type: null,
       message: "Coffee next week?", status: "new",
     }]);
+    // The request answered before any send (task M-7a): the mails wait in the outbox until its worker runs.
+    expect(sent.mails).toEqual([]);
+    expect(db.prepare("select count(*) as n from outbox where status = 'pending'").get()).toEqual({ n: 3 });
+    await runOutbox(db);
     expect(sent.mails.map((m) => m.to).sort()).toEqual(["admin1@x.test", "admin2@x.test", "rosa@x.test"]);
     const admin = sent.mails.find((m) => m.to === "admin1@x.test")!;
     expect(admin.text).toContain("rosa@x.test");
@@ -220,6 +212,7 @@ describe("POST /api/partnerships", () => {
       kind: "partnership", name: "Ana Ruiz", email: "ana@x.test", topic: null, business: "Ruiz Bakery", collaboration_type: "supply",
       message: "We could bake for a gathering.", status: "new",
     }]);
+    await runOutbox(db);
     expect(sent.mails.filter((m) => m.to.startsWith("admin")).map((m) => m.subject)).toEqual(Array(2).fill("Partnership inquiry: supply — Ana Ruiz"));
     const confirm = sent.mails.find((m) => m.to === "ana@x.test")!;
     expect(confirm.subject).toBe("Thanks for reaching out about a partnership");
@@ -228,9 +221,12 @@ describe("POST /api/partnerships", () => {
     expect(confirm.text).not.toContain("/admin");
   });
 
-  it("stores no business as null, and refuses an unknown collaboration type", async () => {
-    expect((await send("192.0.2.31", { ...partner, business: "" }, "partnership")).status).toBe(204);
-    expect(stored()).toMatchObject([{ business: null }]);
+  it("refuses a missing business, a forged key and an unknown collaboration type, and stores none of them", async () => {
+    const none = await send("192.0.2.31", { ...partner, business: "" }, "partnership");
+    expect([none.status, (await none.json()).error]).toEqual([400, "Please tell us the name of your business."]);
+    const forged = await send("192.0.2.31", { ...partner, status: "archived" }, "partnership");
+    expect([forged.status, (await forged.json()).error]).toEqual([400, NOT_FROM_THE_FORM]);
+    expect(stored()).toEqual([]);
     const res = await send("192.0.2.31", { ...partner, collaboration_type: "invest" }, "partnership");
     expect([res.status, (await res.json()).error]).toEqual([400, "Please choose how you’d like to work with us."]);
   });

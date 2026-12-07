@@ -3,14 +3,20 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { isRedirect } from "@tanstack/react-router";
-import { chooseValue, renderWithQueries } from "@/test/dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { queryDefaults } from "@/app/query-defaults";
+import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
+import { FORM_CHANGED, SHEET_CHANGED } from "@/features/forms/patch";
 
 vi.mock("@/features/admin/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
-const emailApproval = vi.fn(async (_id: string) => ({ sent: true }) as { sent: true } | { sent: false; reason: string });
+const emailApproval = vi.fn(async (_id: string) => ({ queued: true }) as { queued: true } | { queued: false; reason: string });
 vi.mock("@/features/admin/approval-email", () => ({ emailApproval: (id: string) => emailApproval(id) }));
 const navigate = vi.hoisted(() => vi.fn());
+// The unsaved-changes guard (audit A-48; its own test is src/app/layout/unsaved-guard.test.tsx): what each editor tells it.
+const guard = vi.hoisted(() => vi.fn<(dirty: boolean, what: string) => void>());
+vi.mock("@/app/layout/unsaved-guard", () => ({ useUnsavedGuard: guard }));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useNavigate: () => navigate }));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/member-links/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
@@ -64,14 +70,18 @@ const settle = () => act(() => new Promise((r) => setTimeout(r, 20)));
 const member = (id: string, full_name: string, over: Record<string, unknown> = {}) => ({
   id, full_name, status: "approved", directory_visible: true, public_profile: false, catalogue_number: 3,
   role_title: "", business: "", neighborhood: "Astoria", specialty: "", bio: "", looking_for: "", website: "",
-  avatar_path: null, member_since: null, created_at: "", updated_at: "", email: null, newsletter: null, applications: 0, ...over,
+  avatar_path: null, member_since: null, created_at: "", updated_at: "", email: null, applicationEmail: null, newsletter: null, applications: 0, ...over,
 });
 const members = [member("admin-1", "Natasa Admin"), member("u1", "Rosa Diaz", { email: "rosa@x.test" })];
 
 const application = (id: string, full_name: string, over: Record<string, unknown> = {}) => ({
   id, full_name, email: `${id}@x.test`, neighborhood: "Astoria", status: "pending", user_id: null,
-  created_at: "2026-11-01T15:00:00Z", reviewed_at: null, reviewed_by: null, answers: { industry: ["Food"] }, duplicate: null, ...over,
+  created_at: "2026-11-01T15:00:00Z", reviewed_at: null, reviewed_by: null, closed_as: null, closed_at: null, closed_by: null,
+  answers: { industry: ["Food"] }, duplicate: null, ...over,
 });
+
+/** An application closed as a duplicate (0028): still pending on file. */
+const CLOSED = { closed_as: "duplicate", closed_at: "2026-12-05T12:00:00Z", closed_by: "admin-1" };
 
 const { confirm } = vi.hoisted(() => ({ confirm: vi.fn() }));
 vi.mock("@/app/layout/confirm", async (orig) => ({
@@ -80,7 +90,7 @@ vi.mock("@/app/layout/confirm", async (orig) => ({
 }));
 
 describe("_admin guard", () => {
-  const beforeLoad = () => (GuardRoute.options.beforeLoad as (ctx: unknown) => Promise<unknown>)({});
+  const beforeLoad = () => (GuardRoute.options.beforeLoad as (ctx: unknown) => Promise<unknown>)({ context: { queryClient: new QueryClient({ defaultOptions: { queries: { ...queryDefaults.queries, retryDelay: 0 } } }) } });
   const redirectsToAccount = async () => {
     const thrown = await beforeLoad().then(() => null, (e: unknown) => e);
     expect(isRedirect(thrown)).toBe(true);
@@ -98,9 +108,10 @@ describe("_admin guard", () => {
     await redirectsToAccount();
   });
 
-  it("redirects to /account when the check errors", async () => {
-    fake.results = [new Error("offline")];
+  it("redirects to /account when the check errors, after one more try", async () => {
+    fake.results = [new Error("offline"), new Error("offline")];
     await redirectsToAccount();
+    expect(fake.calls).toEqual([["viewerFn"], ["viewerFn"]]);
   });
 
   it("redirects for anything but exactly true", async () => {
@@ -110,15 +121,28 @@ describe("_admin guard", () => {
 });
 
 const FETCH = Symbol("fetch");
-type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter";
+type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "review-history" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts" | "decision-mails";
+/** The sidebar's counts (adminCountsFn, audit A-44) as the server would give them for these lists: the server's own
+ *  rule is tested in admin.server.test.ts; a list left to fetch counts nothing here. */
+const countsOf = (d: Record<string, unknown>) => {
+  const list = (k: string) => (Array.isArray(d[k]) ? d[k] as { status?: string; closed_as?: string | null }[] : []);
+  return {
+    inbox: list("inbox").filter((m) => m.status === "new").length,
+    applications: list("applications").filter((a) => a.status === "pending" && !a.closed_as).length,
+    reviews: list("reviews").length,
+    bookings: list("bookings").filter((b) => b.status === "requested").length,
+  };
+};
 const formsState = [
   { kind: "application", open: true, message: "", updated_at: "2026-11-10T00:00:00Z", updated_by: null },
   { kind: "review", open: true, message: "", updated_at: "2026-11-10T00:00:00Z", updated_by: null },
 ];
 /** Seeds every admin read (empty lists, plus `members`) unless overridden; FETCH leaves that read to the queued fake results. */
 function renderAdmin(over: Partial<Record<AdminKey, unknown>> = {}, extra: [unknown[], unknown][] = [], Component: React.ComponentType = AllPanels) {
-  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], ...over };
-  const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [["admin", k], v] as [unknown[], unknown]);
+  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, counts: undefined, ...over };
+  if (data.counts === undefined) data.counts = countsOf(data);
+  // "review-history" is the members' review history, read under ["admin", "reviews", "history"].
+  const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [k === "review-history" ? ["admin", "reviews", "history"] : ["admin", k], v] as [unknown[], unknown]);
   return renderWithQueries(<Component />, [...seed, ...extra]);
 }
 const renderForms = (over: Partial<Record<AdminKey, unknown>> = {}) => renderAdmin(over, [], FormsPage);
@@ -163,6 +187,22 @@ describe("/admin", () => {
       expect(screen.getByRole("button", { name: /sign out/i })).toBeTruthy();
     });
 
+    it("the badge is the server's counts, read on their own and not from the lists on the page", async () => {
+      fake.results = [{ inbox: 0, applications: 3, reviews: 0, bookings: 0 }];
+      renderAdmin({ applications: [application("a1", "Pia Baker")], counts: FETCH }, [], Page);
+      const nav = screen.getAllByRole("navigation", { name: "Main" })[0];
+      expect(await within(nav).findByRole("link", { name: /3 waiting/ })).toBeTruthy();
+      expect(fake.calls).toEqual([["adminCountsFn"]]);
+    });
+
+    it("an application closed as a duplicate waits on nobody: it is not in the badge or on Home's count", () => {
+      renderAdmin({ applications: [application("a1", "Pia Baker"), application("a2", "Lu Smith", CLOSED)] }, [], Page);
+      const nav = screen.getAllByRole("navigation", { name: "Main" })[0];
+      expect(within(nav).getByRole("link", { name: /People/ }).textContent).toBe("People1, 1 waiting");
+      expect(screen.getByRole("status").textContent).toBe("1 application is waiting on you.");
+      expect(within(within(screen.getByRole("main")).getByRole("link", { name: "Applications" }).closest("article")!).getByText("1")).toBeTruthy();
+    });
+
     it.each([
       ["applications", "People", ["Applications", "All members", "Newsletter", "Neighborhoods"]],
       ["bookings", "Calendar", ["Events", "Appointments", "Headshot bookings"]],
@@ -186,7 +226,7 @@ describe("/admin", () => {
     });
 
     it("Home shows a card only for what waits, and a failed list is never read as nothing waiting", async () => {
-      fake.results = [new Error("offline")];
+      fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
       renderAdmin({ inbox: FETCH }, [], Page);
       await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Some of this couldn’t load, so there may be more waiting."));
       const main = within(screen.getByRole("main"));
@@ -364,6 +404,29 @@ describe("/admin", () => {
       expect(fake.calls).toEqual([["archiveMessageFn", { id: "m1" }], ["adminInboxFn"]]);
       await waitFor(() => expect(within(card("Inbox")).getByText("Nothing waiting.")).toBeTruthy());
     });
+
+    it("deletes a message, new or archived, only after the admin confirms (audit A-28, M-9d)", async () => {
+      renderAdmin({ inbox: [msg("m1"), msg("m2", { name: "Ana Ruiz", email: "ana@x.test", status: "archived" })] });
+      chooseValue(within(card("Inbox")).getByLabelText("View"), "archived");
+      fake.results = [null, [msg("m1")]];
+      fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Ana Ruiz" }));
+      await settle();
+      expect(confirm).toHaveBeenLastCalledWith("Delete the message from Ana Ruiz for good? It can’t be restored.");
+      expect(fake.calls).toEqual([["removeMessageFn", { id: "m2", confirm: true }], ["adminInboxFn"]]);
+      await waitFor(() => expect(within(card("Inbox")).getByText("Nothing archived.")).toBeTruthy());
+      fake.reset();
+      chooseValue(within(card("Inbox")).getByLabelText("View"), "new");
+      confirm.mockReturnValueOnce(false);
+      fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Rosa Diaz" }));
+      await settle();
+      expect(confirm).toHaveBeenLastCalledWith("Delete the message from Rosa Diaz for good? It can’t be restored.");
+      expect(fake.calls).toEqual([]);
+      fake.results = [null, []];
+      fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Rosa Diaz" }));
+      await settle();
+      expect(fake.calls).toEqual([["removeMessageFn", { id: "m1", confirm: true }], ["adminInboxFn"]]);
+      await waitFor(() => expect(within(card("Inbox")).getByText("Nothing waiting.")).toBeTruthy());
+    });
   });
 
   describe("search, notes and CSV (CRM-041, CRM-055, CRM-186)", () => {
@@ -406,6 +469,8 @@ describe("/admin", () => {
   });
 
   describe("filters, member detail and neighborhood (CRM-062, CRM-060, CRM-059)", () => {
+    // These draw the long cards whole, CPU-bound: 0.2–0.6 s on a laptop, 2–13 s on a 2 vCPU server running the deploy gate.
+    const LONG_LISTS = 30_000;
     it("long cards show 20 rows, then Show more", () => {
       renderAdmin({ members: Array.from({ length: 25 }, (_, i) => member(`m${i}`, `Member ${i}`)) });
       // Rows are counted with a selector: role queries over the whole admin page take seconds on the VPS's CPU.
@@ -415,7 +480,7 @@ describe("/admin", () => {
       fireEvent.click(within(all).getByText("Show 5 more · 5 not shown"));
       expect(rows()).toBe(25);
       expect(within(all).queryByText(/Show \d+ more/)).toBeNull();
-    });
+    }, LONG_LISTS);
 
     it("status filters compose with the search box", () => {
       renderAdmin({
@@ -434,6 +499,44 @@ describe("/admin", () => {
       chooseValue(within(all).getByLabelText("Neighborhood"), "");
       chooseValue(within(all).getByLabelText("Status"), "approved");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Natasa Admin", "Rosa Diaz"]);
+    }, LONG_LISTS);
+
+    it("a constellation filter counts each one's applications and members, by the area applied for, else the neighborhood", () => {
+      renderAdmin({
+        applications: [
+          application("a1", "Pia Baker", { answers: { area: "Uptown Manhattan" }, neighborhood: "Harlem" }),
+          application("a2", "Lu Smith", { neighborhood: "Tribeca" }),
+          application("a3", "Ana Cruz"),
+          application("a4", "Bo Lee", { neighborhood: "Atlantis" }),
+          application("a5", "Cy Hart", { neighborhood: "Greenpoint, Brooklyn" }),
+          application("a6", "Di Vane", { neighborhood: "Elsewhere", user_id: "u4", answers: { area: "Downtown Manhattan" } }),
+        ],
+        members: [...members, member("u2", "Ida Moss", { neighborhood: "Park Slope" }), member("u4", "Di Vane", { neighborhood: null })],
+      });
+      const apps = card("Applications");
+      const options = selectOptions(within(apps).getByLabelText("Constellation")).map((o) => o.textContent);
+      expect(options).toEqual(["Every constellation", "North Brooklyn (1)", "Western Queens (1)", "Brownstone Brooklyn (0)", "Uptown Manhattan (1)", "Downtown Manhattan (2)", "No constellation (1)"]);
+      chooseValue(within(apps).getByLabelText("Constellation"), "uptown");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Pia Baker"]);
+      chooseValue(within(apps).getByLabelText("Constellation"), "none");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Bo Lee"]);
+      const all = card("All members");
+      chooseValue(within(all).getByLabelText("Constellation"), "sb");
+      expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Ida Moss"]);
+      chooseValue(within(all).getByLabelText("Constellation"), "downtown");
+      expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Di Vane"]);
+    }, LONG_LISTS);
+
+    it("show the account's address, the application's beside it when it differs, and find her by either (A-27)", () => {
+      renderAdmin({ members: [...members, member("u3", "June Park", { email: "june@x.test", applicationEmail: "june.old@x.test" })] });
+      const all = card("All members");
+      const row = within(all).getByRole("rowheader", { name: "June Park" }).closest("tr")!;
+      expect(within(row).getByText("june@x.test")).toBeTruthy();
+      expect(within(row).getByText("Applied as june.old@x.test")).toBeTruthy();
+      const rosa = within(all).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!;
+      expect(within(rosa).queryByText(/Applied as/)).toBeNull();
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value: "june.old" } });
+      expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["June Park"]);
     });
 
     it("imported members who haven't signed up are read-only rows, in name order, with their own filter", () => {
@@ -444,9 +547,32 @@ describe("/admin", () => {
       const row = within(all).getByRole("rowheader", { name: "Nell Ames" }).closest("tr")!;
       expect(within(row).getByText("Not signed up yet")).toBeTruthy();
       expect(within(row).getByText("nell@x.test")).toBeTruthy();
-      expect(within(row).queryByRole("button")).toBeNull();
+      expect(within(row).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Remove Nell Ames’s imported record"]);
       chooseValue(within(all).getByLabelText("Status"), "not_signed_up");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Nell Ames"]);
+    });
+
+    it("removes an imported record only once the admin confirms, and says why when it is refused (task M-9b)", async () => {
+      renderAdmin({ "imported-members": [{ id: "m-1", email: "nell@x.test", full_name: "Nell Ames", business: "Bakery", neighborhood: "Ridgewood", member_since: null }] });
+      const row = within(card("All members")).getByRole("rowheader", { name: "Nell Ames" }).closest("tr")!;
+      const button = within(row).getByRole("button", { name: "Remove Nell Ames’s imported record" });
+      confirm.mockReturnValueOnce(false);
+      fireEvent.click(button);
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      expect(confirm.mock.calls[0][0]).toMatch(/^Remove Nell Ames’s imported record for good\?/);
+      expect(fake.calls.some((c) => c[0] === "removeImportedMemberFn")).toBe(false);
+
+      fake.results = [new Error("This record belongs to an account now (she has signed up), so it isn’t removed here. Nothing was changed.")];
+      fireEvent.click(button);
+      await waitFor(() => expect(fake.calls.filter((c) => c[0] === "removeImportedMemberFn")).toEqual([["removeImportedMemberFn", { id: "m-1", confirm: true }]]));
+      expect((await within(row).findByRole("alert")).textContent).toMatch(/belongs to an account now/);
+
+      // Once it goes through, the lists are read again and the row is gone.
+      fake.results = [null, []];
+      fireEvent.click(button);
+      await waitFor(() => expect(within(card("All members")).queryByRole("rowheader", { name: "Nell Ames" })).toBeNull());
+      expect(fake.calls.filter((c) => c[0] === "removeImportedMemberFn")).toHaveLength(2);
+      expect(fake.calls.at(-1)?.[0]).not.toBe("removeImportedMemberFn");
     });
 
     it("a member's Details show her newest application with its origin, and save a corrected neighborhood", async () => {
@@ -469,6 +595,19 @@ describe("/admin", () => {
       await settle();
       expect(fake.calls[0]).toEqual(["setMemberNeighborhoodFn", { id: "u1", neighborhood: "Sunnyside" }]);
     });
+
+    it("a member's neighborhood picker follows a refetch, so Save can't put an old copy back", async () => {
+      const hoods = [{ slug: "astoria", name: "Astoria", color: "#ff9a1f", logoUrl: null, active: true }, { slug: "sunnyside", name: "Sunnyside", color: "#9b64ff", logoUrl: null, active: true }];
+      const { queryClient } = renderAdmin({}, [[["neighborhoods"], hoods]]);
+      const details = () => within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!;
+      const picker = () => within(details()).getByLabelText("Neighborhood for Rosa Diaz");
+      expect(picker().textContent).toContain("Astoria");
+      // Another admin (or the assistant) moves her to Sunnyside; the list is read again.
+      act(() => { queryClient.setQueryData(["admin", "members"], [members[0], member("u1", "Rosa Diaz", { email: "rosa@x.test", neighborhood: "Sunnyside" })]); });
+      await waitFor(() => expect(picker().textContent).toContain("Sunnyside"));
+      // Nothing of hers is unsaved, so there is nothing to save: the old "Astoria" is gone from the picker.
+      expect((within(details()).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    });
   });
 
   describe("duplicates, member summary and admin activity (CRM-072/073, CRM-038, 0007)", () => {
@@ -484,10 +623,91 @@ describe("/admin", () => {
       expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Pia Baker"]);
     });
 
+    it("a flagged duplicate can be closed: asked first, one call, and the card says what happened", async () => {
+      fake.results = [[application("a1", "Pia Baker", { duplicate: "member" }), application("a2", "Lu Smith")]];
+      renderAdmin({ applications: FETCH });
+      const apps = card("Applications");
+      const pia = await within(apps).findByRole("article", { name: "Pia Baker" });
+      // Only a flagged application offers it.
+      expect(within(within(apps).getByRole("article", { name: "Lu Smith" })).queryByRole("button", { name: /duplicate/i })).toBeNull();
+      fake.results = [undefined, [application("a1", "Pia Baker", CLOSED), application("a2", "Lu Smith")], members];
+      fireEvent.click(within(pia).getByRole("button", { name: "Close Pia Baker’s application as a duplicate" }));
+      expect(confirm).toHaveBeenCalledWith("Close Pia Baker’s application as a duplicate? It stays on file and leaves the pending list. No email is sent.");
+      await waitFor(() => expect(fake.calls).toContainEqual(["closeAsDuplicateFn", { id: "a1", closed: true }]));
+      expect((await within(apps).findByRole("status")).textContent).toBe("Closed Pia Baker’s application as a duplicate. It stays on file; no email was sent.");
+      await waitFor(() => expect(within(within(apps).getByRole("article", { name: "Pia Baker" })).getByText("Closed as duplicate")).toBeTruthy());
+      expect(fake.calls.some((c) => c[0] === "reviewApplicationFn" || c[0] === "declineAndEmailFn" || c[0] === "approveAndWelcomeFn")).toBe(false);
+      expect(emailApproval).not.toHaveBeenCalled();
+    });
+
+    it("says no when she declines to close it, and shows the server's refusal when it isn't a duplicate after all", async () => {
+      fake.results = [[application("a1", "Pia Baker", { duplicate: "applications" })]];
+      renderAdmin({ applications: FETCH });
+      const apps = card("Applications");
+      const close = within(await within(apps).findByRole("article", { name: "Pia Baker" })).getByRole("button", { name: /Close Pia Baker/ });
+      confirm.mockReturnValueOnce(false);
+      fireEvent.click(close);
+      await settle();
+      expect(fake.calls.some((c) => c[0] === "closeAsDuplicateFn")).toBe(false);
+      fake.results = [new Error("No other application and no member has this email, so this application isn’t a duplicate. Nothing was changed.")];
+      fireEvent.click(close);
+      expect((await within(apps).findByRole("alert")).textContent).toBe("Pia Baker: No other application and no member has this email, so this application isn’t a duplicate. Nothing was changed.");
+    });
+
+    it("a closed duplicate reads as closed, waits on nobody, takes no decision and offers only Reopen", async () => {
+      fake.results = [[application("a1", "Pia Baker", CLOSED), application("a2", "Lu Smith")]];
+      renderAdmin({ applications: FETCH });
+      await within(card("Applications")).findByRole("article", { name: "Pia Baker" });
+      const apps = card("Applications");
+      const names = () => within(apps).queryAllByRole("article").map((a) => a.querySelector("h3")!.textContent);
+      expect(within(apps).getByText(/1 pending · 2 in total/)).toBeTruthy();
+      const pia = () => within(apps).getByRole("article", { name: "Pia Baker" });
+      expect(within(pia()).getByText("Closed as duplicate")).toBeTruthy();
+      expect(pia().textContent).toMatch(/Closed as a duplicate Dec 5, 2026 by Natasa Admin\. It takes no decision while it is closed\./);
+      expect(within(pia()).queryByRole("button", { name: /^(approve|decline|close)/i })).toBeNull();
+      chooseValue(within(apps).getByLabelText("Status"), "pending");
+      expect(names()).toEqual(["Lu Smith"]);
+      chooseValue(within(apps).getByLabelText("Status"), "closed");
+      expect(names()).toEqual(["Pia Baker"]);
+      confirm.mockReturnValueOnce(false);
+      fireEvent.click(within(pia()).getByRole("button", { name: "Reopen Pia Baker’s application" }));
+      await settle();
+      expect(fake.calls.some((c) => c[0] === "closeAsDuplicateFn")).toBe(false);
+      fake.results = [undefined, [application("a1", "Pia Baker"), application("a2", "Lu Smith")], members];
+      fireEvent.click(within(pia()).getByRole("button", { name: "Reopen Pia Baker’s application" }));
+      expect(confirm).toHaveBeenLastCalledWith("Reopen Pia Baker’s application? It goes back to the pending list and waits on a decision. No email is sent.");
+      await waitFor(() => expect(fake.calls).toContainEqual(["closeAsDuplicateFn", { id: "a1", closed: false }]));
+      expect((await within(apps).findByRole("status")).textContent).toBe("Reopened Pia Baker’s application. It is pending again.");
+      // The refreshed list: she has left the closed filter and waits under Pending again.
+      await waitFor(() => expect(names()).toEqual([]));
+      chooseValue(within(apps).getByLabelText("Status"), "pending");
+      expect(names()).toEqual(["Pia Baker", "Lu Smith"]);
+      expect(within(apps).getByText(/2 pending · 2 in total/)).toBeTruthy();
+    });
+
     it("a member's Details open on her newsletter state, application count and member-since", () => {
       renderAdmin({ members: [member("u1", "Rosa Diaz", { newsletter: { consent: 1 }, applications: 2, member_since: "2025-03-04T12:00:00Z" })] });
       const summary = within(card("All members")).getByRole("list", { name: "Summary for Rosa Diaz" });
       expect(within(summary).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Newsletter (consented)", "2 applications", "Member since Mar 4, 2025"]);
+    });
+
+    it("a member's Details keep her reviews, handled ones included, with what she answered (audit A-29)", () => {
+      const answers = { full_name: "Rosa D.", email: "rosa@x.test", membership: "contact_me", correction_requests: ["req_info_correction"], other_note: "" };
+      renderAdmin({ "review-history": { u1: [
+        { id: "r2", member_id: "u1", full_name: "Rosa Diaz", created_at: "2026-11-20T10:00:00Z", status: "new", handled_at: null, answers },
+        { id: "r1", member_id: "u1", full_name: "Rosa Diaz", created_at: "2026-11-09T15:00:00Z", status: "done", handled_at: "2026-11-10T09:00:00Z", answers },
+      ] } });
+      const past = within(card("All members")).getByRole("region", { name: "Member reviews from Rosa Diaz" });
+      const items = [...past.querySelectorAll("details")];
+      expect(items.map((d) => d.querySelector("summary")!.textContent)).toEqual(["Sent Nov 20, 2026 · Waiting", "Sent Nov 9, 2026 · Handled Nov 10, 2026"]);
+      expect(items[1]!.textContent).toMatch(/Information correction/);
+      expect(within(card("All members")).getByRole("region", { name: "Member reviews from Natasa Admin" }).textContent).toMatch(/No review answered yet\./);
+    });
+
+    it("says no review was answered only once her reviews have loaded", () => {
+      fake.results = [new Promise(() => undefined)];
+      renderAdmin({ "review-history": FETCH });
+      expect(within(card("All members")).getByRole("region", { name: "Member reviews from Rosa Diaz" }).textContent).not.toMatch(/No review answered yet/);
     });
 
     it("lists who did what, newest first, and names removed people plainly", () => {
@@ -574,17 +794,48 @@ describe("/admin", () => {
       renderAdmin({ applications: FETCH });
       const row = await within(card("Applications")).findByRole("article");
       fake.results = [
-        null, // the review
+        { applicationId: "a1", welcome: { queued: true } }, // approve and welcome: one command
         [application("a1", "Pia Pending", { status: "approved", reviewed_at: "2026-11-08T12:00:00Z", reviewed_by: "admin-1" })],
         members, // members refetch
       ];
       fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
-      await waitFor(() => expect(fake.calls).toContainEqual(["reviewApplicationFn", { id: "a1", status: "approved" }]));
+      await waitFor(() => expect(fake.calls).toContainEqual(["approveAndWelcomeFn", { kind: "application", id: "a1" }]));
       const updated = () => within(card("Applications")).getByRole("article");
       await waitFor(() => expect(updated().textContent).toMatch(/Approved/));
       expect(updated().textContent).toMatch(/by Natasa Admin/);
+      // The browser makes no second call for the welcome, and no plain status call either.
+      expect(emailApproval).not.toHaveBeenCalled();
+      expect(fake.calls.some((c) => c[0] === "reviewApplicationFn")).toBe(false);
+      expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row.");
+    });
+
+    it("keeps the outcome in the card when the decided row leaves the list, until it is dismissed", async () => {
+      fake.results = [[application("a1", "Pia Pending")]];
+      renderAdmin({ applications: FETCH });
+      const row = await within(card("Applications")).findByRole("article");
+      chooseValue(within(card("Applications")).getByLabelText("Status"), "pending");
+      fake.results = [
+        { applicationId: "a1", welcome: { queued: true } },
+        [application("a1", "Pia Pending", { status: "approved", reviewed_at: "2026-11-08T12:00:00Z", reviewed_by: "admin-1" })],
+        members,
+      ];
+      fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
+      await waitFor(() => expect(within(card("Applications")).queryByRole("article")).toBeNull());
+      expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row.");
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Dismiss this message" }));
+      expect(within(card("Applications")).queryByRole("status")).toBeNull();
+    });
+
+    it("a failed welcome shows as failed on its row, with Send it again to the same application (task M-7b)", async () => {
+      renderAdmin({ applications: [application("a1", "Pia Pending", { status: "approved" })], "decision-mails": { "welcome:a1": { state: "failed", at: "2026-11-08T12:00:00Z" } } });
+      const row = within(card("Applications")).getByRole("article");
+      expect(within(row).getByRole("alert").textContent).toBe("Welcome email: failed, so this person hasn’t been told · Nov 8, 2026");
+      fake.results = [{ "welcome:a1": { state: "waiting", at: "2026-11-08T12:05:00Z" } }];
+      fireEvent.click(within(row).getByRole("button", { name: "Send the welcome email to Pia Pending again" }));
+      await waitFor(() => expect(within(row).getByText("Welcome email: waiting to send")).toBeTruthy());
       expect(emailApproval.mock.calls).toEqual([["a1"]]);
-      expect(within(updated()).getByRole("status").textContent).toBe("Welcome email sent");
+      expect(fake.calls).toContainEqual(["decisionMailsFn"]);
+      expect(within(row).queryByRole("button", { name: /again/ })).toBeNull();
     });
 
     it("keeps Decline the quiet button, even alone after an approval", () => {
@@ -598,13 +849,24 @@ describe("/admin", () => {
       }
     });
 
-    it("says when the welcome email wasn't sent, with the reason", async () => {
-      emailApproval.mockResolvedValueOnce({ sent: false, reason: "email isn’t set up" });
+    it("each decision email's delivery state shows on the row: waiting, then sent with its date", () => {
+      renderAdmin({ applications: [application("a1", "Pia Pending", { status: "approved" }), application("a2", "Lu Smith", { status: "declined" })], "decision-mails": {
+        "welcome:a1": { state: "sent", at: "2026-11-08T12:00:00Z" }, "decline:application:a2": { state: "waiting", at: "2026-11-09T12:00:00Z" },
+      } });
+      const [pia, lu] = within(card("Applications")).getAllByRole("article");
+      expect(within(pia).getByText("Welcome email: sent · Nov 8, 2026")).toBeTruthy();
+      expect(within(lu).getByText("Decline email: waiting to send")).toBeTruthy();
+      expect(within(card("Applications")).queryByRole("button", { name: /again/ })).toBeNull();
+    });
+
+    it("says when she was already approved: nothing was sent, and nothing is offered again", async () => {
       fake.results = [[application("a1", "Pia Pending")]];
       renderAdmin({ applications: FETCH });
       const row = await within(card("Applications")).findByRole("article");
+      fake.results = [{ applicationId: "a1", welcome: { queued: false, reason: "already-approved" } }];
       fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
-      expect((await within(row).findByRole("status")).textContent).toBe("Approved — email not sent (email isn’t set up)");
+      expect((await within(card("Applications")).findByRole("status")).textContent).toBe("Pia Pending was already approved, so no email was sent.");
+      expect(within(card("Applications")).queryByRole("button", { name: /again/ })).toBeNull();
     });
 
     describe("declining", () => {
@@ -638,29 +900,29 @@ describe("/admin", () => {
       });
 
       it("Decline without email declines and sends nothing", async () => {
-        const { row, dialog } = await openDecline();
+        const { dialog } = await openDecline();
         fireEvent.click(within(dialog).getByRole("button", { name: "Decline without email" }));
         await waitFor(() => expect(fake.calls).toContainEqual(["reviewApplicationFn", { id: "a1", status: "declined" }]));
         await settle();
         expect(sent()).toEqual([]);
         expect(emailApproval).not.toHaveBeenCalled();
-        expect(within(row).queryByRole("status")).toBeNull();
+        expect(within(card("Applications")).getByRole("status").textContent).toBe("Declined Pia Pending. No email was sent.");
       });
 
-      it("Decline and send email goes through the sending path and says it was sent", async () => {
-        const { row, dialog } = await openDecline();
-        fake.results = [{ sent: true }];
+      it("Decline and send email goes through the sending path and says the email is on its way", async () => {
+        const { dialog } = await openDecline();
+        fake.results = [{ queued: true, topic: "decline:application:a1" }];
         fireEvent.click(within(dialog).getByRole("button", { name: "Decline and send email" }));
-        expect((await within(row).findByRole("status")).textContent).toBe("Declined. The email was sent.");
+        expect((await within(card("Applications")).findByRole("status")).textContent).toBe("Declined Pia Pending. The email is on its way; whether it went shows on the row.");
         expect(sent()).toEqual([["declineAndEmailFn", { kind: "application", id: "a1" }]]);
         expect(fake.calls.some((c) => c[0] === "reviewApplicationFn")).toBe(false);
       });
 
-      it("a failed send is an alert that says the person hasn't been told", async () => {
-        const { row, dialog } = await openDecline();
-        fake.results = [{ sent: false, reason: "send-failed" }];
-        fireEvent.click(within(dialog).getByRole("button", { name: "Decline and send email" }));
-        expect((await within(row).findByRole("alert")).textContent).toBe("Declined, but the email failed to send, so this person hasn’t been told.");
+      it("a failed decline email is an alert on the row that says the person hasn't been told", () => {
+        renderAdmin({ applications: [application("a1", "Pia Pending", { status: "declined" })], "decision-mails": { "decline:application:a1": { state: "failed", at: "2026-11-08T12:00:00Z" } } });
+        expect(within(card("Applications")).getByRole("alert").textContent).toBe("Decline email: failed, so this person hasn’t been told · Nov 8, 2026");
+        // A decline has nothing to send again from here.
+        expect(within(card("Applications")).queryByRole("button", { name: /again/ })).toBeNull();
       });
 
       it("members: the same choice, to her newest application's address", async () => {
@@ -673,7 +935,7 @@ describe("/admin", () => {
         const dialog = within(row).getByRole("alertdialog", { name: "Decline Lena Ortiz?" });
         expect(within(dialog).getByText("applied@x.test")).toBeTruthy();
         expect(dialog.textContent).toMatch(/Dear Lena O\.,/);
-        fake.results = [{ sent: true }];
+        fake.results = [{ queued: true, topic: "decline:member:u2" }];
         fireEvent.click(within(dialog).getByRole("button", { name: "Decline and send email" }));
         await waitFor(() => expect(sent()).toEqual([["declineAndEmailFn", { kind: "member", id: "u2" }]]));
         expect(fake.calls.some((c) => c[0] === "setMemberStatusFn")).toBe(false);
@@ -704,36 +966,37 @@ describe("/admin", () => {
       fireEvent.click(within(row).getByRole("button", { name: /undo decline/i }));
       await waitFor(() => expect(fake.calls).toContainEqual(["reviewApplicationFn", { id: "a1", status: "pending" }]));
       expect(emailApproval).not.toHaveBeenCalled();
+      expect((await within(card("Applications")).findByRole("status")).textContent).toBe("Undid the decline for Pia Pending. Back to pending; no email was sent.");
     });
 
-    it("shows a failed review as an alert and re-enables the buttons", async () => {
+    it("shows a refused decision as an alert that names her, and re-enables the buttons", async () => {
       fake.results = [[application("a1", "Pia Pending")]];
       renderAdmin({ applications: FETCH });
       const row = await within(card("Applications")).findByRole("article");
       fake.results = [new Error("permission denied")];
       const approve = within(row).getByRole("button", { name: /approve/i }) as HTMLButtonElement;
       fireEvent.click(approve);
-      expect((await within(row).findByRole("alert")).textContent).toMatch(/permission denied/);
+      expect((await within(card("Applications")).findByRole("alert")).textContent).toBe("Pia Pending: permission denied");
       expect(approve.disabled).toBe(false);
     });
 
     it("says when reviewer names can't load, with a Retry, instead of hiding it", async () => {
-      fake.results = [new Error("offline")];
+      fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
       renderAdmin({ applications: [application("a1", "Pia Pending", { status: "approved", reviewed_by: "admin-1" })], members: FETCH });
       const alert = await within(card("Applications")).findByRole("alert");
       expect(alert.textContent).toMatch(/member names/i);
       fake.results = [members];
-      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
       await waitFor(() => expect(within(card("Applications")).getByRole("article").textContent).toMatch(/by Natasa Admin/));
       expect(screen.queryByRole("alert")).toBeNull();
     });
 
     it("shows a load error with a Retry that refetches", async () => {
-      fake.results = [new Error("offline")];
+      fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
       renderAdmin({ applications: FETCH });
       const alert = await within(card("Applications")).findByRole("alert");
       fake.results = [[application("a1", "Pia Pending")]];
-      fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
       expect(await within(card("Applications")).findByRole("article")).toBeTruthy();
     });
   });
@@ -752,15 +1015,14 @@ describe("/admin", () => {
   });
 
   it("bookings: when member names fail, shows an inline error with Retry instead of Unknown member", async () => {
-    fake.results = [new Error("offline")];
+    fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
     renderAdmin({ bookings: [booking], members: FETCH });
-    await settle();
-    const bookings = card("Headshot bookings");
-    const alert = within(bookings).getByRole("alert");
+    // The read and its retry both fail before the alert shows: wait for it, not a fixed pause (a slower host misses 20 ms).
+    const alert = await within(card("Headshot bookings")).findByRole("alert", {}, { timeout: 4000 });
     expect(alert.textContent).toMatch(/member names/i);
     expect(screen.queryByText(/unknown member/i)).toBeNull();
     fake.results = [members];
-    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(within(card("Headshot bookings")).getByRole("article").textContent).toMatch(/Rosa Diaz/));
   });
 
@@ -879,7 +1141,7 @@ describe("/admin", () => {
       expect(areas.getByText("Why Queens?")).toBeTruthy();
     });
 
-    it("built-in: Save wording sends every text and is off until something changes", async () => {
+    it("built-in: Save wording sends only the texts that changed and is off until something changes", async () => {
       renderFormPage("contact", {}, ["contact", {}]);
       expect(screen.queryByRole("region", { name: "Open or closed" })).toBeNull();
       expect(card("Summary").textContent).toMatch(/Always on/);
@@ -897,10 +1159,75 @@ describe("/admin", () => {
       await waitFor(() => expect(fake.calls[0]?.[0]).toBe("saveFormCopyFn"));
       const sent = fake.calls[0][1] as { form: string; values: Record<string, string> };
       expect(sent.form).toBe("contact");
-      expect(sent.values["Say hello, neighbor."]).toBe("Hello, friend.");
-      expect(sent.values["Message received"]).toBe("Got it!");
-      expect(sent.values["Send message"]).toBe("Send message");
+      // Only the two edited texts: a box nobody touched isn't sent, so it can't put back wording a colleague changed.
+      expect(sent.values).toEqual({ "Say hello, neighbor.": "Hello, friend.", "Message received": "Got it!" });
       await waitFor(() => expect(within(card("Wording")).getByRole("status").textContent).toMatch(/Saved/));
+    });
+
+    it("built-in: a colleague's save arriving mid-draft keeps this draft, shows her words, and neither is undone", async () => {
+      const { queryClient } = renderFormPage("contact", {}, ["contact", {}]);
+      const wording = within(card("Wording"));
+      const mine = wording.getByLabelText("Send message") as HTMLInputElement;
+      fireEvent.change(mine, { target: { value: "Send it" } });
+      // A colleague saves another text; the wording is read again while this draft is open.
+      act(() => { queryClient.setQueryData(["admin", "form-copy", "contact"], { "Say hello, neighbor.": "Hi there." }); });
+      await waitFor(() => expect((wording.getByLabelText("Say hello, neighbor.") as HTMLInputElement).value).toBe("Hi there."));
+      // The same box, not a remounted one, still holding the draft.
+      expect(wording.getByLabelText("Send message")).toBe(mine);
+      expect(mine.value).toBe("Send it");
+      expect(wording.getByRole("status").textContent).toBe("1 unsaved change");
+      fake.results = [null, { "Say hello, neighbor.": "Hi there.", "Send message": "Send it" }];
+      fireEvent.click(wording.getByRole("button", { name: "Save wording" }));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveFormCopyFn", { form: "contact", values: { "Send message": "Send it" } }]));
+      await waitFor(() => expect(wording.getByRole("status").textContent).toMatch(/Saved/));
+      expect((wording.getByLabelText("Say hello, neighbor.") as HTMLInputElement).value).toBe("Hi there.");
+    });
+
+    it("built-in: a draft the saved wording has caught up with is dropped, so it can't come back over a later change", async () => {
+      const { queryClient } = renderFormPage("contact", {}, ["contact", {}]);
+      const wording = within(card("Wording"));
+      const box = () => wording.getByLabelText("Send message") as HTMLInputElement;
+      const stored = (copy: Record<string, string>) => act(() => { queryClient.setQueryData(["admin", "form-copy", "contact"], copy); });
+      fireEvent.change(box(), { target: { value: "Send it" } });
+      // A colleague saves the very same words, then changes her mind.
+      stored({ "Send message": "Send it" });
+      await waitFor(() => expect(wording.getByRole("status").textContent).toBe("No unsaved changes"));
+      stored({ "Send message": "Submit" });
+      await waitFor(() => expect(box().value).toBe("Submit"));
+      expect(wording.getByRole("status").textContent).toBe("No unsaved changes");
+      // Saving another box sends that box alone: the old "Send it" is not put back.
+      fireEvent.change(wording.getByLabelText("Message received"), { target: { value: "Got it!" } });
+      fake.results = [null, { "Send message": "Submit", "Message received": "Got it!" }];
+      fireEvent.click(wording.getByRole("button", { name: "Save wording" }));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveFormCopyFn", { form: "contact", values: { "Message received": "Got it!" } }]));
+      expect(box().value).toBe("Submit");
+    });
+
+    it("built-in: a wording draft stays with its form; another form's page starts clean", () => {
+      const { queryClient, rerender } = renderFormPage("contact", {}, ["contact", {}]);
+      queryClient.setQueryData(["admin", "form-copy", "partnership"], {});
+      // "Email" is a text of both the contact and the partnerships form.
+      fireEvent.change(within(card("Wording")).getByLabelText("Email"), { target: { value: "Your email" } });
+      expect(within(card("Wording")).getByRole("status").textContent).toBe("1 unsaved change");
+      vi.spyOn(FormRoute, "useParams").mockReturnValue({ formId: "partnership" } as never);
+      rerender(<QueryClientProvider client={queryClient}><FormPage /></QueryClientProvider>);
+      expect(within(card("Wording")).getByLabelText("Type of collaboration")).toBeTruthy();
+      expect((within(card("Wording")).getByLabelText("Email") as HTMLInputElement).value).toBe("Email");
+      expect(within(card("Wording")).getByRole("status").textContent).toBe("No unsaved changes");
+    });
+
+    it("built-in: wording typed while a save is on its way stays a draft", async () => {
+      renderFormPage("contact", {}, ["contact", {}]);
+      const wording = within(card("Wording"));
+      fireEvent.change(wording.getByLabelText("Send message"), { target: { value: "Send it" } });
+      let stored!: (value: null) => void;
+      fake.results = [new Promise<null>((resolve) => { stored = resolve; }), { "Send message": "Send it" }];
+      fireEvent.click(wording.getByRole("button", { name: "Save wording" }));
+      fireEvent.change(wording.getByLabelText("Message received"), { target: { value: "Got it!" } });
+      await act(async () => { stored(null); });
+      await waitFor(() => expect(wording.getByRole("status").textContent).toBe("1 unsaved change"));
+      expect((wording.getByLabelText("Message received") as HTMLInputElement).value).toBe("Got it!");
+      expect((wording.getByLabelText("Send message") as HTMLInputElement).value).toBe("Send it");
     });
 
     it("built-in: Discard changes puts the saved wording back", () => {
@@ -985,6 +1312,20 @@ describe("/admin", () => {
       await waitFor(() => expect(fake.calls[0]).toEqual(["setFormOpenFn", { id: "demo0001", open: false, message: "Full for now." }]));
     });
 
+    it("guards unsaved wording and unsaved questions, each in its own words (audit A-48)", () => {
+      const unsaved = (what: string) => guard.mock.calls.filter(([, w]) => w === what).at(-1)?.[0];
+      renderFormPage("contact", {}, ["contact", {}]);
+      expect(unsaved("this form’s wording")).toBe(false);
+      fireEvent.change(within(card("Wording")).getByLabelText("Send message"), { target: { value: "Send it" } });
+      expect(unsaved("this form’s wording")).toBe(true);
+      cleanup();
+
+      renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "questions");
+      expect(unsaved("this form’s name, intro, questions and thank-you")).toBe(false);
+      fireEvent.change(within(screen.getByRole("form", { name: "Questions" })).getAllByLabelText("Question")[0], { target: { value: "Full name" } });
+      expect(unsaved("this form’s name, intro, questions and thank-you")).toBe(true);
+    });
+
     it("your own form: saving questions after closing it keeps it closed (the editor never owns open/closed)", async () => {
       renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "questions");
       // Start an edit, then (unsaved) go close the form from Settings; the refetch says closed.
@@ -999,7 +1340,77 @@ describe("/admin", () => {
       expect((editor.getAllByLabelText("Question")[0] as HTMLInputElement).value).toBe("Full name");
       fake.results = [{ id: "demo0001" }, [rsvp({ open: false, closed_message: "Full." })]];
       fireEvent.click(editor.getByRole("button", { name: "Save changes" }));
-      await waitFor(() => expect(fake.calls.at(-2)).toEqual(["saveAdminFormFn", expect.objectContaining({ id: "demo0001", open: false, closed_message: "Full." })]));
+      // The save carries the sheet's own words and the version they were written over, and nothing about open or closed.
+      await waitFor(() => expect(fake.calls.at(-2)?.[0]).toBe("saveAdminFormFn"));
+      const sent = fake.calls.at(-2)![1] as Record<string, unknown>;
+      expect(Object.keys(sent).sort()).toEqual(["expected_version", "id", "intro", "name", "questions", "thanks"]);
+      expect(sent).toMatchObject({ id: "demo0001", expected_version: 1, name: "Salon RSVP (demo)" });
+    });
+
+    it("your own form: when a colleague changed the same words, the sheet says so, keeps the draft, and loads the latest on request", async () => {
+      renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "questions");
+      const editor = within(screen.getByRole("form", { name: "Questions" }));
+      fireEvent.change(editor.getAllByLabelText("Question")[0], { target: { value: "Full name" } });
+      // This tab never heard of the colleague's save: the server refuses the version, and the latest form is read.
+      const theirs = rsvp({ version: 2, questions: [{ key: "name", type: "short", label: "Name on the door", required: true }] });
+      fake.results = [new Error(FORM_CHANGED), [theirs]];
+      fireEvent.click(editor.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(editor.getByRole("alert").textContent).toBe(SHEET_CHANGED));
+      expect(fake.calls.map((c) => c[0])).toEqual(["saveAdminFormFn", "adminFormResponsesFn"]);
+      expect(fake.calls[0]![1]).toMatchObject({ id: "demo0001", expected_version: 1 });
+      // Her words are still on the sheet to copy, and there is no way to save them over the colleague's.
+      expect((editor.getAllByLabelText("Question")[0] as HTMLInputElement).value).toBe("Full name");
+      expect(editor.queryByRole("button", { name: "Save changes" })).toBeNull();
+      fireEvent.click(editor.getByRole("button", { name: "Load the latest version" }));
+      const latest = () => within(screen.getByRole("form", { name: "Questions" }));
+      await waitFor(() => expect(latest().getAllByLabelText("Question").map((q) => (q as HTMLInputElement).value)).toEqual(["Name on the door"]));
+      expect(latest().queryByRole("alert")).toBeNull();
+      // From the latest version a change saves, on that version.
+      fireEvent.change(latest().getAllByLabelText("Question")[0], { target: { value: "Full name" } });
+      fake.reset();
+      fake.results = [{ id: "demo0001" }, [rsvp({ version: 3, questions: [{ key: "name", type: "short", label: "Full name", required: true }] })]];
+      fireEvent.click(latest().getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", expect.objectContaining({ id: "demo0001", expected_version: 2 })]));
+    });
+
+    it("your own form: a draft stays with its form; another form's page starts clean", () => {
+      const other = rsvp({ id: "demo0002", name: "Supper club", slug: "supper-club" });
+      const { queryClient, rerender } = renderFormPage("demo0001", { "form-responses": [rsvp(), other] }, undefined, "questions");
+      const name = () => within(screen.getByRole("form", { name: "Questions" })).getByLabelText("Form name") as HTMLTextAreaElement;
+      fireEvent.change(name(), { target: { value: "Salon" } });
+      vi.spyOn(FormRoute, "useParams").mockReturnValue({ formId: "demo0002" } as never);
+      rerender(<QueryClientProvider client={queryClient}><FormPage /></QueryClientProvider>);
+      expect(name().value).toBe("Supper club");
+      expect(within(screen.getByRole("form", { name: "Questions" })).getByRole("status").textContent).toBe("No unsaved changes");
+    });
+
+    it("your own form: the sheet says so as soon as a colleague's change to the same words arrives under a draft", async () => {
+      const { queryClient } = renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "questions");
+      const editor = within(screen.getByRole("form", { name: "Questions" }));
+      fireEvent.change(editor.getByLabelText("Form name"), { target: { value: "Salon" } });
+      act(() => { queryClient.setQueryData(["admin", "form-responses"], [rsvp({ version: 2, intro: "Doors at seven." })]); });
+      await waitFor(() => expect(editor.getByRole("alert").textContent).toBe(SHEET_CHANGED));
+      expect((editor.getByLabelText("Form name") as HTMLTextAreaElement).value).toBe("Salon");
+      expect(editor.queryByRole("button", { name: "Save changes" })).toBeNull();
+    });
+
+    it("your own form: a change elsewhere on the form doesn't stop the sheet saving, and isn't undone by it", async () => {
+      renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "questions");
+      const editor = within(screen.getByRole("form", { name: "Questions" }));
+      fireEvent.change(editor.getByLabelText("Form name"), { target: { value: "Salon" } });
+      // Meanwhile a colleague closed the form and set a limit: version 3, none of the sheet's words touched.
+      const theirs = rsvp({ version: 3, open: false, closed_message: "Full.", max_responses: 20 });
+      fake.results = [new Error(FORM_CHANGED), [theirs], { id: "demo0001" }, [{ ...theirs, version: 4, name: "Salon" }]];
+      fireEvent.click(editor.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(fake.calls).toHaveLength(4));
+      expect(fake.calls.map((c) => c[0])).toEqual(["saveAdminFormFn", "adminFormResponsesFn", "saveAdminFormFn", "adminFormResponsesFn"]);
+      const [first, second] = [fake.calls[0]![1], fake.calls[2]![1]] as Record<string, unknown>[];
+      expect(first.expected_version).toBe(1);
+      // The same words again, now on the version just read; still nothing about open, the closed message or the limit.
+      expect(second).toEqual({ ...first, expected_version: 3 });
+      expect(Object.keys(second).sort()).toEqual(["expected_version", "id", "intro", "name", "questions", "thanks"]);
+      await waitFor(() => expect(within(screen.getByRole("form", { name: "Questions" })).getByRole("status").textContent).toMatch(/Saved/));
+      expect(screen.queryByRole("alert")).toBeNull();
     });
 
     it("your own form: the question editor sends the questions with their keys and choice values kept", async () => {
@@ -1023,7 +1434,8 @@ describe("/admin", () => {
       fireEvent.click(save);
       await waitFor(() => expect(fake.calls[0]?.[0]).toBe("saveAdminFormFn"));
       const sent = fake.calls[0][1] as { questions: { key: string; label: string; choices?: { value: string; label: string }[] }[] } & Record<string, unknown>;
-      expect(sent).toMatchObject({ id: "demo0001", name: "Salon RSVP", slug: "salon-rsvp", intro: "Hi", thanks: "Bye", one_per_email: true, open: true });
+      expect(sent).toMatchObject({ id: "demo0001", expected_version: 2, name: "Salon RSVP", intro: "Hi", thanks: "Bye" });
+      expect(Object.keys(sent).sort()).toEqual(["expected_version", "id", "intro", "name", "questions", "thanks"]);
       expect(sent.questions.map((q) => q.key).slice(0, 2)).toEqual(["coming", "name"]);
       expect(sent.questions[0].choices).toEqual([{ value: "yes", label: "Yes, see you there" }, { value: "no", label: "No" }, { value: "maybe", label: "Maybe" }]);
       expect(sent.questions[2]).toMatchObject({ label: "Anything else?", type: "short" });
@@ -1052,9 +1464,18 @@ describe("/admin", () => {
       fireEvent.click(details.getByRole("switch", { name: /One answer per email/ }));
       fake.results = [{ id: "demo0001" }, []];
       fireEvent.click(details.getByRole("button", { name: "Save link" }));
-      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", expect.objectContaining({
-        id: "demo0001", name: "Salon RSVP (demo)", slug: "salon", one_per_email: true, open: false, closed_message: "Shut.", intro: "Hi",
-      })]));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", { id: "demo0001", expected_version: 1, slug: "salon", one_per_email: true, confirm: false }]));
+    });
+
+    it("your own form: Link says when a colleague changed the link first, and shows hers", async () => {
+      renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "settings");
+      const details = within(screen.getByRole("form", { name: "Link" }));
+      fireEvent.change(details.getByLabelText("Web address"), { target: { value: "salon" } });
+      fake.results = [new Error(FORM_CHANGED), [rsvp({ version: 2, slug: "salon-night" })]];
+      fireEvent.click(details.getByRole("button", { name: "Save link" }));
+      await waitFor(() => expect(details.getByRole("alert").textContent).toBe(FORM_CHANGED));
+      await waitFor(() => expect((details.getByLabelText("Web address") as HTMLInputElement).value).toBe("salon-night"));
+      expect(fake.calls.map((c) => c[0])).toEqual(["saveAdminFormFn", "adminFormResponsesFn"]);
     });
 
     it("your own form: Schedule saves its times as UTC and its limit as a number, keeping everything else", async () => {
@@ -1065,9 +1486,9 @@ describe("/admin", () => {
       fireEvent.change(schedule.getByLabelText("Answer limit"), { target: { value: "40" } });
       fake.results = [{ id: "demo0001" }, []];
       fireEvent.click(schedule.getByRole("button", { name: "Save schedule" }));
-      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", expect.objectContaining({
-        id: "demo0001", open: false, closed_message: "Shut.", opens_at: new Date("2027-01-05T18:30").toISOString(), closes_at: null, max_responses: 40,
-      })]));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", {
+        id: "demo0001", expected_version: 1, opens_at: new Date("2027-01-05T18:30").toISOString(), closes_at: null, max_responses: 40,
+      }]));
     });
 
     it("your own form: a scheduled or full form says so on its ticket, and Link saves the confirmation switch", async () => {
@@ -1078,7 +1499,7 @@ describe("/admin", () => {
       fireEvent.click(details.getByRole("switch", { name: /Email a confirmation/ }));
       fake.results = [{ id: "demo0001" }, []];
       fireEvent.click(details.getByRole("button", { name: "Save link" }));
-      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", expect.objectContaining({ confirm: true, max_responses: 2 })]));
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveAdminFormFn", { id: "demo0001", expected_version: 1, slug: "salon-rsvp", one_per_email: false, confirm: true }]));
     });
 
     it("your own form: Download CSV asks the server for that form's export", async () => {
@@ -1163,12 +1584,14 @@ describe("/admin", () => {
     renderAdmin({ members: [member("u2", "Lena Ortiz", { status: "pending", catalogue_number: null, email: "lena@x.test" })] });
     const row = screen.getByRole("row", { name: /Lena Ortiz/ });
     expect(row.textContent).toMatch(/lena@x\.test/);
-    fake.results = [null];
+    fake.results = [{ applicationId: null, welcome: { queued: false, reason: "no-application" } }];
     fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
     expect(confirm).toHaveBeenCalledWith("Approve Lena Ortiz?");
-    await waitFor(() => expect(fake.calls[0]).toEqual(["setMemberStatusFn", { id: "u2", status: "approved" }]));
-    // No application on file: a quiet notice, no email call.
-    expect((await within(row).findByRole("status")).textContent).toBe("Approved — email not sent (no application on file)");
+    await waitFor(() => expect(fake.calls[0]).toEqual(["approveAndWelcomeFn", { kind: "member", id: "u2" }]));
+    // No application on file: she hasn't been told, the card says so, and there is nothing to send again.
+    expect((await within(card("All members")).findByRole("alert")).textContent)
+      .toBe("Approved Lena Ortiz. There is no application on file to write to, so no welcome email was sent and this person hasn’t been told.");
+    expect(within(card("All members")).queryByRole("button", { name: /again/ })).toBeNull();
     expect(emailApproval).not.toHaveBeenCalled();
   });
 
@@ -1181,20 +1604,73 @@ describe("/admin", () => {
     expect(within(screen.getByRole("row", { name: /Pat Pending/ })).queryByRole("button", { name: /undo decline/i })).toBeNull();
   });
 
-  it("members: approve emails the member's newest application", async () => {
+  it("members: approve is the same one command, and the welcome it queues is followed on her row", async () => {
     renderAdmin({ members: [member("u2", "Lena Ortiz", { status: "pending", catalogue_number: null })] });
     const row = screen.getByRole("row", { name: /Lena Ortiz/ });
-    fake.results = ["app-9"];
+    fake.results = [{ applicationId: "app-9", welcome: { queued: true } }];
     fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
-    expect((await within(row).findByRole("status")).textContent).toBe("Welcome email sent");
-    // The server returns her newest application's id for the email.
-    expect(fake.calls[0]).toEqual(["setMemberStatusFn", { id: "u2", status: "approved" }]);
-    expect(emailApproval.mock.calls).toEqual([["app-9"]]);
+    expect((await within(card("All members")).findByRole("status")).textContent).toBe("Approved Lena Ortiz. The welcome email is on its way; whether it went shows on the row.");
+    expect(fake.calls[0]).toEqual(["approveAndWelcomeFn", { kind: "member", id: "u2" }]);
+    expect(emailApproval).not.toHaveBeenCalled();
+  });
+
+  it("members: her welcome's state shows on her row, read through her newest application, with Send it again when it failed", async () => {
+    renderAdmin({
+      members: [member("u2", "Lena Ortiz", { status: "approved" })],
+      applications: [application("app-9", "Lena Ortiz", { status: "approved", user_id: "u2" })],
+      "decision-mails": { "welcome:app-9": { state: "failed", at: "2026-11-08T12:00:00Z" } },
+    });
+    const row = screen.getByRole("row", { name: /Lena Ortiz/ });
+    expect(within(row).getByRole("alert").textContent).toBe("Welcome email: failed, so this person hasn’t been told · Nov 8, 2026");
+    fake.results = [{ "welcome:app-9": { state: "waiting", at: "2026-11-08T12:05:00Z" } }];
+    fireEvent.click(within(row).getByRole("button", { name: "Send the welcome email to Lena Ortiz again" }));
+    await waitFor(() => expect(emailApproval.mock.calls).toEqual([["app-9"]]));
+  });
+
+  it("members: a welcome written to an older application of hers shows on her row too, with Send it again to that one", async () => {
+    renderAdmin({
+      members: [member("u2", "Lena Ortiz", { status: "approved" })],
+      applications: [
+        application("app-9", "Lena Ortiz", { status: "pending", user_id: "u2", created_at: "2026-11-05T15:00:00Z" }),
+        application("app-3", "Lena Ortiz", { status: "approved", user_id: "u2", created_at: "2026-10-01T15:00:00Z" }),
+      ],
+      "decision-mails": { "welcome:app-3": { state: "failed", at: "2026-10-08T12:00:00Z" } },
+    });
+    const row = screen.getByRole("row", { name: /Lena Ortiz/ });
+    expect(within(row).getByRole("alert").textContent).toBe("Welcome email: failed, so this person hasn’t been told · Oct 8, 2026");
+    fireEvent.click(within(row).getByRole("button", { name: "Send the welcome email to Lena Ortiz again" }));
+    await waitFor(() => expect(emailApproval.mock.calls).toEqual([["app-3"]]));
+  });
+
+  it("members: a declined member's failed welcome shows, with no Send it again", () => {
+    renderAdmin({
+      members: [member("u2", "Lena Ortiz", { status: "declined" })],
+      applications: [application("app-3", "Lena Ortiz", { status: "approved", user_id: "u2" })],
+      "decision-mails": { "welcome:app-3": { state: "failed", at: "2026-10-08T12:00:00Z" } },
+    });
+    const row = screen.getByRole("row", { name: /Lena Ortiz/ });
+    expect(within(row).getByText(/Welcome email: failed/)).toBeTruthy();
+    expect(within(row).queryByRole("button", { name: "Send the welcome email to Lena Ortiz again" })).toBeNull();
+  });
+
+  it("a failed delivery-state load says so on both cards, never reads as no email queued", async () => {
+    fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
+    renderAdmin({ members: [member("u2", "Lena Ortiz", { status: "approved" })], "decision-mails": FETCH });
+    const message = "We couldn’t load the decision emails’ delivery states right now.";
+    await waitFor(() => expect(within(card("All members")).getAllByRole("alert").map((a) => a.textContent)).toContain(`${message}Try again`));
+    expect(within(card("Applications")).getAllByRole("alert").map((a) => a.textContent)).toContain(`${message}Try again`);
   });
 
   describe("neighborhoods", () => {
     const hood = { slug: "astoria", name: "Astoria", color: "#ff9a1f", logo_path: null, logoUrl: null, active: true, sort_order: 1, created_at: "" };
     const open = () => renderAdmin({ neighborhoods: [hood] });
+
+    it("groups the neighborhoods under their constellations, then the ones in none", () => {
+      renderAdmin({ neighborhoods: [hood, { ...hood, slug: "tribeca", name: "Tribeca" }, { ...hood, slug: "ridgewood", name: "Ridgewood" }] });
+      const groups = within(card("Neighborhoods")).getAllByRole("heading", { level: 3 }).filter((h) => h.id.startsWith("hoods-")).map((h) => h.textContent);
+      expect(groups).toEqual(["Western Queens", "Downtown Manhattan", "Not in a constellation"]);
+      expect(within(screen.getByRole("region", { name: "Downtown Manhattan" })).getByDisplayValue("Tribeca")).toBeTruthy();
+    });
 
     it("shows the slug read-only for an existing row, its hint attached", () => {
       open();

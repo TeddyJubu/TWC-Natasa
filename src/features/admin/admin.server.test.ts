@@ -5,11 +5,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import { mediaFile } from "@/server/media";
 import {
-  addLoggedAction, addNote, adminActions, adminApplications, adminCsv, adminImportedMembers, adminLoggedActions, adminMembers, adminNeighborhoods,
-  adminNewsletterSubscribers, adminNotes, deleteNote, editLoggedAction, removeLoggedAction, restoreLoggedAction,
-  reviewApplication, saveNeighborhoodLogo, setMemberNeighborhood, setMemberStatus,
+  addLoggedAction, addNote, adminActions, adminApplications, adminBookings, adminCounts, adminCsv, adminInbox, adminImportedMembers, adminLoggedActions, adminMembers, adminNeighborhoods,
+  adminNewsletterSubscribers, adminNotes, archiveMessage, createNeighborhood, deleteNote, editLoggedAction, removeLoggedAction, restoreLoggedAction,
+  reviewApplication, saveNeighborhoodLogo, setBookingStatus, setMemberNeighborhood, setMemberStatus, updateNeighborhood,
 } from "./admin.server";
 import { TINY } from "@/test/images";
+import { adminReviews } from "@/features/member-links/member-links.server";
 
 const ADMIN = "00000000-0000-4000-8000-00000000000a";
 const { png: PNG, webp: WEBP } = TINY;
@@ -37,6 +38,73 @@ describe("neighborhood logos", () => {
   it("refuse an unknown neighborhood and non-images", () => {
     expect(() => saveNeighborhoodLogo(admin(), "atlantis", PNG)).toThrow(/Invalid neighborhood/);
     expect(() => saveNeighborhoodLogo(admin(), "astoria", new TextEncoder().encode("<svg/>"))).toThrow(/JPG, PNG or WebP/);
+  });
+});
+
+// A-25: an update that matched no row used to return as if it had worked.
+describe("a write to an id that matches no row says so (404) and changes nothing", () => {
+  const refusal = (run: () => unknown) => {
+    try { run(); } catch (error) { return { message: (error as Error).message, status: (error as { status?: number }).status }; }
+    throw new Error("was not refused");
+  };
+  const missing = (what: string) => ({ message: `We couldn’t find that ${what}. It may have been removed; reload the page.`, status: 404 });
+
+  it("archiveMessage", () => {
+    const id = (db.prepare(`insert into inbox_messages (kind, name, email, topic, message) values ('contact', 'Vi', 'vi@x.test', 'Press', 'Hi') returning id`).get() as { id: string }).id;
+    expect(refusal(() => archiveMessage(admin(), { id: "no-such-message" }))).toEqual(missing("message"));
+    expect(db.prepare("select status from inbox_messages where id = ?").get(id)).toEqual({ status: "new" });
+    archiveMessage(admin(), { id });
+    // Archiving it again is the same end state, not a missing row.
+    archiveMessage(admin(), { id });
+    expect(db.prepare("select status from inbox_messages where id = ?").get(id)).toEqual({ status: "archived" });
+    db.prepare("delete from inbox_messages where id = ?").run(id);
+  });
+
+  it("reviewApplication", () => {
+    const before = db.prepare("select count(*) as n from admin_actions").get();
+    expect(refusal(() => reviewApplication(admin(), { id: "no-such-application", status: "approved" }))).toEqual(missing("application"));
+    expect(db.prepare("select count(*) as n from admin_actions").get()).toEqual(before);
+  });
+
+  it("setBookingStatus", () => {
+    const id = (db.prepare("insert into headshot_bookings (user_id, preferred_date, preferred_time) values (?, '2027-01-05', '10:00') returning id").get(ADMIN) as { id: string }).id;
+    expect(refusal(() => setBookingStatus(admin(), { id: "no-such-booking", status: "confirmed" }))).toEqual(missing("headshot request"));
+    expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "requested" });
+    setBookingStatus(admin(), { id, status: "confirmed" });
+    setBookingStatus(admin(), { id, status: "confirmed" });
+    expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "confirmed" });
+    db.prepare("delete from headshot_bookings where id = ?").run(id);
+  });
+
+  it("updateNeighborhood", () => {
+    const before = db.prepare("select slug, name, color, sort_order, active from neighborhoods order by slug").all();
+    expect(refusal(() => updateNeighborhood(admin(), { slug: "atlantis", name: "Atlantis", color: "#123456", sort_order: 9, active: true }))).toEqual(missing("neighborhood"));
+    expect(db.prepare("select slug, name, color, sort_order, active from neighborhoods order by slug").all()).toEqual(before);
+    createNeighborhood(admin(), { slug: "test-hood", name: "Test Hood", color: "#123456", sort_order: 90 });
+    updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood", color: "#654321", sort_order: 90, active: false });
+    // Saving the same values again matches the row, so it is not a missing one.
+    updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood", color: "#654321", sort_order: 90, active: false });
+    expect(db.prepare("select color, active from neighborhoods where slug = 'test-hood'").get()).toEqual({ color: "#654321", active: 0 });
+    // A field left out stays as stored: no order back to 0, no "active" back to yes.
+    updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood Renamed" });
+    expect(db.prepare("select name, color, sort_order, active from neighborhoods where slug = 'test-hood'").get())
+      .toEqual({ name: "Test Hood Renamed", color: "#654321", sort_order: 90, active: 0 });
+    // One sent as the wrong type is refused, never read as its default.
+    expect(refusal(() => updateNeighborhood(admin(), { slug: "test-hood", sort_order: "3" }))).toEqual({ message: "Invalid sort_order.", status: 400 });
+    expect(refusal(() => updateNeighborhood(admin(), { slug: "test-hood", active: null }))).toEqual({ message: "Invalid active.", status: 400 });
+    expect(db.prepare("select sort_order, active from neighborhoods where slug = 'test-hood'").get()).toEqual({ sort_order: 90, active: 0 });
+    // Creating takes the same check: a non-integer order is refused, never stored as 0.
+    for (const sort_order of [1.5, "3", null]) {
+      expect(refusal(() => createNeighborhood(admin(), { slug: "bad-order", name: "Bad Order", color: "#123456", sort_order }))).toEqual({ message: "Invalid sort_order.", status: 400 });
+    }
+    expect(db.prepare("select count(*) as n from neighborhoods where slug = 'bad-order'").get()).toEqual({ n: 0 });
+    // A create that says inactive is stored inactive; one that says nothing is active.
+    createNeighborhood(admin(), { slug: "quiet-hood", name: "Quiet Hood", color: "#123456", sort_order: 91, active: false });
+    createNeighborhood(admin(), { slug: "loud-hood", name: "Loud Hood", color: "#123456", sort_order: 92 });
+    expect(db.prepare("select slug, active from neighborhoods where slug in ('quiet-hood', 'loud-hood') order by slug").all())
+      .toEqual([{ slug: "loud-hood", active: 1 }, { slug: "quiet-hood", active: 0 }]);
+    db.prepare("delete from neighborhoods where slug in ('quiet-hood', 'loud-hood')").run();
+    db.prepare("delete from neighborhoods where slug = 'test-hood'").run();
   });
 });
 
@@ -76,7 +144,7 @@ describe("CSV export", () => {
 
   it("members, and nothing else", () => {
     expect(adminCsv(admin(), { kind: "members" }).csv.split("\r\n")[0]).toBe(
-      "\uFEFF\"Name\",\"Status\",\"Listed\",\"Catalogue\",\"Email\",\"Business\",\"Neighborhood\",\"Member since\"");
+      "\uFEFF\"Name\",\"Status\",\"Listed\",\"Catalogue\",\"Email\",\"Application email\",\"Business\",\"Neighborhood\",\"Member since\"");
     expect(() => adminCsv(admin(), { kind: "inbox" })).toThrow(/Invalid export/);
   });
 });
@@ -229,6 +297,66 @@ describe("duplicates and member summary (CRM-072/073, CRM-038/060)", () => {
   });
 });
 
+describe("what waits on an admin, counted (the sidebar's badges, audit A-44)", () => {
+  it("counts by the lists' own rules: new messages, open pending applications, new reviews, requested bookings", () => {
+    const base = adminCounts(admin());
+    const msg = db.prepare("insert into inbox_messages (kind, name, email, topic, message, status) values ('contact', 'Vi', 'vi@x.test', 'Hi', 'Hi', ?)");
+    const app = db.prepare("insert into applications (email, full_name, neighborhood, answers, status, closed_as) values (?, 'C', '', '{}', ?, ?)");
+    try {
+      msg.run("new"); msg.run("archived");
+      app.run("c1@x.test", "pending", null); app.run("c2@x.test", "pending", "duplicate"); app.run("c3@x.test", "declined", null);
+      const counts = adminCounts(admin());
+      expect(counts.inbox - base.inbox).toBe(1);
+      expect(counts.applications - base.applications).toBe(1);
+      expect(counts).toEqual({
+        inbox: adminInbox(admin()).filter((m) => m.status === "new").length,
+        applications: adminApplications(admin()).filter((a) => a.status === "pending" && !a.closed_as).length,
+        reviews: adminReviews(admin()).length,
+        bookings: adminBookings(admin()).filter((b) => b.status === "requested").length,
+      });
+    } finally {
+      db.prepare("delete from inbox_messages where email = 'vi@x.test'").run();
+      db.prepare("delete from applications where email in ('c1@x.test', 'c2@x.test', 'c3@x.test')").run();
+    }
+    expect(adminCounts(admin())).toEqual(base);
+  });
+
+  it("is an admin's only", () => {
+    expect(() => adminCounts({ db, actor: { id: "00000000-0000-4000-8000-0000000000ff", email: "x@x.test" } })).toThrow();
+  });
+});
+
+// Audit A-27 (MEMBERSHIP-7): the list and the CSV showed her first linked application's address, and none at all for a
+// member with no application, so an admin could neither find nor write to the address she signs in with.
+describe("a member's address is her account's (A-27)", () => {
+  const WREN = "00000000-0000-4000-8000-0000000000c1";
+  const JUNE = "00000000-0000-4000-8000-0000000000c2";
+  const IVY = "00000000-0000-4000-8000-0000000000c3";
+  beforeAll(() => {
+    const now = new Date().toISOString();
+    const user = db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, 1, ?, ?)`);
+    for (const [id, name, email] of [[WREN, "Wren", "Wren@x.test"], [JUNE, "June", "june@x.test"], [IVY, "Ivy", "ivy@x.test"]]) user.run(id, name, email, now, now);
+    db.prepare("update profiles set status = 'approved', full_name = 'Wren Approved' where id = ?").run(WREN); // approved directly: no application
+    const apply = db.prepare("insert into applications (user_id, email, full_name, neighborhood, answers) values (?, ?, ?, '', '{}')");
+    apply.run(JUNE, "june.old@x.test", "June");
+    apply.run(IVY, "IVY@x.test", "Ivy");
+  });
+
+  it("is shown for a member with no application, and the application's beside it only when it is another address", () => {
+    const members = new Map(adminMembers(admin()).map((m) => [m.id, m]));
+    expect(members.get(WREN)).toMatchObject({ email: "Wren@x.test", applicationEmail: null });
+    expect(members.get(JUNE)).toMatchObject({ email: "june@x.test", applicationEmail: "june.old@x.test" });
+    expect(members.get(IVY)).toMatchObject({ email: "ivy@x.test", applicationEmail: null }); // the same address in other case
+  });
+
+  it("is the CSV's Email, with Application email filled only when it differs", () => {
+    const csv = adminCsv(admin(), { kind: "members" }).csv;
+    expect(csv).toMatch(/"Wren Approved","approved","No","\d+","Wren@x\.test","",/);
+    expect(csv).toMatch(/"june@x\.test","june\.old@x\.test",/);
+    expect(csv).toMatch(/"ivy@x\.test","",/);
+  });
+});
+
 describe("imported members who haven't signed up (legacy_members, 0004)", () => {
   beforeAll(() => {
     const now = new Date().toISOString();
@@ -250,6 +378,6 @@ describe("imported members who haven't signed up (legacy_members, 0004)", () => 
 
   it("are in the members CSV, marked as not signed up", () => {
     expect(adminCsv(admin(), { kind: "members" }).csv).toContain(
-      `"Nell","not signed up yet","No","","waiting@x.test","Bakery","Astoria","2024-03-01T00:00:00.000Z"`);
+      `"Nell","not signed up yet","No","","waiting@x.test","","Bakery","Astoria","2024-03-01T00:00:00.000Z"`);
   });
 });

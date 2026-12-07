@@ -1,12 +1,29 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { ErrorPage } from "@/app/layout/StatusPages";
 import { sessionFn } from "@/features/auth/fns";
+
+declare module "@tanstack/history" {
+  interface HistoryState {
+    /** Set when this guard sends someone to /auth: the server found no session, so /auth must not send her back. */
+    signedOut?: true;
+  }
+}
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async () => {
-    const user = await sessionFn().catch(() => null);
-    if (!user) throw redirect({ to: "/auth" });
+  beforeLoad: async ({ context, location }) => {
+    // Only the server's own answer, "nobody is signed in" (null), leads to sign-in. A call that fails (offline, a
+    // server error, the preview PIN refusing it) rejects and shows the error page below: /auth would send a browser
+    // that holds a session straight back here, and the two pages would loop.
+    // Through the cache: a hover or a click within 30 s asks nothing again; any auth event clears it (auth-events.ts).
+    // Not retried: the error page's Try again is the second question. Asked even offline, so the error page shows
+    // instead of a navigation that waits for the network.
+    const user = await context.queryClient.fetchQuery({ queryKey: ["session"], queryFn: () => sessionFn(), retry: false, networkMode: "always" });
+    // With the page she was going to, where signing in takes her (audit A-51).
+    if (!user) throw redirect({ to: "/auth", search: { next: location.href }, state: { signedOut: true } });
     return { user };
   },
+  // Bare: the call may have failed because this browser has no PIN, and the full nav would draw the unpublished site.
+  errorComponent: (props) => <ErrorPage {...props} bare />,
   component: () => <Outlet />,
 });

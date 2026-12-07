@@ -1,6 +1,7 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
-import { StatusPage } from "@/app/layout/StatusPages";
+import { LoadFailedPage, StatusPage } from "@/app/layout/StatusPages";
+import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { CLOSED_TITLE } from "@/features/forms-state/constants";
 import { publicFormStateFn } from "@/features/forms-state/fns";
 import { FormCopyProvider } from "@/features/form-copy/FormCopy";
@@ -15,14 +16,14 @@ import { ReviewForm } from "@/features/member-links/ReviewForm";
  * When reviews are closed (OPS-081), a still-valid link resolves to 200 with closed words (not a 404).
  */
 export const Route = createFileRoute("/review")({
-  validateSearch: (search: Record<string, unknown>): { t?: string } => (typeof search.t === "string" ? { t: search.t } : {}),
+  validateSearch: (search: Record<string, unknown>): { t?: string } => ({ t: typeof search.t === "string" ? search.t : undefined }), // undefined, not left out (A-43)
   loaderDeps: ({ search }) => ({ t: search.t }),
-  loader: async ({ deps }) => {
+  loader: ({ deps }) => loaded(async () => {
     const prefill = deps.t ? await openReviewFn({ data: { token: deps.t } }) : null;
     if (!prefill) throw notFound();
     const [state, copy] = await Promise.all([publicFormStateFn({ data: { kind: "review" } }), loadFormCopy("review")]);
     return { token: deps.t!, prefill, closed: state.closed, copy };
-  },
+  }),
   // Loaded once: after the review is sent the link is used, and a reload (e.g. on sign-in) would swap the thank-you for a 404.
   shouldReload: false,
   head: () => ({
@@ -34,7 +35,7 @@ export const Route = createFileRoute("/review")({
     ],
   }),
   notFoundComponent: InvalidLink,
-  component: ReviewPage,
+  component: ReviewRoute,
 });
 
 function InvalidLink() {
@@ -50,8 +51,13 @@ function InvalidLink() {
   );
 }
 
+/** The page, or the line that says it couldn't load (audit A-44). */
+function ReviewRoute() {
+  return loadFailed(Route.useLoaderData()) ? <LoadFailedPage /> : <ReviewPage />;
+}
+
 function ReviewPage() {
-  const { token, prefill, closed, copy } = Route.useLoaderData();
+  const { token, prefill, closed, copy } = loadedData(Route.useLoaderData());
   const t = (text: string) => copy?.[text] ?? text;
   if (closed) {
     const [first = "", ...rest] = paragraphs(closed);

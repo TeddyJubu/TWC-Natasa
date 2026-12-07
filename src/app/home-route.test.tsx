@@ -16,6 +16,9 @@ vi.mock("@/features/roster/fns", async (orig) => (await import("@/test/fake-fns"
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { Route } from "@/routes/index";
+import { rememberSiteUrl } from "@/app/site-url";
+
+afterEach(() => rememberSiteUrl(undefined)); // the origin the router hands a page (APP_URL), set per test
 
 const Page = Route.options.component as React.ComponentType;
 afterEach(() => {
@@ -182,7 +185,7 @@ describe("/ (home) structure", () => {
   });
 
   it("describes the collective as an Organization and WebSite, with absolute URLs and no guessed sameAs", () => {
-    vi.stubEnv("VITE_SITE_URL", "https://example.com/");
+    rememberSiteUrl("https://example.com/");
     try {
       const { scripts } = (Route.options.head as () => { scripts: { type: string; children: string }[] })();
       expect(scripts).toHaveLength(1);
@@ -198,7 +201,7 @@ describe("/ (home) structure", () => {
   });
 
   it("has no structured data without a site URL", () => {
-    vi.stubEnv("VITE_SITE_URL", "");
+    rememberSiteUrl("");
     try {
       expect((Route.options.head as () => { scripts: unknown[] })().scripts).toEqual([]);
     } finally {
@@ -223,6 +226,10 @@ describe("/ (home) structure", () => {
     expect(within(bands[0]).getByRole("link", { name: "Join North Brooklyn" }).getAttribute("href")).toBe("/join");
     expect(within(bands[1]).getByRole("link", { name: "Join Western Queens" }).getAttribute("href")).toBe("/join");
     for (const d of bands.slice(2)) expect(within(d).getByRole("link", { name: "Apply to lead it" }).getAttribute("href")).toBe("/contact");
+    // Applying is open in the three forming constellations too (owner, 2026-12-07); they stay not live.
+    for (const [i, name] of ["Brownstone Brooklyn", "Uptown Manhattan", "Downtown Manhattan"].entries()) {
+      expect(within(bands[i + 2]).getByRole("link", { name: `Join ${name}` }).getAttribute("href")).toBe("/join");
+    }
   });
 
   it("each band's star chart names its neighborhoods, with a legend; open seats only where no member lives", () => {

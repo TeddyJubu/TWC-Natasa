@@ -3,60 +3,55 @@
 import { useMutation, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import type { MembershipStatus } from "@/features/members/members.server";
 import { checkLogo, validateNeighborhood } from "./format";
-import { emailApproval, type ApprovalNotice } from "./approval-email";
+import { emailApproval } from "./approval-email";
+import type { Decision } from "./decision";
 import { postApi } from "@/app/api";
 import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
-  addLoggedActionFn, addNoteFn, adminCsvFn, archiveMessageFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
-  editLoggedActionFn, removeLoggedActionFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
+  addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, removeMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
+  editLoggedActionFn, removeApplicationFn, removeLoggedActionFn, removeMemberFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
   setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn,
 } from "./fns";
 import type { LoggedActionKind } from "./format";
+import { removeImportedMemberFn } from "./fns";
+import { adminCountsQuery } from "./queries";
 
 /** `sendDeclineEmail` is the admin's explicit choice in the decline dialog; nothing else sends it. */
-export type Review = { id: string; status: MembershipStatus; sendDeclineEmail?: boolean };
+export type MemberReview = { id: string; status: MembershipStatus; sendDeclineEmail?: boolean };
+export type Review =
+  | MemberReview
+  /** An application only: "Close as duplicate", or Reopen. Not a decision; nothing is sent. */
+  | { id: string; closed: boolean };
 export type BookingReview = { id: string; status: "confirmed" | "declined" };
-/** What /admin shows after a decline with the email; `ok` is false when the person still hasn't been told. */
-export type DeclineNotice = { decline: true; ok: boolean; message: string };
-
-const DECLINE_MESSAGES: Record<"sent" | "already-declined" | "no-address" | "not-configured" | "send-failed", string> = {
-  sent: "Declined. The email was sent.",
-  "already-declined": "Already declined, so no email was sent.",
-  "no-address": "Declined, but there’s no email address on file, so this person hasn’t been told.",
-  "not-configured": "Declined, but email isn’t set up, so this person hasn’t been told.",
-  "send-failed": "Declined, but the email failed to send, so this person hasn’t been told.",
-};
-
-async function declineWithEmail(kind: "application" | "member", id: string): Promise<DeclineNotice> {
-  const result = await declineAndEmailFn({ data: { kind, id } });
-  const key = result.sent ? "sent" : result.reason;
-  return { decline: true, ok: key === "sent" || key === "already-declined", message: DECLINE_MESSAGES[key] };
-}
-
+/** Refreshes `keys` and the sidebar's counts, which any admin write may move. */
 const invalidate = (qc: QueryClient, keys: QueryKey[]) =>
-  Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
+  Promise.all([...keys, adminCountsQuery.queryKey].map((queryKey) => qc.invalidateQueries({ queryKey })));
 
 /**
- * The server syncs the linked profile and records reviewed_at / reviewed_by.
- * An approval then sends the welcome email. A decline sends only on the admin's explicit choice; undo-decline
- * (back to pending) sends nothing.
+ * One decision, by the command that makes it: approving is "approve and welcome" (one server command, audit A-12);
+ * declining sends the email only on the admin's explicit choice; undo-decline (back to pending) sends nothing.
+ * Each answers with what it did, for the card's outcome line.
  */
-export async function reviewApplication({ id, status, sendDeclineEmail }: Review): Promise<ApprovalNotice | DeclineNotice | null> {
-  if (status === "declined" && sendDeclineEmail) return declineWithEmail("application", id);
-  await reviewApplicationFn({ data: { id, status } });
-  return status === "approved" ? emailApproval(id) : null;
+async function decide(kind: "application" | "member", review: Review): Promise<Decision> {
+  if ("closed" in review) {
+    if (kind !== "application") throw new Error("Only an application can be closed as a duplicate.");
+    await closeAsDuplicateFn({ data: review });
+    return { did: review.closed ? "closed" : "reopened" };
+  }
+  const { id, status, sendDeclineEmail } = review;
+  if (status === "approved") return { did: "approved", ...(await approveAndWelcomeFn({ data: { kind, id } })) };
+  if (status === "declined" && sendDeclineEmail) {
+    const result = await declineAndEmailFn({ data: { kind, id } });
+    return { did: "declined", email: result.queued ? "queued" : result.reason };
+  }
+  // The server syncs the linked profile (or her newest application) and records reviewed_at / reviewed_by.
+  await (kind === "application" ? reviewApplicationFn : setMemberStatusFn)({ data: { id, status } });
+  return status === "declined" ? { did: "declined", email: "not-asked" } : { did: "pending" };
 }
 
-/**
- * Admins set the profile status directly; the server gives the newest application the same decision
- * (approve / decline / undo-decline → pending) and returns its id, so an approval can email that applicant.
- */
-export async function setMemberStatus({ id, status, sendDeclineEmail }: Review): Promise<ApprovalNotice | DeclineNotice | null> {
-  if (status === "declined" && sendDeclineEmail) return declineWithEmail("member", id);
-  const newest = await setMemberStatusFn({ data: { id, status } });
-  if (status !== "approved") return null;
-  return newest ? emailApproval(newest) : { sent: false, reason: "no application on file" };
-}
+export const reviewApplication = (review: Review): Promise<Decision> => decide("application", review);
+/** Admins set the profile status directly; the server gives her newest application the same decision. */
+export const setMemberStatus = (review: MemberReview): Promise<Decision> => decide("member", review);
 
 export const setBookingStatus = ({ id, status }: BookingReview): Promise<void> => setBookingStatusFn({ data: { id, status } });
 
@@ -132,18 +127,32 @@ const NEIGHBORHOOD_KEYS: QueryKey[] = [
 
 export const reviewApplicationMutation = (qc: QueryClient) => ({
   mutationFn: reviewApplication,
-  onSuccess: () => invalidate(qc, [["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"]]),
+  onSuccess: () => invalidate(qc, [["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"]]),
 });
 
 export const setMemberStatusMutation = (qc: QueryClient) => ({
   mutationFn: setMemberStatus,
-  onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"]]),
+  onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"]]),
+});
+
+// Removing a member takes her from every admin list (her applications, notes, messages and sign-up too), the directory,
+// public cards, intros, the newsfeed (her posts, loves and replies) and the events (her RSVPs). onSettled: a refusal
+// after Cal answered may still have changed her RSVPs.
+export const removeMemberMutation = (qc: QueryClient) => ({
+  mutationFn: (id: string) => removeMemberFn({ data: { id, confirm: true } }),
+  onSettled: () => invalidate(qc, [["admin"], ["directory"], ["public-profiles"], ["intros"], ["feed"], ["events"], ["rsvps"]]),
 });
 
 // Her neighborhood shows on the directory, her public page and in intros.
 export const setMemberNeighborhoodMutation = (qc: QueryClient) => ({
   mutationFn: (data: { id: string; neighborhood: string | null }) => setMemberNeighborhoodFn({ data }),
   onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"], ["profile"]]),
+});
+
+// Removing an imported record takes it, and the Spotlight answers imported under it, off the admin lists.
+export const removeImportedMemberMutation = (qc: QueryClient) => ({
+  mutationFn: (id: string) => removeImportedMemberFn({ data: { id, confirm: true } }),
+  onSuccess: () => invalidate(qc, [["admin", "imported-members"], ["admin", "spotlights"]]),
 });
 
 export const setBookingStatusMutation = (qc: QueryClient) => ({
@@ -170,6 +179,11 @@ export const archiveMessageMutation = (qc: QueryClient) => ({
   onSuccess: () => invalidate(qc, [["admin", "inbox"]]),
 });
 
+export const removeMessageMutation = (qc: QueryClient) => ({
+  mutationFn: (id: string) => removeMessageFn({ data: { id, confirm: true } }),
+  onSuccess: () => invalidate(qc, [["admin", "inbox"]]),
+});
+
 export type NoteInput = { applicationId: string; body: string } | { memberId: string; body: string };
 
 export const addNoteMutation = (qc: QueryClient) => ({
@@ -191,13 +205,28 @@ export async function downloadCsv(kind: "applications" | "members"): Promise<voi
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+// Removing an application takes its notes, logged actions and decision emails with it (invalidate adds the counts).
+export const removeApplicationMutation = (qc: QueryClient) => ({
+  mutationFn: (id: string) => removeApplicationFn({ data: { id, confirm: true } }),
+  onSuccess: () => invalidate(qc, [["admin", "applications"], ["admin", "notes"], ["admin", "logged-actions"], ["admin", "decision-mails"]]),
+});
+
 export const useReviewApplication = () => useMutation(reviewApplicationMutation(useQueryClient()));
+export const useRemoveApplication = () => useMutation(removeApplicationMutation(useQueryClient()));
 export const useSetMemberStatus = () => useMutation(setMemberStatusMutation(useQueryClient()));
+/** "Send it again" for a welcome that did not go: the welcome on its own, to an approved application. */
+export const useResendWelcome = () => {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: emailApproval, onSuccess: () => invalidate(qc, [["admin", "decision-mails"]]) });
+};
+export const useRemoveMember = () => useMutation(removeMemberMutation(useQueryClient()));
 export const useSetMemberNeighborhood = () => useMutation(setMemberNeighborhoodMutation(useQueryClient()));
 export const useSetBookingStatus = () => useMutation(setBookingStatusMutation(useQueryClient()));
+export const useRemoveImportedMember = () => useMutation(removeImportedMemberMutation(useQueryClient()));
 export const useCreateNeighborhood = () => useMutation(createNeighborhoodMutation(useQueryClient()));
 export const useUpdateNeighborhood = () => useMutation(updateNeighborhoodMutation(useQueryClient()));
 export const useArchiveMessage = () => useMutation(archiveMessageMutation(useQueryClient()));
+export const useRemoveMessage = () => useMutation(removeMessageMutation(useQueryClient()));
 export const useAddNote = () => useMutation(addNoteMutation(useQueryClient()));
 export const useDeleteNote = () => useMutation(deleteNoteMutation(useQueryClient()));
 export const useDownloadCsv = () => useMutation({ mutationFn: downloadCsv });

@@ -24,6 +24,7 @@ export function PartnershipForm({ send = sendPartnership }: { send?: (input: Par
     setFailure(null);
     if ("errors" in checked) {
       setErrors(checked.errors);
+      if (checked.errors.form) setFailure(checked.errors.form);
       const first = FIELDS.find((f) => checked.errors[f]);
       form.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
       return;

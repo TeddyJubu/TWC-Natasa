@@ -6,10 +6,10 @@ import { coverVersion } from "@/server/covers";
 import type { Ctx } from "@/server/context.server";
 import { openDb, type DB } from "@/server/db";
 import {
-  addAdminRsvp, adminEvent, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
-  manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
+  addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, guestLinkAgainRequest, guestRsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
+  businesses, manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
 } from "./cal.server";
-import { setMembersOnly, setOutsideRsvp } from "./event-settings.server";
+import { setDraft, setMembersOnly, setOutsideRsvp, setPlace } from "./event-settings.server";
 import { checkEvent, outsideLink, type OutsideRsvp } from "./types";
 
 /** A visitor, on an empty database. */
@@ -47,8 +47,20 @@ afterEach(() => {
 });
 const eventsApi = (events: RawEvent[]) => (c: Call) => {
   if (c.url.pathname.endsWith("/me")) return ok({ username: "twc", name: "TWC" });
+  const one = /\/community-events\/([^/]+)$/.exec(c.url.pathname);
+  if (one) {
+    const found = events.find((e) => e.uid === decodeURIComponent(one[1]));
+    return found ? ok(found) : Response.json({ status: "error", error: { message: "Not found" } }, { status: 404 });
+  }
   return ok(c.url.searchParams.get("period") === "upcoming" ? events : []);
 };
+
+describe("the Cal configuration", () => {
+  it("reads an empty CAL_ACCOUNTS as no accounts rather than refusing the configuration", () => {
+    vi.stubEnv("CAL_ACCOUNTS", "");
+    expect(businesses()).toEqual([]);
+  });
+});
 
 describe("members-only events (0023)", () => {
   const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
@@ -115,6 +127,19 @@ describe("members-only events (0023)", () => {
     for (const [who, c] of outsiders()) await expect(listMemberEvents(c, {}), who).rejects.toThrow(/sign in|members only/i);
   });
 
+  it("what comes after a month is within the viewer's reach: a members-only event only for members and admins", async () => {
+    const at = (day: string) => ({ startTime: `${day}T23:00:00.000Z`, endTime: `${day}T23:30:00.000Z` });
+    answer = eventsApi([event("shown", at("2027-05-12")), event("inner", { hidden: true, ...at("2027-07-14") }), event("link", { hidden: true, ...at("2027-08-02") })]);
+    clearCalCache();
+    const next = { tab: "all" as const, take: 1 };
+    expect((await listPublicEvents(db, { ...next, after: "2027-04" })).events.map((e) => e.uid)).toEqual(["shown"]);
+    expect((await listPublicEvents(db, { ...next, after: "2027-05" })).events).toEqual([]);
+    for (const [who, c] of insiders()) {
+      expect((await listMemberEvents(c, { ...next, after: "2027-05" })).events.map((e) => e.uid), who).toEqual(["inner"]);
+      expect((await listMemberEvents(c, { ...next, after: "2027-07" })).events, who).toEqual([]); // a link-only event is on no list
+    }
+  });
+
   it("a withdrawn approval closes it on the next read", async () => {
     expect((await getPublicEvent(as(BEA), "inner")).uid).toBe("inner");
     db.prepare("update profiles set status = 'declined' where id = ?").run(BEA);
@@ -146,19 +171,22 @@ describe("members-only events (0023)", () => {
 
   describe("saving who can see it", () => {
     const body = (visibility: string) => ({
-      title: "Inner circle", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility, showAttendees: false,
+      title: "Inner circle", ...at, timeZone: "America/New_York", visibility, showAttendees: false,
     });
     const marked = (uid: string) => ({ ...(db.prepare("select members_only from event_settings where event_uid = ?").get(uid) ?? { members_only: 0 }) });
     let hiddenInCal: boolean | undefined;
+    // One time for the saves and for what Cal answers, so a save is never read as a move: a move would email.
+    let at = { startTime: future(2), endTime: future(3) };
     let patchStatus = 200;
     beforeEach(() => {
+      at = { startTime: future(2), endTime: future(3) };
       hiddenInCal = undefined;
       patchStatus = 200;
       answer = (c) => {
         if (c.method === "PATCH" && patchStatus !== 200) return new Response("down", { status: patchStatus });
         if (c.method !== "GET") hiddenInCal = (c.body as { hidden?: boolean }).hidden;
         const uid = /community-events\/([\w-]+)/.exec(c.url.pathname)?.[1] ?? "fresh";
-        return ok(event(uid, { hidden: hiddenInCal ?? uid !== "shown" }));
+        return ok(event(uid, { ...at, hidden: hiddenInCal ?? uid !== "shown" }));
       };
     });
 
@@ -172,22 +200,27 @@ describe("members-only events (0023)", () => {
     it("closes here first when an event becomes members-only, even if Cal then fails", async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       patchStatus = 502;
-      await expect(saveAdminEvent(as(ADMIN), { uid: "shown", event: body("members") })).rejects.toMatchObject({ status: 503 });
+      await expect(saveAdminEvent(as(ADMIN), { uid: "shown", version: 0, event: body("members") })).rejects.toMatchObject({ status: 503 });
       expect(marked("shown")).toEqual({ members_only: 1 });
     });
     it("stays members-only when Cal fails on the way to public", async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       patchStatus = 502;
-      await expect(saveAdminEvent(as(ADMIN), { uid: "inner", event: body("public") })).rejects.toMatchObject({ status: 503 });
+      await expect(saveAdminEvent(as(ADMIN), { uid: "inner", version: 0, event: body("public") })).rejects.toMatchObject({ status: 503 });
       expect(marked("inner")).toEqual({ members_only: 1 });
     });
     it("opens it once Cal has it public", async () => {
-      expect((await saveAdminEvent(as(ADMIN), { uid: "inner", event: body("public") })).visibility).toBe("public");
+      expect((await saveAdminEvent(as(ADMIN), { uid: "inner", version: 0, event: body("public") })).visibility).toBe("public");
       expect(marked("inner")).toEqual({ members_only: 0 });
     });
-    it("needs one of the three, so an old form can't open an internal event by leaving it out", async () => {
-      await expect(saveAdminEvent(as(ADMIN), { uid: "inner", event: { ...body("public"), visibility: undefined, hidden: false } })).rejects.toThrow(/who can see it/i);
+    it("a new event needs one of the three", async () => {
+      await expect(saveAdminEvent(as(ADMIN), { event: { ...body("public"), visibility: undefined, hidden: false } })).rejects.toThrow(/who can see it/i);
       expect(calls).toEqual([]);
+    });
+    it("a change that leaves it out keeps it, so an old form can't open an internal event that way", async () => {
+      const saved = await saveAdminEvent(as(ADMIN), { uid: "inner", version: 0, event: { ...body("public"), visibility: undefined, hidden: false } });
+      expect(saved.visibility).toBe("members");
+      expect(hiddenInCal).toBe(true);
       expect(marked("inner")).toEqual({ members_only: 1 });
     });
     it("refuses members-only on another connected business", async () => {
@@ -201,6 +234,151 @@ describe("members-only events (0023)", () => {
       const rows = (await adminEvents(as(ADMIN), {})).events;
       expect(Object.fromEntries(rows.map((e) => [e.uid, e.visibility]))).toEqual({ shown: "public", link: "link", inner: "members", leaky: "members" });
     });
+  });
+});
+
+describe("draft events (audit A-39, 0034)", () => {
+  const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
+  const [ADMIN, BEA, PIA] = ["a3", "b3", "c3"].map(id);
+  let db: DB;
+  const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
+  const COVER = "https://images.example/draft.jpg";
+  // `draft` is hidden in Cal as saved; `bare` is a draft here although someone cleared "hidden" inside Cal.
+  const draft = event("draft", { hidden: true, category: "Draft", coverImageUrl: COVER, capacity: 1, spotsLeft: 0, goingCount: 1 });
+  const bare = event("bare", { hidden: false, category: "Bare" });
+  const shown = event("shown", { category: "Supper" });
+  const link = event("link", { hidden: true, coverImageUrl: COVER });
+  const nonAdmins = (): [string, Ctx][] => [["a visitor", as(null)], ["a pending account", as(PIA)], ["a member", as(BEA)]];
+  let hiddenInCal: boolean | undefined;
+  const written = new Set<string>();
+
+  beforeEach(() => {
+    vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-cal-draft-")));
+    written.clear();
+    db = openDb(":memory:");
+    const now = new Date().toISOString();
+    for (const who of [ADMIN, BEA, PIA]) {
+      db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'X', ?, 1, ?, ?)`).run(who, `${who}@x.test`, now, now);
+    }
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    for (const uid of ["draft", "bare"]) setDraft(db, uid, true);
+    hiddenInCal = undefined;
+    const api = eventsApi([shown, link, draft, bare]);
+    answer = (c) => {
+      const uid = /community-events\/([\w-]+)/.exec(c.url.pathname)?.[1] ?? "fresh";
+      // Cal as written: a read of an event this test saved gives back what was saved.
+      if (c.method === "GET" && (hiddenInCal === undefined || !written.has(uid))) return api(c);
+      if (c.method !== "GET") {
+        hiddenInCal = (c.body as { hidden?: boolean }).hidden;
+        written.add(uid);
+      }
+      return ok(event(uid, { hidden: hiddenInCal }));
+    };
+  });
+
+  it("only an admin opens one, by slug or uid; to anyone else its page and cover are an unknown event's", async () => {
+    const unknown = await getPublicEvent(as(null), "nope").catch((e: Error) => e);
+    for (const [who, c] of nonAdmins()) {
+      for (const uid of ["draft", "bare"]) {
+        const refused = await getPublicEvent(c, uid).catch((e: Error) => e);
+        expect(refused, `${who}: ${uid}`).toMatchObject({ message: (unknown as Error).message, status: 404 });
+      }
+      expect(await coverSource(c, "draft"), who).toBeNull();
+      // A link-only event is still open to anyone with its link.
+      expect((await getPublicEvent(c, "link")).uid, who).toBe("link");
+    }
+    expect(await getPublicEvent(as(ADMIN), "draft")).toMatchObject({ uid: "draft", unlisted: true, draft: true });
+    expect(await coverSource(as(ADMIN), "draft")).toMatchObject({ url: COVER, unlisted: true, draft: true });
+    expect(await getPublicEvent(as(ADMIN), "link")).not.toHaveProperty("draft");
+  });
+
+  it("is on no list, for anyone, even with hidden cleared in Cal", async () => {
+    expect((await listPublicEvents(db, { tab: "all" })).events.map((e) => e.uid)).toEqual(["shown"]);
+    expect((await listPublicEvents(db, { tab: "all", q: "bare" })).events).toEqual([]);
+    expect((await sitemapEvents(db)).map((e) => e.slug)).toEqual(["shown"]);
+    expect((await publicGatherings(db, new Date().toISOString())).map((g) => g.id)).toEqual(["shown"]);
+    for (const c of [as(BEA), as(ADMIN)]) {
+      expect((await listMemberEvents(c, { tab: "all" })).events.map((e) => e.uid)).toEqual(["shown"]);
+      expect((await memberGatherings(c)).map((g) => g.id)).toEqual(["shown"]);
+      expect((await memberFeedEvents(c)).map((e) => e.uid)).toEqual(["shown"]);
+    }
+  });
+
+  it("takes no RSVP or waitlist place from a visitor or a member", async () => {
+    const post = (path: string, body: unknown) => {
+      const text = JSON.stringify(body);
+      return new Request(`http://app.test/api/gatherings/draft/${path}`, {
+        method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": "198.51.100.232" },
+      });
+    };
+    expect((await rsvpRequest(post("rsvp", { name: "Guest", email: "g@x.test", status: "GOING" }), "draft", db)).status).toBe(404);
+    expect((await waitlistRequest(db, post("waitlist", { name: "Guest", email: "g@x.test" }), "draft")).status).toBe(404);
+    await expect(setMemberRsvp(as(BEA), { eventId: "draft", status: "GOING" })).rejects.toMatchObject({ status: 404 });
+    await expect(setMemberWaitlist(as(BEA), { eventId: "draft", on: true })).rejects.toMatchObject({ status: 404 });
+    await expect(memberEventRsvp(as(BEA), { eventId: "draft" })).rejects.toMatchObject({ status: 404 });
+    expect(calls.filter((c) => c.url.pathname.includes("/draft"))).toEqual([]);
+    expect(db.prepare("select count(*) as n from event_waitlist").get()).toEqual({ n: 0 });
+  });
+
+  it("a new event saved as a draft is hidden in Cal and marked here; publishing opens it", async () => {
+    const body = (visibility: string) => ({ title: "Supper", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility, showAttendees: false });
+    const row = (uid: string) => db.prepare("select draft, members_only from event_settings where event_uid = ?").get(uid);
+    const saved = await saveAdminEvent(as(ADMIN), { event: body("draft") });
+    expect(saved.visibility).toBe("draft");
+    expect(hiddenInCal).toBe(true);
+    expect(row("fresh")).toEqual({ draft: 1, members_only: 0 });
+    expect((await saveAdminEvent(as(ADMIN), { uid: "draft", version: 0, event: body("public") })).visibility).toBe("public");
+    expect(hiddenInCal).toBe(false);
+    expect(row("draft")).toMatchObject({ draft: 0 });
+    expect((await adminEvent(as(ADMIN), { uid: "bare" })).visibility).toBe("draft");
+  });
+
+  it("closes here first when an event becomes a draft, even if Cal then fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    answer = (c) => (c.method === "PATCH" ? new Response("down", { status: 502 }) : eventsApi([shown, link, draft, bare])(c));
+    const body = { title: "Supper", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "draft", showAttendees: false };
+    await expect(saveAdminEvent(as(ADMIN), { uid: "shown", version: 0, event: body })).rejects.toMatchObject({ status: 503 });
+    await expect(getPublicEvent(as(null), "shown")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("stays a draft when publishing fails in Cal", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    answer = (c) => (c.method === "PATCH" ? new Response("down", { status: 502 }) : eventsApi([shown, link, draft, bare])(c));
+    const body = { title: "Supper", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "public", showAttendees: false };
+    await expect(saveAdminEvent(as(ADMIN), { uid: "draft", version: 0, event: body })).rejects.toMatchObject({ status: 503 });
+    await expect(getPublicEvent(as(null), "draft")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("a create Cal refuses outright changes no event already there", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const start = future(4);
+    const twin = event("twin", { title: "Supper", startTime: start });
+    answer = (c) => (c.method === "POST" ? Response.json({ status: "error", error: { message: "slug taken" } }, { status: 400 }) : eventsApi([shown, twin])(c));
+    const body = { title: "Supper", startTime: start, endTime: future(5), timeZone: "America/New_York", visibility: "draft", showAttendees: false };
+    await expect(saveAdminEvent(as(ADMIN), { event: body })).rejects.toMatchObject({ status: 400 });
+    expect((await getPublicEvent(as(null), "twin")).uid).toBe("twin");
+  });
+
+  it("a draft Cal made though its answer never came is marked here before the error goes on", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const start = future(4);
+    // Cal made it (hidden, as asked) and then the answer was lost. An event already there under the same title and start
+    // (never saved here), and another hidden one with the same title, stay as they were.
+    const lost = event("lost", { title: "Supper", startTime: start, hidden: true });
+    const twin = event("twin", { title: "Supper", startTime: start });
+    const other = event("other", { title: "Supper", startTime: future(5), hidden: true });
+    let posted = false;
+    answer = (c) => {
+      if (c.method === "POST") { posted = true; return new Response("gone", { status: 502 }); }
+      return eventsApi(posted ? [shown, link, draft, bare, twin, lost, other] : [shown, link, draft, bare, twin, other])(c);
+    };
+    const body = { title: "Supper", startTime: start, endTime: future(5), timeZone: "America/New_York", visibility: "draft", showAttendees: false };
+    await expect(saveAdminEvent(as(ADMIN), { event: body })).rejects.toMatchObject({ status: 503 });
+    for (const [, c] of nonAdmins()) await expect(getPublicEvent(c, "lost")).rejects.toMatchObject({ status: 404 });
+    expect((await getPublicEvent(as(null), "twin")).uid).toBe("twin");
+    expect((await getPublicEvent(as(null), "other")).uid).toBe("other");
+    expect((await getPublicEvent(as(null), "link")).uid).toBe("link");
   });
 });
 
@@ -253,6 +431,62 @@ describe("public events", () => {
     expect((await listPublicEvents(plain.db, { tab: "all", q: "secret" })).events).toEqual([]);
     expect(filterListed([event("x", { hidden: true })], { tab: "all" }, (e) => e.hidden !== true)).toEqual([]);
   });
+  describe("what comes after a month (`after`, the empty month's link)", () => {
+    const at = (day: string, hour = 23) => ({ startTime: `${day}T${hour}:00:00.000Z`, endTime: `${day}T${hour}:30:00.000Z` });
+    // Past and future alike: September 2026 and March 2027 are empty, April 2027 holds only a cancelled event, May 2027 the last one.
+    const events = [
+      event("oct", { ...at("2026-10-06"), category: "Panel" }), event("jan", { ...at("2027-01-08"), category: "Coffee" }),
+      event("feb", { ...at("2027-02-10"), category: "Panel" }), event("april-off", { ...at("2027-04-15"), category: "Coffee", status: "CANCELLED" }),
+      event("may-late", { ...at("2027-05-20"), category: "Coffee" }), event("may", { ...at("2027-05-12"), category: "Coffee" }),
+    ];
+    const after = async (month: string, over: object = {}) => (await listPublicEvents(plain.db, { tab: "all", take: 1, after: month, ...over })).events.map((e) => e.uid);
+    beforeEach(() => { answer = eventsApi(events); });
+
+    it("is the first event in a later month, never one in the month itself or before it", async () => {
+      expect(await after("2027-01")).toEqual(["feb"]);
+      expect(await after("2027-02")).toEqual(["may"]);
+      for (const e of filterListed(events, { tab: "all", after: "2027-01" }, () => true)) expect(e.startTime > "2027-02").toBe(true);
+    });
+    it("the month before the last event points at it; its own month and the month after it have nothing after", async () => {
+      expect(await after("2027-04")).toEqual(["may"]);
+      expect(await after("2027-05")).toEqual([]);
+      expect(await after("2027-06")).toEqual([]);
+    });
+    it("skips a cancelled next event", async () => {
+      expect(await after("2027-03")).toEqual(["may"]);
+      expect(filterListed([event("off", { ...at("2027-04-15"), status: "CANCELLED" })], { tab: "all", after: "2027-03" }, () => true)).toEqual([]);
+    });
+    it("from a past month it is the next event after that month, ended or not, not the next upcoming one", async () => {
+      expect(await after("2026-09")).toEqual(["oct"]);
+      expect(await after("2026-10")).toEqual(["jan"]);
+    });
+    it("keeps to the category and the search", async () => {
+      expect(await after("2027-01", { category: "Coffee" })).toEqual(["may"]);
+      expect(await after("2026-09", { category: "Coffee" })).toEqual(["jan"]);
+      expect(await after("2027-02", { category: "Panel" })).toEqual([]);
+      expect(await after("2027-01", { q: "may-late" })).toEqual(["may-late"]);
+    });
+    it("reads the month in the event's own zone: 1 June in UTC is still May in New York", async () => {
+      answer = eventsApi([event("edge", { startTime: "2027-06-01T02:00:00.000Z", endTime: "2027-06-01T03:00:00.000Z" })]);
+      clearCalCache();
+      expect(await after("2027-04")).toEqual(["edge"]);
+      expect(await after("2027-05")).toEqual([]);
+    });
+    it("across zones, the nearest later month wins even when another month's event starts first", async () => {
+      // 31 July 7 p.m. in New York (23:00 UTC) is after 1 August 7 a.m. in Tokyo (22:00 UTC on 31 July).
+      answer = eventsApi([
+        event("tokyo-august", { startTime: "2027-07-31T22:00:00.000Z", endTime: "2027-07-31T23:00:00.000Z", timeZone: "Asia/Tokyo" }),
+        event("ny-july", { startTime: "2027-07-31T23:00:00.000Z", endTime: "2027-08-01T00:00:00.000Z" }),
+      ]);
+      clearCalCache();
+      expect(await after("2027-06")).toEqual(["ny-july"]);
+      expect(await after("2027-07")).toEqual(["tokyo-august"]);
+    });
+    it("anything that isn't a month finds nothing", async () => {
+      for (const bad of ["", "2027", "2027-13", "2027-1", "0", null, 202701, {}]) expect(await after(bad as string), String(bad)).toEqual([]);
+    });
+  });
+
   it("reaches a hidden event only by direct link, marked unlisted", async () => {
     answer = eventsApi([event("secret", { hidden: true })]);
     expect(await getPublicEvent(plain, "secret")).toMatchObject({ uid: "secret", unlisted: true });
@@ -276,6 +510,514 @@ describe("public events", () => {
   it("searches accents-insensitively, before paging", async () => {
     answer = eventsApi([event("a", { title: "Café social" }), event("b", { title: "Book club" })]);
     expect((await listPublicEvents(plain.db, { q: "cafe" })).events.map((e) => e.uid)).toEqual(["a"]);
+  });
+});
+
+/** Cal stops answering: every request from now on waits forever (the 10 s timeout ends it). */
+const hang = () => vi.stubGlobal("fetch", vi.fn((input: string | URL) => {
+  calls.push({ url: new URL(String(input)), method: "GET", body: undefined, headers: new Headers() });
+  return new Promise<Response>(() => undefined);
+}));
+/** The clock moved past the list's minute, with Cal hung; returns the request a hung read takes 10 s to give up. */
+async function hungRefresh<T>(read: () => Promise<T>, after = 61_000) {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.setSystemTime(Date.now() + after);
+  hang();
+  const pending = read();
+  pending.catch(() => undefined);
+  await vi.advanceTimersByTimeAsync(10_000);
+  return pending;
+}
+
+describe("Cal hung (audit A-32)", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("serves the last good list while Cal hangs, and asks it again only after a pause", async () => {
+    answer = eventsApi([event("supper")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 61_000);
+    hang();
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const list = listPublicEvents(plain.db, {});
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await list).events.map((e) => e.uid)).toEqual(["supper"]);
+    expect(error).toHaveBeenCalledWith("[cal] refresh failed; serving the last good copy");
+    expect(error.mock.calls.filter(([line]) => line === "[cal] refresh failed; serving the last good copy")).toHaveLength(1);
+    const asked = calls.length;
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    expect(calls.length).toBe(asked);
+    // After the pause, Cal is asked again.
+    vi.setSystemTime(Date.now() + 10_001);
+    const again = listPublicEvents(plain.db, {});
+    expect(calls.length).toBeGreaterThan(asked);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await again).events.map((e) => e.uid)).toEqual(["supper"]);
+    error.mockRestore();
+  });
+
+  it("hands its readers the last good list after 1.5 s instead of holding them for the 10 s timeout (A-85)", async () => {
+    answer = eventsApi([event("supper")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 61_000);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // Cal is slow, not gone: it answers with a new list after 5 s.
+    let release: () => void = () => undefined;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const call = { url: new URL(String(input)), method: init?.method ?? "GET", body: undefined, headers: new Headers(init?.headers) };
+      calls.push(call);
+      await new Promise<void>((resolve) => { release = resolve; setTimeout(resolve, 5_000); });
+      return eventsApi([event("supper"), event("walk")])(call);
+    }));
+    let first: string[] | undefined, second: string[] | undefined;
+    void listPublicEvents(plain.db, {}).then((l) => { first = l.events.map((e) => e.uid); });
+    await vi.advanceTimersByTimeAsync(500);
+    void listPublicEvents(plain.db, {}).then((l) => { second = l.events.map((e) => e.uid); });
+    await vi.advanceTimersByTimeAsync(999);
+    expect([first, second]).toEqual([undefined, undefined]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([first, second]).toEqual([["supper"], ["supper"]]);
+    expect(error).toHaveBeenCalledWith("[cal] refresh is slow; serving the last good copy");
+    // The refresh went on in the background; once Cal answers, the next reader gets the new list without asking again.
+    await vi.advanceTimersByTimeAsync(5_000);
+    release();
+    const asked = calls.length;
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper", "walk"]);
+    expect(calls.length).toBe(asked);
+    error.mockRestore();
+  });
+
+  it("stops handing out a copy that aged past six hours while its refresh was out, once the refresh fails", async () => {
+    answer = eventsApi([event("supper")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 6 * 60 * 60_000 - 5_000); // five seconds short of STALE_MAX
+    hang();
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const early = listPublicEvents(plain.db, {});
+    early.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000); // handed the copy at 1.5 s, still young enough; then the refresh gives up
+    expect((await early).events.map((e) => e.uid)).toEqual(["supper"]);
+    expect(error).toHaveBeenCalledWith("[cal] refresh is slow; serving the last good copy");
+    // The copy is now past six hours: the readers behind the failed refresh get the failure, not it.
+    await expect(listPublicEvents(plain.db, {})).rejects.toMatchObject({ status: 503 });
+    error.mockRestore();
+  });
+
+  it("never hands out a copy from before a write, even to a refresh begun before it, nor to one after it", async () => {
+    answer = eventsApi([event("supper")]);
+    expect((await listPublicEvents(plain.db, {})).events.map((e) => e.uid)).toEqual(["supper"]);
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 61_000);
+    // Cal answers an RSVP at once and the list only after 5 s, with the event the write changed.
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const call = { url: new URL(String(input)), method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined, headers: new Headers(init?.headers) };
+      calls.push(call);
+      if (call.url.pathname.endsWith("/rsvp")) return ok({ uid: "r1", status: "GOING", plusOnes: 0 });
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+      return eventsApi([event("supper", { goingCount: 1 })])(call);
+    }));
+    const going = (l: { events: { goingCount: number }[] }) => l.events.map((e) => e.goingCount);
+    let before: number[] | undefined, after: number[] | undefined;
+    void listPublicEvents(plain.db, {}).then((l) => { before = going(l); });
+    await vi.advanceTimersByTimeAsync(500);
+    await sendRsvp("supper", { name: "Rosa", email: "rosa@x.test", status: "GOING" }, "unknown");
+    void listPublicEvents(plain.db, {}).then((l) => { after = going(l); });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect([before, after]).toEqual([undefined, undefined]);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect([before, after]).toEqual([[1], [1]]);
+  });
+
+  it("with no good copy yet, one hung read fails the requests behind it at once", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    hang();
+    const first = listPublicEvents(plain.db, {});
+    first.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(first).rejects.toMatchObject({ status: 503, code: "UNAVAILABLE" });
+    const asked = calls.length;
+    await expect(listPublicEvents(plain.db, {})).rejects.toMatchObject({ status: 503, code: "UNAVAILABLE" });
+    expect(calls.length).toBe(asked);
+  });
+
+  it("a good copy older than six hours is not served", async () => {
+    answer = eventsApi([event("supper")]);
+    await listPublicEvents(plain.db, {});
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(Date.now() + 6 * 60 * 60_000 + 61_000);
+    hang();
+    const list = listPublicEvents(plain.db, {});
+    list.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(list).rejects.toMatchObject({ status: 503, code: "UNAVAILABLE" });
+  });
+});
+
+describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
+  const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
+  const [ADMIN, BEA, PIA] = ["a7", "b7", "c7"].map(id);
+  const ZOOM = "https://zoom.us/j/5550001111?pwd=secret";
+  let db: DB;
+  const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
+  const call = event("call", { title: "Money talk", location: ZOOM });
+  const room = event("room", { location: "Astoria Park, Queens" });
+  const post = (uid: string, body: unknown, ip = "198.51.100.77") => {
+    const text = JSON.stringify(body);
+    return new Request(`http://app.test/api/gatherings/${uid}/rsvp`, {
+      method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": ip },
+    });
+  };
+  const cal = (events: RawEvent[]) => (c: Call) => {
+    if (c.url.pathname.endsWith("/rsvp")) return Response.json({ data: { uid: "r1", status: (c.body as { status: string }).status, plusOnes: 0 } });
+    const one = events.find((e) => c.url.pathname.endsWith(`/community-events/${e.uid}`));
+    return one ? ok(one) : eventsApi(events)(c);
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-cal-link-")));
+    db = openDb(":memory:");
+    const now = new Date().toISOString();
+    for (const who of [ADMIN, BEA, PIA]) {
+      db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'X', ?, 1, ?, ?)`).run(who, `${who}@x.test`, now, now);
+    }
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    answer = cal([call, room]);
+  });
+
+  it("toPublicEvent sends Online instead, and leaves a physical place alone", () => {
+    expect(toPublicEvent(call).location).toBe("Online");
+    expect(JSON.stringify(toPublicEvent(call))).not.toContain("zoom.us");
+    expect(toPublicEvent(room).location).toBe("Astoria Park, Queens");
+    expect(toPublicEvent(event("x", { location: "meet.google.com/abc-defg-hij" })).location).toBe("Online");
+    expect(toPublicEvent(call, null, null, true)).toMatchObject({ location: "Online", joinDetails: ZOOM });
+  });
+
+  it("no public read carries it: the list, a search for it, the event's page and the public cards", async () => {
+    const reads = [
+      await listPublicEvents(db, { tab: "all" }), await listPublicEvents(db, { q: "zoom" }),
+      await getPublicEvent(as(null), "call"), await getPublicEvent(as(PIA), "call"), await publicGatherings(db, new Date().toISOString()),
+    ];
+    for (const read of reads) expect(JSON.stringify(read)).not.toContain("zoom.us");
+    expect((await getPublicEvent(as(null), "call")).location).toBe("Online");
+    expect((await publicGatherings(db, new Date().toISOString())).find((g) => g.id === "call")?.location).toBe("Online");
+  });
+
+  it("approved members and admins get it on the event's page and in their own lists; the admin's view is unchanged", async () => {
+    // Since E-9 the link travels as the joining details, beside the place everyone is shown.
+    for (const who of [BEA, ADMIN]) expect(await getPublicEvent(as(who), "call")).toMatchObject({ location: "Online", joinDetails: ZOOM });
+    expect((await listMemberEvents(as(BEA), { tab: "all" })).events.find((e) => e.uid === "call")).toMatchObject({ location: "Online", joinDetails: ZOOM });
+    // The members' cards show where, never how to join: they never drew the link.
+    expect((await memberGatherings(as(BEA))).find((g) => g.id === "call")?.location).toBe("Online");
+    expect((await adminEvents(as(ADMIN), { tab: "upcoming" })).events.find((e) => e.uid === "call")).toMatchObject({ location: ZOOM, placeKept: false });
+  });
+
+  /** Her confirmations waiting in the outbox (task E-15b), oldest first. */
+  const mails = () => db.prepare("select recipient, subject, body from outbox where status = 'pending' order by id").all() as { recipient: string; subject: string; body: string }[];
+
+  it("a guest gets it only by email, with her Going or Maybe: never in the answer, never with a Can't go or for a physical place", async () => {
+    const answerTo = async (uid: string, status: string, ip: string) =>
+      (await (await rsvpRequest(post(uid, { name: "Vi", email: "Vi@x.test", status }, ip), uid, db)).json()) as Record<string, unknown>;
+    expect(await answerTo("call", "GOING", "198.51.100.71")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0, emailed: true, joining: true });
+    expect(mails()).toEqual([{ recipient: "vi@x.test", subject: "You’re going: Money talk", body: expect.stringContaining(`Join: ${ZOOM}`) }]);
+    expect(mails()[0].body).toMatch(/\/rsvp#token=[\w-]{43}\n/);
+    // A newer answer replaces the one not yet sent: she is told her latest once.
+    expect(await answerTo("call", "MAYBE", "198.51.100.72")).toEqual({ uid: "r1", status: "MAYBE", plusOnes: 0, emailed: true, joining: true });
+    expect(mails().map((m) => [m.subject, m.body.includes(ZOOM)])).toEqual([["You said maybe: Money talk", true]]);
+    expect(await answerTo("call", "NOT_GOING", "198.51.100.73")).toEqual({ uid: "r1", status: "NOT_GOING", plusOnes: 0, emailed: true });
+    expect(mails().map((m) => [m.subject, m.body.includes("zoom.us")])).toEqual([["You can’t make it: Money talk", false]]);
+    expect(await answerTo("room", "GOING", "198.51.100.74")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0, emailed: true });
+    expect(mails()[1].body).toContain("Where: Astoria Park, Queens\n");
+    expect(mails()[1].body).not.toContain("Join:");
+  });
+
+  it("never mails a guest Cal's internal integrations value as if it were a link, and reads one event for it, not the lists", async () => {
+    answer = cal([event("daily", { location: "integrations:daily" }), call]);
+    const send = async (uid: string, ip: string) => (await rsvpRequest(post(uid, { name: "Vi", email: "vi@x.test", status: "GOING" }, ip), uid, db)).json();
+    calls = [];
+    expect(await send("daily", "198.51.100.78")).toEqual({ uid: "r1", status: "GOING", plusOnes: 0, emailed: true });
+    expect(mails()[0].body).not.toMatch(/integrations|Join:/);
+    expect(calls.filter((c) => c.url.searchParams.has("period"))).toEqual([]);
+  });
+
+  it("a visitor's search reads what she is shown, so it can't probe the link; a member's search still finds it", async () => {
+    expect((await listPublicEvents(db, { q: "5550001111" })).events).toEqual([]);
+    expect((await listPublicEvents(db, { q: "zoom" })).events).toEqual([]);
+    expect((await listPublicEvents(db, { q: "online" })).events.map((e) => e.uid)).toEqual(["call"]);
+    expect((await listMemberEvents(as(BEA), { q: "5550001111" })).events.map((e) => e.uid)).toEqual(["call"]);
+  });
+
+  it("the RSVP still stands when the event can't be read again for her confirmation, which then isn't sent", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    answer = (c) => (c.url.pathname.endsWith("/rsvp") ? Response.json({ data: { uid: "r1", status: "GOING", plusOnes: 0 } }) : new Response("down", { status: 502 }));
+    const response = await rsvpRequest(post("call", { name: "Vi", email: "vi@x.test", status: "GOING" }, "198.51.100.75"), "call", db);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ uid: "r1", status: "GOING", plusOnes: 0, emailed: false });
+    expect(mails()).toEqual([]);
+  });
+
+  it("the members' card marks a members-only event, and the public cards never say so", async () => {
+    setMembersOnly(db, "room", true);
+    expect((await memberGatherings(as(BEA))).map((g) => [g.id, g.membersOnly ?? false])).toEqual([["call", false], ["room", true]]);
+    expect(JSON.stringify(await publicGatherings(db, new Date().toISOString()))).not.toContain("membersOnly");
+  });
+
+  describe("how people come is stored, never guessed (audit A-35, task E-9: C's samples)", () => {
+    const ONLINE = { mode: "online", joinDetails: null } as const;
+    const IN_PERSON = { mode: "in_person", joinDetails: null } as const;
+    // C's samples: text the guess read wrong both ways.
+    const VENUES = ["Brooklyn Workshop, 12 Main St (also on Zoom)", "The Virtual Lounge, 5 Bedford Ave", "Zoom Bar, 99 Wythe Ave", "Livestream from 12 Main St"];
+    const CALLS = ["Teams meeting 261 334 221 81", "Dial in 646-555-0100 PIN 4411", "abc-defg-hij"];
+
+    it("a venue saved in person is shown to everyone as its address, whatever its words", () => {
+      for (const venue of VENUES) {
+        const shown = toPublicEvent(event("v", { location: venue }), null, null, false, IN_PERSON);
+        expect(shown).toMatchObject({ location: venue, mode: "in_person" });
+      }
+    });
+
+    it("a call's details saved online never leave for a visitor; a member, an admin and a guest who answered get them", () => {
+      for (const details of CALLS) {
+        const raw = event("c", { location: "Online" });
+        const visitor = toPublicEvent(raw, null, null, false, { ...ONLINE, joinDetails: details });
+        expect(visitor).toMatchObject({ location: "Online", mode: "online" });
+        expect(JSON.stringify(visitor)).not.toContain(details);
+        expect(toPublicEvent(raw, null, null, true, { ...ONLINE, joinDetails: details }).joinDetails).toBe(details);
+      }
+    });
+
+    it("a copy of Cal's text from before the save (a call's link) is never shown as the address of an event now kept in person or both", () => {
+      for (const kept of [IN_PERSON, { mode: "hybrid", joinDetails: "https://zoom.us/j/2" } as const]) {
+        const shown = toPublicEvent(event("x", { location: ZOOM }), null, null, false, kept);
+        expect(shown.location).toBeNull();
+        expect(JSON.stringify(shown)).not.toContain("5550001111");
+      }
+    });
+
+    it("both: the address for everyone, the call's details only for insiders", () => {
+      const raw = event("h", { location: "Zoom Bar, 99 Wythe Ave" });
+      const kept = { mode: "hybrid", joinDetails: ZOOM } as const;
+      expect(toPublicEvent(raw, null, null, false, kept)).toMatchObject({ location: "Zoom Bar, 99 Wythe Ave", mode: "hybrid" });
+      expect(JSON.stringify(toPublicEvent(raw, null, null, false, kept))).not.toContain("zoom.us");
+      expect(toPublicEvent(raw, null, null, true, kept)).toMatchObject({ location: "Zoom Bar, 99 Wythe Ave", joinDetails: ZOOM });
+    });
+
+    it("the reads take the stored answer: the list, the page, the cards and a guest's RSVP", async () => {
+      const venue = event("venue", { location: "Zoom Bar, 99 Wythe Ave" });
+      const dial = event("dial", { location: "Online" });
+      answer = cal([venue, dial]);
+      setPlace(db, "venue", IN_PERSON);
+      setPlace(db, "dial", { mode: "online", joinDetails: CALLS[1] });
+      expect((await getPublicEvent(as(null), "venue")).location).toBe("Zoom Bar, 99 Wythe Ave");
+      expect((await publicGatherings(db, new Date().toISOString())).map((g) => [g.id, g.location, g.mode])).toEqual([["venue", "Zoom Bar, 99 Wythe Ave", "in_person"], ["dial", "Online", "online"]]);
+      expect(JSON.stringify(await listPublicEvents(db, { tab: "all" }))).not.toContain("646-555");
+      expect((await listPublicEvents(db, { q: "646-555" })).events).toEqual([]);
+      expect((await listMemberEvents(as(BEA), { q: "646-555" })).events.map((e) => e.uid)).toEqual(["dial"]);
+      const rsvp = await (await rsvpRequest(post("dial", { name: "Vi", email: "vi@x.test", status: "GOING" }, "198.51.100.90"), "dial", db)).json();
+      expect(JSON.stringify(rsvp)).not.toContain("646-555");
+      expect(mails()[0].body).toContain(`Join: ${CALLS[1]}\n`);
+      await rsvpRequest(post("venue", { name: "Vi", email: "vi@x.test", status: "GOING" }, "198.51.100.91"), "venue", db);
+      expect(mails()[1].body).toContain("Where: Zoom Bar, 99 Wythe Ave\n");
+      expect(mails()[1].body).not.toContain("Join:");
+    });
+
+    it("the editor's rules: the address is never a link, both needs one, and in person carries no call", () => {
+      const base = { title: "T", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "public" };
+      const errorsOf = (over: object) => { const r = checkEvent({ ...base, ...over }); return r.ok ? {} : r.errors; };
+      expect(errorsOf({ mode: "in_person", location: "https://zoom.us/j/1" })).toHaveProperty("location");
+      expect(errorsOf({ mode: "hybrid", location: "meet.google.com/abc-defg-hij" })).toHaveProperty("location");
+      expect(errorsOf({ mode: "hybrid", location: "", joinDetails: ZOOM })).toHaveProperty("location");
+      expect(errorsOf({ mode: "boat" })).toHaveProperty("mode");
+      // A call's host with its code, no link: still the call, never an address.
+      expect(errorsOf({ mode: "in_person", location: "meet.google.com, code 1234" })).toHaveProperty("location");
+      expect(errorsOf({ mode: "hybrid", location: "zoom.us 555 000 1111 passcode 42" })).toHaveProperty("location");
+      expect(checkEvent({ ...base, mode: "in_person", location: "Zoom Bar, 99 Wythe Ave", joinDetails: ZOOM })).toMatchObject({ ok: true, value: { location: "Zoom Bar, 99 Wythe Ave", mode: "in_person", joinDetails: null } });
+      expect(checkEvent({ ...base, mode: "online", location: "Astoria Park", joinDetails: ZOOM })).toMatchObject({ ok: true, value: { location: "Online", mode: "online", joinDetails: ZOOM } });
+      // An older form sends no mode: its location goes to Cal as typed, and nothing about the place is decided here.
+      const old = checkEvent({ ...base, location: "Astoria Park" });
+      expect(old.ok && old.value).not.toHaveProperty("mode");
+    });
+
+    it("a save sends Cal only the address or Online, and keeps how people come and the call's details here", async () => {
+      let sent: Record<string, unknown> | undefined;
+      let stored = event("dial", { location: "https://zoom.us/j/1112223333" });
+      answer = (c) => {
+        if (c.url.pathname.endsWith("/rsvps")) return ok([]);
+        if (c.method === "PATCH") { sent = c.body as Record<string, unknown>; stored = { ...stored, ...sent }; }
+        return ok(stored);
+      };
+      const change = { startTime: stored.startTime, endTime: stored.endTime, mode: "online", location: "", joinDetails: CALLS[1] };
+      const saved = await saveAdminEvent(as(ADMIN), { uid: "dial", version: 0, event: change });
+      expect(sent).toMatchObject({ location: "Online" });
+      expect(sent).not.toHaveProperty("mode");
+      expect(JSON.stringify(sent)).not.toContain("646-555");
+      expect(saved).toMatchObject({ location: "Online", mode: "online", joinDetails: CALLS[1], placeKept: true });
+      expect(db.prepare("select mode, join_details from event_settings where event_uid = 'dial'").get()).toEqual({ mode: "online", join_details: CALLS[1] });
+      // A later change that leaves the place out keeps it.
+      await saveAdminEvent(as(ADMIN), { uid: "dial", version: 1, event: { title: "Renamed" } });
+      expect(sent).toMatchObject({ location: "Online", title: "Renamed" });
+      expect(db.prepare("select mode, join_details from event_settings where event_uid = 'dial'").get()).toEqual({ mode: "online", join_details: CALLS[1] });
+    });
+  });
+});
+
+describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer to question 10)", () => {
+  const ZOOM = "https://zoom.us/j/5550001111?pwd=secret";
+  let db: DB;
+  let owner: { email: string; name: string; status: string; plusOnes: number; note: string | null }[] = [];
+  let events: RawEvent[] = [];
+  let ip = 0;
+  const request = (path: string, body: unknown) => {
+    const text = JSON.stringify(body);
+    return new Request(`http://app.test${path}`, {
+      method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": `203.0.113.${++ip}` },
+    });
+  };
+  const mails = () => db.prepare("select recipient, subject, body from outbox where status = 'pending' order by id").all() as { recipient: string; subject: string; body: string }[];
+  const tokenIn = (body: string) => /\/rsvp#token=([\w-]+)/.exec(body)?.[1] ?? "";
+  const manage = async (body: unknown) => {
+    const response = await guestRsvpRequest(request("/api/gatherings/manage", body), db);
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> & { event?: { title: string } } };
+  };
+  /** Vi answers Going on the call through the event's page, and her confirmation's link is returned. */
+  const answered = async (status = "GOING") => {
+    await rsvpRequest(request("/api/gatherings/call/rsvp", { name: "Vi", email: "Vi@x.test", status }), "call", db);
+    owner = [{ email: "vi@x.test", name: "Vi", status, plusOnes: 0, note: "Gluten free" }];
+    return tokenIn(mails().at(-1)!.body);
+  };
+
+  beforeEach(() => {
+    db = openDb(":memory:");
+    owner = [];
+    events = [event("call", { title: "Money talk", location: ZOOM, capacity: 10, spotsLeft: 4 })];
+    answer = (c) => {
+      if (c.url.pathname.endsWith("/rsvp")) return ok({ uid: "r1", status: (c.body as { status: string }).status, plusOnes: 0 });
+      if (c.url.pathname.endsWith("/rsvps")) {
+        if (c.method === "POST") return ok({ uid: "r1", ...(c.body as object) });
+        return ok(owner.map((r, n) => ({ uid: `r${n}`, createdAt: "", updatedAt: "", ...r })));
+      }
+      return eventsApi(events)(c);
+    };
+  });
+
+  it("opens her answer and, while she is coming, how to join; reading it doesn't use it", async () => {
+    const token = await answered();
+    for (let i = 0; i < 2; i++) {
+      const read = await manage({ token });
+      expect(read.status).toBe(200);
+      expect(read.body).toMatchObject({ business: null, rsvp: { name: "Vi", email: "vi@x.test", status: "GOING", plusOnes: 0 }, joinDetails: ZOOM });
+      expect(read.body.event).toMatchObject({ uid: "call", title: "Money talk", location: "Online" });
+    }
+  });
+
+  it("says nothing of the call to a guest who can't go, and opens nothing for a wrong or missing token", async () => {
+    const token = await answered("NOT_GOING");
+    expect((await manage({ token })).body).toMatchObject({ rsvp: { status: "NOT_GOING" }, joinDetails: null });
+    for (const body of [{ token: `${token}x` }, {}, { token: 7 }]) expect((await manage(body)).status).toBe(404);
+  });
+
+  it("changes her answer once through Cal's owner endpoint, keeping her name and note, and emails her a fresh link", async () => {
+    const token = await answered();
+    calls = [];
+    const changed = await manage({ token, status: "NOT_GOING" });
+    expect(changed).toEqual({ status: 200, body: { status: "NOT_GOING", emailed: true } });
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ name: "Vi", email: "vi@x.test", status: "NOT_GOING", plusOnes: 0, note: "Gluten free" }]);
+    // Used: the old link opens nothing; the new mail replaces the unsent one and carries no call.
+    expect((await manage({ token })).status).toBe(404);
+    expect((await manage({ token, status: "GOING" })).status).toBe(404);
+    expect(mails()).toHaveLength(1);
+    expect(mails()[0]).toMatchObject({ recipient: "vi@x.test", subject: "You can’t make it: Money talk" });
+    expect(mails()[0].body).not.toContain("zoom.us");
+    owner = [{ email: "vi@x.test", name: "Vi", status: "NOT_GOING", plusOnes: 0, note: null }];
+    const fresh = tokenIn(mails()[0].body);
+    expect(fresh).not.toBe(token);
+    expect((await manage({ token: fresh, status: "MAYBE" })).body).toEqual({ status: "MAYBE", emailed: true });
+    expect(mails()[0].body).toContain(`Join: ${ZOOM}`);
+  });
+
+  it("refuses Going when there's no room for her, and an answer that isn't one, without using the link", async () => {
+    const token = await answered("NOT_GOING");
+    events = [event("call", { title: "Money talk", location: ZOOM, capacity: 10, spotsLeft: 0 })];
+    expect(await manage({ token, status: "GOING" })).toMatchObject({ status: 409, body: { code: "EVENT_FULL" } });
+    expect((await manage({ token, status: "SOON" })).status).toBe(400);
+    expect((await manage({ token, status: "MAYBE" })).status).toBe(200);
+  });
+
+  it("changes nothing once the event is cancelled, and opens nothing once it is over, without using the link", async () => {
+    const token = await answered();
+    events = [event("call", { location: ZOOM, status: "CANCELLED" })];
+    expect((await manage({ token, status: "NOT_GOING" })).status).toBe(400);
+    events = [event("call", { location: ZOOM, startTime: future(-1), endTime: future(-0.5) })];
+    for (const body of [{ token }, { token, status: "NOT_GOING" }]) expect(await manage(body)).toMatchObject({ status: 410, body: { code: "ENDED" } });
+    expect(JSON.stringify((await manage({ token })).body)).not.toContain("zoom.us");
+    expect(calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("/rsvps"))).toEqual([]);
+    events = [event("call", { title: "Money talk", location: ZOOM })];
+    expect((await manage({ token })).status).toBe(200);
+  });
+
+  it("a Going with guests who changes to Maybe has her guests cleared, as Cal keeps what isn't sent", async () => {
+    const token = await answered();
+    owner = [{ email: "vi@x.test", name: "Vi", status: "GOING", plusOnes: 2, note: null }];
+    calls = [];
+    await manage({ token, status: "MAYBE" });
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ name: "Vi", email: "vi@x.test", status: "MAYBE", plusOnes: 0 }]);
+  });
+
+  it("gives the link back when Cal refuses the change, so she can try again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const token = await answered("MAYBE");
+    const fake = answer;
+    answer = (c) => (c.method === "POST" && c.url.pathname.endsWith("/rsvps") ? new Response("down", { status: 502 }) : fake(c));
+    expect((await manage({ token, status: "NOT_GOING" })).status).toBeGreaterThanOrEqual(500);
+    answer = fake;
+    expect((await manage({ token, status: "NOT_GOING" })).body).toEqual({ status: "NOT_GOING", emailed: true });
+  });
+
+  it("a draft's guest is emailed nothing and its link opens nothing; a members-only event's link opens for her", async () => {
+    const token = await answered();
+    setDraft(db, "call", true);
+    expect((await manage({ token })).status).toBe(404);
+    const ADMIN = "00000000-0000-4000-8000-0000000000a2";
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'A', 'a@x.test', 1, ?, ?)`).run(ADMIN, now, now);
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+    const before = mails().length;
+    await addAdminRsvp({ db, actor: { id: ADMIN, email: "a@x.test" } }, { uid: "call", rsvp: { name: "Rosa", email: "rosa@x.test", status: "GOING" } });
+    expect(mails()).toHaveLength(before);
+    setDraft(db, "call", false);
+    setMembersOnly(db, "call", true);
+    expect((await manage({ token })).body).toMatchObject({ membersOnly: true, rsvp: { status: "GOING" }, joinDetails: ZOOM });
+  });
+
+  it("opens nothing once the event's RSVPs have moved to Partiful or Luma, as every other RSVP path refuses", async () => {
+    const token = await answered();
+    setOutsideRsvp(db, "call", { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null });
+    expect(await manage({ token })).toMatchObject({ status: 409, body: { code: "RSVP_ELSEWHERE" } });
+  });
+
+  it("emails her link again to an address that has answered, and says the same to one that hasn't", async () => {
+    owner = [{ email: "vi@x.test", name: "Vi", status: "MAYBE", plusOnes: 0, note: null }];
+    for (const email of ["VI@x.test", "nobody@x.test"]) {
+      const response = await guestLinkAgainRequest(request("/api/gatherings/call/rsvp-link", { email }), "call", db);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ sent: true });
+    }
+    // Sent after the answer, which doesn't wait for it.
+    await vi.waitFor(() => expect(mails()).toHaveLength(1));
+    expect(mails().map((m) => [m.recipient, m.subject])).toEqual([["vi@x.test", "You said maybe: Money talk"]]);
+    expect((await manage({ token: tokenIn(mails()[0].body) })).body).toMatchObject({ rsvp: { status: "MAYBE" }, joinDetails: ZOOM });
+    expect((await guestLinkAgainRequest(request("/api/gatherings/call/rsvp-link", { email: "not an address" }), "call", db)).status).toBe(400);
+  });
+
+  it("an admin's added guest is told too, with her own link", async () => {
+    const ADMIN = "00000000-0000-4000-8000-0000000000a1";
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'A', 'a@x.test', 1, ?, ?)`).run(ADMIN, now, now);
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+    await addAdminRsvp({ db, actor: { id: ADMIN, email: "a@x.test" } }, { uid: "call", rsvp: { name: "Rosa", email: "rosa@x.test", status: "GOING" } });
+    expect(mails().map((m) => [m.recipient, m.subject, m.body.includes(ZOOM)])).toEqual([["rosa@x.test", "You’re going: Money talk", true]]);
   });
 });
 
@@ -330,7 +1072,7 @@ describe("event covers", () => {
     const checked = checkEvent({ ...loaded, title: "New title" });
     if (!checked.ok) throw new Error("the loaded event should pass");
     calls = [];
-    const saved = await saveAdminEvent(ctx, { uid: "e1", event: checked.value });
+    const saved = await saveAdminEvent(ctx, { uid: "e1", version: loaded.version, event: checked.value });
     const patch = calls.find((c) => c.method === "PATCH")!;
     expect((patch.body as Record<string, unknown>).coverImageUrl).toBe(COVER);
     expect(patch.body).not.toHaveProperty("coverSrc");
@@ -341,7 +1083,7 @@ describe("event covers", () => {
     const ctx = adminCtx();
     const stored = event("e1", { coverImageUrl: COVER });
     answer = (c) => ok(c.method === "PATCH" ? { ...stored, ...(c.body as object) } : stored);
-    await saveAdminEvent(ctx, { uid: "e1", event: { ...stored, visibility: "public", coverSrc: "/media/covers/other?v=1" } });
+    await saveAdminEvent(ctx, { uid: "e1", version: 0, event: { ...stored, visibility: "public", coverSrc: "/media/covers/other?v=1" } });
     expect(calls.find((c) => c.method === "PATCH")!.body).not.toHaveProperty("coverSrc");
   });
 });
@@ -407,6 +1149,48 @@ describe("the seat-id rule", () => {
     const out = JSON.stringify(booking);
     for (const leak of ["ann@x.test", "bea@x.test", "Ann", "seat-a"]) expect(out).not.toContain(leak);
   });
+  it("a manage link's booking is read from Cal once a moment, and a client reading too many meets a 429 (audit A-13)", async () => {
+    answer = api(seated);
+    await getPublicBooking("shared", "seat-b", undefined, "198.51.100.40");
+    await getPublicBooking("shared", "seat-b", undefined, "198.51.100.40");
+    expect(calls.filter((c) => c.url.pathname.endsWith("/bookings/shared"))).toHaveLength(1);
+    for (let n = 2; n < 60; n++) await getPublicBooking("shared", "seat-b", undefined, "198.51.100.40");
+    await expect(getPublicBooking("shared", "seat-b", undefined, "198.51.100.40")).rejects.toMatchObject({ status: 429 });
+    await expect(getPublicBooking("shared", "seat-b", undefined, "198.51.100.41")).resolves.toMatchObject({ seatUid: "seat-b" });
+  });
+  /** A booking whose guest list is Cal's: a POST of guests adds them, as Cal does. */
+  const withGuests = (guests: string[]) => {
+    const booking = { uid: "solo", start: future(3), end: future(3), status: "accepted", attendees: [{ name: "Solo", email: "solo@x.test", timeZone: "UTC" }], guests };
+    return api(booking, (c) => {
+      if (c.method !== "POST") return undefined;
+      guests.push(...(c.body as { guests: { email: string }[] }).guests.map((g) => g.email));
+      return ok({});
+    });
+  };
+  it("a booking holds ten guests in all, however many times guests are added (audit A-19)", async () => {
+    answer = withGuests(Array.from({ length: 9 }, (_, n) => `g${n}@x.test`));
+    await expect(manageBooking("solo", { action: "guests", guests: ["a@x.test", "b@x.test"] })).rejects.toMatchObject({ status: 400, message: "This booking has room for 1 more guest." });
+    // A guest already there, by case or by a +tag, is no new guest.
+    await manageBooking("solo", { action: "guests", guests: ["G0@x.test", "g1+work@x.test", "a@x.test", "a@x.test"] });
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ guests: [{ email: "a@x.test" }] }]);
+    clearCalCache();
+    await expect(manageBooking("solo", { action: "guests", guests: ["z@x.test"] })).rejects.toMatchObject({ status: 400, message: "This booking already has 10 guests." });
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  });
+  it("two guest additions at once can't both fit under the cap", async () => {
+    answer = withGuests(Array.from({ length: 8 }, (_, n) => `g${n}@x.test`));
+    const both = await Promise.allSettled([
+      manageBooking("solo", { action: "guests", guests: ["a@x.test", "b@x.test"] }),
+      manageBooking("solo", { action: "guests", guests: ["c@x.test", "d@x.test"] }),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  });
+  it("a seat id that isn't one opens nothing and asks Cal nothing", async () => {
+    answer = api(seated);
+    await expect(getPublicBooking("shared", "x".repeat(200))).rejects.toMatchObject({ status: 404 });
+    expect(calls).toEqual([]);
+  });
   it.each(["cancel", "reschedule", "guests"])("%s is refused without the person's seat", async (action) => {
     answer = api(seated);
     await expect(manageBooking("shared", { action, seatUid: "wrong", start: future(4), guests: ["g@x.test"] })).rejects.toMatchObject({ status: 404 });
@@ -452,6 +1236,42 @@ describe("slots and booking", () => {
     const out = await getSlots({ eventTypeId: 7, ...range });
     expect(JSON.stringify(out)).not.toContain("shared-key");
     expect(out["2026-12-01"][0].seatsRemaining).toBe(2);
+  });
+  it("open times are read from Cal once a moment, and a client reading too many meets a 429 (audit A-13)", async () => {
+    answer = api;
+    await getSlots({ eventTypeId: 7, ...range }, "198.51.100.30");
+    await getSlots({ eventTypeId: 7, ...range }, "198.51.100.30");
+    expect(calls.filter((c) => c.url.pathname.endsWith("/slots"))).toHaveLength(1);
+    for (let n = 2; n < 120; n++) await getSlots({ eventTypeId: 7, ...range }, "198.51.100.30");
+    await expect(getSlots({ eventTypeId: 7, ...range }, "198.51.100.30")).rejects.toMatchObject({ status: 429 });
+    await expect(getSlots({ eventTypeId: 7, ...range }, "198.51.100.31")).resolves.toBeTruthy();
+  });
+  it("the visitor cache, full of different reads, pushes out only its own oldest, never the event list (audit A-13)", async () => {
+    answer = (c) => (c.url.searchParams.has("period") ? eventsApi([event("supper")])(c) : api(c));
+    await listPublicEvents(plain.db, {});
+    const lists = () => calls.filter((c) => c.url.searchParams.has("period")).length;
+    const read = lists();
+    const days = Array.from({ length: 520 }, (_, day) => ({ eventTypeId: 7, start: future(day + 1), end: future(day + 2), timeZone: "UTC" }));
+    const slotsAt = (day: number) => days[day];
+    const slotReads = () => calls.filter((c) => c.url.pathname.endsWith("/slots")).length;
+    for (let day = 0; day < 520; day++) await getSlots(slotsAt(day));
+    await listPublicEvents(plain.db, {});
+    expect(lists()).toBe(read);
+    // The oldest open times went (read from Cal again); the newest stayed.
+    const before = slotReads();
+    await getSlots(slotsAt(519));
+    expect(slotReads()).toBe(before);
+    await getSlots(slotsAt(0));
+    expect(slotReads()).toBe(before + 1);
+  });
+  it("a time Cal just called taken is read again, not served from the cache", async () => {
+    let taken = false;
+    answer = (c) => (c.method === "POST" && c.url.pathname.endsWith("/bookings") ? (taken = true, Response.json({ status: "error", error: { message: "no_available_users_found_error" } }, { status: 400 })) : api(c));
+    await getSlots({ eventTypeId: 7, ...range });
+    await expect(createBooking({ ...form, responses: { topic: "Hi" } })).rejects.toMatchObject({ code: "SLOT_TAKEN" });
+    expect(taken).toBe(true);
+    await getSlots({ eventTypeId: 7, ...range });
+    expect(calls.filter((c) => c.url.pathname.endsWith("/slots"))).toHaveLength(2);
   });
   it("won't show a hidden type's times", async () => {
     answer = api;
@@ -528,6 +1348,89 @@ describe("members on the event page, and waitlists (0021)", () => {
     answer = calWith([full, open]);
   });
 
+  const quiet = () => vi.spyOn(console, "error").mockImplementation(() => undefined);
+  afterEach(() => { vi.useRealTimers(); });
+  describe("with Cal hung (audit A-32)", () => {
+
+    it("the members' feed answers 503 rather than a stale copy, so calendar apps keep theirs", async () => {
+      expect((await memberFeedEvents(as(BEA))).map((e) => e.uid)).toContain("full");
+      const error = quiet();
+      await expect(hungRefresh(() => memberFeedEvents(as(BEA)))).rejects.toMatchObject({ status: 503 });
+      expect(error).toHaveBeenCalledWith("[cal] refresh failed; serving the last good copy");
+      error.mockRestore();
+    });
+
+    it("the public feed answers 503 rather than a stale copy too (A-33)", async () => {
+      expect((await publicFeedEvents(db)).map((e) => e.uid)).toContain("full");
+      const error = quiet();
+      await expect(hungRefresh(() => publicFeedEvents(db))).rejects.toMatchObject({ status: 503 });
+      error.mockRestore();
+    });
+
+    it("a copy from before a write is never served", async () => {
+      expect((await listPublicEvents(db, {})).events.map((e) => e.uid)).toContain("full");
+      await setMemberRsvp(as(BEA), { eventId: "open", status: "GOING" });
+      const error = quiet();
+      await expect(hungRefresh(() => listPublicEvents(db, {}))).rejects.toMatchObject({ status: 503 });
+      error.mockRestore();
+    });
+  });
+
+  it("a list read that a write overtook is never kept as the last good copy", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const before = calWith([full, open, event("gone")]);
+    const after = answer;
+    let held = true;
+    answer = ((c: Call) => (held && c.url.searchParams.has("period") ? gate.then(() => before(c)) : after(c))) as unknown as typeof answer;
+    const reading = listPublicEvents(db, {});
+    await vi.waitFor(() => expect(calls.filter((c) => c.url.searchParams.has("period"))).toHaveLength(2));
+    held = false;
+    await setMemberRsvp(as(BEA), { eventId: "open", status: "GOING" });
+    release();
+    await reading;
+    const error = quiet();
+    const later = await hungRefresh(() => listPublicEvents(db, {})).then((list) => list.events.map((e) => e.uid), () => []);
+    expect(later).not.toContain("gone");
+    error.mockRestore();
+  });
+
+  it("a waitlist join that Cal fails leaves the pages' list where it was", async () => {
+    await listPublicEvents(db, {});
+    const lists = () => calls.filter((c) => c.url.searchParams.has("period")).length;
+    const read = lists();
+    const before = answer;
+    answer = (c) => (c.url.pathname.endsWith("/community-events/full") ? Response.json({ status: "error" }, { status: 500 }) : before(c));
+    const error = quiet();
+    await expect(setMemberWaitlist(as(BEA), { eventId: "full", on: true })).rejects.toMatchObject({ status: 503 });
+    error.mockRestore();
+    await listPublicEvents(db, {});
+    expect(lists()).toBe(read);
+  });
+
+  it("a cancelled appointment keeps the event list's last good copy: it changed no event", async () => {
+    expect((await listPublicEvents(db, {})).events.map((e) => e.uid)).toContain("full");
+    const before = answer;
+    answer = (c) => {
+      if (c.url.pathname.endsWith("/bookings/b9")) return ok({ uid: "b9", start: future(3), end: future(3), status: "accepted", attendees: [{ name: "Solo", email: "solo@x.test", timeZone: "UTC" }] });
+      if (c.url.pathname.endsWith("/bookings/b9/cancel")) return ok({});
+      return before(c);
+    };
+    await manageBooking("b9", { action: "cancel" });
+    const error = quiet();
+    expect((await hungRefresh(() => listPublicEvents(db, {}))).events.map((e) => e.uid)).toContain("full");
+    error.mockRestore();
+  });
+
+  it("an unknown event's waitlist is Cal's 404, said as before, and the pages stop offering it", async () => {
+    await listPublicEvents(db, {});
+    const lists = () => calls.filter((c) => c.url.searchParams.has("period")).length;
+    const read = lists();
+    await expect(setMemberWaitlist(as(BEA), { eventId: "nope", on: true })).rejects.toMatchObject({ status: 404, message: "That event wasn’t found." });
+    await listPublicEvents(db, {});
+    expect(lists()).toBeGreaterThan(read);
+  });
+
   it("reads only her own answer, matched by her account's email", async () => {
     expect(await memberEventRsvp(as(BEA), { eventId: "full" })).toEqual({ status: "GOING", plusOnes: 2, waitlisted: false });
     owner = [];
@@ -547,7 +1450,11 @@ describe("members on the event page, and waitlists (0021)", () => {
 
   it("joins only a full, scheduled, upcoming event, once, and leaves it", async () => {
     await expect(setMemberWaitlist(as(BEA), { eventId: "open", on: true })).rejects.toMatchObject({ code: "SPOTS_OPEN" });
+    calls = [];
     await setMemberWaitlist(as(BEA), { eventId: "full", on: true });
+    // One event read fresh, not the whole list again.
+    expect(calls.some((c) => c.url.pathname.endsWith("/community-events/full"))).toBe(true);
+    expect(calls.some((c) => c.url.searchParams.has("period"))).toBe(false);
     await setMemberWaitlist(as(BEA), { eventId: "full", on: true });
     expect(waiting()).toEqual([{ email: `${BEA}@x.test`, name: "Bea Baker", user_id: BEA }]);
     expect((await memberEventRsvp(as(BEA), { eventId: "full" })).waitlisted).toBe(true);
@@ -565,6 +1472,18 @@ describe("members on the event page, and waitlists (0021)", () => {
     const bad = await waitlistRequest(db, post({ name: "", email: "no" }), "full");
     expect(bad.status).toBe(400);
     expect((await waitlistRequest(db, post({ name: "Vi", email: "vi@x.test" }), "open")).status).toBe(409);
+  });
+
+  it("C's 40-id run meets a 429: a new event id earns one address no more tries (audit A-13)", async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 40; i++) statuses.push((await waitlistRequest(db, post({ name: "Vi", email: "vi@x.test" }), `made-up-${i}`)).status);
+    expect(statuses.slice(0, 30).every((s) => s !== 429)).toBe(true);
+    expect(statuses.slice(30)).toEqual(Array(10).fill(429));
+  });
+
+  it("refuses a malformed event id before it is counted", async () => {
+    for (let i = 0; i < 40; i++) expect((await waitlistRequest(db, post({ name: "Vi", email: "vi@x.test" }), "not/an id")).status).toBe(400);
+    expect((await waitlistRequest(db, post({ name: "Vi", email: "vi@x.test" }), "full")).status).toBe(200);
   });
 
   it("a seat after all takes her off the waitlist, through any path", async () => {
@@ -758,17 +1677,17 @@ describe("RSVPs on Partiful or Luma (0024)", () => {
     const stored = async (uid = "busy") => (await adminEvent(as(ADMIN), { uid })).rsvp;
 
     it("keeps it here, sends Cal the real capacity and nothing else, and goes back when cleared", async () => {
-      const saved = await saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ rsvp: LUMA }) });
+      const saved = await saveAdminEvent(as(ADMIN), { uid: "busy", version: 0, event: body({ rsvp: LUMA }) });
       expect(saved).toMatchObject({ rsvp: LUMA, capacity: 5 });
       expect(writes()[0].body).toMatchObject({ capacity: 5 });
       expect(writes()[0].body).not.toHaveProperty("rsvp");
-      await saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ rsvp: null }) });
+      await saveAdminEvent(as(ADMIN), { uid: "busy", version: saved.version, event: body({ rsvp: null }) });
       expect(await stored()).toBeNull();
       expect((await listPublicEvents(db)).events[0]).toMatchObject({ capacity: 5, rsvp: null });
     });
     it("a save that says nothing about it changes nothing, and neither does changing who can see it", async () => {
       setOutsideRsvp(db, "busy", PARTIFUL);
-      await saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ title: "New title", visibility: "members" }) });
+      await saveAdminEvent(as(ADMIN), { uid: "busy", version: 0, event: body({ title: "New title", visibility: "members" }) });
       expect(await stored()).toEqual(PARTIFUL);
     });
     it("a new event can start with one", async () => {
@@ -779,10 +1698,11 @@ describe("RSVPs on Partiful or Luma (0024)", () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       setOutsideRsvp(db, "busy", PARTIFUL);
       patchStatus = 502;
-      await expect(saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ rsvp: LUMA }) })).rejects.toMatchObject({ status: 503 });
+      await expect(saveAdminEvent(as(ADMIN), { uid: "busy", version: 0, event: body({ rsvp: LUMA }) })).rejects.toMatchObject({ status: 503 });
       calls = [];
-      await expect(saveAdminEvent(as(ADMIN), { uid: "busy", event: body({ rsvp: { ...LUMA, url: "https://evil.test/a" } }) })).rejects.toThrow(/Luma/);
-      expect(calls).toEqual([]);
+      await expect(saveAdminEvent(as(ADMIN), { uid: "busy", version: 1, event: body({ rsvp: { ...LUMA, url: "https://evil.test/a" } }) })).rejects.toThrow(/Luma/);
+      // A change is checked as laid over the stored event, so Cal is read first; nothing is written.
+      expect(writes()).toEqual([]);
       patchStatus = 200;
       expect(await stored()).toEqual(PARTIFUL);
     });

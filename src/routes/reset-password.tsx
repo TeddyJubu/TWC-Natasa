@@ -1,7 +1,8 @@
 import * as React from "react";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
-import { getAuthClient } from "@/app/auth-client";
+import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
+import { emitAuthEvent } from "@/app/auth-events";
 import { AuthFrame, authAlert, authCard, authH } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
 
@@ -43,10 +44,15 @@ function ResetPassword() {
     e.preventDefault();
     setBusy(true); setError(null);
     const password = String(new FormData(e.currentTarget).get("password") ?? "");
-    const { error } = await (await getAuthClient()).resetPassword({ newPassword: password, token: token ?? "" });
+    const { error } = await authCall((auth) => auth.resetPassword({ newPassword: password, token: token ?? "" }));
+    // Sessions are revoked on reset, so she signs in with the new password; /auth says it worked. A reset that
+    // confirmed her address ("I don't know it" on /confirm-email) signed her in on its answer: other tabs hear it, and
+    // she lands on /verified, which the preview PIN leaves open, as a confirmation by password does.
+    const signedIn = !error && !!(await authCall((auth) => auth.getSession())).data;
     setBusy(false);
-    // Sessions are revoked on reset, so she signs in with the new password; /auth says it worked.
-    if (!error) navigate({ to: "/auth", search: { reset: "done" } });
+    if (signedIn) emitAuthEvent("SIGNED_IN");
+    if (!error) void navigate(signedIn ? { to: "/verified" } : { to: "/auth", search: { reset: "done" } });
+    else if (unreachable(error)) setError(UNREACHABLE_TEXT);
     else if (error.code === "INVALID_TOKEN") setStatus("expired");
     else setError(error.code?.startsWith("PASSWORD_TOO") && error.message ? error.message : SAVE_FAILED); // the rule, or one safe line
   }
@@ -77,7 +83,7 @@ function ResetPassword() {
               <div className="twc-field">
                 <label htmlFor="password">New password</label>
                 <input id="password" name="password" type="password" minLength={8} required autoComplete="new-password" className="twc-input"
-                  aria-invalid={error ? true : undefined} aria-describedby={cn("password-hint", error && "password-error")} />
+                  aria-invalid={error && error !== UNREACHABLE_TEXT ? true : undefined} aria-describedby={cn("password-hint", error && "password-error")} />
                 <span id="password-hint" className="twc-hint">At least 8 characters.</span>
                 {error && <p id="password-error" role="alert" className="twc-error">{error}</p>}
               </div>

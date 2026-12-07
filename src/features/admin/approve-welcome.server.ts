@@ -1,0 +1,54 @@
+// Server-only: "approve and welcome" as one command (audit A-12). The page used to approve with one call and send the
+// welcome with a second one from the browser, so a closed tab, or a caller that never made the second call, left an
+// approved applicant who was never told.
+import type { Ctx } from "@/server/context.server";
+import { requireAdmin } from "@/server/guard";
+import { bad, isObject, oneOf, str } from "@/server/validate";
+import { noSuch, reviewApplication, setMemberStatus } from "./admin.server";
+import { queueApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
+
+/**
+ * Fixed codes. Every one but `already-approved` means this call made the approval. `queued` means the welcome is an
+ * outbox row (task M-7b): whether it went is its delivery state (decisionMails), not this answer.
+ */
+export type WelcomeResult =
+  | { queued: true }
+  | { queued: false; reason: "already-approved" | "no-application" | Exclude<ApprovalEmailResult, { queued: true }>["reason"] };
+
+/**
+ * What the command did. `applicationId` is the application the welcome is written to (null when she has none on
+ * file), so a welcome that did not go can be queued again with approvalEmail.
+ */
+export type ApproveAndWelcomeResult = { applicationId: string | null; welcome: WelcomeResult };
+
+/**
+ * Approves an application, or a member directly, and queues the welcome once. The approval is reviewApplication's or
+ * setMemberStatus's own, with their refusals (an application from someone who is already a member is never approved
+ * again, so she gets no second welcome). Only a real change sends, so a double click or a replay can't email twice.
+ * Nothing awaits between the status read and the write, so two requests can't both see the change. The welcome is
+ * queued in the approval's own transaction (reviewApplication's claim keeps its own, before it, so it outlives a
+ * refused decision), and a failed send shows on its outbox row with Send it again.
+ */
+// Async for its callers (the page's server function, Eve, the lifecycle suite), though nothing in it waits now.
+export async function approveAndWelcome(c: Ctx, input: unknown): Promise<ApproveAndWelcomeResult> {
+  requireAdmin(c.db, c.actor);
+  if (!isObject(input)) throw bad("approval");
+  const kind = oneOf(input.kind, ["application", "member"] as const, "kind");
+  const id = str(input.id, kind, 64);
+  const before = c.db.prepare(kind === "application" ? "select status from applications where id = ?" : "select status from profiles where id = ?")
+    .get(id) as { status: string } | undefined;
+  if (!before) throw noSuch(kind);
+
+  // A replay on an approved application changes nothing and is answered as such, before reviewApplication, which
+  // refuses approving one that comes from a member (she is one now, by this very approval).
+  if (kind === "application" && before.status === "approved") return { applicationId: id, welcome: { queued: false, reason: "already-approved" } };
+  // The welcome is queued inside the approval's transaction: both land, or neither does.
+  let welcome: WelcomeResult | undefined;
+  const queue = (applicationId: string | null) => { if (applicationId) welcome = queueApprovalEmail(c.db, applicationId); };
+  let applicationId: string | null = id;
+  if (kind === "application") reviewApplication(c, { id, status: "approved" }, () => queue(id));
+  else applicationId = setMemberStatus(c, { id, status: "approved" }, queue);
+  if (before.status === "approved") return { applicationId, welcome: { queued: false, reason: "already-approved" } };
+  if (!applicationId) return { applicationId, welcome: { queued: false, reason: "no-application" } };
+  return { applicationId, welcome: welcome ?? { queued: false, reason: "already-approved" } };
+}

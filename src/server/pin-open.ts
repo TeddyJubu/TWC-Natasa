@@ -3,10 +3,10 @@
 // other page, API, upload and server function still needs the PIN. No imports: vite.config.ts reads PUBLIC_FNS too.
 
 /** Form pages and sign-in, matched exactly; `/f/<slug>` and `/f/<slug>/thanks` by prefix. */
-export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/review", "/contact", "/partnerships", "/spotlight", "/auth", "/reset-password", "/verified"]);
+export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/review", "/contact", "/partnerships", "/spotlight", "/auth", "/reset-password", "/verified", "/confirm-email"]);
 /** The body-taking routes those pages post to; `/api/forms/<slug>` and Better Auth's `/api/auth/*` by prefix. */
 // `/api/eve-tools` is the Eve service on this machine, which has no PIN cookie; every call needs its signed admin token.
-export const OPEN_APIS = new Set(["/api/applications", "/api/contact", "/api/partnerships", "/api/review", "/api/spotlight", "/api/eve-tools"]);
+export const OPEN_APIS = new Set(["/api/applications", "/api/confirm-email", "/api/contact", "/api/partnerships", "/api/review", "/api/spotlight", "/api/eve-tools"]);
 // `/api/calendar/<token>.ics` is the members' private calendar feed: calendar apps send no cookie, and the token in the
 // path is the credential, checked on every request (src/features/calendar-feed/).
 const OPEN_PREFIXES = ["/f/", "/api/forms/", "/api/auth/", "/api/calendar/", "/assets/"];
@@ -34,8 +34,18 @@ export const publicFnId = ({ filename, functionName }: { filename: string; funct
   return PUBLIC_FNS.has(`${filename.replace(/^\//, "")}--${name}`) ? `open-${name}` : undefined;
 };
 
-/** True when this path needs no PIN. A trailing slash is ignored (it only redirects). */
+/**
+ * The path as the router reads it, which is what the gate decides on (audit A-18): server.mjs's door has already
+ * refused anything it would decode or re-read, so what is left is case, which the router ignores, and a trailing
+ * slash, which it trims. A server function's id is matched exactly by Start, so it keeps its case.
+ */
+export function gatePath(pathname: string): string {
+  const path = pathname.startsWith("/_serverFn/") ? pathname : pathname.toLowerCase();
+  return path.length > 1 ? path.replace(/\/+$/, "") || "/" : path;
+}
+
+/** True when this path needs no PIN, read as the router reads it (`gatePath`), so the gate and the status pages agree. */
 export function isPinOpen(pathname: string): boolean {
-  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const path = gatePath(pathname);
   return OPEN_PAGES.has(path) || OPEN_APIS.has(path) || OPEN_FNS.has(path) || OPEN_PREFIXES.some((p) => path.startsWith(p));
 }

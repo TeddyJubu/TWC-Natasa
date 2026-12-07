@@ -1,0 +1,43 @@
+# Every file the server runs from this repository, and where it is installed (README "Drift check"). The nightly
+# twc-natasa-drift compares each installed file with its copy here and emails the admins when one differs, is missing,
+# or when a twc-natasa or twc-eve unit, drop-in or script is installed that is not listed.
+#   file  <repository path> <installed path>   the installed file is the repository's, byte for byte
+#   caddy <repository path> <installed path>   the site block in the shared Caddyfile (from its first line to the first
+#                                               line that is only "}") is the repository's file, byte for byte
+file deploy/twc-natasa/twc-natasa.service /etc/systemd/system/twc-natasa.service
+file deploy/twc-natasa/twc-natasa.service.d/50-alert.conf /etc/systemd/system/twc-natasa.service.d/50-alert.conf
+file deploy/twc-natasa/twc-natasa.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa.service.d/90-vps-budget.conf
+file deploy/twc-natasa/twc-natasa-deploy.service /etc/systemd/system/twc-natasa-deploy.service
+file deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf
+file deploy/twc-natasa/twc-natasa-deploy.timer /etc/systemd/system/twc-natasa-deploy.timer
+file deploy/twc-natasa/twc-natasa-backup.service /etc/systemd/system/twc-natasa-backup.service
+file deploy/twc-natasa/twc-natasa-backup.timer /etc/systemd/system/twc-natasa-backup.timer
+file deploy/twc-natasa/twc-natasa-alert@.service /etc/systemd/system/twc-natasa-alert@.service
+file deploy/twc-natasa/twc-natasa-drift.service /etc/systemd/system/twc-natasa-drift.service
+file deploy/twc-natasa/twc-natasa-drift.timer /etc/systemd/system/twc-natasa-drift.timer
+file deploy/eve/twc-eve.service /etc/systemd/system/twc-eve.service
+file deploy/twc-natasa/twc-natasa-deploy /usr/local/sbin/twc-natasa-deploy
+file deploy/twc-natasa/twc-natasa-backup /usr/local/sbin/twc-natasa-backup
+file deploy/twc-natasa/twc-natasa-restore-drill /usr/local/sbin/twc-natasa-restore-drill
+file deploy/twc-natasa/twc-natasa-alert /usr/local/sbin/twc-natasa-alert
+file deploy/twc-natasa/twc-natasa-drift /usr/local/sbin/twc-natasa-drift
+file deploy/twc-natasa/twc-natasa-cal-contract /usr/local/sbin/twc-natasa-cal-contract
+file deploy/cal/compose.yaml /opt/cal/compose.yaml
+file deploy/cal-sandbox/compose.yaml /opt/cal-sandbox/compose.yaml
+file deploy/apex-coming-soon/index.html /opt/nbwc/site/index.html
+file deploy/apex-coming-soon/archivo-latin-wdth-normal.woff2 /opt/nbwc/site/archivo-latin-wdth-normal.woff2
+file deploy/apex-coming-soon/constellations/index.html /opt/nbwc/site/constellations/index.html
+file deploy/apex-coming-soon/site.css /opt/nbwc/site/site.css
+file deploy/apex-coming-soon/site.js /opt/nbwc/site/site.js
+file deploy/apex-coming-soon/sitemap.xml /opt/nbwc/site/sitemap.xml
+file deploy/apex-coming-soon/fonts-OFL.txt /opt/nbwc/site/fonts-OFL.txt
+file deploy/apex-coming-soon/the-womens-collective-club-lockup-ink.webp /opt/nbwc/site/the-womens-collective-club-lockup-ink.webp
+file deploy/apex-coming-soon/instrument-serif-latin-400-normal.woff2 /opt/nbwc/site/instrument-serif-latin-400-normal.woff2
+file deploy/apex-coming-soon/instrument-serif-latin-400-italic.woff2 /opt/nbwc/site/instrument-serif-latin-400-italic.woff2
+file deploy/apex-coming-soon/ibm-plex-mono-latin-500-normal.woff2 /opt/nbwc/site/ibm-plex-mono-latin-500-normal.woff2
+file deploy/apex-coming-soon/ibm-plex-mono-latin-600-normal.woff2 /opt/nbwc/site/ibm-plex-mono-latin-600-normal.woff2
+file deploy/apex-coming-soon/favicon.ico /opt/nbwc/site/favicon.ico
+file deploy/apex-coming-soon/favicon.png /opt/nbwc/site/favicon.png
+file deploy/apex-coming-soon/apple-touch-icon.png /opt/nbwc/site/apple-touch-icon.png
+caddy deploy/caddy/new.thewomenscollective.club.caddy /opt/nbwc/Caddyfile
+caddy deploy/caddy/cal.thewomenscollective.club.caddy /opt/nbwc/Caddyfile

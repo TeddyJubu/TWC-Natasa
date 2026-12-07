@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
 import { fake } from "@/test/fake-fns";
+import { Refusal } from "@/app/refusal";
 
 vi.mock("@/features/applications/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
@@ -90,7 +91,8 @@ describe("/join", () => {
     fireEvent.click(submitButton());
     await settle();
 
-    expect(inserts()).toEqual([["/api/applications", expect.objectContaining({ fullName: "Rosa Diaz", email: "rosa@x.test", neighborhood: "Williamsburg" })]]);
+    expect(inserts()).toEqual([["/api/applications", expect.objectContaining({ fullName: "Rosa Diaz", email: "rosa@x.test", neighborhood: "Williamsburg" }),
+      { "Idempotency-Key": expect.stringMatching(/^[0-9a-f-]{32,36}$/) }]]);
     expect(thanks()).toBeNull();
     // aria-disabled, not disabled, so focus stays on the button while sending.
     expect(submitButton().getAttribute("aria-disabled")).toBe("true");
@@ -161,6 +163,43 @@ describe("/join", () => {
     expect(second).toEqual(first);
   });
 
+  describe("a refusal (audit A-25): the server's sentence, and Retry only where sending again can work", () => {
+    it.each([
+      [410, "CLOSED", "Applications are closed right now."],
+      [413, "TOO_LARGE", "That’s more than we can take in one application."],
+      [429, "RATE_LIMITED", "Too many applications from here. Please try again later."],
+      [400, "INVALID", "Some details aren’t valid."],
+    ])("%i %s: says so, keeps her answers, and offers no Retry", async (status, code, sentence) => {
+      fake.results = [new Refusal(sentence, status, code)];
+      renderSignedOut();
+      fillMinimum();
+      fireEvent.click(submitButton());
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(sentence);
+      expect(alert.textContent).toMatch(/your answers are still here/i);
+      expect(within(alert).queryByRole("button", { name: /retry/i })).toBeNull();
+      expect(field(/^email address$/i).value).toBe("rosa@x.test");
+      expect(submitButton().disabled).toBe(false); // she can change what was refused and send again
+      expect(thanks()).toBeNull();
+    });
+
+    it.each([
+      [0, "NETWORK", "We couldn’t reach the server. Check your connection and try again.", /couldn’t reach the server/i],
+      [500, "INTERNAL", "Something went wrong. Please try again.", /couldn’t send your application/i],
+      [502, "UNAVAILABLE", "Something went wrong. Please try again.", /couldn’t send your application/i],
+    ])("%i %s: offers Retry, which sends again", async (status, code, sentence, shown) => {
+      fake.results = [new Refusal(sentence, status, code), ok];
+      renderSignedOut();
+      fillMinimum();
+      fireEvent.click(submitButton());
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toMatch(shown);
+      fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
+      await sentToThanks();
+      expect(inserts()).toHaveLength(2);
+    });
+  });
+
   it("Retry re-reads the form, so an edit made after the failure is what gets sent", async () => {
     fake.results = [new Error("network"), ok];
     renderSignedOut();
@@ -170,9 +209,57 @@ describe("/join", () => {
     type(/professional title or role/i, "Pastry chef");
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
     await sentToThanks();
-    const [first, second] = inserts() as [string, { answers: { role: string } }][];
+    const [first, second] = inserts() as [string, { answers: { role: string } }, Record<string, string>][];
     expect(first[1].answers.role).toBe("Baker");
     expect(second[1].answers.role).toBe("Pastry chef");
+    // Still the same send: if the first one was stored after all, the server answers this one as it did that.
+    expect(second[2]["Idempotency-Key"]).toBe(first[2]["Idempotency-Key"]);
+  });
+
+  it("a retry under another email is another application, under a new key, and /join/thanks gets that email", async () => {
+    fake.results = [new Error("network"), ok];
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    const alert = await screen.findByRole("alert");
+    type(/^email address$/i, "rosa.d@x.test");
+    fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/join/thanks", state: { applicantEmail: "rosa.d@x.test" } }));
+    const [first, second] = inserts() as [string, { email: string }, Record<string, string>][];
+    expect(second[1].email).toBe("rosa.d@x.test");
+    expect(second[2]["Idempotency-Key"]).not.toBe(first[2]["Idempotency-Key"]);
+  });
+
+  it("going back to an earlier email goes back to its key, so a send stored under it can't be stored again", async () => {
+    fake.results = [new Error("network"), new Error("network"), ok];
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await screen.findByRole("alert");
+    type(/^email address$/i, "rosa.d@x.test");
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: /retry/i }));
+    await waitFor(() => expect(inserts()).toHaveLength(2));
+    await settle();
+    type(/^email address$/i, "Rosa@x.test");
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: /retry/i }));
+    await waitFor(() => expect(inserts()).toHaveLength(3));
+    const [first, second, third] = inserts() as [string, unknown, Record<string, string>][];
+    expect(second[2]["Idempotency-Key"]).not.toBe(first[2]["Idempotency-Key"]);
+    expect(third[2]["Idempotency-Key"]).toBe(first[2]["Idempotency-Key"]);
+  });
+
+  it("stays closed after a stored send, so a click before the page moves on sends nothing (audit A-41)", async () => {
+    fake.results = [ok, ok];
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await sentToThanks();
+    // navigate is a stub here, so the form is still on the page, as it is when the router keeps it mounted.
+    fireEvent.click(submitButton());
+    fireEvent.submit(submitButton().form!);
+    await settle();
+    expect(inserts()).toHaveLength(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 
   it("a parser error is announced in a focused alert naming the field, and clears when the form changes", async () => {
@@ -221,7 +308,8 @@ describe("/join", () => {
     expect(field(/^full name$/i).value).toBe("Rosie");
   });
 
-  it("a filled honeypot gets the normal thank-you and never inserts", async () => {
+  it("a filled honeypot is sent to the server, which decides; the page thanks her as usual", async () => {
+    fake.results = [ok];
     renderSignedOut();
     fillMinimum();
     const trap = document.querySelector<HTMLInputElement>('input[name="fax-number"]')!;
@@ -230,9 +318,11 @@ describe("/join", () => {
     expect(trap.closest("[aria-hidden='true']")).not.toBeNull();
     fireEvent.change(trap, { target: { value: "555-0199" } });
     fireEvent.click(submitButton());
-    // A bot's "success" carries no address on.
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/join/thanks" }));
-    expect(fake.calls).toEqual([]);
+    await sentToThanks();
+    expect(inserts()).toHaveLength(1);
+    expect(inserts()[0]![1]).toMatchObject({ honeypot: "555-0199" });
+    // Whoever filled it (a browser's autofill too) keeps her draft: the server stored nothing.
+    expect(localStorage.getItem("twc-join-draft")).not.toBeNull();
   });
 
   it("an empty honeypot inserts as usual", async () => {
@@ -243,6 +333,7 @@ describe("/join", () => {
     await sentToThanks();
     expect(inserts()).toHaveLength(1);
     expect(JSON.stringify(inserts())).not.toMatch(/fax-number/);
+    expect(JSON.stringify(inserts())).not.toMatch(/honeypot/);
   });
 
   it("a required group left empty blocks submit with its error and never inserts", async () => {
@@ -353,6 +444,38 @@ describe("/join draft", () => {
     expect(document.activeElement).toBe(field(/^full name$/i));
   });
 
+  it("Clear does nothing while a send is out, so the answers it sent stay on screen", async () => {
+    const insert = deferred();
+    fake.results = [insert.promise];
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Clear saved answers" }));
+    fireEvent.click(screen.getByRole("button", { name: /press again/i }));
+    await settle();
+    expect(field(/^full name$/i).value).toBe("Rosa Diaz");
+    expect(saved()).not.toBeNull();
+    await act(async () => insert.resolve(ok));
+    await sentToThanks();
+  });
+
+  it("a cleared draft is a new application, sent under a new key", async () => {
+    fake.results = [new Error("network"), ok];
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Clear saved answers" }));
+    fireEvent.click(screen.getByRole("button", { name: /press again/i }));
+    await waitFor(() => expect(field(/^full name$/i).value).toBe(""));
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await sentToThanks();
+    const [first, second] = inserts() as [string, unknown, Record<string, string>][];
+    expect(second[2]["Idempotency-Key"]).not.toBe(first[2]["Idempotency-Key"]);
+  }, 20_000); // Fills the whole form twice.
+
   it("is removed once the application is sent", async () => {
     fake.results = [ok];
     renderSignedOut();
@@ -386,18 +509,21 @@ describe("/join neighborhoods", () => {
 });
 
 describe("plain /join", () => {
-  it("asks for the area first: both areas, no form and no assumed answer", () => {
+  it("asks for the area first: all five areas, no form and no assumed answer", () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({} as never);
     renderSignedOut();
     expect(screen.getByRole("heading", { name: "Which area is yours?", level: 2 })).toBeTruthy();
     expect(screen.getByRole("link", { name: /^North Brooklyn(?! ·)/ })).toBeTruthy(); // not the footer's constellations line
     expect(screen.getByRole("link", { name: /^Queens/ })).toBeTruthy();
+    for (const name of ["Brownstone Brooklyn", "Uptown Manhattan", "Downtown Manhattan"]) {
+      expect(screen.getByRole("link", { name: new RegExp(`^${name}(?! ·)`) }).getAttribute("href")).toContain("area=");
+    }
     expect(document.querySelector("input[name=area]")).toBeNull();
     expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
     expectNoSkippedHeadings();
   });
 
-  it("names the chosen area above the form and offers the other", () => {
+  it("names the chosen area above the form and offers the others", () => {
     renderSignedOut();
     expect(screen.getByText("North Brooklyn").tagName).toBe("B");
     expect(screen.getByRole("link", { name: "Switch to Queens" })).toBeTruthy();
@@ -412,6 +538,17 @@ describe("/join?area=queens", () => {
     expect(screen.getByRole("group", { name: /connection to Queens/i })).toBeTruthy();
     expect((document.querySelector("input[name=area]") as HTMLInputElement).value).toBe("queens");
   });
+
+  it.each([["brownstone-brooklyn", "Brownstone Brooklyn"], ["uptown-manhattan", "Uptown Manhattan"], ["downtown-manhattan", "Downtown Manhattan"]])(
+    "/join?area=%s asks about %s and carries its area in the form (stored: application-alert.test.ts)",
+    (id, name) => {
+      vi.spyOn(Route, "useSearch").mockReturnValue({ area: id } as never);
+      renderSignedOut();
+      expect(screen.getByRole("group", { name: new RegExp(`connection to ${name}`, "i") })).toBeTruthy();
+      expect((document.querySelector("input[name=area]") as HTMLInputElement).value).toBe(id);
+      expect((Route.options.validateSearch as (raw: Record<string, unknown>) => unknown)({ area: id })).toEqual({ area: id });
+    },
+  );
 
   it("drops an unknown area from the address", () => {
     const validate = Route.options.validateSearch as (raw: Record<string, unknown>) => unknown;
@@ -453,14 +590,12 @@ describe("/join structure", () => {
     await waitFor(() => expect(count()).toBe("20 of 21 required answered"));
   });
 
-  it("the progress bar sits flush under the sticky header above 1100px, and at the top below it, where the header scrolls away", () => {
+  it("the progress bar sits flush under the sticky header, full or compact, and at the top below 1100px, where the header scrolls away", () => {
     const forms = readFileSync("src/app/twc-forms.css", "utf8");
     const twc = readFileSync("src/app/twc.css", "utf8");
-    expect(forms).toMatch(/\.twc-fprogress \{ position: sticky; top: 0;/);
-    expect(forms).toMatch(/@media \(min-width: 1101px\) \{ \.twc-fprogress \{ top: 115px; \} \}/);
-    // 115px = the 81px lockup + the header's 18px and 16px padding; the header stops sticking at 1100px.
-    expect(twc).toMatch(/\.twc-header \{ position: sticky; top: 0;[^}]*padding: 18px var\(--twc-gut, 40px\) 16px;/);
-    expect(twc).toMatch(/\.twc-header__lockup \{[^}]*height: 81px;/);
+    // --twc-header-h is the header's height wherever it sticks (src/app/sticky-header.test.ts checks how it is made).
+    expect(forms).toMatch(/\.twc-fprogress \{ position: sticky; top: var\(--twc-header-h\);/);
+    expect(forms).not.toMatch(/\.twc-fprogress \{[^}]*top: \d/);
     expect(twc).toMatch(/@media \(max-width: 1100px\) \{\s*\.twc-header \{ position: static;/);
   });
 

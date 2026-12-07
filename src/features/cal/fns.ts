@@ -11,8 +11,8 @@ export const calEventsFn = createServerFn()
   .validator(pass<ListInput>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
-    const { tab, category, month, q, skip, take, business } = data ?? {};
-    return serve((c) => m.listPublicEvents(c.db, { tab, category, month, q: typeof q === "string" ? q.slice(0, 100) : undefined, skip, take, business }));
+    const { tab, category, month, after, q, skip, take, business } = data ?? {};
+    return serve((c) => m.listPublicEvents(c.db, { tab, category, month, after, q: typeof q === "string" ? q.slice(0, 100) : undefined, skip, take, business }));
   });
 
 /** /calendar for members: public and members-only events (requireMember in cal.server.ts). */
@@ -20,8 +20,8 @@ export const memberCalEventsFn = createServerFn()
   .validator(pass<ListInput>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
-    const { tab, category, month, q, skip, take } = data ?? {};
-    return serve((c) => m.listMemberEvents(c, { tab, category, month, q: typeof q === "string" ? q.slice(0, 100) : undefined, skip, take }));
+    const { tab, category, month, after, q, skip, take } = data ?? {};
+    return serve((c) => m.listMemberEvents(c, { tab, category, month, after, q: typeof q === "string" ? q.slice(0, 100) : undefined, skip, take }));
   });
 
 export const calEventFn = createServerFn()
@@ -49,14 +49,14 @@ export const calSlotsFn = createServerFn()
   .validator(pass<SlotsInput>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
-    return serve(() => m.getSlots(data));
+    return serve(() => m.getSlots(data, m.requestClient()));
   });
 
 export const calBookingFn = createServerFn()
   .validator(pass<{ uid: string; seat?: string | null } & Business>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
-    return serve(() => m.getPublicBooking(data.uid, data.seat, data.business));
+    return serve(() => m.getPublicBooking(data.uid, data.seat, data.business, m.requestClient()));
   });
 
 export const adminBusinessesFn = createServerFn().handler(async () => {
@@ -79,7 +79,7 @@ export const adminCalEventFn = createServerFn()
   });
 
 export const saveCalEventFn = createServerFn({ method: "POST" })
-  .validator(pass<{ uid?: string; event: unknown } & Business>)
+  .validator(pass<{ uid?: string; version?: number; event: unknown } & Business>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
     return serve((c) => m.saveAdminEvent(c, data));

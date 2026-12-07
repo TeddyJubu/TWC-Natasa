@@ -14,7 +14,8 @@ const QUICK = [
 
 /** The canvas page head on its own: an eyebrow, the h1, a message and the actions, with the mark at the side.
  *  `tilt` is kept for the form pages that still pass it; the canvas head has no tilt. An address that needs no PIN (a bad
- *  form or review link) is always bare: the full nav would draw the unpublished site in the browser, past the PIN. */
+ *  form or review link) is always bare while the PIN is on: the full nav would draw the unpublished site in the browser,
+ *  past the PIN (AppNav and AppFooter drop `bare` once SITE_PIN is unset). */
 export function StatusPage({ script, title, intro, children, bare: asked }: {
   script: string; tilt?: string; title: string; intro: string; children?: React.ReactNode; bare?: boolean;
 }) {
@@ -40,7 +41,8 @@ export function StatusPage({ script, title, intro, children, bare: asked }: {
 
 // Both load their links from the server, which also asks for the PIN where one is needed.
 export function NotFound() {
-  const underEvents = useLocation().pathname.startsWith("/events/");
+  const { pathname, href } = useLocation();
+  const underEvents = pathname.startsWith("/events/");
   return (
     <StatusPage
       script="page not found"
@@ -48,7 +50,7 @@ export function NotFound() {
       intro="The link may be old, or the page may have moved. Head home and find your people from there."
     >
       {/* The same for every address under /events, so it says nothing about any one event. */}
-      {underEvents && <p className="basis-full text-sm">If this is a members’ event, <a href="/auth" className="twc-inlink">log in to see it</a>.</p>}
+      {underEvents && <p className="basis-full text-sm">If this is a members’ event, <a href={`/auth?next=${encodeURIComponent(href)}`} className="twc-inlink">log in to see it</a>.</p>}
       <a href="/" className="twc-btn">Back to home <Icon name="arrow" className="twc-arrow" /></a>
       <nav aria-label="Try instead" className="flex flex-wrap gap-x-2 text-sm text-sb-muted">
         {QUICK.map((l, i) => (
@@ -62,7 +64,7 @@ export function NotFound() {
   );
 }
 
-export function ErrorPage({ error, reset }: ErrorComponentProps) {
+export function ErrorPage({ error, reset, bare }: ErrorComponentProps & { bare?: boolean }) {
   const router = useRouter();
   React.useEffect(() => {
     console.error("[route] render failed", error);
@@ -72,6 +74,7 @@ export function ErrorPage({ error, reset }: ErrorComponentProps) {
       script="something went wrong"
       title="That page didn’t load."
       intro="Something on our side tripped up. Try again, or head home and pick up from there."
+      bare={bare}
     >
       <>
         <button
@@ -86,6 +89,24 @@ export function ErrorPage({ error, reset }: ErrorComponentProps) {
         </button>
         <a href="/" className="twc-btn twc-btn--outline">Back to home</a>
       </>
+    </StatusPage>
+  );
+}
+
+/** A page whose loader's reads failed (`loaded()` in `src/app/loader-outcome.ts`): says so, and Try again loads it again.
+ *  Bare on an address that needs no PIN, as every status page is. */
+export function LoadFailedPage() {
+  const router = useRouter();
+  return (
+    <StatusPage
+      script="couldn’t load"
+      title="That page didn’t load."
+      intro="We couldn’t reach the server for this page. Check your connection and try again."
+    >
+      <button type="button" className="twc-btn" onClick={() => void router.invalidate()}>
+        Try again <Icon name="arrow" className="twc-arrow" />
+      </button>
+      <a href="/" className="twc-btn twc-btn--outline">Back to home</a>
     </StatusPage>
   );
 }

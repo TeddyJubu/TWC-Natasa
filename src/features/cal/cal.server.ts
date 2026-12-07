@@ -2,32 +2,46 @@
 // toPublicBooking), so attendee emails, notes and hidden events can't reach a public page by accident.
 import { CalAccounts, clientFromEnv, type CalClient } from "@teddyjubu/cal-agent-tools";
 import type { Ctx } from "@/server/context.server";
-import type { DB } from "@/server/db";
+import { tx, type DB } from "@/server/db";
 import { coverPath } from "@/server/covers";
 import { appUrl } from "@/server/email";
-import { isAdmin, isMember, requireAdmin, requireMember } from "@/server/guard";
+import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
-import { checkSize, clientIp, HttpError, publicError, rateLimit } from "@/server/request";
+import { logAudit } from "@/server/audit-log";
+import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
+import { getRequestHeaders } from "@tanstack/react-start/server";
+import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
-import { cancelledMail, changedFacts, changedMail, cleanNote, sendAll, uniqueRecipients, type Recipient } from "./event-mail.server";
-import { membersOnlyUids, outsideRsvps, setMembersOnly, setOutsideRsvp } from "./event-settings.server";
+import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients, type Recipient } from "./event-mail.server";
+import {
+  claimVersion, draftUids, eventPlaces, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setDraft, setMembersOnly, setOutsideRsvp, restorePlace, setPlace,
+  settledUids, type KeptPlace,
+} from "./event-settings.server";
+import { locationKind, publicLocation } from "./event-state";
 import { monthKey } from "./time";
 import {
-  checkBooking, checkEvent, checkEventType, checkRsvp, isEmail, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
+  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
-  type CalEventDetail, type CalSlot, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
-  type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
+  type CalEventDetail, type CalSlot, type EventInput, type EventMode, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventTypeInput, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
+  type GuestRsvpView, type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
 } from "./types";
 
 const REQUEST_TIMEOUT = 10_000;
 const LIST_TTL = 60_000;
+/** How long a failed read is remembered, so a hung or failing Cal costs one request a few seconds, not every request. */
+const FAILURE_TTL = 10_000;
+/** How old the last good copy may be and still be served when a refresh fails (audit A-32). */
+const STALE_MAX = 6 * 60 * 60_000;
+/** How long a page waits on a refresh before it is given the last good copy instead (audit A-85: a hung Cal held each reader for 10 s). */
+const SLOW_REFRESH = 1_500;
 const PAGE = 100;
 // ponytail: reads at most this many of each period into memory; page through the API when a calendar outgrows it.
 const MAX_PAGES = 10;
 
 /** A refusal the visitor can act on; `code` drives the RSVP form's states. */
 export class CalError extends HttpError {
-  readonly code: RsvpCode | "FORBIDDEN" | "SLOT_TAKEN";
+  readonly code: RsvpCode | "FORBIDDEN" | "SLOT_TAKEN" | "EVENT_CHANGED";
   constructor(message: string, status: number, code: CalError["code"]) {
     super(message, status);
     this.code = code;
@@ -84,7 +98,10 @@ function connect(): Connection {
     if (CAL_ACCOUNTS) {
       for (const [name, entry] of Object.entries(JSON.parse(CAL_ACCOUNTS) as Record<string, { webUrl?: string }>)) webUrls[name] = entry.webUrl ?? CAL_WEB_URL;
     }
-    connection = { env, value: clientFromEnv(process.env), webUrls };
+    // An empty CAL_ACCOUNTS (a blank line in app.env) is no accounts: the library would read it as JSON and refuse it.
+    const settings = { ...process.env };
+    if (!CAL_ACCOUNTS) delete settings.CAL_ACCOUNTS;
+    connection = { env, value: clientFromEnv(settings), webUrls };
     return connection;
   } catch {
     console.error("[cal] invalid Cal configuration");
@@ -128,22 +145,130 @@ async function raw(acc: Account, resource: Resource, options?: Options): Promise
 const call = async <T,>(acc: Account, resource: Resource, options?: Options) => (await raw(acc, resource, options)).data as T;
 
 // ponytail: in memory, one process (like rateLimit); a restart just refetches.
-const cache = new Map<string, { at: number; value: Promise<unknown> }>();
-function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL): Promise<T> {
+const cache = new Map<string, { at: number; ttl: number; value: Promise<unknown> }>();
+/** The last answer that came back, by key, for the reads that may be served stale (`keepLast`). */
+const lastGood = new Map<string, { at: number; value: unknown }>();
+/** When each business (its key prefix) last had a write: a copy from before it is never handed to a slow refresh's readers. */
+const writtenAt = new Map<string, number>();
+/** Answers handed out from `lastGood` because a refresh failed: fine for a page, never for the members' feed. */
+const servedStale = new WeakSet<object>();
+/**
+ * A read shared for `ttl`. A failed one is remembered for FAILURE_TTL, so the requests behind it fail at once instead
+ * of each waiting out a hung Cal; with `keepLast`, the last good answer (at most STALE_MAX old) is served instead of
+ * the failure, until a refresh after FAILURE_TTL brings a new one. With `keepLast` and a good copy, a refresh that
+ * hasn't answered within SLOW_REFRESH hands its readers that copy (marked stale, so the feeds still refuse it) and
+ * goes on in the background; its answer replaces the copy when it comes. Never a copy from before the business's last
+ * write (any `invalidate`, `writtenAt`), one dropped meanwhile or one past STALE_MAX by then: the read after a write
+ * still waits for Cal.
+ */
+function cached<T>(key: string, load: () => Promise<T>, ttl = LIST_TTL, keepLast = false): Promise<T> {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttl) return hit.value as Promise<T>;
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.value as Promise<T>;
   if (cache.size > 500) cache.clear();
+  const entry = { at: Date.now(), ttl, value: Promise.resolve() as Promise<unknown> };
+  const good = keepLast ? lastGood.get(key) : undefined;
+  let slow: ReturnType<typeof setTimeout> | undefined;
+  entry.value = load().then(
+    (value) => {
+      clearTimeout(slow);
+      // Only the read still in the cache may set it: one dropped by a write, or overtaken, is already out of date.
+      if (keepLast && cache.get(key) === entry) {
+        lastGood.set(key, { at: Date.now(), value });
+        entry.value = Promise.resolve(value);
+      }
+      return value;
+    },
+    (error: unknown) => {
+      clearTimeout(slow);
+      entry.at = Date.now();
+      entry.ttl = FAILURE_TTL;
+      const good = keepLast ? lastGood.get(key) : undefined;
+      if (good && Date.now() - good.at <= STALE_MAX) {
+        console.error("[cal] refresh failed; serving the last good copy");
+        if (good.value && typeof good.value === "object") servedStale.add(good.value);
+        entry.value = Promise.resolve(good.value);
+        return good.value;
+      }
+      // The readers behind it get the failure, not a copy a slow refresh handed out that has aged out since.
+      const failed = Promise.reject(error);
+      failed.catch(() => undefined);
+      entry.value = failed;
+      throw error;
+    },
+  );
+  entry.value.catch(() => undefined);
+  const prefix = key.slice(0, key.indexOf(":") + 1);
+  /** The copy a slow refresh may hand out now: still the last good one, from after the last write, within STALE_MAX. */
+  const usable = () => !!good && lastGood.get(key) === good && good.at > (writtenAt.get(prefix) ?? 0) && Date.now() - good.at <= STALE_MAX;
+  if (usable()) {
+    const stale = new Promise<unknown>((resolve) => {
+      slow = setTimeout(() => {
+        if (!good || !usable()) return;
+        console.error("[cal] refresh is slow; serving the last good copy");
+        if (good.value && typeof good.value === "object") servedStale.add(good.value);
+        resolve(good.value);
+      }, SLOW_REFRESH);
+    });
+    entry.value = Promise.race([entry.value, stale]);
+    entry.value.catch(() => undefined);
+  }
+  cache.set(key, entry);
+  return entry.value as Promise<T>;
+}
+/**
+ * Visitors' reads (open times, a manage link's booking), kept apart from the lists for VISITOR_TTL: many different
+ * ones only push out the oldest of their own, never the event list (audit A-13).
+ */
+const visitorCache = new Map<string, { at: number; value: Promise<unknown> }>();
+function visitorCached<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = visitorCache.get(key);
+  if (hit && Date.now() - hit.at < VISITOR_TTL) return hit.value as Promise<T>;
+  visitorCache.delete(key);
+  if (visitorCache.size >= 500) visitorCache.delete(visitorCache.keys().next().value as string);
   const value = load();
-  cache.set(key, { at: Date.now(), value });
-  value.catch(() => cache.delete(key));
+  visitorCache.set(key, { at: Date.now(), value });
+  value.catch(() => visitorCache.delete(key));
   return value;
 }
-/** Everything cached for one business, after any change to it. */
-function invalidate(acc: Account) {
-  const prefix = `${acc.name ?? ""}:`;
-  for (const key of cache.keys()) if (key.startsWith(prefix)) cache.delete(key);
+/** A time Cal just called taken: the business's open times are read again, not served from the visitor cache. */
+function dropSlots(acc: Account) {
+  const prefix = `${acc.name ?? ""}:slots:`;
+  for (const key of visitorCache.keys()) if (key.startsWith(prefix)) visitorCache.delete(key);
 }
-export const clearCalCache = () => cache.clear();
+async function slotTaken<T>(acc: Account, run: Promise<T>): Promise<T> {
+  try {
+    return await run;
+  } catch (error) {
+    if (toCalError(error).code === "SLOT_TAKEN") dropSlots(acc);
+    throw error;
+  }
+}
+/** Guest additions to one booking, one at a time, so two at once can't both fit under the cap. */
+const guestQueues = new Map<string, Promise<unknown>>();
+function oneAtATime<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const next = (guestQueues.get(key) ?? Promise.resolve()).catch(() => undefined).then(run);
+  guestQueues.set(key, next);
+  void next.catch(() => undefined).then(() => { if (guestQueues.get(key) === next) guestQueues.delete(key); });
+  return next;
+}
+/** One guest however Cal reads her address: case and a +tag in the local part don't make a second guest. */
+const guestKey = (email: string) => email.trim().toLowerCase().replace(/\+[^@]*@/, "@");
+/**
+ * Everything cached for one business, after any change to it, with its last good copies: a copy from before a write
+ * (an event hidden, its attendees turned off) is never served again. `keepLast` is for a refresh that changed nothing.
+ */
+function invalidate(acc: Account, keepLast = false) {
+  const prefix = `${acc.name ?? ""}:`;
+  writtenAt.set(prefix, Date.now());
+  for (const store of [cache, visitorCache]) for (const key of store.keys()) if (key.startsWith(prefix)) store.delete(key);
+  if (!keepLast) for (const key of lastGood.keys()) if (key.startsWith(prefix)) lastGood.delete(key);
+}
+export const clearCalCache = () => {
+  cache.clear();
+  visitorCache.clear();
+  lastGood.clear();
+  writtenAt.clear();
+};
 
 export type RawEvent = CalEvent & { hidden?: boolean; showAttendees?: boolean; [key: string]: unknown };
 
@@ -151,29 +276,69 @@ export type RawEvent = CalEvent & { hidden?: boolean; showAttendees?: boolean; [
  * The public view of an event, field by field. Attendees are first names, and only when the owner shows them.
  * `coverImageUrl` stays the real address (the admin form saves it back to Cal); pages show `coverSrc`, our own copy.
  * With `rsvp` (people answer on Partiful or Luma) our counts, places and names would be wrong, so none of them leave.
+ * A video call's link is never public (owner's decision, 2026-12-04): unless `insider` (an approved member or admin
+ * asked), a location that isn't a physical place leaves as "Online" (`publicLocation`); a guest gets the link only by
+ * email, with her Going or Maybe (`confirmGuest`, task E-15b), and on her own link's page.
  */
-export function toPublicEvent(e: RawEvent, business?: string | null, rsvp: OutsideRsvp | null = null): CalEvent {
+export function toPublicEvent(e: RawEvent, business?: string | null, rsvp: OutsideRsvp | null = null, insider = false, kept?: KeptPlace): CalEvent {
   const ours = rsvp === null;
+  const place = eventPlace(e, kept);
   return {
     uid: e.uid, slug: e.slug, title: e.title, description: e.description ?? null, category: e.category ?? null,
-    coverImageUrl: e.coverImageUrl ?? null, coverSrc: coverPath(e.uid, e.coverImageUrl, business), startTime: e.startTime, endTime: e.endTime, timeZone: e.timeZone, location: e.location ?? null,
+    coverImageUrl: e.coverImageUrl ?? null, coverSrc: coverPath(e.uid, e.coverImageUrl, business), startTime: e.startTime, endTime: e.endTime, timeZone: e.timeZone,
+    location: place.shown, mode: place.mode, ...(insider ? { joinDetails: place.joinDetails } : {}),
     capacity: ours ? e.capacity ?? null : null, status: e.status, host: { name: e.host?.name ?? null, username: e.host?.username ?? null },
     goingCount: ours ? e.goingCount ?? 0 : 0, maybeCount: ours ? e.maybeCount ?? 0 : 0, spotsLeft: ours ? e.spotsLeft ?? null : null,
     attendees: !ours || e.showAttendees === false ? [] : (e.attendees ?? []).map((name) => String(name).trim().split(/\s+/)[0]).filter(Boolean),
     rsvp,
   };
 }
+
+/**
+ * Where an event is and how people join it (audit A-35, task E-9). With the admin's stored answer (`kept`), `shown` is
+ * the address, or "Online" for an online event, and the call's details are only what she saved here: nothing is read
+ * from the text. An event saved before E-9 is read from Cal's text as it always was (`publicLocation`) until an admin
+ * saves it: a link or anything that isn't a plain place is "Online", and that text is its joining details.
+ */
+export function eventPlace(e: Pick<RawEvent, "location">, kept?: KeptPlace): { mode: EventMode | null; shown: string | null; joinDetails: string | null } {
+  const text = e.location?.trim() || null;
+  if (kept) {
+    // Cal's text is the address only when it could be one: a copy read from Cal just before a save replaced its call
+    // link with the address (or a list cached from then) must never show that link as where the event is.
+    const address = kept.mode === "online" || !text || notAnAddress(text) ? null : text;
+    return { mode: kept.mode, shown: kept.mode === "online" ? "Online" : address, joinDetails: kept.mode === "in_person" ? null : kept.joinDetails };
+  }
+  if (!text) return { mode: null, shown: null, joinDetails: null };
+  const shown = publicLocation(text);
+  const online = locationKind(text) !== "place";
+  // Cal's internal `integrations:*` value is no link anyone can use, so it is never handed out.
+  return { mode: online ? "online" : "in_person", shown, joinDetails: online && shown !== text && !/^integrations:/i.test(text) ? text : null };
+}
+
 /** The admin's view keeps the real numbers, whoever takes the RSVPs: the form saves the capacity back to Cal. */
 const toAdminEvent = (db: DB, business?: string | null) => {
   const inner = membersOnlyUids(db);
+  const drafts = draftUids(db);
   const outside = outsideRsvps(db);
+  const versions = eventVersions(db);
+  const places = eventPlaces(db);
   return (e: RawEvent): AdminCalEvent => ({
-    ...toPublicEvent(e, business),
+    ...toPublicEvent(e, business, null, true, places.get(e.uid)),
+    // An event saved before E-9 keeps Cal's text as it is, so a save that leaves the place alone writes it back unchanged.
+    ...(places.has(e.uid) ? { placeKept: true } : { location: e.location?.trim() || null, placeKept: false }),
     rsvp: outside.get(e.uid) ?? null,
-    visibility: inner.has(e.uid) ? "members" : e.hidden === true ? "link" : "public",
+    visibility: drafts.has(e.uid) ? "draft" : inner.has(e.uid) ? "members" : e.hidden === true ? "link" : "public",
     showAttendees: e.showAttendees !== false,
+    version: versions.get(e.uid) ?? 0,
   });
 };
+/** The stored event as the fields a save carries: what an update is laid over, so a field that wasn't sent stays as it is. */
+const storedFields = (e: AdminCalEvent) => ({
+  title: e.title, slug: e.slug, description: e.description, category: e.category, coverImageUrl: e.coverImageUrl,
+  startTime: e.startTime, endTime: e.endTime, timeZone: e.timeZone, location: e.location, capacity: e.capacity,
+  visibility: e.visibility, showAttendees: e.showAttendees,
+  ...(e.placeKept && e.mode ? { mode: e.mode, joinDetails: e.joinDetails ?? null } : {}),
+});
 
 /** Lists that stopped at MAX_PAGES with more left: fine for a page of results, never for the members' feed. */
 const truncated = new WeakSet<RawEvent[]>();
@@ -194,30 +359,50 @@ const allEvents = (acc: Account) =>
     const all = [...new Map([...upcoming, ...past].map((e) => [e.uid, e])).values()];
     if (truncated.has(upcoming) || truncated.has(past)) truncated.add(all);
     return all;
-  });
+  }, LIST_TTL, true);
 
 export const isPast = (e: Pick<CalEvent, "endTime">, now = Date.now()) => Date.parse(e.endTime) <= now;
 
-export type EventFilter = { tab?: EventTab | "all"; category?: string; month?: string; q?: string; now?: number };
+/**
+ * `after` (a month, YYYY-MM) is the empty month's question, "what comes next?": only events in a later month, in their
+ * own zone, and never a cancelled one, whether or not they have ended, ordered by that month first (then by start), so
+ * with tab "all" and take 1 it is the first event of the nearest later month, wherever its zone puts the instant.
+ */
+export type EventFilter = { tab?: EventTab | "all"; category?: string; month?: string; after?: string; q?: string; now?: number };
+const MONTH_KEY = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 const fold = (value: string) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-const matches = (e: RawEvent, q: string) => fold([e.title, e.description, e.location, e.category].filter(Boolean).join(" ")).includes(fold(q));
+/** A visitor's search reads only what she is shown: the address or "Online", never the call's details, so no search can probe them. */
+const matches = (e: RawEvent, q: string, insider: boolean, kept?: KeptPlace) => {
+  const place = eventPlace(e, kept);
+  return fold([e.title, e.description, place.shown, insider && place.joinDetails, e.category].filter(Boolean).join(" ")).includes(fold(q));
+};
 
-/** Who a list is for. Link-only events are in neither: they are reachable only by their direct link. */
-type Listed = (inner: ReadonlySet<string>) => (e: RawEvent) => boolean;
-const publicly: Listed = (inner) => (e) => e.hidden !== true && !inner.has(e.uid);
-const forMembers: Listed = (inner) => (e) => e.hidden !== true || inner.has(e.uid);
-const isInsider = ({ db, actor }: Ctx) => isMember(db, actor?.id) || isAdmin(db, actor?.id);
+/** Who a list is for. Link-only events and drafts are in neither (both are hidden in Cal): a link-only one is reachable
+ * only by its direct link, a draft only by an admin (`openTo`). A draft or members-only one stays off even if someone
+ * clears "hidden" inside Cal. */
+type Listed = (db: DB) => (e: RawEvent) => boolean;
+const publicly: Listed = (db) => {
+  const [inner, drafts] = [membersOnlyUids(db), draftUids(db)];
+  return (e) => e.hidden !== true && !inner.has(e.uid) && !drafts.has(e.uid);
+};
+const forMembers: Listed = (db) => {
+  const [inner, drafts] = [membersOnlyUids(db), draftUids(db)];
+  return (e) => (e.hidden !== true || inner.has(e.uid)) && !drafts.has(e.uid);
+};
+const isInsider = ({ db, actor }: Ctx) => isMember(db, actor?.id) || isAdmin(db, actor);
 
-export function filterListed(events: RawEvent[], { tab = "upcoming", category, month, q, now = Date.now() }: EventFilter, show: (e: RawEvent) => boolean): RawEvent[] {
+export function filterListed(events: RawEvent[], { tab = "upcoming", category, month, after, q, now = Date.now() }: EventFilter, show: (e: RawEvent) => boolean, insider = false, places: ReadonlyMap<string, KeptPlace> = new Map()): RawEvent[] {
   const direction = tab === "past" ? -1 : 1;
   return events
     .filter(show)
     .filter((e) => tab === "all" || (tab === "past") === isPast(e, now))
     .filter((e) => !category || e.category === category)
-    .filter((e) => !q?.trim() || matches(e, q.trim()))
+    .filter((e) => !q?.trim() || matches(e, q.trim(), insider, places.get(e.uid)))
     .filter((e) => !month || monthKey(e.startTime, e.timeZone) === month)
-    .sort((a, b) => direction * (Date.parse(a.startTime) - Date.parse(b.startTime)));
+    .filter((e) => after === undefined || (MONTH_KEY.test(String(after)) && e.status !== "CANCELLED" && monthKey(e.startTime, e.timeZone) > after))
+    .sort((a, b) => (after === undefined ? 0 : monthKey(a.startTime, a.timeZone).localeCompare(monthKey(b.startTime, b.timeZone)))
+      || direction * (Date.parse(a.startTime) - Date.parse(b.startTime)));
 }
 const categoriesOf = (events: { category: string | null }[]) =>
   [...new Set(events.flatMap((e) => (e.category?.trim() ? [e.category.trim()] : [])))].sort((a, b) => a.localeCompare(b));
@@ -230,17 +415,18 @@ const me = (acc: Account) => cached(`${acc.name ?? ""}:me`, () => call<{ usernam
 
 export type ListInput = EventFilter & { business?: string; skip?: number; take?: number };
 
-async function listFor(db: DB, input: ListInput, listed: Listed): Promise<EventList> {
+async function listFor(db: DB, input: ListInput, listed: Listed, insider = false): Promise<EventList> {
   const acc = account(input.business);
   const [events, host] = await Promise.all([allEvents(acc), me(acc).catch(() => null)]);
-  const show = listed(membersOnlyUids(db)); // read after Cal answered, so an event closed meanwhile stays out
+  const show = listed(db); // read after Cal answered, so an event closed meanwhile stays out
   const outside = outsideRsvps(db);
+  const places = eventPlaces(db);
   const { now: _clock, ...filters } = input;
-  const shown = filterListed(events, filters, show);
+  const shown = filterListed(events, filters, show, insider, places);
   const skip = clamp(input.skip, 0, 100_000);
   const take = clamp(input.take, 24, PAGE) || 24;
   return {
-    events: shown.slice(skip, skip + take).map((e) => toPublicEvent(e, acc.name, outside.get(e.uid))),
+    events: shown.slice(skip, skip + take).map((e) => toPublicEvent(e, acc.name, outside.get(e.uid), insider, places.get(e.uid))),
     total: shown.length,
     categories: categoriesOf(events.filter(show)),
     host: host?.name ?? events.find(show)?.host?.name ?? null,
@@ -251,7 +437,7 @@ export const listPublicEvents = (db: DB, input: ListInput = {}): Promise<EventLi
 /** Public and members-only events, for /calendar. */
 export async function listMemberEvents({ db, actor }: Ctx, input: ListInput = {}): Promise<EventList> {
   requireMember(db, actor);
-  return listFor(db, input, forMembers);
+  return listFor(db, input, forMembers, true);
 }
 
 /** How far back the members' feed reaches. */
@@ -267,19 +453,35 @@ export const FEED_DAYS = 30;
  */
 export async function memberFeedEvents({ db, actor }: Ctx, now = Date.now()): Promise<CalEvent[]> {
   requireMember(db, actor);
+  return feedEvents(db, forMembers, true, now);
+}
+
+/**
+ * The public feed (/calendar.ics, audit A-33): the listed events of the club's calendar that ended at most FEED_DAYS
+ * ago, cancelled ones included, oldest first, as a visitor sees them (a call's link is "Online"); never a link-only,
+ * members-only or draft one. Like the members' feed, it throws a 503 rather than give an incomplete calendar.
+ */
+export async function publicFeedEvents(db: DB, now = Date.now()): Promise<CalEvent[]> {
+  return feedEvents(db, publicly, false, now);
+}
+
+async function feedEvents(db: DB, listed: Listed, insider: boolean, now: number): Promise<CalEvent[]> {
   const acc = account();
   const events = await allEvents(acc);
   if (truncated.has(events)) {
-    console.error("[cal] the members' feed needs every event, and Cal has more than MAX_PAGES pages");
+    console.error("[cal] a calendar feed needs every event, and Cal has more than MAX_PAGES pages");
     throw unavailable();
   }
-  const show = forMembers(membersOnlyUids(db));
+  // A stale copy would replace subscribers' newer copies; a 503 lets their calendar apps keep what they have.
+  if (servedStale.has(events)) throw unavailable();
+  const show = listed(db);
   const outside = outsideRsvps(db);
+  const places = eventPlaces(db);
   const from = now - FEED_DAYS * 86_400_000;
   return events
     .filter((e) => show(e) && Date.parse(e.endTime) >= from)
     .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime))
-    .map((e) => toPublicEvent(e, acc.name, outside.get(e.uid)));
+    .map((e) => toPublicEvent(e, acc.name, outside.get(e.uid), insider, places.get(e.uid)));
 }
 
 /**
@@ -290,23 +492,24 @@ export async function getPublicEvent(c: Ctx, slugOrUid: string, business?: strin
   const acc = account(business);
   const event = (await allEvents(acc)).find((e) => e.slug === slugOrUid || e.uid === slugOrUid);
   const membersOnly = !!event && membersOnlyUids(c.db).has(event.uid);
-  if (!event || (membersOnly && !isInsider(c))) throw notFound("That event");
-  return { ...toPublicEvent(event, acc.name, outsideRsvps(c.db).get(event.uid)), unlisted: membersOnly || event.hidden === true, membersOnly };
+  if (!event || (membersOnly && !isInsider(c)) || !openTo(c.db, event.uid, c.actor)) throw notFound("That event");
+  const draft = draftUids(c.db).has(event.uid);
+  return { ...toPublicEvent(event, acc.name, outsideRsvps(c.db).get(event.uid), isInsider(c), eventPlaces(c.db).get(event.uid)), unlisted: membersOnly || event.hidden === true, membersOnly, ...(draft ? { draft } : {}) };
 }
 
 /** The cover behind `/media/covers/<uid>`: the same reach as the event page, by uid only. */
-export async function coverSource(c: Ctx, uid: string, business?: string): Promise<{ url: string; unlisted: boolean; membersOnly: boolean } | null> {
+export async function coverSource(c: Ctx, uid: string, business?: string): Promise<{ url: string; unlisted: boolean; membersOnly: boolean; draft?: boolean } | null> {
   const event = (await allEvents(account(business))).find((e) => e.uid === uid);
   const membersOnly = membersOnlyUids(c.db).has(uid);
-  if (!event?.coverImageUrl || (membersOnly && !isInsider(c))) return null;
-  return { url: event.coverImageUrl, unlisted: membersOnly || event.hidden === true, membersOnly };
+  if (!event?.coverImageUrl || (membersOnly && !isInsider(c)) || !openTo(c.db, uid, c.actor)) return null;
+  return { url: event.coverImageUrl, unlisted: membersOnly || event.hidden === true, membersOnly, ...(draftUids(c.db).has(uid) ? { draft: true } : {}) };
 }
 
 /** Listed events for the sitemap: never a hidden or members-only one. An unreachable calendar simply adds nothing. */
 export async function sitemapEvents(db: DB): Promise<{ slug: string; updated: string }[]> {
   try {
     const events = await allEvents(account());
-    return events.filter(publicly(membersOnlyUids(db))).filter((e) => e.status === "SCHEDULED").map((e) => ({ slug: e.slug, updated: e.startTime }));
+    return events.filter(publicly(db)).filter((e) => e.status === "SCHEDULED").map((e) => ({ slug: e.slug, updated: e.startTime }));
   } catch {
     return [];
   }
@@ -314,30 +517,34 @@ export async function sitemapEvents(db: DB): Promise<{ slug: string; updated: st
 
 // ---- The gatherings cards on /account, /feed and the neighborhood pages ----
 
-export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; neighborhood: string; starts_at: string; kind: string; rsvp?: OutsideRsvp | null };
+export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; mode: EventMode | null; neighborhood: string; starts_at: string; kind: string; rsvp?: OutsideRsvp | null; membersOnly?: boolean };
 
-const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>) => (e: RawEvent): GatheringRow => {
+/** `inner` (the members-only uids) is passed only for members, to mark the members-only ones. A card shows where, never a call's link. */
+const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, places: ReadonlyMap<string, KeptPlace>, inner?: ReadonlySet<string>) => (e: RawEvent): GatheringRow => {
   const rsvp = outside.get(e.uid) ?? null;
+  const place = eventPlace(e, places.get(e.uid));
   return {
-    id: e.uid, slug: e.slug, full: !rsvp && e.capacity != null && e.spotsLeft != null && e.spotsLeft <= 0, title: e.title, description: e.description ?? "", location: e.location ?? "",
+    id: e.uid, slug: e.slug, full: !rsvp && e.capacity != null && e.spotsLeft != null && e.spotsLeft <= 0, title: e.title, description: e.description ?? "",
+    location: place.shown ?? "", mode: place.mode,
     // ponytail: a Cal event's category doubles as its neighborhood; add a real field if the two ever need to differ.
     neighborhood: e.category ?? "", starts_at: e.startTime, kind: "gathering", rsvp,
+    ...(inner?.has(e.uid) ? { membersOnly: true } : {}),
   };
 };
 async function upcomingFor(db: DB, acc: Account, from: string, listed: Listed): Promise<RawEvent[]> {
   const events = await allEvents(acc);
-  return filterListed(events, { tab: "upcoming", now: Date.parse(from) || Date.now() }, listed(membersOnlyUids(db)))
+  return filterListed(events, { tab: "upcoming", now: Date.parse(from) || Date.now() }, listed(db))
     .filter((e) => e.status === "SCHEDULED" && Date.parse(e.startTime) >= (Date.parse(from) || 0));
 }
 
 export async function publicGatherings(db: DB, from: string): Promise<GatheringRow[]> {
   const events = await upcomingFor(db, account(), from, publicly);
-  return events.map(toGathering(outsideRsvps(db)));
+  return events.map(toGathering(outsideRsvps(db), eventPlaces(db)));
 }
 export async function memberGatherings({ db, actor }: Ctx, from?: string): Promise<GatheringRow[]> {
   requireMember(db, actor);
   const events = await upcomingFor(db, account(), from ?? new Date().toISOString(), forMembers);
-  return events.map(toGathering(outsideRsvps(db)));
+  return events.map(toGathering(outsideRsvps(db), eventPlaces(db), membersOnlyUids(db)));
 }
 
 const rsvpsOf = (acc: Account, uid: string) =>
@@ -389,6 +596,14 @@ export async function memberRsvps({ db, actor }: Ctx): Promise<string[]> {
   return (await plansOf(db, who.email)).filter((p) => p.status === "GOING").map((p) => p.eventId);
 }
 
+/** A draft is the admins' alone (audit A-39): for anyone else it is an event that doesn't exist. */
+function openTo(db: DB, uid: string, actor: Actor): boolean {
+  return !draftUids(db).has(uid) || isAdmin(db, actor);
+}
+function notDraft(db: DB, uid: string, actor: Actor) {
+  if (!openTo(db, uid, actor)) throw notFound("That event");
+}
+
 /** An event takes RSVPs in one place: with an outside link, ours are closed to visitors, members and admins alike. */
 function takenHere(db: DB, uid: string) {
   const rsvp = outsideRsvps(db).get(uid);
@@ -399,6 +614,7 @@ function takenHere(db: DB, uid: string) {
 export async function memberEventRsvp({ db, actor }: Ctx, input: unknown): Promise<MemberEventRsvp> {
   const who = requireMember(db, actor);
   const uid = uidOf(isObject(input) ? input.eventId : undefined);
+  notDraft(db, uid, who);
   const mine = await ownRsvp(account(), uid, who.email);
   return { status: mine?.status ?? null, plusOnes: mine?.plusOnes ?? 0, waitlisted: onWaitlist(db, uid, who.email) };
 }
@@ -414,6 +630,7 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   const status = typeof input.going === "boolean" ? (input.going ? "GOING" : "NOT_GOING") : input.status;
   if (!RSVP_STATUSES.includes(status as RsvpStatus)) throw bad("RSVP");
   const uid = uidOf(input.eventId);
+  notDraft(db, uid, who);
   takenHere(db, uid);
   const acc = account();
   const mine = await ownRsvp(acc, uid, who.email);
@@ -426,6 +643,7 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   });
   invalidate(acc);
   if (status === "GOING") leaveWaitlist(db, uid, who.email);
+  if (status === "NOT_GOING") withdrawn(db, uid, who.email);
   await alertOpenSpot(db, acc, uid);
 }
 
@@ -443,9 +661,16 @@ function leaveWaitlist(db: DB, uid: string, email: string) {
  * the same email changes nothing, so nobody can rename someone else's place.
  */
 async function joinWaitlist(db: DB, acc: Account, uid: string, person: { name: string; email: string; userId: string | null }) {
-  invalidate(acc);
-  const event = (await allEvents(acc)).find((e) => e.uid === uid);
-  if (!event) throw notFound("That event");
+  // One event, read fresh: whether it is full now decides the place, and the whole list is never fetched for it. Once
+  // Cal has answered, the pages' copy of the list is dropped, so they don't go on offering an RSVP Cal now calls full;
+  // a read that fails leaves it, since nothing was learnt (a 404 was: the event is gone).
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch((error: unknown) => {
+    const failure = toCalError(error);
+    if (failure.status !== 404) throw failure;
+    invalidate(acc, true); // Cal says it is gone: the pages stop offering it
+    throw notFound("That event");
+  });
+  invalidate(acc, true);
   if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
   if (event.capacity == null || event.spotsLeft == null || event.spotsLeft > 0) {
     throw new CalError("There are still spots open, so you can RSVP instead.", 409, "SPOTS_OPEN");
@@ -462,28 +687,53 @@ const waitingCount = (db: DB, uid: string) =>
   (db.prepare("select count(*) as n from event_waitlist where event_uid = ?").get(uid) as { n: number }).n;
 
 /**
- * After any change that can free a seat (an RSVP, a capacity raise): if a full event with people waiting now has a
- * spot, the admins hear it once (event_spot_alerts, 0022) and can add the first person from the event page. Never
- * fails the change that called it.
+ * After any change that can free or take a seat (an RSVP, a capacity change): if a full event with people waiting now
+ * has a spot, the admins hear it once (event_spot_alerts, 0022) and can add the first person from the event page; once
+ * it is seen full again, the next spot is news again. Never fails the change that called it. One check at a time per
+ * event, each reading Cal after the one before it has set or cleared the marker, so an older read that saw the event
+ * full can't clear a newer opening's marker and send the alert twice; the email goes out after the queue moves on, so
+ * a slow send never holds back the next check.
  */
 async function alertOpenSpot(db: DB, acc: Account, uid: string): Promise<void> {
+  const check = (spotChecks.get(uid) ?? Promise.resolve()).then(() => openSpotNews(db, acc, uid));
+  const done = check.then(() => undefined);
+  spotChecks.set(uid, done);
+  void done.then(() => { if (spotChecks.get(uid) === done) spotChecks.delete(uid); });
+  const mail = await check;
+  if (!mail) return;
+  try {
+    notifyAdmins(db, mail);
+  } catch (error) {
+    console.error("[cal] spot alert:", (error as Error).message);
+  }
+}
+const spotChecks = new Map<string, Promise<void>>();
+
+/** Reads the event and sets or clears its marker; the alert to send when this is a new opening. Never throws. */
+async function openSpotNews(db: DB, acc: Account, uid: string): Promise<{ subject: string; text: string } | null> {
   try {
     const waiting = waitingCount(db, uid);
-    if (!waiting || outsideRsvps(db).has(uid)) return;
+    if (!waiting || outsideRsvps(db).has(uid)) return null;
     const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-    if (event.status !== "SCHEDULED" || isPast(event) || event.capacity == null || event.spotsLeft == null || event.spotsLeft <= 0) return;
-    if (!db.prepare("insert into event_spot_alerts (event_uid) values (?) on conflict do nothing").run(uid).changes) return;
+    if (event.status !== "SCHEDULED" || isPast(event) || event.capacity == null || event.spotsLeft == null) return null;
+    // Seen full again (the open spot was taken): the next spot that opens is news again (audit A-31).
+    if (event.spotsLeft <= 0) {
+      db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
+      return null;
+    }
+    if (!db.prepare("insert into event_spot_alerts (event_uid) values (?) on conflict do nothing").run(uid).changes) return null;
     const spots = event.spotsLeft === 1 ? "1 spot" : `${event.spotsLeft} spots`;
-    await notifyAdmins(db, {
+    return {
       subject: oneLine(`A spot opened: ${event.title}`),
       text: `${oneLine(event.title)} has ${spots} open and ${waiting} ${waiting === 1 ? "person" : "people"} on the waitlist.
 
 `
         + `Add the first in line from the event's page: ${appUrl()}/admin/events/${encodeURIComponent(uid)}
 `,
-    });
+    };
   } catch (error) {
     console.error("[cal] spot alert:", (error as Error).message);
+    return null;
   }
 }
 
@@ -492,6 +742,7 @@ export async function setMemberWaitlist({ db, actor }: Ctx, input: unknown): Pro
   const who = requireMember(db, actor);
   if (!isObject(input) || typeof input.on !== "boolean") throw bad("waitlist");
   const uid = uidOf(input.eventId);
+  notDraft(db, uid, who);
   takenHere(db, uid);
   if (!input.on) return leaveWaitlist(db, uid, who.email);
   await joinWaitlist(db, account(), uid, { name: memberName(db, who), email: who.email, userId: who.id });
@@ -530,80 +781,318 @@ export async function adminEvents({ db, actor }: Ctx, input: unknown): Promise<A
   const acc = account(businessOf(input));
   const tab: EventTab = isObject(input) && input.tab === "past" ? "past" : "upcoming";
   const direction = tab === "past" ? -1 : 1;
+  // Our own facts are read before Cal's, here and in adminEvent: a save in between then shows as an older version
+  // (refused, and loaded again), never as a newer one over fields it doesn't describe.
+  const view = toAdminEvent(db, acc.name);
   const all = await allEvents(acc);
   const shown = all.filter((e) => (tab === "past") === isPast(e)).sort((a, b) => direction * (Date.parse(a.startTime) - Date.parse(b.startTime)));
   const skip = clamp(isObject(input) ? input.skip : 0, 0, 100_000);
   const take = clamp(isObject(input) ? input.take : 25, 25, PAGE) || 25;
-  const view = toAdminEvent(db, acc.name);
   return {
     events: shown.slice(skip, skip + take).map((e) => ({ ...view(e), waiting: waitingCount(db, e.uid) })),
     total: shown.length, categories: categoriesOf(all),
   };
 }
 
+/**
+ * Changes on their way to Cal, by event. Between a save taking its version and Cal having its fields, a read would
+ * pair the new version with the old fields, and a save from that copy would pass as current; so the event's own page
+ * waits for the change to land (or fail) first. In memory: the app is one process.
+ */
+const landing = new Map<string, Promise<void>>();
+const landingKey = (acc: Account, uid: string) => `${acc.name ?? ""}:${uid}`;
+function underWay<T>(acc: Account, uid: string, change: Promise<T>): Promise<T> {
+  const key = landingKey(acc, uid);
+  const done = change.then(() => undefined, () => undefined).finally(() => { if (landing.get(key) === done) landing.delete(key); });
+  landing.set(key, done);
+  return change;
+}
+
 export async function adminEvent({ db, actor }: Ctx, input: unknown): Promise<AdminCalEvent> {
   requireAdmin(db, actor);
   const uid = uidOf(isObject(input) ? input.uid : undefined);
   const acc = account(businessOf(input));
+  await landing.get(landingKey(acc, uid));
+  const view = toAdminEvent(db, acc.name);
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-  return { ...toAdminEvent(db, acc.name)(event), waiting: waitingCount(db, uid) };
+  return { ...view(event), waiting: waitingCount(db, uid) };
 }
 
-/** Everyone with a stake in an event: Going and Maybe from Cal (read fresh), then the waitlist. */
-async function peopleOn(db: DB, acc: Account, uid: string): Promise<Recipient[]> {
-  const rsvps = await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` });
+/**
+ * Everyone with a stake in an event: Going and Maybe from Cal (read fresh), then the waitlist. `answered` is the
+ * addresses that are Going or Maybe: only they may be sent a call's link, someone only waiting reads "Online".
+ */
+async function peopleOn(db: DB, acc: Account, uid: string): Promise<{ people: Recipient[]; answered: ReadonlySet<string> }> {
+  const rsvps = (await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` })).filter((r) => r.status !== "NOT_GOING");
   const waiting = db.prepare("select name, email from event_waitlist where event_uid = ? order by created_at, id").all(uid) as Recipient[];
-  return uniqueRecipients([...rsvps.filter((r) => r.status !== "NOT_GOING"), ...waiting]);
+  return { people: uniqueRecipients([...rsvps, ...waiting]), answered: new Set(rsvps.map((r) => r.email.trim().toLowerCase())) };
 }
+const nobody = { people: [] as Recipient[], answered: new Set<string>() };
+
+/** Why a change that would email people stops before anything is written: who they are couldn't be read (audit A-06). */
+const RECIPIENTS_UNREAD = "We couldn’t read who’s on this event to tell them, so nothing was changed. Please try again in a moment.";
+/** peopleOn for a change about to be made: a failed read refuses the change, never sends it to nobody. */
+async function peopleToTell(db: DB, acc: Account, uid: string) {
+  try {
+    return await peopleOn(db, acc, uid);
+  } catch (error) {
+    console.error("[cal] recipients unread:", error instanceof CalError ? error.status : "unknown");
+    throw new CalError(RECIPIENTS_UNREAD, 503, "UNAVAILABLE");
+  }
+}
+
+/**
+ * What a move's mails and a guest's confirmations (`confirmGuest`) are stored under in the outbox (migration 0036), so
+ * a cancel, a later move or a withdrawal can retire them. A cancel's mails carry none: nothing that comes after a cancel takes its notice back.
+ */
+const moveTopic = (uid: string) => `event:${uid}`;
+
+/**
+ * The mails for one change, stored in the outbox in one transaction (audit section 4.4); the worker sends them. With a
+ * topic, each replaces any unsent mail under it to the same person: the newest details are the ones she gets.
+ */
+function enqueueAll(db: DB, mails: { to: string; subject: string; text: string }[], topic?: string): number {
+  return tx(db, () => {
+    for (const mail of mails) {
+      if (topic) retireEmails(db, topic, mail.to);
+      enqueueEmail(db, { ...mail, topic });
+    }
+    return mails.length;
+  });
+}
+
+/** She said she can't go: an event mail still waiting for her (which may hold the call's link) is never sent. */
+function withdrawn(db: DB, uid: string, email: string) {
+  retireEmails(db, moveTopic(uid), email);
+}
+
+/** A change's fields laid over the event as stored: what was sent changes, everything else stays. */
+const laidOver = (stored: AdminCalEvent, event: Record<string, unknown>) =>
+  ({ ...storedFields(stored), ...Object.fromEntries(Object.entries(event).filter(([, value]) => value !== undefined)) });
+/** An event's facts for its mails: where it is as everyone is shown it, and the call's details for those who answered. */
+const factsOf = (e: RawEvent, kept?: KeptPlace) => {
+  const place = eventPlace(e, kept);
+  return { title: e.title, slug: e.slug, startTime: e.startTime, endTime: e.endTime, timeZone: e.timeZone, location: place.shown, joinDetails: place.joinDetails };
+};
+/** The place a change saves: its own when it says how people come, else what is kept (an event saved before E-9 has none). */
+const keptAfter = (after: Pick<EventInput, "mode" | "joinDetails">, kept?: KeptPlace): KeptPlace | undefined =>
+  after.mode ? { mode: after.mode, joinDetails: after.mode === "in_person" ? null : after.joinDetails ?? null } : kept;
+/** Whether a change moves an upcoming, scheduled event (its time, place or call): everyone on it is then emailed. */
+const moves = (before: RawEvent, after: Pick<EventInput, "startTime" | "endTime" | "location" | "mode" | "joinDetails">, kept?: KeptPlace) =>
+  before.status === "SCHEDULED" && !isPast(before)
+  && changedFacts(factsOf(before, kept), factsOf({ ...before, startTime: after.startTime, endTime: after.endTime, location: after.location }, keptAfter(after, kept)));
+const OWN_CALENDAR_ONLY = "Members-only events work only on the club’s own calendar.";
+
+/** What a change to an event would do: the event as stored, its fields after, whether it is made on the stored version, and how many people would be emailed. */
+export type ChangePreview = { before: AdminCalEvent; after: EventInput; current: boolean; emailed: number };
 
 /**
  * Saves an event. When an upcoming, scheduled event moves (time or place), everyone on it is emailed the new details;
  * `notified` says how many, for the admin's toast.
+ *
+ * A change (`uid`) is laid over the event as Cal has it now: only the fields that were sent change, and Cal still gets
+ * the whole record. It names the `version` it was loaded at and is refused with EVENT_CHANGED once the event has moved
+ * on; one that names none is refused the same way, since nothing says what it was based on.
+ *
+ * `agreed` is Eve's Confirm on a change: it is shown what is about to happen (the event as stored, its fields after,
+ * and how many people will be emailed) before anything is written, and throws if that is no longer what the admin's
+ * card said. The emails then go to the people that were counted for it.
  */
-export async function saveAdminEvent({ db, actor }: Ctx, input: unknown): Promise<AdminCalEvent & { notified: number }> {
+export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?: (about: ChangePreview) => void): Promise<AdminCalEvent & { notified: number }> {
   requireAdmin(db, actor);
   if (!isObject(input)) throw bad("event");
-  const { visibility, rsvp, ...fields } = checked(checkEvent(input.event));
   const acc = account(businessOf(input));
-  const members = visibility === "members";
-  if (members && acc.name !== account().name) throw new CalError("Members-only events work only on the club’s own calendar.", 400, "BAD_REQUEST");
-  const body = { ...fields, hidden: visibility !== "public" };
   const uid = input.uid === undefined ? null : uidOf(input.uid);
+  // A change must say what changes: anything but an object is refused before Cal is asked or a version taken.
+  if (uid && !isObject(input.event)) throw bad("event");
   const before = uid ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }) : null;
+  const stored = before ? toAdminEvent(db, acc.name)(before) : null;
+  const keptBefore = uid ? eventPlaces(db).get(uid) : undefined;
+  const change = checked(checkEvent(stored && isObject(input.event) ? laidOver(stored, input.event) : input.event));
+  // How people come and the call's details are kept here, never in Cal (E-9): Cal is sent only the address or "Online".
+  const { visibility, rsvp, mode, joinDetails, ...fields } = change;
+  const members = visibility === "members";
+  const draft = visibility === "draft";
+  if (members && acc.name !== account().name) throw new CalError(OWN_CALENDAR_ONLY, 400, "BAD_REQUEST");
+  const body = { ...fields, hidden: visibility !== "public" };
+  // Who a move must tell, read before anything is written: if it can't be read, the change is refused (audit A-06), and
+  // it is who is told if the read after the write fails. Eve's Confirm: these are the most the save emails.
+  const toTell = uid && before && moves(before, change, keptBefore) && !draft ? await peopleToTell(db, acc, uid) : nobody;
+  let counted: Awaited<ReturnType<typeof peopleOn>> | undefined;
+  if (agreed && uid && before && stored) {
+    counted = toTell;
+    agreed({ before: stored, after: change, current: eventVersion(db, uid) === input.version, emailed: counted.people.length });
+  }
+  // Taken before anything is written, here or in Cal: of two saves made from the same copy, the second stops here.
+  const version = uid ? claimVersion(db, uid, Number.isInteger(input.version) ? (input.version as number) : -1) : 0;
+  if (version === null) throw new CalError(EVENT_CHANGED, 409, "EVENT_CHANGED");
   // Closing happens here before Cal, opening after it: a failure on the way leaves the event restricted.
   if (uid && members) setMembersOnly(db, uid, true);
+  if (uid && draft) setDraft(db, uid, true);
+  // The place is kept before Cal is sent "Online" in place of a call's link, so an answer that never comes (Cal may
+  // have saved it all the same) can't lose the link; a save that failed is then settled by placeAfterFailure.
+  const place = mode ? { mode, joinDetails: mode === "in_person" ? null : joinDetails ?? null } : undefined;
+  if (uid && place) setPlace(db, uid, place);
   const saved = uid
-    ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body })
-    : await call<RawEvent>(acc, "community-events", { body });
+    ? await underWay(acc, uid, call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body })).catch(async (error: unknown) => {
+      const landed = place && before ? await placeAfterFailure(db, acc, uid, version, error, body.location, before, keptBefore) : undefined;
+      if (landed) return landed;
+      throw error;
+    })
+    : await created(db, acc, body, { members, draft, place });
   if (!uid || !members) setMembersOnly(db, saved.uid, members);
+  if (!uid || !draft) setDraft(db, saved.uid, draft);
   if (rsvp !== undefined) setOutsideRsvp(db, saved.uid, rsvp);
+  if (!uid && place) setPlace(db, saved.uid, place);
   invalidate(acc);
   // Create and update answer without counts, so read the full owner view back.
-  const after = toAdminEvent(db, acc.name)(await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` }));
+  const readBack = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` });
+  // If someone saved after this one (the version has moved on again), what was read back may already be theirs: this
+  // save then answers with what it wrote, so its editor meets their change as a change instead of taking it for its own.
+  const overtaken = uid !== null && eventVersion(db, uid) !== version;
+  const view = toAdminEvent(db, acc.name);
+  // Guests are told about the event as it is now, also when a later save has already moved it on again.
+  const current = view(readBack);
+  // With the version this save took, not one read back: a later save's number must not sit on these fields.
+  const mine = overtaken && place ? { ...eventPlace({ location: body.location }, place), placeKept: true } : null;
+  const after = {
+    ...(overtaken ? view({ ...readBack, ...body }) : current),
+    // A later save's place may already be kept here: this one answers with its own, like its other fields.
+    ...(mine ? { mode: mine.mode, location: mine.shown, joinDetails: mine.joinDetails, placeKept: true } : {}),
+    version,
+  };
   let notified = 0;
-  if (before && before.status === "SCHEDULED" && after.status === "SCHEDULED" && !isPast(before) && changedFacts(before, after)) {
-    const people = await peopleOn(db, acc, after.uid).catch(() => []);
-    sendAll(people.map((p) => changedMail(before, after, p)), "event change");
-    notified = people.length;
+  // With a confirmed card, the move it was confirmed on decides, so the save emails no one the card left out.
+  const factsBefore = factsOf(before ?? readBack, keptBefore);
+  const factsNow = { ...factsOf(readBack, eventPlaces(db).get(saved.uid)), rsvp: current.rsvp };
+  const moved = counted ? counted.people.length > 0 : changedFacts(factsBefore, factsNow);
+  // A draft is no one's business but the admins': its new time or place, or a call's link, goes to nobody (A-39).
+  if (before && !draft && before.status === "SCHEDULED" && current.status === "SCHEDULED" && !isPast(before) && moved) {
+    // Read again after the write, so nobody who withdrew meanwhile gets the call link; never anyone the card didn't count.
+    // If that read fails, the people read before are told without the link: whether each still comes isn't known.
+    const fresh = await peopleOn(db, acc, current.uid).catch(() => ({ people: toTell.people, answered: new Set<string>() }));
+    const agreedTo = counted && new Set(counted.people.map((p) => p.email.trim().toLowerCase()));
+    const people = agreedTo ? fresh.people.filter((p) => agreedTo.has(p.email.trim().toLowerCase())) : fresh.people;
+    const { answered } = fresh;
+    const forWaiting = <T extends { joinDetails: string | null }>(facts: T): T => ({ ...facts, joinDetails: null });
+    notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(factsBefore, factsNow, p) : changedMail(forWaiting(factsBefore), forWaiting(factsNow), p))), moveTopic(current.uid));
   }
+  // A guest's link lasts until the event ends, wherever it moved to.
+  if (uid) extendGuestLinks(db, uid, Date.parse(readBack.endTime));
   if (uid) await alertOpenSpot(db, acc, uid);
   return { ...after, notified, waiting: waitingCount(db, after.uid) };
 }
 
-/** Cancels an event, emails everyone on it (with the admin's note, if any) and clears its waitlist. */
-export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown): Promise<{ notified: number }> {
+/**
+ * Settles the place a failed save kept before writing to Cal (E-9). Cal is read again: when it holds the new location
+ * this save sent, the write landed and only its answer was lost (a PATCH lands whole), so the save goes on as saved,
+ * guests told. Otherwise, unless a later save has taken the event on, the place goes back, so a retry is still a change
+ * that tells the guests: a place kept before as it was (its call's details were only ever here); for an event saved
+ * before E-9, whose link was in Cal's text, Cal's own refusal clears it, and anything else (a write that timed out may
+ * still land and replace the text with "Online") keeps the reading it had, so its link is never left nowhere.
+ */
+async function placeAfterFailure(
+  db: DB, acc: Account, uid: string, version: number, error: unknown, sent: string | null, before: RawEvent, kept: KeptPlace | undefined,
+): Promise<RawEvent | undefined> {
+  const now = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
+  if (eventVersion(db, uid) !== version) return undefined;
+  const location = (value: string | null | undefined) => value?.trim() || null;
+  if (now && location(sent) !== location(before.location) && location(now.location) === location(sent)) return now;
+  if (kept) restorePlace(db, uid, kept);
+  else if (error instanceof CalError && error.status >= 400 && error.status < 500) restorePlace(db, uid, undefined);
+  else {
+    const was = eventPlace(before);
+    if (was.mode) setPlace(db, uid, { mode: was.mode, joinDetails: was.joinDetails });
+    else restorePlace(db, uid, undefined);
+  }
+  return undefined;
+}
+
+/**
+ * Creates an event in Cal. When the answer never comes (Cal may have made it all the same), an event Cal now holds
+ * under this title and start that it did not hold just before the create, with nothing kept about it here, is marked
+ * draft or members-only before the error goes on: an event the admin meant to keep closed is never left open to anyone
+ * with its link, and no event that was already there changes. Without that first list (Cal down) nothing is marked.
+ */
+async function created(db: DB, acc: Account, body: { title: string; startTime: string }, restrict: { members: boolean; draft: boolean; place?: KeptPlace }): Promise<RawEvent> {
+  let before: ReadonlySet<string> | null = null;
+  // A call's details live only here, so an event Cal made without answering is found for them too.
+  if (restrict.members || restrict.draft || restrict.place?.joinDetails) {
+    invalidate(acc, true);
+    before = await allEvents(acc).then((events) => new Set(events.map((e) => e.uid)), () => null);
+  }
+  try {
+    return await call<RawEvent>(acc, "community-events", { body });
+  } catch (error) {
+    if (before) {
+      invalidate(acc, true);
+      const start = Date.parse(body.startTime);
+      const known = settledUids(db);
+      const made = await allEvents(acc).catch(() => [] as RawEvent[]);
+      for (const e of made) {
+        if (before.has(e.uid) || known.has(e.uid) || e.title !== body.title || Date.parse(e.startTime) !== start) continue;
+        if (restrict.members) setMembersOnly(db, e.uid, true);
+        if (restrict.draft) setDraft(db, e.uid, true);
+        if (restrict.place) setPlace(db, e.uid, restrict.place);
+      }
+    }
+    throw error;
+  }
+}
+
+export type CancelPreview = { event: AdminCalEvent; emailed: number; past: boolean };
+
+/**
+ * Cancels an event, emails everyone on it (with the admin's note, if any) and clears its waitlist. `agreed` is Eve's
+ * Confirm: it is shown what is about to happen (the event and how many people will be emailed) before anything is
+ * written, and throws if that is no longer what the admin's card said.
+ */
+export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agreed?: (about: CancelPreview) => void): Promise<{ notified: number }> {
   requireAdmin(db, actor);
   const uid = uidOf(isObject(input) ? input.uid : undefined);
   const note = cleanNote(isObject(input) ? input.note : undefined);
   const acc = account(businessOf(input));
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-  const people = event.status === "SCHEDULED" && !isPast(event) ? await peopleOn(db, acc, uid).catch(() => []) : [];
+  // Who to tell is read first: a cancel that couldn't tell anyone is refused, never sent to nobody (audit A-06).
+  const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody;
+  agreed?.({ event: toAdminEvent(db, acc.name)(event), emailed: people.length, past: isPast(event) });
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} });
   invalidate(acc);
-  db.prepare("delete from event_waitlist where event_uid = ?").run(uid);
-  db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
-  sendAll(people.map((p) => cancelledMail(event, p, note)), "event cancel");
-  return { notified: people.length };
+  // The waitlist goes with the cancel, and the mails to everyone on it are stored in the same transaction, in place of
+  // any move mail not yet sent (a move's details must never follow its cancel). The cancel's own mails carry no topic,
+  // so neither a repeat cancel nor a guest's Can't go takes them back.
+  const notified = tx(db, () => {
+    db.prepare("delete from event_waitlist where event_uid = ?").run(uid);
+    db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
+    retireEmails(db, moveTopic(uid));
+    return enqueueAll(db, people.map((p) => cancelledMail(event, p, note)));
+  });
+  return { notified };
+}
+
+/** What a change to an event would do, for Eve's confirm card: saveAdminEvent's own reading of it, with nothing written. */
+export async function changePreview({ db, actor }: Ctx, input: unknown): Promise<ChangePreview> {
+  requireAdmin(db, actor);
+  if (!isObject(input) || !isObject(input.event)) throw bad("event");
+  const uid = uidOf(input.uid);
+  const acc = account(businessOf(input));
+  await landing.get(landingKey(acc, uid));
+  const raw = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
+  const before = toAdminEvent(db, acc.name)(raw);
+  const after = checked(checkEvent(laidOver(before, input.event)));
+  if (after.visibility === "members" && acc.name !== account().name) throw new CalError(OWN_CALENDAR_ONLY, 400, "BAD_REQUEST");
+  const emailed = moves(raw, after, eventPlaces(db).get(uid)) && after.visibility !== "draft" ? (await peopleOn(db, acc, uid)).people.length : 0;
+  return { before, after, current: eventVersion(db, uid) === input.version, emailed };
+}
+
+/** What cancelling would do, for Eve's confirm card: the event, and how many people cancelAdminEvent would email. */
+export async function cancelPreview({ db, actor }: Ctx, input: unknown): Promise<CancelPreview> {
+  requireAdmin(db, actor);
+  const uid = uidOf(isObject(input) ? input.uid : undefined);
+  const acc = account(businessOf(input));
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
+  const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleOn(db, acc, uid) : nobody;
+  return { event: toAdminEvent(db, acc.name)(event), emailed: people.length, past: isPast(event) };
 }
 
 export async function adminRsvps({ db, actor }: Ctx, input: unknown): Promise<OwnerRsvp[]> {
@@ -623,7 +1112,10 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body });
   invalidate(acc);
   if (body.status === "GOING") leaveWaitlist(db, uid, body.email);
+  if (body.status === "NOT_GOING") withdrawn(db, uid, body.email);
   await alertOpenSpot(db, acc, uid);
+  // Whoever an admin adds (a waitlisted guest given a seat) is told, with her own link to change it (task E-15b).
+  await confirmGuest(db, acc, uid, businessOf(input), body);
 }
 
 const BOOKING_FILTERS: readonly BookingStatusFilter[] = ["upcoming", "past", "cancelled", "unconfirmed"];
@@ -712,30 +1204,80 @@ export async function adminEventTypes({ db, actor }: Ctx, input: unknown): Promi
   }));
 }
 
-export async function saveEventType({ db, actor }: Ctx, input: unknown): Promise<void> {
-  requireAdmin(db, actor);
+/**
+ * What saving an appointment type would write, and the type as Cal holds it now when it changes one: with an `id`, what
+ * was sent is laid over the stored type, so a field left out stays as stored instead of going to its default (audit A-03).
+ * Read afresh, not from the list cache, so a change made in Cal within the last minute is not written back over.
+ */
+export type EventTypeChange = { now: EditableEventType | null; type: EventTypeInput };
+export async function eventTypeChange(c: Ctx, input: unknown): Promise<EventTypeChange> {
+  requireAdmin(c.db, c.actor);
   if (!isObject(input)) throw bad("appointment type");
-  const { id, seatsPerSlot, showAttendeeInfo, showAvailabilityCount, ...fields } = checked(checkEventType(input.eventType));
-  const seats = seatsPerSlot === null ? { disabled: true } : { seatsPerTimeSlot: seatsPerSlot, showAttendeeInfo, showAvailabilityCount };
+  const sent = isObject(input.eventType) ? input.eventType : {};
+  // A description sent as anything but text (or null, which clears it) is refused, never read as an empty one.
+  if (sent.description !== undefined && sent.description !== null && typeof sent.description !== "string") throw bad("description");
+  const id = sent.id === undefined ? undefined : Number(sent.id);
+  if (id === undefined) return { now: null, type: checked(checkEventType(sent)) };
   const acc = account(businessOf(input));
+  cache.delete(`${acc.name ?? ""}:types`);
+  const now = (await adminEventTypes(c, input)).find((t) => t.id === id);
+  if (!now) throw notFound("That appointment type");
+  const stored = {
+    title: now.title, slug: now.slug, description: now.description ?? "", lengthInMinutes: now.lengthInMinutes,
+    seatsPerSlot: now.seatsPerSlot, showAttendeeInfo: now.showAttendeeInfo, showAvailabilityCount: now.showAvailabilityCount,
+  };
+  const given = Object.fromEntries(Object.entries(sent).filter(([, value]) => value !== undefined));
+  // Only what was sent is checked: a stored description or length is written back as it is, never cut to what a new
+  // one may hold or refused for a rule it was saved without, so a change to one field can't alter or block another.
+  const type = checked(checkEventType({ ...stored, description: "", lengthInMinutes: 30, ...given }));
+  return {
+    now,
+    type: { ...type, ...(given.description === undefined && { description: stored.description }), ...(given.lengthInMinutes === undefined && { lengthInMinutes: stored.lengthInMinutes }) },
+  };
+}
+
+/**
+ * `agreed` is Eve's Confirm: it is shown what this save read and is about to write, before it writes, and throws if
+ * that is no longer what the admin's card said.
+ */
+export async function saveEventType(c: Ctx, input: unknown, agreed?: (about: EventTypeChange) => void): Promise<void> {
+  const change = await eventTypeChange(c, input);
+  agreed?.(change);
+  const { id, seatsPerSlot, showAttendeeInfo, showAvailabilityCount, ...fields } = change.type;
+  const seats = seatsPerSlot === null ? { disabled: true } : { seatsPerTimeSlot: seatsPerSlot, showAttendeeInfo, showAvailabilityCount };
+  const acc = account(businessOf(input as Record<string, unknown>));
   if (id) await call(acc, "event-types", { path: `/${id}`, method: "PATCH", body: { ...fields, seats } });
   else await call(acc, "event-types", { body: { ...fields, ...(seatsPerSlot === null ? {} : { seats }) } });
-  invalidate(acc);
+  invalidate(acc, true); // appointments, not community events: the list's last good copy still holds
 }
 
 // ---- Booking, for visitors ----
 
 const MAX_SLOT_RANGE = 62 * 24 * 60 * 60 * 1000;
+/** Open times and a manage link's booking are each read again after this: a visitor's clicks reach Cal once. */
+const VISITOR_TTL = 30_000;
+// Audit A-13: the visitors' reads of Cal that take no body are limited per client too (the routes with a body have
+// their own limits below). Generous for a person browsing months; a script meets a 429 long before Cal notices it.
+const slotsLimit = rateLimit(120, 10 * 60_000);
+const bookingReadLimit = rateLimit(60, 10 * 60_000);
+/** The client behind the server function being run, for the limits above. */
+export const requestClient = () => clientIp(getRequestHeaders() as unknown as Headers);
 
 export type SlotsInput = { eventTypeId: number; start: string; end: string; timeZone: string; bookingUid?: string; business?: string };
 
 /** Open times by day. A seated slot's `bookingUid` is dropped: that uid is the shared key to the whole session. */
-export async function getSlots(input: SlotsInput): Promise<SlotsByDay> {
+export async function getSlots(input: SlotsInput, client?: string): Promise<SlotsByDay> {
   const start = Date.parse(input.start);
   const end = Date.parse(input.end);
   if (!Number.isInteger(input.eventTypeId) || Number.isNaN(start) || Number.isNaN(end) || end <= start || end - start > MAX_SLOT_RANGE) throw bad("dates");
   if (!isTimeZone(input.timeZone)) throw bad("time zone");
+  if (input.bookingUid !== undefined) uidOf(input.bookingUid);
+  if (client !== undefined && !slotsLimit(client)) throw limited();
   const acc = account(input.business);
+  const key = `${acc.name ?? ""}:slots:${input.eventTypeId}:${new Date(start).toISOString()}:${new Date(end).toISOString()}:${input.timeZone}:${input.bookingUid ?? ""}`;
+  return visitorCached(key, () => readSlots(acc, input, start, end));
+}
+async function readSlots(acc: Account, input: SlotsInput, start: number, end: number): Promise<SlotsByDay> {
   const listed = (await rawEventTypes(acc)).some((t) => t.id === input.eventTypeId && t.hidden !== true);
   if (!listed) {
     const moving = input.bookingUid ? await call<RawBooking>(acc, "bookings", { path: `/${encodeURIComponent(uidOf(input.bookingUid))}` }) : null;
@@ -777,8 +1319,15 @@ export function toPublicBooking(b: RawBooking, attendee: RawAttendee | undefined
   };
 }
 
-export async function getPublicBooking(uid: string, seat?: string | null, business?: string): Promise<PublicBooking> {
+export async function getPublicBooking(uid: string, seat?: string | null, business?: string, client?: string): Promise<PublicBooking> {
+  uidOf(uid);
+  // A seat id is Cal's short token: anything else opens nothing, and never becomes a cache key.
+  if (seat != null && seat !== "" && !/^[\w-]{1,64}$/.test(seat)) throw notFound("That booking");
+  if (client !== undefined && !bookingReadLimit(client)) throw limited();
   const acc = account(business);
+  return visitorCached(`${acc.name ?? ""}:booking:${uid}:${seat ?? ""}`, () => readPublicBooking(acc, uid, seat));
+}
+async function readPublicBooking(acc: Account, uid: string, seat?: string | null): Promise<PublicBooking> {
   const { booking, attendee, seatUid } = await ownBooking(acc, uid, seat);
   const types = await rawEventTypes(acc).catch(() => [] as RawEventType[]);
   return toPublicBooking(booking, attendee, seatUid, types.find((t) => t.id === (booking.eventTypeId ?? booking.eventType?.id)));
@@ -786,7 +1335,8 @@ export async function getPublicBooking(uid: string, seat?: string | null, busine
 
 const bookLimit = rateLimit(5, 10 * 60_000);
 const manageLimit = rateLimit(15, 10 * 60_000);
-const rsvpLimit = rateLimit(10, 10 * 60_000);
+// Per address: 30 answers across events, 10 on any one, so a new event id earns no more tries (audit A-13).
+const rsvpLimit = rateLimit(30, 10 * 60_000, { perResource: 10 });
 const MAX_BODY = 16 * 1024;
 
 /** Runs a body-taking Cal route: every refusal as `{ error, code }`, nothing internal. */
@@ -795,8 +1345,7 @@ async function respondCal(run: () => Promise<unknown>): Promise<Response> {
     return Response.json(await run());
   } catch (error) {
     if (error instanceof CalError) return Response.json({ error: error.message, code: error.code }, { status: error.status });
-    const safe = publicError(error) as Error & { status?: number };
-    return Response.json({ error: safe.message }, { status: safe.status ?? 500 });
+    return refusal(error);
   }
 }
 const readJson = async (request: Request) => {
@@ -843,24 +1392,147 @@ export async function sendRsvp(uid: string, input: unknown, ip: string, business
   throw unavailable();
 }
 
-/** The visitors' routes know no caller, so a members-only event isn't there for them; members answer as themselves. */
+/** The visitors' routes know no caller, so a members-only event or a draft isn't there for them; members answer as themselves. */
 function openToVisitors(db: DB, uid: string) {
-  if (membersOnlyUids(db).has(uidOf(uid))) throw notFound("That event");
+  if (membersOnlyUids(db).has(uidOf(uid)) || draftUids(db).has(uidOf(uid))) throw notFound("That event");
   takenHere(db, uidOf(uid));
 }
 
 export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Response> {
   return respondCal(async () => {
     const ip = clientIp(request.headers);
-    if (!rsvpLimit(`${ip}:${uid}`)) throw limited();
+    if (!rsvpLimit(ip, uidOf(uid))) throw limited();
     const input = await readJson(request);
-    checked(checkRsvp(input)); // before the event is looked up: a bad form gets one answer, whatever the address
+    const who = checked(checkRsvp(input)); // before the event is looked up: a bad form gets one answer, whatever the address
     openToVisitors(db, uid);
     const result = await sendRsvp(uid, input, ip, businessOf(input));
     // A seat after all: her waiting place is no longer needed.
     if (result.status === "GOING" && isObject(input) && typeof input.email === "string") leaveWaitlist(db, uidOf(uid), input.email);
+    // Can't go: an event mail still waiting for her, with the call's link in it, is never sent.
+    if (result.status === "NOT_GOING" && isObject(input) && typeof input.email === "string") withdrawn(db, uidOf(uid), input.email);
     await alertOpenSpot(db, account(businessOf(input)), uidOf(uid));
-    return result;
+    // The call's details go only by email now, with her link to change her answer (task E-15b), never in this answer.
+    const confirmed = await confirmGuest(db, account(businessOf(input)), uidOf(uid), businessOf(input), { name: who.name, email: who.email, status: result.status });
+    return { ...result, emailed: confirmed.emailed, ...(confirmed.joining ? { joining: true } : {}) };
+  });
+}
+
+// ---- A guest's confirmation and her own link (migration 0039; audit A-34, task E-15b; owner's answer to question 10) ----
+
+const manageUrl = (token: string) => `${appUrl()}/rsvp#token=${token}`;
+const GUEST_LINK_GONE = "This link has been used or has expired. Your newest email from us has a fresh one, or ask for one on the event's page.";
+
+/**
+ * Emails a guest what she answered, with her link to change it, and the call's details when she is Going or Maybe:
+ * the one way a guest is given them (owner's answer, question 10), stored in the outbox, whose caps limit what any
+ * one address is sent. It is stored under the event's topic, as a move's mails are: her newer answer replaces it
+ * unsent, and so do a move (whose mail has the new details) and a cancel, so an old call's link is never sent. Nothing
+ * for an event that can't be read, isn't scheduled or is still a draft (whose details go to no one but the admins,
+ * A-39): her answer stands, and the event's page sends her link again. `joining`: the mail carries how to join.
+ */
+async function confirmGuest(
+  db: DB, acc: Account, uid: string, business: string | undefined, who: { name: string; email: string; status: RsvpStatus },
+): Promise<{ emailed: boolean; joining?: boolean }> {
+  if (draftUids(db).has(uid)) return { emailed: false };
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
+  if (!event || event.status !== "SCHEDULED" || isPast(event)) return { emailed: false };
+  const facts = factsOf(event, eventPlaces(db).get(uid));
+  tx(db, () => {
+    const token = mintGuestLink(db, uid, business, who.email, Date.parse(event.endTime));
+    enqueueAll(db, [rsvpMail(facts, { name: who.name, email: who.email.trim().toLowerCase() }, who.status, manageUrl(token), { business, membersOnly: membersOnlyUids(db).has(uid) })], moveTopic(uid));
+  });
+  return { emailed: true, joining: who.status !== "NOT_GOING" && !!facts.joinDetails?.trim() };
+}
+
+
+/** What a guest's link opens and changes: one limit for both, per client. */
+const guestLinkLimit = rateLimit(30, 10 * 60_000);
+
+/**
+ * A guest's link (`/rsvp#<token>`): `{ token }` reads her answer, the event and, while she is Going or Maybe, the
+ * call's details; `{ token, status }` changes her answer through the owner endpoint, as an admin's does, which uses
+ * the link (every link she holds for the event goes) and emails her a fresh one. Going is refused when the event has no
+ * room for her and her guests, as Cal refuses it on the event's page.
+ */
+export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
+  return respondCal(async () => {
+    if (!guestLinkLimit(clientIp(request.headers))) throw limited();
+    const input = await readJson(request);
+    const link = guestLink(db, isObject(input) ? input.token : undefined);
+    if (!link) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
+    const uid = link.event_uid;
+    const business = link.business ?? undefined;
+    // The link is her standing: a members-only event an admin added her to opens too, a draft never does.
+    if (draftUids(db).has(uid)) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
+    takenHere(db, uid);
+    const acc = account(business);
+    const [event, rsvps] = await Promise.all([
+      call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }),
+      call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` }),
+    ]);
+    const mine = rsvps.find((r) => r.email.trim().toLowerCase() === link.email);
+    // Moved later, its links last until the new end (`extendGuestLinks`); over, it opens nothing, call details least of all.
+    if (isPast(event)) throw new CalError("This event has ended.", 410, "ENDED");
+    const status = isObject(input) ? input.status : undefined;
+    if (status === undefined) {
+      const coming = !!mine && mine.status !== "NOT_GOING" && event.status === "SCHEDULED";
+      return {
+        event: toPublicEvent(event, acc.name, outsideRsvps(db).get(uid), false, eventPlaces(db).get(uid)), business: link.business,
+        membersOnly: membersOnlyUids(db).has(uid),
+        rsvp: mine ? { name: mine.name, email: link.email, status: mine.status, plusOnes: mine.plusOnes ?? 0 } : null,
+        joinDetails: coming ? eventPlace(event, eventPlaces(db).get(uid)).joinDetails : null,
+      } satisfies GuestRsvpView;
+    }
+    if (!RSVP_STATUSES.includes(status as RsvpStatus)) throw bad("RSVP");
+    if (event.status !== "SCHEDULED") throw new CalError("This event was cancelled, so its answers can’t change.", 400, "BAD_REQUEST");
+    if (outsideRsvps(db).has(uid)) throw new CalError("RSVPs for this event are taken elsewhere now.", 409, "RSVP_ELSEWHERE");
+    const plusOnes = status === "GOING" ? mine?.plusOnes ?? 0 : 0;
+    const seats = (mine?.status === "GOING" ? 1 + (mine.plusOnes ?? 0) : 0);
+    if (status === "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft + seats < 1 + plusOnes) {
+      throw new CalError("This event is full.", 409, "EVENT_FULL");
+    }
+    // Taken before Cal is asked, so two tabs can't both change it; given back when Cal refuses, so she can try again.
+    const taken = useGuestLink(db, link);
+    if (!taken) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
+    const name = mine?.name ?? link.email;
+    try {
+      // plusOnes always: left out, Cal keeps the guests a Going had when she changes to Maybe or Can't go.
+      await call(acc, "community-events", {
+        path: `/${encodeURIComponent(uid)}/rsvps`,
+        body: { name, email: link.email, status, plusOnes, ...(mine?.note ? { note: mine.note } : {}) },
+      });
+    } catch (error) {
+      releaseGuestLink(db, link, taken);
+      throw error;
+    }
+    invalidate(acc);
+    if (status === "GOING") leaveWaitlist(db, uid, link.email);
+    if (status === "NOT_GOING") withdrawn(db, uid, link.email);
+    await alertOpenSpot(db, acc, uid);
+    const { emailed } = await confirmGuest(db, acc, uid, business, { name, email: link.email, status: status as RsvpStatus });
+    return { status, emailed };
+  });
+}
+
+/**
+ * "Email me my link" (RSVP_EXISTS: this address answered from another browser). Sends her link only to an address
+ * that has an answer on the event, and says the same whatever the address, so it tells nobody who has answered.
+ */
+export function guestLinkAgainRequest(request: Request, uid: string, db: DB): Promise<Response> {
+  return respondCal(async () => {
+    const ip = clientIp(request.headers);
+    if (!rsvpLimit(ip, uidOf(uid))) throw limited();
+    const input = await readJson(request);
+    const email = isObject(input) && typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+    if (!isEmail(email)) throw bad("email");
+    openToVisitors(db, uid);
+    const business = businessOf(input);
+    const acc = account(business);
+    const rsvps = await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uidOf(uid))}/rsvps` });
+    const mine = rsvps.find((r) => r.email.trim().toLowerCase() === email);
+    // Not awaited: an address with an answer gets its answer as fast as one without, so the timing tells nothing either.
+    if (mine) void confirmGuest(db, acc, uidOf(uid), business, { name: mine.name, email, status: mine.status }).catch(() => undefined);
+    return { sent: true };
   });
 }
 
@@ -868,7 +1540,7 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
 export function waitlistRequest(db: DB, request: Request, uid: string): Promise<Response> {
   return respondCal(async () => {
     const ip = clientIp(request.headers);
-    if (!rsvpLimit(`${ip}:${uid}`)) throw limited();
+    if (!rsvpLimit(ip, uidOf(uid))) throw limited();
     const input = await readJson(request);
     const { name, email } = checked(checkRsvp(isObject(input) ? { name: input.name, email: input.email, status: "MAYBE" } : {}));
     openToVisitors(db, uid);
@@ -899,14 +1571,14 @@ export async function createBooking(input: unknown, business?: string): Promise<
   }
   const allNotes = [notes, ...numbers].filter(Boolean).join("\n");
   const useGuests = guests.length > 0 && toPublicEventType(type).guestsAllowed;
-  const booking = await call<RawBooking>(acc, "bookings", {
+  const booking = await slotTaken(acc, call<RawBooking>(acc, "bookings", {
     body: {
       eventTypeId, start, attendee: { name, email, timeZone },
       ...(useGuests ? { guests } : {}),
       bookingFieldsResponses: { ...answers, ...(allNotes ? { notes: allNotes } : {}) },
     },
-  });
-  invalidate(acc);
+  }));
+  invalidate(acc, true);
   return { uid: booking.uid, seatUid: booking.seatUid ?? null };
 }
 
@@ -929,7 +1601,7 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
   const unchanged = { uid: booking.uid, seatUid };
   if (input.action === "cancel") {
     await call(acc, "bookings", { path: `${path}/cancel`, body: { cancellationReason: reason || "Cancelled by the attendee", ...(seatUid ? { seatUid } : {}) } });
-    invalidate(acc);
+    invalidate(acc, true);
     return unchanged;
   }
   if (input.action === "reschedule") {
@@ -938,8 +1610,8 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
     const body = seatUid
       ? { start: new Date(start).toISOString(), seatUid }
       : { start: new Date(start).toISOString(), ...(reason ? { reschedulingReason: reason } : {}) };
-    const moved = await call<RawBooking>(acc, "bookings", { path: `${path}/reschedule`, body });
-    invalidate(acc);
+    const moved = await slotTaken(acc, call<RawBooking>(acc, "bookings", { path: `${path}/reschedule`, body }));
+    invalidate(acc, true);
     return { uid: moved.uid, seatUid: moved.seatUid ?? seatUid };
   }
   if (input.action === "guests") {
@@ -948,8 +1620,21 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
     if (!emails.length || emails.length > MAX_GUESTS || emails.some((e) => !isEmail(e))) {
       throw new CalError(`Add between 1 and ${MAX_GUESTS} valid guest emails.`, 400, "BAD_REQUEST");
     }
-    await call(acc, "bookings", { path: `${path}/guests`, body: { guests: emails.map((email) => ({ email })) } });
-    return unchanged;
+    // Cal emails each guest, so a booking holds MAX_GUESTS in all, however many times guests are added (audit A-19).
+    // One addition at a time per booking, each counting the guests Cal has now.
+    return oneAtATime(`${acc.name ?? ""}:${booking.uid}`, async () => {
+      const now = await call<RawBooking>(acc, "bookings", { path });
+      const had = new Set((now.guests ?? []).map((g) => guestKey(String(g))));
+      const fresh = [...new Map(emails.map((g) => [guestKey(g), g])).entries()].filter(([key]) => !had.has(key)).map(([, g]) => g);
+      if (!fresh.length) return unchanged;
+      if (had.size + fresh.length > MAX_GUESTS) {
+        const room = Math.max(0, MAX_GUESTS - had.size);
+        throw new CalError(room ? `This booking has room for ${room} more guest${room === 1 ? "" : "s"}.` : `This booking already has ${MAX_GUESTS} guests.`, 400, "BAD_REQUEST");
+      }
+      await call(acc, "bookings", { path: `${path}/guests`, body: { guests: fresh.map((email) => ({ email })) } });
+      invalidate(acc, true);
+      return unchanged;
+    });
   }
   throw bad("request");
 }
@@ -960,4 +1645,101 @@ export function manageRequest(request: Request, uid: string): Promise<Response> 
     const input = await readJson(request);
     return manageBooking(uid, input, businessOf(input));
   });
+}
+
+// ---- Erasing a person from Cal, and old waitlists (audit A-22, task E-18; owner's answer to question 36) ----
+
+/** Every account the site reads: each named business, or the one Cal account. Nothing when Cal isn't set up. */
+function everyAccount(): Account[] {
+  if (!process.env.CAL_API_KEY && !process.env.CAL_ACCOUNTS) return [];
+  const names = businesses();
+  return names.length ? names.map((name) => account(name)) : [account()];
+}
+
+/**
+ * Her answers to upcoming events, on every calendar, become "can't go" with no guests, through the owner endpoint, so
+ * no host counts on her and no event mail goes to her. Cal has no way to delete an answer: its row (her name, address
+ * and note) stays in Cal, as the account page says. A spot she frees tells the admins, as any withdrawal does. Every
+ * calendar is read in full before anything is written, so a calendar that can't be read, or a list cut short at
+ * MAX_PAGES, throws with nothing changed. Cal has no transaction: a write that fails after others landed throws too,
+ * and the answers already changed stay "can't go" (she asked to leave); her next try skips them and finishes the rest.
+ * The count is how many answers changed.
+ */
+export async function eraseFromCal(db: DB, email: string): Promise<number> {
+  const address = email.trim().toLowerCase();
+  const todo: { acc: Account; uid: string; hers: OwnerRsvp }[] = [];
+  for (const acc of everyAccount()) {
+    const upcoming = await period(acc, "upcoming");
+    if (truncated.has(upcoming)) throw unavailable();
+    for (const event of upcoming) {
+      if (event.status !== "SCHEDULED" || isPast(event)) continue;
+      const rsvps = await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(event.uid)}/rsvps` });
+      const hers = rsvps.find((r) => r.email.trim().toLowerCase() === address);
+      if (hers && hers.status !== "NOT_GOING") todo.push({ acc, uid: event.uid, hers });
+    }
+  }
+  for (const { acc, uid, hers } of todo) {
+    await call(acc, "community-events", {
+      path: `/${encodeURIComponent(uid)}/rsvps`,
+      body: { name: hers.name, email: hers.email, status: "NOT_GOING", plusOnes: 0 },
+    });
+    invalidate(acc);
+    await alertOpenSpot(db, acc, uid).catch(() => undefined);
+  }
+  return todo.length;
+}
+
+/** How long a waitlist is kept after its event ends (owner's answer to question 36). */
+export const WAITLIST_KEEP_DAYS = 30;
+const DAY_MS = 24 * 60 * 60_000;
+
+/**
+ * Deletes the waitlists of events that ended more than WAITLIST_KEEP_DAYS ago, or that no calendar has any more. The
+ * rows keep no event date, so each candidate event is read from Cal; only rows older than the limit can be candidates
+ * (a row is made before its event ends). An event no calendar can be read for is left until the next run; one every
+ * calendar answers "not found" for is gone. Returns how many rows went, recorded (the count only) in audit_log.
+ */
+export async function purgeOldWaitlists(db: DB, now = Date.now()): Promise<number> {
+  const cutoff = now - WAITLIST_KEEP_DAYS * DAY_MS;
+  const uids = (db.prepare("select distinct event_uid from event_waitlist where julianday(created_at) < julianday(?)")
+    .all(new Date(cutoff).toISOString()) as { event_uid: string }[]).map((r) => r.event_uid);
+  const accounts = everyAccount();
+  if (!uids.length || !accounts.length) return 0;
+  const done: string[] = [];
+  for (const uid of uids) {
+    let ended: boolean | null = true;
+    for (const acc of accounts) {
+      try {
+        const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
+        ended = Date.parse(event.endTime) < cutoff;
+        break;
+      } catch (error) {
+        if (!(error instanceof CalError && error.status === 404)) {
+          ended = null;
+          break;
+        }
+      }
+    }
+    if (ended) done.push(uid);
+  }
+  if (!done.length) return 0;
+  return tx(db, () => {
+    let removed = 0;
+    for (const uid of done) removed += Number(db.prepare("delete from event_waitlist where event_uid = ?").run(uid).changes);
+    if (removed) logAudit(db, { actor: null, kind: "waitlist.purged", detail: { rows: removed, events: done.length } });
+    return removed;
+  });
+}
+
+let purgeTimer: ReturnType<typeof setInterval> | null = null;
+
+/** Runs the waitlist purge a minute after start and then daily (src/server.ts); never keeps the process alive. */
+export function startWaitlistPurge(db: DB): void {
+  if (purgeTimer) return;
+  const run = () => {
+    purgeOldWaitlists(db).catch((error: unknown) => console.error("[waitlist-purge] failed:", (error as Error | null)?.name ?? "error"));
+  };
+  purgeTimer = setInterval(run, DAY_MS);
+  purgeTimer.unref();
+  setTimeout(run, 60_000).unref();
 }

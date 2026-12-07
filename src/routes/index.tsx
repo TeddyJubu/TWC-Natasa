@@ -1,6 +1,6 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { calEventsQuery } from "@/features/cal/queries";
+import { calProgramQuery } from "@/features/cal/queries";
 import type { CalEvent } from "@/features/cal/types";
 import { rosterQuery } from "@/features/roster/queries";
 import { stripMembers } from "@/app/canvas/strip";
@@ -14,11 +14,12 @@ import { Bands } from "@/app/canvas/Bands";
 // The weekly letter at #letter; the canvas's partner card beside it waits until there is a partner to show.
 import { Letter } from "@/app/canvas/Letter";
 import { jsonLdScript, organizationLd, parseSiteUrl } from "@/app/seo";
+import { siteUrl } from "@/app/site-url";
 
 export const Route = createFileRoute("/")({
   head: () => {
-    // Absolute URLs only: without a valid VITE_SITE_URL there is no structured data at all.
-    const site = parseSiteUrl(import.meta.env.VITE_SITE_URL as string | undefined);
+    // Absolute URLs only: without a valid APP_URL there is no structured data at all.
+    const site = parseSiteUrl(siteUrl());
     const scripts = site
       ? [jsonLdScript({
           "@context": "https://schema.org",
@@ -27,9 +28,9 @@ export const Route = createFileRoute("/")({
       : [];
     return {
       meta: [
-        { title: "The Women’s Collective — North Brooklyn and Queens" },
-        { name: "description", content: "A community for women building businesses, careers, creative work, and real relationships close to home in North Brooklyn and Queens." },
-        { property: "og:title", content: "The Women’s Collective — North Brooklyn and Queens" },
+        { title: "The Women’s Collective — Brooklyn, Queens and Manhattan" },
+        { name: "description", content: "A community for women building businesses, careers, creative work, and real relationships close to home in Brooklyn, Queens and Manhattan." },
+        { property: "og:title", content: "The Women’s Collective — Brooklyn, Queens and Manhattan" },
         { property: "og:description", content: "Find your people, share what you do, and help someone else shine." },
         { property: "og:type", content: "website" },
         { name: "twitter:card", content: "summary_large_image" },
@@ -137,7 +138,7 @@ function ProgramEvent({ event, under }: { event: CalEvent; under: string }) {
 
 function Program() {
   // The public calendar the events page reads, in the browser only: the home page has no loader.
-  const { data, isPending } = useQuery(calEventsQuery({ tab: "upcoming", take: 5 }));
+  const { data, isPending } = useQuery(calProgramQuery());
   const events = data?.events ?? [];
   // Nothing while it loads; with no dates, one line under the tiles instead of an empty section.
   if (isPending) return null;

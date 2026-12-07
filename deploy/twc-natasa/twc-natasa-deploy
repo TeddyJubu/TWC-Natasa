@@ -1,19 +1,46 @@
 #!/usr/bin/env bash
-# Deploys GitHub main to /opt/twc-natasa: runs every 5 min (twc-natasa-deploy.timer).
-# Gate: frozen install -> typecheck -> tests -> build. A failing gate leaves the running site alone.
+# Deploys GitHub main as a release: runs every 5 min (twc-natasa-deploy.timer).
+# The checkout /opt/twc-natasa is fetched and fast-forwarded; the commit is cloned into its own folder,
+# /opt/twc-natasa-releases/<sha>, and the gate runs there as the build user (twc-build, which can read neither app.env
+# nor the data): frozen install -> typecheck -> lint -> tests -> build. Then the folder is root's again.
+# A failing gate leaves the running site alone. Install and build get a second try after a pause (a registry hiccup or a killed worker
+# is not the commit's fault). Then: a database snapshot, the new release's migrations rehearsed on a copy of it, the
+# serving release's recent assets copied in (an open tab still loads its chunks), the `current` link switched, one
+# restart, and a smoke (health, the /join page with its nonce and one asset, the contact form's post). A failed smoke
+# switches the link back to the last release that passed one (good-releases) and restarts it.
 # A failed deploy emails the admins the commit and the failing step (twc-natasa-alert), once per commit.
+#
+# The TWC_* settings exist for the tests (src/app/deploy-scripts.test.ts), which point every path into a scratch
+# folder and put fake git, bun, node, systemctl and curl on TWC_PATH. The timer's unit sets none of them.
 set -Eeuo pipefail
-export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH=${TWC_PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
 
-readonly REPO=/opt/twc-natasa BRANCH=main
-readonly STATE_DIR=/var/lib/twc-natasa-deploy
+readonly REPO=${TWC_REPO:-/opt/twc-natasa} BRANCH=main
+readonly STATE_DIR=${TWC_STATE_DIR:-/var/lib/twc-natasa-deploy}
 readonly DEPLOYED_SHA_FILE="$STATE_DIR/deployed-sha" FAILED_SHA_FILE="$STATE_DIR/failed-sha"
-readonly DB=/var/lib/twc-natasa/data/twc.db BACKUPS=/var/backups/twc-natasa
-readonly HEALTH_URL=http://172.18.0.1:8788/healthz
+# Every release that passed its smoke, newest last: the only ones the deploy ever switches back to.
+readonly GOOD="$STATE_DIR/good-releases"
+readonly DB=${TWC_DB:-/var/lib/twc-natasa/data/twc.db} BACKUPS=${TWC_BACKUPS:-/var/backups/twc-natasa}
+readonly RELEASES=${TWC_RELEASES:-/opt/twc-natasa-releases}
+readonly APP=${TWC_APP_URL:-http://172.18.0.1:8788}
+readonly LOCK_DIR=${TWC_LOCK_DIR:-/run/lock} ALERT=${TWC_ALERT:-/usr/local/sbin/twc-natasa-alert}
+readonly RETRY_PAUSE=${TWC_RETRY_PAUSE:-30}
+# The previous release's assets are copied into the new one while they are younger than this (minutes), and always
+# the ones it built itself.
+readonly KEEP_ASSETS_MIN=${TWC_KEEP_ASSETS_MIN:-1440}
+# The gate's user (README "The build user"): in no group of the app's, so the code a commit brings (package scripts,
+# tests, the build) runs without app.env, the data or root. Its home holds its own package cache.
+readonly BUILD_USER=${TWC_BUILD_USER:-twc-build} BUILD_HOME=${TWC_BUILD_HOME:-/var/lib/twc-natasa-build}
+# The app's own user (twc-natasa.service's User=): the migration rehearsal runs the release's code as it, never as root.
+readonly APP_USER=${TWC_APP_USER:-www-data} REHEARSAL_DIR="$STATE_DIR/rehearsal"
+# Eve (README "Eve"): its Node, the eve/ tree it was last built from, and how long it must stay up after a restart.
+readonly EVE_NODE=${TWC_EVE_NODE:-/opt/node-24/bin/node} EVE_BUILT="$STATE_DIR/eve-built-tree"
+readonly EVE_SETTLE=${TWC_EVE_SETTLE:-10} EVE_UNIT=${TWC_EVE_UNIT:-/etc/systemd/system/twc-eve.service}
+readonly EVE_URL=${TWC_EVE_URL:-http://127.0.0.1:8790}
 
 umask 027
 mkdir -p "$STATE_DIR"
-exec 9>/run/lock/twc-natasa-deploy.lock
+exec 9>"$LOCK_DIR/twc-natasa-deploy.lock"
 flock -n 9 || { echo "another deployment is running"; exit 0; }
 cd "$REPO"
 
@@ -22,7 +49,7 @@ cd "$REPO"
 alert_once() {
   local marker="$STATE_DIR/$1" subject=$2 body=$3
   [[ -e $marker ]] && return 0
-  if /usr/local/sbin/twc-natasa-alert "$subject" <<< "$body"; then
+  if "$ALERT" "$subject" <<< "$body"; then
     touch "$marker"
   else
     echo "the alert email did not go out; trying again next run" >&2
@@ -53,16 +80,30 @@ deployed_sha="$(sed -n 1p "$DEPLOYED_SHA_FILE" 2>/dev/null || true)"
 # ponytail: a broken commit is tried once, not every 5 minutes; the next push retries.
 [[ "$(sed -n 1p "$FAILED_SHA_FILE" 2>/dev/null || true)" == "$remote_sha" ]] && { echo "skipping failed $remote_sha"; exit 0; }
 # One heavy job at a time on this small VPS (README: "Adding a project to the VPS").
-exec 8>/run/lock/vps-heavy.lock; flock -w 900 8 || { echo "VPS busy, trying again next run"; exit 0; }
+exec 8>"$LOCK_DIR/vps-heavy.lock"; flock -w 900 8 || { echo "VPS busy, trying again next run"; exit 0; }
 
-restarted=
+restarted= rolled_back= previous= release=
 # Marks the commit failed and emails the admins; an email that doesn't go out is logged and never hides the failure.
 fail() {
   local site="The running site was not touched: it still serves the last good deploy."
-  [[ -n $restarted ]] && site="twc-natasa.service was restarted on this commit, so the site may be down: README \"Rollback\"."
+  if [[ -n $rolled_back ]]; then
+    site="The site was switched back to the last release that passed its smoke, ${previous##*/}, and restarted; it
+answers again. The database stays as this commit's migrations left it (that release runs on it: migrations only add).
+This commit's release is kept in ${release%/*} until the next good deploy.
+The snapshot taken just before is in $BACKUPS (pre-deploy-*-${remote_sha:0:7}.db)."
+  elif [[ -n $restarted ]]; then
+    site="twc-natasa.service was restarted on this commit and could not be brought back on an earlier release, so the
+site may be down: README \"Rollback\"."
+  fi
   echo "$remote_sha" > "$FAILED_SHA_FILE"
   echo "deploy of $remote_sha FAILED at: $1" >&2
-  /usr/local/sbin/twc-natasa-alert "Deploy of ${remote_sha:0:7} failed: $1" <<EOF || echo "the failure email did not go out" >&2
+  # The copy of the live database is not kept, nor a release that never ran (a failed gate or rehearsal). One that
+  # ran stays until the next good deploy prunes it, so it can still be started by hand.
+  rm -rf "$REHEARSAL_DIR"
+  if [[ -n $release && -z $restarted ]]; then
+    rm -rf "$release"; git -C "$REPO" worktree prune || true
+  fi
+  "$ALERT" "Deploy of ${remote_sha:0:7} failed: $1" <<EOF || echo "the failure email did not go out" >&2
 The deploy of commit $remote_sha failed on $(hostname).
 https://github.com/teddyjubu/twc-natasa/commit/$remote_sha
 
@@ -74,31 +115,316 @@ What happened: journalctl -u twc-natasa-deploy -n 200
 This commit isn't tried again; the next push to main is.
 EOF
 }
-trap 'fail "$BASH_COMMAND"' ERR
-git merge --ff-only "origin/$BRANCH"
-bun install --frozen-lockfile
-bun run typecheck
-bun run test
-bun run build
-# The app runs as www-data: it reads everything, writes nothing here. Two commands, so either failing stops the deploy.
-chgrp -R www-data .
-chmod -R g+rX,o-rwx .
+# The failing step is the command that failed, or the step a function names for itself.
+step=
+trap 'fail "${step:-$BASH_COMMAND}"' ERR
+# Runs a command as the build user, with only its own PATH, home and cache in the environment.
+# Its failure is reported under the step's own name: set by twice, or around the call.
+as_builder() { runuser -u "$BUILD_USER" -- env -i PATH="$PATH" HOME="$BUILD_HOME" XDG_CACHE_HOME="$BUILD_HOME/.cache" "$@"; }
+# Runs a step, and once more after a pause if it fails. Typecheck and tests are not run through this: their answer
+# is about the commit, and a second run would only hide a flaky test.
+twice() {
+  local what="$*"; what=${what#as_builder }
+  "$@" && return 0
+  echo "'$what' failed; trying once more in ${RETRY_PAUSE}s" >&2
+  sleep "$RETRY_PAUSE"
+  step="$what (tried twice)"
+  "$@" || return 1
+  step=
+}
+# The app's reader is www-data: it reads everything, writes nothing here. Two commands, so either failing stops it.
+# The second argument names another group, for the checkout's eve/ (below).
+readable() { chgrp -R "${2:-www-data}" "$1"; chmod -R g+rX,o-rwx "$1"; }
 
-# Migrations run when the server starts, so snapshot the database first (keep the newest 20).
-if [[ -f "$DB" ]]; then
-  sqlite3 "$DB" ".backup '$BACKUPS/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ)-${remote_sha:0:7}.db'"
-  ls -1t "$BACKUPS"/pre-deploy-*.db | tail -n +21 | xargs -r rm --
+# The switch: a new link renamed over the old one, so `current` is never missing. The rename must not follow the old
+# link into its folder: GNU mv's -T on the server, BSD mv's -h where the tests run on a Mac.
+switch() {
+  ln -sfn "$1" "$RELEASES/current.new"
+  if mv --version >/dev/null 2>&1; then mv -T "$RELEASES/current.new" "$RELEASES/current"; else mv -h "$RELEASES/current.new" "$RELEASES/current"; fi
+}
+# Health, then a page the PIN leaves open with its nonce and one of its assets, then a post through the whole write
+# path (door, body limit, PIN gate, CSRF, size, rate limit): the contact form with its honeypot filled, which answers
+# as if sent and stores and sends nothing.
+# Run as "$(smoke)": a subshell, which would otherwise inherit the ERR trap and report a failed check as the deploy's.
+smoke() {
+  trap - ERR
+  local i page asset deadline=$((SECONDS + 30))
+  # 30 s by the clock, and never more than 30 tries.
+  for i in $(seq 1 30); do
+    [[ "$(curl --max-time 2 -s -o /dev/null -w '%{http_code}' "$APP/healthz" || true)" == 200 ]] && break
+    [[ $i == 30 || $SECONDS -ge $deadline ]] && { echo "GET /healthz did not answer 200 within 30 s"; return 1; }
+    sleep 1
+  done
+  page="$(curl --max-time 10 -sf "$APP/join")" || { echo "GET /join did not answer 200"; return 1; }
+  [[ $page == *' nonce="'* ]] || { echo "GET /join has no nonce"; return 1; }
+  asset="$(grep -o '/assets/[^"]*\.js' <<< "$page" | head -n 1 || true)"
+  [[ -n $asset ]] || { echo "GET /join names no asset"; return 1; }
+  [[ "$(curl --max-time 10 -s -o /dev/null -w '%{http_code}' "$APP$asset" || true)" == 200 ]] || { echo "GET $asset did not answer 200"; return 1; }
+  [[ "$(curl --max-time 10 -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' \
+    -H 'sec-fetch-site: same-origin' -H 'cf-connecting-ip: 127.0.0.1' --data '{"honeypot":"deploy-smoke"}' \
+    "$APP/api/contact" || true)" == 204 ]] || { echo "POST /api/contact did not answer 204"; return 1; }
+}
+
+# After a failed smoke, with the ERR trap off: back to $previous, if there is one. Each step is guarded, so whatever
+# happens here the commit is still marked failed and the email goes out (fail). A crash loop may have used up the
+# unit's start limit (50-alert.conf), which would refuse the restart: reset it first.
+switch_back() {
+  [[ -n $previous ]] || return 0
+  if switch "$previous"; then
+    systemctl reset-failed twc-natasa.service || true
+    systemctl restart twc-natasa.service || true
+    if back="$(smoke)"; then rolled_back=1; else echo "the previous release failed its smoke too: $back" >&2; fi
+  else
+    echo "switching the link back to $previous failed" >&2
+  fi
+}
+
+# Whether the first argument is one of the others. Never `printf | grep -q` here: grep -q exits at its first match, the
+# printf still writing gets SIGPIPE, and under pipefail the pipeline fails, which read as "not named" and removed the
+# release the site was serving.
+named() {
+  local want=$1 name
+  shift
+  for name in "$@"; do [[ $name == "$want" ]] && return 0; done
+  return 1
+}
+# The newest release that passed its smoke and is still on disk, other than the folders named; empty if none.
+good_except() {
+  local sha
+  [[ -s $GOOD ]] || return 0
+  while read -r sha; do
+    if [[ -d $RELEASES/$sha ]] && ! named "$RELEASES/$sha" "$@"; then echo "$RELEASES/$sha"; return 0; fi
+  done < <(awk '{ line[NR] = $0 } END { for (i = NR; i > 0; i--) print line[i] }' "$GOOD")
+  return 0
+}
+# Where a failed smoke goes back to: the release that was serving, when it once passed its own smoke (also after a
+# switch by hand), else the newest one that did.
+rollback_target() {
+  local serving
+  serving="$(readlink "$RELEASES/current" || true)"
+  if [[ -n $serving && $serving != "$release" && -s $GOOD ]] && grep -qxF "${serving##*/}" "$GOOD"; then echo "$serving"; return 0; fi
+  good_except "$release"
+}
+# Removes every release folder but the ones named (the running one is always among them).
+keep_only() {
+  local old
+  for old in "$RELEASES"/*; do
+    if [[ ${old##*/} =~ ^[0-9a-f]{40}$ && ! -L $old ]] && ! named "$old" "$@"; then rm -rf "$old"; fi
+  done
+  git -C "$REPO" worktree prune || true
+}
+# The smoke passed: record the release as good and deployed, and keep only it and the last good one before it.
+passed() {
+  touch "$GOOD"
+  { grep -vxF "$remote_sha" "$GOOD" | tail -n 9 || true; echo "$remote_sha"; } > "$GOOD.new"; mv "$GOOD.new" "$GOOD"
+  echo "$remote_sha" > "$DEPLOYED_SHA_FILE"; echo "deployed $remote_sha"
+  keep_only "$release" "$previous"
+}
+# Eve runs from the checkout's eve/ under its own unit. After the app's release has passed its smoke, a commit whose
+# eve/ differs from the tree Eve was last built from rebuilds it there and restarts it; one that leaves eve/ alone
+# leaves Eve running, and a server without Eve's unit is left alone. A failed rebuild or an Eve that doesn't stay up
+# emails the admins and leaves the app's deploy standing (Eve is not the site); the next commit tries again.
+eve_update() {
+  # Installed and enabled: an Eve someone turned off (systemctl disable --now) stays off.
+  [[ -e $EVE_UNIT ]] && systemctl is-enabled --quiet twc-eve.service || return 0
+  local tree built eve_step=
+  tree="$(git -C "$REPO" rev-parse "$remote_sha:eve" || true)"
+  if [[ -z $tree ]]; then echo "can't read eve/ at $remote_sha: Eve left as it is" >&2; return 0; fi
+  built="$(sed -n 1p "$EVE_BUILT" 2>/dev/null || true)"
+  if [[ $tree == "$built" ]]; then echo "eve/ unchanged: Eve left running"; return 0; fi
+  echo "eve/ changed: rebuilding Eve"
+  local want_eve have_eve
+  want_eve="$(git -C "$REPO" show "$remote_sha:eve/.node-version" 2>/dev/null | tr -d '[:space:]' || true)"
+  have_eve="$("$EVE_NODE" --version || true)"
+  echo "Eve's node: $have_eve (pinned ${want_eve:+v}${want_eve:-nothing})"
+  if eve_step="Eve's node $have_eve, not eve/.node-version's v$want_eve" && [[ -z $want_eve || $have_eve == "v$want_eve" ]] \
+    && eve_step="bun install in eve/" && (cd "$REPO/eve" && bun install --frozen-lockfile --backend=copyfile) \
+    && eve_step="eve build" && (cd "$REPO/eve" && EVE_TELEMETRY_DISABLED=1 "$EVE_NODE" node_modules/.bin/eve build) \
+    && eve_step="eve/ permissions" && eve_readable \
+    && eve_step="restart twc-eve.service" && systemctl restart twc-eve.service \
+    && eve_step="Eve answering on $EVE_URL" && eve_answers \
+    && eve_step="twc-eve.service staying up" && sleep "$EVE_SETTLE" && systemctl is-active --quiet twc-eve.service; then
+    echo "$tree" > "$EVE_BUILT"; echo "Eve rebuilt and restarted"
+    return 0
+  fi
+  # Its files may already be the new ones: forget the built tree, so whatever commit comes next rebuilds it, even one
+  # that goes back to the tree it was built from.
+  rm -f "$EVE_BUILT"
+  echo "Eve was not updated: $eve_step failed" >&2
+  "$ALERT" "Eve not updated with ${remote_sha:0:7}: $eve_step failed" <<EOF || echo "the Eve email did not go out" >&2
+The deploy of commit $remote_sha on $(hostname) passed, and the site runs it. Its change to eve/ did not reach Eve:
+$eve_step failed. Eve may still run its previous build, or may be down (systemctl status twc-eve.service).
+
+What happened: journalctl -u twc-natasa-deploy -n 200
+By hand: README "Eve", the build, then systemctl restart twc-eve.service. The next commit tries again.
+EOF
+}
+# Every command must work: in an && chain, readable's own `;` would hide a failed chgrp. eve/.eve is the one folder
+# Eve writes (its unit's ReadWritePaths: conversations and the build's records); the build, run as root, adds to it, so
+# it goes back to Eve's own user when there is one, as README "Eve" step 5 leaves it.
+eve_readable() {
+  local group=www-data
+  if getent group twc-eve > /dev/null; then group=twc-eve; fi
+  chgrp -R "$group" "$REPO/eve" && chmod -R g+rX,o-rwx "$REPO/eve" || return 1
+  if getent passwd twc-eve > /dev/null; then
+    mkdir -p "$REPO/eve/.eve" && chown -R twc-eve:twc-eve "$REPO/eve/.eve" || return 1
+  fi
+}
+# Any HTTP answer within 30 s means Eve is listening (systemd calls a Type=simple unit active as soon as it starts).
+eve_answers() {
+  local i
+  for i in $(seq 1 15); do
+    [[ "$(curl --max-time 2 -s -o /dev/null -w '%{http_code}' "$EVE_URL/" || true)" =~ ^[1-5][0-9][0-9]$ ]] && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# The checkout stays on main for the hand-run scripts and Eve, which run from it (README).
+git merge --ff-only "origin/$BRANCH"
+# Once Eve has its own user (README "Eve"), the checkout's eve/ is its group's, and the checkout lets others through
+# (751) without listing or reading anything else in it: Eve's user is in no group of the app's, so it reads neither
+# app.env nor the data folder. Each part keeps its group and mode, never taken away and given back, so a running Eve
+# never loses its files mid-deploy. Before that group exists, eve/ is www-data's like the rest.
+if getent group twc-eve > /dev/null; then
+  for entry in "$REPO"/* "$REPO"/.[!.]*; do
+    if [[ -e "$entry" && "$entry" != "$REPO/eve" ]]; then readable "$entry"; fi
+  done
+  readable "$REPO/eve" twc-eve
+  chgrp www-data "$REPO"; chmod 751 "$REPO"
+else
+  readable "$REPO"
 fi
 
+# The release: a clone of the checkout at the commit (the tests read the commit's file list through git; a clone of its
+# own, since the build user can't read the checkout's .git), with nothing left over from an older build, gated where it
+# will run. A release that fails is removed (fail, above).
+# 751: the build user passes through to its own release by name, and lists nothing (each release is o-rwx).
+mkdir -p "$RELEASES"; chgrp www-data "$RELEASES"; chmod 751 "$RELEASES"
+release="$RELEASES/$remote_sha"
+# Already linked (the deployed-sha file was lost, or a first release failed its smoke and failed-sha was cleared):
+# never rebuild the folder the site runs from; restart it and smoke it, and record it only when it passes.
+if [[ "$(readlink "$RELEASES/current" || true)" == "$release" ]]; then
+  echo "$remote_sha is already the current release: restarting and smoking it"
+  restarted=1
+  systemctl reset-failed twc-natasa.service || true
+  systemctl restart twc-natasa.service
+  previous="$(rollback_target)"
+  if problem="$(smoke)"; then passed; eve_update; exit 0; fi
+  trap - ERR
+  echo "smoke failed: $problem" >&2
+  switch_back
+  fail "smoke ($problem)"
+  exit 1
+fi
+# Room for the build: the running release and one good release besides it stay, for a switch back by hand even if
+# this build fails its gate (a failed release kept for a start by hand goes now), and nothing of an older attempt at
+# this commit.
+serving="$(readlink "$RELEASES/current" || true)"
+keep_only "$serving" "$(good_except "$serving" "$release")"
+previous="$(rollback_target)"
+rm -rf "$release"; git worktree prune
+step="the build user $BUILD_USER (README \"The build user\")"
+# It exists and is in its own group only: a group of the app's (www-data, twc-eve) would open app.env or the data to it.
+[[ "$(id -nG "$BUILD_USER")" == "$BUILD_USER" ]] || false
+step=
+# The toolchain the commit pins (README "Toolchain"): the app's Node (.node-version, the node twc-natasa.service starts)
+# and bun (package.json's packageManager). A server that differs builds and runs something the checks never saw. A
+# commit without a pin (a revert of the pins) is built with what the server has, and the line says so.
+pinned() { git -C "$REPO" show "$remote_sha:$1" 2>/dev/null || true; }
+want_node="$(pinned .node-version | tr -d '[:space:]')"
+# packageManager's value, read with the file's line breaks taken out (JSON lets the value start on the next line); a
+# key whose value can't be read, or a manager other than bun, is a pin that differs.
+manifest="$(pinned package.json | tr -d '\n')"
+manager="$(printf '%s' "$manifest" | sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+want_bun="${manager#bun@}"
+if [[ -z $manager && $manifest == *'"packageManager"'* ]]; then want_bun="(unreadable)"; fi
+have_node="$(node --version || true)" have_bun="$(bun --version || true)"
+echo "toolchain: node $have_node (pinned ${want_node:+v}${want_node:-nothing}), bun $have_bun (pinned ${want_bun:-nothing})"
+step="node $have_node, but the commit pins v$want_node (.node-version)"
+[[ -z $want_node || $have_node == "v$want_node" ]] || false
+step="bun $have_bun, but the commit pins $want_bun (package.json packageManager)"
+[[ -z $want_bun || $have_bun == "$want_bun" ]] || false
+step=
+git clone -q --no-hardlinks --no-checkout "$REPO" "$release"
+git -C "$release" checkout -q --detach "$remote_sha"
+# The gate is the build user's: it owns the release while it runs, and nothing else. Its packages are copies, never
+# links into its cache, so handing the folder back to root below changes nothing the next build uses.
+chown -R "$BUILD_USER:$BUILD_USER" "$release"
+cd "$release"
+twice as_builder bun install --frozen-lockfile --backend=copyfile
+step="bun run typecheck"; as_builder bun run typecheck
+step="bun run lint"; as_builder bun run lint
+step="bun run test"; as_builder bun run test
+step=
+twice as_builder bun run build
+cd "$REPO"
+# Root's again before anything reads it, so a later gate (another commit's code) can't change the release the site runs.
+chown -R root:root "$release"
+# The build user had the tree: root writes into it below (the asset list, the carried assets) and gives it the app's
+# group, so it must hold no link of its making. Outside node_modules no symbolic link, and no hard link to a file that
+# has a link outside the release (a link to a file of root's would take its group and modes); chown, chgrp and chmod -R
+# never follow one. Hard links inside it are fine: esbuild's install links its binary to its platform package's.
+step="the gate left a link in the release"
+# Each file with more than one link whose links are not all paths inside the release. A name with a newline is refused
+# on its own (below), so one line here is one path.
+linked_out() {
+  local f ino links inside
+  find "$release" -type f -links +1 | while IFS= read -r f; do
+    ino="$(ls -di "$f" | awk '{print $1}')"
+    links="$(ls -ld "$f" | awk '{print $2}')"
+    inside="$(find "$release" -xdev -inum "$ino" | wc -l)"
+    (( inside >= links )) || echo "$f"
+  done
+}
+odd="$({ find "$release" -name $'*\n*' -print; find "$release" -path "$release/node_modules" -prune -o -type l -print; linked_out; } | head -3)"
+[[ -z $odd ]] || { echo "links the gate left: $odd" >&2; false; }
+step=
+# A new file, never one the gate left at that name (which could be another name for a file of the release).
+rm -f "$release/dist/client/.release-assets"
+ls -1 "$release/dist/client/assets" > "$release/dist/client/.release-assets"
+readable "$release"
+
+# Migrations run when the server starts, so snapshot the database first (keep the newest 20), then run this release's
+# migrations on a copy of the snapshot: a migration that would refuse or fail on the live data stops here, before the
+# switch, with the site untouched.
+if [[ -f "$DB" ]]; then
+  snapshot="$BACKUPS/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ)-${remote_sha:0:7}.db"
+  sqlite3 "$DB" ".backup '$snapshot'"
+  ls -1t "$BACKUPS"/pre-deploy-*.db | tail -n +21 | xargs -r rm --
+  # As the app's user, which runs this release's code anyway, in a folder of its own holding only the copy.
+  rehearsal="$REHEARSAL_DIR/rehearsal.db"
+  rm -rf "$REHEARSAL_DIR"; mkdir -m 700 "$REHEARSAL_DIR"; cp "$snapshot" "$rehearsal"
+  chown -R "$APP_USER:$APP_USER" "$REHEARSAL_DIR"
+  step="migration rehearsal on a copy of the database"
+  runuser -u "$APP_USER" -- env -i PATH="$PATH" node --experimental-strip-types "$release/scripts/migrate-rehearsal.ts" "$rehearsal"
+  step=
+  rm -rf "$REHEARSAL_DIR"
+fi
+
+# An open tab asks for the chunks of the build it loaded, so the serving release's assets come along: the ones it
+# built itself, and the older ones it carried while they are younger than KEEP_ASSETS_MIN. Never over a new file.
+serving="$(readlink "$RELEASES/current" || true)"
+[[ -n $serving && $serving != "$release" && -d $serving/dist/client/assets ]] || serving=
+if [[ -n $serving ]]; then
+  {
+    sed 's|^|./|' "$serving/dist/client/.release-assets" 2>/dev/null || true
+    (cd "$serving/dist/client/assets" && find . -maxdepth 1 -type f -mmin "-$KEEP_ASSETS_MIN")
+  } | sort -u | while read -r f; do
+    if [[ -f $serving/dist/client/assets/$f && ! -e $release/dist/client/assets/$f ]]; then
+      cp -p "$serving/dist/client/assets/$f" "$release/dist/client/assets/$f"
+    fi
+  done
+  readable "$release/dist/client/assets"
+fi
+
+switch "$release"
 restarted=1
 systemctl restart twc-natasa.service
-for _ in $(seq 1 30); do
-  if [[ "$(curl --max-time 5 -s -o /dev/null -w '%{http_code}' "$HEALTH_URL" || true)" == 200 ]]; then
-    echo "$remote_sha" > "$DEPLOYED_SHA_FILE"; echo "deployed $remote_sha"; exit 0
-  fi
-  sleep 1
-done
+if problem="$(smoke)"; then passed; eve_update; exit 0; fi
 trap - ERR
+echo "smoke failed: $problem" >&2
 systemctl --no-pager --full status twc-natasa.service >&2 || true
-fail "health check (GET /healthz did not answer 200 within 30 s)"
+switch_back
+fail "smoke ($problem)"
 exit 1

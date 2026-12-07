@@ -5,22 +5,24 @@
 import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { cn } from "@/index";
+import { cn, SelectControl } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
 import { EmptySlot, InlineError } from "@/app/layout/app-ui";
 import { fieldClass, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { AirShell } from "@/features/account/AirShell";
 import { matchesSearch } from "@/features/admin/format";
-import { CONSTELLATIONS, DirectoryMap, type ConId } from "@/features/directory/DirectoryMap";
-import { PersonCard, PersonDialog, fromMember, whereOf, type Person } from "@/features/directory/directory-people";
+import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
+import { DirectoryMap } from "@/features/directory/DirectoryMap";
+import { PersonCard, PersonDialog } from "@/features/directory/directory-people";
+import { fromMember, whereOf, type Person } from "@/features/directory/people";
 import { directoryQuery, profileQuery, viewerQuery } from "@/features/members/queries";
 
 export const Route = createFileRoute("/_authenticated/directory")({
   head: () => ({
     meta: [
       { title: "Members — The Women’s Collective" },
-      { name: "description", content: "The member directory: one card for every member across North Brooklyn and Queens." },
+      { name: "description", content: "The member directory: one card for every member across Brooklyn, Queens and Manhattan." },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -49,6 +51,7 @@ function DirectoryPage() {
   const [query, setQuery] = React.useState("");
   const [page, setPage] = React.useState(0);
   const [openKey, setOpenKey] = React.useState<string | null>(null);
+  const conId = React.useId();
 
   const inCon = all.filter((p) => con === "all" || p.con === con);
   const count = (name: string) => inCon.filter((p) => p.hood === name).length;
@@ -64,8 +67,8 @@ function DirectoryPage() {
   const loading = viewer.isPending || (member && list.isPending);
   const failed = viewer.isError || list.isError;
   const lead = member
-    ? `Search ${all.length || "no"} ${all.length === 1 ? "member" : "members"} across North Brooklyn and Queens: a designer in Greenpoint, a bookkeeper in Astoria.`
-    : "The women of the Collective, across North Brooklyn and Queens.";
+    ? `Search ${all.length || "no"} ${all.length === 1 ? "member" : "members"} across Brooklyn, Queens and Manhattan: a designer in Greenpoint, a bookkeeper in Astoria.`
+    : "The women of the Collective, across Brooklyn, Queens and Manhattan.";
 
   return (
     <AppPage trail={false}>
@@ -105,13 +108,13 @@ function DirectoryPage() {
                       <span className="sr-only">Search members</span>
                       <input type="search" value={query} onChange={(e) => filter(() => setQuery(e.target.value))} placeholder="Search by name, business, or specialty" className={fieldClass} autoComplete="off" spellCheck={false} />
                     </label>
-                    <label className="dir-hood">
-                      <span className="dir-hood-l">Neighborhood</span>
-                      <select value={con} onChange={(e) => chooseCon(e.target.value as ConId | "all")} className={cn("dir-select", ring)} aria-label="Constellation">
+                    <div className="dir-hood">
+                      <label htmlFor={conId} className="dir-hood-l">Constellation</label>
+                      <SelectControl id={conId} value={con} onValueChange={(next) => chooseCon(next as ConId | "all")} className={cn("dir-select", ring)}>
                         <option value="all">All five constellations</option>
                         {CONSTELLATIONS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
-                    </label>
+                      </SelectControl>
+                    </div>
                     <div role="group" aria-label="Filter by neighborhood" className="dir-filters">
                       {["All", ...hoods].map((name) => (
                         <button key={name} type="button" aria-pressed={hood === name} onClick={() => filter(() => setHood(name))} className={cn("air-filter", ring)}>

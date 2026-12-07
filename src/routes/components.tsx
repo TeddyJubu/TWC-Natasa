@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import * as K from "@/index";
 import { demoMembers } from "@/showcase/demo-members";
 import { Shell, Specimen } from "@/showcase/Shell";
+import { previewHead, previewOnly } from "@/showcase/preview-only";
 import hero from "@/assets/photography/hero.jpg";
 import p1 from "@/assets/photography/portrait-1.jpg";
 import p2 from "@/assets/photography/portrait-2.jpg";
@@ -13,8 +14,9 @@ import { ApplicationForm } from "@/features/applications/ApplicationForm";
 import { AREAS } from "@/features/applications/schema";
 
 export const Route = createFileRoute("/components")({
-  head: () => ({
-    meta: [
+  beforeLoad: () => previewOnly(),
+  head: () =>
+    previewHead([
       { title: "Components — The Women’s Collective Design System" },
       { name: "robots", content: "noindex" },
       { name: "description", content: "Every Women’s Collective component with its variants and states." },
@@ -22,8 +24,7 @@ export const Route = createFileRoute("/components")({
       { property: "og:description", content: "Hero, badges, tabs, ribbons, timelines, forms and more." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
+    ]),
   component: Components,
 });
 
@@ -86,9 +87,20 @@ const sections: { name: string; render: () => React.ReactNode }[] = [
   { name: "FormProgress", render: () => <Specimen label="items · current"><K.FormProgress className="w-full" current={3} items={["About", "Work", "Community", "Features", "Directory", "Media", "Events", "Contact", "Guidelines", "Signature"]} /></Specimen> },
   { name: "Reveal", render: () => <Specimen label="once · blur"><div className="grid w-full gap-4 md:grid-cols-2"><K.Reveal className="rounded-card bg-mint p-8"><K.Heading size="title">Soft entrance</K.Heading></K.Reveal><K.Reveal blur className="rounded-card bg-lilac p-8"><K.Heading size="title">Blur entrance</K.Heading></K.Reveal></div></Specimen> },
   { name: "Stagger", render: () => <Specimen label="children reveal in sequence"><K.Stagger className="grid w-full gap-3 sm:grid-cols-3">{["Meet", "Learn", "Grow"].map((label) => <div key={label} className="rounded-card bg-surface p-6 font-display text-2xl">{label}</div>)}</K.Stagger></Specimen> },
-  { name: "Application form", render: () => <Specimen label="Complete membership application · conditional questions · confirmation state" className="[&>div:first-child]:p-0"><ApplicationForm area={AREAS[0]!} submit={async () => {}} resettable /></Specimen> },
+  { name: "Application form", render: () => <Specimen label="Complete membership application · conditional questions · submitting switched off" className="[&>div:first-child]:p-0"><SpecimenApplication /></Specimen> },
   { name: "Footer", render: () => <Specimen label="brand · statement · contacts · links"><K.Footer className="w-full rounded-card" brand={<K.BrandLockup logoVariant="white" />} statement="Help someone else shine." links={[{ label: "Our mission", href: "#" }]} note="The Women’s Collective" /></Specimen> },
 ];
+
+/** The real application form as a specimen: every question and follow-up works, but submitting is switched off, so
+ *  it never says it sent what it didn't (audit A-54). The capture handler stops the submit before the form sees it. */
+function SpecimenApplication() {
+  return (
+    <section aria-label="Application form specimen" className="flex w-full flex-col gap-4" onSubmitCapture={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+      <K.FormNotice title="Specimen">Submitting is switched off here: this copy of the form sends nothing.</K.FormNotice>
+      <ApplicationForm area={AREAS[0]!} submit={() => Promise.reject(new Error("The specimen sends nothing."))} resettable />
+    </section>
+  );
+}
 
 function Components() {
   const [q, setQ] = React.useState("");

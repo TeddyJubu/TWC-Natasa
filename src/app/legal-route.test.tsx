@@ -13,6 +13,7 @@ import { AppFooter } from "./layout/AppLayout";
 import { FACTS, LEGAL_LIVE, LEGAL_PAGES, missingFacts, type LegalFacts } from "@/features/legal/facts";
 import { buildConduct, buildPrivacy, buildTerms, type LegalDoc } from "@/features/legal/content";
 import { LegalPage } from "@/features/legal/LegalPage";
+import { siteText } from "@/server/site-text";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
@@ -167,7 +168,7 @@ describe("publish guard: nothing indexes or links the legal pages until every fa
   });
 
   it("llms.txt lists the pages only once they are live", () => {
-    const llms = read("public/llms.txt");
+    const llms = siteText("llms.txt", "https://club.test");
     for (const path of PATHS) expect(llms.includes(path + ")")).toBe(LEGAL_LIVE);
   });
 

@@ -9,6 +9,7 @@ import { bad, isObject, str } from "@/server/validate";
 import { toCsv, type AnswerEntry } from "@/features/admin/format";
 import { confirmFooter, confirmSubmitter, firstName, oneLine } from "@/server/notify";
 import { checkAnswers, choicesOf, type Answers, type Question } from "./schema";
+import { FORM_CHANGED, VERSION_NEEDED } from "./patch";
 import { saveForm } from "./store";
 
 export const CLOSED = "This form is closed for now. Thank you for your interest.";
@@ -132,22 +133,27 @@ export function confirmationEmail({ to, name, form }: Confirmation) {
 
 // ponytail: 10 per visitor per form per 10 minutes, in memory (see rateLimit). The old service counted only stored
 // answers (OPS-479); this counts every POST, which only matters to someone resending a refused form 10 times.
-const limit = rateLimit(10, 10 * 60 * 1000);
+// Per address: 10 answers to any one form, 30 across forms, so a new slug earns no more tries.
+const limit = rateLimit(30, 10 * 60 * 1000, { perResource: 10 });
 
 /** POST /api/forms/<slug> (JSON, ≤ 64 KB, the old MAX_TEXT): slug shape, size and the limit are checked before the body is read. */
 export function formRequest(c: Ctx, request: Request, slug: string): Promise<Response> {
   return respond(async () => {
     if (!SLUG.test(slug)) throw new HttpError("We couldn’t find that form.", 404);
     checkSize(request, 64 * 1024);
-    if (!limit(`${clientIp(request.headers)} ${slug}`)) throw new HttpError("We’ve had several answers from your connection in the last few minutes, so we didn’t save this one. Please wait a few minutes and send it again.", 429);
+    // Counted per form, not per address: an old slug that still reaches the form shares its count.
+    if (!limit(clientIp(request.headers), formBySlug(c.db, slug)?.row.id ?? `unknown ${slug}`)) throw new HttpError("We’ve had several answers from your connection in the last few minutes, so we didn’t save this one. Please wait a few minutes and send it again.", 429);
     let input: unknown;
     try {
       input = await request.json();
     } catch {
       throw bad("answers");
     }
-    const confirmation = submitResponse(c, slug, input);
-    if (confirmation) await confirmSubmitter(confirmationEmail(confirmation), `[forms] ${slug} answer`);
+    // The answer and its confirmation are one transaction: the request answers before the mail is sent.
+    tx(c.db, () => {
+      const confirmation = submitResponse(c, slug, input);
+      if (confirmation) confirmSubmitter(c.db, confirmationEmail(confirmation), `[forms] ${slug} answer`);
+    });
   });
 }
 
@@ -209,68 +215,97 @@ function newFormId(db: DB): string {
   throw new AccessError("We couldn’t mint a form id. Please try again.", 400);
 }
 
+/** The answer limit: blank/null is none; anything else a whole number from 1 to 100,000. */
+function answerLimit(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (!(Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 100000)) {
+    throw new AccessError("The answer limit must be a whole number from 1 to 100,000, or blank for no limit.", 400);
+  }
+  return value as number;
+}
+
+/** What a new form has in every field its maker leaves out. */
+const NEW_FORM = { intro: "", thanks: "", closed_message: "", open: 1, one_per_email: 0, opens_at: null, closes_at: null, max_responses: null, confirm: 0 };
+
 /**
- * Create or replace a custom form through saveForm / checkQuestions (CRM-104 light, CRM-117 create).
- * Create: new id, version 1. Edit: bumps version; a slug change keeps the previous name as an old slug (301).
- * No drafts / seenVersion / restore — publish is this write. Hold/delete-for-good stay out (no columns).
+ * Create a custom form, or change one, through saveForm / checkQuestions (CRM-104 light, CRM-117 create).
+ * Create (no id): a new id at version 1; a field left out takes its default (NEW_FORM).
+ * Change (an id): a patch. Only the fields sent change and every other one stays as stored, so a caller that sends
+ * less can never reset what it didn't mention. It says which version it was made on (`expected_version`): if the
+ * stored form has moved on, nothing is written and the answer is 409 (FORM_CHANGED). Each change bumps the version;
+ * a slug change keeps the previous name as an old slug (301).
+ * No drafts or restore — publish is this write. Hold/delete-for-good stay out (no columns).
  */
 export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
   requireAdmin(db, actor);
   if (!isObject(input)) throw bad("form");
-  const name = str(input.name, "name", NAME_MAX).trim();
-  if (!name) throw bad("name");
-  const slug = str(input.slug, "slug", 40).trim();
-  if (!SLUG_SHAPE.test(slug) || slug.includes("--")) throw new AccessError("Slug: use lowercase letters, numbers and single hyphens (1–40 characters).", 400);
-  const intro = str(input.intro ?? "", "intro", INTRO_MAX);
-  const thanks = str(input.thanks ?? "", "thanks", THANKS_MAX);
-  const closed_message = str(input.closed_message ?? "", "closed message", CLOSED_MESSAGE_MAX);
-  const open = input.open === undefined ? true : input.open === true;
-  const one_per_email = input.one_per_email === true;
-  const confirm = input.confirm === true;
-  const opens_at = when(input.opens_at, "opening time");
-  const closes_at = when(input.closes_at, "closing time");
-  if (opens_at && closes_at && closes_at <= opens_at) throw new AccessError("The closing time must come after the opening time.", 400);
-  const max_responses = input.max_responses === undefined || input.max_responses === null || input.max_responses === "" ? null : input.max_responses;
-  if (max_responses !== null && !(Number.isInteger(max_responses) && (max_responses as number) >= 1 && (max_responses as number) <= 100000)) {
-    throw new AccessError("The answer limit must be a whole number from 1 to 100,000, or blank for no limit.", 400);
-  }
-  if (!("questions" in input)) throw bad("questions");
-
   const existingId = input.id === undefined || input.id === null || input.id === "" ? null : str(input.id, "form", 8);
   if (existingId !== null && existingId.length !== 8) throw bad("form");
+  const sent = (field: string) => input[field] !== undefined;
 
-  let id: string;
-  let version = 1;
-  let old_slugs: string[] = [];
-  if (existingId) {
-    const row = db.prepare("select id, slug, version from custom_forms where id = ?").get(existingId) as Pick<Row, "id" | "slug" | "version"> | undefined;
-    if (!row) throw bad("form");
-    id = row.id;
-    version = row.version + 1;
-    const previous = (db.prepare("select slug from custom_form_old_slugs where form_id = ?").all(id) as { slug: string }[]).map((r) => r.slug);
-    old_slugs = previous.filter((s) => s !== slug);
-    if (row.slug !== slug) old_slugs.push(row.slug);
-  } else {
-    id = newFormId(db);
-  }
+  // One transaction: the version that is compared is the version that is replaced.
+  return tx(db, () => {
+    const stored = existingId ? db.prepare("select * from custom_forms where id = ?").get(existingId) as Row | undefined : undefined;
+    if (existingId && !stored) throw bad("form");
+    if (stored) {
+      if (!Number.isInteger(input.expected_version)) throw new AccessError(VERSION_NEEDED, 400);
+      if (input.expected_version !== stored.version) throw new AccessError(FORM_CHANGED, 409);
+    }
+    const from = stored ?? NEW_FORM;
+    const text = (field: "intro" | "thanks" | "closed_message", what: string, max: number) => (sent(field) ? str(input[field], what, max) : from[field]);
+    const flag = (field: "open" | "one_per_email" | "confirm", what: string) => {
+      if (!sent(field)) return from[field] === 1;
+      if (typeof input[field] !== "boolean") throw bad(what);
+      return input[field];
+    };
 
-  try {
-    saveForm(db, { id, slug, name, intro, thanks, closed_message, questions: input.questions, version, open, one_per_email, old_slugs,
-      opens_at, closes_at, max_responses: max_responses as number | null, confirm });
-  } catch (error) {
-    const message = (error as Error | null)?.message ?? "";
-    if (/UNIQUE constraint/.test(message)) throw new AccessError("That slug is already taken.", 400);
-    if (/CHECK constraint/.test(message)) throw new AccessError("Some form details aren’t valid. Check the name, slug and lengths.", 400);
-    // checkQuestions throws a clear sentence; surface it to the admin.
-    if (message && !/^SQLITE/i.test(message)) throw new AccessError(message, 400);
-    throw error;
-  }
-  return { id };
+    const name = stored && !sent("name") ? stored.name : str(input.name, "name", NAME_MAX).trim();
+    if (!name) throw bad("name");
+    const slug = stored && !sent("slug") ? stored.slug : str(input.slug, "slug", 40).trim();
+    if ((!stored || sent("slug")) && (!SLUG_SHAPE.test(slug) || slug.includes("--"))) {
+      throw new AccessError("Slug: use lowercase letters, numbers and single hyphens (1–40 characters).", 400);
+    }
+    const intro = text("intro", "intro", INTRO_MAX);
+    const thanks = text("thanks", "thanks", THANKS_MAX);
+    const closed_message = text("closed_message", "closed message", CLOSED_MESSAGE_MAX);
+    const open = flag("open", "open");
+    const one_per_email = flag("one_per_email", "one answer per email");
+    const confirm = flag("confirm", "confirmation");
+    const opens_at = sent("opens_at") ? when(input.opens_at, "opening time") : from.opens_at;
+    const closes_at = sent("closes_at") ? when(input.closes_at, "closing time") : from.closes_at;
+    if (opens_at && closes_at && closes_at <= opens_at) throw new AccessError("The closing time must come after the opening time.", 400);
+    const max_responses = sent("max_responses") ? answerLimit(input.max_responses) : from.max_responses;
+    if (!stored && !("questions" in input)) throw bad("questions");
+    const questions = stored && !sent("questions") ? JSON.parse(stored.questions) as unknown : input.questions;
+
+    const id = stored?.id ?? newFormId(db);
+    let old_slugs: string[] = [];
+    if (stored) {
+      const previous = (db.prepare("select slug from custom_form_old_slugs where form_id = ?").all(id) as { slug: string }[]).map((r) => r.slug);
+      old_slugs = previous.filter((s) => s !== slug);
+      if (stored.slug !== slug) old_slugs.push(stored.slug);
+    }
+
+    try {
+      saveForm(db, { id, slug, name, intro, thanks, closed_message, questions, version: stored ? stored.version + 1 : 1, open, one_per_email, old_slugs,
+        opens_at, closes_at, max_responses, confirm });
+    } catch (error) {
+      const message = (error as Error | null)?.message ?? "";
+      if (/UNIQUE constraint/.test(message)) throw new AccessError("That slug is already taken.", 400);
+      if (/CHECK constraint/.test(message)) throw new AccessError("Some form details aren’t valid. Check the name, slug and lengths.", 400);
+      // checkQuestions throws a clear sentence; surface it to the admin.
+      if (message && !/^SQLITE/i.test(message)) throw new AccessError(message, 400);
+      throw error;
+    }
+    return { id };
+  });
 }
 
 /**
  * Open or close a custom form (CRM-100). Closing keeps /f/<slug> reachable with closed_message (openForm).
  * Opening with no message keeps the last closed_message; a provided message (≤ 1,000 chars) is stored either way.
+ * It bumps the version like every other write to the form, so a change made on the form as it was before the switch
+ * is told so (saveAdminForm's 409) instead of flipping it back.
  */
 export function setFormOpen({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
@@ -287,7 +322,7 @@ export function setFormOpen({ db, actor }: Ctx, input: unknown): void {
     // Empty on open keeps the last message (CRM-100); empty on close clears to the public default.
     if (next || !open) message = next;
   }
-  db.prepare(`update custom_forms set open = ?, closed_message = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ?`)
+  db.prepare(`update custom_forms set open = ?, closed_message = ?, version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ?`)
     .run(open ? 1 : 0, message, id);
 }
 

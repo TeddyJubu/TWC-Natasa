@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { rememberPreview } from "@/app/site-preview";
 import { JOIN_CLASS } from "@/app/layout/twc";
 import { LEGAL_LIVE } from "@/features/legal/facts";
 import type { Profile } from "@/features/members/queries";
@@ -199,10 +200,10 @@ describe("AppNav", () => {
 
   it("keeps the compact header's full height in the flow, above 1100px only", () => {
     const css = readFileSync(resolve(process.cwd(), "src/app/twc.css"), "utf8");
-    const block = css.slice(css.indexOf("@media (min-width: 1101px) {"));
-    // 18 + 81 + 16 = 115px full; 10 + 40 + 10 = 60px compact; the 55px margin makes up the difference.
-    expect(block).toMatch(/^@media \(min-width: 1101px\) \{[^@]*\.twc-header--compact \{ padding-block: 10px; margin-bottom: 55px;/);
-    expect(css).toMatch(/\.twc-header__mark \{ display: none;[^}]*height: 40px;/);
+    const block = css.slice(css.indexOf("@media (min-width: 1101px) {", css.indexOf("/* Compact header")));
+    // The margin makes up the difference between the full and the compact height (sticky-header.test.ts checks both).
+    expect(block).toMatch(/^@media \(min-width: 1101px\) \{[^@]*\.twc-header--compact \{ padding-block: var\(--twc-header-pad-compact\); margin-bottom: calc\(var\(--twc-header-full\) - var\(--twc-header-compact\)\);/);
+    expect(css).toMatch(/\.twc-header__mark \{ display: none;[^}]*height: var\(--twc-header-mark\);/);
     expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.twc-header \{ transition: none; \}/);
   });
 
@@ -242,7 +243,19 @@ describe("bare chrome", () => {
     const src = readFileSync(resolve(process.cwd(), "src/app/layout/AppLayout.tsx"), "utf8");
     const footer = src.slice(src.indexOf("export function AppFooter"));
     expect(footer.match(/<Link/g)).toHaveLength(1);
-    expect(footer).toContain("bare ? <a key={to} href={to}>{label}</a> : <Link");
+    expect(footer).toContain("plain ? <a key={to} href={to}>{label}</a> : <Link");
+    expect(footer).toContain("const plain = bare && previewOn();");
+  });
+  // Launch is unsetting SITE_PIN and a restart: the server says the preview is over, and the same build draws the site.
+  it("once the server says the PIN is off, AppNav bare is the full nav", () => {
+    rememberPreview(false);
+    try {
+      renderWithQueries(<AppNav bare />, [[["viewer"], { signedIn: false, member: false, admin: false }]]);
+      expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Log in" })).toBeTruthy();
+    } finally {
+      rememberPreview(undefined);
+    }
   });
   it("every page shell draws the one footer", () => {
     for (const f of ["src/app/layout/AppShell.tsx", "src/features/account/AirShell.tsx", "src/app/layout/StatusPages.tsx", "src/app/auth-ui.tsx"])
@@ -314,18 +327,19 @@ describe("account-access pages use the site chrome", () => {
 });
 
 describe("robots.txt", () => {
-  const robots = () => readFileSync(resolve(process.cwd(), "public/robots.txt"), "utf8");
+  const robots = () => readFileSync(resolve(process.cwd(), "src/server/site-text/robots.txt"), "utf8");
   const rules = () => robots().split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean);
   const values = (field: string) => rules().filter((l) => l.startsWith(`${field}:`)).map((l) => l.slice(field.length + 1).trim());
 
-  it("disallows the showcase, personal links, the API, server functions and the private media buckets", () => {
-    expect(values("Disallow").sort()).toEqual(["/_serverFn/", "/api/", "/colors", "/components", "/media/avatars/", "/media/feed/", "/review", "/spotlight", "/typography"]);
+  it("disallows the API, server functions and the private media buckets; the showcase 404s in production instead", () => {
+    expect(values("Disallow").sort()).toEqual(["/_serverFn/", "/api/", "/media/avatars/", "/media/feed/"]);
     expect(values("Allow")).toEqual(["/"]);
   });
 
   it("keeps public portraits, neighborhood logos and the signed-in pages' noindex header reachable", () => {
     // A Disallow would hide the signed-in pages' X-Robots-Tag: noindex (security-headers.ts) from crawlers.
-    for (const path of ["/media/public/", "/media/neighborhood-logos/", "/account", "/directory", "/feed", "/admin"]) {
+    // The same holds for the personal links' pages, /review and /spotlight, which answer the header themselves.
+    for (const path of ["/media/public/", "/media/neighborhood-logos/", "/account", "/directory", "/feed", "/admin", "/review", "/spotlight"]) {
       expect(values("Disallow").some((d) => path.startsWith(d))).toBe(false);
     }
   });

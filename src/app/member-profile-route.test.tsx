@@ -12,6 +12,9 @@ vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), 
 
 import { fake } from "@/test/fake-fns";
 import { Route } from "@/routes/members_.$slug";
+import { rememberSiteUrl } from "@/app/site-url";
+
+afterEach(() => rememberSiteUrl(undefined)); // the origin the router hands a page (APP_URL), set per test
 
 const Page = Route.options.component as React.ComponentType;
 const loader = Route.options.loader as unknown as (opts: { params: { slug: string } }) => Promise<MemberPage>;
@@ -57,7 +60,7 @@ describe("/members/:slug loader", () => {
 
 describe("/members/:slug head", () => {
   it("is never for search engines: noindex, no canonical, no share URL and no structured data", () => {
-    vi.stubEnv("VITE_SITE_URL", "https://example.com");
+    rememberSiteUrl("https://example.com");
     try {
       const { meta, links, scripts } = head({ loaderData: page() });
       expect(meta?.find((m) => m.name === "robots")?.content).toBe("noindex");

@@ -2,10 +2,11 @@
 import * as React from "react";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { askConfirm } from "@/app/layout/confirm";
-import { useQuery } from "@tanstack/react-query";
+import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
+import { useQuery, type UseMutationResult } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn, constellationLogoSrcSet, initials, SelectControl } from "@/index";
-import { fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { dangerButton, fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, InlineError, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { Icon } from "@/app/layout/icons";
 import { sectionItem, type AdminSection } from "@/app/layout/shell-nav";
@@ -14,35 +15,38 @@ import { useNeighborhoods } from "@/features/neighborhoods/queries";
 import { pickerNames } from "@/features/neighborhoods/options";
 import {
   adminActionsQuery, adminApplicationsQuery, adminBookingsQuery, adminInboxQuery, adminLoggedActionsQuery,
-  adminImportedMembersQuery, adminMembersQuery, adminNeighborhoodsQuery, adminNewsletterQuery, adminNotesQuery,
+  adminImportedMembersQuery, adminMembersQuery, adminNeighborhoodsQuery, adminNewsletterQuery, adminNotesQuery, decisionMailsQuery,
   type AdminApplication, type AdminBooking, type AdminMember, type AdminNeighborhood, type AdminNote,
-  type ImportedMember, type InboxMessage, type LoggedAction,
+  type ImportedMember, type InboxMessage, type LoggedAction, type MailState,
 } from "./queries";
 import {
-  LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useCreateNeighborhood, useDeleteNote,
-  useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useRestoreLoggedAction, useReviewApplication,
-  useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type DeclineNotice, type LoggedActionInput, type NoteInput,
+  LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useRemoveMessage, useCreateNeighborhood, useDeleteNote,
+  useDownloadCsv, useEditLoggedAction, useRemoveApplication, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
+  useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
+import { useRemoveImportedMember } from "./mutations";
+import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
 import { useWaiting } from "./waiting";
 import { AREAS } from "@/features/applications/schema";
-import type { ApprovalNotice } from "./approval-email";
+import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
+import { conOf, conOfApplication } from "@/features/directory/people";
 import {
   applicationOrigin, checkLogo, describeAction, DUPLICATE_TEXT, formatAnswers, formatDate, formatDay, humanizeKey,
   LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, matchesSearch, newestByUser, newsletterLabel, subscriberConsentLabel,
-  reviewerName, answerTitle, FORM_TABS, NO_NAME, type AnswerEntry, type FormTab, type LoggedActionKind,
+  isWaiting, reviewerName, answerTitle, FORM_TABS, NO_NAME, type AnswerEntry, type FormTab, type LoggedActionKind,
 } from "./format";
 import {
-  adminReviewsQuery, adminSpotlightsQuery, reviewLinkStatesQuery, spotlightLinkStatesQuery, useMarkReviewDone, useMintReviewLink, useRevokeReviewLink,
-  type AdminReview, type AdminSpotlight, type LinkState, type Purpose,
+  adminReviewsQuery, adminSpotlightsQuery, memberReviewHistoryQuery, reviewLinkStatesQuery, spotlightLinkStatesQuery, useMarkReviewDone, useMintReviewLink, useRevokeReviewLink,
+  type AdminReview, type AdminSpotlight, type LinkState, type PastReview, type Purpose,
 } from "@/features/member-links/queries";
 import { reviewEntries } from "@/features/member-links/schema";
 import { spotlightEntries } from "@/features/member-links/spotlight";
 import { QuestionsEditor } from "@/features/forms/FormEditor";
 import { draftFromQuestions, questionsFromDraft, starterQuestions } from "@/features/forms/form-draft";
-import type { SaveAdminFormInput } from "@/features/forms/fns";
+import { untouched } from "@/features/forms/patch";
 import { BUILT_IN_COPIES } from "@/features/forms/built-in-copies";
-import { adminFormResponsesQuery, useDeleteAdminForm, useDownloadFormCsv, useSaveAdminForm, useSetFormOpen, type AdminForm } from "@/features/forms/queries";
+import { adminFormResponsesQuery, useCreateAdminForm, useDeleteAdminForm, useDownloadFormCsv, useSaveAdminForm, useSetFormOpen, type AdminForm } from "@/features/forms/queries";
 import { BUILT_IN, BUILT_IN_INFO, COPY_FIELDS, COPY_MAX, LONG_TEXT, isCopyForm, type BuiltIn, type CopyForm } from "@/features/form-copy/manifest";
 import { adminFormCopyQuery, useSaveFormCopy } from "@/features/form-copy/queries";
 import { adminFormsStateQuery, useSetMembershipFormOpen } from "@/features/forms-state/queries";
@@ -85,20 +89,88 @@ function MutationError({ mutation }: { mutation: { isError: boolean; error: unkn
   return mutation.isError ? <p role="alert" className="text-sm text-danger">{errorMessage(mutation.error)}</p> : null;
 }
 
-/** After an approval: whether the welcome email went out. After a decline with the email: the same, as an alert if it failed. */
-function EmailNotice({ notice }: { notice: ApprovalNotice | DeclineNotice | null | undefined }) {
-  if (!notice) return null;
-  if ("decline" in notice) {
-    return <p role={notice.ok ? "status" : "alert"} className={cn("text-sm", notice.ok ? "text-app-muted" : "text-danger")}>{notice.message}</p>;
-  }
+/** What a row needs to make a decision: the card owns the request and shows what came of it. */
+type Decide<R extends Review = Review> = { pending: boolean; decide: (name: string, review: R) => void };
+
+/**
+ * A card's decisions (audit A-12). The request and its outcome live in the card, not the row: a decided row often
+ * leaves the list (a status filter, the next page), and "approved, but the email was not sent" must not leave with
+ * it. One decision at a time; the outcome stays until the next decision or Dismiss.
+ */
+function useDecisions<R extends Review>(mutation: UseMutationResult<Decision, Error, R>): Decide<R> & { outcome: React.ReactNode } {
+  const [name, setName] = React.useState<string | null>(null);
+  return {
+    pending: mutation.isPending,
+    decide: (subject, review) => { setName(subject); mutation.mutate(review); },
+    outcome: name !== null && (mutation.isSuccess || mutation.isError)
+      ? <DecisionOutcome key={mutation.submittedAt} name={name} decision={mutation.data} error={mutation.error} onDismiss={() => setName(null)} />
+      : null,
+  };
+}
+
+/** The outcome line: what the decision did, as an alert when the person still hasn't been told or it was refused. */
+function DecisionOutcome({ name, decision, error, onDismiss }: { name: string; decision: Decision | undefined; error: unknown; onDismiss: () => void }) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  // The button that was pressed may be gone with its row, so the answer is brought into view.
+  React.useEffect(() => { ref.current?.scrollIntoView?.({ block: "nearest" }); }, []);
+  const said = decision ? decisionText(name, decision) : { text: `${name}: ${errorMessage(error)}`, ok: false };
   return (
-    <p role="status" className="text-sm text-app-muted">
-      {notice.sent ? "Welcome email sent" : `Approved — email not sent (${notice.reason})`}
-    </p>
+    <div ref={ref} className={cn(pad, "flex scroll-mt-28 flex-wrap items-center gap-2.5 border-b border-app-rule py-3.5")}>
+      <p role={said.ok ? "status" : "alert"} className={cn("min-w-0 flex-1 basis-64 text-sm", said.ok ? "text-ink" : "text-danger")}>{said.text}</p>
+      <button type="button" className={secondaryButton} aria-label="Dismiss this message" onClick={onDismiss}>Dismiss</button>
+    </div>
   );
 }
 
+/** A person's decision emails, read from the outbox (task M-7b): each welcome and decline email's delivery state. */
+type PersonMails = { name: string; welcome: { applicationId: string; mail: MailState } | null; decline: MailState | null; resendable?: boolean };
+
+const MAIL_WORDS: Record<MailState["state"], string> = { waiting: "waiting to send", sent: "sent", failed: "failed, so this person hasn’t been told" };
+
+/** One line per decision email, with Send it again on a welcome that failed (audit A-12). */
+function DecisionMails({ name, welcome, decline, resendable = true }: PersonMails) {
+  const resend = useResendWelcome();
+  if (!welcome && !decline) return null;
+  const line = (label: string, mail: MailState) => (
+    <p role={mail.state === "failed" ? "alert" : undefined} className={cn("text-sm", mail.state === "failed" ? "text-danger" : meta)}>
+      {label}: {MAIL_WORDS[mail.state]}{mail.state === "waiting" ? "" : ` · ${formatDate(mail.at)}`}
+    </p>
+  );
+  return (
+    <div className="flex flex-col gap-1.5">
+      {welcome && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          {line("Welcome email", welcome.mail)}
+          {welcome.mail.state === "failed" && resendable && (
+            <button type="button" className={secondaryButton} disabled={resend.isPending} aria-label={`Send the welcome email to ${name} again`}
+              onClick={() => resend.mutate(welcome.applicationId)}>
+              Send it again
+            </button>
+          )}
+          {resend.data && !resend.data.queued && <p role="alert" className="text-sm text-danger">{resendText(name, resend.data)}</p>}
+        </div>
+      )}
+      {decline && line("Decline email", decline)}
+    </div>
+  );
+}
+
+/** Without the delivery states a row would look as if no email was ever queued: say they didn't load instead. */
+function MailsError({ query }: { query: { isError: boolean; refetch: () => unknown } }) {
+  return query.isError ? <InlineError message="We couldn’t load the decision emails’ delivery states right now." onRetry={() => void query.refetch()} /> : null;
+}
+
+/** A person's welcome and decline mails from the topics they were written under (welcome by application, decline by application or member). */
+function mailsFor(mails: Record<string, MailState> | undefined, name: string, applicationIds: (string | null | undefined)[], memberId?: string): PersonMails {
+  const ids = applicationIds.filter((id): id is string => !!id);
+  const welcomeId = ids.find((id) => mails?.[`welcome:${id}`]);
+  const decline = ids.map((id) => mails?.[`decline:application:${id}`]).find(Boolean) ?? (memberId ? mails?.[`decline:member:${memberId}`] : undefined);
+  return { name, welcome: welcomeId ? { applicationId: welcomeId, mail: mails![`welcome:${welcomeId}`]! } : null, decline: decline ?? null };
+}
+
 /** Waiting on an admin (pending, requested) in sun; approved/confirmed in mint; an open form in blue gel, an always-on one in green gel; declined in danger. */
+/** Not a status on file (it stays `pending`): the chip an application closed as a duplicate wears instead. */
+const CLOSED_AS_DUPLICATE = "closed_as_duplicate";
 const STATUS_TONE: Record<string, ChipTone> = { pending: "pending", requested: "pending", approved: "ok", confirmed: "ok", open: "gel", always_on: "gel-green", declined: "no" };
 function StatusChip({ status }: { status: string }) {
   return <Chip tone={STATUS_TONE[status] ?? "muted"}>{humanizeKey(status)}</Chip>;
@@ -118,9 +190,11 @@ function decisionConfirm(label: string, status: string, subject: string): string
  * Buttons for every outcome except the current one; confirm first (CRM-071); disabled while a change is in flight.
  * With `declineTo` (a person, not a booking), Decline opens the dialog that shows the email and makes sending it a choice.
  */
-function Decisions<S extends string>({ current, options, subject, pending, onDecide, declineTo }: {
+function Decisions<S extends string>({ current, options, subject, pending, onDecide, declineTo, children }: {
   current: string; options: { status: S; label: string }[]; subject: string; pending: boolean;
   onDecide: (status: S, sendDeclineEmail?: boolean) => void; declineTo?: { name: string; email: string | null };
+  /** More buttons for the same row, after the decisions. */
+  children?: React.ReactNode;
 }) {
   const [declining, setDeclining] = React.useState<S | null>(null);
   return (
@@ -141,6 +215,7 @@ function Decisions<S extends string>({ current, options, subject, pending, onDec
           {o.label}
         </button>
       ))}
+      {children}
       {declining && declineTo && (
         <DeclineDialog
           subject={subject} name={declineTo.name} email={declineTo.email} onClose={() => setDeclining(null)}
@@ -187,12 +262,25 @@ const STATUS_FILTER: Option[] = [
   { value: "", label: "Any status" }, { value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "declined", label: "Declined" },
 ];
 const DUPLICATES = "duplicate";
-const APPLICATION_FILTER: Option[] = [...STATUS_FILTER, { value: DUPLICATES, label: "Possible duplicates" }];
+const CLOSED = "closed";
+/** Pending means waiting on a decision: an application closed as a duplicate is listed under its own choice. */
+const APPLICATION_FILTER: Option[] = [...STATUS_FILTER, { value: DUPLICATES, label: "Possible duplicates" }, { value: CLOSED, label: "Closed as duplicate" }];
+const applicationMatches = (a: AdminApplication, filter: string) =>
+  !filter || (filter === DUPLICATES ? a.duplicate !== null : filter === CLOSED ? !!a.closed_as : a.status === filter && !a.closed_as);
 /** Inbox triage (CRM-063): Needs attention = status new; Archived lists what archive already wrote. No Spam view. */
 const INBOX_FILTER: Option[] = [
   { value: "new", label: "Needs attention" },
   { value: "archived", label: "Archived" },
 ];
+
+const NO_CON = "none";
+/** The constellation filter: each of the five with how many of `cons` (one per row) fall in it, then the rows in none. */
+function constellationOptions(cons: (ConId | undefined)[]): Option[] {
+  const count = (id?: ConId) => cons.filter((c) => c === id).length;
+  return [{ value: "", label: "Every constellation" }, ...CONSTELLATIONS.map((c) => ({ value: c.id, label: `${c.name} (${count(c.id)})` })),
+    { value: NO_CON, label: `No constellation (${count(undefined)})` }];
+}
+const conMatches = (con: ConId | undefined, filter: string) => !filter || (filter === NO_CON ? !con : con === filter);
 
 /** A card's filter (CRM-062): narrows its rows together with the page's search box. */
 function FilterSelect({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: Option[]; onChange: (value: string) => void }) {
@@ -429,6 +517,7 @@ export function InboxPanel({ query = "" }: { query?: string }) {
 
 function InboxRow({ message: m }: { message: InboxMessage }) {
   const archive = useArchiveMessage();
+  const remove = useRemoveMessage();
   const about = m.kind === "contact"
     ? m.topic
     : [`Partnership: ${humanizeKey(m.collaboration_type ?? "other")}`, m.business].filter(Boolean).join(" · ");
@@ -442,17 +531,21 @@ function InboxRow({ message: m }: { message: InboxMessage }) {
       <Disclosure label="Message">
         <p className="border-t border-app-rule px-3.5 py-3.5 text-sm break-words whitespace-pre-line text-ink">{m.message}</p>
       </Disclosure>
-      {m.status === "new" && (
-        <>
-          <MutationError mutation={archive} />
-          <div>
-            <button type="button" className={secondaryButton} aria-label={`Archive the message from ${m.name}`} disabled={archive.isPending}
-              onClick={() => archive.mutate(m.id)}>
-              Archive
-            </button>
-          </div>
-        </>
-      )}
+      <MutationError mutation={archive} />
+      <MutationError mutation={remove} />
+      <div className="flex flex-wrap gap-2">
+        {m.status === "new" && (
+          <button type="button" className={secondaryButton} aria-label={`Archive the message from ${m.name}`} disabled={archive.isPending || remove.isPending}
+            onClick={() => archive.mutate(m.id)}>
+            Archive
+          </button>
+        )}
+        <button type="button" className={dangerButton} aria-label={`Delete the message from ${m.name}`} disabled={archive.isPending || remove.isPending}
+          onClick={() => void askConfirm(`Delete the message from ${m.name} for good? It can’t be restored.`, "Delete message", true)
+            .then((yes) => { if (yes) remove.mutate(m.id); })}>
+          Delete
+        </button>
+      </div>
     </Item>
   );
 }
@@ -471,31 +564,38 @@ function reviewOptions(current: string) {
 
 export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const apps = useQuery(adminApplicationsQuery);
+  const mails = useQuery(decisionMailsQuery);
   const members = useQuery(adminMembersQuery);
   const notes = useQuery(adminNotesQuery);
   const logged = useQuery(adminLoggedActionsQuery);
   const [status, setStatus] = React.useState("");
+  const [con, setCon] = React.useState("");
   const all = apps.data ?? [];
-  const list = all.filter((a) => (!status || (status === DUPLICATES ? a.duplicate !== null : a.status === status))
+  const conFor = (a: AdminApplication) => conOfApplication(a.answers.area, a.neighborhood);
+  const list = all.filter((a) => applicationMatches(a, status) && conMatches(conFor(a), con)
     && matchesSearch(query, [a.full_name, a.email, typeof a.answers.business === "string" ? a.answers.business : null]));
-  const pending = all.filter((a) => a.status === "pending").length;
+  const pending = all.filter(isWaiting).length;
   const duplicates = all.filter((a) => a.duplicate).length;
   const page = usePage(list);
+  const decisions = useDecisions(useReviewApplication());
   return (
     <Card id="applications" title="Applications" action={<CsvButton kind="applications" />}
       subtitle={apps.data ? `${shownOf(list.length, all.length)}${pending} pending${duplicates ? ` · ${duplicates} possible ${duplicates === 1 ? "duplicate" : "duplicates"}` : ""} · ${all.length} in total` : "Who has asked to join"}>
+      {decisions.outcome}
       <QueryGate query={apps} what="applications">
-        <div className={cn(pad, "py-4")}>
+        <div className={cn(pad, "flex flex-wrap gap-4 py-4")}>
           <FilterSelect id="applications-status" label="Status" value={status} options={APPLICATION_FILTER} onChange={setStatus} />
+          <FilterSelect id="applications-constellation" label="Constellation" value={con} options={constellationOptions(all.map(conFor))} onChange={setCon} />
         </div>
         <NamesError members={members} />
         {notes.isError && <InlineError message="We couldn’t load notes right now." onRetry={() => void notes.refetch()} />}
         {logged.isError && <InlineError message="We couldn’t load logged actions right now." onRetry={() => void logged.refetch()} />}
+        <MailsError query={mails} />
         {list.length === 0
           ? <Empty>{all.length ? "No applications match." : "No applications yet."}</Empty>
           : page.rows.map((app) => (
             <ApplicationRow key={app.id} app={app} members={members.data ?? []} notes={notesFor(notes.data, "application_id", app.id)}
-              actions={actionsFor(logged.data, "application_id", app.id)} />
+              actions={actionsFor(logged.data, "application_id", app.id)} decisions={decisions} mails={mailsFor(mails.data, app.full_name, [app.id])} />
           ))}
         {page.more}
       </QueryGate>
@@ -503,15 +603,15 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   );
 }
 
-function ApplicationRow({ app, members, notes, actions }: {
-  app: AdminApplication; members: AdminMember[]; notes: AdminNote[]; actions: LoggedAction[];
+function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
+  app: AdminApplication; members: AdminMember[]; notes: AdminNote[]; actions: LoggedAction[]; decisions: Decide; mails: PersonMails;
 }) {
-  const review = useReviewApplication();
   const by = reviewerName(app.reviewed_by, members);
+  const closedBy = reviewerName(app.closed_by, members);
   const answers = formatAnswers(app.answers);
   return (
     <Item
-      headingId={`application-${app.id}`} title={app.full_name} status={app.status}
+      headingId={`application-${app.id}`} title={app.full_name} status={app.closed_as ? CLOSED_AS_DUPLICATE : app.status}
       details={<>
         <p className={cn(meta, "break-words")}>{app.email} · {app.neighborhood || "No neighborhood given"} · Submitted {formatDate(app.created_at)}</p>
         <p className={meta}>{applicationOrigin(app.answers)} · {app.user_id ? "Linked to an account" : "No account yet"}</p>
@@ -526,6 +626,10 @@ function ApplicationRow({ app, members, notes, actions }: {
       {app.status !== "pending" && (
         <p className={meta}>{humanizeKey(app.status)} {formatDate(app.reviewed_at)}{by && ` by ${by}`}</p>
       )}
+      <DecisionMails {...mails} />
+      {app.closed_as && (
+        <p className={meta}>Closed as a duplicate {formatDate(app.closed_at)}{closedBy && ` by ${closedBy}`}. It takes no decision while it is closed.</p>
+      )}
       {answers.length > 0 && (
         <Disclosure label={`Answers (${answers.length})`}>
           <AnswerList entries={answers} />
@@ -533,17 +637,51 @@ function ApplicationRow({ app, members, notes, actions }: {
       )}
       <Notes subject={{ applicationId: app.id }} name={app.full_name} notes={notes} />
       <LoggedActions subject={{ applicationId: app.id }} name={app.full_name} actions={actions} />
-      <MutationError mutation={review} />
-      <EmailNotice notice={review.data} />
-      <Decisions
-        current={app.status}
-        options={reviewOptions(app.status)}
-        subject={app.full_name}
-        pending={review.isPending}
-        declineTo={{ name: app.full_name, email: app.email }}
-        onDecide={(status, sendDeclineEmail) => review.mutate({ id: app.id, status, sendDeclineEmail })}
-      />
+      {app.closed_as ? (
+        <div>
+          <button type="button" className={secondaryButton} aria-label={`Reopen ${app.full_name}’s application`} disabled={decisions.pending}
+            onClick={() => void askConfirm(`Reopen ${app.full_name}’s application? It goes back to the pending list and waits on a decision. No email is sent.`, "Reopen")
+              .then((yes) => { if (yes) decisions.decide(app.full_name, { id: app.id, closed: false }); })}>
+            Reopen
+          </button>
+        </div>
+      ) : (
+        <Decisions
+          current={app.status}
+          options={reviewOptions(app.status)}
+          subject={app.full_name}
+          pending={decisions.pending}
+          declineTo={{ name: app.full_name, email: app.email }}
+          onDecide={(status, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, sendDeclineEmail })}
+        >
+          {/* Only where the server would agree it is one: the flag and closeAsDuplicate read the same facts. */}
+          {app.duplicate && (
+            <button type="button" className={secondaryButton} aria-label={`Close ${app.full_name}’s application as a duplicate`} disabled={decisions.pending}
+              onClick={() => void askConfirm(`Close ${app.full_name}’s application as a duplicate? It stays on file and leaves the pending list. No email is sent.`, "Close as duplicate")
+                .then((yes) => { if (yes) decisions.decide(app.full_name, { id: app.id, closed: true }); })}>
+              Close as duplicate
+            </button>
+          )}
+        </Decisions>
+      )}
+      <RemoveApplication id={app.id} name={app.full_name} claimable={app.status === "approved" && !app.user_id} busy={decisions.pending} />
     </Item>
+  );
+}
+
+/** `busy`: a decision on this card is in flight, so removal waits for it. */
+function RemoveApplication({ id, name, claimable, busy }: { id: string; name: string; claimable: boolean; busy: boolean }) {
+  const remove = useRemoveApplication();
+  const lose = claimable ? " It is approved and not yet claimed, so signing up with its address will no longer let her in." : "";
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <button type="button" className={dangerButton} disabled={busy || remove.isPending} aria-label={`Remove ${name}’s application`}
+        onClick={() => void askConfirm(`Remove ${name}’s application for good? Its answers, notes, logged actions and decision email history are deleted, and a decision email still waiting to be sent is cancelled; her account and membership don’t change.${lose} This can’t be undone.`, "Remove application", true)
+          .then((yes) => { if (yes) remove.mutate(id); })}>
+        Remove application
+      </button>
+      <MutationError mutation={remove} />
+    </div>
   );
 }
 
@@ -581,24 +719,44 @@ export function MembersPanel({ query = "" }: { query?: string }) {
   const notes = useQuery(adminNotesQuery);
   const logged = useQuery(adminLoggedActionsQuery);
   const apps = useQuery(adminApplicationsQuery);
+  const mails = useQuery(decisionMailsQuery);
+  const reviews = useQuery(memberReviewHistoryQuery);
   const [status, setStatus] = React.useState("");
   const [hood, setHood] = React.useState("");
+  const [con, setCon] = React.useState("");
+  const decisions = useDecisions(useSetMemberStatus());
   const waiting = imported.data ?? [];
   const all = [...(members.data ?? []), ...waiting.map((m) => ({ ...m, status: NOT_SIGNED_UP } as const))]
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
   const appFor = React.useMemo(() => newestByUser(apps.data ?? []), [apps.data]);
+  const openAppFor = React.useMemo(() => newestByUser(apps.data ?? [], { open: true }), [apps.data]);
+  // Every application of hers, newest first: a welcome written to an older one (approved from its own row) is hers too.
+  const appIdsFor = React.useMemo(() => {
+    const out = new Map<string, string[]>();
+    for (const a of [...(apps.data ?? [])].sort((x, y) => y.created_at.localeCompare(x.created_at))) {
+      if (a.user_id) out.set(a.user_id, [...(out.get(a.user_id) ?? []), a.id]);
+    }
+    return out;
+  }, [apps.data]);
+  // Her neighborhood's constellation, else the area on her newest application (a profile can be approved with none).
+  const memberCon = (m: { id: string; neighborhood: string | null }) =>
+    (m.neighborhood ? conOf(m.neighborhood) : undefined) ?? conOfApplication(appFor.get(m.id)?.answers.area, undefined);
   // The neighborhoods members actually have, so the filter never offers an empty choice.
   const hoods = [...new Set(all.map((m) => m.neighborhood).filter((n): n is string => !!n))].sort((a, b) => a.localeCompare(b));
   const list = all.filter((m) => (!status || m.status === status)
     && (!hood || (hood === NO_HOOD ? !m.neighborhood : m.neighborhood === hood))
-    && matchesSearch(query, [m.full_name, m.email, m.business]));
+    && conMatches(memberCon(m), con)
+    && matchesSearch(query, [m.full_name, m.email, "applicationEmail" in m ? m.applicationEmail : null, m.business]));
   const page = usePage(list);
   return (
     <Card id="members" title="All members" action={<CsvButton kind="members" />}
       subtitle={members.data ? `${shownOf(list.length, all.length)}${members.data.length} profiles${waiting.length ? ` · ${waiting.length} not signed up yet` : ""} · approve or decline directly` : "Every member profile"}>
+      {decisions.outcome}
       <QueryGate query={members} what="members">
         <div className={cn(pad, "flex flex-wrap gap-4 py-4")}>
           <FilterSelect id="members-status" label="Status" value={status} options={MEMBER_FILTER} onChange={setStatus} />
+          <FilterSelect id="members-constellation" label="Constellation" value={con} onChange={setCon}
+            options={constellationOptions(all.map(memberCon))} />
           <FilterSelect id="members-hood" label="Neighborhood" value={hood} onChange={setHood}
             options={[{ value: "", label: "Any neighborhood" }, ...hoods.map((n) => ({ value: n, label: n })), { value: NO_HOOD, label: "No neighborhood" }]} />
         </div>
@@ -607,7 +765,9 @@ export function MembersPanel({ query = "" }: { query?: string }) {
         {spotlightLinks.isError && <InlineError message="We couldn’t load Spotlight links right now." onRetry={() => void spotlightLinks.refetch()} />}
         {notes.isError && <InlineError message="We couldn’t load notes right now." onRetry={() => void notes.refetch()} />}
         {logged.isError && <InlineError message="We couldn’t load logged actions right now." onRetry={() => void logged.refetch()} />}
+        <MailsError query={mails} />
         {apps.isError && <InlineError message="We couldn’t load applications right now." onRetry={() => void apps.refetch()} />}
+        {reviews.isError && <InlineError message="We couldn’t load member reviews right now." onRetry={() => void reviews.refetch()} />}
         {list.length === 0 ? <Empty>{all.length ? "No members match." : "No member profiles yet."}</Empty> : (
           // `relative` contains the sr-only (absolute) caption and header, or they escape the scroll clip and widen the page.
           <div role="region" aria-label="Members" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent">
@@ -621,7 +781,9 @@ export function MembersPanel({ query = "" }: { query?: string }) {
               </thead>
               <tbody>{page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} /> : (
                 <MemberRow key={m.id} member={m} link={links.data?.[m.id] ?? null} spotlight={spotlightLinks.data?.[m.id] ?? null}
-                  notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} />
+                  notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decideOn={openAppFor.get(m.id) ?? null} decisions={decisions}
+                  mails={{ ...mailsFor(mails.data, m.full_name || "Unnamed member", appIdsFor.get(m.id) ?? [], m.id), resendable: m.status === "approved" }}
+                  reviews={reviews.isSuccess ? reviews.data?.[m.id] ?? [] : null} />
               )))}</tbody>
             </table>
           </div>
@@ -642,15 +804,36 @@ function ImportedRow({ member }: { member: ImportedMember }) {
       <td className={cell}>No</td>
       <td className={cn(cell, "twc-index whitespace-nowrap")}>—</td>
       <td className={cn(cell, "break-all")}>{member.email}</td>
-      <td className={cn(cell, meta)}>Approved automatically when they sign up with this email.</td>
+      <td className={cell}>
+        <p className={meta}>Approved automatically when they sign up with this email.</p>
+        <RemoveImported id={member.id} name={member.full_name || "Unnamed member"} />
+      </td>
     </tr>
   );
 }
 
-function MemberRow({ member, link, spotlight, notes, actions, app }: {
-  member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[]; app: AdminApplication | null;
+/** Removing an imported record nobody has claimed (audit A-28): confirmed, then it and its imported Spotlight answers go. */
+function RemoveImported({ id, name }: { id: string; name: string }) {
+  const remove = useRemoveImportedMember();
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      <div>
+        <button type="button" className={dangerButton} disabled={remove.isPending} aria-label={`Remove ${name}’s imported record`}
+          onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and the Spotlight answers and old-site applications imported with it are deleted, with any notes and logged actions on those applications, so signing up with this email is no longer decided by the import.`, "Remove record", true)
+            .then((yes) => { if (yes) remove.mutate(id); })}>
+          Remove
+        </button>
+      </div>
+      <MutationError mutation={remove} />
+    </div>
+  );
+}
+
+/** `app` is her newest application on file (her Details); `decideOn`, the newest open one, which a decision on her writes to. */
+function MemberRow({ member, link, spotlight, notes, actions, app, decideOn, decisions, reviews, mails }: {
+  member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[];
+  app: AdminApplication | null; decideOn: AdminApplication | null; decisions: Decide<MemberReview>; reviews: PastReview[] | null; mails: PersonMails;
 }) {
-  const setStatus = useSetMemberStatus();
   const name = member.full_name || "Unnamed member";
   return (
     <tr className="border-b border-app-rule align-top last:border-0">
@@ -659,22 +842,24 @@ function MemberRow({ member, link, spotlight, notes, actions, app }: {
       <td className={cell}>{member.neighborhood ?? "—"}</td>
       <td className={cell}>{member.directory_visible ? "Yes" : "No"}</td>
       <td className={cn(cell, "twc-index whitespace-nowrap")}>{member.catalogue_number === null ? "—" : `Nº ${String(member.catalogue_number).padStart(3, "0")}`}</td>
-      <td className={cn(cell, "break-all")}>{member.email ?? "—"}</td>
+      <td className={cn(cell, "break-all")}>
+        {member.email ?? "—"}
+        {member.applicationEmail && <span className={cn("block", meta)}>Applied as {member.applicationEmail}</span>}
+      </td>
       <td className={cell}>
         <div className="flex flex-col gap-2">
           <Decisions
             current={member.status}
             options={reviewOptions(member.status)}
             subject={name}
-            pending={setStatus.isPending}
-            declineTo={{ name: app?.full_name ?? member.full_name, email: app?.email ?? member.email ?? null }}
-            onDecide={(status, sendDeclineEmail) => setStatus.mutate({ id: member.id, status, sendDeclineEmail })}
+            pending={decisions.pending}
+            declineTo={{ name: decideOn?.full_name ?? member.full_name, email: decideOn?.email ?? member.email ?? null }}
+            onDecide={(status, sendDeclineEmail) => decisions.decide(name, { id: member.id, status, sendDeclineEmail })}
           />
-          <MutationError mutation={setStatus} />
-          <EmailNotice notice={setStatus.data} />
+          <DecisionMails {...mails} />
           {member.status === "approved" && <ReviewLink memberId={member.id} name={name} link={link} />}
           {member.status === "approved" && <ReviewLink purpose="spotlight" memberId={member.id} name={name} link={spotlight} />}
-          <MemberDetails member={member} name={name} app={app} actions={actions} />
+          <MemberDetails member={member} name={name} app={app} actions={actions} reviews={reviews} />
           <Notes subject={{ memberId: member.id }} name={name} notes={notes} />
         </div>
       </td>
@@ -686,14 +871,17 @@ const NO_HOOD = " none"; // names are saved trimmed, so this is never one
 
 /**
  * CRM-060 in the row: her neighborhood (CRM-059 — an admin's correction changes the profile, never the answer she
- * gave), logged actions (CRM-057) and her newest application's answers, without leaving the card.
+ * gave), logged actions (CRM-057), her member reviews, handled ones included (audit A-29), and her newest
+ * application's answers, without leaving the card.
  */
-function MemberDetails({ member, name, app, actions }: {
-  member: AdminMember; name: string; app: AdminApplication | null; actions: LoggedAction[];
+function MemberDetails({ member, name, app, actions, reviews }: {
+  member: AdminMember; name: string; app: AdminApplication | null; actions: LoggedAction[]; reviews: PastReview[] | null;
 }) {
   const save = useSetMemberNeighborhood();
   const { data: hoodList = [] } = useNeighborhoods();
   const [hood, setHood] = React.useState(member.neighborhood ?? "");
+  // The picker follows the stored value: a change saved elsewhere shows here instead of an old copy that Save would put back.
+  React.useEffect(() => { setHood(member.neighborhood ?? ""); }, [member.neighborhood]);
   const answers = app ? formatAnswers(app.answers) : [];
   const id = `hood-${member.id}`;
   const submit = (e: React.FormEvent) => {
@@ -722,13 +910,57 @@ function MemberDetails({ member, name, app, actions }: {
       <div className="border-t border-app-rule px-3.5 py-3.5">
         <LoggedActions subject={{ memberId: member.id }} name={name} actions={actions} />
       </div>
+      <PastReviews name={name} reviews={reviews} />
       <p className={cn(meta, "border-t border-app-rule px-3.5 py-3.5")}>
         {app
           ? `Applied ${formatDate(app.created_at)} · ${humanizeKey(app.status)} · ${applicationOrigin(app.answers)}${app.neighborhood ? ` · Neighborhood given: ${app.neighborhood}` : ""}`
           : "No application linked to this account."}
       </p>
       {answers.length > 0 && <AnswerList entries={answers} />}
+      {!member.admin && <RemoveMember id={member.id} name={name} />}
     </Disclosure>
+  );
+}
+
+/** Removing her for good (audit A-28): confirmed, then everything the club keeps about her goes, as when she deletes her own account. */
+function RemoveMember({ id, name }: { id: string; name: string }) {
+  const remove = useRemoveMember();
+  return (
+    <div className="flex flex-col gap-2 border-t border-app-rule px-3.5 py-3.5">
+      <div>
+        <button type="button" className={dangerButton} disabled={remove.isPending}
+          onClick={() => void askConfirm(`Remove ${name} for good? Her account, profile, applications, notes, messages and form answers are deleted, she is signed out, her upcoming RSVPs become “can’t go” and she is taken off the newsletter. This can’t be undone.`, "Remove member", true)
+            .then((yes) => { if (yes) remove.mutate(id); })}>
+          Remove member
+        </button>
+      </div>
+      <MutationError mutation={remove} />
+    </div>
+  );
+}
+
+/** Her reviews, waiting and handled: what she answered, the permissions she gave included, stays on her record (audit A-29). */
+function PastReviews({ name, reviews }: { name: string; reviews: PastReview[] | null }) {
+  return (
+    <section aria-label={`Member reviews from ${name}`} className="flex flex-col gap-2 border-t border-app-rule px-3.5 py-3.5">
+      <h3 className={meta}>Member reviews</h3>
+      {/* null until the history has loaded: "none" is said only once it is known (a failed load has its own error above). */}
+      {reviews === null ? null : reviews.length === 0 ? <p className={meta}>No review answered yet.</p> : (
+        <ul className="flex flex-col gap-2">
+          {reviews.map((r) => (
+            <li key={r.id}>
+              <details className="group rounded-md bg-app-sunken">
+                <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-3.5 text-sm font-medium text-ink [&::-webkit-details-marker]:hidden", ring)}>
+                  <Icon name="chevron-down" className="size-3.25 -rotate-90 text-app-muted transition-transform group-open:rotate-0 motion-reduce:transition-none" />
+                  {`Sent ${formatDate(r.created_at)} · ${r.status === "done" ? `Handled${r.handled_at ? ` ${formatDate(r.handled_at)}` : ""}` : "Waiting"}`}
+                </summary>
+                <AnswerList entries={reviewEntries(r.answers)} />
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -1129,7 +1361,7 @@ type FormSource = Pick<AdminForm, "name" | "intro" | "thanks" | "questions"> & P
  * With `from`, it is a copy of that form: its words, questions and settings, but closed, unscheduled and with no answers.
  */
 function NewFormPanel({ from, onClose }: { from?: FormSource; onClose: () => void }) {
-  const save = useSaveAdminForm();
+  const save = useCreateAdminForm();
   const navigate = useNavigate();
   const [name, setName] = React.useState(from ? `${from.name} (copy)`.slice(0, 80) : "");
   const [slug, setSlug] = React.useState<string | null>(null);
@@ -1271,7 +1503,8 @@ function WordingPanel({ form }: { form: CopyForm }) {
   return (
     <Card id="wording" title="Wording" subtitle="Change what visitors read. Clear a box to restore the original. Consent statements, answer choices and notices stay as written.">
       <QueryGate query={current} what="the wording">
-        <WordingForm key={JSON.stringify(current.data)} form={form} current={current.data ?? {}} save={save} />
+        {/* One draft per form: moving to another built-in form's page starts clean; a refetch of this form's wording does not. */}
+        <WordingForm key={form} form={form} current={current.data ?? {}} save={save} />
       </QueryGate>
     </Card>
   );
@@ -1280,17 +1513,27 @@ function WordingPanel({ form }: { form: CopyForm }) {
 function WordingForm({ form, current, save }: { form: CopyForm; current: Record<string, string>; save: ReturnType<typeof useSaveFormCopy> }) {
   const fields = COPY_FIELDS[form];
   const saved = (text: string) => current[text] ?? text;
-  const [draft, setDraft] = React.useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.text, saved(f.text)])));
-  const unsaved = fields.filter((f) => draft[f.text] !== saved(f.text)).length;
-  const groups = [...new Set(fields.map((f) => f.group))];
+  // Only the boxes this admin has changed. Every other box shows the saved wording and follows a refetch, and Save
+  // sends only these, so a colleague's save neither drops this draft nor is put back by it.
+  const [edits, setEdits] = React.useState<Record<string, string>>({});
+  const draft = Object.fromEntries(fields.map((f) => [f.text, edits[f.text] ?? saved(f.text)]));
+  const changes = Object.fromEntries(fields.filter((f) => draft[f.text] !== saved(f.text)).map((f) => [f.text, draft[f.text]]));
+  const unsaved = Object.keys(changes).length;
+  const edit = (text: string, value: string) => setEdits(({ [text]: _was, ...rest }) => (value === saved(text) ? rest : { ...rest, [text]: value }));
+  // A box whose saved wording has caught up with its draft (a colleague saved the same words) is no longer a draft:
+  // left in, it would hide a later change to that wording and then be saved over it.
   React.useEffect(() => {
-    if (!unsaved) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
+    setEdits((now) => {
+      const kept = Object.entries(now).filter(([text, value]) => value !== (current[text] ?? text));
+      return kept.length === Object.keys(now).length ? now : Object.fromEntries(kept);
+    });
+  }, [current]);
+  // Once stored, a box is no longer this admin's draft (typing done while the save was on its way stays one).
+  const settle = (sent: Record<string, string>) => setEdits((now) => Object.fromEntries(Object.entries(now).filter(([text, value]) => sent[text] !== value)));
+  const groups = [...new Set(fields.map((f) => f.group))];
+  useUnsavedGuard(unsaved > 0, "this form’s wording");
   return (
-    <form aria-label="Wording" className="flex flex-col" onSubmit={(e) => { e.preventDefault(); save.mutate({ form, values: draft }); }}>
+    <form aria-label="Wording" className="flex flex-col" onSubmit={(e) => { e.preventDefault(); save.mutate({ form, values: changes }, { onSuccess: () => settle(changes) }); }}>
       {groups.map((group, gi) => {
         const inGroup = fields.filter((f) => f.group === group);
         const changed = inGroup.filter((f) => draft[f.text].trim() && draft[f.text] !== f.text).length;
@@ -1314,7 +1557,7 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
                   // A changed box wears a sun rule, so your own words stand out from the originals.
                   className: cn(fieldClass, isChanged && "shadow-[inset_0_0_0_2px_var(--color-app-pending)]"), ...(hint ? { "aria-describedby": `${id}-hint` } : {}),
                   // Read the value now: React clears `currentTarget` once the handler returns, before a queued update runs.
-                  onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { const { value } = e.currentTarget; setDraft((d) => ({ ...d, [f.text]: value })); } };
+                  onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => edit(f.text, e.currentTarget.value) };
                 return (
                   // The label is the original sentence: read it as a sentence, not as a small-caps field name.
                   <Field key={f.text} id={id} label={f.text} hint={hint || undefined} className="[&>label]:text-[13px] [&>label]:font-normal [&>label]:tracking-normal [&>label]:normal-case [&>label]:text-app-muted">
@@ -1332,7 +1575,7 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
           : <p role="status" className="text-sm text-app-muted">{unsaved ? `${unsaved} unsaved ${unsaved === 1 ? "change" : "changes"}` : save.isSuccess ? "Saved. The page now reads this way." : "No unsaved changes"}</p>}
         <div className="flex flex-wrap gap-2.5">
           {unsaved > 0 && <button type="button" className={secondaryButton} disabled={save.isPending}
-            onClick={() => setDraft(Object.fromEntries(fields.map((f) => [f.text, saved(f.text)])))}>Discard changes</button>}
+            onClick={() => setEdits({})}>Discard changes</button>}
           <button type="submit" className={primaryButton} disabled={!unsaved || save.isPending}>Save wording</button>
         </div>
       </div>
@@ -1361,7 +1604,8 @@ export function CustomFormPanel({ id, tab, onTab }: { id: string; tab: FormTab; 
   const form = forms.data?.find((f) => f.id === id);
   return (
     <QueryGate query={forms} what="this form">
-      {form ? <FormWorkspace form={form} tab={tab} onTab={onTab} /> : <NotFound />}
+      {/* One workspace per form: its drafts never follow the page to another form's address. */}
+      {form ? <FormWorkspace key={form.id} form={form} tab={tab} onTab={onTab} /> : <NotFound />}
     </QueryGate>
   );
 }
@@ -1400,13 +1644,6 @@ function FormWorkspace({ form: f, tab, onTab }: { form: AdminForm; tab: FormTab;
     </>
   );
 }
-
-/** Everything saveAdminForm needs, from the form as the server last sent it, with `patch` on top. */
-const formPayload = (f: AdminForm, patch: Partial<SaveAdminFormInput>): SaveAdminFormInput => ({
-  id: f.id, name: f.name, slug: f.slug, intro: f.intro, thanks: f.thanks, closed_message: f.closed_message,
-  open: f.open, one_per_email: f.one_per_email, questions: f.questions,
-  opens_at: f.opens_at, closes_at: f.closes_at, max_responses: f.max_responses, confirm: f.confirm, ...patch,
-});
 
 const entryText = (e: AnswerEntry) => (Array.isArray(e.value) ? e.value.join(", ") : e.value).trim();
 
@@ -1479,17 +1716,28 @@ function AnswersCard({ form: f }: { form: AdminForm }) {
 }
 
 /** The Questions tab: the form on paper, every word edited in place (name, intro, questions, thank-you). */
+/** The words the Questions sheet edits, and so the only fields its save sends. */
+const SHEET_FIELDS = ["name", "intro", "thanks", "questions"] as const;
+
 function QuestionsSheet({ form: f }: { form: AdminForm }) {
   const save = useSaveAdminForm();
-  // Bumped after each save (once the refetch is in), so the sheet starts again from what was stored.
-  const [round, setRound] = React.useState(0);
+  // The form the words on the sheet were written over. It follows every refetch while nothing is unsaved and stays
+  // put while something is, so a save names the version its draft began from, never a newer one it hasn't seen.
+  const [base, setBase] = React.useState(f);
+  const [dirty, setDirty] = React.useState(false);
+  const [saved, setSaved] = React.useState(false);
+  React.useEffect(() => { if (!dirty) setBase(f); }, [f, dirty]);
+  // Someone else's change to these same words has arrived under an unsaved draft: saving would undo it.
+  const changed = dirty && !save.isPending && !untouched(base, f, SHEET_FIELDS);
   return (
-    <QuestionsEditor key={round} idPrefix={`form-${f.id}`} busy={save.isPending} saved={round > 0}
-      error={save.isError ? errorMessage(save.error) : null}
-      initial={{ name: f.name, intro: f.intro, thanks: f.thanks, questions: draftFromQuestions(f.questions) }}
+    // A new version (a save here, or anyone's while the sheet was clean) starts the sheet again from what is stored.
+    <QuestionsEditor key={base.version} idPrefix={`form-${f.id}`} busy={save.isPending} saved={saved}
+      error={save.isError ? errorMessage(save.error) : null} changed={changed}
+      initial={{ name: base.name, intro: base.intro, thanks: base.thanks, questions: draftFromQuestions(base.questions) }}
+      onDirty={setDirty} onLoadLatest={() => { save.reset(); setBase(f); }}
       onSave={(draft) => save.mutate(
-        formPayload(f, { name: draft.name.trim(), intro: draft.intro, thanks: draft.thanks, questions: questionsFromDraft(draft.questions) }),
-        { onSuccess: () => { save.reset(); setRound((r) => r + 1); } },
+        { base, patch: { name: draft.name.trim(), intro: draft.intro, thanks: draft.thanks, questions: questionsFromDraft(draft.questions) } },
+        { onSuccess: () => { save.reset(); setSaved(true); setDirty(false); } },
       )} />
   );
 }
@@ -1513,7 +1761,7 @@ function SettingsCards({ form: f }: { form: AdminForm }) {
       </Card>
       <Card id="details" title="Link" subtitle="Where the form lives, and who can answer. Its name is on the Questions tab.">
         <form aria-label="Link" className="flex flex-col divide-y divide-app-rule"
-          onSubmit={(e) => { e.preventDefault(); save.mutate(formPayload(f, { slug: slug.trim(), one_per_email: onePer, confirm })); }}>
+          onSubmit={(e) => { e.preventDefault(); save.mutate({ base: f, patch: { slug: slug.trim(), one_per_email: onePer, confirm } }); }}>
           <div className={cn(pad, "py-5")}>
             <Field id={id("slug")} label="Web address" className="max-w-120"
               hint={`Link: /f/${slug || "…"}. Lowercase letters, numbers and hyphens.${slug !== f.slug ? ` The old link, /f/${f.slug}, will keep working.` : ""}`}>
@@ -1560,7 +1808,7 @@ function ScheduleCard({ form: f }: { form: AdminForm }) {
       <form aria-label="Schedule and limit" className="flex flex-col divide-y divide-app-rule"
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate(formPayload(f, { opens_at: fromLocalInput(draft.opens), closes_at: fromLocalInput(draft.closes), max_responses: draft.max ? Number(draft.max) : null }));
+          save.mutate({ base: f, patch: { opens_at: fromLocalInput(draft.opens), closes_at: fromLocalInput(draft.closes), max_responses: draft.max ? Number(draft.max) : null } });
         }}>
         <div className={cn(pad, "grid gap-5 py-5 sm:grid-cols-2")}>
           <Field id={id("opens")} label="Opens" hint="Your computer’s time. Before this, visitors see when it opens.">
@@ -1642,10 +1890,18 @@ export function NeighborhoodsPanel() {
   const list = hoods.data ?? [];
   const nextOrder = list.reduce((max, h) => Math.max(max, h.sort_order), 0) + 1;
   return (
-    <Card id="neighborhoods" title="Neighborhoods" subtitle="Names, colors and logos across the constellation">
+    <Card id="neighborhoods" title="Neighborhoods" subtitle="Names, colors and logos across the Collective’s five constellations">
       <QueryGate query={hoods} what="neighborhoods">
         <AddNeighborhood nextOrder={nextOrder} />
-        {list.map((h) => <NeighborhoodRow key={h.slug} hood={h} />)}
+        {[...CONSTELLATIONS.map((c) => ({ id: c.id, name: c.name })), { id: NO_CON, name: "Not in a constellation" }].map((g) => {
+          const rows = list.filter((h) => (conOf(h.name) ?? NO_CON) === g.id);
+          return rows.length > 0 && (
+            <section key={g.id} aria-labelledby={`hoods-${g.id}`} className="flex flex-col">
+              <h3 id={`hoods-${g.id}`} className={cn(pad, "pt-5 font-display text-[22px]/[1.2] text-ink")}>{g.name}</h3>
+              {rows.map((h) => <NeighborhoodRow key={h.slug} hood={h} />)}
+            </section>
+          );
+        })}
       </QueryGate>
     </Card>
   );
@@ -1721,7 +1977,7 @@ function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
         <span aria-hidden className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-(--hood)" style={hoodStyle(hood.color)}>
           {logoSrc && <img src={logoSrc} srcSet={constellationLogoSrcSet(logoSrc)} sizes="22px" alt="" className="size-5.5 object-contain" />}
         </span>
-        <h3 className="min-w-0 font-display text-xl/[1.3] break-words text-ink">{hood.name}</h3>
+        <h4 className="min-w-0 font-display text-xl/[1.3] break-words text-ink">{hood.name}</h4>
         <span className="twc-index mr-auto">{hood.slug} · order {hood.sort_order}</span>
         <Chip tone={hood.active ? "ok" : "muted"}>{hood.active ? "Active" : "Inactive"}</Chip>
       </div>

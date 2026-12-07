@@ -1,5 +1,7 @@
 import { createMiddleware } from "@tanstack/react-start";
 import { DOOP_ORIGIN, doopSyncOn } from "./doop-sync";
+import type { PageAnswer } from "./loader-outcome";
+import { appUrl, sitePinOn } from "@/server/config";
 
 /**
  * The enforced CSP. Everything the app loads or fetches is same-origin: pages, server functions, /api/auth and
@@ -42,10 +44,10 @@ export const SECURITY_HEADERS = {
   "Strict-Transport-Security": "max-age=31536000",
 } as const;
 
-/** Adds any of `extra` the response doesn't already set. */
-function addHeaders(response: Response, extra: Record<string, string>): Response {
+/** Adds any of `extra` the response doesn't already set, or with `replace`, sets them whatever it set. */
+function addHeaders(response: Response, extra: Record<string, string>, replace = false): Response {
   const apply = (headers: Headers) => {
-    for (const [name, value] of Object.entries(extra)) if (!headers.has(name)) headers.set(name, value);
+    for (const [name, value] of Object.entries(extra)) if (replace || !headers.has(name)) headers.set(name, value);
   };
   try {
     apply(response.headers);
@@ -70,8 +72,18 @@ export function withSecurityHeaders(response: Response): Response {
 const SIGNED_IN_PAGES = /^\/(account|directory|feed|calendar|admin)(\/|$)/i;
 export const isSignedInPage = (pathname: string) => SIGNED_IN_PAGES.test(pathname);
 
-// A manage link holds a private booking id, and member pages are members-only (owner decision, 2026-11-24): never indexed.
-const PRIVATE_PAGES = /^\/(booking|members)(\/|$)/i;
+// A manage link holds a private booking id, member pages are members-only (owner decision, 2026-11-24), and a review or
+// Spotlight link's token opens one member's prefilled form: never indexed. The header, not a robots.txt Disallow, which
+// would keep a crawler from ever reading it (audit A-61).
+const PRIVATE_PAGES = /^\/(booking|members|review|spotlight)(\/|$)/i;
+
+/**
+ * Never kept by a browser or anything between: every server-function answer (each can carry one person's data and is
+ * read by a GET a cache could keep) and the pages above, whose HTML holds one person's record or a token's form.
+ * Set over whatever the response said, so no default and no later edit makes one of them cacheable.
+ */
+export const PRIVATE_NO_STORE = "private, no-store";
+export const isNoStore = (pathname: string, handlerType: string) => handlerType === "serverFn" || PRIVATE_PAGES.test(pathname);
 
 /** A fresh base64 nonce: 128 random bits. */
 export function createNonce(): string {
@@ -79,16 +91,49 @@ export function createNonce(): string {
   return btoa(String.fromCharCode(...bytes));
 }
 
+/** What a server-function request that failed outside its function says: the words publicError() gives a failed one. */
+export const FUNCTION_FAILED = "Something went wrong. Please try again.";
+const plain = (status: number, text: string) =>
+  new Response(text, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": PRIVATE_NO_STORE } });
+const oneLine = (error: Error) => `${error.name}: ${error.message}`.replace(/\s+/g, " ").slice(0, 200);
+
 /**
  * Request middleware: every page and server-function response Start produces gets the headers. A page (router)
  * request gets its own nonce, passed on as `context.nonce` for the router's SSR scripts and named in its CSP; the dev
- * server keeps 'unsafe-inline' instead.
+ * server keeps 'unsafe-inline' instead. It also gets the site's origin, APP_URL, as `context.site` (src/app/site-url.ts), and whether the private-preview PIN is on as `context.preview` (src/app/site-preview.ts).
+ *
+ * A server-function request can also fail outside its function, where publicError() never sees it: an address that
+ * names no function, a body Start can't read. Start answers those with its own error text, and a call made without
+ * Start's own header whose function returns no object leaves no response at all. Here the first get one fixed 500 and
+ * the second a 400, so nothing of the framework's reaches a browser and neither writes a stack trace of ours. Only
+ * Start's plain 500 is replaced: an error a function throws comes back as a serialized result (a 200 unless the
+ * function set a status itself), and any other status is somebody's deliberate answer.
  */
-export const securityHeadersMiddleware = createMiddleware().server(async ({ pathname, handlerType, next }) => {
+export const securityHeadersMiddleware = createMiddleware().server(async ({ request, pathname, handlerType, next }) => {
   const nonce = handlerType === "router" && !import.meta.env.DEV ? createNonce() : undefined;
-  const result = await next({ context: { nonce } });
-  let response = result.response;
+  const isFunction = handlerType === "serverFn";
+  const page: PageAnswer = {};
+  let result;
+  try {
+    result = await next({ context: { nonce, page, ...(handlerType === "router" ? { site: appUrl(), preview: sitePinOn() } : {}) } });
+  } catch (error) {
+    if (!isFunction || !(error instanceof Error) || request.signal.aborted) throw error;
+    console.error(`[server] function request failed (${oneLine(error)})`);
+    return withSecurityHeaders(plain(500, FUNCTION_FAILED));
+  }
+  let response: Response | null | undefined = result.response;
+  if (!(response instanceof Response)) response = plain(400, "Bad request.");
+  else if (isFunction && response.status === 500 && response.headers.has("x-tss-serialized")) {
+    void response.body?.cancel().catch(() => undefined);
+    response = plain(500, FUNCTION_FAILED);
+  }
+  // A page drawn in an outage (`loadedOrUnavailable`): a 503 that no cache keeps, and a hint when to ask again.
+  if (handlerType === "router" && page.status && response.status === 200) {
+    response = new Response(response.body, { status: page.status, headers: response.headers });
+    response = addHeaders(response, { "Cache-Control": PRIVATE_NO_STORE, "Retry-After": "60" }, true);
+  }
   if (handlerType === "router") response = addHeaders(response, { "Content-Security-Policy": contentSecurityPolicy({ nonce, inline: import.meta.env.DEV }) });
   response = withSecurityHeaders(response);
+  if (isNoStore(pathname, handlerType)) response = addHeaders(response, { "Cache-Control": PRIVATE_NO_STORE }, true);
   return { ...result, response: isSignedInPage(pathname) || PRIVATE_PAGES.test(pathname) ? addHeaders(response, { "X-Robots-Tag": "noindex" }) : response };
 });

@@ -1,8 +1,10 @@
 import * as React from "react";
 import { Icon } from "@/app/layout/twc";
+import { canRetry, Refusal } from "@/app/refusal";
 import { useCopy } from "@/features/form-copy/use-copy";
-import { GUIDELINES, LIMITS, communityOptions, connectionOptions, eventOptions, heardOptions, industryOptions, parseApplication, supportOptions, type ApplicationInput, type Area } from "./schema";
+import { GUIDELINES, HONEYPOT, LIMITS, applicationContactOptions, coffeeOptions, communityOptions, contactOptions, connectionOptions, eventOptions, heardOptions, industryOptions, parseApplication, supportOptions, type ApplicationInput, type Area } from "./schema";
 import { ApplicationProgress } from "./ApplicationProgress";
+import { ErrorSummary } from "./error-summary";
 import { FieldErrors, applyDraft, canStoreDrafts, clearDrafts, collectDraft, collectErrors, readDraft, saveDraft, type DraftValues, type FieldError } from "./form-state";
 import { Check, Choices, Field, Input, LongAnswer, Notice, Section, Select } from "./twc-fields";
 
@@ -11,38 +13,48 @@ const yesNo = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
 /** A date as `<input type="date">` wants it, in the applicant's own time zone. */
 const localDay = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 
-/** Moves to a field from the error summary, centred so the sticky bars can't cover it. */
-function focusField(id: string) {
-  const field = document.getElementById(id);
-  if (!field) return;
-  field.focus({ preventScroll: true });
-  (field.closest("[data-question], .twc-check") ?? field).scrollIntoView?.({ block: "center" });
-}
+/** A draft's idempotency key: a UUID, or 32 random hex digits where `randomUUID` is missing (a page not on https). */
+const newKey = () => crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 /** Conditional follow-up questions sit in a tinted panel under the answer that opened them. */
 const followUp = "twc-ffollow motion-panel-in";
 
 export interface ApplicationFormProps {
-  /** Sends the parsed application; reject to show the inline error with Retry. */
-  submit: (application: ApplicationInput) => Promise<void>;
+  /**
+   * Sends the parsed application with the draft's idempotency key (the same on every attempt until the draft is
+   * cleared or sent, so a retry the server already stored is not stored twice); reject to show the inline error:
+   * a `Refusal`'s own sentence, with Retry only when sending again can work (`canRetry`).
+   */
+  submit: (application: ApplicationInput, key: string) => Promise<void>;
   /** Prefills name and email (e.g. for a signed-in applicant) without overwriting anything already typed. */
   initial?: { fullName?: string; email?: string };
   /** Offer "Review another application" after success (showcase demo only). */
   resettable?: boolean;
   /**
    * Called instead of showing the in-place confirmation (the live /join moves on to /join/thanks), with the email she
-   * applied with; a honeypot "success" passes none.
+   * applied with. The honeypot is sent with the rest; the server decides, and thanks a bot like anyone.
    */
-  onSent?: (email?: string) => void;
+  onSent?: (email: string) => void;
   /** The area she chose: its neighborhoods and its question. */
   area: Area;
 }
 
-/** Name of the hidden anti-spam field; deliberately not a real application field. */
-const HONEYPOT = "fax-number";
+/**
+ * `invalid`: the parser rejected the answers (clears on the next edit). `send`: no answer, or the server failed (offers
+ * Retry). `refused`: the server's own answer to what was sent, such as closed, too large or too many (audit A-25): its
+ * sentence, and no Retry, which would get the same answer.
+ */
+type Failure = { kind: "invalid" | "send" | "refused"; message: string };
 
-/** `invalid`: the parser rejected the answers (clears on the next edit). `send`: the insert failed (offers Retry). */
-type Failure = { kind: "invalid" | "send"; message: string };
+/**
+ * What a failed send says, always with her answers kept: a refusal in the server's own sentence; no answer at all in
+ * `postApi`'s; the server's own failure (whose sentence is generic) in this form's.
+ */
+function sendFailure(error: unknown): Failure {
+  if (!canRetry(error)) return { kind: "refused", message: `${(error as Refusal).message} Your answers are still here.` };
+  if (error instanceof Refusal && error.code === "NETWORK") return { kind: "send", message: `${error.message} Your answers are still here.` };
+  return { kind: "send", message: "We couldn’t send your application. Your answers are still here, so please try again." };
+}
 
 export function ApplicationForm({ submit, initial, resettable, onSent, area }: ApplicationFormProps) {
   const [status, setStatus] = React.useState<"idle" | "sending" | "sent">("idle");
@@ -52,16 +64,28 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
   const [attempt, setAttempt] = React.useState(0);
   const [cleared, setCleared] = React.useState(false);
   const [round, setRound] = React.useState(0);
-  // A ref, not state: a second submit can arrive before the "sending" render lands.
+  // A ref, not state: a second submit can arrive before the "sending" render lands. It reopens only after a failed
+  // send or "Review another application", never after a stored one (audit A-41: the page may stay mounted).
   const inFlight = React.useRef(false);
-  const sent = (email?: string) => (onSent ? onSent(email) : setStatus("sent"));
+  // One key per draft and address (audit A-26): minted on the first send under an address, kept for every retry
+  // under it, forgotten with the draft. A replay keeps the first send's answers, so a retry under another address is
+  // another application, the address handed to /join/thanks is always the one stored, and going back to an earlier
+  // address goes back to its key.
+  const keys = React.useRef(new Map<string, string>());
+  const keyFor = (email: string) => {
+    const address = email.trim().toLowerCase();
+    const known = keys.current.get(address);
+    if (known) return known;
+    const minted = newKey();
+    keys.current.set(address, minted);
+    return minted;
+  };
+  const sent = (email: string) => (onSent ? onSent(email) : setStatus("sent"));
 
   // Submit and Retry both land here, so every attempt re-reads the current answers and re-runs validation.
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (inFlight.current) return;
-    // Honeypot: only bots fill the hidden field. They get the normal success state and nothing is saved.
-    if (new FormData(event.currentTarget).get(HONEYPOT)) return sent();
     const found = collectErrors(event.currentTarget);
     setErrors(found);
     if (found.length) {
@@ -81,15 +105,16 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
     // Keep a send failure (and its Retry button, which may hold focus) on screen while retrying.
     setFailure((current) => (current?.kind === "send" ? current : null));
     try {
-      await submit(application);
-      clearDrafts();
-      sent(application.email);
-    } catch {
-      setFailure({ kind: "send", message: "We couldn’t send your application. Your answers are still here, so please try again." });
+      await submit(application, keyFor(application.email));
+    } catch (error) {
+      setFailure(sendFailure(error));
       setStatus("idle");
-    } finally {
       inFlight.current = false;
+      return;
     }
+    // A filled hidden field is thrown away by the server, so a person whose browser filled it keeps her draft.
+    if (!application.honeypot) clearDrafts();
+    sent(application.email);
   };
 
   const onEdit = (form: HTMLFormElement) => {
@@ -104,14 +129,24 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
   };
 
   const onClear = () => {
+    // While a send is out, or after one was stored, the answers on screen are the ones it sent: keep them.
+    if (inFlight.current) return;
     clearDrafts();
+    keys.current.clear();
     setFailure(null);
     setErrors([]);
     setCleared(true);
     setRound((r) => r + 1);
   };
 
-  if (status === "sent") return <Received onReset={resettable ? () => { setRound((r) => r + 1); setStatus("idle"); } : undefined} />;
+  const onReset = () => {
+    keys.current.clear();
+    inFlight.current = false;
+    setRound((r) => r + 1);
+    setStatus("idle");
+  };
+
+  if (status === "sent") return <Received onReset={resettable ? onReset : undefined} />;
 
   return (
     <ApplicationFields
@@ -305,8 +340,8 @@ function ApplicationFields({ area, initial, busy, failure, errors, attempt, clea
             <Field id="community-support" label="How can the community support you?" optional><LongAnswer name="community-support" /></Field>
           </div>
           <Choices name="member-support" legend="How would you like to support other members?" options={supportOptions} required />
-          <Choices type="radio" name="coffee" legend="Are you open to one-to-one meetings or coffee chats?" optional options={["Yes — in person", "Yes — virtually", "Yes — either", "Not at this time"]} />
-          <Choices name="contact-preference" legend="How do you prefer members to contact you?" optional options={["Email", "Phone", "Text", "WhatsApp", "Instagram", "LinkedIn"]} />
+          <Choices type="radio" name="coffee" legend="Are you open to one-to-one meetings or coffee chats?" optional options={coffeeOptions} />
+          <Choices name="contact-preference" legend="How do you prefer members to contact you?" optional options={contactOptions} />
           <Field id="local-shoutout" label="Shout out a local business, organization, or resource you love" optional><LongAnswer name="local-shoutout" /></Field>
         </Section>
 
@@ -319,7 +354,7 @@ function ApplicationFields({ area, initial, busy, failure, errors, attempt, clea
         <Section index="05 — Communication" title="Stay in the loop." description="Choose what reaches your inbox.">
           <Choices type="radio" name="newsletter" legend="Receive news, event invitations, opportunities, and updates?" optional onValueChange={([value]) => setNewsletter(value)} options={yesNo} />
           {newsletter === "yes" && <Check name="newsletter-consent" label="I consent to receive collective email and understand I can unsubscribe at any time." required />}
-          <Choices type="radio" name="application-contact" legend="May we contact you directly about your application?" optional options={["Email", "Phone", "Text", "WhatsApp", "Any of these"]} />
+          <Choices type="radio" name="application-contact" legend="May we contact you directly about your application?" optional options={applicationContactOptions} />
         </Section>
 
         <Section index="06 — Community guidelines" title="Keep it generous." description="Confirm each commitment before submitting.">
@@ -339,23 +374,12 @@ function ApplicationFields({ area, initial, busy, failure, errors, attempt, clea
             <Field id="heard" label="How did you hear about us?" optional><Select name="heard" defaultValue=""><option value="">Choose one</option>{heardOptions.map((item) => <option key={item}>{item}</option>)}</Select></Field>
             <Field id="referrer" label="Name of the member who referred you" optional><Input name="referrer" /></Field>
             <Field id="signature" label="Electronic signature" hint="Type your full name to sign."><Input name="signature" required /></Field>
-            <Field id="date" label="Date"><Input ref={dateInput} name="date" type="date" required /></Field>
+            <Field id="date" label="Date"><Input ref={dateInput} name="date" type="date" data-signing-date required /></Field>
           </div>
           <Check name="final-confirmation" className="bg-sb-cream p-[18px]" label="By submitting, I confirm that I have read, understood, and agreed to the permissions, statements, and community guidelines in this application." required />
-          {errors.length > 0 && (
-            <Notice ref={summary} id="application-errors" tabIndex={-1} role="alert" tone="danger" title={`Please fix ${errors.length} ${errors.length === 1 ? "answer" : "answers"} before sending`} className="scroll-mt-44 outline-none">
-              <ul className="flex flex-col gap-2.5">
-                {errors.map((error) => (
-                  <li key={error.key}>
-                    <a href={`#${error.targetId}`} className="underline underline-offset-2" onClick={(event) => { event.preventDefault(); focusField(error.targetId); }}>{error.question}</a>
-                    <span className="block text-[13px] text-sb-danger">{error.message}</span>
-                  </li>
-                ))}
-              </ul>
-            </Notice>
-          )}
+          <ErrorSummary ref={summary} id="application-errors" errors={errors} className="scroll-mt-44 outline-none" />
           {failure && (
-            <Notice ref={alert} tabIndex={-1} role="alert" tone="danger" title={failure.kind === "send" ? "We couldn’t send that yet" : "One more thing"} className="scroll-mt-28 outline-none">
+            <Notice ref={alert} tabIndex={-1} role="alert" tone="danger" title={failure.kind === "send" ? "We couldn’t send that yet" : failure.kind === "refused" ? "We couldn’t send that" : "One more thing"} className="scroll-mt-28 outline-none">
               <p>{failure.message}</p>
               {/* A second submit button: Retry re-reads and re-validates the form as it is now. */}
               {failure.kind === "send" && <button type="submit" {...pending} className={`twc-btn twc-btn--sm self-start ${pending.className}`}>Retry</button>}

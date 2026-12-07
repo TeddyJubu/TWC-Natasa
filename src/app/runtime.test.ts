@@ -24,5 +24,19 @@ describe("node runtime", () => {
     // The PIN gate answers before static files or the app, so nothing is served without it (src/server/site-pin.ts).
     expect(server.indexOf("pinGate(request)")).toBeGreaterThan(server.indexOf("withSecurityHeaders(await next())"));
     expect(server.indexOf("pinGate(request)")).toBeLessThan(server.indexOf("staticMiddleware("));
+    // The body limit answers before anything that could read a body, the PIN form included, and gets the headers.
+    expect(server.indexOf("bodyLimit(request)")).toBeGreaterThan(server.indexOf("withSecurityHeaders(await next())"));
+    // The door answers before every check that decides on a path, so each one and the router read the same path
+    // (src/server/canonical.ts), and its 400 gets the headers.
+    expect(server.indexOf("canonicalPath(request)")).toBeGreaterThan(server.indexOf("withSecurityHeaders(await next())"));
+    expect(server.indexOf("canonicalPath(request)")).toBeLessThan(server.indexOf("bodyLimit(request)"));
+    for (const later of ["pinGate(request)", "hostOnly(request)", "renamedPageRedirect(request)", "trailingSlashRedirect(request)", "withAssetCaching(", "staticMiddleware("]) {
+      expect(server.indexOf(later), later).toBeGreaterThan(server.indexOf("canonicalPath(request)"));
+    }
+    expect(server.indexOf("bodyLimit(request)")).toBeLessThan(server.indexOf("pinGate(request)"));
+    expect(server).toContain("maxRequestBodySize: MAX_BODY");
+    // The app reads every body through the per-path limit, chunked ones included (task S-2b).
+    expect(server).toContain("await app.fetch(limited.request)");
+    expect(server).not.toContain("app.fetch(request)");
   });
 });

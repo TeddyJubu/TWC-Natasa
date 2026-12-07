@@ -123,6 +123,12 @@ describe("visibility and caching", () => {
     expect(res.headers.get("X-Robots-Tag")).toBe("noindex");
   });
 
+  it("a draft's cover, which only an admin is shown, is never stored by any cache (A-39)", async () => {
+    const url = fresh();
+    const res = await serve(url, async () => TINY.jpg, async () => ({ url, unlisted: true, draft: true }));
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
   it("the same file is public for a listed event and private for an unlisted one", async () => {
     const url = fresh();
     expect((await serve(url, async () => TINY.jpg)).headers.get("Cache-Control")).toContain("public");
@@ -206,6 +212,25 @@ describe("what gets stored", () => {
     const again = await serve(url, fetcher);
     expect(again.headers.get("Content-Type")).toBe("image/webp");
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a large cover", () => {
+  it("streams in chunks instead of being read whole, with every byte (audit A-85)", async () => {
+    const url = fresh();
+    await serve(url, async () => TINY.jpg);
+    const big = new Uint8Array(3 * 1024 * 1024);
+    big.set(TINY.jpg);
+    for (let i = TINY.jpg.length; i < big.length; i++) big[i] = i % 251;
+    writeFileSync(join(dir, "uploads", "covers", hashOf(url)), big);
+    const res = await serve(url, async () => TINY.jpg);
+    expect([res.status, res.headers.get("Content-Length")]).toEqual([200, String(big.length)]);
+    const reader = res.body!.getReader();
+    const first = await reader.read();
+    expect(first.value!.length).toBeLessThanOrEqual(64 * 1024);
+    let total = first.value!.length;
+    for (let r = await reader.read(); !r.done; r = await reader.read()) total += r.value.length;
+    expect(total).toBe(big.length);
   });
 });
 

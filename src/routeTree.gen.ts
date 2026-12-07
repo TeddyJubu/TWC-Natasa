@@ -14,9 +14,11 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as BookRouteImport } from './routes/book'
+import { Route as CalendarDoticsRouteImport } from './routes/calendar[.]ics'
 import { Route as CodeOfConductRouteImport } from './routes/code-of-conduct'
 import { Route as ColorsRouteImport } from './routes/colors'
 import { Route as ComponentsRouteImport } from './routes/components'
+import { Route as ConfirmEmailRouteImport } from './routes/confirm-email'
 import { Route as ConstellationsRouteImport } from './routes/constellations'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as EventsRouteImport } from './routes/events'
@@ -25,6 +27,8 @@ import { Route as FellowshipRouteImport } from './routes/fellowship'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as JoinRouteImport } from './routes/join'
 import { Route as LeadershipRouteImport } from './routes/leadership'
+import { Route as LlmsFullDottxtRouteImport } from './routes/llms-full[.]txt'
+import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as MembersRouteImport } from './routes/members'
 import { Route as MembershipRouteImport } from './routes/membership'
 import { Route as NeighborhoodsRouteImport } from './routes/neighborhoods'
@@ -32,6 +36,8 @@ import { Route as PartnershipsRouteImport } from './routes/partnerships'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as ReviewRouteImport } from './routes/review'
+import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
+import { Route as RsvpRouteImport } from './routes/rsvp'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SpotlightRouteImport } from './routes/spotlight'
 import { Route as TermsRouteImport } from './routes/terms'
@@ -46,6 +52,7 @@ import { Route as AuthenticatedFeedRouteImport } from './routes/_authenticated/f
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiApplicationsRouteImport } from './routes/api/applications'
 import { Route as ApiBookRouteImport } from './routes/api/book'
+import { Route as ApiConfirmEmailRouteImport } from './routes/api/confirm-email'
 import { Route as ApiContactRouteImport } from './routes/api/contact'
 import { Route as ApiEveProposalsRouteImport } from './routes/api/eve-proposals'
 import { Route as ApiEveToolsRouteImport } from './routes/api/eve-tools'
@@ -65,15 +72,18 @@ import { Route as JoinThanksRouteImport } from './routes/join_.thanks'
 import { Route as MediaSplatRouteImport } from './routes/media/$'
 import { Route as MembersSlugRouteImport } from './routes/members_.$slug'
 import { Route as NeighborhoodsSlugRouteImport } from './routes/neighborhoods_.$slug'
+import { Route as StatusMailRouteImport } from './routes/status.mail'
 import { Route as AuthenticatedAdminAdminRouteImport } from './routes/_authenticated/_admin/admin'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiBookingUidRouteImport } from './routes/api/booking.$uid'
 import { Route as ApiCalendarTokenRouteImport } from './routes/api/calendar.$token'
 import { Route as ApiEveSplatRouteImport } from './routes/api/eve.$'
 import { Route as ApiFormsSlugRouteImport } from './routes/api/forms.$slug'
+import { Route as ApiGatheringsManageRouteImport } from './routes/api/gatherings.manage'
 import { Route as FSlugThanksRouteImport } from './routes/f.$slug_.thanks'
 import { Route as AuthenticatedAdminAdminSectionRouteImport } from './routes/_authenticated/_admin/admin_.$section'
 import { Route as ApiGatheringsUidRsvpRouteImport } from './routes/api/gatherings.$uid.rsvp'
+import { Route as ApiGatheringsUidRsvpLinkRouteImport } from './routes/api/gatherings.$uid.rsvp-link'
 import { Route as ApiGatheringsUidWaitlistRouteImport } from './routes/api/gatherings.$uid.waitlist'
 import { Route as AuthenticatedAdminAdminEventsUidRouteImport } from './routes/_authenticated/_admin/admin_.events.$uid'
 import { Route as AuthenticatedAdminAdminEventsNewRouteImport } from './routes/_authenticated/_admin/admin_.events.new'
@@ -104,6 +114,11 @@ const BookRoute = BookRouteImport.update({
   path: '/book',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CalendarDoticsRoute = CalendarDoticsRouteImport.update({
+  id: '/calendar.ics',
+  path: '/calendar.ics',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CodeOfConductRoute = CodeOfConductRouteImport.update({
   id: '/code-of-conduct',
   path: '/code-of-conduct',
@@ -117,6 +132,11 @@ const ColorsRoute = ColorsRouteImport.update({
 const ComponentsRoute = ComponentsRouteImport.update({
   id: '/components',
   path: '/components',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfirmEmailRoute = ConfirmEmailRouteImport.update({
+  id: '/confirm-email',
+  path: '/confirm-email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConstellationsRoute = ConstellationsRouteImport.update({
@@ -159,6 +179,16 @@ const LeadershipRoute = LeadershipRouteImport.update({
   path: '/leadership',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LlmsFullDottxtRoute = LlmsFullDottxtRouteImport.update({
+  id: '/llms-full.txt',
+  path: '/llms-full.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LlmsDottxtRoute = LlmsDottxtRouteImport.update({
+  id: '/llms.txt',
+  path: '/llms.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MembersRoute = MembersRouteImport.update({
   id: '/members',
   path: '/members',
@@ -192,6 +222,16 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const ReviewRoute = ReviewRouteImport.update({
   id: '/review',
   path: '/review',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
+  id: '/robots.txt',
+  path: '/robots.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RsvpRoute = RsvpRouteImport.update({
+  id: '/rsvp',
+  path: '/rsvp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
@@ -262,6 +302,11 @@ const ApiApplicationsRoute = ApiApplicationsRouteImport.update({
 const ApiBookRoute = ApiBookRouteImport.update({
   id: '/api/book',
   path: '/api/book',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiConfirmEmailRoute = ApiConfirmEmailRouteImport.update({
+  id: '/api/confirm-email',
+  path: '/api/confirm-email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiContactRoute = ApiContactRouteImport.update({
@@ -359,6 +404,11 @@ const NeighborhoodsSlugRoute = NeighborhoodsSlugRouteImport.update({
   path: '/neighborhoods/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StatusMailRoute = StatusMailRouteImport.update({
+  id: '/status/mail',
+  path: '/status/mail',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedAdminAdminRoute = AuthenticatedAdminAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
@@ -389,6 +439,11 @@ const ApiFormsSlugRoute = ApiFormsSlugRouteImport.update({
   path: '/api/forms/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiGatheringsManageRoute = ApiGatheringsManageRouteImport.update({
+  id: '/api/gatherings/manage',
+  path: '/api/gatherings/manage',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FSlugThanksRoute = FSlugThanksRouteImport.update({
   id: '/f/$slug_/thanks',
   path: '/f/$slug/thanks',
@@ -405,6 +460,12 @@ const ApiGatheringsUidRsvpRoute = ApiGatheringsUidRsvpRouteImport.update({
   path: '/api/gatherings/$uid/rsvp',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiGatheringsUidRsvpLinkRoute =
+  ApiGatheringsUidRsvpLinkRouteImport.update({
+    id: '/api/gatherings/$uid/rsvp-link',
+    path: '/api/gatherings/$uid/rsvp-link',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiGatheringsUidWaitlistRoute =
   ApiGatheringsUidWaitlistRouteImport.update({
     id: '/api/gatherings/$uid/waitlist',
@@ -441,9 +502,11 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/auth': typeof AuthRoute
   '/book': typeof BookRoute
+  '/calendar.ics': typeof CalendarDoticsRoute
   '/code-of-conduct': typeof CodeOfConductRoute
   '/colors': typeof ColorsRoute
   '/components': typeof ComponentsRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/constellations': typeof ConstellationsRoute
   '/contact': typeof ContactRoute
   '/events': typeof EventsRoute
@@ -452,6 +515,8 @@ export interface FileRoutesByFullPath {
   '/healthz': typeof HealthzRoute
   '/join': typeof JoinRoute
   '/leadership': typeof LeadershipRoute
+  '/llms-full.txt': typeof LlmsFullDottxtRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/members': typeof MembersRoute
   '/membership': typeof MembershipRoute
   '/neighborhoods': typeof NeighborhoodsRoute
@@ -459,6 +524,8 @@ export interface FileRoutesByFullPath {
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/review': typeof ReviewRoute
+  '/robots.txt': typeof RobotsDottxtRoute
+  '/rsvp': typeof RsvpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
   '/terms': typeof TermsRoute
@@ -472,6 +539,7 @@ export interface FileRoutesByFullPath {
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
   '/api/book': typeof ApiBookRoute
+  '/api/confirm-email': typeof ApiConfirmEmailRoute
   '/api/contact': typeof ApiContactRoute
   '/api/eve-proposals': typeof ApiEveProposalsRoute
   '/api/eve-tools': typeof ApiEveToolsRoute
@@ -491,15 +559,18 @@ export interface FileRoutesByFullPath {
   '/media/$': typeof MediaSplatRoute
   '/members/$slug': typeof MembersSlugRoute
   '/neighborhoods/$slug': typeof NeighborhoodsSlugRoute
+  '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
   '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
+  '/api/gatherings/manage': typeof ApiGatheringsManageRoute
   '/f/$slug/thanks': typeof FSlugThanksRoute
   '/admin/$section': typeof AuthenticatedAdminAdminSectionRoute
   '/api/gatherings/$uid/rsvp': typeof ApiGatheringsUidRsvpRoute
+  '/api/gatherings/$uid/rsvp-link': typeof ApiGatheringsUidRsvpLinkRoute
   '/api/gatherings/$uid/waitlist': typeof ApiGatheringsUidWaitlistRoute
   '/admin/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/admin/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
@@ -511,9 +582,11 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/auth': typeof AuthRoute
   '/book': typeof BookRoute
+  '/calendar.ics': typeof CalendarDoticsRoute
   '/code-of-conduct': typeof CodeOfConductRoute
   '/colors': typeof ColorsRoute
   '/components': typeof ComponentsRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/constellations': typeof ConstellationsRoute
   '/contact': typeof ContactRoute
   '/events': typeof EventsRoute
@@ -522,6 +595,8 @@ export interface FileRoutesByTo {
   '/healthz': typeof HealthzRoute
   '/join': typeof JoinRoute
   '/leadership': typeof LeadershipRoute
+  '/llms-full.txt': typeof LlmsFullDottxtRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/members': typeof MembersRoute
   '/membership': typeof MembershipRoute
   '/neighborhoods': typeof NeighborhoodsRoute
@@ -529,6 +604,8 @@ export interface FileRoutesByTo {
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/review': typeof ReviewRoute
+  '/robots.txt': typeof RobotsDottxtRoute
+  '/rsvp': typeof RsvpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
   '/terms': typeof TermsRoute
@@ -542,6 +619,7 @@ export interface FileRoutesByTo {
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
   '/api/book': typeof ApiBookRoute
+  '/api/confirm-email': typeof ApiConfirmEmailRoute
   '/api/contact': typeof ApiContactRoute
   '/api/eve-proposals': typeof ApiEveProposalsRoute
   '/api/eve-tools': typeof ApiEveToolsRoute
@@ -561,15 +639,18 @@ export interface FileRoutesByTo {
   '/media/$': typeof MediaSplatRoute
   '/members/$slug': typeof MembersSlugRoute
   '/neighborhoods/$slug': typeof NeighborhoodsSlugRoute
+  '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
   '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
+  '/api/gatherings/manage': typeof ApiGatheringsManageRoute
   '/f/$slug/thanks': typeof FSlugThanksRoute
   '/admin/$section': typeof AuthenticatedAdminAdminSectionRoute
   '/api/gatherings/$uid/rsvp': typeof ApiGatheringsUidRsvpRoute
+  '/api/gatherings/$uid/rsvp-link': typeof ApiGatheringsUidRsvpLinkRoute
   '/api/gatherings/$uid/waitlist': typeof ApiGatheringsUidWaitlistRoute
   '/admin/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/admin/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
@@ -583,9 +664,11 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/auth': typeof AuthRoute
   '/book': typeof BookRoute
+  '/calendar.ics': typeof CalendarDoticsRoute
   '/code-of-conduct': typeof CodeOfConductRoute
   '/colors': typeof ColorsRoute
   '/components': typeof ComponentsRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/constellations': typeof ConstellationsRoute
   '/contact': typeof ContactRoute
   '/events': typeof EventsRoute
@@ -594,6 +677,8 @@ export interface FileRoutesById {
   '/healthz': typeof HealthzRoute
   '/join': typeof JoinRoute
   '/leadership': typeof LeadershipRoute
+  '/llms-full.txt': typeof LlmsFullDottxtRoute
+  '/llms.txt': typeof LlmsDottxtRoute
   '/members': typeof MembersRoute
   '/membership': typeof MembershipRoute
   '/neighborhoods': typeof NeighborhoodsRoute
@@ -601,6 +686,8 @@ export interface FileRoutesById {
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/review': typeof ReviewRoute
+  '/robots.txt': typeof RobotsDottxtRoute
+  '/rsvp': typeof RsvpRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
   '/terms': typeof TermsRoute
@@ -615,6 +702,7 @@ export interface FileRoutesById {
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
   '/api/book': typeof ApiBookRoute
+  '/api/confirm-email': typeof ApiConfirmEmailRoute
   '/api/contact': typeof ApiContactRoute
   '/api/eve-proposals': typeof ApiEveProposalsRoute
   '/api/eve-tools': typeof ApiEveToolsRoute
@@ -634,15 +722,18 @@ export interface FileRoutesById {
   '/media/$': typeof MediaSplatRoute
   '/members_/$slug': typeof MembersSlugRoute
   '/neighborhoods_/$slug': typeof NeighborhoodsSlugRoute
+  '/status/mail': typeof StatusMailRoute
   '/_authenticated/_admin/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
   '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
+  '/api/gatherings/manage': typeof ApiGatheringsManageRoute
   '/f/$slug_/thanks': typeof FSlugThanksRoute
   '/_authenticated/_admin/admin_/$section': typeof AuthenticatedAdminAdminSectionRoute
   '/api/gatherings/$uid/rsvp': typeof ApiGatheringsUidRsvpRoute
+  '/api/gatherings/$uid/rsvp-link': typeof ApiGatheringsUidRsvpLinkRoute
   '/api/gatherings/$uid/waitlist': typeof ApiGatheringsUidWaitlistRoute
   '/_authenticated/_admin/admin_/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/_authenticated/_admin/admin_/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
@@ -656,9 +747,11 @@ export interface FileRouteTypes {
     | '/about'
     | '/auth'
     | '/book'
+    | '/calendar.ics'
     | '/code-of-conduct'
     | '/colors'
     | '/components'
+    | '/confirm-email'
     | '/constellations'
     | '/contact'
     | '/events'
@@ -667,6 +760,8 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/join'
     | '/leadership'
+    | '/llms-full.txt'
+    | '/llms.txt'
     | '/members'
     | '/membership'
     | '/neighborhoods'
@@ -674,6 +769,8 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/reset-password'
     | '/review'
+    | '/robots.txt'
+    | '/rsvp'
     | '/sitemap.xml'
     | '/spotlight'
     | '/terms'
@@ -687,6 +784,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/api/applications'
     | '/api/book'
+    | '/api/confirm-email'
     | '/api/contact'
     | '/api/eve-proposals'
     | '/api/eve-tools'
@@ -706,15 +804,18 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/members/$slug'
     | '/neighborhoods/$slug'
+    | '/status/mail'
     | '/admin'
     | '/api/auth/$'
     | '/api/booking/$uid'
     | '/api/calendar/$token'
     | '/api/eve/$'
     | '/api/forms/$slug'
+    | '/api/gatherings/manage'
     | '/f/$slug/thanks'
     | '/admin/$section'
     | '/api/gatherings/$uid/rsvp'
+    | '/api/gatherings/$uid/rsvp-link'
     | '/api/gatherings/$uid/waitlist'
     | '/admin/events/$uid'
     | '/admin/events/new'
@@ -726,9 +827,11 @@ export interface FileRouteTypes {
     | '/about'
     | '/auth'
     | '/book'
+    | '/calendar.ics'
     | '/code-of-conduct'
     | '/colors'
     | '/components'
+    | '/confirm-email'
     | '/constellations'
     | '/contact'
     | '/events'
@@ -737,6 +840,8 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/join'
     | '/leadership'
+    | '/llms-full.txt'
+    | '/llms.txt'
     | '/members'
     | '/membership'
     | '/neighborhoods'
@@ -744,6 +849,8 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/reset-password'
     | '/review'
+    | '/robots.txt'
+    | '/rsvp'
     | '/sitemap.xml'
     | '/spotlight'
     | '/terms'
@@ -757,6 +864,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/api/applications'
     | '/api/book'
+    | '/api/confirm-email'
     | '/api/contact'
     | '/api/eve-proposals'
     | '/api/eve-tools'
@@ -776,15 +884,18 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/members/$slug'
     | '/neighborhoods/$slug'
+    | '/status/mail'
     | '/admin'
     | '/api/auth/$'
     | '/api/booking/$uid'
     | '/api/calendar/$token'
     | '/api/eve/$'
     | '/api/forms/$slug'
+    | '/api/gatherings/manage'
     | '/f/$slug/thanks'
     | '/admin/$section'
     | '/api/gatherings/$uid/rsvp'
+    | '/api/gatherings/$uid/rsvp-link'
     | '/api/gatherings/$uid/waitlist'
     | '/admin/events/$uid'
     | '/admin/events/new'
@@ -797,9 +908,11 @@ export interface FileRouteTypes {
     | '/about'
     | '/auth'
     | '/book'
+    | '/calendar.ics'
     | '/code-of-conduct'
     | '/colors'
     | '/components'
+    | '/confirm-email'
     | '/constellations'
     | '/contact'
     | '/events'
@@ -808,6 +921,8 @@ export interface FileRouteTypes {
     | '/healthz'
     | '/join'
     | '/leadership'
+    | '/llms-full.txt'
+    | '/llms.txt'
     | '/members'
     | '/membership'
     | '/neighborhoods'
@@ -815,6 +930,8 @@ export interface FileRouteTypes {
     | '/privacy'
     | '/reset-password'
     | '/review'
+    | '/robots.txt'
+    | '/rsvp'
     | '/sitemap.xml'
     | '/spotlight'
     | '/terms'
@@ -829,6 +946,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/api/applications'
     | '/api/book'
+    | '/api/confirm-email'
     | '/api/contact'
     | '/api/eve-proposals'
     | '/api/eve-tools'
@@ -848,15 +966,18 @@ export interface FileRouteTypes {
     | '/media/$'
     | '/members_/$slug'
     | '/neighborhoods_/$slug'
+    | '/status/mail'
     | '/_authenticated/_admin/admin'
     | '/api/auth/$'
     | '/api/booking/$uid'
     | '/api/calendar/$token'
     | '/api/eve/$'
     | '/api/forms/$slug'
+    | '/api/gatherings/manage'
     | '/f/$slug_/thanks'
     | '/_authenticated/_admin/admin_/$section'
     | '/api/gatherings/$uid/rsvp'
+    | '/api/gatherings/$uid/rsvp-link'
     | '/api/gatherings/$uid/waitlist'
     | '/_authenticated/_admin/admin_/events/$uid'
     | '/_authenticated/_admin/admin_/events/new'
@@ -870,9 +991,11 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   AuthRoute: typeof AuthRoute
   BookRoute: typeof BookRoute
+  CalendarDoticsRoute: typeof CalendarDoticsRoute
   CodeOfConductRoute: typeof CodeOfConductRoute
   ColorsRoute: typeof ColorsRoute
   ComponentsRoute: typeof ComponentsRoute
+  ConfirmEmailRoute: typeof ConfirmEmailRoute
   ConstellationsRoute: typeof ConstellationsRoute
   ContactRoute: typeof ContactRoute
   EventsRoute: typeof EventsRoute
@@ -881,6 +1004,8 @@ export interface RootRouteChildren {
   HealthzRoute: typeof HealthzRoute
   JoinRoute: typeof JoinRoute
   LeadershipRoute: typeof LeadershipRoute
+  LlmsFullDottxtRoute: typeof LlmsFullDottxtRoute
+  LlmsDottxtRoute: typeof LlmsDottxtRoute
   MembersRoute: typeof MembersRoute
   MembershipRoute: typeof MembershipRoute
   NeighborhoodsRoute: typeof NeighborhoodsRoute
@@ -888,6 +1013,8 @@ export interface RootRouteChildren {
   PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   ReviewRoute: typeof ReviewRoute
+  RobotsDottxtRoute: typeof RobotsDottxtRoute
+  RsvpRoute: typeof RsvpRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   SpotlightRoute: typeof SpotlightRoute
   TermsRoute: typeof TermsRoute
@@ -897,6 +1024,7 @@ export interface RootRouteChildren {
   ApiSplatRoute: typeof ApiSplatRoute
   ApiApplicationsRoute: typeof ApiApplicationsRoute
   ApiBookRoute: typeof ApiBookRoute
+  ApiConfirmEmailRoute: typeof ApiConfirmEmailRoute
   ApiContactRoute: typeof ApiContactRoute
   ApiEveProposalsRoute: typeof ApiEveProposalsRoute
   ApiEveToolsRoute: typeof ApiEveToolsRoute
@@ -916,13 +1044,16 @@ export interface RootRouteChildren {
   MediaSplatRoute: typeof MediaSplatRoute
   MembersSlugRoute: typeof MembersSlugRoute
   NeighborhoodsSlugRoute: typeof NeighborhoodsSlugRoute
+  StatusMailRoute: typeof StatusMailRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiBookingUidRoute: typeof ApiBookingUidRoute
   ApiCalendarTokenRoute: typeof ApiCalendarTokenRoute
   ApiEveSplatRoute: typeof ApiEveSplatRoute
   ApiFormsSlugRoute: typeof ApiFormsSlugRoute
+  ApiGatheringsManageRoute: typeof ApiGatheringsManageRoute
   FSlugThanksRoute: typeof FSlugThanksRoute
   ApiGatheringsUidRsvpRoute: typeof ApiGatheringsUidRsvpRoute
+  ApiGatheringsUidRsvpLinkRoute: typeof ApiGatheringsUidRsvpLinkRoute
   ApiGatheringsUidWaitlistRoute: typeof ApiGatheringsUidWaitlistRoute
 }
 
@@ -963,6 +1094,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/calendar.ics': {
+      id: '/calendar.ics'
+      path: '/calendar.ics'
+      fullPath: '/calendar.ics'
+      preLoaderRoute: typeof CalendarDoticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/code-of-conduct': {
       id: '/code-of-conduct'
       path: '/code-of-conduct'
@@ -982,6 +1120,13 @@ declare module '@tanstack/react-router' {
       path: '/components'
       fullPath: '/components'
       preLoaderRoute: typeof ComponentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confirm-email': {
+      id: '/confirm-email'
+      path: '/confirm-email'
+      fullPath: '/confirm-email'
+      preLoaderRoute: typeof ConfirmEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/constellations': {
@@ -1040,6 +1185,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LeadershipRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/llms-full.txt': {
+      id: '/llms-full.txt'
+      path: '/llms-full.txt'
+      fullPath: '/llms-full.txt'
+      preLoaderRoute: typeof LlmsFullDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/llms.txt': {
+      id: '/llms.txt'
+      path: '/llms.txt'
+      fullPath: '/llms.txt'
+      preLoaderRoute: typeof LlmsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/members': {
       id: '/members'
       path: '/members'
@@ -1087,6 +1246,20 @@ declare module '@tanstack/react-router' {
       path: '/review'
       fullPath: '/review'
       preLoaderRoute: typeof ReviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/robots.txt': {
+      id: '/robots.txt'
+      path: '/robots.txt'
+      fullPath: '/robots.txt'
+      preLoaderRoute: typeof RobotsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rsvp': {
+      id: '/rsvp'
+      path: '/rsvp'
+      fullPath: '/rsvp'
+      preLoaderRoute: typeof RsvpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sitemap.xml': {
@@ -1185,6 +1358,13 @@ declare module '@tanstack/react-router' {
       path: '/api/book'
       fullPath: '/api/book'
       preLoaderRoute: typeof ApiBookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/confirm-email': {
+      id: '/api/confirm-email'
+      path: '/api/confirm-email'
+      fullPath: '/api/confirm-email'
+      preLoaderRoute: typeof ApiConfirmEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/contact': {
@@ -1320,6 +1500,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NeighborhoodsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/status/mail': {
+      id: '/status/mail'
+      path: '/status/mail'
+      fullPath: '/status/mail'
+      preLoaderRoute: typeof StatusMailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/_admin/admin': {
       id: '/_authenticated/_admin/admin'
       path: '/admin'
@@ -1362,6 +1549,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiFormsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/gatherings/manage': {
+      id: '/api/gatherings/manage'
+      path: '/api/gatherings/manage'
+      fullPath: '/api/gatherings/manage'
+      preLoaderRoute: typeof ApiGatheringsManageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/f/$slug_/thanks': {
       id: '/f/$slug_/thanks'
       path: '/f/$slug/thanks'
@@ -1381,6 +1575,13 @@ declare module '@tanstack/react-router' {
       path: '/api/gatherings/$uid/rsvp'
       fullPath: '/api/gatherings/$uid/rsvp'
       preLoaderRoute: typeof ApiGatheringsUidRsvpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/gatherings/$uid/rsvp-link': {
+      id: '/api/gatherings/$uid/rsvp-link'
+      path: '/api/gatherings/$uid/rsvp-link'
+      fullPath: '/api/gatherings/$uid/rsvp-link'
+      preLoaderRoute: typeof ApiGatheringsUidRsvpLinkRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/gatherings/$uid/waitlist': {
@@ -1474,9 +1675,11 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   AuthRoute: AuthRoute,
   BookRoute: BookRoute,
+  CalendarDoticsRoute: CalendarDoticsRoute,
   CodeOfConductRoute: CodeOfConductRoute,
   ColorsRoute: ColorsRoute,
   ComponentsRoute: ComponentsRoute,
+  ConfirmEmailRoute: ConfirmEmailRoute,
   ConstellationsRoute: ConstellationsRoute,
   ContactRoute: ContactRoute,
   EventsRoute: EventsRoute,
@@ -1485,6 +1688,8 @@ const rootRouteChildren: RootRouteChildren = {
   HealthzRoute: HealthzRoute,
   JoinRoute: JoinRoute,
   LeadershipRoute: LeadershipRoute,
+  LlmsFullDottxtRoute: LlmsFullDottxtRoute,
+  LlmsDottxtRoute: LlmsDottxtRoute,
   MembersRoute: MembersRoute,
   MembershipRoute: MembershipRoute,
   NeighborhoodsRoute: NeighborhoodsRoute,
@@ -1492,6 +1697,8 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   ReviewRoute: ReviewRoute,
+  RobotsDottxtRoute: RobotsDottxtRoute,
+  RsvpRoute: RsvpRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   SpotlightRoute: SpotlightRoute,
   TermsRoute: TermsRoute,
@@ -1501,6 +1708,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSplatRoute: ApiSplatRoute,
   ApiApplicationsRoute: ApiApplicationsRoute,
   ApiBookRoute: ApiBookRoute,
+  ApiConfirmEmailRoute: ApiConfirmEmailRoute,
   ApiContactRoute: ApiContactRoute,
   ApiEveProposalsRoute: ApiEveProposalsRoute,
   ApiEveToolsRoute: ApiEveToolsRoute,
@@ -1520,13 +1728,16 @@ const rootRouteChildren: RootRouteChildren = {
   MediaSplatRoute: MediaSplatRoute,
   MembersSlugRoute: MembersSlugRoute,
   NeighborhoodsSlugRoute: NeighborhoodsSlugRoute,
+  StatusMailRoute: StatusMailRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiBookingUidRoute: ApiBookingUidRoute,
   ApiCalendarTokenRoute: ApiCalendarTokenRoute,
   ApiEveSplatRoute: ApiEveSplatRoute,
   ApiFormsSlugRoute: ApiFormsSlugRoute,
+  ApiGatheringsManageRoute: ApiGatheringsManageRoute,
   FSlugThanksRoute: FSlugThanksRoute,
   ApiGatheringsUidRsvpRoute: ApiGatheringsUidRsvpRoute,
+  ApiGatheringsUidRsvpLinkRoute: ApiGatheringsUidRsvpLinkRoute,
   ApiGatheringsUidWaitlistRoute: ApiGatheringsUidWaitlistRoute,
 }
 export const routeTree = rootRouteImport

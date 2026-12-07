@@ -6,7 +6,7 @@ render on today's canvas frame, every statement about the system was checked aga
 the owner or an attorney can say waits in one typed module. They are `noindex` and nothing links them until every
 fact is answered.
 
-**They are still required before the public launch** (README "Launch checklist", step 4). The PIN does not come off
+**They are still required before the public launch** (`docs/LAUNCH.md`, "Before step 1"). The PIN does not come off
 without them.
 
 ## How the draft works
@@ -76,26 +76,35 @@ Change these with the code they describe.
   `src/server/image-meta.ts`); headshot requests; newsfeed posts, photos, loves, replies; RSVPs, waitlist places and
   bookings in Cal (visitor IP passed to Cal); the calendar link as a SHA-256 only; contact and partnership messages
   (`inbox_messages`, emailed to the club, a confirmation to the sender); custom-form answers; Spotlight and review
-  answers; newsletter opt-ins (`src/server/beehiiv.ts`); records imported from the old CRM and Beehiiv list; the IP in
-  memory for rate limits (`src/server/request.ts`), with no request logging in the app.
+  answers; newsletter opt-ins (queued through the outbox, `queueSubscription()`); records imported from the old CRM and
+  Beehiiv list; the IP in memory for rate limits (`src/server/request.ts`), with no request logging in the app or Caddy;
+  second-factor secrets and backup codes (`twoFactor`, required for admins); guest RSVP change links as a SHA-256
+  (migration 0039); sent-mail records (`outbox`); failed sign-in and PIN counts as SHA-256 only (`failed_attempts`).
+- **Retention the code enforces** (written on the privacy page, not facts): unconfirmed accounts after 30 days
+  (`purge-unverified.ts`); waitlist places 30 days after the event (`purgeOldWaitlists`); guest RSVP links when
+  the event ends; finished outbox rows after 30 days (`KEEP_MS`); failed-attempt rows when their window ends; Eve
+  conversations within 30 days (README "Limits and retention"; the page says the app ends them, not that Eve's store
+  deletes, until that is checked on the server); backups 30 days. The admins' `audit_log` is never deleted (ids only).
 - **Who sees it:** admins; the members-only directory and portraits; the feed; the roster on the constellation pages;
-  Eve when switched on (an admin confirms every change).
-- **Outside services:** Cloudflare (traffic, Email Sending, R2 backups), Beehiiv, Google (sign-in when on, Calendar
-  when a member subscribes, the club's public Google Calendar), OpenFreeMap (`/account` map), Luma and Partiful (when
+  Eve when switched on (an admin confirms every change); the admins' log (ids only).
+- **Outside services:** Cloudflare (traffic, Email Sending, R2 backups), Beehiiv, Google (sign-in when on; Google
+  Calendar fetches the members' or the public `/calendar.ics` feed when someone subscribes), OpenFreeMap (`/account` map), Luma and Partiful (when
   an event's RSVPs are there; Luma's frame only after a tap), Anthropic (Eve, when switched on), Better Stack (uptime
   check of `/healthz`). Fonts, photos and event covers are served by the app.
 - **Cookies:** `__Secure-better-auth.session_token` (7 days, renewed daily while used), `__Secure-better-auth.state`
   (5 minutes during Google sign-in), `twc_pin` (30 days, preview only); local storage for the application draft,
   RSVP and waitlist memory and the "You're in" note.
-- **Account deletion** (`src/server/account-delete.ts` and the cascades) removes account, sessions, profile,
-  uploads, feed content, calendar link, member links and their answers, headshot request, waitlist places, every
-  application from her account or email, and her imported record. It leaves inbox messages, custom-form answers, Cal
-  RSVPs and bookings, and the newsletter subscription and claim.
+- **Account deletion** (`erasePerson` in `src/server/erase-person.ts`, the cascades, and the account page's own
+  words in `DeleteAccount.tsx`) removes everything keyed by her account or address, inbox messages, form answers,
+  pending mail and the newsletter claim included, and queues the Beehiiv deletion (six tries; a failure shows on the
+  admins' mail check, so the page says "we ask", not "it is deleted"). Outlasting it: Cal's record (upcoming RSVPs
+  set to "can't go"), Eve conversations (30 days), backups (30 days), the admins' log (ids only).
 - **Backups:** nightly copies on the VPS for 30 days; off-site in R2, locked 30 days and deleted after 31; pre-deploy
   database snapshots until 20 newer ones replace them (README "Backup").
 
 **To verify on the VPS before the attorney reads it** (not visible from the repo): which mail service Cal sends its
-booking emails through (`/opt/cal/.env`) and whether Eve is switched on. If either changes what a page says, change
+booking emails through (`/opt/cal/.env`), whether Eve is switched on, and whether Eve's store really shrinks after a
+conversation ends (README "Limits and retention"). If either changes what a page says, change
 the page. (Checked 2026-12-04: no TWC site block in the Caddyfile or the running config writes an access log, which
 is what "neither the site nor the web server in front of it keeps a log" rests on; if a `log` directive is ever added,
 change that sentence.)
@@ -119,9 +128,9 @@ full story is in our privacy policy.", `/contact`'s "See Reporting something in 
 
 Three things are static files, so the tests fail that commit until they are edited in it:
 
-1. `public/llms.txt`: add back the "Policies" section linking all three.
-2. `public/llms-full.txt`: the FAQ answer "What do you do with my information?" gains "The full story is in our
-   [privacy policy](https://new.thewomenscollective.club/privacy)." (`src/app/llms-txt.test.ts`).
+1. `src/server/site-text/llms.txt`: add back the "Policies" section linking all three.
+2. `src/server/site-text/llms-full.txt`: the FAQ answer "What do you do with my information?" gains "The full story is in our
+   [privacy policy]({{APP_URL}}/privacy)." (`src/app/llms-txt.test.ts`).
 3. `scripts/migration-check.ts`: take the three pages out of `KEEP_ON_APEX` and map them in `OLD_TO_NEW`
    (`src/app/migration-check.test.ts`); then the owner puts the three apex redirects back in
    `migration/caddy-twc-redirects.caddy` and `migration/redirects.md` and on the VPS's Caddyfile.

@@ -9,7 +9,7 @@ export const Route = createFileRoute("/contact")({
   head: () => ({
     meta: [
       { title: "Contact — The Women’s Collective" },
-      { name: "description", content: "Questions about membership, ideas for an event, partnerships or press: write to The Women’s Collective in North Brooklyn and Queens." },
+      { name: "description", content: "Questions about membership, ideas for an event, partnerships or press: write to The Women’s Collective in Brooklyn, Queens and Manhattan." },
       { property: "og:title", content: "Say hello — The Women’s Collective" },
       { property: "og:description", content: "A real person reads every message." },
       { property: "og:type", content: "website" },

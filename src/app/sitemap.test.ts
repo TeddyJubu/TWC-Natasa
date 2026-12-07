@@ -4,6 +4,7 @@ import { INDEXED } from "./seo";
 import { LEGAL_LIVE } from "@/features/legal/facts";
 import { openDb } from "@/server/db";
 import { sitemapPaths, sitemapXml } from "@/server/sitemap";
+import { siteText } from "@/server/site-text";
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
@@ -54,11 +55,16 @@ describe("/sitemap.xml", () => {
     expect(() => read("public/sitemap.xml")).toThrow();
   });
 
-  it("is announced in robots.txt", () => {
-    expect(read("public/robots.txt")).toMatch(/^Sitemap: https:\/\/new\.thewomenscollective\.club\/sitemap\.xml$/m);
+  it("is announced in robots.txt, on the origin the server runs with (APP_URL, audit A-20)", () => {
+    expect(siteText("robots.txt", "https://club.test")).toMatch(/^Sitemap: https:\/\/club\.test\/sitemap\.xml$/m);
+    expect(siteText("robots.txt", "https://club.test/$&")).toContain("Sitemap: https://club.test/$&/sitemap.xml"); // as written, never a pattern
   });
 
-  it("matches VITE_SITE_URL in the tracked .env", () => {
-    expect(read(".env")).toMatch(/^VITE_SITE_URL=https:\/\/new\.thewomenscollective\.club$/m);
+  it("names no host of its own in robots.txt or the llms files, and no static copy shadows their routes", () => {
+    for (const name of ["robots.txt", "llms.txt", "llms-full.txt"]) {
+      expect(read(`src/server/site-text/${name}`), name).not.toMatch(/https?:\/\//);
+      expect(() => read(`public/${name}`), name).toThrow();
+    }
+    expect(read(".env")).not.toMatch(/SITE_URL/);
   });
 });

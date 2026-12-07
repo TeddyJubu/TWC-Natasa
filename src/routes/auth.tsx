@@ -3,9 +3,13 @@ import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { getAuthClient } from "@/app/auth-client";
+import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
 import { AuthFrame, authAlert, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
 import { prefillEmail, readHandoffEmail } from "@/features/applications/handoff";
+import { SecondFactorStep } from "@/features/auth/SecondFactor";
+import { signInNext } from "@/app/same-site-path";
+import { previewOn } from "@/app/site-preview";
 
 type Mode = "signin" | "signup" | "forgot";
 const MODES: readonly string[] = ["signin", "signup", "forgot"];
@@ -13,13 +17,17 @@ const MODES: readonly string[] = ["signin", "signup", "forgot"];
 export const Route = createFileRoute("/auth")({
   // `/auth?mode=signup` opens Create account and `/auth?mode=forgot` the reset form (e.g. from an expired link);
   // `/auth?reset=done` is where a successful password reset lands, to say so above the sign-in form.
-  // `?email=` (the approval email's link) only prefills the Email field: a string of at most 254 characters, shown nowhere else.
-  validateSearch: (search: Record<string, unknown>): { mode?: Mode; reset?: "done"; email?: string } => {
+  // `?email=` only prefills the Email field, for the links emailed before they stopped carrying the address (S-18): a
+  // string of at most 254 characters, shown nowhere else. `?next=` is the page she was going to (a same-site path,
+  // signInNext), where signing in takes her instead of /account (audit A-51, owner's answer to question 23).
+  validateSearch: (search: Record<string, unknown>): { mode?: Mode; reset?: "done"; email?: string; next?: string } => {
     const email = prefillEmail(search.email);
+    // Every key comes back, undefined when its value is bad: a key left out keeps the raw value (audit A-43).
     return {
-      ...(typeof search.mode === "string" && MODES.includes(search.mode) ? { mode: search.mode as Mode } : {}),
-      ...(search.reset === "done" ? { reset: "done" as const } : {}),
-      ...(email ? { email } : {}),
+      mode: typeof search.mode === "string" && MODES.includes(search.mode) ? (search.mode as Mode) : undefined,
+      reset: search.reset === "done" ? ("done" as const) : undefined,
+      email: email || undefined,
+      next: signInNext(search.next),
     };
   },
   head: () => ({
@@ -35,8 +43,11 @@ export const Route = createFileRoute("/auth")({
   component: AuthPage,
 });
 
-// One message for every sign-in failure, so the form never reveals which emails have accounts.
+// One message for a wrong email or password, so the form never reveals which emails have accounts. "Not confirmed"
+// comes only after the right password, and the per-address ceiling counts every address typed, account or not.
 const SIGN_IN_FAILED = "That email or password didn’t match. Try again, or reset your password.";
+const NOT_CONFIRMED = "Please confirm your email first. We’ve just sent a new link to your inbox: open it and confirm with your password.";
+const TOO_MANY_TRIES = "Too many tries for now. Please wait 15 minutes and try again, or reset your password.";
 // New and existing emails get the same sign-up notice, so the form can't be used to probe for accounts.
 const SIGNUP_SENT = "Check your inbox: if this email is new to us, a confirmation link is on its way. Once confirmed, sign in to finish your profile. Already have an account? Sign in, or reset your password.";
 // The resend reads the same for every address too (Better Auth answers alike for unknown and verified ones).
@@ -53,11 +64,27 @@ const COPY: Record<Mode, { script: string; title: string; lede: string; submit: 
 };
 const TABS = [["signin", "Log in"], ["signup", "Create account"]] as const;
 
+/** True when the sign-in guard put her on this history entry (`signedOut`, set in `_authenticated/route.tsx`). */
+function sentBySignInGuard(): boolean {
+  const state: unknown = window.history.state;
+  return !!state && typeof state === "object" && (state as { signedOut?: unknown }).signedOut === true;
+}
+
 function AuthPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
+  const onward = search.next ?? "/account";
+  // In place of /auth, so Back never reopens it (whose check would send her on again). While the PIN is on, a `next`
+  // loads from the server: /auth needs no PIN, and the gate must see the page she goes on to (a page drawn in the browser
+  // would skip it). Once SITE_PIN is unset it is drawn in the browser like any link.
+  const goOn = React.useCallback(
+    () => (search.next ? navigate({ href: search.next, replace: true, reloadDocument: previewOn() }) : navigate({ to: "/account", replace: true })),
+    [navigate, search.next],
+  );
   const [mode, setModeState] = React.useState<Mode>(search.mode ?? "signin");
   const [busy, setBusy] = React.useState(false);
+  // Her password was right and two-step sign-in is on: the code comes next (audit A-23).
+  const [secondStep, setSecondStep] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<{ title: string; text: string } | null>(
     search.reset === "done" && (search.mode ?? "signin") === "signin" ? { title: "Password changed", text: PASSWORD_CHANGED } : null,
@@ -76,6 +103,17 @@ function AuthPage() {
     noticeRef.current?.focus({ preventScroll: true });
     noticeRef.current?.scrollIntoView?.({ block: "center" });
   }, [sentCount]);
+  // Bumped by each failure, so focus moves to its message: the submit button she pressed was disabled while it was out,
+  // which drops focus to the page, and the same words twice still need announcing where she is.
+  const [failures, setFailures] = React.useState(0);
+  const errorRef = React.useRef<HTMLParagraphElement>(null);
+  const fail = (text: string) => {
+    setError(text);
+    setFailures((n) => n + 1);
+  };
+  React.useEffect(() => {
+    if (failures) errorRef.current?.focus({ preventScroll: true });
+  }, [failures]);
   const setMode = (next: Mode) => {
     setModeState(next);
     setError(null);
@@ -83,7 +121,7 @@ function AuthPage() {
     setSignedUp(null);
   };
 
-  // A prefill only (the approval email's ?email=, or the address handed on from /join/thanks): fills an empty Email
+  // A prefill only (an older email's ?email=, or the address handed on from /join/thanks): fills an empty Email
   // field after hydration, so the server's HTML matches, and never overwrites what she has typed.
   React.useEffect(() => {
     const email = search.email ?? readHandoffEmail();
@@ -96,14 +134,16 @@ function AuthPage() {
     requestAnimationFrame(() => document.getElementById("email")?.focus());
   };
 
-  // Already signed in (e.g. back from Google, or a second visit): straight to the account.
+  // Already signed in (e.g. back from Google, or a second visit): straight to the account. Never when /account's guard
+  // sent her here: the server found no session, whatever this browser's copy says, and sending her back would loop.
   React.useEffect(() => {
+    if (sentBySignInGuard()) return;
     let active = true;
     void getAuthClient()
       .then((auth) => auth.getSession())
-      .then(({ data }) => { if (active && data) navigate({ to: "/account" }); }, () => {});
+      .then(({ data }) => { if (active && data) void goOn(); }, () => {});
     return () => { active = false; };
-  }, [navigate]);
+  }, [goOn]);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -111,29 +151,35 @@ function AuthPage() {
     const email = String(f.get("email") ?? "");
     const password = String(f.get("password") ?? "");
     setBusy(true); setError(null); setNotice(null);
-    const auth = await getAuthClient();
     if (mode === "signin") {
-      const { error } = await auth.signIn.email({ email, password });
-      if (error) setError(SIGN_IN_FAILED);
+      const { data, error } = await authCall((auth) => auth.signIn.email({ email, password }));
+      if (unreachable(error)) fail(UNREACHABLE_TEXT);
+      else if (error?.code === "EMAIL_NOT_VERIFIED") fail(NOT_CONFIRMED);
+      else if (error?.status === 429) fail(TOO_MANY_TRIES);
+      else if (error) fail(SIGN_IN_FAILED);
+      // Two-step sign-in is on: no session yet, until the code (audit A-23).
+      else if ((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) setSecondStep(true);
       else {
         emitAuthEvent("SIGNED_IN");
-        navigate({ to: "/account" });
+        void goOn();
       }
     } else if (mode === "signup") {
       // The emailed link lands on /verified whatever this says (auth.server.ts); kept in step for clarity.
-      const { error } = await auth.signUp.email({ email, password, name: String(f.get("name") ?? ""), callbackURL: "/verified" });
+      const { error } = await authCall((auth) => auth.signUp.email({ email, password, name: String(f.get("name") ?? ""), callbackURL: "/verified" }));
       // An existing email gets the same notice as a new one: no account disclosure.
-      if (!error || ALREADY_EXISTS.includes(error.code ?? "")) {
+      if (unreachable(error)) fail(UNREACHABLE_TEXT);
+      else if (!error || ALREADY_EXISTS.includes(error.code ?? "")) {
         setSignedUp(email);
         sent(SIGNUP_SENT);
       }
-      else if (PASSWORD_RULES.includes(error.code ?? "")) setError(error.message ?? "Please choose a password of 8 to 128 characters."); // the password rule, nothing about the email
-      else setError("We couldn’t create your account right now. Please try again in a minute.");
+      else if (PASSWORD_RULES.includes(error.code ?? "")) fail(error.message ?? "Please choose a password of 8 to 128 characters."); // the password rule, nothing about the email
+      else fail("We couldn’t create your account right now. Please try again in a minute.");
     } else {
-      const { error } = await auth.requestPasswordReset({ email, redirectTo: "/reset-password" });
+      const { error } = await authCall((auth) => auth.requestPasswordReset({ email, redirectTo: "/reset-password" }));
       // Rate limits are per address, so reporting one would confirm the account exists.
-      if (!error || error.status === 429) sent(RESET_SENT);
-      else setError("We couldn’t send a link right now. Please try again in a minute.");
+      if (unreachable(error)) fail(UNREACHABLE_TEXT);
+      else if (!error || error.status === 429) sent(RESET_SENT);
+      else fail("We couldn’t send a link right now. Please try again in a minute.");
     }
     setBusy(false);
   }
@@ -143,16 +189,18 @@ function AuthPage() {
   async function resend() {
     if (!signedUp) return;
     setBusy(true); setError(null);
-    const { error } = await (await getAuthClient()).sendVerificationEmail({ email: signedUp, callbackURL: "/verified" });
-    if (!error || error.status === 429) sent(SIGNUP_RESENT);
-    else setError("We couldn’t send a link right now. Please try again in a minute.");
+    const { error } = await authCall((auth) => auth.sendVerificationEmail({ email: signedUp, callbackURL: "/verified" }));
+    if (unreachable(error)) fail(UNREACHABLE_TEXT);
+    else if (!error || error.status === 429) sent(SIGNUP_RESENT);
+    else fail("We couldn’t send a link right now. Please try again in a minute.");
     setBusy(false);
   }
 
   async function google() {
     setError(null);
-    const { error } = await (await getAuthClient()).signIn.social({ provider: "google", callbackURL: "/account", errorCallbackURL: "/auth" });
-    if (error) setError("Google sign-in didn’t work. Please try again.");
+    const { error } = await authCall((auth) => auth.signIn.social({ provider: "google", callbackURL: onward, errorCallbackURL: search.next ? `/auth?next=${encodeURIComponent(search.next)}` : "/auth" }));
+    if (unreachable(error)) fail(UNREACHABLE_TEXT);
+    else if (error) fail("Google sign-in didn’t work. Please try again.");
   }
 
   const copy = COPY[mode];
@@ -161,11 +209,28 @@ function AuthPage() {
   const field = (id: string, label: string, input: React.InputHTMLAttributes<HTMLInputElement>, extra?: React.ReactNode, hint?: string) => (
     <div className="twc-field">
       {extra ? <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><label htmlFor={id} className="twc-label">{label}</label>{extra}</div> : <label htmlFor={id}>{label}</label>}
-      <input id={id} name={id} required className="twc-input" aria-invalid={error ? true : undefined}
+      <input id={id} name={id} required className="twc-input" aria-invalid={error && error !== UNREACHABLE_TEXT ? true : undefined}
         aria-describedby={[hint && `${id}-hint`, errorId].filter(Boolean).join(" ") || undefined} {...input} />
       {hint && <span id={`${id}-hint`} className="twc-hint">{hint}</span>}
     </div>
   );
+
+  if (secondStep) {
+    return (
+      <AuthFrame>
+        <div className={authCard}>
+          <div className="flex flex-col gap-3 pt-2">
+            <p className={authEyebrow}>two-step sign-in</p>
+            <h1 className={authH}>Enter your code</h1>
+          </div>
+          <SecondFactorStep
+            onSignedIn={() => { emitAuthEvent("SIGNED_IN"); void goOn(); }}
+            onRestart={() => { setSecondStep(false); setError(null); }}
+          />
+        </div>
+      </AuthFrame>
+    );
+  }
 
   return (
     <AuthFrame>
@@ -203,7 +268,7 @@ function AuthPage() {
           <form onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
             {!signedUp && (
               <>
-                {mode === "signup" && field("name", "Full name", { autoComplete: "name" })}
+                {mode === "signup" && field("name", "Full name", { autoComplete: "name", maxLength: 120 })}
                 {field("email", "Email", { type: "email", autoComplete: "email" })}
                 {mode !== "forgot" && field(
                   "password", "Password",
@@ -213,7 +278,7 @@ function AuthPage() {
                 )}
               </>
             )}
-            {error && <p id="auth-error" role="alert" className={authAlert}>{error}</p>}
+            {error && <p ref={errorRef} id="auth-error" role="alert" tabIndex={-1} className={cn(authAlert, "outline-none")}>{error}</p>}
             {notice && (
               <div ref={noticeRef} tabIndex={-1} role="status" className="twc-notice twc-notice--mint scroll-mt-6 outline-none">
                 <h2 className="twc-notice__title">{notice.title}</h2>

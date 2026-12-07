@@ -3,11 +3,12 @@
 // Files live in `${DATA_DIR}/uploads/covers/<sha256 of the source address>`, checked and stripped like an upload.
 // ponytail: a file is kept until evicted, so a different picture at the same address needs a new address to show.
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { appOrigin } from "./config.ts";
 import { dataDir } from "./db.ts";
 import { stripMetadata } from "./image-meta.ts";
-import { checkImage, imageType, MAX_FEED_IMAGE_EDGE, notFound, notModified, sniffImage } from "./media.ts";
+import { checkImage, imageResponse, MAX_FEED_IMAGE_EDGE, notFound, notModified } from "./media.ts";
 import { checkRemoteUrl, fetchRemoteImage, RemoteImageError } from "./remote-image.ts";
 
 const UID = /^[\w-]{1,64}$/;
@@ -17,8 +18,8 @@ const MAX_DOWNLOADS = 3;
 // Small on purpose: these are copies that can be downloaded again, on a small disk, and the nightly backup excludes them.
 export const COVER_LIMITS = { files: 200, bytes: 50 * 1024 * 1024 };
 
-/** What Cal says about an event's cover; `unlisted` keeps it out of shared caches, `membersOnly` out of every cache. */
-export type CoverSource = (uid: string, business?: string) => Promise<{ url: string; unlisted: boolean; membersOnly?: boolean } | null>;
+/** What Cal says about an event's cover; `unlisted` keeps it out of shared caches, `membersOnly` and `draft` out of every cache. */
+export type CoverSource = (uid: string, business?: string) => Promise<{ url: string; unlisted: boolean; membersOnly?: boolean; draft?: boolean } | null>;
 type Fetcher = (url: string) => Promise<Uint8Array>;
 
 const sha256 = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
@@ -30,13 +31,6 @@ export const coverVersion = (url: string) => sha256(url).slice(0, 12);
 
 const uploadsDir = () => join(dataDir(), "uploads", "event-covers");
 const UPLOADED = /^\/media\/event-covers\/([0-9a-f]{64}\.(?:jpg|png|webp))$/;
-const appOrigin = () => {
-  try {
-    return new URL(process.env.APP_URL || "http://localhost:8080").origin;
-  } catch {
-    return null;
-  }
-};
 
 /**
  * The file behind an uploaded cover's address (`${APP_URL}/media/event-covers/<sha256>.<ext>`, what Cal stores as the
@@ -191,16 +185,13 @@ export async function serveCover(url: URL, requestHeaders: Headers, source: Cove
     const mtime = Math.floor(stat.mtimeMs);
     const open = !cover.unlisted && !process.env.SITE_PIN;
     const headers: Record<string, string> = {
-      "Cache-Control": cover.membersOnly ? "private, no-store" : open ? "public, max-age=60" : "private, max-age=3600",
+      "Cache-Control": cover.membersOnly || cover.draft ? "private, no-store" : open ? "public, max-age=60" : "private, max-age=3600",
       ETag: `W/"${stat.size.toString(16)}-${mtime.toString(16)}-${stat.ino.toString(16)}"`,
       "Last-Modified": new Date(mtime).toUTCString(),
       ...(cover.unlisted ? { "X-Robots-Tag": "noindex" } : {}),
     };
     if (notModified(requestHeaders, headers.ETag, mtime)) return new Response(null, { status: 304, headers });
-    const bytes = readFileSync(file);
-    const ext = sniffImage(bytes);
-    if (!ext) return notFound();
-    return new Response(new Uint8Array(bytes), { headers: { "Content-Type": imageType(ext), "X-Content-Type-Options": "nosniff", ...headers } });
+    return imageResponse(file, stat, headers) ?? notFound();
   } catch {
     return notFound();
   }

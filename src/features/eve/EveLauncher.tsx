@@ -50,10 +50,14 @@ let dock: { root: Root; host: HTMLElement } | null = null;
 let holders = 0;
 let timer: number | undefined;
 
+/**
+ * Removes the dock a moment after the last admin page lets go, once the address has left the admin area. The timer can
+ * outlive the page itself (a test's window torn down, a closing tab): with no window left there is nothing to remove.
+ */
 function removeWhenLeft() {
   window.clearTimeout(timer);
   timer = window.setTimeout(() => {
-    if (holders > 0 || !dock) return;
+    if (typeof window === "undefined" || holders > 0 || !dock) return;
     if (/^\/admin(\/|$)/.test(window.location.pathname)) return removeWhenLeft();
     dock.root.unmount();
     dock.host.remove();

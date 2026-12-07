@@ -1,13 +1,11 @@
 // Server-only: what Better Auth's user.deleteUser (POST /api/auth/delete-user, src/server/auth.server.ts) does
-// around removing the "user" row. Her profile, roles, sessions, accounts, RSVPs, bookings, member links, reviews,
-// Spotlight answers, feed posts, loves and replies go with it through `on delete cascade`; applications only lose
-// their user_id there, so they are deleted here, with every one sent from her email. Her imported record
-// (legacy_members, 0004) would only lose its user_id and, unclaimed again, approve and refill the next account
-// verified with that email (even after an admin's decline), so it goes here too.
+// around removing the "user" row. Before it, `erasePerson` removes everything the app keeps about her, by her account
+// and her address, the account row included, in one transaction; Better Auth's own delete of that row and her
+// sessions then finds nothing, and does not fail. Her upload folders go after.
 import { APIError } from "better-auth/api";
 import type { DB } from "./db.ts";
+import { erasePerson, eraseUploads } from "./erase-person.ts";
 import { isAdmin } from "./guard.ts";
-import { removeMediaFolder } from "./media.ts";
 
 type DeletedUser = { id: string; email: string };
 
@@ -15,19 +13,38 @@ type DeletedUser = { id: string; email: string };
 export const hasPassword = (db: DB, userId: string) =>
   !!db.prepare("select 1 from account where userId = ? and providerId = 'credential' and password is not null").get(userId);
 
-/** Before the row goes: admins can't delete themselves this way; then her applications and imported record (by account or email). */
-export function beforeAccountDelete(db: DB, user: DeletedUser): void {
+function refuseAdmin(db: DB, user: DeletedUser): void {
   if (isAdmin(db, user.id)) {
     throw new APIError("FORBIDDEN", { code: "ADMIN_CANNOT_DELETE", message: "An admin account can’t be deleted from here." });
   }
-  db.prepare("delete from applications where user_id = ? or lower(email) = lower(?)").run(user.id, user.email);
-  db.prepare("delete from legacy_members where user_id = ? or email = lower(?)").run(user.id, user.email);
-  // Her own waitlist places cascade; one she joined as a guest with the same email goes too.
-  db.prepare("delete from event_waitlist where email = lower(?)").run(user.email);
 }
+
+/** Before the row goes: admins can't delete themselves this way; then everything about her goes, in one transaction. */
+export function beforeAccountDelete(db: DB, user: DeletedUser): void {
+  refuseAdmin(db, user);
+  erasePerson(db, { userId: user.id, email: user.email });
+}
+
+/**
+ * What Better Auth's beforeDelete runs: first her upcoming answers in Cal become "can't go" (`eraseFromCal`, task
+ * E-18), then `beforeAccountDelete`. When Cal can't be reached nothing is deleted and she is asked to try again, so her
+ * account never goes while a host still counts on her.
+ */
+export async function beforeAccountDeleteEverywhere(db: DB, user: DeletedUser, eraseFromCal = calErase): Promise<void> {
+  refuseAdmin(db, user);
+  try {
+    await eraseFromCal(db, user.email);
+  } catch {
+    console.error("[account-delete] Cal unreachable; nothing deleted");
+    throw new APIError("SERVICE_UNAVAILABLE", {
+      code: "CAL_UNAVAILABLE", message: "We couldn’t reach the events calendar to cancel your RSVPs, so nothing was deleted. Please try again in a moment.",
+    });
+  }
+  beforeAccountDelete(db, user);
+}
+const calErase = async (db: DB, email: string) => (await import("@/features/cal/cal.server")).eraseFromCal(db, email);
 
 /** After the row is gone: her upload folders (portraits and logos, newsfeed photos). */
 export function afterAccountDelete(user: DeletedUser): void {
-  removeMediaFolder("avatars", user.id);
-  removeMediaFolder("feed", user.id);
+  eraseUploads(user.id);
 }

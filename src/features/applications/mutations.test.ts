@@ -18,15 +18,15 @@ const input = {
 beforeEach(() => fake.reset());
 
 describe("submitApplication", () => {
-  it("sends the application (the server links it to a signed-in applicant) and reads nothing back", async () => {
+  it("sends the application with the draft's key as Idempotency-Key (the server links it to a signed-in applicant) and reads nothing back", async () => {
     fake.results = [undefined];
-    expect(await submitApplication(input)).toBeUndefined();
-    expect(fake.calls).toEqual([["/api/applications", input]]);
+    expect(await submitApplication({ application: input, key: "k-1" })).toBeUndefined();
+    expect(fake.calls).toEqual([["/api/applications", input, { "Idempotency-Key": "k-1" }]]);
   });
 
   it("rejects with the server's error", async () => {
     fake.results = [new Error("Some details aren’t valid.")];
-    await expect(submitApplication(input)).rejects.toThrow("Some details aren’t valid.");
+    await expect(submitApplication({ application: input, key: "k-1" })).rejects.toThrow("Some details aren’t valid.");
   });
 });
 

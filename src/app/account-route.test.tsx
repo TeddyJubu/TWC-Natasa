@@ -233,7 +233,7 @@ describe("/account", () => {
 
     it("a pending applicant (application on file) gets no /join link", async () => {
       const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
-      act(() => queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })));
+      await act(async () => { queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })); });
       await waitFor(() => expect(joinLinks()).toHaveLength(0));
       expect(locked()).toHaveLength(4);
     });
@@ -619,7 +619,8 @@ describe("/account", () => {
       ["loading", new Promise(() => {})],
       ["failed", new Error("offline")],
     ])("hides the empty state while events are %s", async (_label, result) => {
-      fake.results = [result as never];
+      // A failure is the read and its one retry, with the calendar feed's own read (no answer) between them.
+      fake.results = (result instanceof Error ? [result, undefined, result] : [result]) as never;
       renderWithQueries(<Page />, [
         viewer(),
         [["profile", "u1"], { profile: base, avatarUrl: undefined }],
@@ -630,6 +631,7 @@ describe("/account", () => {
       ]);
       await act(() => new Promise((r) => setTimeout(r, 20)));
       expect(fake.calls[0]).toEqual(["eventsFn", { from: expect.any(String) }]);
+      if (result instanceof Error) expect(fake.calls.map(([fn]) => fn).slice(0, 3)).toEqual(["eventsFn", "calendarFeedFn", "eventsFn"]);
       expect(screen.queryByText(/no events on the calendar yet/i)).toBeNull();
     });
 
@@ -639,9 +641,24 @@ describe("/account", () => {
     });
     const withPlans = (events: unknown[], plans: unknown[]) => renderAccount({}, [], events, false, [[["rsvps", "u1", "plans"], plans]]);
 
+    it("reads like the event's page: line breaks kept, members-only marked, a call as Online and never its link", () => {
+      withPlans([
+        ev("e1", { title: "Money talk", description: "Three members.\n\nBring a question.", location: "https://zoom.us/j/5550001111", membersOnly: true }),
+        ev("e2", { title: "Supper Club", location: "Bar Bolonat, 611 Hudson St" }),
+      ], []);
+      const [call, supper] = screen.getAllByRole("listitem").filter((li) => li.className.includes("air-ticket"));
+      expect(within(call).getByText(/Three members\./).className).toContain("whitespace-pre-line");
+      expect(within(call).getByText("Members only")).toBeTruthy();
+      expect(call.textContent).toContain("Online · ");
+      expect(call.innerHTML).not.toContain("zoom.us");
+      expect(within(supper).queryByText("Members only")).toBeNull();
+      expect(supper.textContent).toContain("Bar Bolonat · ");
+      expect(supper.textContent).not.toContain("611 Hudson");
+    });
+
     it("a seat is an invitation until taken; going is a chip with a quiet way out", async () => {
       withPlans([ev("e1", { title: "Supper Club" })], []);
-      expect(button("Save my seat at Supper Club")).toBeTruthy();
+      expect(button("Going at Supper Club")).toBeTruthy();
       // The ticket opens the event's page (Cal's slug, or its uid on a row without one: the page takes either).
       expect(screen.getByRole("link", { name: "Supper Club" }).getAttribute("href")).toBe("/events/e1");
       expect(screen.queryByText("You’re going")).toBeNull();
@@ -658,7 +675,7 @@ describe("/account", () => {
       const link = screen.getByRole("link", { name: /^RSVP on Luma/ });
       expect(link.getAttribute("href")).toBe("https://luma.com/abc");
       expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-      expect(screen.queryByRole("button", { name: /Save my seat|waitlist/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Going at|waitlist/ })).toBeNull();
     });
 
     it("shows her real answer on each event, her plans first, then what's coming up", () => {
@@ -677,14 +694,14 @@ describe("/account", () => {
       const row = (id: string) => within(events.getByRole("link", { name: `Event ${id}` }).closest("li")!);
       expect(row("going").getByText("You’re going")).toBeTruthy();
       expect(row("maybe").getByText("Maybe")).toBeTruthy();
-      expect(row("maybe").getByRole("button", { name: "I’m going at Event maybe" })).toBeTruthy();
+      expect(row("maybe").getByRole("button", { name: "Going at Event maybe" })).toBeTruthy();
       expect(row("maybe").getByRole("button", { name: "Can’t make it to Event maybe" })).toBeTruthy();
       expect(row("maybe-full").getByRole("button", { name: "Join the waitlist for Event maybe-full" })).toBeTruthy();
       expect(row("waiting").getByText("On the waitlist")).toBeTruthy();
       expect(row("waiting").queryByRole("button", { name: /join the waitlist/i })).toBeNull();
       expect(row("waiting").getByRole("button", { name: "Leave the waitlist for Event waiting" })).toBeTruthy();
       expect(row("full").getByRole("button", { name: "Full · Join the waitlist for Event full" })).toBeTruthy();
-      expect(row("open").getByRole("button", { name: "Save my seat at Event open" })).toBeTruthy();
+      expect(row("open").getByRole("button", { name: "Going at Event open" })).toBeTruthy();
     });
 
     it("with no answers yet, the events stand alone, without a plans heading", () => {

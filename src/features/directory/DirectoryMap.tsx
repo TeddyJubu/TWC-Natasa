@@ -4,20 +4,14 @@
 // shapes, streets and the random spots inside each neighborhood come from the canvas (map-geo.json, streets.json);
 // no address, and nobody's position is more precise than her neighborhood. Colours are classes, never style
 // attributes. Choosing a constellation zooms to it (an eased viewBox, none under reduced motion); a star opens her card.
+// The map is a picture for the pointer: nothing in it is a tab stop or a control a screen reader is offered (an
+// `<svg role="img">` hides its children anyway). The keyboard path is the page's constellation select and the grid
+// of cards, which open the same card (owner's answer to question 26, audit A-49).
 import * as React from "react";
 import { cn } from "@/index";
+import { CONSTELLATIONS, conName, type ConId } from "./constellations";
 import GEO from "./map-geo.json";
 
-export type ConId = "nb" | "wq" | "sb" | "uptown" | "downtown";
-/** The five constellations, as the home page names them. */
-export const CONSTELLATIONS: { id: ConId; name: string; status: string }[] = [
-  { id: "nb", name: "North Brooklyn", status: "Live · Founding 50" },
-  { id: "wq", name: "Western Queens", status: "Live" },
-  { id: "sb", name: "Brownstone Brooklyn", status: "Launching" },
-  { id: "uptown", name: "Uptown Manhattan", status: "Ambassador wanted" },
-  { id: "downtown", name: "Downtown Manhattan", status: "Ambassador wanted" },
-];
-export const conName = (id: ConId) => CONSTELLATIONS.find((c) => c.id === id)!.name;
 
 /** A member the map may show: placed at one of her neighborhood's spots, never at an address. */
 export type MapPin = { key: string; name: string; hood: string; con: ConId; caption: string };
@@ -33,10 +27,6 @@ const HUB_AT: Partial<Record<ConId, [number, number]>> = { nb: [276.7, 388.1] };
 const HUB_HOOD: Partial<Record<ConId, string>> = { wq: "Sunnyside" };
 const SOLID: ConId[] = ["downtown", "uptown"];
 const hubOf = (id: ConId): [number, number] => HUB_AT[id] ?? geo.con[id].hoods[HUB_HOOD[id] ?? ""]?.c ?? geo.con[id].c;
-/** The neighborhood a name belongs to on the map, if the map draws it. */
-export function conOfHood(hood: string): ConId | undefined {
-  return (Object.keys(geo.con) as ConId[]).find((id) => hood in geo.con[id].hoods);
-}
 
 /** The canvas's four-pointed sparkle, centred on x,y. */
 function sparkPath(x: number, y: number, r: number) {
@@ -81,10 +71,6 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
   }, [key]);
 
   const z = target[2] / VW, zoomed = con !== "all", f = (v: number) => (v * z).toFixed(2);
-  const press = (fn: () => void) => ({
-    onClick: fn,
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } },
-  });
 
   // Each neighborhood's spots are handed out in order, so two members never share one until the list runs out.
   const used: Record<string, number> = {};
@@ -94,7 +80,7 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
     const slot = (used[p.hood] = (used[p.hood] ?? 0) + 1) - 1;
     const [x, y] = spots[slot % spots.length];
     return [(
-      <g key={p.key} className={cn("mk", `mk--${p.con}`)} tabIndex={0} role="button" aria-label={`${p.name}, ${p.hood}`} {...press(() => onPin(p.key))}>
+      <g key={p.key} className={cn("mk", `mk--${p.con}`)} data-pin={p.key} onClick={() => onPin(p.key)}>
         <circle cx={x} cy={y} r={f(13)} className="mk-hit" />
         <path d={sparkPath(x, y, 7 * z)} className="mstar" strokeWidth={f(1.3)} />
         <title>{`${p.name}${p.caption ? ` · ${p.caption}` : ""} (${p.hood})`}</title>
@@ -132,8 +118,7 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
           <path d={geo.parks} fill="url(#h-park)" className="mpark" />
           <g>
             {(Object.entries(geo.con) as [ConId, Con][]).map(([id, c]) => (
-              <g key={id} className={cn("mcon", con === id && "is-on")} tabIndex={0} role="button" aria-label={`Show members in ${conName(id)}`}
-                {...press(() => onCon(con === id ? "all" : id))}>
+              <g key={id} className={cn("mcon", con === id && "is-on")} data-con={id} onClick={() => onCon(con === id ? "all" : id)}>
                 {Object.values(c.hoods).map((h, i) => (
                   <path key={i} d={h.d} className={cn("mz", i % 2 && !SOLID.includes(id) ? undefined : `mz-fill--${id}`)} fill={i % 2 && !SOLID.includes(id) ? `url(#h-${id})` : undefined} />
                 ))}
@@ -164,7 +149,7 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
             const ax = Math.max(bx, Math.min(bx + w, hub[0])), ay = hub[1] < by ? by : hub[1] > by + h ? by + h : by + h / 2;
             const lx = hub[0] < bx ? bx : hub[0] > bx + w ? bx + w : ax;
             return (
-              <g key={c.id} className="mcall" tabIndex={0} role="button" aria-label={`${c.name}: ${c.status}`} {...press(() => onCon(c.id))}>
+              <g key={c.id} className="mcall" data-callout={c.id} onClick={() => onCon(c.id)}>
                 <path className="mlead" d={`M${lx} ${ay}L${hub[0]} ${hub[1]}`} />
                 <rect x={bx} y={by} width={w} height={h} className="mbox" />
                 <rect x={bx} y={by} width={30} height={h} className={cn("mnum", `mz-fill--${c.id}`)} />
@@ -186,7 +171,7 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
           <span><svg viewBox="-9 -9 18 18" width="14" height="14" aria-hidden><path d={sparkPath(0, 0, 8)} className="mstar" /></svg>Member</span>
           <span><svg viewBox="-9 -9 18 18" width="14" height="14" aria-hidden><circle r="6" className="mhub" strokeWidth="2.4" /></svg>Constellation hub</span>
         </div>
-        <p>Tap a constellation to filter the directory. Members show at their neighborhood only, never an address.</p>
+        <p>Tap a constellation to filter the directory, or a star to open her card; the constellation menu and the cards do the same from the keyboard. Members show at their neighborhood only, never an address.</p>
       </figcaption>
     </figure>
   );

@@ -47,7 +47,7 @@ export const PaginationBlock = defineComponent({
               href="#"
               onClick={(e) => {
                 e.preventDefault();
-                if (current > 1) triggerAction(`Go to page ${current - 1}`);
+                if (current > 1) void triggerAction(`Go to page ${current - 1}`);
               }}
             />
           </PaginationItem>
@@ -63,7 +63,7 @@ export const PaginationBlock = defineComponent({
                   isActive={page === current}
                   onClick={(e) => {
                     e.preventDefault();
-                    triggerAction(`Go to page ${page}`);
+                    void triggerAction(`Go to page ${page}`);
                   }}
                 >
                   {page}
@@ -76,7 +76,7 @@ export const PaginationBlock = defineComponent({
               href="#"
               onClick={(e) => {
                 e.preventDefault();
-                if (current < total) triggerAction(`Go to page ${current + 1}`);
+                if (current < total) void triggerAction(`Go to page ${current + 1}`);
               }}
             />
           </PaginationItem>

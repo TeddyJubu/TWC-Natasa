@@ -2,17 +2,21 @@
 // the PIN cookie, the PIN page returns her to where she was going, and the cookie never holds the PIN itself.
 import { describe, expect, it } from "vitest";
 import { pinCookie } from "../../scripts/smoke-cutover";
+import { atCeiling, CEILINGS, recordFailure } from "./ceilings";
+import { openDb } from "./db";
 import { publicFnId } from "./pin-open";
-import { PIN_COOKIE, PIN_PATH, pinGate } from "./site-pin";
+import { GATE_HEADER, PIN_COOKIE, PIN_PATH, PIN_REQUIRED, gatePath, pinGate } from "./site-pin";
 
 const PIN = "test-pin";
+const db = openDb(":memory:");
+const inDb = (store: typeof db) => ({ atCeiling: (t: string) => atCeiling(store, "pin", t), recordFailure: (t: string) => recordFailure(store, "pin", t) });
 const get = (path: string, headers: Record<string, string> = {}) => pinGate(new Request(`http://club.test${path}`, { headers }), PIN);
-function submit(pin: string, next: string, headers: Record<string, string> = {}) {
+function submit(pin: string, next: string, headers: Record<string, string> = {}, store = db) {
   const body = new URLSearchParams({ pin, next }).toString();
   return pinGate(new Request(`http://club.test${PIN_PATH}`, {
     method: "POST", body,
     headers: { "Content-Type": "application/x-www-form-urlencoded", "Content-Length": String(body.length), "cf-connecting-ip": "203.0.113.9", ...headers },
-  }), PIN);
+  }), PIN, inDb(store));
 }
 async function signedCookie() {
   const res = (await submit(PIN, "/", { "cf-connecting-ip": "203.0.113.1" }))!;
@@ -36,7 +40,7 @@ describe("pinGate", () => {
     expect(post!.status).toBe(401);
     // The newsletter sign-up lives on pages behind the PIN, so its post stays closed too.
     expect((await pinGate(new Request("http://club.test/api/newsletter", { method: "POST", body: "{}" }), PIN))!.status).toBe(401);
-    for (const path of ["/favicon.ico", "/favicon.png", "/apple-touch-icon.png", "/healthz"]) expect(await get(path)).toBeNull();
+    for (const path of ["/favicon.ico", "/favicon.png", "/apple-touch-icon.png", "/healthz", "/status/mail"]) expect(await get(path)).toBeNull();
   });
 
   it("leaves the form pages, sign-in, their posts, the assets and only their server functions open", async () => {
@@ -47,6 +51,38 @@ describe("pinGate", () => {
     }
     // A dot-dot path is resolved before the gate sees it.
     expect((await get("/f/../admin"))!.status).toBe(401);
+  });
+
+  it("answers a closed function or API call with the fixed code and the gate's header, never the PIN page", async () => {
+    for (const [path, method] of [["/_serverFn/abc123", "GET"], ["/_serverFn/abc123", "POST"], ["/_serverFn/open-adminCsvFn?payload=x", "GET"], ["/api/feed", "POST"],
+      ["/api/newsletter", "POST"], ["/api/eve-proposals", "GET"], ["/api", "GET"], ["/API/Feed", "GET"], ["/media/avatars/a/b.png", "DELETE"], ["/about", "POST"]] as const) {
+      const res = (await pinGate(new Request(`http://club.test${path}`, { method, body: method === "GET" ? undefined : "{}" }), PIN))!;
+      expect(res.status, `${method} ${path}`).toBe(401);
+      expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+      expect(res.headers.get("Cache-Control")).toBe("no-store");
+      expect(res.headers.get(GATE_HEADER)).toBe("pin");
+      expect(await res.text()).toBe(PIN_REQUIRED);
+    }
+    // A page being read still gets the PIN page, which a person can fill in.
+    for (const path of ["/", "/about", "/media/avatars/a/b.png", "/apix"]) {
+      const res = (await get(path))!;
+      expect(res.headers.get("Content-Type"), path).toBe("text/html; charset=utf-8");
+      expect(res.headers.get(GATE_HEADER)).toBeNull();
+    }
+  });
+
+  it("decides on the path as the router reads it: any case, a trailing slash, but a function's id exactly", async () => {
+    expect(gatePath("/JOIN/")).toBe("/join");
+    expect(gatePath("/F/Salon")).toBe("/f/salon");
+    expect(gatePath("/")).toBe("/");
+    expect(gatePath("/_serverFn/open-applicantFn")).toBe("/_serverFn/open-applicantFn");
+    for (const path of ["/JOIN", "/Join/", "/F/Salon", "/Auth?mode=signup", "/ASSETS/app-abc.js", "/HEALTHZ", "/Api/Calendar/abc.ics"]) expect(await get(path), path).toBeNull();
+    for (const path of ["/API/Applications", "/api/contact/", "/Api/Forms/salon"]) {
+      expect(await pinGate(new Request(`http://club.test${path}`, { method: "POST", body: "{}" }), PIN), path).toBeNull();
+    }
+    // Start finds a function by its exact id, so another case names no function and opens nothing.
+    for (const path of ["/_serverFn/OPEN-applicantFn", "/_serverFn/open-applicantfn", "/_serverfn/open-applicantFn"]) expect((await get(path))!.status, path).toBe(401);
+    for (const path of ["/ACCOUNT", "/Admin/", "/API/Feed"]) expect((await get(path))!.status, path).toBe(401);
   });
 
   it("leaves the members' calendar feed open, since calendar apps send no cookie (its token is checked on every fetch)", async () => {
@@ -100,6 +136,21 @@ describe("pinGate", () => {
     for (let i = 0; i < 11; i++) statuses.push((await submit("guess", "/", ip))!.status);
     expect(statuses.slice(0, 10).every((s) => s === 401)).toBe(true);
     expect(statuses[10]).toBe(429);
+  });
+
+  it("refuses every PIN once 50 wrong ones came in an hour, from any addresses, and a new PIN starts afresh (audit A-05)", async () => {
+    const store = openDb(":memory:");
+    const { max, windowMs } = CEILINGS.pin;
+    for (let i = 0; i < max; i++) expect((await submit("guess", "/", { "cf-connecting-ip": `192.0.2.${i + 1}` }, store))!.status).toBe(401);
+    expect((await submit("guess", "/", { "cf-connecting-ip": "198.51.100.200" }, store))!.status).toBe(429);
+    expect((await submit(PIN, "/", { "cf-connecting-ip": "198.51.100.201" }, store))!.status).toBe(429);
+    const other = new URLSearchParams({ pin: "new-pin", next: "/" }).toString();
+    const fresh = await pinGate(new Request(`http://club.test${PIN_PATH}`, {
+      method: "POST", body: other,
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "Content-Length": String(other.length), "cf-connecting-ip": "198.51.100.202" },
+    }), "new-pin", inDb(store));
+    expect(fresh!.status).toBe(303);
+    expect(store.prepare("select count(*) as n from failed_attempts where at > ?").get(Date.now() - windowMs)).toEqual({ n: max });
   });
 
   it("opens for the cookie scripts/smoke-cutover.ts sends with SMOKE_PIN, the same one the PIN form sets", async () => {

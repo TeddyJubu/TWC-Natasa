@@ -1,6 +1,7 @@
 // The admin alert for a new Weekly Spotlight answer: sent after POST /api/spotlight stores one, to every admin, never
 // for a bot or a bad link, and never able to fail the request (the answer is already stored and the link used).
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { runOutbox } from "@/server/outbox";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import type { Email, EmailResult } from "@/server/email";
@@ -23,11 +24,14 @@ let db: DB;
 const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
 const addUser = (who: string, email: string) =>
   db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, '', ?, 1, ?, ?)`).run(who, email, "2026-01-01", "2026-01-01");
-const post = (body: unknown) => {
+/** Posts, then runs the outbox worker once: the alerts are outbox rows (task M-7a), sent through the mocked sendEmail. */
+const post = async (body: unknown) => {
   const text = JSON.stringify(body);
-  return spotlightRequest(as(null), new Request("https://new.example/api/spotlight", {
+  const res = await spotlightRequest(as(null), new Request("https://new.example/api/spotlight", {
     method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": "203.0.113.8" },
   }));
+  await runOutbox(db);
+  return res;
 };
 const story = (token: string, extra: Record<string, unknown> = {}) => ({
   token, full_name: "Bea Lopez", q_what_inspired_you_to_start: "Books.", q_what_are_you_currently_focused_on: "A second shop.",

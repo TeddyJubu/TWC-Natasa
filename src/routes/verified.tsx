@@ -2,16 +2,16 @@ import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ConstellationLogo, cn } from "@/index";
-import { getAuthClient } from "@/app/auth-client";
+import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { AuthFrame, authAlert, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
 import { viewerQuery } from "@/features/members/queries";
 
-// Where every email-confirmation link lands (auth.server.ts sets the link's callbackURL). Better Auth verifies the
-// token, signs her in and redirects here; a bad link comes back with ?error=TOKEN_EXPIRED|INVALID_TOKEN|….
+// Where /confirm-email goes once her password has confirmed the address and signed her in; a bad or expired link
+// comes here with ?error=TOKEN_EXPIRED|INVALID_TOKEN, for a fresh one.
 export const Route = createFileRoute("/verified")({
   validateSearch: (search: Record<string, unknown>): { error?: string } =>
-    typeof search.error === "string" && search.error ? { error: search.error } : {},
+    ({ error: typeof search.error === "string" && search.error ? search.error : undefined }), // undefined, not left out (A-43)
   head: () => ({
     meta: [
       { title: "Email Confirmed — The Women’s Collective" },
@@ -40,7 +40,7 @@ function Verified() {
 }
 
 function Confirmed() {
-  // Better Auth signed her in on the way here; /account sends anyone without a session to sign in.
+  // /confirm-email signed her in on the way here; /account sends anyone without a session to sign in.
   // Verifying can link an application that was already declined (user_verified, 0001), so don't promise entry.
   const viewer = useQuery(viewerQuery);
   const declined = viewer.data?.declined === true;
@@ -67,17 +67,17 @@ function Confirmed() {
 function Resend() {
   const [busy, setBusy] = React.useState(false);
   const [sent, setSent] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
+  const [failed, setFailed] = React.useState<string | null>(null);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const email = String(new FormData(e.currentTarget).get("email") ?? "");
-    setBusy(true); setSent(false); setFailed(false);
-    const { error } = await (await getAuthClient()).sendVerificationEmail({ email, callbackURL: "/verified" });
+    setBusy(true); setSent(false); setFailed(null);
+    const { error } = await authCall((auth) => auth.sendVerificationEmail({ email, callbackURL: "/verified" }));
     setBusy(false);
     // Rate limits are per address, so reporting one would confirm the account exists.
     if (!error || error.status === 429) setSent(true);
-    else setFailed(true);
+    else setFailed(unreachable(error) ? UNREACHABLE_TEXT : "We couldn’t send a link right now. Please try again in a minute.");
   }
 
   return (
@@ -89,7 +89,7 @@ function Resend() {
           <label htmlFor="email">Email</label>
           <input id="email" name="email" type="email" required autoComplete="email" className="twc-input" aria-describedby={failed ? "resend-error" : undefined} />
         </div>
-        {failed && <p id="resend-error" role="alert" className={authAlert}>We couldn’t send a link right now. Please try again in a minute.</p>}
+        {failed && <p id="resend-error" role="alert" className={authAlert}>{failed}</p>}
         {sent && <p role="status" className="twc-notice twc-notice--mint text-[15px]">{RESENT}</p>}
         <button type="submit" disabled={busy} aria-busy={busy || undefined} className="twc-btn mt-1 w-full">
           Send a new link <Icon name="arrow" className="twc-arrow" />

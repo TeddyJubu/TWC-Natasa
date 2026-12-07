@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { BookingConfirmation, ManageBooking } from "@/features/cal/booking-ui";
+import { businessParam } from "@/features/cal/event-state";
 import { calBookingQuery } from "@/features/cal/queries";
 import { ErrorBanner } from "@/features/cal/ui";
 
@@ -11,10 +12,10 @@ type Search = { seat?: string; confirmed?: 1; moved?: 1; business?: string };
 export const Route = createFileRoute("/booking/$uid")({
   ssr: false,
   validateSearch: (raw: Record<string, unknown>): Search => ({
-    ...(typeof raw.seat === "string" && /^[\w-]{1,64}$/.test(raw.seat) ? { seat: raw.seat } : {}),
-    ...(raw.confirmed === 1 || raw.confirmed === "1" ? { confirmed: 1 as const } : {}),
-    ...(raw.moved === 1 || raw.moved === "1" ? { moved: 1 as const } : {}),
-    ...(typeof raw.business === "string" && raw.business ? { business: raw.business.slice(0, 80) } : {}),
+    seat: typeof raw.seat === "string" && /^[\w-]{1,64}$/.test(raw.seat) ? raw.seat : undefined,
+    confirmed: raw.confirmed === 1 || raw.confirmed === "1" ? 1 : undefined,
+    moved: raw.moved === 1 || raw.moved === "1" ? 1 : undefined,
+    business: businessParam(raw.business),
   }),
   head: () => ({ meta: [{ title: "Your booking — The Women’s Collective" }, { name: "robots", content: "noindex" }] }),
   component: BookingPage,

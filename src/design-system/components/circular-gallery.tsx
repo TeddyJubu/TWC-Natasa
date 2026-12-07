@@ -28,8 +28,9 @@ function autoBind(instance: object): void {
 }
 
 const DEFAULT_FONT = '800 30px "Archivo"';
+/** The font, once the browser has it; a font it can't load is drawn with the fallback rather than not at all. */
 async function resolveFont(font: string): Promise<string> {
-  await document.fonts?.load(font);
+  await document.fonts?.load(font).catch(() => undefined);
   return font;
 }
 
@@ -786,6 +787,9 @@ export const CircularGalleryEngine = React.forwardRef<HTMLDivElement, CircularGa
         scrollSpeed,
         scrollEase
       });
+    }).catch((error: unknown) => {
+      // WebGL refused (a lost context, no GPU): the strip stays empty rather than half-built, and says why.
+      console.error("[gallery] could not start", error);
     });
     return () => {
       isMounted = false;

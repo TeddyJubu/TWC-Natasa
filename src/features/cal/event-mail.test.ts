@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
-import { addAdminRsvp, adminEvents, cancelAdminEvent, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
-import { cancelledMail, changedFacts, changedMail, cleanNote, uniqueRecipients } from "./event-mail.server";
-import { setOutsideRsvp } from "./event-settings.server";
+import { runOutbox } from "@/server/outbox";
+import { addAdminRsvp, adminEvents, cancelAdminEvent, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
+import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients } from "./event-mail.server";
+import { setOutsideRsvp, setPlace } from "./event-settings.server";
+import { formatRange } from "./time";
 import { checkEvent } from "./types";
 
 const { send } = vi.hoisted(() => ({ send: vi.fn() }));
@@ -46,7 +48,8 @@ beforeEach(() => {
   }));
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); clearCalCache(); });
-const settled = () => new Promise((r) => setTimeout(r, 0));
+// The mails are outbox rows (task E-15a): one run of its worker sends them, through the mocked sendEmail.
+const settled = () => runOutbox(db);
 const recipients = () => send.mock.calls.map((c) => c[0].to).sort();
 const input = (over: Partial<RawEvent>) => {
   const checked = checkEvent({ ...current, visibility: "public", ...over });
@@ -56,7 +59,7 @@ const input = (over: Partial<RawEvent>) => {
 
 describe("moving an event", () => {
   it("emails Going, Maybe and the waitlist once each, never Can't go", async () => {
-    const result = await saveAdminEvent(ctx(), { uid: "e1", event: input({ startTime: future(3), endTime: future(3.1) }) });
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
     await settled();
     expect(result.notified).toBe(3);
     expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
@@ -64,13 +67,63 @@ describe("moving an event", () => {
   });
 
   it("emails a new place too", async () => {
-    await saveAdminEvent(ctx(), { uid: "e1", event: input({ location: "The garden" }) });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ location: "The garden" }) });
     await settled();
     expect(send.mock.calls[0][0].text).toContain("Where: The garden");
   });
 
+  it("sends a call's link only to Going and Maybe; someone only on the waitlist reads Online", async () => {
+    current = stored({ location: "https://zoom.us/j/1110002222" });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ location: "https://zoom.us/j/5550001111" }) });
+    await settled();
+    const textTo = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    for (const answered of ["ana@x.test", "bea@x.test"]) {
+      // Since E-9 the place is what everyone is shown, and the call's details are their own line (the old ones are gone).
+      expect(textTo(answered)).toContain("Where: Online\nJoin: https://zoom.us/j/5550001111");
+      expect(textTo(answered)).not.toContain("https://zoom.us/j/1110002222");
+    }
+    expect(textTo("dee@x.test")).not.toContain("Join:");
+    expect(textTo("dee@x.test")).toContain("Where: Online");
+    expect(textTo("dee@x.test")).not.toContain("zoom.us");
+  });
+
+  it("a stored place (E-9): new joining details alone are a move, and the venue's words never hide it", async () => {
+    setPlace(db, "e1", { mode: "hybrid", joinDetails: "Dial in 646-555-0100 PIN 4411" });
+    current = stored({ location: "Zoom Bar, 99 Wythe Ave" });
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { mode: "hybrid", location: "Zoom Bar, 99 Wythe Ave", joinDetails: "Dial in 646-555-0100 PIN 9999" } });
+    expect(result.notified).toBe(3);
+    await settled();
+    const textTo = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    expect(textTo("ana@x.test")).toContain("Where: Zoom Bar, 99 Wythe Ave\nJoin: Dial in 646-555-0100 PIN 9999");
+    expect(textTo("dee@x.test")).toContain("Where: Zoom Bar, 99 Wythe Ave");
+    expect(textTo("dee@x.test")).not.toContain("646-555");
+  });
+
+  it("a stored place's new address reaches the waitlist too, without the call's details", async () => {
+    setPlace(db, "e1", { mode: "hybrid", joinDetails: "Dial in 646-555-0100 PIN 4411" });
+    current = stored({ location: "Zoom Bar, 99 Wythe Ave" });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { mode: "hybrid", location: "The Virtual Lounge, 5 Bedford Ave", joinDetails: "Dial in 646-555-0100 PIN 4411" } });
+    await settled();
+    const textTo = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    expect(textTo("dee@x.test")).toContain("Where: The Virtual Lounge, 5 Bedford Ave");
+    expect(textTo("dee@x.test")).not.toContain("646-555");
+  });
+
+  it("emails nobody about a draft's new time, place or call link (A-39)", async () => {
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { ...input({ startTime: future(3), endTime: future(3.1), location: "https://zoom.us/j/5550001111" }), visibility: "draft" } });
+    await settled();
+    expect(result.notified).toBe(0);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("Eve's card for a draft's move counts nobody, as the save emails nobody (A-39)", async () => {
+    const move = { startTime: future(3), endTime: future(3.1) };
+    expect((await changePreview(ctx(), { uid: "e1", version: 0, event: { ...move, visibility: "draft" } })).emailed).toBe(0);
+    expect((await changePreview(ctx(), { uid: "e1", version: 0, event: move })).emailed).toBe(3);
+  });
+
   it("emails nobody for a new title or description", async () => {
-    const result = await saveAdminEvent(ctx(), { uid: "e1", event: input({ title: "Supper club II", description: "More" }) });
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ title: "Supper club II", description: "More" }) });
     await settled();
     expect(result.notified).toBe(0);
     expect(send).not.toHaveBeenCalled();
@@ -78,21 +131,159 @@ describe("moving an event", () => {
 
   it("emails nobody about a past or cancelled event, or a new one", async () => {
     current = stored({ startTime: future(-2), endTime: future(-1.9) });
-    await saveAdminEvent(ctx(), { uid: "e1", event: input({ startTime: future(-3), endTime: future(-2.9) }) });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(-3), endTime: future(-2.9) }) });
     current = stored({ status: "CANCELLED" });
-    await saveAdminEvent(ctx(), { uid: "e1", event: input({ location: "Elsewhere" }) });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: input({ location: "Elsewhere" }) });
     await saveAdminEvent(ctx(), { event: input({ location: "Elsewhere" }) });
     await settled();
     expect(send).not.toHaveBeenCalled();
   });
   it("still emails those who answered here, and sends them to the outside place for a change", async () => {
     setOutsideRsvp(db, "e1", { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null });
-    const result = await saveAdminEvent(ctx(), { uid: "e1", event: input({ startTime: future(3), endTime: future(3.1) }) });
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
     await settled();
     expect(result.notified).toBe(3);
     const text = send.mock.calls[0][0].text as string;
     expect(text).toContain("RSVPs for this event are now on Partiful: https://partiful.com/e/abc");
     expect(text).not.toContain("change it on the event page");
+  });
+});
+
+describe("who to tell can't be read (audit A-06, task E-15a)", () => {
+  const rsvpsDown = () => {
+    const fake = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      new URL(String(input)).pathname.endsWith("/rsvps") ? new Response("down", { status: 502 }) : fake(input, init));
+  };
+  const outbox = () => db.prepare("select recipient, status from outbox order by id").all();
+
+  it("a move is refused before anything is written, never saved and sent to nobody", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    rsvpsDown();
+    const moved = { startTime: future(3), endTime: future(3.1) };
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input(moved) })).rejects.toMatchObject({ status: 503, message: /nothing was changed/ });
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+    expect(current.startTime).not.toBe(moved.startTime);
+    expect(outbox()).toEqual([]);
+    // A change that tells nobody (a new title) still goes through.
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ title: "Supper club II" }) })).resolves.toMatchObject({ notified: 0 });
+    error.mockRestore();
+  });
+
+  it("a cancel is refused before Cal hears of it, and the waitlist stays", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    rsvpsDown();
+    await expect(cancelAdminEvent(ctx(), { uid: "e1" })).rejects.toMatchObject({ status: 503 });
+    expect(current.status).toBe("SCHEDULED");
+    expect(db.prepare("select count(*) n from event_waitlist where event_uid = 'e1'").get()).toEqual({ n: 2 });
+    expect(outbox()).toEqual([]);
+    error.mockRestore();
+  });
+
+  it("when only the read after the write fails, the people read before it are told: a true count", async () => {
+    const fake = vi.mocked(fetch).getMockImplementation()!;
+    let patched = false;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method === "PATCH") patched = true;
+      return patched && new URL(String(input)).pathname.endsWith("/rsvps") ? new Response("down", { status: 502 }) : fake(input, init);
+    });
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
+    expect(result.notified).toBe(3);
+    expect(outbox()).toHaveLength(3);
+  });
+
+  it("the save answers once the mails are stored: none is sent from the request", async () => {
+    const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
+    expect(result.notified).toBe(3);
+    expect(send).not.toHaveBeenCalled();
+    expect(outbox()).toEqual([
+      { recipient: "ana@x.test", status: "pending" }, { recipient: "bea@x.test", status: "pending" }, { recipient: "dee@x.test", status: "pending" },
+    ]);
+    await settled();
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+  });
+});
+
+describe("a stored mail that no longer holds is never sent (audit A-06, task E-15a)", () => {
+  const ZOOM = "https://zoom.us/j/5550001111";
+  const later = () => Date.now() + 86_400_000;
+  let quiet: { mockRestore(): void } | undefined;
+  afterEach(() => quiet?.mockRestore());
+  const failing = () => { send.mockResolvedValue({ sent: false, reason: "send-failed" }); quiet = vi.spyOn(console, "error").mockImplementation(() => undefined); };
+  const moveFailed = async (over: Partial<RawEvent>, version = 0) => {
+    await saveAdminEvent(ctx(), { uid: "e1", version, event: input(over) });
+    await runOutbox(db, { production: true });
+  };
+  const waiting = () => db.prepare("select recipient, subject from outbox where status = 'pending' order by recipient").all();
+
+  it("a cancel retires the event's unsent move mails: nobody reads it still stands after it was cancelled", async () => {
+    failing();
+    await moveFailed({ startTime: future(3), endTime: future(3.1) });
+    send.mockReset().mockResolvedValue({ sent: true });
+    await cancelAdminEvent(ctx(), { uid: "e1" });
+    await runOutbox(db, { production: true, now: later });
+    expect(send.mock.calls.map((c) => c[0].subject)).toEqual(Array(3).fill("Cancelled: Supper club"));
+  });
+
+  it("a second move replaces the first one's unsent mail, so each person gets the newest details once", async () => {
+    const first = { startTime: future(3), endTime: future(3.1) };
+    const second = { startTime: future(4), endTime: future(4.1) };
+    failing();
+    await moveFailed(first);
+    await moveFailed(second, 1);
+    expect(waiting()).toHaveLength(3);
+    send.mockReset().mockResolvedValue({ sent: true });
+    await runOutbox(db, { production: true, now: later });
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+    for (const [mail] of send.mock.calls) {
+      expect(mail.text).toContain(`When: ${formatRange(second.startTime, second.endTime, "America/New_York", "en-US")}`);
+      expect(mail.text).toContain(`It was: ${formatRange(first.startTime, first.endTime, "America/New_York", "en-US")}`);
+    }
+  });
+
+  it("a cancel's notices stay: a repeat cancel or a guest's Can't go never takes them back", async () => {
+    failing();
+    await cancelAdminEvent(ctx(), { uid: "e1" });
+    await runOutbox(db, { production: true });
+    await cancelAdminEvent(ctx(), { uid: "e1" });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Ana Diaz", email: "ana@x.test", status: "NOT_GOING" } });
+    send.mockReset().mockResolvedValue({ sent: true });
+    await runOutbox(db, { production: true, now: later });
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+    expect(send.mock.calls.map((c) => c[0].subject)).toEqual(Array(3).fill("Cancelled: Supper club"));
+  });
+
+  it("a guest who says she can't go is never sent the call's link stored for her", async () => {
+    current = stored({ location: "https://zoom.us/j/1110002222" });
+    failing();
+    await moveFailed({ location: ZOOM });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Ana Diaz", email: "ana@x.test", status: "NOT_GOING" } });
+    // Her move mail is retired; what waits for her is the confirmation of her answer (task E-15b), with no call in it.
+    expect(waiting()).toEqual([
+      { recipient: "ana@x.test", subject: "You can’t make it: Supper club" }, { recipient: "bea@x.test", subject: "New details: Supper club" }, { recipient: "dee@x.test", subject: "New details: Supper club" },
+    ]);
+    send.mockReset().mockResolvedValue({ sent: true });
+    await runOutbox(db, { production: true, now: later });
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+    const hers = send.mock.calls.map((c) => c[0]).find((m) => m.to === "ana@x.test")!;
+    expect(hers.text).not.toContain("zoom.us");
+  });
+
+  it("when the read after the write fails, the people read before are told without the call's link", async () => {
+    current = stored({ location: "https://zoom.us/j/1110002222" });
+    const fake = vi.mocked(fetch).getMockImplementation()!;
+    let patched = false;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method === "PATCH") patched = true;
+      return patched && new URL(String(input)).pathname.endsWith("/rsvps") ? new Response("down", { status: 502 }) : fake(input, init);
+    });
+    expect((await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ location: ZOOM }) })).notified).toBe(3);
+    await settled();
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+    for (const [mail] of send.mock.calls) {
+      expect(mail.text).toContain("Where: Online");
+      expect(mail.text).not.toContain("zoom.us");
+    }
   });
 });
 
@@ -114,11 +305,13 @@ describe("cancelling an event", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("a failed send never undoes the cancel", async () => {
+  it("a failed send never undoes the cancel, and is kept to retry", async () => {
     send.mockResolvedValue({ sent: false, reason: "send-failed" });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(cancelAdminEvent(ctx(), { uid: "e1" })).resolves.toEqual({ notified: 3 });
     expect(current.status).toBe("CANCELLED");
+    await runOutbox(db, { production: true });
+    expect(db.prepare("select status, last_error from outbox").all()).toEqual(Array(3).fill({ status: "pending", last_error: "send-failed" }));
   });
 });
 
@@ -139,6 +332,13 @@ describe("the emails", () => {
     expect(changedFacts(facts, { ...facts, location: " Loft " })).toBe(false);
     expect(changedFacts(facts, { ...facts, endTime: "2030-01-11T02:00:00.000Z" })).toBe(true);
   });
+  it("a guest's confirmation links the event on the calendar she answered on (task E-15b)", () => {
+    const mine = rsvpMail(facts, { name: "Vi", email: "vi@x.test" }, "MAYBE", "https://app.test/rsvp#token=t", { business: "acme co" }).text;
+    expect(mine).toMatch(/\/events\/supper\?business=acme%20co\n/);
+    expect(rsvpMail(facts, { name: "Vi", email: "vi@x.test" }, "MAYBE", "https://app.test/rsvp#token=t").text).toMatch(/\/events\/supper\n/);
+    // A members-only event's page opens only for signed-in members: the mail doesn't link it.
+    expect(rsvpMail(facts, { name: "Vi", email: "vi@x.test" }, "MAYBE", "https://app.test/rsvp#token=t", { membersOnly: true }).text).not.toContain("/events/");
+  });
   it("dedupe addresses and clean the note", () => {
     expect(uniqueRecipients([{ name: "A", email: "A@x.test" }, { name: "B", email: "a@x.test " }])).toEqual([{ name: "A", email: "a@x.test" }]);
     expect(cleanNote("one\r\ntwo\u0000")).toBe("one\ntwo");
@@ -146,7 +346,9 @@ describe("the emails", () => {
 });
 
 describe("a spot opening on a full event", () => {
-  const alerts = () => send.mock.calls.filter((c) => /A spot opened/.test(c[0].subject));
+  // The alerts are outbox rows (task M-7a), queued when the check sees the spot: read them there, in the shape of a send.
+  const alerts = () => (db.prepare("select recipient as \"to\", subject, body as text from outbox order by id").all() as { to: string; subject: string; text: string }[])
+    .filter((m) => /A spot opened/.test(m.subject)).map((m) => [{ ...m }]);
   it("tells the admins once, with how many wait and a link, until the event fills again", async () => {
     current = stored({ spotsLeft: 1 });
     await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
@@ -158,6 +360,69 @@ describe("a spot opening on a full event", () => {
     // Full again, someone joins the waitlist, then a spot opens: news again.
     db.prepare("delete from event_spot_alerts").run(); // what joinWaitlist does on a full event
     await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(2);
+  });
+
+  it("tells them again when the open spot is taken and another opens, with nobody new on the waitlist", async () => {
+    current = stored({ spotsLeft: 1 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(1);
+    // Someone not on the waitlist takes the spot: the event is full again.
+    current = stored({ spotsLeft: 0 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "GOING" } });
+    expect(alerts()).toHaveLength(1);
+    // She can't come after all: a spot is open again, and the admins hear it.
+    current = stored({ spotsLeft: 1 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(2);
+  });
+
+  it("sends one alert when a spot opens while an earlier check's read, which saw the event full, is still on its way", async () => {
+    const fake = vi.mocked(fetch).getMockImplementation()!;
+    let release!: () => void;
+    const slow = new Promise<void>((r) => { release = r; });
+    const reads: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const seen = current;
+      if ((init?.method ?? "GET") !== "GET" || !new URL(String(input)).pathname.endsWith("/e1")) return fake(input, init);
+      reads.push(`read ${seen.spotsLeft}`);
+      if (reads.length === 1) await slow;
+      reads.push(`answer ${seen.spotsLeft}`);
+      return Response.json({ status: "success", data: seen });
+    }));
+    // Flo takes the last spot; Cal's answer to that check, "full", is slow to arrive.
+    current = stored({ spotsLeft: 0 });
+    const taken = addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "GOING" } });
+    await vi.waitFor(() => expect(reads).toEqual(["read 0"]));
+    // She cancels at once: a spot is open while the first read is still on its way.
+    current = stored({ spotsLeft: 1 });
+    const freed = addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "NOT_GOING" } });
+    for (let n = 0; n < 5; n += 1) await settled();
+    release();
+    await Promise.all([taken, freed]);
+    // The second check read Cal only after the first had its answer and acted on it. Each add also reads the event once
+    // more for the guest's confirmation (task E-15b), after its check: Flo's first, then the second check and its own.
+    expect(reads).toEqual(["read 0", "answer 0", "read 1", "answer 1", "read 1", "answer 1", "read 1", "answer 1"]);
+    // Nothing changed since: the spot is still the same open spot, and the admins heard about it once.
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(1);
+  });
+
+  it("tells them about a second opening that comes while the first alert is still being sent", async () => {
+    let deliver: (() => void) | undefined;
+    send.mockImplementationOnce(() => new Promise((r) => { deliver = () => r({ sent: true }); }));
+    current = stored({ spotsLeft: 1 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(1);
+    const first = runOutbox(db, { production: true });
+    await vi.waitFor(() => expect(deliver).toBeDefined());
+    // While that email is on its way, Flo takes the spot and then gives it back.
+    current = stored({ spotsLeft: 0 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "GOING" } });
+    current = stored({ spotsLeft: 1 });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "NOT_GOING" } });
+    deliver!();
+    await first;
     expect(alerts()).toHaveLength(2);
   });
 
@@ -181,7 +446,7 @@ describe("a spot opening on a full event", () => {
   it("says nothing once people RSVP elsewhere: nobody can be added from our waitlist", async () => {
     setOutsideRsvp(db, "e1", { place: "luma", url: "https://luma.com/abc", lumaId: null });
     current = stored({ spotsLeft: 1 });
-    await saveAdminEvent(ctx(), { uid: "e1", event: input({ capacity: 12 }) });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ capacity: 12 }) });
     expect(alerts()).toHaveLength(0);
   });
 });

@@ -9,7 +9,8 @@
 // as history (spotlight_answers, 0008): no link, the old ids kept, never published.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { DB } from "./db";
+import { tx, type DB } from "./db.ts";
+import { claimAll } from "../features/members/claim.ts";
 
 export type Row = Record<string, unknown>;
 export type Sources = { applications?: Row[]; members?: Row[]; subscribers?: Row[]; submissions?: Row[]; spotlight?: Row[] };
@@ -285,22 +286,19 @@ function importSpotlight(db: DB, rows: Row[]): Counts {
  * Inbox rows come in `archived` by default: they were already emailed, and 100+ old messages should not look new.
  */
 export function importLegacy(db: DB, src: Sources, options: Options = {}): Report {
-  db.exec("begin immediate");
-  try {
+  return tx(db, () => {
     const subscriberRows = [...(src.subscribers ?? [])];
     const members = importMembers(db, src.members ?? [], subscriberRows);
     const submissions = src.submissions ?? [];
-    const report: Report = {
+    const report = {
       applications: importApplications(db, src.applications ?? []),
       members,
       subscribers: importSubscribers(db, subscriberRows, submissions.filter((r) => text(r.form) === "newsletter" && r.deleted !== true)),
       inbox: importInbox(db, submissions, options.inboxStatus ?? "archived"),
-      spotlight: importSpotlight(db, src.spotlight ?? []),
     };
-    db.exec(options.dryRun ? "rollback" : "commit");
-    return report;
-  } catch (error) {
-    db.exec("rollback");
-    throw error;
-  }
+    // A member who made her account before this import is given her record now (audit A-08): the sign-up triggers
+    // link an imported row only to an account made or verified after it. Before Spotlight, which finds her through it.
+    claimAll(db);
+    return { ...report, spotlight: importSpotlight(db, src.spotlight ?? []) } satisfies Report;
+  }, options.dryRun ? "rollback" : "commit");
 }

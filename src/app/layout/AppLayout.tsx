@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { ImageTrail, LOCKUP, cn, constellationLogoSources, constellationLogoSrcSet } from "@/index";
 import { LEGAL_LIVE, LEGAL_PAGES } from "@/features/legal/facts";
 import { viewerQuery } from "@/features/members/queries";
+import { previewOn } from "@/app/site-preview";
 import { JOIN_CLASS, JoinButton } from "./twc";
 
 /**
@@ -113,9 +114,9 @@ function useCompactHeader(ref: React.RefObject<HTMLElement | null>) {
  *  page's first section has scrolled under it: the three-star mark instead of the lockup, smaller links and pill (owner's
  *  request, 2026-11-30). Below 1100px the links wrap under the lockup, as the canvas draws it (no menu button). */
 export function AppNav({ bare = false }: { bare?: boolean }) {
-  // ponytail: pre-launch, the form pages (and sign-in, where /join leads) show only the name, so nobody browses the
-  // unpublished site from them. Drop `bare` from the form routes at launch.
-  if (bare) return <BareNav />;
+  // `bare` marks a page the PIN leaves open (a form, sign-in): while the PIN is on it shows only the name, so nobody
+  // browses the unpublished site from it; once SITE_PIN is unset it gets the full nav (previewOn, read at run time).
+  if (bare && previewOn()) return <BareNav />;
   return <SiteNav />;
 }
 
@@ -165,9 +166,11 @@ const FOOTER: SiteLink[] = [
 /** Site footer, the canvas's `.twc-footer`: a giant "find your people." over four Plex Mono columns (the serif wordmark,
  *  the five constellations, the Collective's pages, the small print). The Legal links appear only once every legal fact
  *  is answered (LEGAL_LIVE, docs/LEGAL-PAGES-REQUIRED.md). The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
- *  PIN, its links load from the server: a router Link would draw the unpublished site in the browser, past the PIN. */
+ *  PIN, its links load from the server while the PIN is on: a router Link would draw the unpublished site in the
+ *  browser, past the PIN. Once SITE_PIN is unset they are router Links like any page's. */
 export function AppFooter({ bare = false }: { bare?: boolean }) {
-  const link = (to: SiteLink["to"] | (typeof LEGAL_PAGES)[number]["to"], label: string) => (bare ? <a key={to} href={to}>{label}</a> : <Link key={to} to={to}>{label}</Link>);
+  const plain = bare && previewOn();
+  const link = (to: SiteLink["to"] | (typeof LEGAL_PAGES)[number]["to"], label: string) => (plain ? <a key={to} href={to}>{label}</a> : <Link key={to} to={to}>{label}</Link>);
   return (
     <footer className="twc-footer">
       <p className="twc-footer__big">find your people.</p>

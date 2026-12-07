@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { expectTied } from "@/test/field-errors";
 import { isNotFound } from "@tanstack/react-router";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
@@ -79,6 +80,25 @@ describe("/review", () => {
       token: TOKEN, honeypot: "", full_name: "Rosa Diaz", membership: "keep", directory: "member_only",
       correction_requests: ["req_info_correction"],
     })]]);
+  });
+
+  it("ties the shared check's error to its question, and a social handle never blocks Submit", async () => {
+    show();
+    const website = screen.getByLabelText(/Website or public social link/) as HTMLInputElement;
+    expect([website.type, website.inputMode]).toEqual(["text", "url"]);
+    fireEvent.change(website, { target: { value: "@rosasbakes" } });
+    fireEvent.submit(screen.getByRole("button", { name: /Submit my review/ }).closest("form")!);
+    const summary = await screen.findByRole("alert");
+    expect(summary.textContent).toMatch(/Please fix 1 answer before sending/);
+    const group = screen.getByRole("group", { name: /stay part of/i });
+    expectTied(group, /Please choose whether you would like to stay connected/);
+    expect(fake.calls).toEqual([]);
+    fireEvent.click(screen.getByLabelText("Yes, keep me connected to the free community of The Women’s Collective."));
+    expect(screen.queryByRole("alert")).toBeNull();
+    fake.results = [undefined];
+    fireEvent.submit(screen.getByRole("button", { name: /Submit my review/ }).closest("form")!);
+    await screen.findByText("Thank you — your response is saved.");
+    expect(fake.calls).toEqual([["/api/review", expect.objectContaining({ website_social: "@rosasbakes" })]]);
   });
 
   it("shows the server's answer when the link is no longer valid", async () => {

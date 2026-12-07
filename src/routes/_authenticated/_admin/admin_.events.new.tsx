@@ -13,7 +13,7 @@ type Search = { from?: string };
 
 export const Route = createFileRoute("/_authenticated/_admin/admin_/events/new")({
   validateSearch: (raw: Record<string, unknown>): Search =>
-    typeof raw.from === "string" && /^[\w-]{1,100}$/.test(raw.from) ? { from: raw.from } : {},
+    ({ from: typeof raw.from === "string" && /^[\w-]{1,100}$/.test(raw.from) ? raw.from : undefined }),
   head: () => ({ meta: [{ title: "New event — Admin — The Women’s Collective" }, { name: "robots", content: "noindex" }] }),
   component: NewGathering,
 });

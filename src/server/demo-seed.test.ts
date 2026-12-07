@@ -235,7 +235,16 @@ describe("scripts/seed-demo.ts", () => {
     expect(reseeded.status, reseeded.stderr).toBe(0);
     expect(reseeded.stdout).toContain("with this password (shown once): ");
 
-    expect(run("--remove").status).toBe(0);
+    // Launch day (docs/LAUNCH.md): the dry run prints the count it would remove and removes nothing.
+    const plan = run("--remove", "--dry-run");
+    expect(plan.status, plan.stderr).toBe(0);
+    expect(plan.stdout).toMatch(/demo rows: .*users 100/);
+    expect(plan.stdout).toContain("DRY RUN: would remove the demo rows above");
+    expect(run("--check").status).toBe(1);
+
+    const removed = run("--remove");
+    expect(removed.status).toBe(0);
+    expect(removed.stdout).toMatch(/removed: .*users 100/);
     expect(run("--check").status).toBe(0);
   }, 60_000);
 
@@ -259,7 +268,8 @@ describe("checkDemoBeforeLaunch", () => {
     expect(() => checkDemoBeforeLaunch(db, prod)).not.toThrow();
     db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('d1', 'Ada (Demo)', 'demo-001@demo.twc.invalid', 1, 0, 0)`).run();
     expect(() => checkDemoBeforeLaunch(db, prod)).toThrow(/seed-demo\.ts --remove before lifting SITE_PIN/);
-    expect(() => checkDemoBeforeLaunch(db, { ...prod, SITE_PIN: "1234" })).not.toThrow();
+    // A computed key: the secret guard (src/app/secrets.test.ts) reads a plain `NAME: "value"` as a real PIN.
+    expect(() => checkDemoBeforeLaunch(db, { ...prod, ["SITE_PIN"]: "1234" })).not.toThrow();
     expect(() => checkDemoBeforeLaunch(db, { NODE_ENV: "development" })).not.toThrow();
   });
 

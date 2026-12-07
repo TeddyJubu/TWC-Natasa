@@ -3,6 +3,9 @@ import { createRouter } from "@tanstack/react-router";
 import { getGlobalStartContext } from "@tanstack/react-start";
 import { routeTree } from "./routeTree.gen";
 import { ErrorPage, NotFound } from "@/app/layout/StatusPages";
+import { queryDefaults } from "@/app/query-defaults";
+import { rememberSiteUrl, siteUrl } from "@/app/site-url";
+import { previewOn, rememberPreview } from "@/app/site-preview";
 
 /**
  * The request's CSP nonce from securityHeadersMiddleware (src/app/security-headers.ts), on the server only: the
@@ -17,7 +20,7 @@ export function requestNonce(): string | undefined {
 }
 
 export const getRouter = () => {
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({ defaultOptions: queryDefaults });
 
   const router = createRouter({
     routeTree,
@@ -29,6 +32,13 @@ export const getRouter = () => {
     defaultNotFoundComponent: NotFound,
     defaultErrorComponent: ErrorPage,
     ssr: { nonce: requestNonce() },
+    // The site's origin goes to the browser with the page, so a page drawn there has the server's canonicals.
+    // So does whether the PIN is on (src/app/site-preview.ts), so the browser draws the open pages as the server did.
+    dehydrate: () => ({ site: siteUrl() ?? null, preview: previewOn() }),
+    hydrate: (data: { site: string | null; preview?: boolean }) => {
+      rememberSiteUrl(data.site ?? undefined);
+      rememberPreview(data.preview);
+    },
   });
 
   return router;

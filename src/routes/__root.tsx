@@ -4,7 +4,6 @@ import {
   createRootRouteWithContext,
   HeadContent,
   Scripts,
-  useLocation,
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
@@ -12,20 +11,23 @@ import { useEffect, type ReactNode } from "react";
 import { handleAuthEvent, onAuthEvent } from "@/app/auth-events";
 import { OG_IMAGE, currentPathname, siteSeo } from "@/app/seo";
 import { useRouteFocus } from "@/app/layout/route-focus";
+import { PendingLine } from "@/app/layout/PendingLine";
 
 import appCss from "../styles.css?url";
 import { displayFontUrl } from "@/index";
+import { serifFontUrl } from "@/app/fonts";
+import { siteUrl } from "@/app/site-url";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: ({ matches }) => {
     // Read per call so tests can stub it; unset or invalid means no absolute-URL tags at all.
-    const seo = siteSeo(import.meta.env.VITE_SITE_URL as string | undefined, currentPathname(matches), OG_IMAGE);
+    const seo = siteSeo(siteUrl(), currentPathname(matches), OG_IMAGE);
     return {
       meta: [
         { charSet: "utf-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1" },
-        { title: "The Women’s Collective — North Brooklyn and Queens" },
-        { name: "description", content: "A community for women founders, entrepreneurs, creatives, freelancers, professionals, and neighbors across North Brooklyn and Queens." },
+        { title: "The Women’s Collective — Brooklyn, Queens and Manhattan" },
+        { name: "description", content: "A community for women founders, entrepreneurs, creatives, freelancers, professionals, and neighbors across Brooklyn, Queens and Manhattan." },
         { property: "og:type", content: "website" },
         { property: "og:site_name", content: "The Women’s Collective" },
         { property: "og:locale", content: "en_US" },
@@ -34,8 +36,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       ],
       links: [
         { rel: "stylesheet", href: appCss },
-        // Archivo is every page's one face (headlines and text); fetch it with the CSS instead of after layout (T25).
+        // Archivo sets every page's text and Instrument Serif nearly every live h1; fetch both with the CSS instead of after
+        // layout (T25, audit A-75). Their Latin Extended files load only when a page uses those letters.
         { rel: "preload", href: displayFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
+        { rel: "preload", href: serifFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
         // The constellation star on a white tile (public/), so it reads on light and dark tabs alike.
         { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
         { rel: "icon", href: "/favicon.png", type: "image/png", sizes: "192x192" },
@@ -65,12 +69,15 @@ function RootShell({ children }: { children: ReactNode }) {
 // Keep this root providers-only: every page brings its own chrome.
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  const location = useLocation();
   const router = useRouter();
   // Focus only, no markup. resolvedLocation changes only once the new
   // page (lazy chunk, loaders) has rendered; location changes at navigation start, while the old page is still up.
   const resolvedPathname = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).pathname });
   useRouteFocus(resolvedPathname);
+  // The page drawn: the committed leaf match, which changes only when the next page's loaders have answered (audit
+  // A-41). The address changes when a navigation starts, so keying on it tore down the page being left and drew it
+  // again, empty, while the next one loaded.
+  const drawnPathname = useRouterState({ select: (s) => s.matches.at(-1)?.pathname });
   // Sign-ins and sign-outs (this tab or another) refresh the router and the caches.
   useEffect(
     () => onAuthEvent((event) => handleAuthEvent(event, queryClient, () => {
@@ -82,8 +89,9 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <PendingLine />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <div key={location.pathname} className="motion-route-in">
+      <div key={drawnPathname} className="motion-route-in">
         <Outlet />
       </div>
     </QueryClientProvider>

@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { loadedOrUnavailable, loadFailed } from "@/app/loader-outcome";
 import { jsonLdScript, parseSiteUrl } from "@/app/seo";
 import { MonthCalendar } from "@/features/cal/calendar";
 import {
@@ -8,14 +9,16 @@ import {
 } from "@/features/cal/events-ui";
 import { Experiences } from "@/app/canvas/Experiences";
 import { Icon } from "@/app/layout/twc";
-import { openingMonth, parseGatheringsSearch, type GatheringsSearch, type GatheringsView } from "@/features/cal/event-state";
+import { openingMonth, parseGatheringsSearch, upcomingSpan, type GatheringsSearch, type GatheringsView } from "@/features/cal/event-state";
 import { calEventsFn } from "@/features/cal/fns";
-import { calEventsQuery, calMonthQuery, calNextQuery, gridMonths, useGridEvents, type EventsParams, type MonthFilters } from "@/features/cal/queries";
-import { CLUB_CALENDAR_GOOGLE, CLUB_CALENDAR_ICAL, monthKey } from "@/features/cal/time";
+import { calAfterQuery, calEventsQuery, calMonthQuery, calNextQuery, gridMonths, useGridEvents, type EventsParams, type MonthFilters } from "@/features/cal/queries";
+import { monthKey } from "@/features/cal/time";
+import { subscribeLinks } from "@/features/calendar-feed/queries";
 import type { EventList as EventPage } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
 import { gatheringsLd } from "@/features/events/structured-data";
 import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
+import { siteUrl } from "@/app/site-url";
 
 const TITLE = "Events — The Women’s Collective";
 const DESCRIPTION = "Coffee introductions, supper clubs and headshot days. See what’s coming up at The Women’s Collective and RSVP.";
@@ -30,9 +33,10 @@ const listParams = (search: GatheringsSearch): EventsParams =>
 
 /**
  * What the server's HTML is built from: the next upcoming event (does anything lie ahead, and where the calendar opens),
- * then either the list's first page or the calendar's month with its neighbours (the grid's outside days).
+ * then either the list's first page or the calendar's month with its neighbours (the grid's outside days) and, for a
+ * month with no event of its own, what comes after it (`after`: the answer for `month` under the address's filters).
  */
-export type EventsLoad = { next?: EventPage; page?: EventPage; month?: string; months?: Record<string, EventPage> };
+export type EventsLoad = { next?: EventPage; page?: EventPage; month?: string; months?: Record<string, EventPage>; after?: EventPage; failed?: true };
 
 const monthName = (month: string, withYear = false) =>
   new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1, 15))
@@ -41,21 +45,26 @@ const monthName = (month: string, withYear = false) =>
 export const Route = createFileRoute("/events")({
   validateSearch: (raw: Record<string, unknown>): GatheringsSearch => parseGatheringsSearch(raw),
   loaderDeps: ({ search }) => search,
-  // The calendar is public, so it is in the server's HTML. If Cal is down the page still renders and says so.
+  // The calendar is public, so it is in the server's HTML. If Cal is down the page still renders and says so, and the
+  // server answers 503 (audit A-32): the list's first page, or the calendar's own month, is the read that decides it.
   loader: async ({ context, deps }): Promise<EventsLoad> => {
     const q = context.queryClient;
     const soft = <T,>(p: Promise<T>) => p.catch(() => undefined);
     if (deps.view !== "calendar") {
-      const [next, page] = await Promise.all([soft(q.ensureQueryData(calNextQuery(deps.business))), soft(q.ensureQueryData(calEventsQuery(listParams(deps))))]);
-      return { next, page };
+      const [next, page] = await Promise.all([soft(q.ensureQueryData(calNextQuery(deps.business))), loadedOrUnavailable(() => q.ensureQueryData(calEventsQuery(listParams(deps))))]);
+      return loadFailed(page) ? { next, failed: true } : { next, page };
     }
     const next = await soft(q.ensureQueryData(calNextQuery(deps.business)));
     const month = deps.month ?? openingMonth(currentMonth(), next?.events[0]);
-    const loaded = await Promise.all(gridMonths(month).map(async (m) => [m, await soft(q.ensureQueryData(calMonthQuery(m, filtersOf(deps))))] as const));
-    return { next, month, months: Object.fromEntries(loaded.filter((entry): entry is readonly [string, EventPage] => !!entry[1])) };
+    const read = (m: string) => q.ensureQueryData(calMonthQuery(m, filtersOf(deps)));
+    const loaded = await Promise.all(gridMonths(month).map(async (m) => [m, m === month ? await loadedOrUnavailable(() => read(m)) : await soft(read(m))] as const));
+    const months = Object.fromEntries(loaded.filter((entry): entry is readonly [string, EventPage] => !!entry[1] && !loadFailed(entry[1])));
+    if (!months[month]) return { next, month, months, failed: true };
+    const after = months[month].events.length === 0 ? await soft(q.ensureQueryData(calAfterQuery(month, filtersOf(deps)))) : undefined;
+    return { next, month, months, after };
   },
   head: ({ loaderData }) => {
-    const site = parseSiteUrl(import.meta.env.VITE_SITE_URL as string | undefined);
+    const site = parseSiteUrl(siteUrl());
     const shown = loaderData?.page?.events ?? (loaderData?.month ? loaderData.months?.[loaderData.month]?.events : undefined);
     const ld = site && shown ? gatheringsLd(site, shown) : undefined;
     return {
@@ -73,7 +82,17 @@ export const Route = createFileRoute("/events")({
   component: GatheringsPage,
 });
 
+/**
+ * Our own public feed (audit A-33): Google adds it by its address, and Apple and Outlook subscribe to it over webcal.
+ * Both need the site's absolute address; without one (no valid APP_URL) the page offers no link that can't work.
+ */
+function feedLinks() {
+  const site = parseSiteUrl(siteUrl());
+  return site ? subscribeLinks(`${site}/calendar.ics`) : null;
+}
+
 function GatheringsPage() {
+  const feed = feedLinks();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const loaded = Route.useLoaderData();
@@ -88,6 +107,12 @@ function GatheringsPage() {
   const next = useQuery({ ...calNextQuery(search.business), initialData: loaded?.next });
   const month = calendarView ? search.month ?? (next.isPending ? undefined : openingMonth(currentMonth(), next.data?.events[0])) : undefined;
   const grid = useGridEvents(month, filtersOf(search), loaded?.months);
+  // What an empty month points at: the first event after it that isn't cancelled, under the same search and category.
+  // Asked only once the month is known to be empty; until it answers, or if it fails, the month says nothing.
+  const after = useQuery({
+    ...calAfterQuery(month ?? "", filtersOf(search)), enabled: !!month && grid.data?.events.length === 0,
+    initialData: month && loaded?.month === month ? loaded.after : undefined,
+  });
   const list = useInfiniteQuery({
     queryKey: ["cal", "events", "pages", params],
     enabled: !calendarView,
@@ -99,21 +124,25 @@ function GatheringsPage() {
     },
     initialData: !calendarView && loaded?.page ? { pages: [loaded.page], pageParams: [0] } : undefined,
     staleTime: 60_000,
+    retry: false,
   });
 
   const events = calendarView ? grid.events : list.data?.pages.flatMap((p) => p.events) ?? [];
   const first = calendarView ? grid.data : list.data?.pages[0];
   const pending = calendarView ? grid.isPending : list.isPending;
-  const error = calendarView ? grid.isError : list.isError;
+  // The loader's failure draws the error at once (the server's HTML too, whatever the query's own state there) until a read brings the page its data.
+  const error = !!loaded?.failed || (calendarView ? grid.isError : list.isError);
   const retry = () => void (calendarView ? grid.refetch() : list.refetch());
   const searching = !!(search.category || search.q);
   // Nothing at all lies ahead (the live calendar's usual state today): there is nothing to search, filter or lay out
   // on a calendar, so the upcoming list is only its tabs and the letter that brings the next date.
   const bare = !calendarView && tab === "upcoming" && next.data?.total === 0;
 
-  // The head says what is on screen: the calendar's month, the past, a search's count, or the program's first month.
-  const firstEvent = !calendarView && tab === "upcoming" && !searching ? events[0] : undefined;
-  const programMonth = firstEvent ? monthKey(firstEvent.startTime, firstEvent.timeZone) : undefined;
+  // The head says what is on screen: the calendar's month, the past, a search's count, or the program. The program
+  // names a month only when every upcoming event is in it (all of them loaded, all in one month); a list that runs
+  // on is "Upcoming events", with the months it spans.
+  const span = upcomingSpan(!calendarView && tab === "upcoming" && !searching ? events : [], first?.total ?? 0);
+  const programMonth = span?.month;
   const title = calendarView ? (month ? <>Program, <i>{monthName(month)}</i></> : "Program")
     : tab === "past" ? <>Past <i>events</i></>
     : programMonth ? <>Program, <i>{monthName(programMonth)}</i></>
@@ -122,7 +151,9 @@ function GatheringsPage() {
   const meta: [string, string] | null = calendarView ? (month ? ["Month", monthName(month, true)] : null)
     : searching ? (first ? ["Found", first.total === 1 ? "1 event" : `${first.total} events`] : null)
     : tab === "past" ? ["Order", "Most recent first"]
-    : ["Month", programMonth ? monthName(programMonth, true) : "New dates posted as they’re announced"];
+    : programMonth ? ["Month", monthName(programMonth, true)]
+    : span ? ["Dates", span.complete ? `${monthName(span.from, true)} to ${monthName(span.to, true)}` : `From ${monthName(span.from, true)}`]
+    : ["Month", "New dates posted as they’re announced"];
   const clearSearch = () => update({ q: undefined, category: undefined, month: undefined });
 
   return (
@@ -160,7 +191,7 @@ function GatheringsPage() {
             )
             : pending ? <EventsSkeleton />
             : calendarView ? (
-              <MonthCalendar month={month!} events={events} business={search.business} onMonthChange={(m) => update({ month: m })} hideTitle />
+              <MonthCalendar month={month!} events={events} business={search.business} onMonthChange={(m) => update({ month: m })} hideTitle categories={first?.categories} next={after.data ? after.data.events[0] ?? null : undefined} />
             ) : events.length === 0 ? (
               searching || search.month ? (
                 <EmptyState title="Nothing matches that.">
@@ -181,16 +212,18 @@ function GatheringsPage() {
           {list.isFetchNextPageError && <ErrorBanner message="We couldn’t load more events." onRetry={() => void list.fetchNextPage()} />}
         </section>
 
-        <section aria-labelledby="subscribe" className="twc-panel twc-panel--wide twc-c-butter border-t border-sb-ink">
-          <h2 id="subscribe">Subscribe to our <i>calendar</i></h2>
-          <p className="copy">Add it once, and new events and changes appear as your calendar refreshes, each with its RSVP link.</p>
-          <div className="twc-panel__acts">
-            <a className="twc-btn" href={CLUB_CALENDAR_GOOGLE} target="_blank" rel="noopener noreferrer">
-              Google Calendar<span className="sr-only"> (opens in a new tab)</span>
-            </a>
-            <a className="twc-btn twc-btn--outline" href={CLUB_CALENDAR_ICAL}>Apple or Outlook</a>
-          </div>
-        </section>
+        {feed && (
+          <section aria-labelledby="subscribe" className="twc-panel twc-panel--wide twc-c-butter border-t border-sb-ink">
+            <h2 id="subscribe">Subscribe to our <i>calendar</i></h2>
+            <p className="copy">Add it once, and new events and changes appear as your calendar refreshes, each with its RSVP link.</p>
+            <div className="twc-panel__acts">
+              <a className="twc-btn" href={feed.google} target="_blank" rel="noopener noreferrer">
+                Google Calendar<span className="sr-only"> (opens in a new tab)</span>
+              </a>
+              <a className="twc-btn twc-btn--outline" href={feed.webcal}>Apple or Outlook</a>
+            </div>
+          </section>
+        )}
 
         <section className="twc-duo" aria-label="Guests and hosts">
           <div className="twc-panel twc-panel--short twc-c-ev-mint">

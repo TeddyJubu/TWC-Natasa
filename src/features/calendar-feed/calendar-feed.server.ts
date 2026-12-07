@@ -4,7 +4,7 @@
 // replaced or no-longer-approved link gets the one same 404. The token is never logged: nothing here logs the path,
 // and Cal's errors are logged by status only (cal.server.ts).
 import { createHash, randomBytes } from "node:crypto";
-import { CalError, memberFeedEvents } from "@/features/cal/cal.server";
+import { CalError, memberFeedEvents, publicFeedEvents } from "@/features/cal/cal.server";
 import { buildCalendar } from "@/features/cal/time";
 import type { Ctx } from "@/server/context.server";
 import { now, type DB } from "@/server/db";
@@ -71,10 +71,43 @@ export async function calendarFeedResponse(db: DB, file: string, head = false): 
   const base = appUrl();
   const body = buildCalendar(
     events.map((e) => ({
-      uid: e.uid, title: e.title, description: e.description, location: e.location, startTime: e.startTime, endTime: e.endTime,
+      // A member's own calendar is told how to join, as her copy of the event page is (E-9); the public feed never is.
+      uid: e.uid, title: e.title, description: e.description, location: [e.location, e.joinDetails].filter(Boolean).join(" · ") || null,
+      startTime: e.startTime, endTime: e.endTime,
       url: `${base}/events/${encodeURIComponent(e.slug)}`, cancelled: e.status === "CANCELLED",
     })),
     { name: CALENDAR_NAME },
   );
   return new Response(head ? null : body, { headers: { ...HEADERS, "Content-Type": "text/calendar; charset=utf-8" } });
+}
+
+const PUBLIC_NAME = "The Women’s Collective";
+// Anyone may read the public feed, and a shared cache may keep it for five minutes; it is no page, so search leaves it
+// out. Behind the site PIN only the browser that entered it may keep a copy, so no shared cache hands it on without one.
+const publicHeaders = () => ({ "Cache-Control": process.env.SITE_PIN ? "private, max-age=300" : "public, max-age=300", "X-Robots-Tag": "noindex" });
+
+/**
+ * GET /calendar.ics: the club's public calendar (audit A-33, owner's answer to question 21: our own public feed, no
+ * Google sync), the listed events with each one's page as its link. Cal down, a stale copy or a list cut short is a
+ * 503, never an empty or partial calendar, which would wipe events from every subscriber's app.
+ */
+export async function publicCalendarResponse(db: DB, head = false): Promise<Response> {
+  let events;
+  try {
+    events = await publicFeedEvents(db);
+  } catch (error) {
+    if (!(error instanceof CalError)) console.error("[calendar-feed] public feed failed:", (error as Error | null)?.name ?? "unknown");
+    return new Response("The calendar isn’t available right now. Please try again later.\n", {
+      status: 503, headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8", "Retry-After": "600" },
+    });
+  }
+  const base = appUrl();
+  const body = buildCalendar(
+    events.map((e) => ({
+      uid: e.uid, title: e.title, description: e.description, location: e.location, startTime: e.startTime, endTime: e.endTime,
+      url: `${base}/events/${encodeURIComponent(e.slug)}`, cancelled: e.status === "CANCELLED",
+    })),
+    { name: PUBLIC_NAME },
+  );
+  return new Response(head ? null : body, { headers: { ...publicHeaders(), "Content-Type": "text/calendar; charset=utf-8" } });
 }

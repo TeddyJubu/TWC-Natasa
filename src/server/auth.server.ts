@@ -2,29 +2,37 @@
 // server functions read the session through src/server/context.server.ts.
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
-import { afterAccountDelete, beforeAccountDelete, hasPassword } from "./account-delete";
+import { setSessionCookie } from "better-auth/cookies";
+import { twoFactor } from "better-auth/plugins";
+import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
+import { afterAccountDelete, beforeAccountDeleteEverywhere, hasPassword } from "./account-delete";
 import { getDb, type DB } from "./db";
 import { appUrl, sendEmail } from "./email";
+import { clearFailures, release, reserve } from "./ceilings";
+import { assertStillProven, beforeVerification, confirming } from "./confirm-email";
+import { sessionProof } from "./guard";
+import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
+import { claimForAccount } from "@/features/members/claim";
+import { NAME_MAX } from "@/features/members/profile-name";
 
 const env = (name: string) => process.env[name] || undefined;
 
 const verificationText = (url: string) => `Welcome to The Women’s Collective!
 
-Confirm your email address to finish creating your account:
+Confirm your email address to finish creating your account. You’ll be asked for the password you chose:
 ${url}
 
 If you didn’t sign up, you can ignore this email.
 `;
 
-// Every confirmation link lands on /verified, whichever flow sent it (sign-up, an unverified sign-in, a resend):
-// the sign-in call can't carry a callbackURL, since Better Auth would redirect a successful sign-in there too.
-// Better Auth appends ?error=TOKEN_EXPIRED|INVALID_TOKEN|… to it when the link fails.
-function toVerifiedPage(url: string) {
-  const link = new URL(url);
-  link.searchParams.set("callbackURL", "/verified");
-  return link.toString();
-}
+// Every confirmation link, whichever flow sent it (sign-up, an unverified sign-in, a resend), opens /confirm-email,
+// which asks for the password before anything is verified (confirm-email.ts, audit A-09). The token rides in the
+// fragment, which no request, log or Referer carries.
+const confirmPage = (token: string) => `${appUrl()}/confirm-email#token=${encodeURIComponent(token)}`;
+
+/** Better Auth's own context, for the hooks that need its adapter or password check after it is built. */
+type Late = { internalAdapter: { updateUser(id: string, data: { emailVerified: boolean }): Promise<unknown> }; password: { verify(input: { hash: string; password: string }): Promise<boolean> } };
 
 const resetText = (url: string) => `Someone asked to reset the password for your Women’s Collective account.
 
@@ -34,23 +42,47 @@ ${url}
 If it wasn’t you, ignore this email; your password stays the same.
 `;
 
+/** A failed claim never fails the sign-in: she is signed in, and the next sign-in or an admin's decision tries again. */
+function claimAtSignIn(db: DB, userId: string): void {
+  try {
+    claimForAccount(db, userId);
+  } catch (error) {
+    console.error("[claim] failed at sign-in:", error instanceof Error ? error.name : "error");
+  }
+}
+
+/** The address a sign-in names, as the ceilings count it (ceilings.ts lower-cases and hashes it). */
+const signInEmail = (body: unknown) => {
+  const email = (body as { email?: unknown } | null)?.email;
+  return typeof email === "string" ? email.slice(0, 320) : "";
+};
+
+/** The endpoints that make a session by passing a second factor: at sign-in, and on turning it on (verify-totp). */
+const SECOND_FACTOR_PATHS = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
+
 export function createAuth(db: DB) {
   const base = appUrl();
-  const production = env("NODE_ENV") === "production";
   const googleId = env("GOOGLE_CLIENT_ID");
   const googleSecret = env("GOOGLE_CLIENT_SECRET");
-  return betterAuth({
-    database: db,
+  // Called only from hooks, once `auth` below exists.
+  const context = (): Promise<Late> => auth.$context;
+  // A reset that confirmed her address, by request, so the after-hook can sign her in on its answer.
+  const confirmedByReset = new WeakMap<Request, string>();
+  const auth = betterAuth({
+    // Better Auth shares the app's one connection, so it must never hold a transaction across an `await` (it would
+    // across a password hash): another request's write would join it and be rolled back with a failed sign-up.
+    // Handed the connection itself, the adapter turns transactions on with no way to say no, so it gets the same
+    // dialect it would build, with them off.
+    database: { dialect: new NodeSqliteDialect({ database: db }), type: "sqlite", transaction: false },
     baseURL: base,
     secret: authSecret(),
-    // Dev: localhost and 127.0.0.1 are different origins to a browser, so trust APP_URL under both names.
-    trustedOrigins: production ? [base] : [...new Set([base, base.replace("//127.0.0.1", "//localhost"), base.replace("//localhost", "//127.0.0.1"), "http://localhost:8080"])],
+    trustedOrigins: trustedOrigins(),
     advanced: {
       // UUIDs, so ids imported from Supabase and new ones look alike.
       database: { generateId: "uuid" },
-      // Behind Cloudflare → Caddy the socket address is Caddy's and x-forwarded-for carries Cloudflare's edge, so
-      // the visitor is cf-connecting-ip; x-forwarded-for (single value) only without Cloudflare.
-      ipAddress: { ipAddressHeaders: ["cf-connecting-ip", "x-forwarded-for"] },
+      // Behind Cloudflare → Caddy the socket address is Caddy's, so the visitor is the one header the proxy sets
+      // (config.ts), never another a sender could write.
+      ipAddress: { ipAddressHeaders: [clientIpHeader()] },
     },
     // ponytail: in-memory counters, one server process; use Better Auth's database storage if that changes.
     // Per client IP: 20 password sign-ins and 10 sign-ups per 10 minutes, not the default 3 per 10 s (~1,000 an hour).
@@ -69,6 +101,15 @@ export function createAuth(db: DB) {
       requireEmailVerification: true,
       minPasswordLength: 8,
       revokeSessionsOnPasswordReset: true,
+      // A new password ends a lockout (ceilings.ts) and confirms the address: the link came to her mailbox, and the
+      // password is now hers, whoever signed up with it ("I don't know it" on /confirm-email, audit A-09).
+      // Such a reset also signs her in (the after-hook), so "I don't know it" needs no third email.
+      onPasswordReset: async ({ user }, request) => {
+        clearFailures(db, "sign-in", user.email);
+        if (user.emailVerified) return;
+        await (await context()).internalAdapter.updateUser(user.id, { emailVerified: true });
+        if (request) confirmedByReset.set(request, user.id);
+      },
       sendResetPassword: async ({ user, url }) => {
         void sendEmail({ to: user.email, subject: "Reset your password", text: resetText(url) });
       },
@@ -78,10 +119,20 @@ export function createAuth(db: DB) {
       sendOnSignIn: true,
       autoSignInAfterVerification: true,
       // Verifying flips user.emailVerified; the user_verified trigger (0001_init.sql) then links applications.
-      sendVerificationEmail: async ({ user, url }) => {
-        void sendEmail({ to: user.email, subject: "Confirm your email", text: verificationText(toVerifiedPage(url)) });
+      sendVerificationEmail: async ({ user, token }) => {
+        void sendEmail({ to: user.email, subject: "Confirm your email", text: verificationText(confirmPage(token)) });
+      },
+      // Only with the account's password (confirm-email.ts); a bare link verifies nothing.
+      beforeEmailVerification: async (user) => {
+        const { password } = await context();
+        await beforeVerification(db, (hash, typed) => password.verify({ hash, password: typed }), user);
       },
     },
+    // A second factor (audit A-23): TOTP from an authenticator app, with backup codes. Required for admin tools
+    // (guard.ts); any account may turn it on. The plugin asks for it on password sign-ins only, so a session is marked
+    // by how it was made (databaseHooks), and a Google sign-in is never an admin's.
+    plugins: [twoFactor({ issuer: "The Women’s Collective" })],
+    session: { additionalFields: { secondFactor: { type: "boolean", required: false, defaultValue: false, input: false } } },
     socialProviders: googleId && googleSecret ? { google: { clientId: googleId, clientSecret: googleSecret } } : {},
     // No change-email (Better Auth's `changeEmail` stays off): an address is how the club links her applications, an
     // imported member's record (claimed and approved on verification, 0004), her Cal RSVPs and waitlist places and the
@@ -92,12 +143,56 @@ export function createAuth(db: DB) {
     user: {
       deleteUser: {
         enabled: true,
-        beforeDelete: async (user) => beforeAccountDelete(db, user),
+        beforeDelete: async (user) => beforeAccountDeleteEverywhere(db, user),
         afterDelete: async (user) => afterAccountDelete(user),
+      },
+    },
+    // profiles.full_name holds 120 characters (0001_init.sql) and user_created copies the name there, so a longer one
+    // from the form or from Google would fail the whole sign-up. Cut by code point, as SQLite's length() counts.
+    databaseHooks: {
+      user: { create: { before: async (user) => ({ data: { ...user, name: [...(user.name ?? "")].slice(0, NAME_MAX).join("") } }) } },
+      // Each sign-in gives a verified account the applications and imported record that reached the database after
+      // it was made (audit A-08); the sign-up triggers only see an account being made or verified.
+      // A confirmation's session is refused if a reset changed the password after it was checked (confirm-email.ts).
+      session: {
+        create: {
+          // Marked only when made by passing a second factor, at sign-in or on turning it on (guard.ts sessionActor),
+          // and then dated now: the admin limit counts from her code, and turning it on replaces the session with one
+          // that keeps the old session's createdAt (Better Auth 1.7.29).
+          before: async (session, endpoint) => {
+            assertStillProven(db, session.userId);
+            const secondFactor = SECOND_FACTOR_PATHS.has(endpoint?.path ?? "");
+            return { data: { ...session, secondFactor, ...(secondFactor ? { createdAt: new Date() } : {}) } };
+          },
+          after: async (session) => claimAtSignIn(db, session.userId),
+        },
       },
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // Counted before the password is checked, in one synchronous step, so concurrent tries can't all slip under
+        // the ceiling; the after-hook gives the count back unless the answer was a wrong password.
+        if (ctx.path === "/sign-in/email" && !reserve(db, "sign-in", signInEmail(ctx.body))) {
+          throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many wrong passwords for this account. Please wait 15 minutes, or reset your password." });
+        }
+        // A link sent before /confirm-email existed opens it, with its token; nothing is verified here.
+        if (ctx.path === "/verify-email" && !confirming()) {
+          const token = (ctx.query as { token?: unknown } | undefined)?.token;
+          throw ctx.redirect(confirmPage(typeof token === "string" ? token : ""));
+        }
+        // Of the plugin's endpoints only signing in with a code and turning it on are open: reading the authenticator's
+        // key, new backup codes or turning it off would let a session that holds her password, but not her phone, take
+        // it over, so losing both goes through the club (scripts/reset-second-factor.ts). Turning it on, once it is on,
+        // needs a session that passed it within the admin limit.
+        if (ctx.path.startsWith("/two-factor/") && !SECOND_FACTOR_PATHS.has(ctx.path)) {
+          if (ctx.path !== "/two-factor/enable") {
+            throw new APIError("FORBIDDEN", { code: "TWO_FACTOR_MANAGED", message: "Ask the club to reset two-step sign-in." });
+          }
+          const session = await getSessionFromCtx(ctx);
+          if (session?.user && (session.user as { twoFactorEnabled?: unknown }).twoFactorEnabled && sessionProof(session.session as { secondFactor?: unknown; createdAt: Date }) !== "proven") {
+            throw new APIError("FORBIDDEN", { code: "SECOND_FACTOR_REQUIRED", message: "Sign in again with your authenticator code to change two-step sign-in." });
+          }
+        }
         if (ctx.path !== "/delete-user") return;
         const body = (ctx.body ?? {}) as { password?: unknown; token?: unknown };
         if (body.token !== undefined) throw new APIError("BAD_REQUEST", { code: "TOKEN_NOT_SUPPORTED", message: "Deletion links aren’t used here." });
@@ -107,8 +202,21 @@ export function createAuth(db: DB) {
           throw new APIError("BAD_REQUEST", { code: "PASSWORD_REQUIRED", message: "Enter your password to delete your account." });
         }
       }),
+      // A wrong password (or no such account: the same 401) keeps its count against the address typed, from any
+      // client; any other answer gives it back.
+      after: createAuthMiddleware(async (ctx) => {
+        const returned = ctx.context.returned;
+        if (ctx.path === "/sign-in/email" && !(returned instanceof APIError && returned.statusCode === 401)) release(db, "sign-in", signInEmail(ctx.body));
+        const confirmedId = ctx.path === "/reset-password" && ctx.request ? confirmedByReset.get(ctx.request) : undefined;
+        if (confirmedId && !(returned instanceof APIError)) {
+          const session = await ctx.context.internalAdapter.createSession(confirmedId);
+          const user = await ctx.context.internalAdapter.findUserById(confirmedId);
+          if (session && user) await setSessionCookie(ctx, { session, user });
+        }
+      }),
     },
   });
+  return auth;
 }
 
 let shared: ReturnType<typeof createAuth> | undefined;

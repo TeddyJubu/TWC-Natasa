@@ -51,8 +51,8 @@ function glide(ms: number, step: (k: number) => number) {
 
 /**
  * One band at a time takes the screen (owner's request, 2026-11-30): opening a band folds any other and brings it up to
- * sit just under the header (`scroll-margin-top` in twc-sections.css: the compact header's height above 1100px, the top
- * of the window below it, where the header scrolls away). Closing it goes back to where the page was before the first
+ * sit just under the header (the page's `scroll-padding-top`, `--twc-header-h` in twc.css, read each frame since the
+ * header turns compact on the way; the top of the window below 1100px, where the header scrolls away). Closing it goes back to where the page was before the first
  * band opened. The glide steers by the band's own place each frame, so another sheet folding above it, or the page
  * growing under it, never makes it jump. Reduced motion: all of it at once.
  */
@@ -76,8 +76,9 @@ function useBandFocus() {
     before.current ??= window.scrollY;
     opened(el.parentElement).forEach((d) => { if (d !== el) fold(d); });
     if (reduced()) { el.scrollIntoView?.({ block: "start", behavior: "auto" }); return; }
-    const top = () => el.getBoundingClientRect().top, from = top(), to = parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
-    glide(OPEN_MS, (k) => top() - (from + (to - from) * k));
+    const top = () => el.getBoundingClientRect().top, from = top();
+    const to = () => (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) + (parseFloat(getComputedStyle(el).scrollMarginTop) || 0);
+    glide(OPEN_MS, (k) => top() - (from + (to() - from) * k));
   };
   const goBack = (list: Element | null) => {
     const y = before.current;
@@ -134,8 +135,9 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
           {c.live
             ? <JoinButton className="[&_.twc-arrow]:hidden">Join {c.name}</JoinButton>
             : <span className="twc-cband__acts">
-                {c.news && <Link to="/" hash="letter" className="twc-btn">Get launch news</Link>}
-                <Link to="/contact" className={c.news ? "twc-btn twc-btn--outline" : "twc-btn"}>Apply to lead it</Link>
+                <JoinButton className="[&_.twc-arrow]:hidden">Join {c.name}</JoinButton>
+                {c.news && <Link to="/" hash="letter" className="twc-btn twc-btn--outline">Get launch news</Link>}
+                <Link to="/contact" className="twc-btn twc-btn--outline">Apply to lead it</Link>
               </span>}
         </div>
         <div className="twc-cband__chart">

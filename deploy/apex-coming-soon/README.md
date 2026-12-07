@@ -3,33 +3,35 @@
 The static page served at https://thewomenscollective.club/ until the full site launches. It is not part of the app's
 build: nothing in `src/` imports it, and the app never serves it.
 
-It is restyled in the main site's newer direction: a white page, near-black text, Archivo variable (self-hosted), the
-constellation logo and the star trail that follows the cursor (off for touch and reduced motion). The five constellation
-tiles appear in this order: North Brooklyn, Western Queens, Brownstone Brooklyn, Uptown Manhattan, Downtown Manhattan.
-Only North Brooklyn is a link, to `/join?area=north-brooklyn`. The other four are plain list items marked "Coming soon".
-No neighborhood list, no third-party requests, no inline event handlers.
+The server's copy is the site: every file here but this README and `archivo-OFL.txt` is the file of the same name in
+`/opt/nbwc/site/`, byte for byte (`index.html` as the server had it on 2026-12-06, the rest on 2026-12-06 at 20:55Z,
+after the owner opened the three forming constellations to applications), and a change is made on the server first
+and copied back here. The nightly drift check (README "Drift check") compares each with its installed copy and emails
+when one differs or is missing. `src/app/deploy-scripts.test.ts` checks that every local file the two pages and
+`site.css` load is listed in `deploy/installed-files`.
 
 ## Files
 
 | File | What |
 |------|------|
-| `index.html` | The page, with its CSS and JS inline |
+| `index.html` | The coming-soon page, `/` |
+| `constellations/index.html` | The constellations page, `/constellations/`: the two live and three forming constellations, each with its Apply link to `/join?area=…` on the app |
+| `site.css`, `site.js` | The pages' stylesheet and script (loaded with `?v=20261130`) |
+| `sitemap.xml` | The apex site's sitemap |
 | `archivo-latin-wdth-normal.woff2` | Archivo variable, latin subset, wght 100–900 and wdth 62–125 (`@fontsource-variable/archivo` 5.3.0) |
-| `archivo-OFL.txt` | The font's SIL Open Font License, which must ship with it |
-| `the-womens-collective-ink-128.webp`, `-256.webp` | The constellation logo (copies of `src/design-system/assets/logos/`) |
+| `instrument-serif-latin-400-normal.woff2`, `instrument-serif-latin-400-italic.woff2` | Instrument Serif, latin (the same files as `src/assets/fonts/instrument-serif/`) |
+| `ibm-plex-mono-latin-500-normal.woff2`, `ibm-plex-mono-latin-600-normal.woff2` | IBM Plex Mono, latin (the same files as `src/assets/fonts/airmail/`) |
+| `fonts-OFL.txt` | The SIL Open Font License for the fonts the site serves |
+| `the-womens-collective-club-lockup-ink.webp` | The wordmark lockup (the same file as `docs/design-canvas/logos/twc-club-ink.webp`) |
+| `favicon.ico`, `favicon.png`, `apple-touch-icon.png` | The icons (the same files as `public/`) |
+| `archivo-OFL.txt` | Archivo's licence, kept with the font here; not installed (`fonts-OFL.txt` is the server's) |
 
-The favicon and the og:image still point at `/assets/brand/…`, which is already on the server.
+Every file but the last is installed at `/opt/nbwc/site/<its path here>` and listed in `deploy/installed-files`. The
+server also holds files neither page loads, which are not tracked: `robots.txt`, `favicon-32.png` and `assets/` (brand
+images, a hero video and the retired `form-logic.js`).
 
 ## Deploy (VPS)
 
-It replaces `/opt/nbwc/site/index.html`. Back up the old one first:
-
-```sh
-cp /opt/nbwc/site/index.html /opt/nbwc/site/index.html.bak-$(date +%Y%m%d)
-cp index.html archivo-latin-wdth-normal.woff2 archivo-OFL.txt \
-   the-womens-collective-ink-128.webp the-womens-collective-ink-256.webp /opt/nbwc/site/
-```
-
-The asset paths are relative, so the files must sit next to `index.html`. To roll back, copy the `.bak-*` file back.
-
-Before going live, check that the server sends `.woff2` as `font/woff2` and `.webp` as `image/webp`.
+The server's copy leads, so nothing here is installed over it. To change the page, back up the old one on the server
+first (for example `cp /opt/nbwc/site/index.html /opt/nbwc/site/index.html.bak-$(date +%Y%m%d)`), edit it there, then bring it
+back into this folder in a pull request. To roll back, copy the `.bak-*` file back.

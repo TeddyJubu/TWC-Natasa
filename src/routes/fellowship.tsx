@@ -6,7 +6,7 @@ import { Icon, JoinButton } from "@/app/layout/twc";
 import { LEGAL_LIVE } from "@/features/legal/facts";
 
 const TITLE = "The Fellowship — The Women’s Collective";
-const DESCRIPTION = "Membership in The Women’s Collective: a directory of women across North Brooklyn and Queens, the events that bring them together, and a real person who reads every application.";
+const DESCRIPTION = "Membership in The Women’s Collective: a directory of women across Brooklyn, Queens and Manhattan, the events that bring them together, and a real person who reads every application.";
 
 export const Route = createFileRoute("/fellowship")({
   head: () => ({
@@ -40,7 +40,7 @@ function FellowshipPage() {
             <p className="twc-eyebrow">Membership</p>
             <h1 className="twc-display">The Fellowship.</h1>
             <p className="twc-lede">Read by a person, and small enough that people recognize each other.</p>
-            <p className="twc-chip twc-chip--ring mt-6"><Icon name="pin" />North Brooklyn and Queens, New York</p>
+            <p className="twc-chip twc-chip--ring mt-6"><Icon name="pin" />Brooklyn, Queens and Manhattan, New York</p>
           </div>
           <figure className="twc-phd__media twc-phd__media--wide">
             <img src={membersGathering} srcSet={membersGatheringSrcSet} sizes={membersGatheringSizes} alt="Two women in conversation at a stylish indoor event, holding wine glasses" width={1600} height={1069} fetchPriority="high" className="twc-hardphoto aspect-[3/2]" />
@@ -54,7 +54,7 @@ function FellowshipPage() {
               <h2 id="what-title" className="twc-h2">A directory, and the people behind it.</h2>
             </div>
             <div className="flex min-w-0 flex-col gap-4 text-[17px] leading-[1.6]">
-              <p>At its simplest, The Women’s Collective is a list of women across North Brooklyn and Queens: what they do, what they’re building, and the card they choose to share.</p>
+              <p>At its simplest, The Women’s Collective is a list of women across Brooklyn, Queens and Manhattan: what they do, what they’re building, and the card they choose to share.</p>
               <p>What makes it worth joining is the part that isn’t a list: events, and a group of people who answer when you write to them. The only thing membership asks of you is that you participate.</p>
               <p>
                 Wondering whether it’s for you? <Link to="/faq" hash="membership" className="twc-inlink">Who the collective is for</Link> is on the questions page.
@@ -122,7 +122,7 @@ function FellowshipPage() {
             <JoinButton />
           </div>
           <div className="twc-panel twc-c-sky">
-            <p className="twc-eyebrow text-sb-ink">North Brooklyn &amp; Queens</p>
+            <p className="twc-eyebrow text-sb-ink">Brooklyn, Queens &amp; Manhattan</p>
             <h2>Prefer to see us first?</h2>
             <p className="copy">Come to something.</p>
             <Link to="/events" className="twc-btn">Come to something first <Icon name="arrow" className="twc-arrow" /></Link>
