@@ -1,0 +1,176 @@
+// The Business extras (SYE-78): the lead form on a Business member's page and her profile stats. Who may send and read,
+// what the email carries and never carries, the caps, read/unread and delete, what counts as a view, the weeks and the
+// retention, and erasure with either account.
+import { beforeEach, describe, expect, it } from "vitest";
+import { openDb, type DB } from "@/server/db";
+import type { Ctx } from "@/server/context.server";
+import { erasePerson } from "@/server/erase-person";
+import { lexiconProfile } from "@/features/lexicon/lexicon.server";
+import {
+  LEADS_PER_PAIR_DAY, LEADS_PER_SENDER_DAY, OWNER_MAILS_PER_DAY, STATS_DAYS, countView, deleteLead, leadForm, markLead, nyDay, ownLeads, profileStats, sendLead,
+} from "./leads.server";
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const DAY = 86_400_000;
+const NOW = Date.parse("2027-03-10T17:00:00Z");
+let db: DB;
+const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
+const all = (sql: string, ...a: (string | number)[]) => db.prepare(sql).all(...a).map((r) => ({ ...r }));
+const slug = (who: string) => `m-${(db.prepare("select catalogue_number as n from profiles where id = ?").get(who) as { n: number }).n}`;
+function member(n: number, name: string, tier = "member", status = "approved"): string {
+  const who = id(n);
+  db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, '', ?, 1, '2026-01-01', '2026-01-01')`).run(who, `${who}@x.test`);
+  db.prepare("update profiles set status = 'approved', directory_visible = 1, full_name = ?, tier = ? where id = ?").run(name, tier, who);
+  if (status !== "approved") db.prepare("update profiles set status = ? where id = ?").run(status, who);
+  return who;
+}
+const admin = (n: number) => {
+  const who = id(n);
+  db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Ad', ?, 1, '2026-01-01', '2026-01-01')`).run(who, `${who}@x.test`);
+  db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(who);
+  return who;
+};
+const leadMail = () => all("select recipient, subject, body, topic from outbox where topic like 'lead:%' order by id") as { recipient: string; subject: string; body: string; topic: string }[];
+
+let next = 100;
+beforeEach(() => { db = openDb(":memory:"); });
+
+describe("the lead form", () => {
+  it("is on a listed Business (or Nonprofit) member's page, for an approved member with the directory, and nobody else", () => {
+    next += 20;
+    const [biz, np, plain, reader] = [member(next, "Bea Biz", "business"), member(next + 1, "Nia Np", "nonprofit"), member(next + 2, "Mia Member"), member(next + 3, "Rosa Reader")];
+    const guest = member(next + 4, "Gia Guest", "guest");
+    const pending = member(next + 5, "Pat Pending", "member", "pending");
+    const ad = admin(next + 6);
+    expect(leadForm(as(reader), slug(biz))).toEqual({ to: "Bea", from: "Rosa Reader" });
+    expect(leadForm(as(reader), slug(np))).toEqual({ to: "Nia", from: "Rosa Reader" });
+    expect(leadForm(as(reader), slug(plain))).toBeNull();
+    for (const who of [null, guest, pending, ad, biz]) expect(leadForm(as(who), slug(biz))).toBeNull();
+    db.prepare("update profiles set directory_visible = 0 where id = ?").run(np);
+    expect(leadForm(as(reader), slug(np))).toBeNull();
+  });
+
+  it("refuses alike a page without one, so it tells nobody who is there", () => {
+    next += 20;
+    const [biz, plain, reader] = [member(next, "Bea", "business"), member(next + 1, "Mia"), member(next + 2, "Rosa")];
+    db.prepare("update profiles set directory_visible = 0 where id = ?").run(biz);
+    const refusal = (s: string) => { try { sendLead(as(reader), { slug: s, message: "Hi" }, NOW); } catch (e) { return [(e as Error).message, (e as { status?: number }).status]; } return null; };
+    expect(refusal(slug(biz))).toEqual(["We couldn’t find that member.", 404]);
+    expect(refusal(slug(plain))).toEqual(["We couldn’t find that member.", 404]);
+    expect(refusal("m-99999")).toEqual(["We couldn’t find that member.", 404]);
+    expect(refusal(slug(reader))).toEqual(["We couldn’t find that member.", 404]);
+    expect(all("select * from profile_leads")).toEqual([]);
+    for (const who of [null, member(next + 3, "Gia", "guest")]) expect(() => sendLead(as(who), { slug: slug(biz), message: "Hi" }, NOW)).toThrow();
+  });
+
+  it("stores the lead under her profile's name, never a typed one, and emails the owner with neither address", () => {
+    next += 20;
+    const [biz, reader] = [member(next, "Bea Biz", "business"), member(next + 1, "Rosa Reader")];
+    expect(() => sendLead(as(reader), { slug: slug(biz), message: "Hi", name: "Someone Else" }, NOW)).toThrow(/Invalid/);
+    expect(sendLead(as(reader), { slug: slug(biz), message: "  Could you cater\r\nour launch?  " }, NOW)).toEqual({ sent: true });
+    const [lead] = all("select owner_id, sender_id, sender_name, message, read_at from profile_leads");
+    expect(lead).toEqual({ owner_id: biz, sender_id: reader, sender_name: "Rosa Reader", message: "Could you cater\nour launch?", read_at: null });
+    const [mail, ...more] = leadMail();
+    expect(more).toEqual([]);
+    expect(mail.recipient).toBe(`${biz}@x.test`);
+    expect(mail.subject).toBe("A message from Rosa Reader through your profile");
+    expect(mail.body).toContain("Could you cater\nour launch?");
+    expect(mail.body).toMatch(/\/members\/rosa-reader-\d+\n/);
+    expect(mail.body).toContain("/account#leads");
+    expect(mail.body).not.toContain("@");
+    expect(mail.topic).toMatch(/^lead:\d+$/);
+    for (const message of ["", "   ", "a\n".repeat(12), "flip\u202Eit", "x".repeat(1001), 42]) {
+      expect(() => sendLead(as(member(next + 2 + message.toString().length % 7, "X")), { slug: slug(biz), message }, NOW)).toThrow();
+    }
+  });
+
+  it("caps a pair and a sender a day, and stops emailing an owner past her day's cap while still storing", () => {
+    next += 40;
+    const [biz, reader] = [member(next, "Bea", "business"), member(next + 1, "Rosa")];
+    for (let i = 0; i < LEADS_PER_PAIR_DAY; i++) sendLead(as(reader), { slug: slug(biz), message: `Hi ${i}` }, NOW);
+    expect(() => sendLead(as(reader), { slug: slug(biz), message: "Again" }, NOW)).toThrow(/today/);
+    sendLead(as(reader), { slug: slug(biz), message: "Next day" }, NOW + DAY + 1);
+    const busy = member(next + 2, "Busy");
+    for (let i = 0; i < LEADS_PER_SENDER_DAY; i++) db.prepare("insert into profile_leads (owner_id, sender_id, sender_name, message, created_at) values (?, ?, 'Busy', 'x', ?)").run(reader, busy, NOW);
+    expect(() => sendLead(as(busy), { slug: slug(biz), message: "One more" }, NOW)).toThrow(/a day/);
+    const popular = member(next + 3, "Pop", "business");
+    const senders = Array.from({ length: OWNER_MAILS_PER_DAY + 2 }, (_, i) => member(next + 4 + i, `S${i}`));
+    for (const s of senders) sendLead(as(s), { slug: slug(popular), message: "Hello" }, NOW);
+    expect(all("select count(*) as n from profile_leads where owner_id = ?", popular)).toEqual([{ n: OWNER_MAILS_PER_DAY + 2 }]);
+    expect(all("select count(*) as n from outbox where recipient = ?", `${popular}@x.test`)).toEqual([{ n: OWNER_MAILS_PER_DAY }]);
+  });
+
+  it("is hers to read, mark and delete; another member's id is not found, and deleting takes back its unsent mail", () => {
+    next += 20;
+    const [biz, reader, other] = [member(next, "Bea", "business"), member(next + 1, "Rosa Reader"), member(next + 2, "Olga")];
+    sendLead(as(reader), { slug: slug(biz), message: "Hello Bea" }, NOW);
+    const own = ownLeads(as(biz));
+    expect(own).toMatchObject({ open: true, leads: [{ from: { name: "Rosa Reader", slug: expect.stringMatching(/^rosa-reader-\d+$/) }, message: "Hello Bea", at: NOW, read: false }] });
+    const leadId = own.leads[0].id;
+    expect(ownLeads(as(reader))).toEqual({ open: false, leads: [] });
+    for (const who of [other, reader]) {
+      expect(() => markLead(as(who), { id: leadId, read: true })).toThrow(/couldn’t find/);
+      expect(() => deleteLead(as(who), { id: leadId })).toThrow(/couldn’t find/);
+    }
+    expect(() => markLead(as(null), { id: leadId, read: true })).toThrow();
+    expect(markLead(as(biz), { id: leadId, read: true }).leads[0].read).toBe(true);
+    expect(markLead(as(biz), { id: leadId, read: false }).leads[0].read).toBe(false);
+    expect(leadMail()).toHaveLength(1);
+    expect(deleteLead(as(biz), { id: leadId })).toEqual({ open: true, leads: [] });
+    expect(leadMail()).toEqual([]);
+  });
+
+  it("goes with either account, its unsent mail included", () => {
+    next += 20;
+    const [biz, a, b] = [member(next, "Bea", "business"), member(next + 1, "Ada"), member(next + 2, "Bo")];
+    sendLead(as(a), { slug: slug(biz), message: "From Ada" }, NOW);
+    sendLead(as(b), { slug: slug(biz), message: "From Bo" }, NOW);
+    erasePerson(db, { userId: a, email: `${a}@x.test` });
+    expect(all("select sender_name from profile_leads")).toEqual([{ sender_name: "Bo" }]);
+    expect(leadMail().map((m) => m.body.includes("From Bo"))).toEqual([true]);
+    erasePerson(db, { userId: biz, email: `${biz}@x.test` });
+    expect(all("select * from profile_leads")).toEqual([]);
+    expect(leadMail()).toEqual([]);
+  });
+});
+
+describe("profile stats", () => {
+  it("count a member's view of a Business page once a day, never her own, an admin's, a guest's or a pending reader's", () => {
+    next += 20;
+    const [biz, reader, plain] = [member(next, "Bea", "business"), member(next + 1, "Rosa"), member(next + 2, "Mia")];
+    const [guest, pending, ad] = [member(next + 3, "Gia", "guest"), member(next + 4, "Pat", "member", "pending"), admin(next + 5)];
+    const at = NOW + 3 * DAY;
+    for (const who of [reader, reader, guest, pending, ad, biz, null]) countView(db, as(who).actor, { id: biz, tier: "business" }, at);
+    countView(db, as(reader).actor, { id: plain, tier: "member" }, at);
+    expect(all("select owner_id, day, views, leads from profile_stats_daily")).toEqual([{ owner_id: biz, day: nyDay(at), views: 1, leads: 0 }]);
+    countView(db, as(reader).actor, { id: biz, tier: "business" }, at + DAY);
+    expect(all("select views from profile_stats_daily where owner_id = ? order by day", biz)).toEqual([{ views: 1 }, { views: 1 }]);
+  });
+
+  it("are counted when a member opens her page, and not when she opens her own", () => {
+    next += 20;
+    const [biz, reader] = [member(next, "Bea", "business"), member(next + 1, "Rosa")];
+    expect(lexiconProfile(as(biz), slug(biz))).not.toBeNull();
+    expect(all("select * from profile_stats_daily")).toEqual([]);
+    expect(lexiconProfile(as(reader), slug(biz))).not.toBeNull();
+    expect(all("select views from profile_stats_daily where owner_id = ?", biz)).toEqual([{ views: 1 }]);
+  });
+
+  it("show her own last 12 weeks, newest first, with leads; nothing on a tier without them; and keep STATS_DAYS", () => {
+    next += 20;
+    const [biz, reader, plain] = [member(next, "Bea", "business"), member(next + 1, "Rosa"), member(next + 2, "Mia")];
+    const add = (day: string, views: number, leads: number) => db.prepare("insert into profile_stats_daily (owner_id, day, views, leads) values (?, ?, ?, ?)").run(biz, day, views, leads);
+    add("2027-03-08", 4, 1);
+    add("2027-03-10", 2, 0);
+    add("2027-03-07", 5, 0);
+    add("2026-01-01", 9, 9);
+    const stats = profileStats(as(biz), NOW);
+    expect(stats.open && stats.weeks.length).toBe(12);
+    expect(stats.open && stats.weeks.slice(0, 2)).toEqual([{ week: "2027-03-08", views: 6, leads: 1 }, { week: "2027-03-01", views: 5, leads: 0 }]);
+    expect(profileStats(as(plain), NOW)).toEqual({ open: false });
+    expect(() => profileStats(as(null), NOW)).toThrow();
+    sendLead(as(reader), { slug: slug(biz), message: "Hi" }, NOW);
+    expect(all("select views, leads from profile_stats_daily where owner_id = ? and day = ?", biz, nyDay(NOW))).toEqual([{ views: 2, leads: 1 }]);
+    expect(all("select day from profile_stats_daily where day < ?", nyDay(NOW - STATS_DAYS * DAY))).toEqual([]);
+  });
+});

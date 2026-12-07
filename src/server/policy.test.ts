@@ -1185,7 +1185,7 @@ async function serverFunctionNames(): Promise<string[]> {
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
     import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/guestbook/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"),
-    import("@/features/membership/fns"), import("@/features/market/fns"), import("@/features/articles/fns"),
+    import("@/features/membership/fns"), import("@/features/market/fns"), import("@/features/articles/fns"), import("@/features/leads/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }

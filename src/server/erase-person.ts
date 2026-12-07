@@ -80,6 +80,8 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     // before her referrals cascade with her account.
     mine(`delete from outbox where topic in (select 'introduction:' || id from referrals
       where :id in (introducer_id, member_a_id, member_b_id))`);
+    // A lead's mail carries the sender's name and words (SYE-78), so it goes with either account, before the lead cascades.
+    mine(`delete from outbox where topic in (select 'lead:' || id from profile_leads where :id in (owner_id, sender_id))`);
     if (id) mine(`delete from "user" where id = :id`);
   });
 }

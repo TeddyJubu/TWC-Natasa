@@ -10,6 +10,7 @@ import { mediaUrl } from "@/server/media";
 import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
 import { may, readsDirectory } from "@/server/entitlements";
+import { countView } from "@/features/leads/leads.server";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { conOf } from "@/features/directory/people";
 import { matchKeys, type MatchKey } from "./normalise";
@@ -207,6 +208,8 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
   // A reader without the directory (the guest tier, Tiers §2) has only her own page, and nobody else on it.
   const directoryOn = readsDirectory(c.db, c.actor);
   if (!own && !directoryOn) return null;
+  // A Business member's profile stats (SYE-78): a member's view counted, never who.
+  if (!own) countView(c.db, c.actor, row);
   const meRow = c.db.prepare("select * from profiles where id = ?").get(reader.id) as Row | undefined;
   const people = directoryOn ? world(c.db, [row, ...(meRow ? [meRow] : [])]) : load(c.db, [row]);
   const owner = people.get(row.id)!;
