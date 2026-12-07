@@ -60,7 +60,7 @@ already the public texts), `sitemap.xml`, custom forms' `noindex` (`/f/<slug>`, 
       `https://new.thewomenscollective.club/status/mail` (keyword `ok`; it answers 503 `stuck` when mail is stuck).
 - [ ] **Caddy matches the repository**: `systemctl start twc-natasa-drift.service` reports no `differs` line for the TWC blocks.
 - [ ] **The smoke check passes behind the PIN**: `cd /opt/twc-natasa-releases/current && bash -c 'read -rsp "PIN: " SMOKE_PIN && export SMOKE_PIN && exec bun scripts/smoke-cutover.ts'` (type the PIN at the silent prompt, so it stays out of the shell history and the process list, and it goes when that shell ends). While the apex is the coming-soon page, only its 38 rows may fail (next item); they pass after step 3.
-- [ ] **Owner decided** what the apex does at launch. This runbook is written for: the apex and every old page forward to their
+- [x] **The apex at launch** (owner's decision, 2026-12-07: "Redirect to new"): the apex and every old page forward to their
       page on `new.*`, which stays the site's address (TeddyJubu/TWC-Natasa#160, installed in step 3). Today the apex block is "Coming soon
       only" (2026-11-29) and forwards every address but `/` to `/` with a 302, so `smoke-cutover` fails its 38 apex rows (the
       old pages, `/`, `/index.html`, `/404`, the old portraits, `/apply`, `/login`, `/members/*`, `/apply-thank-you`, `/privacy`, `/privacy.html`,
