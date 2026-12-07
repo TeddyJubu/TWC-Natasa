@@ -9,7 +9,7 @@ import { bad, isObject } from "@/server/validate";
 import { mediaUrl } from "@/server/media";
 import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
-import { may, readsDirectory } from "@/server/entitlements";
+import { may, placedFirst, readsDirectory } from "@/server/entitlements";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { conOf } from "@/features/directory/people";
 import { matchKeys, type MatchKey } from "./normalise";
@@ -17,7 +17,7 @@ import {
   CHOICES, LIMITS, PROMPTS, PROMPT_ORDER, STAR_POINTS, TABS, TAB_IDS, TIERS, VISIBILITIES, answerText, isPromptId,
   type AnswerValue, type AnswerView, type Choice, type ConId, type LexiconCard, type LexiconPatch, type LexiconProfile,
   type OwnLexicon, type Place, type ProfileStar, type ProfileTab, type PromptId, type StarPoint, type TabId, type Tier,
-  type Visibility, type YouBoth,
+  type SocialLink, type Visibility, type YouBoth,
 } from "./prompts";
 
 type Row = {
@@ -121,7 +121,7 @@ const sees = (reader: Reader | null, p: Person, tab: TabId) => canSee(reader, { 
 
 function cardPrompts(row: Row): PromptId[] {
   const list = parse(row.card_prompts);
-  return Array.isArray(list) ? [...new Set(list.filter(isPromptId))].slice(0, LIMITS.cardAnswers) : [];
+  return Array.isArray(list) ? [...new Set(list.filter((id): id is PromptId => isPromptId(id) && PROMPTS[id].kind !== "link"))].slice(0, LIMITS.cardAnswers) : [];
 }
 
 function cardOf(p: Person, reader: Reader | null): LexiconCard {
@@ -148,13 +148,17 @@ function cardOf(p: Person, reader: Reader | null): LexiconCard {
   };
 }
 
-/** Cards for the directory: listed members, catalogue order; [] for anyone who may not read members. */
+/**
+ * Cards for the directory: listed members, those placed first in search (Business and Nonprofit) ahead, each group in
+ * catalogue order; [] for anyone who may not read members. The page's filters keep this order.
+ */
 export function lexiconDirectory(c: Ctx): LexiconCard[] {
   requireSession(c.actor);
   const reader = readerOf(c);
   if (!reader || !readsDirectory(c.db, c.actor)) return [];
   const people = load(c.db, listedRows(c.db));
-  return [...people.values()].map((p) => cardOf(p, reader));
+  const cards = [...people.values()].map((p) => cardOf(p, reader));
+  return cards.sort((a, b) => Number(placedFirst(b.tier)) - Number(placedFirst(a.tier)));
 }
 
 /**
@@ -213,7 +217,7 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
   const meTooOn = may(c.db, c.actor, "meToo");
   const tabs: ProfileTab[] = TABS.filter((t) => sees(reader, owner, t.id)).map((t) => ({
     id: t.id, label: t.label,
-    answers: t.id === "month" ? [] : PROMPT_ORDER.filter((id) => PROMPTS[id].tab === t.id && owner.answers[id]).map((id) => {
+    answers: t.id === "month" ? [] : PROMPT_ORDER.filter((id) => PROMPTS[id].tab === t.id && PROMPTS[id].kind !== "link" && owner.answers[id]).map((id) => {
       const answer = view(id, owner.answers[id]!);
       if (!PROMPTS[id].meToo || !meTooOn) return answer;
       const key = owner.keys.get(id)?.[0]?.key;
@@ -221,6 +225,11 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
       return { ...answer, meToo: { count: sharers(people, owner, id, reader).length, you } };
     }),
   }));
+  // Her socials go with My business's visibility, onto the Articles and socials tab.
+  const socials: SocialLink[] = !sees(reader, owner, "business") ? [] : PROMPT_ORDER.flatMap((id) => {
+    const v = owner.answers[id];
+    return v?.kind === "link" ? [{ prompt: id, label: PROMPTS[id].label, url: v.url }] : [];
+  });
   const neighbors = directoryOn && row.neighborhood
     ? [...people.values()].filter((p) => p.row.id !== row.id && p.row.directory_visible === 1 && p.row.status === "approved" && p.row.neighborhood === row.neighborhood)
       .sort((a, b) => a.row.catalogue_number! - b.row.catalogue_number!).slice(0, 4)
@@ -231,6 +240,7 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
     ...(row.member_since && { memberSince: row.member_since }),
     ...(row.bio.trim() && { bio: row.bio.trim() }),
     ...(row.website.trim() && { website: row.website.trim() }),
+    ...(socials.length > 0 && { socials }),
     star: starOf(owner),
     tabs,
     youBoth: own ? null : youBoth(owner, people.get(reader.id), reader),
@@ -314,6 +324,17 @@ function place(v: unknown, what: string): Place | null {
 }
 
 /** A stored answer from what the editor sent, or null when it says nothing (which clears the answer). */
+/** A whole https address with a host and no spaces or credentials: what a social link may be. */
+function isHttps(s: string): boolean {
+  if (/\s/.test(s)) return false;
+  try {
+    const u = new URL(s);
+    return u.protocol === "https:" && !!u.hostname && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}
+
 export function checkAnswer(prompt: PromptId, v: unknown): AnswerValue | null {
   const label = PROMPTS[prompt].label;
   const kind = PROMPTS[prompt].kind;
@@ -344,6 +365,12 @@ export function checkAnswer(prompt: PromptId, v: unknown): AnswerValue | null {
       const day = new Date(`${ends}T00:00:00Z`);
       if (ends && (!/^\d{4}-\d{2}-\d{2}$/.test(ends) || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== ends)) throw bad(`end date of “${label}”`);
       return t ? (ends ? { kind, text: t, ends } : { kind, text: t }) : null;
+    }
+    case "link": {
+      const url = text(v.url, label, LIMITS.url);
+      if (!url) return null;
+      if (!isHttps(url)) throw new AccessError(`Please give ${label} as a full https:// link.`, 400);
+      return { kind, url };
     }
     case "choice": {
       if (typeof v.choice !== "string" || !Object.hasOwn(CHOICES, v.choice)) throw bad(label);

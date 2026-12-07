@@ -48,11 +48,8 @@ function DirectoryPage() {
   const outsider = viewer.isSuccess && !member;
   const list = useQuery({ ...lexiconDirectoryQuery, enabled: member });
   const badges = useQuery({ ...memberBadgesQuery, enabled: member }).data;
-  // Business members come first (spec §2 and §8), each group in catalogue order as the server sends it.
-  const all: Card[] = React.useMemo(
-    () => (member ? [...(list.data ?? [])].sort((a, b) => Number(b.tier === "business") - Number(a.tier === "business")) : []),
-    [member, list.data],
-  );
+  // The server's order: Business and Nonprofit first (placed first in search, spec §8), each group in catalogue order.
+  const all: Card[] = React.useMemo(() => (member ? list.data ?? [] : []), [member, list.data]);
 
   const [con, setCon] = React.useState<ConId | "all">("all");
   const [hood, setHood] = React.useState("All");

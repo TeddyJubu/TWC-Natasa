@@ -88,6 +88,15 @@ describe("ruling 2: nobody but an approved member or admin reads a card or profi
     expect(names).toEqual(["Ana", "Bea", "Cora"]);
     expect(lexiconProfile(as(BEA), slug(DORA))).toBeNull();
   });
+  it("places Business and Nonprofit members first, each group in catalogue order (spec §8)", () => {
+    run("update profiles set tier = 'nonprofit' where id = ?", CORA);
+    run("update profiles set tier = 'business' where id = ?", BEA);
+    try {
+      expect(lexiconDirectory(as(ANA)).map((c) => c.name)).toEqual(["Bea", "Cora", "Ana"]);
+    } finally {
+      run("update profiles set tier = 'member' where id in (?, ?)", BEA, CORA);
+    }
+  });
   it("lets her open her own page while she is unlisted", () => {
     expect(lexiconProfile(as(DORA), slug(DORA))!.own).toBe(true);
   });
@@ -199,6 +208,30 @@ describe("the profile star (§6)", () => {
     expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Bea")!.back.promotion).toBe("10% off");
     expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Ana")!.back.promotion).toBeUndefined();
     run("update profiles set tier = 'member' where id = ?", BEA);
+  });
+});
+
+describe("her socials (spec §3, Articles and socials)", () => {
+  it("takes only a full https link, and keeps them off My business and the card", () => {
+    for (const url of ["http://www.instagram.com/bea", "instagram.com/bea", "javascript:alert(1)", "https://user:pw@example.com", "https://exa mple.com"]) {
+      expect(() => save(BEA, { answers: { instagram: { kind: "link", url } } })).toThrow();
+    }
+    save(BEA, { answers: { instagram: { kind: "link", url: " https://www.instagram.com/bea " }, linkedin: { kind: "link", url: "https://www.linkedin.com/in/bea" } }, cardPrompts: ["instagram"] });
+    const page = lexiconProfile(as(ANA), slug(BEA))!;
+    expect(page.socials).toEqual([
+      { prompt: "instagram", label: "Instagram", url: "https://www.instagram.com/bea" },
+      { prompt: "linkedin", label: "LinkedIn", url: "https://www.linkedin.com/in/bea" },
+    ]);
+    expect(page.tabs.flatMap((t) => t.answers).some((a) => a.value.kind === "link")).toBe(false);
+    expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Bea")!.back.answers.some((a) => a.prompt === "instagram")).toBe(false);
+    expect(ownLexicon(as(BEA)).cardPrompts).not.toContain("instagram");
+  });
+  it("go with My business's visibility, and none set sends none", () => {
+    save(BEA, { visibility: { business: "hidden" } });
+    expect(lexiconProfile(as(ANA), slug(BEA))!.socials).toBeUndefined();
+    expect(lexiconProfile(as(BEA), slug(BEA))!.socials).toHaveLength(2);
+    save(BEA, { visibility: { business: "everyone" }, answers: { instagram: null, linkedin: null } });
+    expect(lexiconProfile(as(ANA), slug(BEA))!.socials).toBeUndefined();
   });
 });
 
