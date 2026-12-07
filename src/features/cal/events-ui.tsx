@@ -240,8 +240,8 @@ export const LONG_TITLE = 40;
 export function EventHero({ event, membersOnly, children }: { event: CalEvent; membersOnly?: boolean; children?: React.ReactNode }) {
   return (
     <header>
-      <div className="px-(--twc-gut) py-5">
-        <Link to="/events" className="twc-link inline-flex w-fit items-center gap-1.5 font-plex text-xs uppercase tracking-[0.08em]">
+      <div className="px-(--twc-gut) py-2">
+        <Link to="/events" className="twc-link inline-flex min-h-11 w-fit items-center gap-1.5 font-plex text-xs uppercase tracking-[0.08em]">
           <Icon name="arrowLeft" className="size-3.5" /> All events
         </Link>
       </div>

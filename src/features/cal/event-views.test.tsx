@@ -37,6 +37,11 @@ describe("colour means one thing in each place", () => {
     expect(container.querySelector(".twc-phd")!.className).not.toContain("twc-kind");
   });
 
+  it("leads back to All events through a 44px tap target", () => {
+    render(<EventHero event={event()} />);
+    expect(screen.getByRole("link", { name: /All events/ }).className).toMatch(/\bmin-h-11\b/);
+  });
+
   it("is the same for a member, who is sent the call's link, as for a visitor, who is sent Online", () => {
     for (const location of ["https://zoom.us/j/1 (Western Queens room)", "Join at meet.google.com/abc Astoria"]) {
       expect(eventField(event({ title: "Money talk", location }))).toBe(eventField(event({ title: "Money talk", location: "Online" })));

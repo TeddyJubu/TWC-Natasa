@@ -29,3 +29,11 @@ it("sets --twc-savebar-h to the open bar's height plus its offset, follows it as
   view.rerender(bar(false));
   expect(height()).toBe("");
 });
+
+it("lets clicks through to the page while it is closed: the sticky strip it sits in takes none, only the open bar does", () => {
+  const { container } = render(bar(false));
+  const strip = container.firstElementChild as HTMLElement;
+  expect(strip.className).toMatch(/\bsticky\b/);
+  expect(strip.className).toMatch(/\bpointer-events-none\b/);
+  expect((strip.querySelector(".app-savebar") as HTMLElement).className).toMatch(/\bpointer-events-auto\b/);
+});

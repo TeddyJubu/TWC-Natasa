@@ -37,7 +37,8 @@ const When = ({ iso }: { iso: string }) => <time dateTime={iso} title={postedAt(
 
 /** `canReply`: false on a tier without feed posts (Tiers §2), which reads the thread but adds nothing to it. */
 export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boolean }) {
-  const kind = KINDS[post.kind];
+  // A new article (SYE-61) reads as one, whatever kind its post is stored as.
+  const kind = post.article ? { ...KINDS[post.kind], label: "Article" } : KINDS[post.kind];
   const love = useLove(post.id);
   const remove = useDeletePost(post.id);
   const [replying, setReplying] = React.useState(false);
@@ -86,7 +87,12 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
         )}
       </header>
       {remove.isError && <p role="alert" className="air-entry-err">{errorMessage(remove.error)}</p>}
-      {post.body && <p className="air-entry-b">{post.body}</p>}
+      {post.article ? (
+        <div className="air-entry-b flex flex-col gap-1">
+          <Link to="/articles/$slug" params={{ slug: post.article.slug }} className={cn("twc-link font-serif text-2xl leading-tight", ring)}>{post.article.title}</Link>
+          {post.article.excerpt && <p>{post.article.excerpt}</p>}
+        </div>
+      ) : post.body && <p className="air-entry-b">{post.body}</p>}
       {post.photos.length > 0 && <Photos post={post} />}
       {loves > 0 && <p className="air-entry-loved">{lovedLine(loves, loved, post.lovedBy)}</p>}
       <footer className="air-entry-act">
