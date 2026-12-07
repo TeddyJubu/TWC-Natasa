@@ -160,6 +160,7 @@ describe("who reads an answer", () => {
     for (const [who, t] of [[ANA, "08T10"], [BEA, "08T11"], [CORA, "08T12"]]) run(`update weekly_answers set answered_at = '2026-12-${t}:00:00.000Z' where user_id = ?`, who);
     expect(seen(BEA)).toEqual(["Cora", "Ana"]);
     expect(weeklyQuestion(as(BEA))!.mine).toBe("Bea's");
+    expect([BEA, DORA, ADMIN].map((who) => weeklyQuestion(as(who))!.listed)).toEqual([true, false, false]);
     expect(seen(DORA)).toEqual(["Cora", "Bea", "Ana"]);
     expect(seen(ANA)).toEqual(["Cora", "Bea"]);
     expect(weeklyQuestion(as(BEA))!.answers.every((a) => !a.removable)).toBe(true);

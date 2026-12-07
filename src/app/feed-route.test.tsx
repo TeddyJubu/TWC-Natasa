@@ -173,7 +173,7 @@ describe("/feed", () => {
 
   describe("the weekly question", () => {
     const question = {
-      week: "2026-12-07", question: "Coffee or tea?", tab: "fun", choices: ["Coffee", "Tea"], mine: null, revision: "r1",
+      week: "2026-12-07", question: "Coffee or tea?", tab: "fun", choices: ["Coffee", "Tea"], mine: null, revision: "r1", listed: true,
       answers: [{ slug: "yuna-park-12", name: "Yuna Park", neighborhood: "Astoria", answer: "Tea", answeredAt: "2026-12-08T10:00:00.000Z", removable: false }],
     };
     const withQuestion = (q: unknown = question) => [...seed().filter(([k]) => k[0] !== "weekly"), [["weekly", "question"], q]] as [unknown[], unknown][];
@@ -211,9 +211,17 @@ describe("/feed", () => {
       renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "weekly"));
       expect(await screen.findByText("We couldn’t load this week’s question.")).toBeTruthy();
       expect(fake.calls.filter(([name]) => name === "weeklyQuestionFn")).toHaveLength(2);
-      fake.results = [{ week: "2026-12-07", question: "Back again?", tab: "fun", choices: [], mine: null, answers: [], revision: "r2" }];
+      fake.results = [{ week: "2026-12-07", question: "Back again?", tab: "fun", choices: [], mine: null, answers: [], revision: "r2", listed: true }];
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(await screen.findByRole("article", { name: "Back again?" })).toBeTruthy();
+    });
+    it("names who sees her answer: the tab's readers once she is listed, only her before", () => {
+      renderWithQueries(<Page />, withQuestion());
+      expect(within(item()).getByText(/whoever may see the “Just for fun” tab/)).toBeTruthy();
+      cleanup();
+      renderWithQueries(<Page />, withQuestion({ ...question, listed: false }));
+      expect(within(item()).getByText("Only you see it: others do once your card is listed in the directory.")).toBeTruthy();
+      expect(within(item()).queryByRole("link", { name: "change who" })).toBeNull();
     });
     it("is not on the other filters, nor anywhere without a question", async () => {
       renderWithQueries(<Page />, withQuestion());

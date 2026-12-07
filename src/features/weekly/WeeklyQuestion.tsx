@@ -87,8 +87,10 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
       )}
       <p role="status" className="text-[13px]/[1.5] text-app-muted">
         {q.mine !== null && "Answered. "}
-        Shown on your profile and in the feed to whoever may see the “{tab}” tab of your lexicon
-        {lexicon && <> (<Link to="/account" hash="lexicon" className={linkClass}>change who</Link>)</>}.
+        {q.listed ? <>
+          Shown on your profile and in the feed to whoever may see the “{tab}” tab of your lexicon
+          {lexicon && <> (<Link to="/account" hash="lexicon" className={linkClass}>change who</Link>)</>}.
+        </> : "Only you see it: others do once your card is listed in the directory."}
       </p>
       {answer.isError && <p role="alert" className="air-entry-err">{errorMessage(answer.error)}</p>}
     </div>

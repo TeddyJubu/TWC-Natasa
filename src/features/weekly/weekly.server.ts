@@ -93,7 +93,8 @@ export function weeklyQuestion({ db, actor }: Ctx): WeeklyQuestion | null {
       answeredAt: r.answered_at,
       removable: admin,
     }));
-  return { week: q.week, question: q.question, tab: q.tab, choices: choicesOf(q.choices), mine: mine?.answer ?? null, answers, revision: q.updated_at };
+  const listed = !!db.prepare(`select 1 from profiles p where p.id = ? and ${LISTED}`).get(me.id);
+  return { week: q.week, question: q.question, tab: q.tab, choices: choicesOf(q.choices), mine: mine?.answer ?? null, answers, revision: q.updated_at, listed };
 }
 
 /**
