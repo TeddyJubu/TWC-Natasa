@@ -180,11 +180,11 @@ set from a relaunch stays; a member who deleted her account since is then kept n
 her:
 
 ```sh
-find /var/backups/twc-natasa -maxdepth 1 \( -name 'pre-launch-*.db' -o -name 'pre-launch-uploads-*.tgz' \) -mtime +30 -print -delete
+find /var/backups/twc-natasa -maxdepth 1 \( -name 'pre-launch-*.db' -o -name 'pre-launch-uploads-*.tgz' \) -mtime +29 -print -delete   # +29: 30 whole days or more
 ```
 
 Keep `app.env.before-launch-*` and `Caddyfile.before-launch-*`/`Caddyfile.before-launch-caddy-*`: they hold no member
 data, the nightly backups don't contain them, and they are what step 3's and step 4's undos restore.
 
-**Check:** `find /var/backups/twc-natasa -maxdepth 1 \( -name 'pre-launch-*.db' -o -name 'pre-launch-uploads-*.tgz' \) -mtime +30` prints nothing.
+**Check:** it printed the step-1 files by name, and `ls -l /var/backups/twc-natasa/pre-launch-*` lists none from the launch's `$TS` (only a newer set from a relaunch, if any).
 **Undo:** none. The snapshot and archive are only needed for step 2's undo, and after 30 days the nightly backups (`nightly-*.db`, `uploads-*.tgz`, kept 30 days) are the restore point.
