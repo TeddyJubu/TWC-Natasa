@@ -79,6 +79,7 @@ describe("Activity's sentences", () => {
     expect(say("weekly.question.set", {}, ["weekly_question", "2026-12-07"])).toBe("set the weekly question for the week of 2026-12-07");
     expect(say("weekly.question.removed", { answers: 1 }, ["weekly_question", "2026-12-07"])).toBe("removed the weekly question for the week of 2026-12-07 (1 answer)");
     expect(say("weekly.answer.removed", { week: "2026-12-07" })).toBe("removed Rosa Diaz’s weekly answer for the week of 2026-12-07");
+    expect(say("weekly.email.queued", { week: "2026-12-07", mails: 2 })).toBe("queued the Monday question email for the week of 2026-12-07 (2 emails)");
     expect(say("billing.tier", { from: "guest", to: "member" })).toBe("changed Rosa Diaz’s tier from Guest to Member after her payment");
     expect(say("member.tier-source", { from: "admin", to: "payment", from_tier: "member", tier: "member", sync: true }))
       .toBe("handed Rosa Diaz’s tier back to her payment and queued a sync from Stripe");
