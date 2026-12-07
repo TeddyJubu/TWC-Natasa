@@ -75,7 +75,7 @@ catalogue numbers if no real member was numbered after them (README "Demo data";
 
 **Check:** `--check` exits `0`, and
 `sqlite3 /var/lib/twc-natasa/data/twc.db "select count(*) from \"user\" where email like '%@demo.twc.invalid'"` prints `0`.
-**Undo:** `systemctl stop twc-natasa`, `cp -p /var/backups/twc-natasa/pre-launch-$TS.db /var/lib/twc-natasa/data/twc.db`, remove `twc.db-wal` and `twc.db-shm`, `chown www-data: /var/lib/twc-natasa/data/twc.db`, `systemctl start twc-natasa` (the upload folders of demo members come back only from the nightly `uploads-*.tgz`, and only matter behind the PIN).
+**Undo:** never copy the snapshot over the live database: `/join` and the other forms stay open behind the PIN, so it would drop every real application, message and sign-up since step 1. Demo members are only needed behind the PIN; if you go back behind it and want them again, seed them anew as README "Demo data" says (`scripts/seed-demo.ts --confirm`, which refuses while any demo row is left). The snapshot is for undoing a removal that went wrong: read what you need from it with `sqlite3`, row by row.
 
 ## 3. Caddy: the app host's headers, and the apex's noindex
 
