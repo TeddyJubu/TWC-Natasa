@@ -23,6 +23,7 @@ vi.mock("@/features/member-links/fns", async (orig) => (await import("@/test/fak
 vi.mock("@/features/forms/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/forms-state/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/form-copy/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/badges/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 
 import { Route as GuardRoute } from "@/routes/_authenticated/_admin/route";
 import { Route } from "@/routes/_authenticated/_admin/admin";
@@ -616,6 +617,26 @@ describe("/admin", () => {
       fireEvent.click(save);
       await settle();
       expect(fake.calls[0]).toEqual(["setMemberNeighborhoodFn", { id: "u1", neighborhood: "Sunnyside" }]);
+    });
+
+    it("a member's Details tick the badges an admin awarded her, and each tick is one call the server checks (SYE-87)", async () => {
+      const rosa = (awarded: string[]) => [member("admin-1", "Natasa Admin"), member("u1", "Rosa Diaz", { email: "rosa@x.test", awarded })];
+      renderAdmin({ members: rosa(["host"]) });
+      const box = () => within(within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!)
+        .getByRole("group", { name: "Badges awarded to Rosa Diaz" });
+      const tick = (name: string) => within(box()).getByRole("checkbox", { name }) as HTMLInputElement;
+      expect([tick("Collaborator").checked, tick("Host").checked, tick("Wellness Champion").checked]).toEqual([false, true, false]);
+      fake.reset();
+      // The answer, then the member list read again (the save marks it stale).
+      fake.results = [["collaborator", "host"], rosa(["collaborator", "host"])];
+      fireEvent.click(tick("Collaborator"));
+      await settle();
+      expect(fake.calls[0]).toEqual(["setAwardedBadgeFn", { id: "u1", badge: "collaborator", awarded: true }]);
+      await waitFor(() => expect(tick("Collaborator").checked).toBe(true));
+      fake.reset();
+      fireEvent.click(tick("Host"));
+      await settle();
+      expect(fake.calls[0]).toEqual(["setAwardedBadgeFn", { id: "u1", badge: "host", awarded: false }]);
     });
 
     it("a member's Details show her billing standing as stored, and each change is one call the server checks (B7, SYE-63)", async () => {
