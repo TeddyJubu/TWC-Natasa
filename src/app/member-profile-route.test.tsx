@@ -9,7 +9,8 @@ import { lexMember, lexProfile } from "@/showcase/lexicon-fixtures";
 
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/directory/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
-const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, read: { weekly: 0, guestbook: 0 } }));
+const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, market: null as unknown, read: { weekly: 0, guestbook: 0, market: 0 } }));
+vi.mock("@/features/market/fns", async (orig) => ({ ...(await orig<object>()), marketTabFn: async () => { side.read.market++; return side.market; } }));
 vi.mock("@/features/weekly/fns", async (orig) => ({ ...(await orig<object>()), profileWeeklyFn: async () => { side.read.weekly++; return side.weekly; } }));
 vi.mock("@/features/guestbook/fns", async (orig) => ({
   ...(await orig<object>()),
@@ -34,10 +35,11 @@ afterEach(() => {
   vi.restoreAllMocks();
   side.weekly = [];
   side.guestbook = null;
-  side.read = { weekly: 0, guestbook: 0 };
+  side.market = null;
+  side.read = { weekly: 0, guestbook: 0, market: 0 };
 });
 // The read has answered and React has rendered what it said.
-const settled = async (key: "weekly" | "guestbook") => {
+const settled = async (key: "weekly" | "guestbook" | "market") => {
   await waitFor(() => expect(side.read[key]).toBeGreaterThan(0));
   await act(async () => {});
 };
@@ -175,6 +177,23 @@ describe("/members/:slug page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/Remove this note by Rosa Diaz\?/)).toBeTruthy();
+  });
+
+  it("adds My market before the Guestbook, only when the server lets this reader see it", async () => {
+    side.guestbook = { notes: [], canWrite: false, canRemove: false };
+    fake.results = [[]];
+    show(page());
+    await settled("market");
+    expect(screen.queryByRole("tab", { name: "My market" })).toBeNull();
+    cleanup();
+    side.market = { name: "Simone", own: false, admin: false, items: [{ id: 1, kind: "give", title: "A box of tile samples" }] };
+    fake.results = [[]];
+    show(page());
+    await screen.findByRole("tab", { name: "My market" });
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(tabs.slice(-2)).toEqual(["My market", "Guestbook"]);
+    fireEvent.click(screen.getByRole("tab", { name: "My market" }));
+    expect(await screen.findByText("A box of tile samples")).toBeTruthy();
   });
 
   it("keeps the Guestbook tab when its read fails, so its error and Retry show", async () => {
