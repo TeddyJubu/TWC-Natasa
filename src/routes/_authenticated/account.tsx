@@ -20,6 +20,7 @@ import { WhereCard } from "@/features/account/WhereCard";
 import { SaveActions } from "@/features/account/SaveActions";
 import { PassDialog } from "@/features/account/MemberPass";
 import { YoureIn } from "@/features/account/YoureIn";
+import { LexiconSection } from "@/features/account/LexiconSection";
 import { Locked } from "@/features/account/shared";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { PROFILE_FORM, changedFields, errorMessage, fieldId, type CardKey, type ProfileEditor } from "@/features/account/helpers";
@@ -185,13 +186,14 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <DirectoryCard editor={editor} userId={userId} logoPath={profile.business_logo_url} logoUrl={logoUrl} hoodList={hoodList} />
         <WordsCard editor={editor} />
         <MembershipCard profile={profile} applied={applied} />
+        <LexiconSection userId={userId} profile={profile} avatar={avatar} no={6} />
         <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
         <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
-        <Letter id="calendar-feed" no={8} title="Members’ calendar" subtitle="Our events in your own calendar app">
+        <Letter id="calendar-feed" no={9} title="Members’ calendar" subtitle="Our events in your own calendar app">
           {approved || admin ? <CalendarFeed userId={userId} /> : <Locked applied={applied} declined={false} />}
         </Letter>
         <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
-        <AccountSettings email={email} no={10} />
+        <AccountSettings email={email} no={11} />
         <SaveActions
           formId={PROFILE_FORM} dirty={dirty} pending={save.isPending} saved={saved} error={save.isError ? errorMessage(save.error) : null}
           onSubmit={submit} onPreview={preview}
