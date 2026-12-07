@@ -13,7 +13,7 @@ const ERASED = [
   "applications", "admin_notes", "logged_actions", "logged_action_events", "legacy_members", "spotlight_answers",
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
-  "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs",
+  "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "referrals",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -91,6 +91,11 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into lexicon_answers (user_id, prompt, value) values (?, 'book', '{"kind":"title","title":"Middlemarch"}')`, id);
   run(`insert into lexicon_keys (user_id, prompt, key, shown) values (?, 'book', 'title:middlemarch', 'Middlemarch')`, id);
   run(`insert into lexicon_tabs (user_id, tab, visibility) values (?, 'story', 'hidden')`, id);
+  for (const friend of [`friend-1-${id}`, `friend-2-${id}`]) {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'F', ?, 1, ?, ?)`, friend, `${friend}@friends.test`, AT, AT);
+  }
+  run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, id, `friend-1-${id}`, `friend-2-${id}`);
+  run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, `friend-1-${id}`, id, `friend-2-${id}`);
   return marks;
 }
 
