@@ -769,6 +769,21 @@ describe("/account", () => {
       expect(screen.getByRole("link", { name: "Supper Club" }).getAttribute("href")).toBe("/events/supper-club");
     });
 
+    it("a ticketed event offers no seat or waitlist, only that tickets open soon; an earlier Maybe keeps its way out (SYE-54)", () => {
+      withPlans([
+        ev("t1", { title: "Panel", ticketed: true, full: true }), ev("t2", { title: "Talk", ticketed: true }),
+        ev("t3", { title: "Gala", ticketed: true, rsvp: { place: "luma", url: "https://luma.com/abc", lumaId: "evt-Ab12" } }),
+      ], [{ eventId: "t2", status: "MAYBE", waitlisted: false }]);
+      const row = (name: string) => within(screen.getByRole("link", { name }).closest("li")!);
+      expect(row("Panel").getByText("Tickets open soon")).toBeTruthy();
+      // An outside RSVP set on a ticketed event is no way in either.
+      expect(row("Gala").getByText("Tickets open soon")).toBeTruthy();
+      expect(row("Gala").queryAllByRole("link").map((l) => l.getAttribute("href"))).not.toContain("https://luma.com/abc");
+      expect(row("Panel").queryByRole("button")).toBeNull();
+      expect(row("Talk").queryByRole("button", { name: /Going|waitlist/i })).toBeNull();
+      expect(row("Talk").getByRole("button", { name: /can.t make it/i })).toBeTruthy();
+    });
+
     it("formats event day and time in New York time", () => {
       setTz("Asia/Tokyo");
       const ev = { id: "e1", title: "Supper Club", description: "", location: "Bar", neighborhood: "Astoria", starts_at: "2026-11-09T00:30:00Z", created_at: "" };
