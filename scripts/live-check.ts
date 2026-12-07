@@ -314,7 +314,7 @@ async function main() {
 }
 
 /** A local build answers only its APP_URL's Origin; this sends it on the app's own requests (local tries only). */
-async function sendOrigin(context: BrowserContext, base: URL, origin: string) {
+export async function sendOrigin(context: BrowserContext, base: URL, origin: string) {
   await context.route((u) => u.origin === base.origin, async (route) => {
     const req = route.request();
     if (req.isNavigationRequest() || (req.method() === "GET" && !/_serverFn|\/api\//.test(req.url()))) return route.continue();
