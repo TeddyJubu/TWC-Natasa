@@ -83,9 +83,12 @@ export function billingDecision(db: DB, userId: string, env: Env = process.env, 
     if (approved(db, userId)) {
       // A cancellation queued by an undone approval no longer applies: her live subscription stays.
       db.prepare("update billing_jobs set status = 'void', claimed_at = null, updated_at = ? where user_id = ? and kind = 'cancel_now' and status = 'queued'").run(now, userId);
-      // The default tier (member, set by an admin's 0042 default) becomes payment's; a tier an admin chose stays hers.
+      // The default tier (member from 0042's default, source admin from 0044's) becomes payment's. A tier an admin chose
+      // stays hers: one she set (`member.tier` with a changed tier) or a source she set (`member.tier-source`, slice B7a).
       if (appliedPlan(db, userId) && !hasLive(db, userId)) {
-        db.prepare("update profiles set tier_source = 'payment', tier = 'guest' where id = ? and (tier_source = 'payment' or tier = 'member')").run(userId);
+        db.prepare(`update profiles set tier_source = 'payment', tier = 'guest' where id = ? and (tier_source = 'payment' or (tier = 'member'
+          and not exists (select 1 from audit_log where subject_type = 'member' and subject_id = profiles.id and (kind = 'member.tier-source'
+            or (kind = 'member.tier' and json_extract(detail, '$.from_tier') is not json_extract(detail, '$.tier'))))))`).run(userId);
       }
       startIfOwed(db, userId, "approved", env, now);
       return;

@@ -136,6 +136,20 @@ describe("approval starts her subscription", () => {
     expect(tier()).toEqual({ tier: "business", tier_source: "admin" });
   });
 
+  it("leaves a tier source or a member tier an admin set, and her subscription never moves it", async () => {
+    run(`insert into audit_log (actor_id, kind, subject_type, subject_id, detail) values (?, 'member.tier-source', 'member', ?, '{"from":"payment","to":"admin"}')`, ADMIN, ROSA);
+    await saveCard();
+    approve();
+    await settle();
+    expect(stripeSubs()).toHaveLength(1);
+    expect(tier()).toEqual({ tier: "member", tier_source: "admin" });
+    run("update profiles set tier = 'business' where id = ?", ROSA);
+    setMemberStatus(as(ADMIN), { id: ROSA, status: "declined" });
+    await settle();
+    expect(stripeSubs()[0]).toMatchObject({ status: "canceled" });
+    expect(tier()).toEqual({ tier: "business", tier_source: "admin" });
+  });
+
   it("does nothing while payments are off", async () => {
     await saveCard();
     vi.stubEnv("PAYMENTS_ENABLED", "false");
