@@ -2,6 +2,7 @@ export { cn, formatCatalogueNumber, initials, safeHref } from "./design-system/l
 export * from "./design-system/components/brand";
 export { LOCKUP, constellationLogoSources, constellationLogoSrcSet } from "./design-system/lib/logo-sources";
 export { displayFontUrl } from "./design-system/lib/fonts";
+export { encodeQr, qrPath, qrPenalty, type QrCode } from "./design-system/lib/qr";
 export * from "./design-system/components/typography";
 export * from "./design-system/components/button";
 export * from "./design-system/components/layout";
