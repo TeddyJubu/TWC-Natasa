@@ -232,6 +232,14 @@ describe("tier follows payment", () => {
     expect(subscriptionRow()).toMatchObject({ plan: "member_yearly", status: "active" });
   });
 
+  it("keeps the tier of a price whose lookup key moved to a replacement, by the plan in its metadata", async () => {
+    const { sub } = await started({ price: "price_business_yearly" });
+    await deliver(fake.events);
+    await tick();
+    applySubscription(db, { ...sub, status: "active", items: { data: [{ price: { id: "price_old", lookup_key: null, metadata: { plan: "business_yearly" } } }] }, latest_invoice: null }, clock);
+    expect(tier()).toBe("business");
+  });
+
   it("changes nothing for a subscription that isn't ours", () => {
     expect(applySubscription(db, { id: "sub_x", customer: "cus_x", status: "active", items: { data: [] }, metadata: {} } as never, clock)).toBe("unknown");
     expect(tier()).toBe("guest");

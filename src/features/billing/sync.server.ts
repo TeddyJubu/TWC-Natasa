@@ -38,8 +38,11 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
         ? db.prepare("select id, user_id, plan from subscriptions where id = ? and stripe_subscription_id is null and stripe_customer_id = ?").get(claimId, sub.customer)
         : undefined)) as Row | undefined;
     if (!row) return "unknown";
-    const lookup = sub.items?.data?.[0]?.price?.lookup_key;
-    // A price that is none of ours gives no tier: the row keeps its last plan, and she is guest while it is live.
+    // A price is ours by its lookup key, or, once the key has moved to a replacement price, by the `plan` in its
+    // metadata, which every price of ours carries too. One that is neither gives no tier: the row keeps its last plan,
+    // and she is guest while it is live.
+    const price = sub.items?.data?.[0]?.price;
+    const lookup = isPlanKey(price?.lookup_key) ? price.lookup_key : price?.metadata?.plan;
     const known = isPlanKey(lookup);
     const plan = known ? lookup : row.plan;
     const invoice = sub.latest_invoice && typeof sub.latest_invoice === "object" ? (sub.latest_invoice as StripeInvoice) : null;

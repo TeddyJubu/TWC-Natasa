@@ -143,7 +143,7 @@ export type StripeInvoice = {
 export type StripeSubscription = {
   id: string; customer: string; status: "trialing" | "active" | "past_due" | "paused" | "incomplete" | "incomplete_expired" | "canceled" | "unpaid";
   current_period_start: number; current_period_end: number; trial_end: number | null; cancel_at: number | null; canceled_at: number | null;
-  items: { data: { price: { id: string; lookup_key: string | null } }[] };
+  items: { data: { price: { id: string; lookup_key: string | null; metadata?: Record<string, string> } }[] };
   latest_invoice: string | StripeInvoice | null; metadata: Record<string, string>;
 };
 export type StripeList<T> = { data: T[]; has_more: boolean };
