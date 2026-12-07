@@ -54,7 +54,7 @@ function Invitation({ token }: { token: string }) {
   // The waiver changed under her: the box goes back to unticked for the words she now has to read.
   React.useEffect(() => { setAgreed(false); setTried(false); }, [view?.waiver]);
   if (invite.isPending) return <p role="status">Opening your invitation…</p>;
-  if (invite.isError) return <p role="alert" className="twc-notice twc-notice--danger">{errorMessage(invite.error)}</p>;
+  if (invite.isError && !view) return <p role="alert" className="twc-notice twc-notice--danger">{errorMessage(invite.error)}</p>;
   if (accept.isSuccess) {
     return (
       <div role="status" className="flex flex-col gap-3">
@@ -90,7 +90,7 @@ function Invitation({ token }: { token: string }) {
             onChange={(e) => { setAgreed(e.target.checked); accept.reset(); }} />
           <span>I have read the guest waiver and accept it.</span>
         </label>
-        {missing && <p id={ids.error} className="twc-error">Please tick the box to accept the waiver.</p>}
+        {missing && <p id={ids.error} role="alert" className="twc-error">Please tick the box to accept the waiver.</p>}
         {accept.isError && <p role="alert" className="twc-notice twc-notice--danger">{errorMessage(accept.error)}</p>}
         <button type="submit" className="twc-btn w-fit" disabled={accept.isPending}>{accept.isPending ? "Sending…" : "Accept and RSVP"}</button>
       </form>

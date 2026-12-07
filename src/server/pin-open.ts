@@ -3,7 +3,7 @@
 // other page, API, upload and server function still needs the PIN. No imports: vite.config.ts reads PUBLIC_FNS too.
 
 /** Form pages and sign-in, matched exactly; `/f/<slug>` and `/f/<slug>/thanks` by prefix. */
-export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/join/pay", "/review", "/contact", "/partnerships", "/spotlight", "/auth", "/reset-password", "/verified", "/confirm-email"]);
+export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/join/pay", "/review", "/contact", "/partnerships", "/spotlight", "/auth", "/reset-password", "/verified", "/confirm-email", "/guest"]);
 /** The body-taking routes those pages post to; `/api/forms/<slug>` and Better Auth's `/api/auth/*` by prefix. */
 // `/api/eve-tools` is the Eve service on this machine, which has no PIN cookie; every call needs its signed admin token.
 // `/api/newsletter` is /join's Guest plan (the email-only letter sign-up, Tiers spec §7), with its own per-IP limit.
@@ -26,6 +26,9 @@ export const PUBLIC_FNS = new Set([
   "src/features/member-links/fns.ts--openReviewFn",
   "src/features/member-links/fns.ts--openSpotlightFn",
   "src/features/applications/fns.ts--applicantFn",
+  // A member's invited guest (SYE-70) has no PIN: her emailed link is the credential.
+  "src/features/guest-invites/fns.ts--openGuestInviteFn",
+  "src/features/guest-invites/fns.ts--acceptGuestInviteFn",
 ]);
 const fnName = (entry: string) => entry.slice(entry.indexOf("--") + 2);
 const OPEN_FNS = new Set([...PUBLIC_FNS].map((e) => `/_serverFn/open-${fnName(e)}`));

@@ -1207,17 +1207,26 @@ export async function invitedEvent(db: DB, eventUid: unknown): Promise<CalEvent>
 
 /**
  * An invited guest who accepted is Going: the owner endpoint, as for a guest an admin adds, then her confirmation with
- * her own link to change it (confirmGuest). The caller has checked the invitation; Cal still refuses a full event.
+ * her own link to change it (confirmGuest). The caller has checked the invitation. An answer she already gave herself
+ * as Going or Maybe is never overwritten (her guests and note stay); Can't go, or none, becomes Going. Throws only when
+ * the RSVP itself fails: once it is in, a confirmation that can't be stored reads as not emailed.
  */
 export async function rsvpInvitedGuest(db: DB, eventUid: string, who: { name: string; email: string }): Promise<{ emailed: boolean }> {
   const uid = uidOf(eventUid);
   takenHere(db, uid);
   notTicketed(db, uid);
   const acc = account();
-  await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING" } });
-  invalidate(acc);
-  leaveWaitlist(db, uid, who.email);
-  return confirmGuest(db, acc, uid, undefined, { ...who, status: "GOING" });
+  const mine = (await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` }))
+    .find((r) => r.email.trim().toLowerCase() === who.email);
+  const coming = !!mine && mine.status !== "NOT_GOING";
+  if (!coming) {
+    await call(acc, "community-events", {
+      path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING", ...(mine?.note ? { note: mine.note } : {}) },
+    });
+    invalidate(acc);
+    leaveWaitlist(db, uid, who.email);
+  }
+  return confirmGuest(db, acc, uid, undefined, { name: mine?.name ?? who.name, email: who.email, status: mine && coming ? mine.status : "GOING" }).catch(() => ({ emailed: false }));
 }
 
 const BOOKING_FILTERS: readonly BookingStatusFilter[] = ["upcoming", "past", "cancelled", "unconfirmed"];

@@ -65,6 +65,7 @@ function seedAddress(email: string, legacy: string): Marks {
   const inviter = `inviter-${legacy}`;
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'I', ?, 1, ?, ?)`, inviter, `${inviter}@friends.test`, AT, AT);
   const invited = mark(one(`insert into guest_invitations (member_id, event_uid, guest_name, guest_email) values (?, 'uid-1', 'N', ?) returning id`, inviter, email));
+  marks.add(`guest-invite:${invited}`);
   run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 4102444800000, 0, 0)`, email, `guest-invite:${invited}`);
   return marks;
 }
@@ -112,6 +113,7 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into market_items (user_id, kind, title) values (?, 'give', 'Monstera cutting')`, id);
   // A guest she invited, and the invitation's email to the friend's address, which names her (SYE-70).
   const sent = mark(one(`insert into guest_invitations (member_id, event_uid, guest_name, guest_email) values (?, 'uid-1', 'F', ?) returning id`, id, `friend-1-${id}@friends.test`));
+  marks.add(`guest-invite:${sent}`);
   run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 4102444800000, 0, 0)`, `friend-1-${id}@friends.test`, `guest-invite:${sent}`);
   // Billing (membership payments): her account and application leave these rows; what stays is Stripe's ids alone.
   const customer = one<{ id: number }>(`insert into billing_customers (application_id, user_id, stripe_customer_id, created_at) values (?, ?, ?, 0) returning id`, applied, id, `cus_${id}`).id;

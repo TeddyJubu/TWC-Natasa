@@ -136,6 +136,8 @@ export async function inviteGuest({ db, actor }: Ctx, input: unknown): Promise<B
   const token = randomBytes(32).toString("base64url");
   const member = (db.prepare("select full_name from profiles where id = ?").get(me.id) as { full_name: string } | undefined)?.full_name ?? "";
   tx(db, () => {
+    // Again inside the transaction: another request may have landed while Cal was read.
+    if (sentToday(db, me.id) >= INVITES_PER_DAY) throw new AccessError("You’ve sent today’s invitations. Please try again tomorrow.", 409, "RATE_LIMITED");
     refuseFromRows(db, me, uid, email);
     const at = now();
     const link = db.prepare(`insert into member_links (member_id, purpose, token_hash, created_by, created_at, expires_at)
@@ -160,7 +162,8 @@ export function withdrawGuest({ db, actor }: Ctx, input: unknown): void {
     if (!invited || invited.accepted_at) throw new AccessError("There’s no waiting invitation to withdraw.", 404);
     const at = now();
     if (invited.link_id) db.prepare("update member_links set expires_at = ? where id = ? and used_at is null").run(at, invited.link_id);
-    db.prepare("delete from outbox where topic = ? and status in ('pending', 'sending')").run(topic(invited.id));
+    // Sent or not: the mail names her, and with the invitation gone nothing else would find it for erasure.
+    db.prepare("delete from outbox where topic = ?").run(topic(invited.id));
     db.prepare("delete from guest_invitations where id = ?").run(invited.id);
     logAudit(db, { actor: me.id, kind: "guest.withdrawn", subject: { type: "guest_invitation", id: invited.id }, detail: { event: uid } });
   });
@@ -210,24 +213,28 @@ export async function acceptGuestInvite({ db }: Ctx, input: unknown, client: str
   if (!event || event.status !== "SCHEDULED" || Date.parse(event.startTime) <= Date.now()) throw invalid();
   if (full(event)) throw new HttpError("This event is full now. Ask the member who invited you about the next one.", 409, "EVENT_FULL");
   const at = now();
-  const taken = tx(db, () => {
+  // Everything checked before Cal was read is checked again here, where nothing can land between check and write:
+  // the waiver she read, her member still approved (activeLink), and no first visit taken meanwhile by another link.
+  tx(db, () => {
+    if (!waiting(db, input.token) || guestWaiver(db) !== waiver) throw invalid();
+    if (db.prepare("select 1 from guest_invitations where guest_email = ? and accepted_at is not null").get(invited.guest_email)) throw invalid();
     const used = db.prepare("update member_links set used_at = ? where id = ? and used_at is null and expires_at > ?").run(at, invited.link_id, at).changes;
-    if (!used) return false;
+    if (!used) throw invalid();
     db.prepare("update guest_invitations set accepted_at = ?, waiver = ? where id = ? and accepted_at is null").run(at, waiver, invited.id);
-    return true;
   });
-  if (!taken) throw invalid();
+  let result: { emailed: boolean };
   try {
-    const result = await rsvpInvitedGuest(db, invited.event_uid, { name: invited.guest_name, email: invited.guest_email });
-    logAudit(db, { actor: null, kind: "guest.accepted", subject: { type: "guest_invitation", id: invited.id }, detail: { event: invited.event_uid, member: invited.member_id } });
-    return result;
+    result = await rsvpInvitedGuest(db, invited.event_uid, { name: invited.guest_name, email: invited.guest_email });
   } catch (error) {
+    // Cal refused her RSVP: the link and her free visit are given back, so she can try again.
     tx(db, () => {
       db.prepare("update member_links set used_at = null where id = ? and used_at = ?").run(invited.link_id, at);
       db.prepare("update guest_invitations set accepted_at = null, waiver = null where id = ? and accepted_at = ?").run(invited.id, at);
     });
     throw error;
   }
+  logAudit(db, { actor: null, kind: "guest.accepted", subject: { type: "guest_invitation", id: invited.id }, detail: { event: invited.event_uid, member: invited.member_id } });
+  return result;
 }
 
 // ---------- Admin ----------

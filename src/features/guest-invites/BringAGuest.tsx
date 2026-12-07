@@ -48,14 +48,14 @@ function InviteForm({ eventUid }: { eventUid: string }) {
       <p className="text-[15px]/[1.5]">Invite one friend to this event. Her first visit is free. We’ll email her an invitation, with the guest waiver to read and accept.</p>
       <div className="twc-field">
         <label htmlFor={ids.name}>Her name</label>
-        <input id={ids.name} className="twc-input" autoComplete="off" maxLength={GUEST_NAME_MAX} value={name}
+        <input id={ids.name} className="twc-input" autoComplete="off" maxLength={GUEST_NAME_MAX} value={name} disabled={invite.isPending}
           aria-invalid={!!show("name")} aria-describedby={show("name") ? ids.nameError : undefined}
           onChange={(e) => { setName(e.target.value); invite.reset(); }} />
         {show("name") && <p id={ids.nameError} className="twc-error">{show("name")}</p>}
       </div>
       <div className="twc-field">
         <label htmlFor={ids.email}>Her email</label>
-        <input id={ids.email} type="email" className="twc-input" autoComplete="off" maxLength={254} value={email}
+        <input id={ids.email} type="email" className="twc-input" autoComplete="off" maxLength={254} value={email} disabled={invite.isPending}
           aria-invalid={!!show("email")} aria-describedby={show("email") ? ids.emailError : undefined}
           onChange={(e) => { setEmail(e.target.value); invite.reset(); }} />
         {show("email") && <p id={ids.emailError} className="twc-error">{show("email")}</p>}
@@ -69,6 +69,15 @@ function InviteForm({ eventUid }: { eventUid: string }) {
 function Invited({ eventUid, view }: { eventUid: string; view: Extract<BringGuestView, { state: "invited" }> }) {
   const withdraw = useWithdrawGuest(eventUid);
   const [asking, setAsking] = React.useState(false);
+  const keep = React.useRef<HTMLButtonElement>(null);
+  const ask = React.useRef<HTMLButtonElement>(null);
+  const opened = React.useRef(false);
+  // The button pressed is replaced by the confirm row (and back): focus moves with it, never to the page.
+  React.useEffect(() => {
+    if (asking) keep.current?.focus();
+    else if (opened.current) ask.current?.focus();
+    opened.current ||= asking;
+  }, [asking]);
   const name = first(view.guest.name);
   if (view.acceptedAt) {
     return <p role="status" className="text-[15px]/[1.5]">{view.guest.name} accepted your invitation and is coming as your guest.</p>;
@@ -85,10 +94,10 @@ function Invited({ eventUid, view }: { eventUid: string; view: Extract<BringGues
           <button type="button" className="twc-btn twc-btn--danger twc-btn--sm" disabled={withdraw.isPending} onClick={() => withdraw.mutate()}>
             {withdraw.isPending ? "Withdrawing…" : "Withdraw"}
           </button>
-          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => setAsking(false)}>Keep it</button>
+          <button ref={keep} type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => setAsking(false)}>Keep it</button>
         </div>
       ) : (
-        <button type="button" className="twc-btn twc-btn--outline twc-btn--sm w-fit" onClick={() => setAsking(true)}>Withdraw the invitation</button>
+        <button ref={ask} type="button" className="twc-btn twc-btn--outline twc-btn--sm w-fit" onClick={() => setAsking(true)}>Withdraw the invitation</button>
       )}
     </div>
   );

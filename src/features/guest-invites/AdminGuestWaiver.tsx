@@ -23,13 +23,19 @@ export function GuestWaiverPanel() {
     <Card id="guests" title="Guest waiver" subtitle="What a member’s invited guest reads and accepts before she’s on the list. Empty, Bring a guest is off.">
       {saved.isError ? <InlineError message={errorMessage(saved.error)} onRetry={() => void saved.refetch()} />
         : !saved.data ? <p className={meta}>Loading the waiver…</p>
-        : <WaiverForm key={saved.data.updatedAt ?? "none"} saved={saved.data} save={save} />}
+        : <WaiverForm saved={saved.data} save={save} />}
     </Card>
   );
 }
 
 function WaiverForm({ saved, save }: { saved: { body: string; invited: number; accepted: number }; save: ReturnType<typeof useSetGuestWaiver> }) {
   const [body, setBody] = React.useState(saved.body);
+  // New saved words (hers, or another admin's seen on a refetch) replace the field only while it holds no edit of hers.
+  const [base, setBase] = React.useState(saved.body);
+  if (saved.body !== base) {
+    setBase(saved.body);
+    if (tidy(body) === base) setBody(saved.body);
+  }
   const id = React.useId();
   const dirty = tidy(body) !== saved.body;
   useUnsavedGuard(dirty, "the guest waiver");
@@ -48,7 +54,7 @@ function WaiverForm({ saved, save }: { saved: { body: string; invited: number; a
       </p>
       <div className="grid gap-1.5">
         <label htmlFor={`${id}-waiver`} className={meta}>Waiver (plain text; line breaks are kept)</label>
-        <textarea id={`${id}-waiver`} className={cn(fieldClass, "min-h-[240px] font-sans")} value={body} maxLength={WAIVER_MAX}
+        <textarea id={`${id}-waiver`} className={cn(fieldClass, "min-h-[240px] font-sans")} value={body} maxLength={WAIVER_MAX} disabled={save.isPending}
           onChange={(e) => { save.reset(); setBody(e.target.value); }} />
       </div>
       <p className={meta}>A guest who has already accepted keeps the words she accepted. Changing it asks anyone who opens her invitation to read the new one.</p>

@@ -51,6 +51,10 @@ export function useSetGuestWaiver() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: string): Promise<AdminGuestWaiver> => setGuestWaiverFn({ data: { body } }),
-    onSuccess: (saved) => qc.setQueryData(adminGuestWaiverQuery.queryKey, saved),
+    onSuccess: (saved) => {
+      qc.setQueryData(adminGuestWaiverQuery.queryKey, saved);
+      // Every event's Bring a guest turns on or off with it.
+      void qc.invalidateQueries({ queryKey: ["guest-invites", "event"] });
+    },
   });
 }

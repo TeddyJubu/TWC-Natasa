@@ -8,10 +8,11 @@ import type { BringGuestView, GuestInviteView } from "./guest-invites";
 
 const calls: { fn: string; data?: unknown }[] = [];
 let view: BringGuestView = { state: "off" };
+let reads = 0;
 let invite: GuestInviteView | null = null;
 let accepted: unknown = { emailed: true };
 vi.mock("./fns", () => ({
-  bringGuestFn: async () => view,
+  bringGuestFn: async () => { reads += 1; return view; },
   inviteGuestFn: async ({ data }: { data: { name: string; email: string } }) => {
     calls.push({ fn: "invite", data });
     view = { state: "invited", title: "Coffee", guest: { name: data.name, email: data.email }, acceptedAt: null };
@@ -44,8 +45,10 @@ const GuestPage = Route.options.component!;
 describe("BringAGuest", () => {
   it("renders nothing while the server says off", async () => {
     view = { state: "off" };
+    reads = 0;
     const { container } = renderWithQueries(<BringAGuest eventUid="ev-1" />);
-    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => expect(reads).toBe(1));
+    await new Promise((r) => setTimeout(r, 0));
     expect(container.textContent).toBe("");
   });
 
@@ -107,6 +110,19 @@ describe("the guest's page", () => {
     expect(calls).toEqual([{ fn: "accept", data: { token: "abc", waiver: view0.waiver } }]);
   });
 
+  it("says a refusal beside the button and keeps the form; without an email it says she's on the list", async () => {
+    invite = view0;
+    accepted = Object.assign(new Error("This event is full now. Ask the member who invited you about the next one."), { code: "EVENT_FULL" });
+    open("#token=full");
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Accept and RSVP" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/This event is full now/);
+    expect(screen.getByRole("button", { name: "Accept and RSVP" })).toBeTruthy();
+    accepted = { emailed: false };
+    fireEvent.click(screen.getByRole("button", { name: "Accept and RSVP" }));
+    expect(await screen.findByText(/You’re on the list\. See you there\./)).toBeTruthy();
+  });
+
   it("says the same for a link that opens nothing, and asks for the full link without a token", async () => {
     invite = null;
     open("#token=used");
@@ -131,6 +147,7 @@ describe("the admin's waiver", () => {
     confirm.mockResolvedValueOnce(false);
     fireEvent.click(screen.getByRole("button", { name: "Save waiver" }));
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
     expect(calls).toHaveLength(1);
   });
 });

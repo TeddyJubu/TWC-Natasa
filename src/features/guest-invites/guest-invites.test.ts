@@ -72,6 +72,10 @@ describe("which events welcome a guest", () => {
     expect(kindWelcomesGuest("business", { category: "Constellation Zoom", title: "Coffee chat" })).toBe(false);
     expect(kindWelcomesGuest("member", { category: null, title: "Happy hour in Ridgewood" })).toBe(true);
     expect(kindWelcomesGuest("guest", { category: "Coffee Connection", title: "x" })).toBe(false);
+    // Plurals are their kind; a category is the first kind it names, as the calendar colours it.
+    expect(kindWelcomesGuest("member", { category: "Happy Hours", title: "x" })).toBe(true);
+    expect(kindWelcomesGuest("business", { category: "Constellation Meetups", title: "x" })).toBe(true);
+    expect(kindWelcomesGuest("business", { category: "Panel and happy hour", title: "x" })).toBe(false);
   });
 });
 
@@ -203,6 +207,18 @@ describe("the guest's link", () => {
   });
 });
 
+describe("one free visit, whichever link she uses", () => {
+  it("refuses a second acceptance for the same address, by another member's link to another event", async () => {
+    await invite(MAYA, "fran@x.test", "ev-1");
+    await invite(OTHER, "fran@x.test", "ev-2");
+    const [one, two] = mails().map((m) => tokenOf(m.body));
+    await acceptGuestInvite(as(null), { token: one, waiver: WAIVER }, "ip-7");
+    expect(await openGuestInvite(as(null), { token: two }, "ip-7")).not.toBeNull();
+    await expect(acceptGuestInvite(as(null), { token: two, waiver: WAIVER }, "ip-7")).rejects.toMatchObject({ status: 404 });
+    expect(cal.rsvpInvitedGuest).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the daily limit", () => {
   it("counts every invitation she sent in 24 hours, withdrawn ones too", async () => {
     for (let i = 0; i < INVITES_PER_DAY; i++) {
@@ -218,6 +234,7 @@ describe("withdrawing", () => {
   it("retires the link and an unsent email, frees her place, and logs it", async () => {
     await invite(MAYA);
     const token = tokenOf(mails()[0]!.body);
+    run("update outbox set status = 'sent'");
     withdrawGuest(as(MAYA), { eventUid: "ev-1" });
     expect(mails()).toEqual([]);
     expect(await openGuestInvite(as(null), { token }, "ip-5")).toBeNull();
