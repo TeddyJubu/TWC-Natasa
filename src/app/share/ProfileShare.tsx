@@ -77,7 +77,7 @@ function ShareBody({ name, catalogueNumber, slug }: ProfileShareProps) {
         </DialogClose>
       </div>
       <DialogDescription className="mt-2 text-[15px]/[1.5] text-air-muted">
-        The page is for members: anyone who isn’t signed in as one sees a note asking them to sign in.
+        Only signed-in members can open her page: anyone else who follows the link is told the page isn’t there.
       </DialogDescription>
 
       <figure className="mx-auto mt-5 w-[min(260px,100%)] bg-white p-3 text-center shadow-[inset_0_0_0_1px_var(--bl-air-line)]">

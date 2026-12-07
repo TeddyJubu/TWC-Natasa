@@ -43,9 +43,9 @@ describe("profileUrl", () => {
 });
 
 describe("ProfileShare", () => {
-  it("opens from one Share button into a dialog with her link, its QR code, and the members-only note", () => {
+  it("opens from one Share button into a dialog with her link, its QR code, and the members-only line", () => {
     const dialog = open();
-    expect(within(dialog).getByText(/The page is for members: anyone who isn’t signed in as one sees a note asking them to sign in\./)).toBeTruthy();
+    expect(within(dialog).getByText(/Only signed-in members can open her page: anyone else who follows the link is told the page isn’t there\./)).toBeTruthy();
     expect((within(dialog).getByLabelText("Profile link") as HTMLInputElement).value).toBe(URL_OF_ROSA);
     const qr = within(dialog).getByRole("img", { name: `QR code for ${URL_OF_ROSA}` });
     expect(qr.querySelector("path")!.getAttribute("d")).toBe(qrPath(encodeQr(URL_OF_ROSA)));
