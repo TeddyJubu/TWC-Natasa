@@ -18,6 +18,7 @@ import { introsQuery, profileQuery, viewerQuery, type ProfileData } from "@/feat
 import { Composer } from "@/features/feed/Composer";
 import { FeedPost, MiniStamp } from "@/features/feed/FeedPost";
 import { feedQuery } from "@/features/feed/queries";
+import { WeeklyFeedItem } from "@/features/weekly/WeeklyQuestion";
 import { areaOfPlace } from "@/features/applications/schema";
 import type { FeedFilter } from "@/features/feed/kinds";
 
@@ -93,6 +94,7 @@ function FeedPage() {
                     <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("air-filter", ring)}>{label}</button>
                   ))}
                 </div>
+                {filter === "all" && <WeeklyFeedItem />}
                 {feed.isError && !feed.data ? (
                   <InlineError message="We couldn’t load the feed right now." onRetry={() => void feed.refetch()} />
                 ) : feed.isPending ? (

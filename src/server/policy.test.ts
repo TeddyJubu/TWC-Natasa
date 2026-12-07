@@ -39,6 +39,9 @@ import { adminFormCopy, publicFormCopy, saveFormCopy } from "@/features/form-cop
 import { TINY } from "@/test/images";
 import { introduce } from "@/features/introductions/introductions.server";
 import { lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, tabVisibleTo } from "@/features/lexicon/lexicon.server";
+import {
+  adminWeeks, answerWeekly, profileWeekly, removeWeeklyAnswer, removeWeeklyQuestion, setWeeklyQuestion, weeklyQuestion,
+} from "@/features/weekly/weekly.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [A, B, C, D, E, F, G] = ["a", "b", "c", "d", "e", "f", "10"].map(id);
@@ -822,7 +825,41 @@ describe("lexicon", () => {
   });
 });
 
-// "Introduce me" (0045): only approved members and admins introduce, only listed members are introduced.
+// The weekly question (0045, SYE-55): admins set it; approved members and admins answer and read; a pending account
+// and a signed-out caller do neither, and read no profile's answers.
+describe("weekly question", () => {
+  const [M, P] = [id("1f1"), id("1f2")];
+  beforeAll(() => {
+    addUser(M, "weekly-member@x.test");
+    addUser(P, "weekly-pending@x.test");
+    run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Wren' where id = ?", M);
+  });
+  // A fixed Wednesday, so every call here is in the same week however near Monday midnight the suite runs.
+  beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-09T15:00:00Z")); });
+  afterAll(() => vi.useRealTimers());
+  const week = "2026-12-07";
+  it("only an admin sets, lists or removes a question or an answer", () => {
+    for (const who of [anon(), as(M), as(P)]) {
+      throwsAccess(() => setWeeklyQuestion(who, { week, question: "Best bagel?" }));
+      throwsAccess(() => adminWeeks(who));
+      throwsAccess(() => removeWeeklyQuestion(who, { week, confirm: true }));
+      throwsAccess(() => removeWeeklyAnswer(who, { week, slug: `m-${cat(M)}`, confirm: true }));
+    }
+    setWeeklyQuestion(as(A), { week, question: "Best bagel?" });
+  });
+  it("an approved member answers and reads; a pending account and anon neither", () => {
+    expect(answerWeekly(as(M), { answer: "Sesame", revision: weeklyQuestion(as(M))!.revision })!.mine).toBe("Sesame");
+    for (const who of [anon(), as(P)]) {
+      throwsAccess(() => weeklyQuestion(who));
+      throwsAccess(() => answerWeekly(who, { answer: "x" }));
+      expect(profileWeekly(who, `m-${cat(M)}`)).toEqual([]);
+    }
+    expect(weeklyQuestion(as(A))!.answers.map((a) => a.answer)).toEqual(["Sesame"]);
+    removeWeeklyQuestion(as(A), { week, confirm: true });
+  });
+});
+
+// "Introduce me" (0046): only approved members and admins introduce, only listed members are introduced.
 describe("introductions", () => {
   const [X, Y, Z] = [id("2e1"), id("2e2"), id("2e3")];
   beforeAll(() => {
@@ -849,7 +886,7 @@ async function serverFunctionNames(): Promise<string[]> {
     import("@/features/auth/fns"), import("@/features/members/fns"), import("@/features/events/fns"),
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
-    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/introductions/fns"),
+    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }
