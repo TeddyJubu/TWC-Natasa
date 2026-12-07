@@ -30,6 +30,16 @@ describe("the switch", () => {
     expect(await aiModel({ AI_HELPER: "true", [KEY]: "k", AI_HELPER_MODEL: "claude-sonnet-5-5" })).toMatchObject({ modelId: "claude-sonnet-5-5" });
     expect(send).not.toHaveBeenCalled();
   });
+  it("calls Anthropic's own API when ANTHROPIC_BASE_URL is blank, as the startup check allows", async () => {
+    for (const ANTHROPIC_BASE_URL of ["", "  "]) {
+      const send = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 500 }));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const model = await aiModel({ AI_HELPER: "true", [KEY]: "k", ANTHROPIC_BASE_URL });
+      await askModel(model!, { system: "s", prompt: "p", maxOutputTokens: 10, timeoutMs: 1000 });
+      expect(String(send.mock.calls[0]![0])).toMatch(/^https:\/\/api\.anthropic\.com\/v1\//);
+      vi.restoreAllMocks();
+    }
+  });
 });
 
 describe("the stand-in (AI_HELPER_MODEL=fake)", () => {

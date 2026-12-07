@@ -13,6 +13,9 @@ type Env = Record<string, string | undefined>;
 /** The model when AI_HELPER_MODEL names none: Anthropic's small, cheap one. */
 export const DEFAULT_AI_MODEL = "claude-haiku-5-5";
 
+/** Anthropic's own API, the only address the AI parts call in production. */
+export const ANTHROPIC_API = "https://api.anthropic.com/v1";
+
 /** Whether AI_HELPER_MODEL selects the stand-in: never in production. */
 export const fakeAiOn = (env: Env = process.env): boolean => env.NODE_ENV !== "production" && env.AI_HELPER_MODEL?.trim() === FAKE_AI_MODEL;
 
@@ -36,7 +39,9 @@ export async function aiModel(env: Env = process.env): Promise<LanguageModel | n
   if (!aiHelperOn(env)) return null;
   if (fakeAiOn(env)) return fakeModel();
   const { createAnthropic } = await import("@ai-sdk/anthropic");
-  return createAnthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim() })(env.AI_HELPER_MODEL?.trim() || DEFAULT_AI_MODEL);
+  // The address passed explicitly, so a blank ANTHROPIC_BASE_URL means Anthropic's own, as at startup, instead of
+  // the provider's own read of the variable refusing it.
+  return createAnthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim(), baseURL: env.ANTHROPIC_BASE_URL?.trim() || ANTHROPIC_API })(env.AI_HELPER_MODEL?.trim() || DEFAULT_AI_MODEL);
 }
 
 export type Ask = { system: string; prompt: string; maxOutputTokens: number; timeoutMs: number };
