@@ -57,6 +57,7 @@ export function WeeklySection({ lexicon = true, locked }: { lexicon?: boolean; l
 function MondayEmail() {
   const setting = useQuery(weeklyEmailQuery);
   const change = useSetWeeklyEmail();
+  if (setting.isError && !setting.data) return <div className="mt-4"><InlineError message="We couldn’t load your Monday email setting." onRetry={() => void setting.refetch()} /></div>;
   if (!setting.data?.offered) return null;
   const on = change.isPending ? change.variables : setting.data.on;
   return (

@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { inSendWindow, setWeeklyEmail, sweepWeeklyEmail, topicOf, weeklyEmailSetting, weeklyText } from "./weekly-email.server";
+import { answerWeekly, removeWeeklyQuestion, setWeeklyQuestion } from "./weekly.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ANA, BEA, CORA, DORA, EVE, FAY, PEN, NEW] = ["a1", "b1", "c1", "d1", "e1", "f1", "p1", "n1"].map(id);
@@ -106,6 +107,59 @@ describe("the Monday email", () => {
     expect(setWeeklyEmail(as(ANA), { on: true }).on).toBe(true);
     expect(() => setWeeklyEmail(as(ANA), { on: "no" })).toThrow(/Invalid on/);
     expect(sweepWeeklyEmail(db, MONDAY_9)).toBe(1);
+  });
+
+  it("keeps at most half the hourly cap waiting, so other mail never queues behind it", () => {
+    const env = { ...ON, OUTBOX_PER_HOUR: "4" };
+    expect(sweepWeeklyEmail(db, MONDAY_9, env)).toBe(2);
+    expect(sweepWeeklyEmail(db, MONDAY_9, env)).toBe(0);
+    run("update outbox set status = 'sent' where id = (select min(id) from outbox)");
+    expect(sweepWeeklyEmail(db, MONDAY_9, env)).toBe(1);
+    expect(mailed()).toHaveLength(3);
+  });
+
+  it("drops a mail not yet sent once the setting is off, she switches it off or answers, or the question changes", () => {
+    const waiting = () => mailed().length;
+    expect(sweepWeeklyEmail(db, MONDAY_9, ON)).toBe(3);
+    vi.stubEnv("WEEKLY_EMAIL", "on");
+    setWeeklyEmail(as(FAY), { on: false });
+    expect(mailed()).toEqual([ANA, EVE].map((w) => `${w}@x.test`));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(MONDAY_9);
+    try {
+      const revision = (db.prepare("select updated_at as r from weekly_questions where week = ?").get(WEEK) as { r: string }).r;
+      answerWeekly(as(EVE), { week: WEEK, answer: "Sesame", revision });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(mailed()).toEqual([`${ANA}@x.test`]);
+    expect(sweepWeeklyEmail(db, MONDAY_9, {})).toBe(0);
+    expect(waiting()).toBe(0);
+  });
+
+  it("a reworded question's waiting mails go, and the next sweep sends the new wording; a removed one's go too", () => {
+    run("delete from weekly_answers");
+    run("insert into user_roles (user_id, role) values (?, 'admin')", ANA);
+    const admin = as(ANA);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(MONDAY_9);
+    try {
+      expect(sweepWeeklyEmail(db, MONDAY_9, ON)).toBe(4);
+      setWeeklyQuestion(admin, { week: WEEK, question: "Best park?", tab: "fun", choices: [] });
+      expect(mailed()).toEqual([]);
+      expect(sweepWeeklyEmail(db, MONDAY_9, ON)).toBe(4);
+      expect((db.prepare("select body from outbox limit 1").get() as { body: string }).body).toContain("Best park?");
+      removeWeeklyQuestion(admin, { week: WEEK, confirm: true });
+      expect(mailed()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers the checkbox only to a member the sweep would mail", () => {
+    vi.stubEnv("WEEKLY_EMAIL", "on");
+    expect(weeklyEmailSetting(as(DORA)).offered).toBe(false);
+    expect(weeklyEmailSetting(as(EVE)).offered).toBe(true);
   });
 
   it("an account's deletion takes her setting with it", () => {
