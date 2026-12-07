@@ -797,7 +797,7 @@ function RemoveImported({ id, name }: { id: string; name: string }) {
     <div className="mt-2 flex flex-col gap-2">
       <div>
         <button type="button" className={dangerButton} disabled={remove.isPending} aria-label={`Remove ${name}’s imported record`}
-          onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and the Spotlight answers and old-site applications imported with it are deleted, so signing up with this email is no longer decided by the import.`, "Remove record", true)
+          onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and the Spotlight answers and old-site applications imported with it are deleted, with any notes and logged actions on those applications, so signing up with this email is no longer decided by the import.`, "Remove record", true)
             .then((yes) => { if (yes) remove.mutate(id); })}>
           Remove
         </button>

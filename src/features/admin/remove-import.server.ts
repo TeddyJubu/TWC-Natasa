@@ -27,9 +27,13 @@ export function removeImportedMember({ db, actor }: Ctx, input: unknown): void {
     if (!row) throw noSuch("imported member");
     if (row.user_id || row.account) throw new AccessError(IMPORT_CLAIMED, 409);
     const answers = db.prepare("delete from spotlight_answers where legacy_member_id = ?").run(id).changes as number;
-    const applications = db.prepare(`delete from applications where user_id is null and legacy_id is not null
-      and (legacy_id = 'app-' || :id or lower(trim(email)) = (select email from legacy_members where legacy_id = :id))`).run({ id }).changes as number;
+    const imported = `select id from applications where user_id is null and legacy_id is not null
+      and (legacy_id = 'app-' || :id or lower(trim(email)) = (select email from legacy_members where legacy_id = :id))`;
+    // The notes and logged actions admins wrote on those applications go with them (the confirm says so); counted here.
+    const on = (table: string) => (db.prepare(`select count(*) as n from ${table} where application_id in (${imported})`).get({ id }) as { n: number }).n;
+    const [notes, actions] = [on("admin_notes"), on("logged_actions")];
+    const applications = db.prepare(`delete from applications where id in (${imported})`).run({ id }).changes as number;
     db.prepare("delete from legacy_members where legacy_id = ?").run(id);
-    logAudit(db, { actor: me.id, kind: "import.removed", subject: { type: "legacy_member", id }, detail: { spotlight_answers: answers, applications } });
+    logAudit(db, { actor: me.id, kind: "import.removed", subject: { type: "legacy_member", id }, detail: { spotlight_answers: answers, applications, notes, logged_actions: actions } });
   });
 }
