@@ -205,7 +205,7 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, g
               )}
             </TabsPanel>
           ))}
-          {guestbook && <TabsPanel value="guestbook" className="lex-sheet lex-page">{guestbook}</TabsPanel>}
+          {guestbook && <TabsPanel value="guestbook" keepMounted className="lex-sheet lex-page">{guestbook}</TabsPanel>}
         </Tabs>
       )}
     </div>

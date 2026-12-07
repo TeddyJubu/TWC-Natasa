@@ -1,6 +1,7 @@
 import { Link, createFileRoute, notFound, redirect, useLocation } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { ConfirmHost } from "@/app/layout/ConfirmHost";
 import { LoadFailedPage, NotFoundPage } from "@/app/layout/StatusPages";
 import { ProfileShare } from "@/app/share/ProfileShare";
 import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
@@ -66,8 +67,10 @@ function MemberPage() {
   const month: MonthState = monthQuery.isError ? { status: "error" } : monthQuery.isSuccess ? { status: "ok", events: monthQuery.data ?? [] } : { status: "pending" };
   // Her answer to this week's question, as the weekly read model lets this reader see it; none, no line.
   const thisWeek = useQuery(profileWeeklyQuery(card.slug)).data?.find((a) => a.week === mondayOf());
-  // The Guestbook tab shows only when the server says this reader may see it.
-  const guestbook = useQuery(guestbookQuery(card.slug)).data;
+  // The Guestbook tab shows only when the server says this reader may see it. Once a read has failed it stays, so its
+  // own error line and Retry show (keyed on errorUpdatedAt: a retry's pending state must not take the tab away again).
+  const guestbookRead = useQuery(guestbookQuery(card.slug));
+  const guestbook = guestbookRead.data !== undefined ? guestbookRead.data !== null : guestbookRead.errorUpdatedAt > 0;
   const firstName = card.name.trim().split(/\s+/)[0] || card.name;
 
   return (
@@ -114,6 +117,8 @@ function MemberPage() {
         )}
       </main>
       <AppFooter />
+      {/* The Guestbook's Delete and Remove ask first (askConfirm): this page is outside the signed-in shell's host. */}
+      <ConfirmHost />
     </AppPage>
   );
 }

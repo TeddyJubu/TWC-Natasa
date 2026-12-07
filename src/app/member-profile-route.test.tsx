@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { isNotFound, isRedirect } from "@tanstack/react-router";
 import type { LexiconProfile } from "@/features/lexicon/queries";
 import { renderWithQueries } from "@/test/dom";
@@ -9,9 +9,12 @@ import { lexMember, lexProfile } from "@/showcase/lexicon-fixtures";
 
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/directory/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
-const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown }));
-vi.mock("@/features/weekly/fns", async (orig) => ({ ...(await orig<object>()), profileWeeklyFn: async () => side.weekly }));
-vi.mock("@/features/guestbook/fns", async (orig) => ({ ...(await orig<object>()), guestbookFn: async () => side.guestbook }));
+const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, read: { weekly: 0, guestbook: 0 } }));
+vi.mock("@/features/weekly/fns", async (orig) => ({ ...(await orig<object>()), profileWeeklyFn: async () => { side.read.weekly++; return side.weekly; } }));
+vi.mock("@/features/guestbook/fns", async (orig) => ({
+  ...(await orig<object>()),
+  guestbookFn: async () => { side.read.guestbook++; if (side.guestbook instanceof Error) throw side.guestbook; return side.guestbook; },
+}));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { fake } from "@/test/fake-fns";
@@ -31,7 +34,13 @@ afterEach(() => {
   vi.restoreAllMocks();
   side.weekly = [];
   side.guestbook = null;
+  side.read = { weekly: 0, guestbook: 0 };
 });
+// The read has answered and React has rendered what it said.
+const settled = async (key: "weekly" | "guestbook") => {
+  await waitFor(() => expect(side.read[key]).toBeGreaterThan(0));
+  await act(async () => {});
+};
 
 // Fictional women only: the repository is public.
 const page = (extra: Partial<LexiconProfile> = {}): LexiconProfile => ({ ...lexProfile, neighbors: [], ...extra } as LexiconProfile);
@@ -131,7 +140,7 @@ describe("/members/:slug page", () => {
     side.weekly = [{ week: addWeeks(mondayOf(), -1), question: "Last week?", answer: "Old answer", tab: "fun" }];
     fake.results = [[]];
     show(page());
-    await new Promise((r) => setTimeout(r, 20));
+    await settled("weekly");
     expect(screen.queryByText("Old answer")).toBeNull();
     cleanup();
     side.weekly = [{ week: mondayOf(), question: "Best bagel in your constellation?", answer: "Kossar’s, toasted", tab: "favorites" }];
@@ -144,13 +153,23 @@ describe("/members/:slug page", () => {
   it("adds the Guestbook tab only when the server lets this reader see it", async () => {
     fake.results = [[]];
     show(page());
-    await new Promise((r) => setTimeout(r, 20));
+    await settled("guestbook");
     expect(screen.queryByRole("tab", { name: "Guestbook" })).toBeNull();
     cleanup();
     side.guestbook = { notes: [], canWrite: false, canRemove: false };
     fake.results = [[]];
     show(page());
     expect(await screen.findByRole("tab", { name: "Guestbook" })).toBeTruthy();
+  });
+
+  it("keeps the Guestbook tab when its read fails, so its error and Retry show", async () => {
+    side.guestbook = new Error("down");
+    fake.results = [[]];
+    show(page());
+    expect(await screen.findByRole("tab", { name: "Guestbook" })).toBeTruthy();
+    expect(await screen.findByText("We couldn’t load the Guestbook.")).toBeTruthy();
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(side.read.guestbook).toBeLessThan(5);
   });
 
   it("its 404 sends Sign in back to this page", () => {
