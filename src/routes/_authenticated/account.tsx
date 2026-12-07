@@ -178,7 +178,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
     <main id="main" tabIndex={-1} className="air-sec outline-none">
       {children}
       <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} applied={applied} />
-      {approved && !profile.directory_visible && <YoureIn userId={userId} />}
+      {approved && !profile.directory_visible && <YoureIn userId={userId} profile={profile} avatar={avatar} />}
       <div className="air-grid">
         {/* Visibility first: turning it on is the step that makes her findable. */}
         <VisibilityCard editor={editor} profile={profile} />
