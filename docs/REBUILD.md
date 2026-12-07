@@ -20,6 +20,7 @@ These live outside the repository. Without each one, the step that needs it can'
 | The R2 token for `twc-natasa-backups` (or a new one: README "Backup" → Install, step 3) | `/etc/twc-natasa/offsite.env` | fetching the backup (step 7), the nightly backup |
 | The app's server env: `APP_URL`, `DATA_DIR`, `BETTER_AUTH_SECRET`, `CF_EMAIL_*`, `EMAIL_FROM`, `HOST`, `PORT`, `NODE_ENV`, `SITE_PIN`, `ADMIN_ALERT_TO`, `CAL_*`, `GOOGLE_*`, `BEEHIIV_*`, `EVE_SHARED_SECRET` | `/etc/twc-natasa/app.env` | the app, the alerts |
 | Eve's env: `EVE_SHARED_SECRET`, `ANTHROPIC_API_KEY` | `/etc/twc-natasa/eve.env` | Eve |
+| The outside monitor's heartbeat URLs, if it has them (optional: without the file nothing pings) | `/etc/twc-natasa/heartbeats.env` | the deploy's and the backup's heartbeats (README "Alerts") |
 | Cal's secrets | `/opt/cal/.env`, `/opt/cal/.api-key`, `/opt/cal/.owner-login` | Cal |
 | Cal's images, built by the fork's `twc-vps-images.yml` workflow | loaded into Docker | Cal (step 6) |
 | Cloudflare (DNS for `thewomenscollective.club`, R2) and GitHub (this repository) | the owner's accounts | steps 7 and 12 |
@@ -86,6 +87,7 @@ one empty with its owner and mode first, so it is never readable by anyone else,
 | `/etc/twc-natasa/eve.env` | `root:twc-eve`, 640 |
 | `/etc/twc-natasa/offsite.env` (shape: `deploy/twc-natasa/offsite.env.example`) | `root:root`, 600 |
 | `/etc/twc-natasa/backup.key` | `root:root`, 600 |
+| `/etc/twc-natasa/heartbeats.env` (shape: `deploy/twc-natasa/heartbeats.env.example`) | `root:root`, 600 |
 | `/opt/cal/.env` | `root:root`, 600 |
 | `/opt/cal/.api-key` | `root:root`, 600 |
 | `/opt/cal/.owner-login` | `root:root`, 600 |
