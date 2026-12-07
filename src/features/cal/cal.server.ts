@@ -9,6 +9,7 @@ import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/se
 import { notifyAdmins, oneLine } from "@/server/notify";
 import { logAudit } from "@/server/audit-log";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { paymentsEnabled } from "@/server/stripe.server";
 import { extendGuestInvitations, extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
@@ -280,6 +281,16 @@ export type RawEvent = CalEvent & { hidden?: boolean; showAttendees?: boolean; [
  * asked), a location that isn't a physical place leaves as "Online" (`publicLocation`); a guest gets the link only by
  * email, with her Going or Maybe (`confirmGuest`, task E-15b), and on her own link's page.
  */
+/**
+ * Tickets are on sale on a page only while card payments are on, and never on an event whose RSVPs are on Partiful or
+ * Luma (Get tickets would refuse it, RSVP_ELSEWHERE); until then an online event reads "Tickets open soon".
+ */
+function onSaleHere(access: EventAccess | undefined, rsvp: OutsideRsvp | null): EventAccess | null {
+  if (!access?.online || (paymentsEnabled() && !rsvp)) return access ?? null;
+  const { online: _, ...rest } = access;
+  return rest;
+}
+
 export function toPublicEvent(e: RawEvent, business?: string | null, rsvp: OutsideRsvp | null = null, insider = false, kept?: KeptPlace, access?: EventAccess): CalEvent {
   const ours = rsvp === null;
   const place = eventPlace(e, kept);
@@ -290,7 +301,7 @@ export function toPublicEvent(e: RawEvent, business?: string | null, rsvp: Outsi
     capacity: ours ? e.capacity ?? null : null, status: e.status, host: { name: e.host?.name ?? null, username: e.host?.username ?? null },
     goingCount: ours ? e.goingCount ?? 0 : 0, maybeCount: ours ? e.maybeCount ?? 0 : 0, spotsLeft: ours ? e.spotsLeft ?? null : null,
     attendees: !ours || e.showAttendees === false ? [] : (e.attendees ?? []).map((name) => String(name).trim().split(/\s+/)[0]).filter(Boolean),
-    rsvp, access: access ?? null,
+    rsvp, access: onSaleHere(access, rsvp),
   };
 }
 
@@ -325,6 +336,8 @@ const toAdminEvent = (db: DB, business?: string | null) => {
   const access = eventAccess(db);
   return (e: RawEvent): AdminCalEvent => ({
     ...toPublicEvent(e, business, null, true, places.get(e.uid), access.get(e.uid)),
+    // The editor shows what is stored, sales switched on or not.
+    access: access.get(e.uid) ?? null,
     // An event saved before E-9 keeps Cal's text as it is, so a save that leaves the place alone writes it back unchanged.
     ...(places.has(e.uid) ? { placeKept: true } : { location: e.location?.trim() || null, placeKept: false }),
     rsvp: outside.get(e.uid) ?? null,

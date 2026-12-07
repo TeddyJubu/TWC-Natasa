@@ -31,6 +31,8 @@ import { adminRegistered2026Query, adminStandingsQuery, type BillingStanding } f
 import { COHORTS, PLANS as BILLING_PLANS, type Cohort, type PlanKey } from "@/features/billing/plans";
 import { formatPrice } from "@/features/billing/price";
 import { useSetMemberTier } from "@/features/lexicon/queries";
+import { useSetAwardedBadge } from "@/features/badges/queries";
+import { AWARDED, BADGES, type AwardedBadge } from "@/features/badges/rules";
 import { ArticleLimitLift } from "@/features/articles/ArticleLimitLift";
 import { TIERS, type Tier } from "@/features/lexicon/prompts";
 import { decisionText, resendText, type Decision } from "./decision";
@@ -967,7 +969,33 @@ function MemberTier({ member, name }: { member: AdminMember; name: string }) {
       </div>
       {save.isSuccess && <p role="status" className={meta}>Saved</p>}
       <MutationError mutation={save} />
+      <AwardedBadges id={member.id} name={name} awarded={member.awarded ?? []} />
     </div>
+  );
+}
+
+/**
+ * The badges an admin awards (Lexicon §7, SYE-87): Collaborator, Host and Wellness Champion, whose facts the app doesn't
+ * record. Each tick is saved and logged on its own.
+ */
+function AwardedBadges({ id, name, awarded }: { id: string; name: string; awarded: readonly AwardedBadge[] }) {
+  const save = useSetAwardedBadge();
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className={meta}>Badges awarded to {name}</legend>
+      <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+        {AWARDED.map((badge) => (
+          <label key={badge} className="flex items-center gap-2" title={BADGES[badge].rule}>
+            <input
+              type="checkbox" checked={awarded.includes(badge)} disabled={save.isPending}
+              onChange={(e) => { save.reset(); save.mutate({ id, badge, awarded: e.currentTarget.checked }); }}
+            />
+            {BADGES[badge].label}
+          </label>
+        ))}
+      </div>
+      <MutationError mutation={save} />
+    </fieldset>
   );
 }
 

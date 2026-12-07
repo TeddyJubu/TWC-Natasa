@@ -50,7 +50,7 @@ const cleanName = (value: unknown) => (typeof value === "string" ? oneLine(value
  * still in someone's checkout counted against Cal's spots, then the ticket row, then Stripe (keyed by the ticket, so a
  * retried call makes one session). A visitor gives her name and address; a signed-in buyer buys as herself.
  */
-export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown, input: unknown, env: Env = process.env, now = Date.now()): Promise<{ url: string; ticket: string }> {
+export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown, input: unknown, env: Env = process.env, now = Date.now(), mayHold: () => boolean = () => true): Promise<{ url: string; ticket: string }> {
   if (!paymentsEnabled(env)) throw new HttpError("Not found", 404);
   if (!stripeConfig(env)) throw refused("Payments aren't set up.", 503, "UNAVAILABLE");
   const event = await ticketEvent(db, eventId, actor);
@@ -88,6 +88,8 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
       throw event.spotsLeft <= 0 ? refused("This event is full.", 409, "EVENT_FULL")
         : refused("The last seats are in other people's checkout just now. Please try again in half an hour.", 409, "IN_CHECKOUT");
     }
+    // A new ticket holds a seat: the caller's per-client cap counts only these, never a page given back (SYE-93).
+    if (!mayHold()) throw new HttpError("Too many tries from here. Please try again later.", 429);
     const id = randomUUID();
     db.prepare("insert into event_tickets (id, purpose, subject, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at) values (?, 'ticket', ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)")
       .run(id, event.uid, event.uid, actor?.id ?? null, email, name, price.kind, price.cents, now, now + CHECKOUT_MS);
@@ -104,12 +106,14 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
 }
 
 /** What the return page may know about a ticket: its state, by its unguessable id, and nothing else. */
-export function ticketStatus(db: DB, id: unknown): "confirming" | "confirmed" | "refunded" | "unknown" {
+export function ticketStatus(db: DB, id: unknown): "confirming" | "confirmed" | "refunding" | "refunded" | "unknown" {
   if (typeof id !== "string" || !/^[\w-]{16,64}$/.test(id)) return "unknown";
   const row = db.prepare("select status from event_tickets where id = ?").get(id) as { status: TicketStatus } | undefined;
   if (!row || row.status === "expired") return "unknown";
   if (row.status === "seated") return "confirmed";
-  if (row.status === "refunding" || row.status === "refunded" || row.status === "refund_failed") return "refunded";
+  // A refund still owed (asked for, pending at Stripe, or left to the admins) is never told as done.
+  if (row.status === "refunding" || row.status === "refund_failed") return "refunding";
+  if (row.status === "refunded") return "refunded";
   return "confirming";
 }
 

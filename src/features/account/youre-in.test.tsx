@@ -32,7 +32,7 @@ const profile: Profile = {
   created_at: "", updated_at: "",
 };
 const ownWith = (answers: Partial<Record<PromptId, AnswerValue>> = {}, lit = 0): OwnLexicon => ({
-  answers, visibility: { story: "members", business: "everyone", looking: "members", favorites: "members", fun: "members", month: "members" },
+  answers, visibility: { story: "members", business: "everyone", looking: "members", favorites: "members", fun: "members", month: "members", articles: "everyone" },
   cardPrompts: [], currently: "", tier: "member", founding: false, ambassador: false,
   star: { points: { cover: lit >= 1, story: lit >= 2, business: lit >= 3, favorites: lit >= 4, looking: lit >= 5 }, lit, full: lit === 5 },
 });

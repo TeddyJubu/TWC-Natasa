@@ -168,7 +168,8 @@ Beehiiv with its retries; an opt-in that fails six times is `failed` on its row 
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
 | `bun run start` | Production server (`node server.mjs`) on `HOST:PORT` |
 | `bun run test:built` | The built-server suite (`test-built/`): starts `node server.mjs` over `dist/` on a scratch `DATA_DIR` and checks it over HTTP. Needs `bun run build` first |
-| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`) and the member flows (`e2e/member-flows.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
+| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`), the member flows (`e2e/member-flows.spec.ts`) and the admin flows (`e2e/admin-flows.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
+| `bun run test:slow` | The same Vitest suite on a slow server: every faked server function answers 60 ms late (`TWC_SLOW_FNS`, `src/test/fake-fns.ts`), so a test that passes only by timing fails. CI runs it in a job of its own |
 | `bun run check` | typecheck + lint + test + build + test:built + test:browser (CI runs the same) |
 
 ## Database
@@ -1316,6 +1317,10 @@ typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`
 `src/features/eve/genui/spec.test.ts`; after a component change, `WRITE_EVE_SPEC=1 bunx vitest run
 src/features/eve/genui/spec.test.ts` rewrites it.
 A third job,
+"tests on a slow server", runs `bun run test:slow` beside the required job (SYE-92): the unit suite with every faked
+server function answering 60 ms late, so a test that only passes when the answer beats a fixed sleep or a synchronous
+read fails on the pull request instead of at the server's deploy gate, whose test run is slow on CPUs it shares with
+the live app. A fourth job,
 "dependency audit", writes `bun audit` for the app and for `eve/` into the run's summary; it is a report: what it
 finds never fails the run, and it is not a required check. The app's report leaves out the advisories recorded as not
 reaching the server (SYE-40), so any advisory it shows is one not yet triaged; Eve's report leaves out nothing. The
@@ -1355,3 +1360,12 @@ removed; an article written, published and read on her profile and in the feed; 
 answers and another member sees; the guest tier's locked directory and composer; and a visitor's 404 on a member's page
 that signs her in and back to it. Each waits on what the page reads or says, never on time, and the whole file takes
 under a minute. An admin's second factor and a member's tier are set in the database, as their own steps would.
+
+The admin flows (`e2e/admin-flows.spec.ts`, SYE-91) run in the same step on the same world, with the stand-in Cal
+keeping the events an admin creates and changes for the run: a member sets up two-step sign-in and signs in with a code;
+an application approved and given a tier, another declined through the email dialog and the decline undone; a contact
+message read and archived in the Inbox; a member's neighborhood and tier changed in People, a review link made and the
+members' CSV downloaded; an event created and its "Who it's for" set to members, guests and ticketed with both prices
+and paid at the door, each shown on its public page; a form created, opened, answered by a visitor and its answer seen
+and downloaded; a Monday Highlights pick; and the Activity rows those writes leave. Each waits on a role, a status or
+the address, never on time.

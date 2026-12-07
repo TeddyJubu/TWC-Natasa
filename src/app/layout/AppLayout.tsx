@@ -129,10 +129,15 @@ function BareNav() {
   );
 }
 
+const noSubscribe = () => () => {};
+
 /** The full nav. Bare pages never mount it, so they never ask who is looking (the PIN leaves that function shut). */
 function SiteNav() {
-  // Known only in the browser: the server's HTML and first paint are the signed-out nav, so hydration always matches.
-  const viewer = useQuery({ ...viewerQuery, staleTime: 60_000 }).data;
+  // Known only in the browser: the server's HTML and first paint are the signed-out nav, so hydration always matches,
+  // even on a page whose loader already put the viewer in the server's query cache (an event page, SYE-95).
+  const hydrated = React.useSyncExternalStore(noSubscribe, () => true, () => false);
+  const query = useQuery({ ...viewerQuery, staleTime: 60_000 }).data;
+  const viewer = hydrated ? query : undefined;
   const signedIn = viewer?.signedIn === true;
   const member = viewer?.member === true || viewer?.admin === true;
   const ref = React.useRef<HTMLElement>(null);
