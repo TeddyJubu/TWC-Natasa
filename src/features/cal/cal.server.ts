@@ -1247,7 +1247,7 @@ const fieldsOf = (t: RawEventType): BookingField[] =>
     placeholder: f.placeholder ?? null, options: (f.options ?? []).map(optionValue).filter(Boolean),
   }));
 
-/** Built field by field: no price or currency leaves (headshot cost is undecided, so no page may name one). */
+/** Built field by field: no price or currency leaves (a price on a page comes from plans.ts, never from Cal). */
 export function toPublicEventType(t: RawEventType): PublicEventType {
   const seatsPerSlot = seatsOf(t);
   return {

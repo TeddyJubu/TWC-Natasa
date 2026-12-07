@@ -36,18 +36,17 @@ reaches the admins only once Stripe says the payment succeeded. An admin can ref
 
 ## Built on the one-off machinery, not a second copy
 
-The headshot is the same shape as a ticket: one fixed amount, paid once, confirmed by the webhook, refundable. It is
-built on T2's code. The cut proposed to TWCN-10 through the Captain:
+The headshot is the same shape as a ticket: one fixed amount, paid once, confirmed by the webhook, refundable. Captain's
+ruling (2026-12-07): T2 merges as designed (migration 0057), and this slice then generalises it in its own PR:
 
-- **One table for one-off payments** (T2's `event_tickets` generalised, or a `one_off_payments` beside it). The row
-  holds `purpose` (`ticket | headshot`), `subject` (the event uid, or the member's id for a headshot), `user_id`,
-  `email` and `name`, `cents` and `currency`, the Stripe ids (unique), `status`, the queue columns,
-  `refund_reason`, a `context` JSON of what the purpose needs once paid (a headshot's date, time and notes; nothing
-  personal beyond them), and the times. A ticket's own columns (`kind`, the seat) stay a ticket's.
-- **One module** (`src/features/one-off/`): `openCheckout(db, purpose, …)`, the webhook's `applyOneOffEvent`, the
-  worker's lease and backoff, and `refundOneOff(db, id, reason)`. Each purpose registers a handler with `fulfil` (a
-  ticket writes its Cal RSVP; a headshot writes its booking) and `onRefunded`.
-- If T2 lands with a tickets-only table, the headshot adds `purpose` to it instead of a second table and queue.
+- **The same table.** `event_tickets` gains `purpose` (`ticket | headshot`, default `ticket`), `subject` (the event
+  uid for a ticket, the member's id for a headshot) and `context` (a small JSON of what the purpose needs once paid: a
+  headshot's date, time and notes). These are plain column adds. There is no second table and no second queue.
+- **One module, `src/features/one-off/`**, takes the shared parts out of tickets: opening the payment-mode Checkout, the
+  webhook's one registration line (`applyOneOffEvent`), the worker's lease and backoff, and the refund by payment intent.
+  Each purpose registers `fulfil` (a ticket writes its Cal RSVP; a headshot writes its booking) and `onRefunded`.
+  Ticket rules (capacity, one ticket per address per event, the member or guest price) stay in `src/features/tickets/`.
+- TWCN-10's T3/T4 are written to survive that move.
 
 ## The headshot's rules
 
