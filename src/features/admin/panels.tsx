@@ -670,7 +670,7 @@ function RemoveApplication({ id, name, claimable, busy }: { id: string; name: st
   return (
     <div className="flex flex-col items-start gap-2">
       <button type="button" className={dangerButton} disabled={busy || remove.isPending} aria-label={`Remove ${name}’s application`}
-        onClick={() => void askConfirm(`Remove ${name}’s application for good? Its answers, notes and logged actions are deleted; her account and membership don’t change.${lose} This can’t be undone.`, "Remove application", true)
+        onClick={() => void askConfirm(`Remove ${name}’s application for good? Its answers, notes, logged actions and decision email history are deleted, and a decision email still waiting to be sent is cancelled; her account and membership don’t change.${lose} This can’t be undone.`, "Remove application", true)
           .then((yes) => { if (yes) remove.mutate(id); })}>
         Remove application
       </button>
