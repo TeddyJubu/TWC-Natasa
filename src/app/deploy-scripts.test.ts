@@ -1722,12 +1722,12 @@ describe("twc-natasa-cal-images", { timeout: 30_000 }, () => {
     const env = setup();
     inR2(30, "cal-old.ids.age", "cal-old.tar.zst.age", "cal-half.tar.zst.age");
     inR2(10, "cal-v1.tar.x.ids.age", "cal-v1.tar.x.tar.zst.age");
-    inR2(5, "cal-orphan.ids.age");
+    inR2(5, "cal-orphan.ids.age", "cal-v1.tar.x.tar.gz.age");
     const r = run("twc-natasa-cal-images", [], env);
     expect(r.status, r.out).toBe(0);
     expect(readdirSync(remote()).sort()).toEqual([`cal-${TAG}.ids.age`, `cal-${TAG}.tar.zst.age`, "cal-v1.tar.x.ids.age", "cal-v1.tar.x.tar.zst.age"]);
     const gone = deletes();
-    expect(gone.sort()).toEqual(["cal-half.tar.zst.age", "cal-old.ids.age", "cal-old.tar.zst.age", "cal-orphan.ids.age"]);
+    expect(gone.sort()).toEqual(["cal-half.tar.zst.age", "cal-old.ids.age", "cal-old.tar.zst.age", "cal-orphan.ids.age", "cal-v1.tar.x.tar.gz.age"]);
     expect(deletes().indexOf("cal-old.ids.age")).toBeLessThan(deletes().indexOf("cal-old.tar.zst.age"));
     expect(r.out).toContain(`removed cal-old.ids.age (kept: ${TAG} and v1.tar.x)`);
   });

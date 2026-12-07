@@ -148,9 +148,9 @@ else
   files=$(listing)
 fi
 
-# Kept: the current tag's and the newest other whole archive's files, by exact name. Everything else goes, ids first.
+# Kept: the current tag's and the newest other whole archive's ids and the one archive whole() names, by exact name. Everything else goes, ids first.
 keep=$(newest_whole "$tag")
-kept=$(for t in "$tag" ${keep:+"$keep"}; do printf '%s\n' "cal-$t.ids.age" "cal-$t.tar.zst.age" "cal-$t.tar.gz.age"; done)
+kept=$(for t in "$tag" ${keep:+"$keep"}; do printf '%s\n' "cal-$t.ids.age" "$(whole "$t")"; done)
 while IFS= read -r f; do
   [[ -z $f ]] && continue
   if grep -qxF -- "$f" <<< "$kept"; then continue; fi
