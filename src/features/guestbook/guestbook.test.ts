@@ -37,18 +37,26 @@ describe("guestbook", () => {
     }
   });
 
-  it("shows approved notes newest first, with the writer's page only while she is listed, and drops a writer no longer approved", () => {
+  it("shows approved notes newest first; an unlisted writer's only to the page's owner and admins; drops a writer no longer approved", () => {
     const [o, a, b, r] = [member(1, "Olive"), member(2, "Ada"), member(3, "Bea"), member(4, "Reader")];
+    const admin = member(5, "Admin");
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(admin);
     for (const w of [a, b]) writeGuestbookNote(as(w), { slug: slug(o), body: `From ${w === a ? "Ada" : "Bea"}` });
     db.prepare("update guestbook_notes set created_at = '2026-01-01T00:00:00.000Z' where writer_id = ?").run(a);
     for (const n of ownGuestbook(as(o)).pending) decideGuestbookNote(as(o), { id: n.id, decision: "approve" });
     db.prepare("update profiles set directory_visible = 0 where id = ?").run(b);
     const shown = guestbook(as(r), slug(o))!.notes;
-    expect(shown.map((n) => n.body)).toEqual(["From Bea", "From Ada"]);
-    expect(shown[0].writer).toEqual({ name: "Bea" });
-    expect(shown[1].writer.slug).toBe(slug(a).replace(/^m-/, "ada-"));
+    expect(shown.map((n) => n.body)).toEqual(["From Ada"]);
+    expect(shown[0].writer.slug).toBe(slug(a).replace(/^m-/, "ada-"));
+    for (const who of [o, admin]) {
+      const all = guestbook(as(who), slug(o))!.notes;
+      expect(all.map((n) => n.body)).toEqual(["From Bea", "From Ada"]);
+      expect(all[0].writer).toEqual({ name: "Bea" });
+    }
+    expect(guestbook(as(b), slug(o))).toMatchObject({ notes: [{ body: "From Ada" }], mine: { body: "From Bea", shown: true } });
     db.prepare("update profiles set status = 'declined' where id = ?").run(a);
-    expect(guestbook(as(r), slug(o))!.notes.map((n) => n.body)).toEqual(["From Bea"]);
+    expect(guestbook(as(r), slug(o))!.notes).toEqual([]);
+    expect(guestbook(as(o), slug(o))!.notes.map((n) => n.body)).toEqual(["From Bea"]);
   });
 
   it("reads a constellation-only Guestbook only for members of her constellation", () => {

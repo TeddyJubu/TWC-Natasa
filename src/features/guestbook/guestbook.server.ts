@@ -56,16 +56,18 @@ function note(r: NoteRow): GuestbookNote {
 
 /**
  * A profile's Guestbook tab, or null when the reader may not see it (not a member or admin, not a listed member's
- * page, a guest-tier profile, or the tab's visibility). Shown: approved notes whose writer is still an approved member.
+ * page, a guest-tier profile, or the tab's visibility). Shown: approved notes whose writer is still an approved member,
+ * and, to anyone but the page's owner and admins, only while the writer is listed in the directory: an unlisted member's
+ * name and words reach nobody else (her own note she sees as `mine`).
  */
 export function guestbook({ db, actor }: Ctx, slug: unknown): GuestbookView | null {
   const reader = readerOf(db, actor);
   if (!reader) return null;
   const owner = ownerBySlug(db, reader, slug);
   if (!owner || !readable(reader, owner)) return null;
-  const notes = (db.prepare(`${NOTES} where n.owner_id = ? and n.status = 'approved' and p.status = 'approved' order by n.created_at desc, n.id desc`)
-    .all(owner.id) as NoteRow[]).map(note);
   const own = owner.id === reader.id;
+  const notes = (db.prepare(`${NOTES} where n.owner_id = ? and n.status = 'approved' and p.status = 'approved' order by n.created_at desc, n.id desc`)
+    .all(owner.id) as NoteRow[]).filter((r) => r.listed || own || reader.admin).map(note);
   const mineRow = own ? undefined : db.prepare("select id, body, status from guestbook_notes where owner_id = ? and writer_id = ?")
     .get(owner.id, reader.id) as { id: number; body: string; status: string } | undefined;
   const writer = !own && isMember(db, reader.id) && may(db, actor, "guestbook");
