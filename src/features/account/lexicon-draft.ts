@@ -14,6 +14,7 @@ export function filled(v: AnswerValue | undefined): boolean {
     case "line": case "story": case "promotion": return !!v.text.trim();
     case "list": return v.items.some((i) => i.trim());
     case "choice": return true;
+    case "link": return !!v.url.trim();
   }
 }
 
