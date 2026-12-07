@@ -1,6 +1,6 @@
 // Server-only: the Lexicon's badges (§7, task SYE-64). Read under the directory's rule (lexicon.server.ts): only approved
 // members and admins read anyone's badges, and only for listed members (approved, directory switch on), plus the reader
-// herself. The one badge an admin sets with its own table, Star of the Month (migration 0046), goes through
+// herself. The one badge an admin sets with its own table, Star of the Month (migration 0049), goes through
 // requireAdmin and is logged in audit_log with the change, in one transaction.
 import type { Ctx } from "@/server/context.server";
 import { tx } from "@/server/db";
@@ -21,7 +21,7 @@ export function memberBadges({ db, actor }: Ctx, at: Date = new Date()): BadgesB
   return Object.fromEntries(rows.map((r) => [`catalogue-${r.catalogue_number}`, badgesFor({ founding: r.founding === 1, ambassador: r.ambassador === 1, starOfTheMonth: r.id === star })]));
 }
 
-/** Admins: the stars named for the last 12 months and any month ahead, newest first. */
+/** Admins: up to the 24 latest stars named, newest first (a month ahead sorts first). */
 export function starsOfTheMonth({ db, actor }: Ctx): StarOfTheMonth[] {
   requireAdmin(db, actor);
   return (db.prepare(`select s.month, s.user_id as id, p.full_name as name, p.catalogue_number as catalogueNumber

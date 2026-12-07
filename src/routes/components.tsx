@@ -91,7 +91,7 @@ const sections: { name: string; render: () => React.ReactNode }[] = [
   { name: "Stagger", render: () => <Specimen label="children reveal in sequence"><K.Stagger className="grid w-full gap-3 sm:grid-cols-3">{["Meet", "Learn", "Grow"].map((label) => <div key={label} className="rounded-card bg-surface p-6 font-display text-2xl">{label}</div>)}</K.Stagger></Specimen> },
   { name: "Application form", render: () => <Specimen label="Complete membership application · conditional questions · submitting switched off" className="[&>div:first-child]:p-0"><SpecimenApplication /></Specimen> },
   { name: "Profile share", render: () => <Specimen label="ProfileShare · link, QR code (SVG/PNG), members-only note · a demo member"><ProfileShare name="Rosa Diaz" catalogueNumber={12} slug="rosa-diaz-12" /><ProfileShare name="Ana Novak" slug="ana-novak-3" /></Specimen> },
-  { name: "Badge stickers", render: () => <Specimen label='BadgeStickers · badges={["founding","ambassador","star_of_the_month"]} · max={3} · max={1} · on a card corner'>
+  { name: "Badge stickers", render: () => <Specimen label='BadgeStickers · on a card corner: all three (default max={3}) · max={1} · and as an inline list'>
     <div className="relative h-44 w-40 bg-white shadow-[0_1px_3px_rgb(21_20_20/0.18)]"><BadgeStickers badges={["founding", "ambassador", "star_of_the_month"]} className="absolute top-2.5 -right-2" /></div>
     <div className="relative h-44 w-40 bg-white shadow-[0_1px_3px_rgb(21_20_20/0.18)]"><BadgeStickers badges={["ambassador", "star_of_the_month"]} max={1} className="absolute top-2.5 -right-2" /></div>
     <BadgeStickers badges={["founding", "ambassador", "star_of_the_month"]} className="items-start" />

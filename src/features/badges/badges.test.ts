@@ -1,5 +1,5 @@
 // The Lexicon's badges (§7, task SYE-64) on a real database: which facts earn which badge, who may read them, and the
-// one badge an admin names with its own table (Star of the Month, migration 0046), logged in audit_log.
+// one badge an admin names with its own table (Star of the Month, migration 0049), logged in audit_log.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
@@ -63,7 +63,7 @@ describe("reading badges", () => {
     expect(memberBadges(as(ANA), new Date("2026-11-20T15:00:00Z"))[key(ANA)]).toEqual(["founding", "star_of_the_month"]);
     // Cora's switch is off: others don't get her badges, she gets her own.
     run("update profiles set founding = 1 where id = ?", CORA);
-    expect(seen[key(CORA)]).toBeUndefined();
+    expect(memberBadges(as(ANA), DEC)[key(CORA)]).toBeUndefined();
     expect(memberBadges(as(CORA), DEC)[key(CORA)]).toEqual(["founding"]);
   });
   it("gives nothing to an account that may not read members, and refuses a signed-out caller", () => {

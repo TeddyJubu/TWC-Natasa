@@ -7,13 +7,16 @@ import { BadgeStickers } from "./BadgeStickers";
 afterEach(cleanup);
 
 describe("BadgeStickers", () => {
-  it("is a labelled list of washi stickers, in the order given, with each rule as its tooltip", () => {
+  it("is a labelled list of washi stickers, in the order given", () => {
     render(<BadgeStickers badges={["founding", "ambassador", "star_of_the_month"]} />);
     const items = within(screen.getByRole("list", { name: "Badges" })).getAllByRole("listitem");
     expect(items.map((li) => li.textContent)).toEqual(["Founding Member", "Ambassador", "Star of the Month"]);
-    expect(items[0].getAttribute("title")).toBe("An admin marks her as one of the founding cohort.");
+    for (const li of items) expect(li.hasAttribute("title")).toBe(false);
     expect(items.map((li) => li.className.match(/bg-sb-(butter|blush|ev-mint)/)?.[1])).toEqual(["butter", "blush", "ev-mint"]);
     for (const li of items) expect(li.className).toContain("text-sb-ink");
+    cleanup();
+    render(<BadgeStickers badges={["star_of_the_month", "founding"]} />);
+    expect(within(screen.getByRole("list", { name: "Badges" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Star of the Month", "Founding Member"]);
   });
   it("shows at most `max`, and nothing at all for none", () => {
     render(<BadgeStickers badges={["founding", "ambassador", "star_of_the_month"]} max={2} className="absolute" />);

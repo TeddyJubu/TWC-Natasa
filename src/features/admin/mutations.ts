@@ -23,9 +23,9 @@ export type Review =
   /** An application only: "Close as duplicate", or Reopen. Not a decision; nothing is sent. */
   | { id: string; closed: boolean };
 export type BookingReview = { id: string; status: "confirmed" | "declined" };
-/** Refreshes `keys` and the sidebar's counts, which any admin write may move. */
+/** Refreshes `keys`, the sidebar's counts and the badges (an approval or a status change moves both). */
 const invalidate = (qc: QueryClient, keys: QueryKey[]) =>
-  Promise.all([...keys, adminCountsQuery.queryKey].map((queryKey) => qc.invalidateQueries({ queryKey })));
+  Promise.all([...keys, adminCountsQuery.queryKey, ["badges"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
 
 /**
  * One decision, by the command that makes it: approving is "approve and welcome" (one server command, audit A-12);

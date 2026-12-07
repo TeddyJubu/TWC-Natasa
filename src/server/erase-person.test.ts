@@ -7,6 +7,7 @@ import { openDb, type DB } from "./db";
 import { erasePerson } from "./erase-person";
 import { runOutbox } from "./outbox";
 
+let starMonths = 0;
 /** Tables erasePerson empties of her: each is seeded with a row of hers below, and none is left after. */
 const ERASED = [
   "user", "account", "session", "verification", "twoFactor", "user_roles", "profiles", "calendar_feeds",
@@ -14,7 +15,7 @@ const ERASED = [
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
-  "subscriptions", "billing_jobs", "weekly_answers",
+  "subscriptions", "billing_jobs", "weekly_answers", "star_of_the_month",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -100,6 +101,7 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into subscriptions (user_id, job_id, stripe_subscription_id, stripe_customer_id, plan, status, created_at, updated_at) values (?, ?, ?, ?, 'member_yearly', 'active', 0, 0)`, id, job, `sub_${id}`, `cus_${id}`);
   run(`insert into weekly_questions (week, question) values ('2026-12-07', 'Best bagel?') on conflict do nothing`);
   run(`insert into weekly_answers (week, user_id, answer) values ('2026-12-07', ?, 'Sesame')`, id);
+  run(`insert into star_of_the_month (month, user_id) values (?, ?)`, `2026-${String(++starMonths).padStart(2, "0")}`, id);
   return marks;
 }
 

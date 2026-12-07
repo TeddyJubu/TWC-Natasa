@@ -9,6 +9,8 @@ export const memberBadgesQuery = queryOptions({
   queryKey: ["badges"],
   queryFn: (): Promise<BadgesByCard> => memberBadgesFn(),
   staleTime: 60_000,
+  // Star of the Month turns over at midnight in New York: a page left open asks again, so it never keeps last month's.
+  refetchInterval: 15 * 60_000,
 });
 
 export const starsOfTheMonthQuery = queryOptions({
