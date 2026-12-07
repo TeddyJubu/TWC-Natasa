@@ -21,9 +21,10 @@ import {
 } from "./queries";
 import {
   LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useRemoveMessage, useCreateNeighborhood, useDeleteNote,
-  useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
+  useDownloadCsv, useEditLoggedAction, useRemoveApplication, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
+import { useRemoveImportedMember } from "./mutations";
 import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
 import { useWaiting } from "./waiting";
@@ -663,7 +664,24 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
           )}
         </Decisions>
       )}
+      <RemoveApplication id={app.id} name={app.full_name} claimable={app.status === "approved" && !app.user_id} busy={decisions.pending} />
     </Item>
+  );
+}
+
+/** `busy`: a decision on this card is in flight, so removal waits for it. */
+function RemoveApplication({ id, name, claimable, busy }: { id: string; name: string; claimable: boolean; busy: boolean }) {
+  const remove = useRemoveApplication();
+  const lose = claimable ? " It is approved and not yet claimed, so signing up with its address will no longer let her in." : "";
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <button type="button" className={dangerButton} disabled={busy || remove.isPending} aria-label={`Remove ${name}’s application`}
+        onClick={() => void askConfirm(`Remove ${name}’s application for good? Its answers, notes, logged actions and decision email history are deleted, and a decision email still waiting to be sent is cancelled; her account and membership don’t change.${lose} This can’t be undone.`, "Remove application", true)
+          .then((yes) => { if (yes) remove.mutate(id); })}>
+        Remove application
+      </button>
+      <MutationError mutation={remove} />
+    </div>
   );
 }
 
@@ -786,8 +804,28 @@ function ImportedRow({ member }: { member: ImportedMember }) {
       <td className={cell}>No</td>
       <td className={cn(cell, "twc-index whitespace-nowrap")}>—</td>
       <td className={cn(cell, "break-all")}>{member.email}</td>
-      <td className={cn(cell, meta)}>Approved automatically when they sign up with this email.</td>
+      <td className={cell}>
+        <p className={meta}>Approved automatically when they sign up with this email.</p>
+        <RemoveImported id={member.id} name={member.full_name || "Unnamed member"} />
+      </td>
     </tr>
+  );
+}
+
+/** Removing an imported record nobody has claimed (audit A-28): confirmed, then it and its imported Spotlight answers go. */
+function RemoveImported({ id, name }: { id: string; name: string }) {
+  const remove = useRemoveImportedMember();
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      <div>
+        <button type="button" className={dangerButton} disabled={remove.isPending} aria-label={`Remove ${name}’s imported record`}
+          onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and the Spotlight answers and old-site applications imported with it are deleted, with any notes and logged actions on those applications, so signing up with this email is no longer decided by the import.`, "Remove record", true)
+            .then((yes) => { if (yes) remove.mutate(id); })}>
+          Remove
+        </button>
+      </div>
+      <MutationError mutation={remove} />
+    </div>
   );
 }
 

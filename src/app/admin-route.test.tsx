@@ -545,9 +545,32 @@ describe("/admin", () => {
       const row = within(all).getByRole("rowheader", { name: "Nell Ames" }).closest("tr")!;
       expect(within(row).getByText("Not signed up yet")).toBeTruthy();
       expect(within(row).getByText("nell@x.test")).toBeTruthy();
-      expect(within(row).queryByRole("button")).toBeNull();
+      expect(within(row).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Remove Nell Ames’s imported record"]);
       chooseValue(within(all).getByLabelText("Status"), "not_signed_up");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Nell Ames"]);
+    });
+
+    it("removes an imported record only once the admin confirms, and says why when it is refused (task M-9b)", async () => {
+      renderAdmin({ "imported-members": [{ id: "m-1", email: "nell@x.test", full_name: "Nell Ames", business: "Bakery", neighborhood: "Ridgewood", member_since: null }] });
+      const row = within(card("All members")).getByRole("rowheader", { name: "Nell Ames" }).closest("tr")!;
+      const button = within(row).getByRole("button", { name: "Remove Nell Ames’s imported record" });
+      confirm.mockReturnValueOnce(false);
+      fireEvent.click(button);
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      expect(confirm.mock.calls[0][0]).toMatch(/^Remove Nell Ames’s imported record for good\?/);
+      expect(fake.calls.some((c) => c[0] === "removeImportedMemberFn")).toBe(false);
+
+      fake.results = [new Error("This record belongs to an account now (she has signed up), so it isn’t removed here. Nothing was changed.")];
+      fireEvent.click(button);
+      await waitFor(() => expect(fake.calls.filter((c) => c[0] === "removeImportedMemberFn")).toEqual([["removeImportedMemberFn", { id: "m-1", confirm: true }]]));
+      expect((await within(row).findByRole("alert")).textContent).toMatch(/belongs to an account now/);
+
+      // Once it goes through, the lists are read again and the row is gone.
+      fake.results = [null, []];
+      fireEvent.click(button);
+      await waitFor(() => expect(within(card("All members")).queryByRole("rowheader", { name: "Nell Ames" })).toBeNull());
+      expect(fake.calls.filter((c) => c[0] === "removeImportedMemberFn")).toHaveLength(2);
+      expect(fake.calls.at(-1)?.[0]).not.toBe("removeImportedMemberFn");
     });
 
     it("a member's Details show her newest application with its origin, and save a corrected neighborhood", async () => {
