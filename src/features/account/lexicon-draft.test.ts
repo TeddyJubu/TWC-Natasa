@@ -4,7 +4,7 @@ import type { OwnLexicon } from "@/features/lexicon/prompts";
 
 const saved: Pick<OwnLexicon, "answers" | "visibility" | "cardPrompts" | "currently"> = {
   answers: { book: { kind: "title", title: "Middlemarch" }, spot: { kind: "name", name: "Café Grumpy" } },
-  visibility: { story: "members", business: "everyone", looking: "members", favorites: "members", fun: "members", month: "members" },
+  visibility: { story: "members", business: "everyone", looking: "members", favorites: "members", fun: "members", month: "members", articles: "everyone" },
   cardPrompts: ["book"],
   currently: "baking",
 };

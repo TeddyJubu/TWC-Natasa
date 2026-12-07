@@ -1,12 +1,12 @@
 // Server-only: "Introduce me" (Nataša's Lexicon spec §5.6, §11; task SYE-59). From another member's profile, a member
 // introduces her to a third member: one email, the same words to each of the two (each addressed to her alone, so
-// neither address reaches the other), through the outbox, and one referral row for the Connector badge to count.
+// neither address reaches the other; the profile links only for one whose tier reads profiles), through the outbox, and one referral row for the Connector badge to count.
 // Only approved members whose tier has "Introduce me" (and admins) introduce, only listed members are introduced, and
 // each introducer has her tier's daily allowance (src/server/entitlements.ts; admins none), counted in the database.
 import type { Ctx } from "@/server/context.server";
 import { tx } from "@/server/db";
 import { AccessError } from "@/server/guard";
-import { allowance, requireFeature } from "@/server/entitlements";
+import { allowance, readsDirectory, requireFeature } from "@/server/entitlements";
 import { LIMITS } from "@/features/membership/plans";
 import { appUrl } from "@/server/email";
 import { enqueueEmail } from "@/server/outbox";
@@ -37,8 +37,11 @@ const number = (v: unknown, what: string) => {
 
 const clip = (s: string, max: number) => [...s].length <= max ? s : `${[...s].slice(0, max - 1).join("")}…`;
 
-/** The email both get: names, the introducer's line, both profile links; never an address. */
-export function introductionEmail(by: string, a: Member, b: Member, note: string) {
+/**
+ * The email each of the two gets: names, the introducer's line, and both profile links when `withProfiles` (her tier
+ * reads the directory, so the links open for her; both are listed); never an address.
+ */
+export function introductionEmail(by: string, a: Member, b: Member, note: string, withProfiles = true) {
   const [na, nb] = [firstName(a.full_name), firstName(b.full_name)];
   const link = (m: Member) => `${appUrl()}/members/${memberSlug({ name: m.full_name, catalogueNumber: m.catalogue_number })}`;
   const who = oneLine(by) || "A member";
@@ -48,8 +51,10 @@ export function introductionEmail(by: string, a: Member, b: Member, note: string
       `Hi ${na} and ${nb},`,
       `${who}, a member of The Women's Collective, thinks you two should meet.`,
       ...(note ? [`“${note}”`] : []),
-      `${oneLine(a.full_name)}: ${link(a)}\n${oneLine(b.full_name)}: ${link(b)}`,
-      "We haven't shared your email addresses with each other. Say hi on each other's profile, or find each other at the next gathering.",
+      ...(withProfiles ? [`${oneLine(a.full_name)}: ${link(a)}\n${oneLine(b.full_name)}: ${link(b)}`] : []),
+      withProfiles
+        ? "We haven't shared your email addresses with each other. Say hi on each other's profile, or find each other at the next gathering."
+        : "We haven't shared your email addresses with each other. Find each other at the next gathering.",
       "The Women's Collective\n",
     ].join("\n\n"),
   };
@@ -86,8 +91,8 @@ export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: tru
     if (pair) throw new AccessError("They were introduced to each other recently.", 409);
     const row = c.db.prepare("insert into referrals (introducer_id, member_a_id, member_b_id, created_at) values (?, ?, ?, ?) returning id")
       .get(me.id, a.id, b.id, new Date(now).toISOString()) as { id: number };
-    const mail = introductionEmail(by, a, b, note);
-    for (const to of [a, b]) enqueueEmail(c.db, { to: to.email, ...mail, topic: `introduction:${row.id}` }, now);
+    // A profile link only for a recipient it opens for: a Guest-tier member reads no profiles, so hers carry none.
+    for (const to of [a, b]) enqueueEmail(c.db, { to: to.email, ...introductionEmail(by, a, b, note, readsDirectory(c.db, to)), topic: `introduction:${row.id}` }, now);
   });
   return { sent: true };
 }

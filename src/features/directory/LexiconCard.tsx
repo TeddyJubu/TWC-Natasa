@@ -98,11 +98,14 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
   const business = tierHas(card.tier, "goldRibbon");
   // The Guest tier's basic card (§8): the front only, with no Currently line and nothing to turn over.
   const basic = card.basic === true;
-  // A basic card has no back, so nothing (hover included) ever turns it.
-  const flipped = turned && !basic;
   const work = [card.role, card.business].filter(Boolean).join(" · ");
   const visitor = version === "visitor";
   const { answers, lookingFor, promotion } = card.back;
+  // A back with nothing on it (no answers she picked, no Looking for, no promotion) isn't offered: the card stays a
+  // front with Learn more, as the basic card does. The visitor's back is the invitation, so it always has one.
+  const noBack = basic || (!visitor && answers.length === 0 && !lookingFor && !(business && promotion));
+  // A card with no back never turns, hover included.
+  const flipped = turned && !noBack;
   const name = first(card.name);
 
   React.useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
@@ -131,8 +134,8 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
       data-con={card.constellation}
       data-flipped={flipped || undefined}
       aria-label={card.name}
-      onPointerEnter={basic ? undefined : hover(true)}
-      onPointerLeave={basic ? undefined : hover(false)}
+      onPointerEnter={noBack ? undefined : hover(true)}
+      onPointerLeave={noBack ? undefined : hover(false)}
     >
       <div className="lex-inner">
         <div className="lex-face lex-front" inert={flipped}>
@@ -149,7 +152,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
             </p>
           )}
           {card.currently && <p className="lex-currently"><span>Currently:</span> {card.currently}</p>}
-          {basic ? (
+          {noBack ? (
             <div className="lex-acts lex-basic-acts">
               <Link to="/members/$slug" params={{ slug: card.slug }} className="twc-btn twc-btn--sm twc-btn--outline">
                 Learn more<span className="sr-only"> about {card.name}</span>
@@ -168,7 +171,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           )}
         </div>
 
-        {!basic && <div
+        {!noBack && <div
           className="lex-face lex-back"
           inert={!flipped}
           onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); turn(false); } }}
@@ -186,7 +189,10 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           ) : (
             <>
               <p className="lex-back-title">{name}’s lexicon</p>
-              <div className="lex-back-body" data-sparse={answers.length < 3 || undefined}>
+              {/* "only": no picked answer this reader may see, just Looking for or a promotion, set at the top in the answers'
+                  hand with a plain line pointing to her page (her picks may be on a tab hidden from this reader, so it never
+                  says she has none), never one line floating in a blank card. */}
+              <div className="lex-back-body" data-sparse={answers.length === 0 ? "only" : answers.length < 3 || undefined}>
                 {answers.length > 0 && (
                   <dl className="lex-answers">
                     {answers.slice(0, 3).map((a) => (
@@ -196,6 +202,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
                 )}
                 {business && promotion && <p className="lex-promo"><span>Now</span> {promotion}</p>}
                 {lookingFor && <p className="lex-looking"><span>Looking for</span> <span className="lex-looking-t">{lookingFor}</span></p>}
+                {answers.length === 0 && <p className="lex-back-note">More of {name}’s lexicon is on her page.</p>}
               </div>
               {(card.neighborhood || card.starFull) && (
                 <p className="lex-meta lex-back-meta">
