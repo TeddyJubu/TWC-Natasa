@@ -75,6 +75,11 @@ describe("smoke-cutover injectionProblems", () => {
     expect(injectionProblems(`<script src="/site.js"></script>`, csp)).toHaveLength(1);
   });
 
+  it("reads a script's host as the browser does, backslashes included", () => {
+    expect(injectionProblems(`<script src="https:\\\\evil.test/x.js"></script>`, csp)).toEqual(["links to unknown host evil.test"]);
+    expect(injectionProblems(`<script src="https:\\\\www.instagram.com/x.js"></script>`, csp)).toEqual([]);
+  });
+
   it("lets a no-nonce static page keep its own listed inline scripts, by body hash, and nothing else", () => {
     const body = "  console.log('ours')\n";
     const hash = createHash("sha256").update(body.trim()).digest("hex");

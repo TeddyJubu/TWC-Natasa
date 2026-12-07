@@ -149,6 +149,7 @@ export function injectionProblems(
 ): string[] {
   const nonce = /script-src[^;]*'nonce-([^']+)'/.exec(csp ?? "")?.[1];
   const problems: string[] = [];
+  const scriptHosts: string[] = [];
   for (const [, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)(?:<\/script\s*>|$)/gi)) {
     const src = /\ssrc\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1];
     if (src !== undefined) {
@@ -164,6 +165,7 @@ export function injectionProblems(
       if (own && !url.pathname.startsWith("/assets/") && !ownScripts.includes(url.pathname)) {
         problems.push(`<script src="${src}"> is not the site's own script`);
       }
+      if (!own) scriptHosts.push(host);
       continue;
     }
     if (/type=["']?application\/ld\+json/i.test(attrs)) continue;
@@ -183,6 +185,8 @@ export function injectionProblems(
     }
     if (!allowed.some((h) => host === h || host.endsWith(`.${h}`))) hosts.add(host);
   }
+  // A script's host as the browser reads it, so `https:\\evil.test/x.js` (which the link scan above doesn't match) counts too.
+  for (const host of scriptHosts) if (!allowed.some((h) => host === h || host.endsWith(`.${h}`))) hosts.add(host);
   for (const host of hosts) problems.push(`links to unknown host ${host}`);
   return problems;
 }

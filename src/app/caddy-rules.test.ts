@@ -90,7 +90,9 @@ describe("the site blocks as the server has them (README \"Drift check\" compare
     expect(text.startsWith("thewomenscollective.club {\n")).toBe(true);
     expect(text.endsWith("\n}\n")).toBe(true);
     expect(text.split("\n").filter((line) => line === "}")).toHaveLength(1);
-    expect(block("thewomenscollective.club")).toEqual(expect.arrayContaining(["\troot * /srv", "\tredir @elsewhere / 302"]));
+    const apex = block("thewomenscollective.club");
+    expect(apex).toEqual(expect.arrayContaining(["\troot * /srv", "\tfile_server", "\tredir @elsewhere / 302"]));
+    expect(apex.filter((line) => /^\s*(reverse_proxy|php_fastcgi|import)\b/.test(line)), "static files only").toEqual([]);
   });
 
   it("lets the app's own body limits apply: the app block's max_size is at least the largest, and not far over it", () => {
