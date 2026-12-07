@@ -27,7 +27,7 @@ Hosts: the app `new.thewomenscollective.club`, the apex `thewomenscollective.clu
 | `/calendar.ics` is `private, max-age=300` (only the browser that entered the PIN keeps it) | `src/features/calendar-feed/calendar-feed.server.ts` | Runtime: `public, max-age=300`. |
 | Event covers are `private, max-age=3600` | `src/server/covers.ts` | Runtime: `public, max-age=60` for a listed event. |
 | A production start refuses while demo members exist and `SITE_PIN` is unset | `checkDemoBeforeLaunch`, `src/server/demo-seed.ts` | Step 2 removes them, so the restart in step 4 starts. |
-| `X-Robots-Tag: noindex, nofollow` and doubled security headers on the app host; `X-Robots-Tag` on the apex | Caddy (`/opt/nbwc/Caddyfile`; the app block is tracked in `deploy/caddy/new.thewomenscollective.club.caddy`, the apex block is not) | Step 3: merge "launch day: drop the PIN-era Caddy headers" (TeddyJubu/TWC-Natasa#145), install its block, delete the apex line by hand. |
+| `X-Robots-Tag: noindex, nofollow` and doubled security headers on the app host; `X-Robots-Tag` on the apex | Caddy (`/opt/nbwc/Caddyfile`; both blocks are tracked: `deploy/caddy/new.thewomenscollective.club.caddy` and, since 2026-12-07, the apex's `deploy/caddy/thewomenscollective.club.caddy`) | Step 3: merge "launch day: drop the PIN-era Caddy headers" (TeddyJubu/TWC-Natasa#145, with the apex line), install both blocks. |
 | The 404 and error pages' links load from the server | `src/app/layout/StatusPages.tsx` | Kept: a full load there is harmless. |
 
 Not tied to the PIN, so unchanged at launch: `robots.txt`, `llms.txt` and `llms-full.txt` (`src/server/site-text/`,
@@ -43,13 +43,20 @@ already the public texts), `sitemap.xml`, custom forms' `noindex` (`/f/<slug>`, 
       Check, with the PIN cookie: each gives `200` and the footer links all three.
 - [ ] **Edge injection closed** (README "Hosting and deploy", GAP-1): Cloudflare password, 2FA and API tokens rotated,
       members and audit log reviewed, the `cf-w-416feb67` script deleted, no Snippets, Zaraz, Apps or rules rewriting
-      HTML, Rocket Loader and Email Obfuscation off. Check: `curl -s https://new.thewomenscollective.club/ | grep -ci betaflight` and the same for the apex give `0`, and so do
+      HTML, Rocket Loader and Email Obfuscation off (Email Obfuscation turned off 2026-12-07; the `/cdn-cgi/` check stays, since it
+      comes back with a click). Check: `curl -s https://new.thewomenscollective.club/ | grep -ci betaflight` and the same for the apex give `0`, and so do
       `curl -s https://new.thewomenscollective.club/join | grep -c '/cdn-cgi/'` (a form page, open behind the PIN) and
       `curl -s https://thewomenscollective.club/ | grep -c '/cdn-cgi/'`: Email Obfuscation inserts `/cdn-cgi/…/email-decode.min.js`
-      and turns addresses into `/cdn-cgi/l/email-protection` links. Both are same-origin, so neither the CSP nor `smoke-cutover` stops them.
+      and turns addresses into `/cdn-cgi/l/email-protection` links. Both are same-origin, so the CSP doesn't stop them; `smoke-cutover`
+      flags the script (any same-origin `<script src>` outside `/assets/` and the apex's own `/site.js`).
 - [ ] **Backups and alerts** (README "Backup", "Alerts"): last night's `journalctl -u twc-natasa-backup --since yesterday` ends with `off-site copy: … is up to date`;
       `twc-natasa-alert "Test alert" "Testing the TWC alert email."` reaches the admins.
-- [ ] **Restore drill passed on** `____-__-__` (within the last 7 days): `twc-natasa-restore-drill` printed `PASS restore drill`.
+- [ ] **Restore drill passed on** `2026-12-07` (on that night's backup; within the last 7 days on launch day, else run it again and
+      write the new date here): `twc-natasa-restore-drill` printed `PASS restore drill`.
+- [ ] **HSTS on the apex** (open, the owner's call): the app host sends `strict-transport-security: max-age=31536000`, the apex
+      sends none, and Cloudflare's HSTS setting is off. Decide whether the apex block gets the same header (it is tracked, so
+      in a pull request) before launch; `curl -sI https://thewomenscollective.club/ | grep -ci strict-transport-security`
+      prints `1` once it does.
 - [x] **Uptime monitors** (Better Stack): 5355504 on `https://new.thewomenscollective.club/healthz`, and 5366539 on
       `https://new.thewomenscollective.club/status/mail` (keyword `ok`; it answers 503 `stuck` when mail is stuck).
 - [ ] **Caddy matches the repository**: `systemctl start twc-natasa-drift.service` reports no `differs` line for the TWC blocks.
@@ -103,12 +110,15 @@ Do this right before step 4: until the PIN comes off, the PIN page already says 
 is its own pull request, "launch day: drop the PIN-era Caddy headers" (TeddyJubu/TWC-Natasa#145), merged only now: the
 nightly drift check compares the server's block with main, so merged earlier it would report the block as differing
 every night. It drops the block's `header { … }`: `X-Robots-Tag "noindex, nofollow"` goes, and the app's own tested
-`X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` are no longer doubled. The apex block is not in the
-repository and the drift check does not read it, so its line is deleted by hand.
+`X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` are no longer doubled. The apex block is tracked too
+(`deploy/caddy/thewomenscollective.club.caddy`, since 2026-12-07, so the drift check reads it): its `X-Robots-Tag` line goes
+in the same pull request, so that the server and main agree after step 3. If #145 doesn't delete it yet, add that before
+merging.
 
 **3a. Merge the pull request and wait for the deploy.** Merge TeddyJubu/TWC-Natasa#145, then wait for
 `twc-natasa-deploy.timer` to deploy it (or start `twc-natasa-deploy.service`).
-*Check:* `grep -c X-Robots-Tag /opt/twc-natasa/deploy/caddy/new.thewomenscollective.club.caddy` prints `0`, and
+*Check:* `grep -cE '^[[:space:]]*X-Robots-Tag[[:space:]]' /opt/twc-natasa/deploy/caddy/new.thewomenscollective.club.caddy /opt/twc-natasa/deploy/caddy/thewomenscollective.club.caddy`
+prints `0` for each (a comment naming the header doesn't count), and
 `curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/healthz` gives `200`.
 *Undo:* revert the pull request on GitHub; the next deploy brings the `header { … }` block back into the checkout.
 
@@ -120,8 +130,8 @@ cp -p /opt/nbwc/Caddyfile /opt/nbwc/Caddyfile.before-launch-caddy-$TS
 
 In `/opt/nbwc/Caddyfile`, replace the `new.thewomenscollective.club { … }` block with
 `/opt/twc-natasa/deploy/caddy/new.thewomenscollective.club.caddy` (only that block; the file is shared with other
-projects), and in the `thewomenscollective.club` block delete the `X-Robots-Tag` line, so the coming-soon page and the
-redirects stop carrying `noindex`.
+projects), and the `thewomenscollective.club { … }` block with `/opt/twc-natasa/deploy/caddy/thewomenscollective.club.caddy`,
+whose only change is the deleted `X-Robots-Tag` line, so the coming-soon page and the redirects stop carrying `noindex`.
 *Check:* `diff /opt/nbwc/Caddyfile.before-launch-caddy-$TS /opt/nbwc/Caddyfile` shows only the app block's `header { … }`
 lines and its comment, and the apex's `X-Robots-Tag` line.
 *Undo:* `cp -p /opt/nbwc/Caddyfile.before-launch-caddy-$TS /opt/nbwc/Caddyfile`.
@@ -132,12 +142,14 @@ lines and its comment, and the apex's `X-Robots-Tag` line.
 **3d. Reload Caddy** as for any block change (README "Hosting and deploy").
 *Check:* `curl -sI https://new.thewomenscollective.club/healthz | grep -ci x-robots-tag` and
 `curl -sI https://thewomenscollective.club/ | grep -ci x-robots-tag` both print `0`, and
-`curl -sI https://new.thewomenscollective.club/healthz | grep -ci '^permissions-policy'` prints `1`.
+`curl -sI https://new.thewomenscollective.club/healthz | grep -ci '^permissions-policy'` prints `1`. That one is the app's
+(`camera=(), microphone=(), geolocation=(), payment=()`); the PIN-era block's own, with `interest-cohort=()` instead of
+`payment=()`, is the one gone: `curl -sI https://new.thewomenscollective.club/healthz | grep -i '^permissions-policy'` shows `payment=()`.
 *Undo:* 3b's undo, validate, reload.
 
 **3e. Run the drift check.** `systemctl start twc-natasa-drift.service`, then `journalctl -u twc-natasa-drift -n 20`.
-*Check:* no `differs` line (for the app block or anything else). *Undo:* nothing to undo; a `differs` line for the app
-block means 3b pasted something else, so paste it again and repeat 3c to 3e.
+*Check:* no `differs` line (for the two blocks or anything else). *Undo:* nothing to undo; a `differs` line for a block
+means 3b pasted something else, so paste it again and repeat 3c to 3e.
 
 ## 4. Lift the PIN
 
