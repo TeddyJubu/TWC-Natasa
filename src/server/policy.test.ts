@@ -822,7 +822,7 @@ describe("lexicon", () => {
   });
 });
 
-// "Introduce me" (0047): only approved members and admins introduce, only listed members are introduced.
+// "Introduce me" (0045): only approved members and admins introduce, only listed members are introduced.
 describe("introductions", () => {
   const [X, Y, Z] = [id("2e1"), id("2e2"), id("2e3")];
   beforeAll(() => {
