@@ -97,12 +97,12 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
       {loves > 0 && <p className="air-entry-loved">{lovedLine(loves, loved, post.lovedBy)}</p>}
       <footer className="air-entry-act">
         <button type="button" aria-pressed={loved} onClick={() => { if (!loved) setPop(Date.now()); love.mutate(!loved); }} disabled={love.isPending}
-          aria-label={`Like (${loves})`} className={cn("air-act", pop > 0 && "is-popping", ring)}>
+          aria-label={`Like, ${loves}`} className={cn("air-act", pop > 0 && "is-popping", ring)}>
           <Icon name="heart" />Like · {loves}
           {pop > 0 && <span aria-hidden key={pop} className="air-like-dots">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} />)}</span>}
         </button>
         {canReply && (
-          <button type="button" onClick={startReply} aria-label={`Comment (${post.replies.length})`} className={cn("air-act", ring)}>
+          <button type="button" onClick={startReply} aria-label={post.replies.length > 0 ? `Comment, ${post.replies.length}` : "Comment"} className={cn("air-act", ring)}>
             Comment{post.replies.length > 0 && ` · ${post.replies.length}`}
           </button>
         )}

@@ -65,6 +65,8 @@ describe("MonthCalendar", () => {
 
   it("moves prev, next and back to Today", () => {
     renderWithQueries(<Harness events={[]} />);
+    // The arrows are 44px wide, not just tall (SYE-76).
+    for (const name of ["Previous month", "Next month"]) expect(screen.getByRole("button", { name }).className).toMatch(/\bmin-w-11\b/);
     fireEvent.click(screen.getByRole("button", { name: "Next month" }));
     expect(screen.getByRole("grid", { name: "January 2027" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
