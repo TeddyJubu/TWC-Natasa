@@ -6,6 +6,8 @@
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, requireAdmin, requireMember } from "@/server/guard";
+import { may, readsDirectory } from "@/server/entitlements";
+import { lockedWording } from "@/features/membership/plans";
 import { bad, isObject, oneOf } from "@/server/validate";
 import { mediaUrl } from "@/server/media";
 import { logAudit } from "@/server/audit-log";
@@ -95,7 +97,7 @@ export function weeklyQuestion({ db, actor }: Ctx): WeeklyQuestion | null {
       removable: admin,
     }));
   const listed = !!db.prepare(`select 1 from profiles p where p.id = ? and ${LISTED}`).get(me.id);
-  return { week: q.week, question: q.question, tab: q.tab, choices: choicesOf(q.choices), mine: mine?.answer ?? null, answers, revision: q.updated_at, listed };
+  return { week: q.week, question: q.question, tab: q.tab, choices: choicesOf(q.choices), mine: mine?.answer ?? null, answers, revision: q.updated_at, listed, canAnswer: may(db, me, "weeklyAnswer") };
 }
 
 /**
@@ -105,6 +107,9 @@ export function weeklyQuestion({ db, actor }: Ctx): WeeklyQuestion | null {
  */
 export function answerWeekly(c: Ctx, input: unknown): WeeklyQuestion | null {
   const me = requireMember(c.db, c.actor);
+  // Answering is a Lexicon answer on her profile, which the guest tier doesn't have (Lexicon §8); taking one back isn't.
+  const answering = isObject(input) && typeof input.answer === "string" && input.answer.trim() !== "";
+  if (answering && !may(c.db, me, "weeklyAnswer")) throw new AccessError(lockedWording("member", "weeklyAnswer"), 403, "TIER_LOCKED");
   if (!isObject(input) || (input.answer !== null && typeof input.answer !== "string")) throw bad("answer");
   const week = isObject(input) && typeof input.week === "string" ? input.week : undefined;
   const q = questionOf(c.db, mondayOf());
@@ -139,7 +144,7 @@ export function profileWeekly({ db, actor }: Ctx, slug: string): ProfileWeeklyAn
   if (n === null) return [];
   const owner = db.prepare(`select id, neighborhood from profiles p where p.catalogue_number = ? and p.status = 'approved' and (p.directory_visible = 1 or p.id = ?)`)
     .get(n, actor.id) as { id: string; neighborhood: string | null } | undefined;
-  if (!owner) return [];
+  if (!owner || (owner.id !== actor.id && !readsDirectory(db, actor))) return [];
   const rows = db.prepare(
     `select q.week, q.question, q.tab, w.answer from weekly_answers w join weekly_questions q on q.week = w.week
      where w.user_id = ? and q.week <= ? order by q.week desc`,

@@ -6,6 +6,7 @@ import { logAudit } from "@/server/audit-log";
 import { tx } from "@/server/db";
 import { requireAdmin } from "@/server/guard";
 import { bad, isObject, str } from "@/server/validate";
+import { releaseSetups } from "@/features/billing/setup.server";
 import { noSuch } from "./admin.server";
 
 /**
@@ -27,6 +28,7 @@ export function removeApplication({ db, actor }: Ctx, input: unknown): void {
     if (!app) throw noSuch("application");
     logAudit(db, { actor: me.id, kind: "application.removed", subject: { type: "application", id }, detail: { status: app.status, linked: app.user_id !== null } });
     db.prepare("delete from outbox where topic in (?, ?)").run(`welcome:${id}`, `decline:application:${id}`);
+    releaseSetups(db, id);
     db.prepare("delete from applications where id = ?").run(id);
   });
 }

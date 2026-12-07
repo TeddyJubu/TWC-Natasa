@@ -37,6 +37,11 @@ export const PAID_FROM = Date.parse("2027-01-01T05:00:00Z");
 export const FOUNDING_TRIAL_END = Date.parse("2028-01-01T05:00:00Z");
 /** The cohorts with founder pricing and the free 2027; `registered_2026` gets only the first-year Member coupon. */
 export const FOUNDING_COHORTS: readonly Cohort[] = ["nb50", "wq12"];
+export const COHORTS: readonly Cohort[] = ["nb50", "wq12", "registered_2026"];
+/** Seats in each founding cohort (Tiers §4): the North Brooklyn Founding 50 and the first 12 Western Queens. */
+export const COHORT_SEATS: Readonly<Record<"nb50" | "wq12", number>> = { nb50: 50, wq12: 12 };
+/** "Registered by 31 December 2026": an account made, or an application sent, before this instant (PAID_FROM). */
+export const REGISTERED_BY = PAID_FROM;
 /** Member yearly at $100 for its first year: the Stripe coupon's id, $150 off the first invoice only. */
 export const FIRST_YEAR_COUPON = "first_year_2027";
 export const FIRST_YEAR_COUPON_CENTS = cents(PRICE.member.year - PRICE.firstYearMember2027);

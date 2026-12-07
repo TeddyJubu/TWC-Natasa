@@ -10,10 +10,13 @@ import { AccessError } from "@/server/guard";
 import { bad, isObject } from "@/server/validate";
 import { checkApplication, type ApplicationInput } from "./schema";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
+import { paymentsEnabled } from "@/server/stripe.server";
+import { payPath, payToken } from "@/features/billing/pay-link.server";
+import { isAppliedPlan } from "@/features/membership/plans";
 
 export type Applicant = { email: string; fullName: string };
 
-export type Stored = Applicant & { answers: Record<string, unknown> };
+export type Stored = Applicant & { answers: Record<string, unknown>; id?: string };
 
 /** The form's key for one draft (`crypto.randomUUID()`); anything else in the header is refused. */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{16,64}$/;
@@ -51,11 +54,11 @@ export function submitApplication({ db, actor }: Ctx, input: unknown, key?: stri
   }
   const { email, fullName, neighborhood, answers } = checked;
   const stored = db.prepare(`insert into applications (email, full_name, neighborhood, answers, user_id, idempotency_key)
-    values (?, ?, ?, ?, ?, ?) on conflict (idempotency_key) do nothing`).run(
+    values (?, ?, ?, ?, ?, ?) on conflict (idempotency_key) do nothing returning id`).get(
     email, fullName, neighborhood, JSON.stringify(answers), actor?.id ?? null, key ?? null,
-  );
-  if (stored.changes === 0) return null;
-  return { email, fullName, answers: answers as unknown as Record<string, unknown> };
+  ) as { id: string } | undefined;
+  if (!stored) return null;
+  return { id: stored.id, email, fullName, answers: answers as unknown as Record<string, unknown> };
 }
 
 /**
@@ -73,7 +76,7 @@ export function alertApplication(db: DB, { fullName }: Pick<Stored, "fullName">)
  * /join/thanks: no review time, price or payment) and the Create account link. No admin links. Never throws: the row is
  * already stored.
  */
-export function confirmApplication(db: DB, { email, fullName }: Stored): void {
+export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: string): void {
   const hi = firstName(fullName);
   const text = [
     `Hi ${hi},`, "",
@@ -83,6 +86,8 @@ export function confirmApplication(db: DB, { email, fullName }: Stored): void {
     "2. Once you're approved, we send a welcome email, and your member card, events and the members' directory open to you.",
     "3. You can create your login now, with this email address:",
     signupUrl(), "",
+    // Membership payments (slice B3): step 5's link, for a card not saved yet. Nothing is charged until she is approved.
+    ...(pay ? ["Finish your payment details: save your card for your plan. Nothing is charged until you're approved, and never before 1 January 2027.", `${appUrl()}${pay}`, ""] : []),
     confirmFooter("membership application"),
   ].join("\n");
   confirmSubmitter(db, { to: email, subject: "We got your application", text }, "[application]");
@@ -152,7 +157,7 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
   return respond(async () => {
     checkSize(request, 64 * 1024);
     const key = idempotencyKey(request.headers);
-    if (replayed(c.db, key)) return;
+    if (replayed(c.db, key)) return firstAnswer(c, key!);
     if (!allow(clientIp(request.headers))) throw new HttpError("Too many applications from here. Please try again later.", 429);
     let input: unknown;
     try {
@@ -161,12 +166,40 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
       throw bad("application");
     }
     // The application and its mails are one transaction: the request answers once they are stored, before any send.
-    tx(c.db, () => {
+    return tx(c.db, () => {
       const stored = submitApplication(c, input, key);
-      if (!stored) return;
+      // A concurrent retry that lost the insert is answered as the first send was.
+      if (!stored) return key && replayed(c.db, key) ? firstAnswer(c, key) : undefined;
+      const row = c.db.prepare("select id, answers, user_id, created_at from applications where id = ?").get(stored.id!) as Sent;
       optInApplicant(c.db, stored);
       alertApplication(c.db, stored);
-      confirmApplication(c.db, stored);
+      confirmApplication(c.db, stored, payLinkFor(row));
+      return payAnswer(c, row);
     });
   });
 }
+
+type Sent = { id: string; answers: string; user_id: string | null; created_at: string };
+
+/**
+ * Step 5's link (membership payments slice B3): for a paid plan while PAYMENTS_ENABLED, valid 30 days from the
+ * application, so every copy of it (the answer, a replay's, the email's) is the same link. Nothing otherwise.
+ */
+export function payLinkFor(row: Sent): string | undefined {
+  const plan = (JSON.parse(row.answers) as Record<string, unknown>).plan;
+  return paymentsEnabled() && isAppliedPlan(plan) ? payPath(payToken(row.id, plan, Date.parse(row.created_at))) : undefined;
+}
+
+/**
+ * What /join is answered: the link itself only when the application was sent from her signed-in account, so /join goes
+ * on to step 5. Signed out, anyone can type any address, so the link goes only to the address applied with (the
+ * thank-you email) and the answer says so: a card is never saved on an application by someone who doesn't hold its
+ * address or its account. Nothing for a free plan or while payments are off: the 204 it always was.
+ */
+function payAnswer(c: Ctx, row: Sent): { pay: string } | { emailed: true } | undefined {
+  const link = payLinkFor(row);
+  if (!link) return undefined;
+  return row.user_id && row.user_id === c.actor?.id ? { pay: link } : { emailed: true };
+}
+const firstAnswer = (c: Ctx, key: string) =>
+  payAnswer(c, c.db.prepare("select id, answers, user_id, created_at from applications where idempotency_key = ?").get(key) as Sent);
