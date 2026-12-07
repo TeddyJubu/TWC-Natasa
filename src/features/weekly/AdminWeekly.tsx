@@ -25,6 +25,8 @@ const draftFor = (week: string, taken: AdminWeek[]): Draft => {
 };
 /** What the server would store: one-spaced lines, empty choices dropped. */
 const tidy = (s: string) => s.trim().replace(/\s+/g, " ");
+/** "week of December 7", for inside a sentence. */
+const weekPhrase = (week: string) => weekLabel(week).replace(/^Week/, "week");
 const sameDraft = (a: Draft, b: Draft) =>
   tidy(a.question) === tidy(b.question) && a.tab === b.tab
   && a.choices.map(tidy).filter(Boolean).join("\n") === b.choices.map(tidy).filter(Boolean).join("\n");
@@ -34,24 +36,36 @@ export function WeeklyQuestionPanel() {
   const [draft, setDraft] = React.useState<Draft | null>(null);
   // This week's question when it has one, so opening the page leaves nothing unsaved.
   React.useEffect(() => { if (weeks.data && !draft) setDraft(draftFor(weeks.data.current, weeks.data.weeks)); }, [weeks.data, draft]);
-  useUnsavedGuard(!!draft && !!weeks.data && !sameDraft(draft, draftFor(draft.week, weeks.data.weeks)), "the weekly question");
+  const dirty = !!draft && !!weeks.data && !sameDraft(draft, draftFor(draft.week, weeks.data.weeks));
+  useUnsavedGuard(dirty, "the weekly question");
+  /** Puts another week in the form, asking first when that would drop unsaved changes. */
+  const open = async (next: Draft) => {
+    if (dirty && !(await askConfirm("Discard your changes to the question?", "Discard changes", true))) return;
+    setDraft(next);
+  };
   return (
     <Card id="question" title="Weekly question" subtitle="One question a week, from Monday. Members answer from the feed and their account.">
       {weeks.isError ? <InlineError message={errorMessage(weeks.error)} onRetry={() => void weeks.refetch()} />
         : !weeks.data || !draft ? <p className={meta}>Loading the questions…</p>
         : (
           <>
-            <QuestionForm draft={draft} setDraft={setDraft} current={weeks.data.current} taken={weeks.data.weeks} />
+            <QuestionForm draft={draft} setDraft={setDraft} open={open} current={weeks.data.current} taken={weeks.data.weeks} />
             {weeks.data.weeks.length === 0
               ? <p className={cn(meta, "px-3.5 py-3")}>No questions yet.</p>
-              : weeks.data.weeks.map((w) => <WeekRow key={w.week} week={w} onEdit={() => setDraft(draftFor(w.week, weeks.data.weeks))} />)}
+              : weeks.data.weeks.map((w) => (
+                <WeekRow key={w.week} week={w} onEdit={() => void open(draftFor(w.week, weeks.data.weeks))}
+                  // The week open in the form is gone: the form starts that week afresh, so Save can't bring it back unseen.
+                  onRemoved={() => { if (draft.week === w.week) setDraft(blank(w.week)); }} />
+              ))}
           </>
         )}
     </Card>
   );
 }
 
-function QuestionForm({ draft, setDraft, current, taken }: { draft: Draft; setDraft: (d: Draft) => void; current: string; taken: AdminWeek[] }) {
+function QuestionForm({ draft, setDraft, open, current, taken }: {
+  draft: Draft; setDraft: (d: Draft) => void; open: (d: Draft) => Promise<void>; current: string; taken: AdminWeek[];
+}) {
   const save = useSetWeeklyQuestion();
   const id = React.useId();
   // The next few Mondays, and any later one that already has a question.
@@ -61,7 +75,11 @@ function QuestionForm({ draft, setDraft, current, taken }: { draft: Draft; setDr
   const oneChoice = choices.length === 1;
   const set = (patch: Partial<Draft>) => { save.reset(); setDraft({ ...draft, ...patch }); };
   // A week that has a question opens it, so saving rewords it rather than overwriting it unseen; an empty week keeps what's typed.
-  const pickWeek = (week: string) => { save.reset(); setDraft(taken.some((w) => w.week === week) ? draftFor(week, taken) : { ...draft, week }); };
+  const pickWeek = (week: string) => {
+    save.reset();
+    if (taken.some((w) => w.week === week)) void open(draftFor(week, taken));
+    else setDraft({ ...draft, week });
+  };
   function submit(e: React.FormEvent) {
     e.preventDefault();
     save.mutate({ week: draft.week, question: draft.question, tab: draft.tab, choices });
@@ -97,7 +115,7 @@ function QuestionForm({ draft, setDraft, current, taken }: { draft: Draft; setDr
         </div>
       </fieldset>
       {oneChoice && <p className={meta}>Give at least two choices, or none for a short written answer.</p>}
-      {locked && <p className={meta}>Members have answered {weekLabel(locked.week).toLowerCase()}’s question, so it can’t change.</p>}
+      {locked && <p className={meta}>Members have answered {weekPhrase(locked.week)}’s question, so it can’t change.</p>}
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" disabled={save.isPending || !!locked || oneChoice || !draft.question.trim()} className={primaryButton}>
           {save.isPending ? "Saving…" : "Save question"}
@@ -110,12 +128,12 @@ function QuestionForm({ draft, setDraft, current, taken }: { draft: Draft; setDr
   );
 }
 
-function WeekRow({ week: w, onEdit }: { week: AdminWeek; onEdit: () => void }) {
+function WeekRow({ week: w, onEdit, onRemoved }: { week: AdminWeek; onEdit: () => void; onRemoved: () => void }) {
   const remove = useRemoveWeeklyQuestion();
   async function drop() {
     const answers = w.answers ? `Its ${w.answers} answer${w.answers === 1 ? "" : "s"} go with it.` : "No one has answered it.";
-    if (!(await askConfirm(`Remove the question for ${weekLabel(w.week).toLowerCase()}? ${answers}`, "Remove question", true))) return;
-    remove.mutate({ week: w.week, answers: w.answers });
+    if (!(await askConfirm(`Remove the question for ${weekPhrase(w.week)}? ${answers}`, "Remove question", true))) return;
+    remove.mutate({ week: w.week, answers: w.answers }, { onSuccess: onRemoved });
   }
   return (
     <div className="flex flex-col gap-1.5 border-t border-app-rule px-3.5 py-3.5">
@@ -127,8 +145,8 @@ function WeekRow({ week: w, onEdit }: { week: AdminWeek; onEdit: () => void }) {
       <p>{w.question}</p>
       {w.choices.length > 0 && <p className={meta}>Choices: {w.choices.join(" · ")}</p>}
       <p className="flex flex-wrap gap-4">
-        {w.editable && <button type="button" onClick={onEdit} aria-label={`Edit the question for ${weekLabel(w.week).toLowerCase()}`} className={linkClass}>Edit</button>}
-        <button type="button" onClick={drop} disabled={remove.isPending} aria-label={`Remove the question for ${weekLabel(w.week).toLowerCase()}`} className={linkClass}>Remove</button>
+        {w.editable && <button type="button" onClick={onEdit} aria-label={`Edit the question for ${weekPhrase(w.week)}`} className={linkClass}>Edit</button>}
+        <button type="button" onClick={drop} disabled={remove.isPending} aria-label={`Remove the question for ${weekPhrase(w.week)}`} className={linkClass}>Remove</button>
       </p>
       {remove.isError && <p role="alert" className="text-sm">{errorMessage(remove.error)}</p>}
     </div>

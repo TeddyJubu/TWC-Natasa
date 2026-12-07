@@ -126,7 +126,7 @@ describe("answering", () => {
     setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best bagel?" });
     expect(answerWeekly(as(ANA), { answer: "  Everything,   toasted " })!.mine).toBe("Everything, toasted");
     expect(() => answerWeekly(as(ANA), { answer: "x".repeat(161) })).toThrow(/160/);
-    expect(() => answerWeekly(as(ANA), { answer: "a\u0007b" })).toThrow(/Invalid/);
+    expect(() => answerWeekly(as(ANA), { answer: "a\u0007b" })).toThrow("Please remove the control characters from your answer.");
   });
   it("is refused against wording that has since changed, so no answer sits under words she never saw", () => {
     setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best bagel?" });

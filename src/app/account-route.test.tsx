@@ -607,7 +607,7 @@ describe("/account", () => {
       for (const name of ["Home", "Members", "Gatherings", "Introductions", "Admin"]) expect(within(nav).queryByRole("link", { name })).toBeNull();
       // Every card worth jumping to, in page order (the directory is members-only, so it is the Directory card).
       expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-        ["Profile", "#profile"], ["Visibility", "#visibility"], ["Directory card", "#directory-card"], ["Membership", "#membership"], ["Your lexicon", "#lexicon"],
+        ["Profile", "#profile"], ["Visibility", "#visibility"], ["Directory card", "#directory-card"], ["Membership", "#membership"], ["Your lexicon", "#lexicon"], ["This week’s question", "#weekly"],
         ["Headshot session", "#headshot"], ["Events", "#events"], ["Account settings", "#settings"],
       ]);
       const order = [...document.querySelectorAll("main section[id]")].map((el) => el.id);

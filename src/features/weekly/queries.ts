@@ -55,12 +55,13 @@ function useAdminWeeksChange<I>(fn: (input: I) => Promise<AdminWeeks>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
+    // The server's answer is the list; this week's question and the profiles' answers may have changed too.
     onSuccess: (weeks) => {
       qc.setQueryData(adminWeeksQuery.queryKey, weeks);
-      return qc.invalidateQueries({ queryKey: ["weekly"] });
+      return Promise.all([qc.invalidateQueries({ queryKey: weeklyQuestionQuery.queryKey }), qc.invalidateQueries({ queryKey: ["weekly", "profile"] })]);
     },
-    // Refused because members answered meanwhile: the list shows the new counts.
-    onError: () => qc.invalidateQueries({ queryKey: adminWeeksQuery.queryKey }),
+    // Refused (answered meanwhile, or removed already): every weekly read shows what now stands.
+    onError: () => qc.invalidateQueries({ queryKey: ["weekly"] }),
   });
 }
 

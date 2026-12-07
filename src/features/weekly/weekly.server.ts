@@ -59,7 +59,8 @@ function tabVisibility(db: DB, ids: string[], tab: WeeklyTab): Map<string, Visib
 const CONTROL = /[\u0000-\u001f\u007f]/;
 /** One trimmed line of at most `max` characters; "" when blank. */
 function line(v: unknown, what: string, max: number): string {
-  if (typeof v !== "string" || CONTROL.test(v)) throw bad(what);
+  if (typeof v !== "string") throw bad(what);
+  if (CONTROL.test(v)) throw new AccessError(`Please remove the control characters from ${what}.`, 400);
   const t = v.trim().replace(/\s+/g, " ");
   if ([...t].length > max) throw new AccessError(`Please keep ${what} to ${max} characters.`, 400);
   return t;

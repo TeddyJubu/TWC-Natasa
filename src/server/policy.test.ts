@@ -827,7 +827,12 @@ describe("lexicon", () => {
 // The weekly question (0044, SYE-55): admins set it; approved members and admins answer and read; a pending account
 // and a signed-out caller do neither, and read no profile's answers.
 describe("weekly question", () => {
-  const [M, P] = [id("1e1"), id("1e2")];
+  const [M, P] = [id("1f1"), id("1f2")];
+  beforeAll(() => {
+    addUser(M, "weekly-member@x.test");
+    addUser(P, "weekly-pending@x.test");
+    run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Wren' where id = ?", M);
+  });
   // A fixed Wednesday, so every call here is in the same week however near Monday midnight the suite runs.
   beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-09T15:00:00Z")); });
   afterAll(() => vi.useRealTimers());

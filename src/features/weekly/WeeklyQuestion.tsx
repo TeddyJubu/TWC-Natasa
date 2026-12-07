@@ -18,7 +18,7 @@ import { WEEKLY_LIMITS, weekLabel, type WeeklyAnswerView, type WeeklyQuestion } 
 /** The feed's item: nothing until an admin has set this week's question; a failed read says so, with Try again. */
 export function WeeklyFeedItem() {
   const query = useQuery(weeklyQuestionQuery);
-  if (query.isError) return <InlineError message="We couldn’t load this week’s question." onRetry={() => void query.refetch()} />;
+  if (query.isError && !query.data) return <InlineError message="We couldn’t load this week’s question." onRetry={() => void query.refetch()} />;
   const q = query.data;
   if (!q) return null;
   return (
@@ -43,7 +43,7 @@ export function WeeklySection({ lexicon = true }: { lexicon?: boolean }) {
   return (
     <Letter id="weekly" title="This week’s question" subtitle="A new one every Monday. Your answer shows on your profile and in the feed.">
       {q.data ? <Answer q={q.data} headingId="weekly-q-account" heading="h3" lexicon={lexicon} />
-        : q.isError ? <p role="alert" className="text-sm">{errorMessage(q.error)}</p>
+        : q.isError ? <InlineError message="We couldn’t load this week’s question." onRetry={() => void q.refetch()} />
         : q.isPending ? <p className="text-sm text-app-muted">Loading this week’s question…</p>
         : <p className="text-sm text-app-muted">No question this week. A new one comes on Mondays.</p>}
     </Letter>
@@ -56,6 +56,10 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
   const [draft, setDraft] = React.useState(q.mine ?? "");
   const [editing, setEditing] = React.useState(q.mine === null);
   const fieldId = React.useId();
+  const field = React.useRef<HTMLInputElement>(null);
+  // Change puts the field where its button was: focus follows, so a keyboard user keeps her place.
+  const [focusField, setFocusField] = React.useState(false);
+  React.useEffect(() => { if (focusField && editing) { field.current?.focus(); setFocusField(false); } }, [focusField, editing]);
   React.useEffect(() => { setDraft(q.mine ?? ""); setEditing(q.mine === null); }, [q.week, q.mine]);
   const send = (value: string | null) => { answer.reset(); answer.mutate({ week: q.week, answer: value, revision: q.revision }); };
   const tab = tabLabel(q.tab);
@@ -73,7 +77,7 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
       ) : editing ? (
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) send(draft); }}>
           <label htmlFor={fieldId} className="sr-only">Your answer</label>
-          <input id={fieldId} className={cn(fieldClass, "min-w-0 flex-1")} value={draft} maxLength={WEEKLY_LIMITS.answer}
+          <input ref={field} id={fieldId} className={cn(fieldClass, "min-w-0 flex-1")} value={draft} maxLength={WEEKLY_LIMITS.answer}
             onChange={(e) => setDraft(e.currentTarget.value)} placeholder="A short answer" autoComplete="off" />
           <button type="submit" disabled={answer.isPending || !draft.trim()} className={primaryButton}>{answer.isPending ? "Saving…" : "Answer"}</button>
           {q.mine !== null && <button type="button" onClick={() => { setDraft(q.mine ?? ""); setEditing(false); }} className={secondaryButton}>Cancel</button>}
@@ -81,7 +85,7 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
       ) : (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="text-lg">“{q.mine}”</span>
-          <button type="button" onClick={() => setEditing(true)} className={linkClass}>Change</button>
+          <button type="button" onClick={() => { setEditing(true); setFocusField(true); }} className={linkClass}>Change</button>
           <button type="button" onClick={() => send(null)} disabled={answer.isPending} className={linkClass}>Take it back</button>
         </p>
       )}
