@@ -159,6 +159,14 @@ describe("Get tickets", () => {
     }
   });
 
+  it("refuses a signed-in buyer a second ticket even once the 30-day sweep has cleared her first one's address", async () => {
+    const { ticket } = await buy(rosa);
+    fake.complete(sessionOf(ticket));
+    await deliver();
+    db.prepare("update event_tickets set email = null, name = null").run();
+    await expect(buy(rosa)).rejects.toMatchObject({ status: 409, code: "TICKET_EXISTS" });
+  });
+
   it("gives an open page back only to the buyer who opened it, never to someone who types her address", async () => {
     const mine = await buy(rosa);
     await expect(buy(null, { name: "Not Rosa", email: "rosa@x.test" })).rejects.toMatchObject({ status: 409, code: "IN_CHECKOUT" });

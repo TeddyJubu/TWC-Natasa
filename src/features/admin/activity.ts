@@ -95,6 +95,8 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "highlight.picked": return `picked ${person(subject)} for Monday Highlights on ${day(d.week)}${d.replaced ? `, in place of ${person(d.replaced)}` : ""}`;
     case "highlight.cleared": return `took back ${whose(subject)} Monday Highlights pick for ${day(d.week)}`;
     case "coffee.requested": return `asked ${person(d.member)} for a coffee`;
+    case "ai.draft": return `asked the writing helper for a draft of ${d.prompt === "business_story" ? "how her business started" : "what she does"}`;
+    case "ai.you_both": return "had a You both sentence written for a member’s page";
     case "billing.tier": return `changed ${whose(subject)} tier from ${tier(d.from)} to ${tier(d.to)} after her payment`;
     case "billing.refund": return `refunded ${whose(subject)} yearly payment${typeof d.cents === "number" ? ` of ${money(d.cents)}` : ""} and ended her subscription${d.override ? ", as an exception: she had attended an included event" : ""}`;
     case "billing.cancel-now": return `cancelled ${whose(subject)} subscription now for breaking the Code of Conduct, with no refund`;
@@ -124,6 +126,7 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "ticket.refund_failed": return `couldn’t refund a ${money(num(d.cents))} event ticket (${String(d.code)})`;
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
+    case "ticket.details_swept": return `cleared the buyer’s name and address from ${plural(num(d.tickets), "ticket")} of ${plural(num(d.events), "event")} that ended over 30 days ago`;
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;
     case "account.unverified_purged": return `removed ${plural(num(d.accounts), "account")} never confirmed in 30 days`;
     case "account.second_factor_reset": return `reset ${whose(subject)} two-step sign-in and ended ${plural(num(d.sessions_ended), "session")}`;

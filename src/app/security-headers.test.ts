@@ -363,7 +363,7 @@ describe("start instance", () => {
     }
   });
 
-  it.each(["/api/images", "/api/feed", "/api/neighborhood-logos", "/api/applications", "/api/contact", "/api/partnerships", "/api/newsletter", "/api/review", "/api/spotlight", "/api/forms/salon-rsvp", "/api/book", "/api/booking/abc123", "/api/gatherings/abc123/rsvp", "/api/gatherings/abc123/waitlist", "/api/Feed", "/API/CONTACT", "/api/Newsletter/", "/Api/Forms/salon-rsvp/"])("CSRF middleware also guards the POST route %s", async (path) => {
+  it.each(["/api/images", "/api/feed", "/api/neighborhood-logos", "/api/applications", "/api/contact", "/api/partnerships", "/api/newsletter", "/api/review", "/api/spotlight", "/api/forms/salon-rsvp", "/api/book", "/api/booking/abc123", "/api/gatherings/abc123/rsvp", "/api/gatherings/abc123/waitlist", "/api/lexicon/help", "/api/Feed", "/API/CONTACT", "/api/Newsletter/", "/Api/Forms/salon-rsvp/"])("CSRF middleware also guards the POST route %s", async (path) => {
     const crossSite = new Request(`https://example.com${path}`, {
       method: "POST", headers: { "Sec-Fetch-Site": "cross-site", Origin: "https://evil.example" },
     });

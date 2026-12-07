@@ -61,6 +61,7 @@ describe("Activity's sentences", () => {
     expect(say("ticket.refund_queued", { ticket: "t1", cents: 3000, reason: "event_cancelled" }, ["event", "e1"])).toBe("queued a full refund of a $30 event ticket (the event was cancelled)");
     expect(say("ticket.partly_refunded", { ticket: "t1", cents: 3000, refunded: 1000 }, ["event", "e1"])).toBe("saw $10 of a $30 event ticket refunded in Stripe; the ticket stands");
     expect(say("ticket.release_failed", { ticket: "t1", code: "UNAVAILABLE" }, ["event", "e1"])).toBe("couldn’t turn a refunded ticket’s RSVP to Can’t go (UNAVAILABLE), and told the admins");
+    expect(say("ticket.details_swept", { tickets: 4, events: 1 })).toBe("cleared the buyer’s name and address from 4 tickets of 1 event that ended over 30 days ago");
     expect(say("ticket.refund_failed", { ticket: "t1", cents: 1205, code: "STRIPE" }, ["event", "e1"])).toBe("couldn’t refund a $12.05 event ticket (STRIPE)");
   });
 
@@ -102,6 +103,9 @@ describe("Activity's sentences", () => {
     expect(say("highlight.picked", { week: "2026-12-14", replaced: "u2" })).toBe("picked Rosa Diaz for Monday Highlights on 2026-12-14, in place of Ana Ruiz");
     expect(say("highlight.cleared", { week: "2026-12-14" })).toBe("took back Rosa Diaz’s Monday Highlights pick for 2026-12-14");
     expect(say("coffee.requested", { member: "u2" }, ["coffee_request", "7"])).toBe("asked Ana Ruiz for a coffee");
+    expect(say("ai.draft", { prompt: "business_story" })).toBe("asked the writing helper for a draft of how her business started");
+    expect(say("ai.draft", { prompt: "what_i_do" })).toBe("asked the writing helper for a draft of what she does");
+    expect(say("ai.you_both")).toBe("had a You both sentence written for a member’s page");
     expect(say("guest.invited", { event: "e1" }, ["guest_invitation", "g1"])).toBe("invited a guest to an event");
     expect(say("guest.withdrawn", { event: "e1" }, ["guest_invitation", "g1"])).toBe("withdrew a guest invitation to an event");
     expect(say("guest.accepted", { event: "e1", member: "u1" }, ["guest_invitation", "g1"])).toBe("recorded a guest of Rosa Diaz accepting her invitation to an event");
