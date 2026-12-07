@@ -23,6 +23,7 @@ vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/calendar-feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/weekly/fns", () => ({ weeklyQuestionFn: async () => null, answerWeeklyFn: async () => null, profileWeeklyFn: async () => [], adminWeeksFn: async () => null, setWeeklyQuestionFn: async () => null, removeWeeklyQuestionFn: async () => null, removeWeeklyAnswerFn: async () => null }));
+vi.mock("@/features/market/fns", () => ({ ownMarketFn: async () => ({ items: [], visibility: "members", limit: 6 }), marketTabFn: async () => null, saveMarketItemFn: async () => null, deleteMarketItemFn: async () => null, setMarketVisibilityFn: async () => null, removeMarketItemFn: async () => null }));
 // The Lexicon card loads on its own, outside the queue the other cards' calls share (its own test: lexicon-draft.test.ts).
 vi.mock("@/features/lexicon/fns", () => {
   const own = {
@@ -245,14 +246,14 @@ describe("/account", () => {
     const locked = () => screen.getAllByText("Unlocks once you’re welcomed in");
     const joinLinks = () => screen.queryAllByRole("link", { name: /start your application/i });
 
-    it("gatherings, headshot, the members' calendar, introductions and this week's question show the locked panel, pointing at /join when she hasn't applied", () => {
+    it("gatherings, headshot, the members' calendar, introductions, this week's question and her market show the locked panel, pointing at /join when she hasn't applied", () => {
       renderAccount({ status: "pending", catalogue_number: null });
-      expect(locked()).toHaveLength(5);
-      for (const id of ["weekly", "events", "headshot", "calendar-feed", "introductions"]) {
+      expect(locked()).toHaveLength(6);
+      for (const id of ["weekly", "market", "events", "headshot", "calendar-feed", "introductions"]) {
         expect(within(document.getElementById(id)!).getByText("Unlocks once you’re welcomed in")).toBeTruthy();
       }
       expect(screen.queryByRole("button", { name: /subscribe to the members’ calendar/i })).toBeNull();
-      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join", "/join"]);
+      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join", "/join", "/join"]);
       expect(screen.queryByRole("button", { name: /request my session/i })).toBeNull();
     });
 
@@ -260,7 +261,7 @@ describe("/account", () => {
       const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
       await act(async () => { queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })); });
       await waitFor(() => expect(joinLinks()).toHaveLength(0));
-      expect(locked()).toHaveLength(5);
+      expect(locked()).toHaveLength(6);
     });
   });
 
