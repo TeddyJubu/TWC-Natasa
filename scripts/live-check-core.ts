@@ -161,14 +161,17 @@ export function results(c: Config, r: Runner, startedAt: Date, ok: boolean) {
   };
 }
 
-/** Hosts of the call providers whose links must never be in the public feed (a visitor reads "Online"). */
-const CALL_LINK = /zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|meet\.jit\.si/i;
+/**
+ * A call's link, as people paste one: a provider's meeting address with its path (a Zoom /j/, a Meet code, a Teams
+ * meetup), never just the provider's name in a sentence. None may be in the public feed: a visitor reads "Online".
+ */
+const CALL_LINK = /(?:zoom\.us\/(?:j|my|w|s)\/|meet\.google\.com\/[a-z]{3}-|teams\.microsoft\.com\/l\/meetup-join|teams\.live\.com\/meet|webex\.com\/(?:meet|join)|whereby\.com\/[\w-]|meet\.jit\.si\/[\w-])/i;
 
 /**
  * /calendar.ics as a subscribed calendar app reads it (SYE-89), by a real iCalendar parser (ical.js): one calendar,
  * each event once by its UID, a start before its end, its link on the site's own events pages, a cancelled one's title
- * starting "Cancelled: " (a scheduled one's own title may say anything), and no call's link where it is (a
- * description may name a provider in passing). Returns a one-line summary; throws the first thing that is wrong.
+ * starting "Cancelled: " (a scheduled one's own title may say anything), and no call's link in its place or its
+ * description (naming a provider in passing is fine). Returns a one-line summary; throws the first thing that is wrong.
  */
 export function checkCalendarFeed(text: string, site: string): string {
   let calendar: ICAL.Component;
@@ -186,6 +189,7 @@ export function checkCalendarFeed(text: string, site: string): string {
     const url = component.getFirstPropertyValue("url");
     if (typeof url !== "string" || !url.startsWith(`${site}/events/`)) throw new Error(`${e.uid} links to ${String(url)}, not this site's events.`);
     if (CALL_LINK.test(e.location ?? "")) throw new Error(`${e.uid}: the public calendar feed carries a call's link as its place.`);
+    if (CALL_LINK.test(e.description ?? "")) throw new Error(`${e.uid}: the public calendar feed carries a call's link in its description.`);
     const off = component.getFirstPropertyValue("status") === "CANCELLED";
     if (off && !e.summary.startsWith("Cancelled: ")) throw new Error(`${e.uid} has STATUS:CANCELLED without a cancelled title.`);
     if (off) cancelled++;

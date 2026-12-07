@@ -158,7 +158,9 @@ describe("the live check's calendar feed step (SYE-89)", () => {
     expect(checkCalendarFeed(buildCalendar([entry("tips", { description: "Bring questions about zoom.us etiquette." }), entry("Cancelled: the musical")]), SITE)).toBe("2 events");
   });
   it("fails on a call's link, a UID twice, an event that ends before it starts, a link elsewhere, or no calendar at all", () => {
-    expect(() => checkCalendarFeed(buildCalendar([entry("talk", { location: "https://zoom.us/j/1" })]), SITE)).toThrow("a call's link");
+    expect(() => checkCalendarFeed(buildCalendar([entry("talk", { location: "https://zoom.us/j/1" })]), SITE)).toThrow("a call's link as its place");
+    expect(() => checkCalendarFeed(buildCalendar([entry("talk", { description: "Join at https://us02web.zoom.us/j/8812345?pwd=x" })]), SITE)).toThrow("a call's link in its description");
+    expect(() => checkCalendarFeed(buildCalendar([entry("talk", { description: "meet.google.com/abc-defg-hij" })]), SITE)).toThrow("in its description");
     expect(() => checkCalendarFeed(buildCalendar([entry("supper"), entry("supper")]), SITE)).toThrow("twice");
     expect(() => checkCalendarFeed(buildCalendar([entry("late", { endTime: "2027-01-05T22:00:00Z" })]), SITE)).toThrow("start before it ends");
     expect(() => checkCalendarFeed(buildCalendar([entry("away", { url: "https://elsewhere.test/events/away" })]), SITE)).toThrow("not this site's events");
