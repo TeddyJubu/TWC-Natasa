@@ -37,7 +37,7 @@ describe("guestbook", () => {
     }
   });
 
-  it("shows approved notes newest first; an unlisted writer's only to the page's owner and admins; drops a writer no longer approved", () => {
+  it("shows approved notes newest first; an unlisted writer's note only to the page's owner and admins; drops a writer no longer approved", () => {
     const [o, a, b, r] = [member(1, "Olive"), member(2, "Ada"), member(3, "Bea"), member(4, "Reader")];
     const admin = member(5, "Admin");
     db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(admin);
