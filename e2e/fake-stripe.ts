@@ -208,7 +208,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       invoice.amount_refunded = Number(invoice.amount_refunded ?? 0) + amount;
       const refund = { id: id("re"), object: "refund", status: "succeeded", amount, payment_intent: p.payment_intent };
       objects.set(refund.id, refund);
-      emit("charge.refunded", { id: id("ch"), object: "charge", payment_intent: p.payment_intent, amount_refunded: amount });
+      emit("charge.refunded", { id: id("ch"), object: "charge", payment_intent: p.payment_intent, amount_refunded: invoice.amount_refunded });
       return { status: 200, body: refund };
     }
     if (method === "POST" && path === "/v1/billing_portal/sessions") {

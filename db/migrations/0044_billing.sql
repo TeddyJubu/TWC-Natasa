@@ -1,4 +1,4 @@
--- (Numbered 0042 while it sits on its pull request; it becomes 0045, the number reserved for it, once 0042-0044 are on main.)
+-- (Numbered 0044 while it sits on its pull request, the next free number; it becomes 0045, the number reserved for it, once 0044 is on main.)
 -- Membership payments, slice B1 (docs/superpowers/specs/2026-12-07-membership-payments-design.md, "Data model"; SYE-57):
 -- where the club's Stripe subscriptions are mirrored, and what on the member only the server sets. Nothing writes here
 -- until PAYMENTS_ENABLED and the slices after this one; this file keeps integrity. Times are milliseconds since the

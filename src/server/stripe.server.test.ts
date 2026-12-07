@@ -172,6 +172,8 @@ describe("failures", () => {
     const html = (status: number) => async () => new Response("<html>", { status });
     expect(await stripeRequest("GET", "/v1/prices", {}, undefined, { env, fetch: html(502) as never })).toEqual({ ok: false, code: "unavailable", status: 502 });
     expect(await stripeRequest("GET", "/v1/prices", {}, undefined, { env, fetch: html(200) as never })).toEqual({ ok: false, code: "bad-answer", status: 200 });
+    const dropped = async () => ({ ok: true, status: 200, json: () => Promise.reject(new TypeError("terminated")) });
+    expect(await stripeRequest("GET", "/v1/prices", {}, undefined, { env, fetch: dropped as never })).toEqual({ ok: false, code: "network", status: 0 });
   });
 
   it("sends the key, the pinned version and the idempotency key as headers, never in the address", async () => {

@@ -25,12 +25,15 @@ import {
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
 import { useRemoveImportedMember } from "./mutations";
+import { useSetMemberTier } from "@/features/lexicon/queries";
+import { TIERS, type Tier } from "@/features/lexicon/prompts";
 import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
 import { useWaiting } from "./waiting";
 import { AREAS } from "@/features/applications/schema";
 import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
 import { conOf, conOfApplication } from "@/features/directory/people";
+import { PLANS, isAppliedPlan, planName } from "@/features/membership/plans";
 import {
   applicationOrigin, checkLogo, describeAction, DUPLICATE_TEXT, formatAnswers, formatDate, formatDay, humanizeKey,
   LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, matchesSearch, newestByUser, newsletterLabel, subscriberConsentLabel,
@@ -281,6 +284,16 @@ function constellationOptions(cons: (ConId | undefined)[]): Option[] {
     { value: NO_CON, label: `No constellation (${count(undefined)})` }];
 }
 const conMatches = (con: ConId | undefined, filter: string) => !filter || (filter === NO_CON ? !con : con === filter);
+
+const NO_PLAN = "none";
+/** The plan filter (Tiers spec §7 step 2): Member and Business with how many applied for each, then those from before plans. */
+function planOptions(apps: AdminApplication[]): Option[] {
+  const count = (id?: string) => apps.filter((a) => (isAppliedPlan(a.answers.plan) ? a.answers.plan : undefined) === id).length;
+  return [{ value: "", label: "Any plan" }, ...PLANS.filter((p) => isAppliedPlan(p.id)).map((p) => ({ value: p.id, label: `${p.name} (${count(p.id)})` })),
+    { value: NO_PLAN, label: `No plan given (${count(undefined)})` }];
+}
+const planMatches = (a: AdminApplication, filter: string) =>
+  !filter || (filter === NO_PLAN ? !isAppliedPlan(a.answers.plan) : a.answers.plan === filter);
 
 /** A card's filter (CRM-062): narrows its rows together with the page's search box. */
 function FilterSelect({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: Option[]; onChange: (value: string) => void }) {
@@ -570,9 +583,10 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const logged = useQuery(adminLoggedActionsQuery);
   const [status, setStatus] = React.useState("");
   const [con, setCon] = React.useState("");
+  const [plan, setPlan] = React.useState("");
   const all = apps.data ?? [];
   const conFor = (a: AdminApplication) => conOfApplication(a.answers.area, a.neighborhood);
-  const list = all.filter((a) => applicationMatches(a, status) && conMatches(conFor(a), con)
+  const list = all.filter((a) => applicationMatches(a, status) && conMatches(conFor(a), con) && planMatches(a, plan)
     && matchesSearch(query, [a.full_name, a.email, typeof a.answers.business === "string" ? a.answers.business : null]));
   const pending = all.filter(isWaiting).length;
   const duplicates = all.filter((a) => a.duplicate).length;
@@ -586,6 +600,7 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
         <div className={cn(pad, "flex flex-wrap gap-4 py-4")}>
           <FilterSelect id="applications-status" label="Status" value={status} options={APPLICATION_FILTER} onChange={setStatus} />
           <FilterSelect id="applications-constellation" label="Constellation" value={con} options={constellationOptions(all.map(conFor))} onChange={setCon} />
+          <FilterSelect id="applications-plan" label="Plan" value={plan} options={planOptions(all)} onChange={setPlan} />
         </div>
         <NamesError members={members} />
         {notes.isError && <InlineError message="We couldn’t load notes right now." onRetry={() => void notes.refetch()} />}
@@ -614,7 +629,7 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
       headingId={`application-${app.id}`} title={app.full_name} status={app.closed_as ? CLOSED_AS_DUPLICATE : app.status}
       details={<>
         <p className={cn(meta, "break-words")}>{app.email} · {app.neighborhood || "No neighborhood given"} · Submitted {formatDate(app.created_at)}</p>
-        <p className={meta}>{applicationOrigin(app.answers)} · {app.user_id ? "Linked to an account" : "No account yet"}</p>
+        <p className={meta}>{applicationOrigin(app.answers)} · {planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given"} · {app.user_id ? "Linked to an account" : "No account yet"}</p>
       </>}
     >
       {app.duplicate && (
@@ -917,10 +932,34 @@ function MemberDetails({ member, name, app, actions, reviews }: {
           : "No application linked to this account."}
       </p>
       {answers.length > 0 && <AnswerList entries={answers} />}
+      <MemberTier member={member} name={name} />
       {!member.admin && <RemoveMember id={member.id} name={name} />}
     </Disclosure>
   );
 }
+
+/** Her tier and the Founding and Ambassador flags (0042, ruling 6): admins only, each change logged. */
+function MemberTier({ member, name }: { member: AdminMember; name: string }) {
+  const save = useSetMemberTier();
+  const id = React.useId();
+  const set = (input: { tier?: Tier; founding?: boolean; ambassador?: boolean }) => { save.reset(); save.mutate({ id: member.id, ...input }); };
+  return (
+    <div className="flex flex-col gap-2 border-t border-app-rule px-3.5 py-3.5">
+      <label htmlFor={id} className={meta}>Tier for {name}</label>
+      <SelectControl id={id} value={member.tier} disabled={save.isPending} onValueChange={(next) => set({ tier: next as Tier })} className={cn(fieldClass, "min-w-0")}>
+        {TIERS.map((t) => <option key={t} value={t}>{TIER_LABELS[t]}</option>)}
+      </SelectControl>
+      <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+        <label className="flex items-center gap-2"><input type="checkbox" checked={member.founding} disabled={save.isPending} onChange={(e) => set({ founding: e.currentTarget.checked })} />Founding member</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={member.ambassador} disabled={save.isPending} onChange={(e) => set({ ambassador: e.currentTarget.checked })} />Ambassador</label>
+      </div>
+      {save.isSuccess && <p role="status" className={meta}>Saved</p>}
+      <MutationError mutation={save} />
+    </div>
+  );
+}
+
+const TIER_LABELS: Record<Tier, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
 
 /** Removing her for good (audit A-28): confirmed, then everything the club keeps about her goes, as when she deletes her own account. */
 function RemoveMember({ id, name }: { id: string; name: string }) {

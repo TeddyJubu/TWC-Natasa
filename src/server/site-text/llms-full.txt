@@ -4,7 +4,7 @@
 
 The collective is for women in Brooklyn, Queens and Manhattan who are building something — a business, a career, a creative practice. Founders, freelancers, makers, and the newly curious are all welcome. Neighborhoods: All five constellations take applications. Two are live: North Brooklyn (Greenpoint, Williamsburg and Bushwick) and Western Queens (Long Island City, Astoria, Sunnyside, Woodside, Jackson Heights, Elmhurst, East Elmhurst, Forest Hills and Rego Park). Three are forming: Brownstone Brooklyn (Red Hook, Carroll Gardens, Cobble Hill, Boerum Hill and Park Slope), Uptown Manhattan (Lincoln Square, the Upper West Side, Central Park West and the West 80s–90s, Carnegie Hill and the Upper East Side) and Downtown Manhattan (the West Village, Greenwich Village, SoHo, Hudson Square and Tribeca). Surrounding neighborhoods are welcome too.
 
-Membership is by application, and a real person reads every one. Approval brings a catalogue number, the chance to save a seat at member events, and the choice to show a card in the member directory. Events include coffee introductions, supper clubs and headshot days. The collective does not sell access to its members; partners host, teach, supply or support events.
+Guest is free: the weekly letter and the public calendar. Member, Business and Nonprofit are paid from 1 January 2027, with founding terms for women who join in 2026 (prices on the Membership page). Paid membership is by application, and a real person reads every one. Approval brings a catalogue number, the chance to save a seat at member events, and the choice to show a card in the member directory. Events include coffee introductions, supper clubs and headshot days. The collective does not sell access to its members; partners host, teach, supply or support events.
 
 The founder is Nataša Tuohy, a New York–based architectural and interior designer with a studio in Greenpoint.
 
@@ -21,6 +21,10 @@ All five constellations take applications. Two are live: North Brooklyn (Greenpo
 ### Is the community inclusive?
 
 Yes. We welcome women from all backgrounds, including moms, married and single women, LGBTQ+ members, non-binary people who feel aligned with the community, immigrants, international members, and people from diverse cultures.
+
+### What does membership cost?
+
+Guest is free and needs no application. Member, Business and Nonprofit are paid, starting 1 January 2027; nothing is charged before then, and women who join in 2026 get founding terms. Prices and what each tier includes are on [the membership page]({{APP_URL}}/membership).
 
 ### What happens after I apply?
 

@@ -34,7 +34,8 @@ const replayed = (db: DB, key: string | undefined) =>
  * Stores the application; returns what was stored so the caller can act on it (the newsletter opt-in and admin alert),
  * or null for a filled honeypot, which is thanked like anyone and stores nothing, and for a replay: a send whose
  * `key` is already stored (audit A-26) is answered as the first one was and stores and sends nothing, whatever its
- * body now says, so a retry after an answer that never arrived can't make a second application. The form's own check
+ * body now says, so a retry after an answer that never arrived can't make a second application. The form mints a new
+ * key when her address, plan or area changes, so a send after switching is another application. The form's own check
  * (checkApplication) decides what is stored: its first problem is the 400's message.
  */
 export function submitApplication({ db, actor }: Ctx, input: unknown, key?: string): Stored | null {

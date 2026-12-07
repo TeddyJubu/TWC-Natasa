@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { AREAS } from "@/features/applications/schema";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -46,7 +47,7 @@ const meta = (route: AnyRoute) => ((route.options.head as () => { meta: Record<s
 const profile: Profile = {
   id: "u1", full_name: "Rosa Diaz", role_title: "Founder", business: "Diaz Bakery", neighborhood: "Astoria",
   specialty: "Food", bio: "", looking_for: "", website: "", avatar_path: null, business_logo_url: null, directory_visible: false,
-  public_profile: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard",
+  public_profile: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "",
   created_at: "", updated_at: "",
 };
 const seed: [unknown[], unknown][] = [
@@ -155,7 +156,7 @@ describe("AppNav", () => {
     expect(home.querySelector("img")!.getAttribute("width")).toBe("770"); // the canvas header's twc-ink.webp
     const nav = screen.getByRole("navigation", { name: "Main" });
     const links = [...nav.querySelectorAll("a")].map((a) => [a.textContent!.trim(), a.getAttribute("href")]);
-    expect(links).toEqual([...NAV, ["Log in", "/auth"], ["Join", "/join"]]);
+    expect(links).toEqual([...NAV, ["Log in", "/auth"], ["Join the Collective", "/join"]]);
     const join = nav.querySelector("a[href='/join']")!;
     expect(join.className.split(" ")).toEqual(expect.arrayContaining(["twc-btn", "twc-btn--sm"]));
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull(); // the links wrap below 1100px, no menu
@@ -355,7 +356,8 @@ describe("robots.txt", () => {
   });
 });
 
-// The owner's rule (2026-11-24, 2026-11-26): every join button is JoinButton, the canvas's ink pill, to plain /join.
+// The owner's rule (2026-11-24, 2026-11-26): every join button is JoinButton, the canvas's ink pill, to /join; since the
+// Tiers spec (§6, 2026-12-07) a constellation's button carries its area and a pricing column's its plan, and nothing else.
 describe("join buttons", () => {
   const signedOut: [unknown[], unknown][] = [[["viewer"], { signedIn: false, member: false, admin: false }], [["public-profiles"], []], [["events"], []]];
   // "Apply to lead it", "Apply to be an ambassador" and "Apply for this seat" ask for leaders, not members.
@@ -364,12 +366,13 @@ describe("join buttons", () => {
     const buttons = [...container.querySelectorAll<HTMLAnchorElement>("a.twc-btn, a.sb-pill")]
       // An ambassador's application ("Apply to lead it", "Apply to be an ambassador") goes to /contact: it is no join.
       .filter((a) => (a.getAttribute("href") ?? "").startsWith("/join") || (joinish.test(a.textContent ?? "") && a.getAttribute("href") !== "/contact"));
+    const JOIN = new RegExp(`^/join(\\?(area=(${AREAS.map((a) => a.id).join("|")})|plan=(member|business)))?$`);
     for (const a of buttons) {
-      expect(a.getAttribute("href")).toBe("/join");
+      expect(a.getAttribute("href")).toMatch(JOIN);
       expect(a.className.split(" ")).toEqual(expect.arrayContaining(JOIN_CLASS.split(" ")));
     }
-    // No join link anywhere on a public page carries an area or another path.
-    for (const a of container.querySelectorAll("a[href^='/join']")) expect(a.getAttribute("href")).toBe("/join");
+    // No join link anywhere on a public page carries anything else or another path.
+    for (const a of container.querySelectorAll("a[href^='/join']")) expect(a.getAttribute("href")).toMatch(JOIN);
     return buttons.length;
   };
 

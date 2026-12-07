@@ -6,8 +6,9 @@
 export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/review", "/contact", "/partnerships", "/spotlight", "/auth", "/reset-password", "/verified", "/confirm-email"]);
 /** The body-taking routes those pages post to; `/api/forms/<slug>` and Better Auth's `/api/auth/*` by prefix. */
 // `/api/eve-tools` is the Eve service on this machine, which has no PIN cookie; every call needs its signed admin token.
-// `/api/stripe/webhook` is Stripe, which has none either; every event is signed (membership payments).
-export const OPEN_APIS = new Set(["/api/applications", "/api/confirm-email", "/api/contact", "/api/partnerships", "/api/review", "/api/spotlight", "/api/eve-tools", "/api/stripe/webhook"]);
+// `/api/newsletter` is /join's Guest plan (the email-only letter sign-up, Tiers spec §7), with its own per-IP limit.
+// `/api/stripe/webhook` is Stripe, which has no PIN cookie either; every event is signed (membership payments).
+export const OPEN_APIS = new Set(["/api/applications", "/api/confirm-email", "/api/contact", "/api/newsletter", "/api/partnerships", "/api/review", "/api/spotlight", "/api/eve-tools", "/api/stripe/webhook"]);
 // `/api/calendar/<token>.ics` is the members' private calendar feed: calendar apps send no cookie, and the token in the
 // path is the credential, checked on every request (src/features/calendar-feed/).
 const OPEN_PREFIXES = ["/f/", "/api/forms/", "/api/auth/", "/api/calendar/", "/assets/"];
