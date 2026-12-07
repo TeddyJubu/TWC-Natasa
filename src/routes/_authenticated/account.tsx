@@ -21,6 +21,8 @@ import { SaveActions } from "@/features/account/SaveActions";
 import { PassDialog } from "@/features/account/MemberPass";
 import { YoureIn } from "@/features/account/YoureIn";
 import { LexiconSection } from "@/features/account/LexiconSection";
+import { GuestbookSection } from "@/features/guestbook/GuestbookSection";
+import { WeeklySection } from "@/features/weekly/WeeklyQuestion";
 import { Locked } from "@/features/account/shared";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { PROFILE_FORM, changedFields, errorMessage, fieldId, type CardKey, type ProfileEditor } from "@/features/account/helpers";
@@ -115,6 +117,8 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   React.useEffect(() => () => { if (savedFlash.current) clearTimeout(savedFlash.current); }, []);
   const card = { ...profile, ...draft };
   const approved = profile.status === "approved";
+  // The welcome is decided when the page opens, so turning the directory on from it never pulls it out from under her.
+  const [welcome] = React.useState(() => !profile.directory_visible);
   const changes = changedFields(profile, draft);
   const dirty = Object.keys(changes).length > 0;
 
@@ -168,6 +172,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
               <CalendarFeed userId={userId} />
             </Letter>
           )}
+          {admin && <WeeklySection lexicon={false} />}
           <AccountSettings email={email} no={admin ? 2 : 1} />
         </div>
       </main>
@@ -178,7 +183,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
     <main id="main" tabIndex={-1} className="air-sec outline-none">
       {children}
       <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} applied={applied} />
-      {approved && !profile.directory_visible && <YoureIn userId={userId} />}
+      {approved && welcome && <YoureIn userId={userId} profile={profile} avatar={avatar} />}
       <div className="air-grid">
         {/* Visibility first: turning it on is the step that makes her findable. */}
         <VisibilityCard editor={editor} profile={profile} />
@@ -187,13 +192,15 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <WordsCard editor={editor} />
         <MembershipCard profile={profile} applied={applied} />
         <LexiconSection userId={userId} profile={profile} avatar={avatar} no={6} />
+        <WeeklySection locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />
         <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
         <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
         <Letter id="calendar-feed" no={9} title="Members’ calendar" subtitle="Our events in your own calendar app">
           {approved || admin ? <CalendarFeed userId={userId} /> : <Locked applied={applied} declined={false} />}
         </Letter>
         <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
-        <AccountSettings email={email} no={11} />
+        <GuestbookSection userId={userId} approved={approved} applied={applied} no={11} />
+        <AccountSettings email={email} no={12} />
         <SaveActions
           formId={PROFILE_FORM} dirty={dirty} pending={save.isPending} saved={saved} error={save.isError ? errorMessage(save.error) : null}
           onSubmit={submit} onPreview={preview}

@@ -1,4 +1,4 @@
-// Articles' rules (SYE-61, migration 0048, articles.server.ts): who writes, publishes and reads, the monthly allowance by
+// Articles' rules (SYE-61, migration 0049, articles.server.ts): who writes, publishes and reads, the monthly allowance by
 // tier and its lift, the feed post, the "everyone" switch, an admin's removal, and the formatting subset's safety.
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

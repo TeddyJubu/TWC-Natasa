@@ -80,6 +80,7 @@ import { Route as ApiCalendarTokenRouteImport } from './routes/api/calendar.$tok
 import { Route as ApiEveSplatRouteImport } from './routes/api/eve.$'
 import { Route as ApiFormsSlugRouteImport } from './routes/api/forms.$slug'
 import { Route as ApiGatheringsManageRouteImport } from './routes/api/gatherings.manage'
+import { Route as ApiStripeWebhookRouteImport } from './routes/api/stripe.webhook'
 import { Route as FSlugThanksRouteImport } from './routes/f.$slug_.thanks'
 import { Route as AuthenticatedAdminAdminSectionRouteImport } from './routes/_authenticated/_admin/admin_.$section'
 import { Route as ApiGatheringsUidRsvpRouteImport } from './routes/api/gatherings.$uid.rsvp'
@@ -444,6 +445,11 @@ const ApiGatheringsManageRoute = ApiGatheringsManageRouteImport.update({
   path: '/api/gatherings/manage',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiStripeWebhookRoute = ApiStripeWebhookRouteImport.update({
+  id: '/api/stripe/webhook',
+  path: '/api/stripe/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FSlugThanksRoute = FSlugThanksRouteImport.update({
   id: '/f/$slug_/thanks',
   path: '/f/$slug/thanks',
@@ -567,6 +573,7 @@ export interface FileRoutesByFullPath {
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/api/gatherings/manage': typeof ApiGatheringsManageRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/f/$slug/thanks': typeof FSlugThanksRoute
   '/admin/$section': typeof AuthenticatedAdminAdminSectionRoute
   '/api/gatherings/$uid/rsvp': typeof ApiGatheringsUidRsvpRoute
@@ -647,6 +654,7 @@ export interface FileRoutesByTo {
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/api/gatherings/manage': typeof ApiGatheringsManageRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/f/$slug/thanks': typeof FSlugThanksRoute
   '/admin/$section': typeof AuthenticatedAdminAdminSectionRoute
   '/api/gatherings/$uid/rsvp': typeof ApiGatheringsUidRsvpRoute
@@ -730,6 +738,7 @@ export interface FileRoutesById {
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/api/gatherings/manage': typeof ApiGatheringsManageRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/f/$slug_/thanks': typeof FSlugThanksRoute
   '/_authenticated/_admin/admin_/$section': typeof AuthenticatedAdminAdminSectionRoute
   '/api/gatherings/$uid/rsvp': typeof ApiGatheringsUidRsvpRoute
@@ -812,6 +821,7 @@ export interface FileRouteTypes {
     | '/api/eve/$'
     | '/api/forms/$slug'
     | '/api/gatherings/manage'
+    | '/api/stripe/webhook'
     | '/f/$slug/thanks'
     | '/admin/$section'
     | '/api/gatherings/$uid/rsvp'
@@ -892,6 +902,7 @@ export interface FileRouteTypes {
     | '/api/eve/$'
     | '/api/forms/$slug'
     | '/api/gatherings/manage'
+    | '/api/stripe/webhook'
     | '/f/$slug/thanks'
     | '/admin/$section'
     | '/api/gatherings/$uid/rsvp'
@@ -974,6 +985,7 @@ export interface FileRouteTypes {
     | '/api/eve/$'
     | '/api/forms/$slug'
     | '/api/gatherings/manage'
+    | '/api/stripe/webhook'
     | '/f/$slug_/thanks'
     | '/_authenticated/_admin/admin_/$section'
     | '/api/gatherings/$uid/rsvp'
@@ -1050,6 +1062,7 @@ export interface RootRouteChildren {
   ApiEveSplatRoute: typeof ApiEveSplatRoute
   ApiFormsSlugRoute: typeof ApiFormsSlugRoute
   ApiGatheringsManageRoute: typeof ApiGatheringsManageRoute
+  ApiStripeWebhookRoute: typeof ApiStripeWebhookRoute
   FSlugThanksRoute: typeof FSlugThanksRoute
   ApiGatheringsUidRsvpRoute: typeof ApiGatheringsUidRsvpRoute
   ApiGatheringsUidRsvpLinkRoute: typeof ApiGatheringsUidRsvpLinkRoute
@@ -1555,6 +1568,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGatheringsManageRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/stripe/webhook': {
+      id: '/api/stripe/webhook'
+      path: '/api/stripe/webhook'
+      fullPath: '/api/stripe/webhook'
+      preLoaderRoute: typeof ApiStripeWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/f/$slug_/thanks': {
       id: '/f/$slug_/thanks'
       path: '/f/$slug/thanks'
@@ -1735,6 +1755,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiEveSplatRoute: ApiEveSplatRoute,
   ApiFormsSlugRoute: ApiFormsSlugRoute,
   ApiGatheringsManageRoute: ApiGatheringsManageRoute,
+  ApiStripeWebhookRoute: ApiStripeWebhookRoute,
   FSlugThanksRoute: FSlugThanksRoute,
   ApiGatheringsUidRsvpRoute: ApiGatheringsUidRsvpRoute,
   ApiGatheringsUidRsvpLinkRoute: ApiGatheringsUidRsvpLinkRoute,

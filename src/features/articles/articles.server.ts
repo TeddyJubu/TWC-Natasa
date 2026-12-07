@@ -1,4 +1,4 @@
-// Server-only: members' articles (SYE-61, migration 0048; Lexicon spec §3 "Articles and socials" and §8, Tiers spec §2).
+// Server-only: members' articles (SYE-61, migration 0049; Lexicon spec §3 "Articles and socials" and §8, Tiers spec §2).
 // An approved member writes, publishes within her tier's monthly allowance (an admin can lift it for a month), edits and
 // unpublishes her own. Approved members and admins read every published article by a member who is still in (approved,
 // or an admin); a visitor or an account not yet approved reads one only while the Lexicon's "everyone" switch is on

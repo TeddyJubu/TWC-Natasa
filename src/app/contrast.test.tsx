@@ -190,7 +190,7 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
   // cobalt (links, Join) on paper, stone and as a fill under white.
   const fields = ["tomato", "sky", "blush", "butter", "lime", "khaki", "slate", "sage", "lilac", "grey",
     "band-lime", "band-purple", "band-red", "band-butter", "band-grey", "card-ground",
-    "ev-green", "ev-mint", "ev-sea", "ev-peri", "ev-sky", "ev-violet"];
+    "ev-green", "ev-mint", "ev-sea", "ev-peri", "ev-sky", "ev-violet", "gold"];
   const pairs: [string, string][] = [
     ...fields.map((bg) => ["ink", bg] as [string, string]),
     ["muted", "paper"], ["muted", "cream"], ["blue-ink", "paper"], ["blue-ink", "cream"],
@@ -298,6 +298,30 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     expect(contrast(sb.paper, sb.cobalt)).toBeGreaterThanOrEqual(AA);
     // Muted eyebrows fail AA on sky; on the panels they are forced to ink.
     expect(home).toMatch(/twc-panel twc-c-sky">\s*<span className="twc-eyebrow text-sb-ink!"/);
+  });
+
+  // The Lexicon card and profile (spec §1): each constellation's colour on the tab, pills, mat, "In common" strip and
+  // calendar dates, always under ink; the mat is that colour lightened toward paper, so it only gains contrast.
+  it("Lexicon: every constellation colour is a field whose ink pair is checked, and every --con fill sets ink", () => {
+    const lex = readFileSync(`${process.cwd()}/src/app/twc-lexicon.css`, "utf8");
+    const cons = [...lex.matchAll(/\[data-con="(\w+)"\] \{ --con: var\(--color-sb-([\w-]+)\); \}/g)].map((m) => [m[1], m[2]] as const);
+    expect(cons.map(([id]) => id)).toEqual(["nb", "wq", "sb", "uptown", "downtown"]);
+    expect(Object.fromEntries(cons)).toEqual({ nb: "band-lime", wq: "band-purple", sb: "sky", uptown: "band-butter", downtown: "band-red" });
+    for (const [, field] of cons) {
+      expect(fields).toContain(field);
+      expect(contrast(sb.ink, blend(sb[field]!, sb.paper, 0.55))).toBeGreaterThanOrEqual(AA);
+    }
+    // A text-less ::after bar is the one fill with no words on it.
+    const fills = lex.match(/[^{}]+\{[^}]*background: (?:var\(--con\)|color-mix\(in srgb, var\(--con\)[^)]*\))[^}]*\}/g) ?? [];
+    expect(fills.some((r) => r.includes(".lex-mat"))).toBe(true);
+    for (const rule of fills.filter((r) => !r.includes("::after"))) {
+      expect(rule, rule).toMatch(/color: var\(--color-sb-ink\)/);
+    }
+    expect(lex).toMatch(/\.lex-tab \{[^}]*background: var\(--con\); color: var\(--color-sb-ink\);/);
+    expect(lex).toMatch(/\.lex-pill \{[^}]*background: var\(--con\); color: var\(--color-sb-ink\);/);
+    expect(lex).toMatch(/\.lex-both \{[^}]*background: var\(--con\); color: var\(--color-sb-ink\);/);
+    expect(lex).toMatch(/\.lex-washi \{[^}]*color: var\(--color-sb-ink\);/);
+    expect(lex).toMatch(/\.lex-ribbon \{[^}]*background: var\(--color-sb-gold\); color: var\(--color-sb-ink\);/);
   });
 
   // The form pages (sub-project 3) set ink text on every colour field, and muted words only on paper or stone.

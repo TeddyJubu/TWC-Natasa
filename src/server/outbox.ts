@@ -14,7 +14,8 @@
 // row is deleted, one that fails for good stays with its audit row, and while one waits or is in flight a newer opt-in
 // for the address waits behind it, so a retried deletion never removes it. A confirmation to an address someone typed into a public form
 // has the topic CONFIRMATION: it counts towards her day's cap, but other mail to her never counts it, so a stranger's
-// form posts can't use up what her event mails are allowed.
+// form posts can't use up what her event mails are allowed. An introduction (topic `introduction:<id>`, SYE-59) is the same:
+// other members' introductions count towards her day's cap, never towards her other mail's.
 import { logAudit } from "./audit-log";
 import { sendSubscription, sendUnsubscribe, type SubscriptionRequest } from "./beehiiv";
 import { tx, type DB } from "./db";
@@ -55,6 +56,9 @@ const normalized = (address: string) => address.trim().toLowerCase();
 
 /** The topic of a submitter's confirmation (notify.ts): outside the day's cap for her other mail. */
 export const CONFIRMATION = "confirmation";
+/** Mail sent at someone else's word (a confirmation, an introduction): capped, but never counted against her other mail. */
+const SET_ASIDE = `(topic = '${CONFIRMATION}' or topic like 'introduction:%')`;
+const setAside = (topic: string | null) => topic === CONFIRMATION || !!topic?.startsWith("introduction:");
 /** A row's waiting and in-flight status, by kind. */
 const WAITING = "case kind when 'email' then 'pending' when 'newsletter' then 'queued' else 'erase_queued' end";
 const IN_FLIGHT = "case kind when 'email' then 'sending' when 'newsletter' then 'posting' else 'erasing' end";
@@ -155,7 +159,7 @@ function claim(db: DB, id: number, at: number, caps: OutboxCaps): Row | "wait" |
       db.prepare("update outbox set next_at = ?, updated_at = ? where id = ?").run(at + 60_000, at, id);
       return "wait";
     }
-    const others = row.topic === CONFIRMATION ? "" : `and (topic is null or topic <> '${CONFIRMATION}')`;
+    const others = setAside(row.topic) ? "" : `and (topic is null or not ${SET_ASIDE})`;
     const toHer = db.prepare(`select count(*) as n from outbox where kind = 'email' and recipient = ? ${others} and ((status = 'sent' and updated_at > ?) or status = 'sending')`).get(row.recipient, at - DAY_MS) as { n: number };
     if (mail && toHer.n >= caps.perRecipientDay) {
       db.prepare("update outbox set status = 'capped', last_error = 'recipient-cap', updated_at = ? where id = ?").run(at, id);
