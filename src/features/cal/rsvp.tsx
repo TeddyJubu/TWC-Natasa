@@ -14,7 +14,8 @@ import {
   eventOf, forgetCount, forgetEndedRsvps, forgetRsvp, invalidateCal, noteForgotten, joinWaitlist, keepUntil, lastRsvp, memberEventRsvpQuery, refreshKeep,
   askForLink, rememberWaitlist, sendRsvp, storedRsvp, storeRsvp, waitlistedHere, type LastRsvp,
 } from "./queries";
-import { checkRsvp, guestsWelcome, ticketsSoon, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
+import { GetTickets, TicketReturn } from "@/features/tickets/GetTickets";
+import { checkRsvp, guestsWelcome, ticketsOnSale, ticketsSoon, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
 import { AddToCalendar, FormField, OutsideRsvpLink } from "./ui";
 
 const STATUS_LABEL: Record<RsvpStatus, string> = { GOING: "Going", MAYBE: "Maybe", NOT_GOING: "Can’t go" };
@@ -279,8 +280,8 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
  * `checking` while the page still asks who is looking, so a member never sees the guest form flash first. `signedIn`
  * false (known to be signed out) adds a way in for a member who hasn't logged in.
  */
-export function RsvpPanel({ event, business, member = false, checking = false, signedIn }: {
-  event: CalEvent; business?: string; member?: boolean; checking?: boolean; signedIn?: boolean;
+export function RsvpPanel({ event, business, member = false, checking = false, signedIn, ticket }: {
+  event: CalEvent; business?: string; member?: boolean; checking?: boolean; signedIn?: boolean; ticket?: string;
 }) {
   const closed = event.status === "CANCELLED" ? "This event has been cancelled." : isEnded(event) ? "This event has ended." : null;
   const insider = member && !business;
@@ -307,6 +308,8 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
       {!closed && <EventAccessFacts event={event} visitor={!checking && !insider} />}
       {/* Members answer through her account on the club's own calendar; another business's event takes the form. */}
       {closed ? <p>{closed}</p>
+        // Tickets sold here (SYE-79): buying is the RSVP; back from Stripe's page, how her ticket stands.
+        : ticketsOnSale(event.access) && !business ? (ticket ? <TicketReturn ticket={ticket} /> : checking ? <p role="status" className="text-sm">Loading…</p> : <GetTickets event={event} signedIn={signedIn === true} />)
         // Ticketed (SYE-54): nobody answers until tickets exist; the facts above say so.
         : ticketsSoon(event.access) ? (!checking && !insider && signedIn === false && !business ? <MembersLogIn slug={event.slug} /> : null)
         : event.rsvp && (insider || guestsWelcome(event.access)) ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />

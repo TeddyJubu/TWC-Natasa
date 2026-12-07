@@ -7,6 +7,7 @@ import { fake } from "@/test/fake-fns";
 import { EventList } from "./events-ui";
 import { forgetEndedRsvps } from "./queries";
 import { RsvpPanel } from "./rsvp";
+import { GetTickets, TICKET_POLL_MS } from "@/features/tickets/GetTickets";
 import type { CalEvent } from "./types";
 
 vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
@@ -715,5 +716,72 @@ describe("who it's for, on the panel and the list (SYE-54)", () => {
     expect(screen.getByText("Included for members")).toBeTruthy();
     expect(screen.getByText("Ticketed")).toBeTruthy();
     expect(screen.getByText("Guests welcome")).toBeTruthy();
+  });
+});
+
+describe("tickets sold here (SYE-79)", () => {
+  const onSale = { ...event, access: { kind: "ticketed" as const, memberPrice: "$30", guestPrice: "$45", memberCents: 3000, guestCents: 4500, online: true as const } };
+  const opened = () => Response.json({ url: "https://checkout.stripe.test/c/cs_1", ticket: "t-0000000000000001" });
+
+  it("offers a visitor a guest ticket with her name and address, checked here first, and opens Stripe's page", async () => {
+    const go = vi.fn();
+    renderWithQueries(<GetTickets event={onSale} signedIn={false} go={go} />);
+    expect(screen.queryByText("Tickets open soon.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Get a ticket, $45" }));
+    const name = await screen.findByLabelText(/Name/);
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    expect(name.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByLabelText(/Email/).getAttribute("aria-invalid")).toBe("true");
+    expect(posts).toEqual([]);
+    fireEvent.change(name, { target: { value: " Vera " } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "vera@x.test" } });
+    replies = [opened()];
+    fireEvent.click(screen.getByRole("button", { name: "Get a ticket, $45" }));
+    await waitFor(() => expect(go).toHaveBeenCalledWith("https://checkout.stripe.test/c/cs_1"));
+    expect(posts).toEqual([{ url: "/api/tickets/evt1/checkout", body: { name: "Vera", email: "vera@x.test" } }]);
+  });
+
+  it("lets a signed-in buyer buy as herself with one button, and says the server's refusal with Try again only when it can help", async () => {
+    const go = vi.fn();
+    renderWithQueries(<GetTickets event={onSale} signedIn go={go} />);
+    expect(screen.queryByLabelText(/Email/)).toBeNull();
+    replies = [refused(409, "TICKET_EXISTS", "You already have a ticket to this event.")];
+    fireEvent.click(screen.getByRole("button", { name: "Get tickets" }));
+    expect(await screen.findByText("You already have a ticket to this event.", { selector: "p:not([role])" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    replies = [refused(503, "UNAVAILABLE", "We couldn't open the payment page just now. Please try again."), opened()];
+    fireEvent.click(screen.getByRole("button", { name: "Get tickets" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(go).toHaveBeenCalledTimes(1));
+    expect(posts.map((p) => p.body)).toEqual([{}, {}, {}]);
+  });
+
+  it("sends a visitor to log in when there is no guest price", () => {
+    renderWithQueries(<GetTickets event={{ ...onSale, access: { ...onSale.access, guestPrice: null, guestCents: undefined } }} signedIn={false} />);
+    expect(screen.getByText(/Tickets to this event are for members/)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("puts the buying in the panel instead of Tickets open soon, and Stripe's return in its place", () => {
+    renderWithQueries(<RsvpPanel event={onSale} signedIn={false} />);
+    expect(screen.queryByText("Tickets open soon.")).toBeNull();
+    expect(screen.getByRole("form", { name: "Get tickets to Supper club" })).toBeTruthy();
+    cleanup();
+    renderWithQueries(<RsvpPanel event={onSale} business="rosa-studio" signedIn={false} />);
+    expect(screen.queryByRole("form", { name: /Get tickets/ })).toBeNull();
+  });
+
+  it("asks how her ticket stands until it is saved, then says she is going", async () => {
+    const answers = ["confirming", "confirmed"];
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      asked.push(url);
+      return Response.json({ status: answers.shift() ?? "confirmed" });
+    }));
+    renderWithQueries(<RsvpPanel event={onSale} ticket="t-0000000000000001" />);
+    expect(await screen.findByText("Payment received. We’re saving your seat…")).toBeTruthy();
+    expect(await screen.findByText("You’re going. Your ticket is in your email.", undefined, { timeout: TICKET_POLL_MS + 2_000 })).toBeTruthy();
+    expect(asked[0]).toBe("/api/tickets/t-0000000000000001");
+    expect(screen.queryByRole("form", { name: /Get tickets/ })).toBeNull();
   });
 });
