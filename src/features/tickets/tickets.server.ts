@@ -1,7 +1,7 @@
 // Server-only: tickets sold online (SYE-79, docs/superpowers/specs/2026-12-07-event-tickets-design.md). A visitor or a
 // member buys one ticket on Stripe's Checkout (payment mode) at the price the server chose; her Cal RSVP is written
 // only once Stripe's signed event says she paid; a ticket that can't become a seat is refunded in full. The ticket row
-// is its own work queue (migration 0055). Stripe is reached only through src/server/stripe.server.ts; nothing here
+// is its own work queue (migration 0057). Stripe is reached only through src/server/stripe.server.ts; nothing here
 // runs while PAYMENTS_ENABLED is off.
 import { randomUUID } from "node:crypto";
 import { logAudit } from "@/server/audit-log";

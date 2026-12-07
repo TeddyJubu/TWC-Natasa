@@ -34,8 +34,10 @@ const memberIdOf = (input: unknown) => {
   return str(input.member_id, "member", 64);
 };
 
-/** Which kind of personal link: the member review (default) or the Weekly Spotlight (OPS-028). */
+/** Which kind of personal link an admin mints: the member review (default) or the Weekly Spotlight (OPS-028). */
 export type Purpose = "review" | "spotlight";
+/** Every kind a token can open: an admin's, or a guest invitation (SYE-70), which a member mints for her guest. */
+export type LinkPurpose = Purpose | "guest";
 const purposeOf = (input: unknown): Purpose => {
   const p = isObject(input) ? input.purpose : undefined;
   if (p === undefined || p === "review") return "review";
@@ -136,7 +138,7 @@ export function markReviewDone({ db, actor }: Ctx, input: unknown): void {
 // ---------- The token holder ----------
 
 /** The live link of that kind behind a token, for a member who is still approved; undefined for anything else. */
-export function activeLink(db: DB, token: unknown, purpose: Purpose = "review"): { id: string; member_id: string } | undefined {
+export function activeLink(db: DB, token: unknown, purpose: LinkPurpose = "review"): { id: string; member_id: string } | undefined {
   if (typeof token !== "string" || !TOKEN.test(token)) return undefined;
   return db.prepare(`select l.id, l.member_id from member_links l join profiles p on p.id = l.member_id
     where l.token_hash = ? and l.purpose = ? and l.used_at is null and l.expires_at > ? and p.status = 'approved'`)

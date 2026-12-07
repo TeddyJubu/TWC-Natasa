@@ -9,7 +9,7 @@ import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/se
 import { notifyAdmins, oneLine } from "@/server/notify";
 import { logAudit } from "@/server/audit-log";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
-import { extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
+import { extendGuestInvitations, extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
@@ -1047,6 +1047,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   }
   // A guest's link lasts until the event ends, wherever it moved to.
   if (uid) extendGuestLinks(db, uid, Date.parse(readBack.endTime));
+  if (uid) extendGuestInvitations(db, uid, Date.parse(readBack.startTime));
   if (uid) await alertOpenSpot(db, acc, uid);
   return { ...after, notified, waiting: waitingCount(db, after.uid) };
 }
@@ -1229,6 +1230,54 @@ export async function seatTicket(db: DB, eventId: string, who: { name: string; e
   tx(db, () => leaveWaitlist(db, uid, who.email));
   if (guest) await confirmGuest(db, acc, uid, undefined, { ...who, status: "GOING" });
   return event;
+}
+
+// ---- Bring a guest (task SYE-70, src/features/guest-invites/) ----
+
+/**
+ * One event on the club's own calendar, read fresh, as a visitor's copy (no call details), for a member's guest
+ * invitation and the guest's accept page. A draft is not there for them.
+ */
+export async function invitedEvent(db: DB, eventUid: unknown): Promise<CalEvent> {
+  const uid = uidOf(eventUid);
+  if (draftUids(db).has(uid)) throw notFound("That event");
+  const acc = account();
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch((error: unknown) => {
+    const failure = toCalError(error);
+    throw failure.status === 404 ? notFound("That event") : failure;
+  });
+  return toPublicEvent(event, acc.name, outsideRsvps(db).get(uid), false, eventPlaces(db).get(uid), eventAccess(db).get(uid));
+}
+
+/**
+ * An invited guest who accepted is Going: the owner endpoint, as for a guest an admin adds, then her confirmation with
+ * her own link to change it (confirmGuest). The caller has checked the invitation. An answer she already gave herself
+ * as Going or Maybe is never overwritten (her guests and note stay); Can't go, or none, becomes Going. Throws only when
+ * the RSVP itself fails: once it is in, a confirmation that can't be stored reads as not emailed.
+ */
+/** Whether Cal has her as Going or Maybe now, read fresh: what an RSVP that failed may have done after all. */
+export async function invitedGuestComing(eventUid: string, email: string): Promise<boolean> {
+  const uid = uidOf(eventUid);
+  const rsvps = await call<OwnerRsvp[]>(account(), "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` });
+  return rsvps.some((r) => r.email.trim().toLowerCase() === email && r.status !== "NOT_GOING");
+}
+
+export async function rsvpInvitedGuest(db: DB, eventUid: string, who: { name: string; email: string }): Promise<{ emailed: boolean }> {
+  const uid = uidOf(eventUid);
+  takenHere(db, uid);
+  notTicketed(db, uid);
+  const acc = account();
+  const mine = (await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` }))
+    .find((r) => r.email.trim().toLowerCase() === who.email);
+  const coming = !!mine && mine.status !== "NOT_GOING";
+  if (!coming) {
+    await call(acc, "community-events", {
+      path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING", ...(mine?.note ? { note: mine.note } : {}) },
+    });
+    invalidate(acc);
+    leaveWaitlist(db, uid, who.email);
+  }
+  return confirmGuest(db, acc, uid, undefined, { name: mine?.name ?? who.name, email: who.email, status: mine && coming ? mine.status : "GOING" }).catch(() => ({ emailed: false }));
 }
 
 const BOOKING_FILTERS: readonly BookingStatusFilter[] = ["upcoming", "past", "cancelled", "unconfirmed"];

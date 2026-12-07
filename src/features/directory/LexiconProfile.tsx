@@ -62,7 +62,7 @@ function Answer({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo
       ) : (
         <dd className={long ? "lex-long" : undefined}>{a.text}</dd>
       )}
-      {a.meToo && (a.meToo.count > 0 || a.meToo.you) && <MeToo a={a} slug={slug} loadMeToo={loadMeToo} />}
+      {a.meToo && <MeToo a={a} slug={slug} loadMeToo={loadMeToo} />}
     </div>
   );
 }
@@ -72,6 +72,8 @@ function MeToo({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo:
   const { count, you } = a.meToo!;
   const list = useQuery({ queryKey: ["lexicon", "me-too", slug, a.prompt], queryFn: () => loadMeToo(a.prompt), enabled: open && count > 0 });
   const words = you ? (count > 0 ? `You too, and ${count} more` : "You too") : meTooLine(a.prompt, count);
+  // Every favorite carries Me too (§5.2); with nobody yet it is a quiet line, not a button with nothing behind it.
+  if (count === 0 && !you) return <p className="lex-metoo" data-none><span aria-hidden>✦</span> Me too · No one else yet</p>;
   if (count === 0) return <p className="lex-metoo" data-you>{words}</p>;
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -189,7 +191,7 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, e
           <span className="lex-both-k" aria-hidden>✦ In common</span>
           {both ? <p>{both}.</p> : (
             <>
-              <p>Find out what you share.</p>
+              <p>Find out what you share. Book a coffee.</p>
               <Link to={SAY_HI_HREF} className="twc-btn twc-btn--sm twc-btn--outline">Say hi<span className="sr-only"> to {card.name}</span></Link>
             </>
           )}
