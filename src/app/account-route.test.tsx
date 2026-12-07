@@ -31,6 +31,14 @@ vi.mock("@/features/lexicon/fns", () => {
   };
   return { ownLexiconFn: async () => own, saveLexiconFn: async () => own, lexiconDirectoryFn: async () => [], lexiconProfileFn: async () => null, meTooFn: async () => [], setMemberTierFn: async () => null };
 });
+// The Guestbook card loads on its own too (its rules: src/features/guestbook/guestbook.test.ts and policy.test.ts).
+vi.mock("@/features/guestbook/fns", () => {
+  const own = { visibility: "members", open: true, pending: [], approved: [], declined: [] };
+  return {
+    ownGuestbookFn: async () => own, decideGuestbookNoteFn: async () => own, setGuestbookVisibilityFn: async () => own, guestbookFn: async () => null,
+    writeGuestbookNoteFn: async () => null, deleteOwnGuestbookNoteFn: async () => ({ ok: true }), adminRemoveGuestbookNoteFn: async () => ({ ok: true }),
+  };
+});
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@tanstack/react-router", async (orig) => ({

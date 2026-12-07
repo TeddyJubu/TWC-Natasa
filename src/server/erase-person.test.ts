@@ -13,7 +13,7 @@ const ERASED = [
   "applications", "admin_notes", "logged_actions", "logged_action_events", "legacy_members", "spotlight_answers",
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
-  "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs",
+  "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "guestbook_notes",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -91,6 +91,11 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into lexicon_answers (user_id, prompt, value) values (?, 'book', '{"kind":"title","title":"Middlemarch"}')`, id);
   run(`insert into lexicon_keys (user_id, prompt, key, shown) values (?, 'book', 'title:middlemarch', 'Middlemarch')`, id);
   run(`insert into lexicon_tabs (user_id, tab, visibility) values (?, 'story', 'hidden')`, id);
+  // A note left on her page, and one she left on another member's: either account's deletion takes the note.
+  const pen = `pen-${id}`;
+  run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'P', ?, 1, ?, ?)`, pen, `${pen}@x.test`, AT, AT);
+  run(`insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, 'Lovely to meet you')`, id, pen);
+  run(`insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, 'Thank you for the intro')`, pen, id);
   return marks;
 }
 

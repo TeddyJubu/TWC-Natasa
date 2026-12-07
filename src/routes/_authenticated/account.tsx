@@ -21,6 +21,7 @@ import { SaveActions } from "@/features/account/SaveActions";
 import { PassDialog } from "@/features/account/MemberPass";
 import { YoureIn } from "@/features/account/YoureIn";
 import { LexiconSection } from "@/features/account/LexiconSection";
+import { GuestbookSection } from "@/features/guestbook/GuestbookSection";
 import { Locked } from "@/features/account/shared";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { PROFILE_FORM, changedFields, errorMessage, fieldId, type CardKey, type ProfileEditor } from "@/features/account/helpers";
@@ -193,7 +194,8 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
           {approved || admin ? <CalendarFeed userId={userId} /> : <Locked applied={applied} declined={false} />}
         </Letter>
         <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
-        <AccountSettings email={email} no={11} />
+        <GuestbookSection userId={userId} approved={approved} no={11} />
+        <AccountSettings email={email} no={12} />
         <SaveActions
           formId={PROFILE_FORM} dirty={dirty} pending={save.isPending} saved={saved} error={save.isError ? errorMessage(save.error) : null}
           onSubmit={submit} onPreview={preview}
