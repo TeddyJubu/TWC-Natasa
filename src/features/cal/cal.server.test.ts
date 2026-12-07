@@ -1788,6 +1788,19 @@ describe("who an event is for (SYE-54)", () => {
     expect((await guestLinkAgainRequest(post("nb", "rsvp/link", { email: "g@x.test" }), "nb", db)).status).toBe(200);
   });
 
+  it("the gatherings rows flag a ticketed event, for visitors and members alike, and no other", async () => {
+    const MIA = "00000000-0000-4000-8000-0000000005c7";
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Mia', ?, 1, ?, ?)`).run(MIA, `${MIA}@x.test`, now, now);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(MIA);
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$30", guestPrice: null });
+    setAccess(db, "coffee", { kind: "guests", memberPrice: null, guestPrice: null });
+    const flags = (rows: { id: string; ticketed?: boolean }[]) => Object.fromEntries(rows.map((g) => [g.id, !!g.ticketed]));
+    for (const rows of [await publicGatherings(db, new Date(0).toISOString()), await memberGatherings(as(MIA))]) {
+      expect(flags(rows)).toMatchObject({ panel: true, coffee: false, plain: false });
+    }
+  });
+
   it("a ticketed event takes no answer from a member, until tickets exist; a members' event takes hers", async () => {
     const BEA = "00000000-0000-4000-8000-0000000005b4";
     const now = new Date().toISOString();
