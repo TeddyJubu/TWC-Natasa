@@ -93,7 +93,14 @@ describe("/members/:slug page", () => {
     expectNoSkippedHeadings(screen.getByRole("main"));
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(crumbs).getByRole("link", { name: "Directory" }).getAttribute("href")).toBe("/directory");
+    // A 44px tap target on a phone, as the header's links are (SYE-73).
+    expect(within(crumbs).getByRole("link", { name: "Directory" }).className).toMatch(/\bmin-h-11\b/);
     expect(within(screen.getByRole("main")).queryByRole("link", { name: /sign in/i })).toBeNull();
+    // Only members and admins reach it: the member header (Feed, Directory, Calendar, My profile), not the public nav.
+    const nav = screen.getByRole("navigation", { name: "Members" });
+    expect(within(nav).getByRole("link", { name: "Feed" })).toBeTruthy();
+    expect(within(nav).getByRole("link", { name: "My profile" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Constellations" })).toBeNull();
   });
 
   it("reads This month only when her page carries that tab, by her slug", async () => {

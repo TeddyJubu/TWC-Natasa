@@ -242,8 +242,8 @@ export type ActionKind = "approved" | "declined" | "pending" | "note_added" | "n
 /** One line of the activity card, after the admin's name: "approved Nia's application". */
 export function describeAction(a: { action: ActionKind; application_id: string | null; detail: string; subject_name: string | null }): string {
   const name = a.subject_name?.trim();
-  const target = name ? (a.application_id ? `${name}’s application` : name) : (a.application_id ? "a removed application" : "a removed member");
-  const whose = `${name || "a removed member"}’s`;
+  const target = name ? (a.application_id ? `${name}’s application` : name) : (a.application_id ? "a removed application" : "a removed account");
+  const whose = `${name || "a removed account"}’s`;
   switch (a.action) {
     case "approved": return `approved ${target}`;
     case "declined": return `declined ${target}`;

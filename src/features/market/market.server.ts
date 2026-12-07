@@ -15,7 +15,7 @@ import { conOf } from "@/features/directory/people";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
 import { VISIBILITIES, type Tier, type Visibility } from "@/features/lexicon/prompts";
 import { MARKET_ITEMS, tierHas } from "@/features/membership/plans";
-import { may, requireFeature } from "@/server/entitlements";
+import { may, readsDirectory, requireFeature } from "@/server/entitlements";
 import { MARKET_KINDS, MARKET_LIMITS, type MarketItemView, type MarketKind, type MarketTab, type OwnMarket } from "./market";
 
 type ItemRow = { id: number; user_id: string; kind: MarketKind; title: string; details: string; price: string; ends_on: string | null };
@@ -60,6 +60,8 @@ export function marketTab(c: Ctx, slug: string, now = new Date()): MarketTab | n
   ).get(n, reader.id) as OwnerRow | undefined;
   if (!owner || MARKET_ITEMS[owner.tier] === 0) return null;
   const own = owner.id === reader.id;
+  // The guest tier reads no other member (Tiers §2 "Directory and chat rooms: No"; SYE-67).
+  if (!own && !readsDirectory(c.db, c.actor)) return null;
   if (!canSee(reader, { id: owner.id, con: owner.neighborhood ? conOf(owner.neighborhood) : undefined }, owner.market_visibility)) return null;
   const day = today(now);
   // Offers are Business's (entitlements, "marketOffers"): one kept from before a change of tier is hers alone.

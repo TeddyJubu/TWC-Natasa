@@ -4,6 +4,7 @@ import { gunzipSync } from "node:zlib";
 import { serve } from "srvx";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_FEED_REQUEST } from "@/features/feed/feed.server";
+import { MAX_ARTICLE_REQUEST } from "@/features/articles/articles.server";
 import { MAX_UPLOAD_REQUEST } from "@/features/members/members.server";
 import { BODY_LIMIT, IMMUTABLE, MAX_BODY, UPLOAD_LIMITS, acceptsGzip, bodyLimit, compressResponse, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withBodyLimit, withTextCharset } from "./edge";
 
@@ -28,6 +29,7 @@ describe("bodyLimit", () => {
     expect(UPLOAD_LIMITS["/api/images"]).toBeGreaterThanOrEqual(MAX_UPLOAD_REQUEST);
     expect(UPLOAD_LIMITS["/api/neighborhood-logos"]).toBeGreaterThanOrEqual(6 * MB); // neighborhoodLogoRequest in admin.server.ts
     expect(UPLOAD_LIMITS["/api/feed"]).toBeGreaterThanOrEqual(MAX_FEED_REQUEST);
+    expect(UPLOAD_LIMITS["/api/articles"]).toBeGreaterThanOrEqual(MAX_ARTICLE_REQUEST);
     for (const [path, max] of Object.entries(UPLOAD_LIMITS)) {
       expect(post(path, { "content-length": String(max) }), path).toBeNull();
       expect(post(path, { "content-length": String(max + 1) })?.status, path).toBe(413);

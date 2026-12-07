@@ -15,6 +15,8 @@ export const UPLOAD_LIMITS: Record<string, number> = {
   "/api/images": 6 * MB,
   "/api/neighborhood-logos": 6 * MB,
   "/api/feed": 4 * 5 * MB + 64 * KB,
+  // One cover and the words (articles.server.ts MAX_ARTICLE_REQUEST).
+  "/api/articles": 5 * MB + 128 * KB,
 };
 /** The largest of them: srvx's own ceiling on any body stream, whatever its headers said (`maxRequestBodySize`). A body
  * that states no length is held to its path's limit by `withBodyLimit`. */

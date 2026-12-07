@@ -41,7 +41,8 @@ function DirectoryPage() {
   const viewer = useQuery(viewerQuery);
   // Admins read the directory like approved members. It is members-only (owner's decisions, 2026-11-24 and
   // 2026-12-01): anyone else signed in (pending, declined) gets a notice and no card from any source.
-  const member = viewer.data?.member === true || viewer.data?.admin === true;
+  const locked = viewer.data?.locked?.directory;
+  const member = (viewer.data?.member === true || viewer.data?.admin === true) && !locked;
   const outsider = viewer.isSuccess && !member;
   const list = useQuery({ ...lexiconDirectoryQuery, enabled: member });
   // Business members come first (spec §2 and §8), each group in catalogue order as the server sends it.
@@ -91,7 +92,9 @@ function DirectoryPage() {
 
           <section className="air-sec">
             {outsider && (
-              viewer.data.declined ? (
+              locked ? (
+                <p className="twc-notice mb-8 text-sm">{locked}</p>
+              ) : viewer.data.declined ? (
                 <div className="twc-notice mb-8 text-sm">
                   <p>The directory is for members, and your application wasn’t approved.</p>
                   <Link to="/contact" className={cn("air-link self-start", ring)}>Have a question? Contact us</Link>
@@ -140,7 +143,7 @@ function DirectoryPage() {
                     </EmptySlot>
                   ) : (
                     <CardDeck key={page} label={`Members, page ${page + 1}`}>
-                      {sheet.map((p) => <LexiconCard key={p.key} card={p} />)}
+                      {sheet.map((p) => <LexiconCard key={p.key} card={p} headingLevel={2} />)}
                     </CardDeck>
                   )}
                   {pages > 1 && (

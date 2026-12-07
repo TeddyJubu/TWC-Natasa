@@ -117,12 +117,12 @@ function MembershipPage() {
         <section className="twc-sec twc-sec--tight">
           <p className="twc-lede max-w-[70ch]">Paid membership starts {PAID_FROM}; nothing is charged before then. Women who join in 2026 get founding terms.</p>
         </section>
-        <section aria-labelledby="includes-title" className="twc-sec twc-sec--tight">
+        <section className="twc-sec twc-sec--tight">
           <h2 id="includes-title" className="twc-h3 mb-5">What each tier includes</h2>
           <Table caption="What each tier includes" head={["What she gets", "Guest", "Member", "Business"]} rows={INCLUDES} />
           <p className="mt-4 text-[15px] text-sb-muted">Nonprofit: {usd(PRICE.nonprofit.year)} a year, with proof of status; gets Business benefits.</p>
         </section>
-        <section aria-labelledby="events-title" className="twc-sec twc-sec--tight">
+        <section className="twc-sec twc-sec--tight">
           <h2 id="events-title" className="twc-h3 mb-5">Events: included or ticketed</h2>
           <Table caption="Events: included or ticketed" head={["Event", "Members", "Guests"]} rows={EVENTS} />
         </section>

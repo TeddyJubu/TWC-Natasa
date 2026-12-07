@@ -29,9 +29,9 @@ export function SaveActions({ formId, dirty, pending, saved, error, onSubmit, on
     return () => { watch.disconnect(); root.style.removeProperty("--twc-savebar-h"); };
   }, [open]);
   return (
-    <div className="sticky bottom-3 z-10 col-span-full">
+    <div className="pointer-events-none sticky bottom-3 z-10 col-span-full">
       <p role="status" className="sr-only">{status}</p>
-      <div ref={bar} inert={!open} className="app-savebar air-savebar">
+      <div ref={bar} inert={!open} className="app-savebar air-savebar pointer-events-auto">
         {error && <p role="alert" className="w-full text-sm text-danger">{error}</p>}
         <form id={formId} onSubmit={onSubmit} className="contents">
           <span aria-hidden className="air-saved">
