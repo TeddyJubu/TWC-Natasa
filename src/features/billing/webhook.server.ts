@@ -1,15 +1,17 @@
 // Server-only: Stripe's webhook, `POST /api/stripe/webhook` (membership payments slice B2, SYE-57; the design's
-// "Webhooks"). The signature is its authentication: checked on the raw body before anything parses it, within
-// Stripe's time tolerance, under MEMBERSHIP_STRIPE_WEBHOOK_SECRET. It is in CSRF_EXEMPT (src/start.ts) and open past
-// the PIN (pin-open.ts), decided by the Captain on 2026-12-07: Stripe sends no Origin and no cookie, so a cross-site
-// request has no session to ride on. Each event is stored once by its id (`billing_events`), so a retry or a
-// duplicate does nothing twice; a subscription or invoice event queues a `sync_subscription` job (jobs.server.ts)
-// rather than trusting the event's own copy. It answers 200 once that has committed, and 500 on a failure inside, so
-// Stripe retries. Off (PAYMENTS_ENABLED unset), the route answers 404.
+// "Webhooks"). The signature is its authentication: checked on the raw body before anything parses it, within Stripe's
+// time tolerance, under MEMBERSHIP_STRIPE_WEBHOOK_SECRET. It is in CSRF_EXEMPT (src/start.ts) and open past the PIN
+// (pin-open.ts), decided by the Captain on 2026-12-07: Stripe sends no Origin and no cookie, so a cross-site request
+// has no session to ride on. Each event is stored once by its id (`billing_events`), so a retry or a duplicate does
+// nothing twice; a subscription or invoice event queues a `sync_subscription` job (jobs.server.ts) rather than trusting
+// the event's own copy; a saved card (`setup_intent.succeeded`) is recorded from the signed event. It answers 200 once
+// that has committed, and 500 on a failure inside, so Stripe retries. Off (PAYMENTS_ENABLED unset), the route answers
+// 404.
 import { tx, type DB } from "@/server/db";
 import { HttpError, checkSize, refusal } from "@/server/request";
 import { paymentsEnabled, stripeConfig, verifySignature } from "@/server/stripe.server";
 import { enqueueJob } from "./jobs.server";
+import { recordSetup } from "./setup.server";
 
 type Env = Record<string, string | undefined>;
 
@@ -71,7 +73,13 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
     tx(db, () => {
       const stored = db.prepare("insert into billing_events (stripe_event_id, type, object_id, received_at) values (?, ?, ?, ?) on conflict do nothing")
         .run(event.id, event.type, objectId, now).changes > 0;
-      if (!stored || !subscription) return;
+      if (!stored) return;
+      // A saved card (step 5): the signed intent names the card and the setup, so it is recorded here, with no call.
+      if (event.type === "setup_intent.succeeded") {
+        if (recordSetup(db, event.data.object, now)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
+        return;
+      }
+      if (!subscription) return;
       // One sync due now per subscription is enough: it reads Stripe's state when it runs, not the event's. One waiting
       // out a retry's pause doesn't count, so the new event is synced without that wait.
       const waiting = db.prepare("select 1 from billing_jobs where kind = 'sync_subscription' and status = 'queued' and next_at <= ? and json_extract(payload, '$.subscription') = ?").get(now, subscription);

@@ -10,10 +10,13 @@ import { AccessError } from "@/server/guard";
 import { bad, isObject } from "@/server/validate";
 import { checkApplication, type ApplicationInput } from "./schema";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
+import { paymentsEnabled } from "@/server/stripe.server";
+import { payPath, payToken } from "@/features/billing/pay-link.server";
+import { isAppliedPlan } from "@/features/membership/plans";
 
 export type Applicant = { email: string; fullName: string };
 
-export type Stored = Applicant & { answers: Record<string, unknown> };
+export type Stored = Applicant & { answers: Record<string, unknown>; id?: string };
 
 /** The form's key for one draft (`crypto.randomUUID()`); anything else in the header is refused. */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{16,64}$/;
@@ -51,11 +54,11 @@ export function submitApplication({ db, actor }: Ctx, input: unknown, key?: stri
   }
   const { email, fullName, neighborhood, answers } = checked;
   const stored = db.prepare(`insert into applications (email, full_name, neighborhood, answers, user_id, idempotency_key)
-    values (?, ?, ?, ?, ?, ?) on conflict (idempotency_key) do nothing`).run(
+    values (?, ?, ?, ?, ?, ?) on conflict (idempotency_key) do nothing returning id`).get(
     email, fullName, neighborhood, JSON.stringify(answers), actor?.id ?? null, key ?? null,
-  );
-  if (stored.changes === 0) return null;
-  return { email, fullName, answers: answers as unknown as Record<string, unknown> };
+  ) as { id: string } | undefined;
+  if (!stored) return null;
+  return { id: stored.id, email, fullName, answers: answers as unknown as Record<string, unknown> };
 }
 
 /**
@@ -73,7 +76,7 @@ export function alertApplication(db: DB, { fullName }: Pick<Stored, "fullName">)
  * /join/thanks: no review time, price or payment) and the Create account link. No admin links. Never throws: the row is
  * already stored.
  */
-export function confirmApplication(db: DB, { email, fullName }: Stored): void {
+export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: string): void {
   const hi = firstName(fullName);
   const text = [
     `Hi ${hi},`, "",
@@ -83,6 +86,8 @@ export function confirmApplication(db: DB, { email, fullName }: Stored): void {
     "2. Once you're approved, we send a welcome email, and your member card, events and the members' directory open to you.",
     "3. You can create your login now, with this email address:",
     signupUrl(), "",
+    // Membership payments (slice B3): step 5's link, for a card not saved yet. Nothing is charged until she is approved.
+    ...(pay ? ["Finish your payment details: save your card for your plan. Nothing is charged until you're approved, and never before 1 January 2027.", `${appUrl()}${pay}`, ""] : []),
     confirmFooter("membership application"),
   ].join("\n");
   confirmSubmitter(db, { to: email, subject: "We got your application", text }, "[application]");
@@ -152,7 +157,10 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
   return respond(async () => {
     checkSize(request, 64 * 1024);
     const key = idempotencyKey(request.headers);
-    if (replayed(c.db, key)) return;
+    if (replayed(c.db, key)) {
+      const first = c.db.prepare("select id, answers from applications where idempotency_key = ?").get(key!) as { id: string; answers: string };
+      return payAnswer(payLinkFor(first.id, JSON.parse(first.answers) as Record<string, unknown>));
+    }
     if (!allow(clientIp(request.headers))) throw new HttpError("Too many applications from here. Please try again later.", 429);
     let input: unknown;
     try {
@@ -161,12 +169,24 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
       throw bad("application");
     }
     // The application and its mails are one transaction: the request answers once they are stored, before any send.
-    tx(c.db, () => {
+    const pay = tx(c.db, () => {
       const stored = submitApplication(c, input, key);
-      if (!stored) return;
+      if (!stored) return undefined;
+      const link = payLinkFor(stored.id!, stored.answers);
       optInApplicant(c.db, stored);
       alertApplication(c.db, stored);
-      confirmApplication(c.db, stored);
+      confirmApplication(c.db, stored, link);
+      return link;
     });
+    return payAnswer(pay);
   });
 }
+
+/**
+ * Step 5's link (membership payments slice B3): for a paid plan while PAYMENTS_ENABLED, where /join goes next to save
+ * a card. Nothing otherwise, and the answer stays the 204 it always was.
+ */
+export function payLinkFor(id: string, answers: Record<string, unknown>): string | undefined {
+  return paymentsEnabled() && isAppliedPlan(answers.plan) ? payPath(payToken(id, answers.plan)) : undefined;
+}
+const payAnswer = (pay: string | undefined) => (pay ? { pay } : undefined);

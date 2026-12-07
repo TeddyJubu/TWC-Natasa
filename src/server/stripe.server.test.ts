@@ -76,7 +76,7 @@ describe("against the stand-in", () => {
 
   it("saves a card with no charge, then starts a subscription that charges it once", async () => {
     const { customer, paymentMethod } = await saved();
-    expect(fake.events.map((e) => e.type)).toEqual(["checkout.session.completed"]);
+    expect(fake.events.map((e) => e.type)).toEqual(["setup_intent.succeeded", "checkout.session.completed"]);
     const input = { customer, paymentMethod, priceId: "price_member_yearly", metadata: { start: "s1" } };
     const first = await createSubscription(input, "start:s1", o());
     const again = await createSubscription(input, "start:s1", o());
@@ -202,9 +202,9 @@ describe("the stand-in's events", () => {
     env = { PAYMENTS_ENABLED: "true", [KEY]: fake.key, MEMBERSHIP_STRIPE_API_URL: fake.origin };
     await saved();
     await fake.resend(fake.events[0].id);
-    expect(await fake.settle()).toEqual([200, 200]);
-    expect(got).toHaveLength(2);
-    expect(got[0].body).toBe(got[1].body);
+    expect(await fake.settle()).toEqual([200, 200, 200]);
+    expect(got).toHaveLength(3);
+    expect(got[0].body).toBe(got[2].body);
     expect(got[0].signature).toBe(stripeSignature(fake.webhookSecret, got[0].body, 1_800_000_000));
     await new Promise((r) => hook.close(r));
   });

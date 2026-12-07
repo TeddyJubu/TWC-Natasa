@@ -6,6 +6,7 @@ import { GUIDELINES, HONEYPOT, LIMITS, applicationContactOptions, coffeeOptions,
 import { ApplicationProgress } from "./ApplicationProgress";
 import { ErrorSummary } from "./error-summary";
 import type { AppliedPlan } from "@/features/membership/plans";
+import type { SendAnswer } from "./mutations";
 import { FieldErrors, applyDraft, canStoreDrafts, clearDrafts, collectDraft, collectErrors, readDraft, saveDraft, type DraftValues, type FieldError } from "./form-state";
 import { Check, Choices, Field, Input, LongAnswer, Notice, Section, Select } from "./twc-fields";
 
@@ -26,16 +27,17 @@ export interface ApplicationFormProps {
    * cleared or sent, so a retry the server already stored is not stored twice); reject to show the inline error:
    * a `Refusal`'s own sentence, with Retry only when sending again can work (`canRetry`).
    */
-  submit: (application: ApplicationInput, key: string) => Promise<void>;
+  submit: (application: ApplicationInput, key: string) => Promise<SendAnswer | void>;
   /** Prefills name and email (e.g. for a signed-in applicant) without overwriting anything already typed. */
   initial?: { fullName?: string; email?: string };
   /** Offer "Review another application" after success (showcase demo only). */
   resettable?: boolean;
   /**
    * Called instead of showing the in-place confirmation (the live /join moves on to /join/thanks), with the email she
-   * applied with. The honeypot is sent with the rest; the server decides, and thanks a bot like anyone.
+   * applied with, and step 5's link when the server sent one (a paid plan while payments are on). The honeypot is sent
+   * with the rest; the server decides, and thanks a bot like anyone.
    */
-  onSent?: (email: string) => void;
+  onSent?: (email: string, pay?: string) => void;
   /** The area she chose: its neighborhoods and its question. */
   area: Area;
   /** The plan she chose on the step before (member or business); sent with her answers. */
@@ -84,7 +86,7 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area, pla
     keys.current.set(address, minted);
     return minted;
   };
-  const sent = (email: string) => (onSent ? onSent(email) : setStatus("sent"));
+  const sent = (email: string, pay?: string) => (onSent ? onSent(email, pay) : setStatus("sent"));
 
   // Submit and Retry both land here, so every attempt re-reads the current answers and re-runs validation.
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -108,8 +110,9 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area, pla
     setStatus("sending");
     // Keep a send failure (and its Retry button, which may hold focus) on screen while retrying.
     setFailure((current) => (current?.kind === "send" ? current : null));
+    let answer: SendAnswer | void;
     try {
-      await submit(application, keyFor(application));
+      answer = await submit(application, keyFor(application));
     } catch (error) {
       setFailure(sendFailure(error));
       setStatus("idle");
@@ -118,7 +121,7 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area, pla
     }
     // A filled hidden field is thrown away by the server, so a person whose browser filled it keeps her draft.
     if (!application.honeypot) clearDrafts();
-    sent(application.email);
+    sent(application.email, answer?.pay);
   };
 
   const onEdit = (form: HTMLFormElement) => {
