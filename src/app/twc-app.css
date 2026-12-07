@@ -564,6 +564,12 @@ a.air-entry-name:hover { text-decoration: underline; }
 .air-cal .twc-cal td.is-outside { background: var(--color-sb-cream); }
 .air-cal .twc-cal__num { font: 400 22px/1 var(--font-serif); }
 .air-cal .twc-cal-title { font: 400 24px/1.05 var(--font-serif); letter-spacing: -0.01em; }
+
+/* Phones: the small pills, the filters and the text buttons are 44px-tall tap targets too, as the header's links are */
+@media (max-width: 640px) {
+  .air-btn--sm, .air-filter, .dir-filters .air-filter, .air .dir-search .twc-input, .dir-select { min-height: 44px; }
+  button.air-link { display: inline-flex; align-items: center; min-height: 44px; }
+}
 }
 
 /* Unlayered: the shared Toggle's and rows' insets are utilities, and the kit's options and rows sit flush on their

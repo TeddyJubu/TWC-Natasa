@@ -11,6 +11,7 @@ import { createCustomer, createSetupCheckout, paymentsEnabled } from "@/server/s
 import { isObject } from "@/server/validate";
 import { planFor, type Cohort, type Period, type PlanKey } from "./plans";
 import { payPath, readPayToken } from "./pay-link.server";
+import { startIfOwed } from "./start.server";
 
 type Env = Record<string, string | undefined>;
 
@@ -51,8 +52,13 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
   if (!link) throw BAD_LINK();
   const period: Period | null = input.period === "month" || input.period === "year" ? input.period : null;
   if (!period) throw new HttpError("Please choose monthly or yearly.", 400, "INVALID");
-  const app = db.prepare("select id, email, user_id from applications where id = ?").get(link.applicationId) as { id: string; email: string; user_id: string | null } | undefined;
+  const app = db.prepare("select id, email, user_id, status, closed_as from applications where id = ?").get(link.applicationId) as
+    { id: string; email: string; user_id: string | null; status: string; closed_as: string | null } | undefined;
   if (!app) throw BAD_LINK();
+  // A declined application, or one closed as a duplicate, has nothing to save a card for.
+  if (app.status === "declined" || app.closed_as !== null) {
+    throw new HttpError("This application is closed, so there’s nothing to pay for. If that’s a mistake, write to us at info@thewomenscollective.club.", 409, "CLOSED");
+  }
   const profile = app.user_id
     ? db.prepare("select founding_cohort, nonprofit_verified_at from profiles where id = ?").get(app.user_id) as { founding_cohort: Cohort | null; nonprofit_verified_at: string | null } | undefined
     : undefined;
@@ -90,7 +96,7 @@ type Intent = { id?: unknown; customer?: unknown; payment_method?: unknown; meta
  * whose event comes after a newer one's is recorded already superseded. Returns whether the event was one of ours.
  * Recording it twice changes nothing.
  */
-export function recordSetup(db: DB, intent: Intent, savedAt = Date.now(), now = Date.now()): boolean {
+export function recordSetup(db: DB, intent: Intent, savedAt = Date.now(), now = Date.now(), env: Env = process.env): boolean {
   const meta = isObject(intent.metadata) ? intent.metadata : {};
   const setupId = Number(meta.setup);
   const card = intent.payment_method;
@@ -107,10 +113,14 @@ export function recordSetup(db: DB, intent: Intent, savedAt = Date.now(), now = 
     db.prepare("update billing_setups set superseded_at = ? where billing_customer_id = ? and id <> ? and saved_at is not null and superseded_at is null")
       .run(now, row.billing_customer_id, row.id);
   }
-  // Her account takes the customer of her newest card, so a Checkout left open on another of her customers still counts.
+  // Her account takes the customer of her newest card, so a Checkout left open on another of her customers still counts;
+  // a card saved after her approval starts the subscription (slice B4), through the same claim as an approval's.
   const owner = db.prepare(`select coalesce(c.user_id, a.user_id) as user_id from billing_setups s join billing_customers c on c.id = s.billing_customer_id
     left join applications a on a.id = s.application_id where s.id = ?`).get(row.id) as { user_id: string | null };
-  if (owner.user_id) claimBilling(db, owner.user_id, now);
+  if (owner.user_id) {
+    claimBilling(db, owner.user_id, now);
+    startIfOwed(db, owner.user_id, "card-saved", env, now);
+  }
   return true;
 }
 
