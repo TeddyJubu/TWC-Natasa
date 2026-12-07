@@ -130,8 +130,9 @@ describe("step 5: Stripe's Checkout in setup mode", () => {
 
   it("limits the return page's status checks per client", () => {
     const ask = () => setupStatusRequest(db, new Request("https://club.test/api/billing/setup-status?session=cs_x", { headers: { "cf-connecting-ip": "203.0.113.9" } })).status;
-    for (let i = 0; i < 120; i++) expect(ask()).toBe(200);
+    for (let i = 0; i < 400; i++) expect(ask()).toBe(200);
     expect(ask()).toBe(429);
+    expect(setupStatusRequest(db, new Request("https://club.test/api/billing/setup-status?session=cs_x", { headers: { "cf-connecting-ip": "203.0.113.10" } })).status).toBe(200);
   });
 
   it("says so when Stripe can't be reached, and stores no Stripe id it never got", async () => {

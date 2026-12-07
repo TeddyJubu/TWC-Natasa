@@ -116,6 +116,13 @@ describe("approval starts her subscription", () => {
     await settle();
     expect(stripeSubs()[0].discount).toMatchObject({ coupon: { id: "first_year_2027" } });
     expect(one<{ first_year_used_at: string | null }>("select first_year_used_at from profiles where id = ?", ROSA).first_year_used_at).not.toBeNull();
+    setMemberStatus(as(ADMIN), { id: ROSA, status: "declined" });
+    await settle();
+    setMemberStatus(as(ADMIN), { id: ROSA, status: "approved" });
+    await saveCard("year");
+    await settle();
+    expect(stripeSubs()).toHaveLength(2);
+    expect(stripeSubs()[1].discount ?? null).toBeNull();
   });
 
   it("leaves her a guest with no card, and starts when she saves one", async () => {
@@ -280,16 +287,18 @@ describe("failures", () => {
     await saveCard();
     approve();
     const real = globalThis.fetch;
+    let between: unknown;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       if (String(input).endsWith("/v1/subscriptions") && init?.method === "POST") {
         setMemberStatus(as(ADMIN), { id: ROSA, status: "declined" });
         vi.setSystemTime(Date.now() + 3 * 60_000);
         await runBillingJobs(db);
-        expect(one("select status from subscriptions")).toEqual({ status: "start_failed" });
+        between = one("select status from subscriptions");
       }
       return real(input, init);
     });
     await runBillingJobs(db);
+    expect(between).toEqual({ status: "start_failed" });
     vi.mocked(globalThis.fetch).mockRestore();
     await settle();
     expect(stripeSubs()).toHaveLength(1);
