@@ -4,16 +4,16 @@ import { SelectControl } from "@/index";
 import { EmptySlot, InlineError, Letter } from "@/app/layout/app-ui";
 import { fieldClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
 import { errorMessage } from "@/features/account/helpers";
+import { Locked } from "@/features/account/shared";
 import { VISIBILITIES, VISIBILITY_LABELS, type Visibility } from "@/features/lexicon/prompts";
 import { ownGuestbookQuery, useDecideGuestbookNote, useSetGuestbookVisibility, type GuestbookDecision, type GuestbookNote } from "./queries";
 
 const when = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 
-export function GuestbookSection({ userId, approved, no }: { userId: string; approved: boolean; no: number }) {
+export function GuestbookSection({ userId, approved, applied, no }: { userId: string; approved: boolean; applied: boolean; no: number }) {
   const state = useQuery({ ...ownGuestbookQuery(userId), enabled: approved });
   const decide = useDecideGuestbookNote(userId);
   const visibility = useSetGuestbookVisibility(userId);
-  if (!approved) return null;
   const own = state.data;
 
   const list = (title: string, notes: GuestbookNote[], actions: { label: string; decision: GuestbookDecision; main?: boolean }[]) => notes.length > 0 && (
@@ -40,7 +40,8 @@ export function GuestbookSection({ userId, approved, no }: { userId: string; app
 
   return (
     <Letter id="guestbook" no={no} title="Guestbook" subtitle="Notes other members leave on your page show only after you approve them.">
-      {state.isPending && <p className="text-sm text-app-muted">Loading your Guestbook…</p>}
+      {!approved && <Locked applied={applied} declined={false} />}
+      {approved && state.isPending && <p className="text-sm text-app-muted">Loading your Guestbook…</p>}
       {state.isError && <InlineError message="We couldn’t load your Guestbook." onRetry={() => void state.refetch()} />}
       {own && !own.open && <p className="text-sm text-app-muted">The Guestbook comes with a paid membership.</p>}
       {own && own.open && (

@@ -194,7 +194,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
           {approved || admin ? <CalendarFeed userId={userId} /> : <Locked applied={applied} declined={false} />}
         </Letter>
         <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
-        <GuestbookSection userId={userId} approved={approved} no={11} />
+        <GuestbookSection userId={userId} approved={approved} applied={applied} no={11} />
         <AccountSettings email={email} no={12} />
         <SaveActions
           formId={PROFILE_FORM} dirty={dirty} pending={save.isPending} saved={saved} error={save.isError ? errorMessage(save.error) : null}
