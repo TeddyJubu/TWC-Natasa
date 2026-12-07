@@ -106,7 +106,7 @@ function MemberPage() {
               thisWeek={thisWeek}
               extraTabs={[
                 { id: "articles", label: "Articles", body: <ArticlesTab slug={card.slug} name={firstName} own={profile.own} /> },
-                ...(market ? [{ id: "market", label: "My market", body: <MarketTab slug={card.slug} /> }] : []),
+                ...(market ? [{ id: "market", label: "My market", body: <MarketTab slug={card.slug} heading="h3" /> }] : []),
                 ...(guestbook ? [{ id: "guestbook", label: "Guestbook", body: <GuestbookTab slug={card.slug} name={firstName} /> }] : []),
               ]}
               actions={(
