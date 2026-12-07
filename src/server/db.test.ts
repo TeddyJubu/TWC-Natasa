@@ -204,7 +204,7 @@ describe("database", () => {
     tab.run("c", "business", "hidden"); tab.run("c", "story", "hidden");     // narrowed, no link: the tab keeps its default
     tab.run("d", "business", "everyone"); link.run("d", "instagram");        // not narrowed: nothing to carry
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(62);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(63);
     expect(db.prepare("select user_id, tab, visibility from lexicon_tabs order by user_id, tab").all().map((r) => ({ ...r }))).toEqual([
       { user_id: "a", tab: "articles", visibility: "hidden" }, { user_id: "a", tab: "business", visibility: "hidden" },
       { user_id: "b", tab: "articles", visibility: "constellation" }, { user_id: "b", tab: "business", visibility: "constellation" },
@@ -234,7 +234,7 @@ describe("database", () => {
     insert.run(13, "newsletter", "fe@x.test", "newsletter", "{}", "failed", 6, null, "send-failed", null);
     const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(62);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(63);
     expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before);
     expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
       .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);
