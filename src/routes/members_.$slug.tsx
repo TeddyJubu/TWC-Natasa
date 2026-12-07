@@ -14,6 +14,7 @@ import { AirShell } from "@/features/account/AirShell";
 import { sessionFn } from "@/features/auth/fns";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { ArticlesTab } from "@/features/articles/ArticlesTab";
+import { ProfileSocials } from "@/features/directory/ProfileSocials";
 import { GuestbookTab } from "@/features/guestbook/GuestbookTab";
 import { guestbookQuery } from "@/features/guestbook/queries";
 import { MarketTab } from "@/features/market/MarketTab";
@@ -79,7 +80,8 @@ function MemberPage() {
   const viewer = useQuery(viewerQuery).data;
   // Her answer to this week's question, as the weekly read model lets this reader see it; none, no line.
   const thisWeek = useQuery(profileWeeklyQuery(card.slug)).data?.find((a) => a.week === mondayOf());
-  // Articles shows to every reader of this page (memberArticles answers an empty list when she may not read them).
+  // Articles and socials shows to every reader of this page: memberArticles answers an empty list when she may not
+  // read them, and her socials come with My business's visibility (lexiconProfile).
   // My market and the Guestbook show only when the server says this reader may see them (null otherwise). Once a read
   // has failed the tab stays, so its own error line and Retry show (keyed on errorUpdatedAt: a retry's pending state
   // must not take the tab away again).
@@ -109,7 +111,7 @@ function MemberPage() {
               thisWeek={thisWeek}
               badges={badgesOf(badges, card.key)}
               extraTabs={[
-                { id: "articles", label: "Articles", body: <ArticlesTab slug={card.slug} name={firstName} own={profile.own} /> },
+                { id: "articles", label: "Articles and socials", body: <><ProfileSocials profile={profile} name={firstName} /><ArticlesTab slug={card.slug} name={firstName} own={profile.own} /></> },
                 ...(market ? [{ id: "market", label: "My market", body: <MarketTab slug={card.slug} heading="h3" /> }] : []),
                 ...(guestbook ? [{ id: "guestbook", label: "Guestbook", body: <GuestbookTab slug={card.slug} name={firstName} /> }] : []),
               ]}
