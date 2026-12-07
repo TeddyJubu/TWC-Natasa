@@ -22,7 +22,7 @@ afterEach(() => {
 const slugOf = (name: string, i: number) => `${name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${i}`;
 const member = (i: number, name: string, neighborhood: string, extra: Record<string, unknown> = {}) => ({
   key: `catalogue-${i}`, catalogueNumber: i, slug: slugOf(name, i), name, role: "Owner", business: `Shop ${i}`, neighborhood, constellation: "wq",
-  tier: "member", founding: false, ambassador: false, starFull: false, back: { answers: [] }, ...extra,
+  tier: "member", founding: false, ambassador: false, starFull: false, back: { answers: [], lookingFor: "A studio to share" }, ...extra,
 });
 // 13 members: one more than a sheet holds.
 const MEMBERS = [member(3, "Lucía Ferreira", "Woodside"), ...Array.from({ length: 12 }, (_, i) => member(i + 10, `Member ${i + 10}`, "Astoria"))];

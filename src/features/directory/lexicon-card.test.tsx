@@ -95,6 +95,32 @@ describe("LexiconCard front", () => {
     expect(faces(card).front.hasAttribute("inert")).toBe(false);
   });
 
+  it("a back with only Looking for sets it at the top as her answer and points to her page", () => {
+    const card = cardOf({ ...lexMember, back: { answers: [], lookingFor: "A photographer for spring" } });
+    const body = faces(card).back.querySelector(".lex-back-body")!;
+    expect(body.getAttribute("data-sparse")).toBe("only");
+    expect(body.querySelector(".lex-looking-t")!.textContent).toBe("A photographer for spring");
+    expect(body.querySelector(".lex-back-note")!.textContent).toBe(`More of ${lexMember.name.split(" ")[0]}’s lexicon is on her page.`);
+    expect(body.querySelector("dl")).toBeNull();
+  });
+
+  it("a back with nothing on it is not offered: no Turn over, no hover turn, Learn more on the front", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
+    const card = cardOf({ ...lexMember, back: { answers: [] } });
+    expect(faces(card).back).toBeNull();
+    expect(within(card).queryByRole("button", { name: /Turn over/ })).toBeNull();
+    expect(within(card).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe(`/members/${lexMember.slug}`);
+    fireEvent.pointerEnter(card, { pointerType: "mouse" });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(card.hasAttribute("data-flipped")).toBe(false);
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    cleanup();
+    const visitor = cardOf({ ...lexMember, back: { answers: [] } }, { version: "visitor" });
+    expect(faces(visitor).back).not.toBeNull();
+  });
+
   it("a promotion is never shown for a tier other than Business, and Member has no ribbon", () => {
     const card = cardOf({ ...lexMember, back: { ...lexMember.back, promotion: "20% off" } });
     expect(within(card).queryByRole("img", { name: "Business member" })).toBeNull();
