@@ -215,6 +215,26 @@ describe("which card, and when not", () => {
     expect(tier().tier).toBe("member");
   });
 
+  it("releases its own claim when no card for her plan is left at retry, so a card saved again starts", async () => {
+    await saveCard();
+    approve();
+    fake.failNext(503);
+    await runBillingJobs(db);
+    const business = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "business" } }))!.id!;
+    const { url } = await startSetup(db, { t: payToken(business, "business", Date.now()), period: "year" }, env, Date.now());
+    fake.complete(url.split("/").pop()!);
+    await deliver();
+    vi.setSystemTime(Date.now() + 60_000);
+    await settle();
+    expect(stripeSubs()).toEqual([]);
+    expect(one("select status from subscriptions")).toEqual({ status: "start_failed" });
+    run("update applications set closed_as = 'duplicate' where id = ?", business);
+    await saveCard();
+    await settle();
+    expect(stripeSubs()).toHaveLength(1);
+    expect(tier().tier).toBe("member");
+  });
+
   it("resumes a start waiting for a retry when she is declined and approved again", async () => {
     await saveCard();
     approve();
