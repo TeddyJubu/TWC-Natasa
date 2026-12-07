@@ -621,7 +621,7 @@ describe("/admin", () => {
     it("a member's Details show her billing standing as stored, and each change is one call the server checks (B7, SYE-63)", async () => {
       const standing = (over: Record<string, unknown> = {}) => ({
         tierSource: "admin", tier: "member", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, registeredBy2026: { account: "2026-06-01T12:00:00.000Z", application: null },
-        payments: false, subscription: null, trial: null, ...over,
+        payments: false, subscription: null, price: null, trial: null, ...over,
       });
       renderAdmin({ standings: { u1: standing() }, "registered-2026": [{ id: "u1", name: "Rosa Diaz", cohort: null, account: "2026-06-01T12:00:00.000Z", application: null }] });
       const details = within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!;
@@ -629,6 +629,10 @@ describe("/admin", () => {
       expect(box.textContent).toContain("Tier set by: an admin");
       expect(box.textContent).toContain("Nonprofit status: not verified");
       expect(box.textContent).toContain("Account made");
+      expect(box.textContent).not.toContain("Subscription:");
+      cleanup();
+      renderAdmin({ standings: { u1: standing({ price: { plan: "member_yearly", period: "year", status: "past_due", cents: 20_000, currency: "usd" } }) } });
+      expect(within(card("All members")).getByRole("region", { name: "Billing standing for Rosa Diaz" }).textContent).toContain("Subscription: $200 a year · past due");
       const run = async (step: (box: HTMLElement) => void, call: unknown[]) => {
         cleanup();
         fake.reset();

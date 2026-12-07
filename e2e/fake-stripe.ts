@@ -137,7 +137,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     const sub: Obj = {
       id: id("sub"), object: "subscription", customer: customer.id, status: "active", default_payment_method: card.id,
       current_period_start: seconds(start), current_period_end: seconds(periodEnd), trial_end: trialEnd === null ? null : seconds(trialEnd),
-      cancel_at: null, canceled_at: null, items: { data: [{ price: { id: price.id, lookup_key: price.lookup_key } }] },
+      cancel_at: null, canceled_at: null, items: { data: [{ quantity: 1, price: { ...price } }] },
       discount: coupon === undefined ? null : { coupon: objects.get(String(coupon)) }, latest_invoice: null, metadata: p.metadata ?? {},
     };
     objects.set(sub.id as string, sub);

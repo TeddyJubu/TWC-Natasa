@@ -28,6 +28,7 @@ import { usePaymentAction, useRemoveImportedMember, useSetStanding, type Standin
 import type { PaymentAction } from "./fns";
 import { adminRegistered2026Query, adminStandingsQuery, type BillingStanding } from "./queries";
 import { COHORTS, PLANS as BILLING_PLANS, type Cohort, type PlanKey } from "@/features/billing/plans";
+import { formatPrice } from "@/features/billing/price";
 import { useSetMemberTier } from "@/features/lexicon/queries";
 import { ArticleLimitLift } from "@/features/articles/ArticleLimitLift";
 import { TIERS, type Tier } from "@/features/lexicon/prompts";
@@ -1003,6 +1004,7 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
     <section aria-label={`Billing standing for ${name}`} className="flex flex-col gap-3 border-t border-app-rule px-3.5 py-3.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <p>Tier set by: <b>{s.tierSource === "admin" ? "an admin" : "her payment"}</b>{s.syncPending && " · a sync from Stripe is queued; her tier changes when it lands"}</p>
+        {s.price && <p>Subscription: <b>{formatPrice(s.price)}</b> · {s.price.status.replace("_", " ")}</p>}
         <button type="button" className={secondaryButton} disabled={save.isPending}
           onClick={() => {
             if (s.tierSource === "payment") return change({ id, source: "admin" });

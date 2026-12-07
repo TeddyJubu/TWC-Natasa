@@ -7,6 +7,7 @@ import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 import { startOutbox } from "@/server/outbox";
 import { startBillingJobs } from "@/features/billing/jobs.server";
 import { startTrialSweep } from "@/features/admin/billing-actions.server";
+import { startBillingSweep } from "@/features/billing/sweep.server";
 import { startUnverifiedPurge } from "@/server/purge-unverified";
 import { startWaitlistPurge } from "@/features/cal/cal.server";
 import { startWeeklyEmail } from "@/features/weekly/weekly-email.server";
@@ -32,6 +33,8 @@ startUnverifiedPurge(getDb());
 startWaitlistPurge(getDb());
 // Business trial months end when they are over, hourly (payments B7b, SYE-75); always, so one given before payments were turned off still ends.
 startTrialSweep(getDb());
+// Renewal reminders 14 days out (only while PAYMENTS_ENABLED) and Stripe events kept 90 days, at start and daily (payments B6).
+startBillingSweep(getDb());
 // The weekly question's Monday email, only while WEEKLY_EMAIL is "on" (migration 0051): the sweep looks hourly.
 startWeeklyEmail(getDb());
 

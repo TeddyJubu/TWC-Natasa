@@ -55,7 +55,7 @@ export function refundPayment({ db, actor }: Ctx, input: unknown, now = Date.now
       throw new AccessError("That payment has already been refunded.", 409, "ALREADY_REFUNDED");
     }
     logAudit(db, { actor: me.id, kind: "billing.refund", subject: { type: "member", id }, detail: { subscription: sub.id, cents: sub.latest_paid_cents, override: attended } });
-    return standing(one(db, id), now);
+    return standing(db, one(db, id), now);
   });
 }
 
@@ -74,7 +74,7 @@ export function cancelForConduct({ db, actor }: Ctx, input: unknown, now = Date.
     }, now);
     if (!queued) throw new AccessError("Her subscription is already being cancelled.", 409, "ALREADY_CANCELLING");
     logAudit(db, { actor: me.id, kind: "billing.cancel-now", subject: { type: "member", id }, detail: { subscription: sub.id, reason: "conduct" } });
-    return standing(one(db, id), now);
+    return standing(db, one(db, id), now);
   });
 }
 
@@ -108,7 +108,7 @@ export function giveBusinessTrial({ db, actor }: Ctx, input: unknown, now = Date
     const back = row.tier_source === "payment" ? "payment" : row.tier;
     db.prepare("update profiles set tier = 'business', tier_source = 'admin', business_trial_until = ?, business_trial_return = ? where id = ?").run(until, back, id);
     logAudit(db, { actor: me.id, kind: "billing.trial", subject: { type: "member", id }, detail: { from_tier: row.tier, back, until } });
-    return standing(one(db, id), now);
+    return standing(db, one(db, id), now);
   });
 }
 
@@ -142,7 +142,7 @@ export function endBusinessTrial({ db, actor }: Ctx, input: unknown, now = Date.
     const row = toChange(db, id);
     if (!row.business_trial_until) throw new AccessError("She has no trial month running.", 409, "NO_TRIAL");
     endTrial(db, id, me.id);
-    return standing(one(db, id), now);
+    return standing(db, one(db, id), now);
   });
 }
 

@@ -11,6 +11,8 @@ import { COHORTS, COHORT_SEATS, PLANS, REFUND_DAYS, REGISTERED_BY, isPlanKey, ty
 import { paymentsEnabled } from "@/server/stripe.server";
 import { enqueueJob } from "@/features/billing/jobs.server";
 import { LIVE, tierFor } from "@/features/billing/sync.server";
+import { subscriptionPrice } from "@/features/billing/price.server";
+import type { SubscriptionPrice } from "@/features/billing/price";
 import { noSuch } from "./admin.server";
 
 export type TierSource = "admin" | "payment";
@@ -31,6 +33,8 @@ export type BillingStanding = {
   subscription: SubscriptionView | null;
   /** Her Business trial month: when it ends and what she goes back to ('payment' or the tier an admin had set). */
   trial: { until: string; returnTo: string } | null;
+  /** Her live (else newest) subscription's plan, status and the price it was made at, as stored from Stripe (SYE-77). */
+  price: SubscriptionPrice | null;
 };
 /**
  * Her live subscription: `refundableUntil` is set while a yearly payment is inside REFUND_DAYS of being paid and no refund
@@ -82,7 +86,7 @@ export function refundableUntil(r: Pick<Row, "sub_plan" | "sub_paid_at" | "sub_i
   return until > now ? until : null;
 }
 
-export const standing = (r: Row, now = Date.now()): BillingStanding => ({
+export const standing = (db: Ctx["db"], r: Row, now = Date.now()): BillingStanding => ({
   tierSource: r.tier_source, cohort: r.founding_cohort, nonprofitVerifiedAt: r.nonprofit_verified_at,
   confirmed: r.verified === 1, syncPending: r.sync_pending === 1,
   registeredBy2026: { account: r.account_at, application: r.applied_at },
@@ -93,6 +97,7 @@ export const standing = (r: Row, now = Date.now()): BillingStanding => ({
     paidAt: r.sub_paid_at, paidCents: r.sub_paid_cents, refundableUntil: refundableUntil(r, now),
     refundPending: r.refund_pending === 1, cancelPending: r.cancel_pending === 1,
   } : null,
+  price: subscriptionPrice(db, r.id),
   trial: r.business_trial_until && r.business_trial_return ? { until: r.business_trial_until, returnTo: r.business_trial_return } : null,
 });
 
@@ -100,7 +105,7 @@ export const standing = (r: Row, now = Date.now()): BillingStanding => ({
 export function adminStandings({ db, actor }: Ctx): Record<string, BillingStanding> {
   requireAdmin(db, actor);
   const rows = db.prepare(ROWS).all({ cutoff: CUTOFF }) as Row[];
-  return Object.fromEntries(rows.map((r) => [r.id, standing(r)]));
+  return Object.fromEntries(rows.map((r) => [r.id, standing(db, r)]));
 }
 
 /**
@@ -138,10 +143,10 @@ export function setNonprofitVerified({ db, actor }: Ctx, input: unknown, now = D
   if (typeof verified !== "boolean") throw bad("verification");
   return tx(db, () => {
     const old = toChange(db, id);
-    if (!!old.nonprofit_verified_at === verified) return standing(old);
+    if (!!old.nonprofit_verified_at === verified) return standing(db, old);
     db.prepare("update profiles set nonprofit_verified_at = ? where id = ?").run(verified ? new Date(now).toISOString() : null, id);
     logAudit(db, { actor: me.id, kind: verified ? "member.nonprofit-verified" : "member.nonprofit-unverified", subject: { type: "member", id } });
-    return standing(one(db, id));
+    return standing(db, one(db, id));
   });
 }
 
@@ -156,7 +161,7 @@ export function setFoundingCohort({ db, actor }: Ctx, input: unknown): BillingSt
   const cohort = raw === null ? null : oneOf(raw, COHORTS, "cohort");
   return tx(db, () => {
     const old = toChange(db, id);
-    if (old.founding_cohort === cohort) return standing(old);
+    if (old.founding_cohort === cohort) return standing(db, old);
     if (cohort === "registered_2026" && !old.account_at && !old.applied_at) {
       throw new AccessError("She has no account or application from before 1 January 2027.", 409, "NOT_REGISTERED_2026");
     }
@@ -166,7 +171,7 @@ export function setFoundingCohort({ db, actor }: Ctx, input: unknown): BillingSt
     }
     db.prepare("update profiles set founding_cohort = ? where id = ?").run(cohort, id);
     logAudit(db, { actor: me.id, kind: "member.cohort", subject: { type: "member", id }, detail: { from: old.founding_cohort, to: cohort } });
-    return standing(one(db, id));
+    return standing(db, one(db, id));
   });
 }
 
@@ -181,12 +186,12 @@ export function setTierSource({ db, actor }: Ctx, input: unknown): BillingStandi
   const source = oneOf((input as Record<string, unknown>).source, ["admin", "payment"] as const, "tier source");
   return tx(db, () => {
     const old = toChange(db, id);
-    if (old.tier_source === source) return standing(old);
+    if (old.tier_source === source) return standing(db, old);
     // A Business trial month ends with the admin's own choice of who sets her tier.
     db.prepare("update profiles set tier_source = ?, business_trial_until = null, business_trial_return = null where id = ?").run(source, id);
     if (source === "payment") handBack(db, old, me.id, { kind: "member.tier-source", detail: { from: old.tier_source, to: source } });
     else logAudit(db, { actor: me.id, kind: "member.tier-source", subject: { type: "member", id }, detail: { from: old.tier_source, to: source } });
-    return standing(one(db, id));
+    return standing(db, one(db, id));
   });
 }
 
