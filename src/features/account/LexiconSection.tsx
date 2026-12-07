@@ -262,11 +262,11 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
     case "choice":
       body = <div role="radiogroup" aria-labelledby={fid(`${id}-label`)} className="flex flex-wrap gap-4 text-sm">
         {(Object.keys(CHOICES) as Choice[]).map((c) => (
-          <label key={c} className="flex items-center gap-2">
+          <label key={c} className="air-pick flex items-center gap-2">
             <input type="radio" name={fid(id)} checked={value?.kind === "choice" && value.choice === c} onChange={() => onChange({ kind: "choice", choice: c })} />{CHOICES[c]}
           </label>
         ))}
-        {value && <button type="button" className={cn("air-link", ring)} onClick={() => onChange(undefined)}>Clear</button>}
+        {value && <button type="button" className={cn("air-link min-w-11 justify-center", ring)} onClick={() => onChange(undefined)}>Clear</button>}
       </div>;
       break;
   }
@@ -278,7 +278,7 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
         : <label htmlFor={fid(id)} className="air-lbl">{label}</label>}
       {body}
       {onPick && (answered || picked) && id !== "looking_for" && v.kind !== "link" && (
-        <label className="flex items-center gap-2 text-xs text-app-muted">
+        <label className="air-pick flex items-center gap-2 text-xs text-app-muted">
           <input type="checkbox" checked={picked} disabled={!picked && !canPick} onChange={onPick} />
           Show on my card{!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}
         </label>

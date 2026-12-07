@@ -933,7 +933,7 @@ describe("/admin", () => {
       // The browser makes no second call for the welcome, and no plain status call either.
       expect(emailApproval).not.toHaveBeenCalled();
       expect(fake.calls.some((c) => c[0] === "reviewApplicationFn")).toBe(false);
-      expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row.");
+      await waitFor(() => expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row."));
     });
 
     it("keeps the outcome in the card when the decided row leaves the list, until it is dismissed", async () => {
@@ -948,7 +948,7 @@ describe("/admin", () => {
       ];
       fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
       await waitFor(() => expect(within(card("Applications")).queryByRole("article")).toBeNull());
-      expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row.");
+      await waitFor(() => expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row."));
       fireEvent.click(within(card("Applications")).getByRole("button", { name: "Dismiss this message" }));
       expect(within(card("Applications")).queryByRole("status")).toBeNull();
     });

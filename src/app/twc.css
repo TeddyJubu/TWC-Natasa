@@ -66,6 +66,10 @@ html:has(.app-savebar:not([inert])) { scroll-padding-bottom: var(--twc-savebar-h
 .twc-link { color: inherit; text-decoration: none; }
 .twc-link:hover, .twc-link:focus-visible, .twc-link[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
 .twc-link:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 3px; border-radius: 2px; }
+/* A standalone text link's 44px tap target without changing its line: the hit area grows above and below the text
+   (SYE-95, the phone pass). Two such links stacked sit 24px apart, so their hit areas meet without overlapping. */
+.twc-hit { position: relative; }
+.twc-hit::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)) 0; }
 /* Inline text link inside copy */
 .twc-inlink { color: var(--color-sb-blue-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; font-weight: 600; }
 .twc-inlink:hover { color: var(--color-sb-ink); }

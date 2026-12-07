@@ -8,6 +8,7 @@ import { Card, InlineError } from "@/app/layout/app-ui";
 import { useAdminBusiness } from "@/features/cal/admin-state";
 import { CancelEventDialog, EventEditorForm, PublicLinkCopy, PublishBar, RsvpTable, WaitlistCard } from "@/features/cal/admin-ui";
 import { adminCalEventQuery } from "@/features/cal/queries";
+import { TicketsCard } from "@/features/tickets/AdminTickets";
 
 export const Route = createFileRoute("/_authenticated/_admin/admin_/events/$uid")({
   head: () => ({ meta: [{ title: "Event — Admin — The Women’s Collective" }, { name: "robots", content: "noindex" }] }),
@@ -38,6 +39,7 @@ function EditGathering() {
                     <CancelEventDialog event={event} business={business} />
                   </div>
                   <RsvpTable event={event} business={business} />
+                  {!business && <TicketsCard uid={event.uid} />}
                   <WaitlistCard event={event} business={business} />
                   <Card title="Details"><EventEditorForm key={event.uid} event={event} business={business} /></Card>
                 </>

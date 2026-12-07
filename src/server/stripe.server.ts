@@ -209,6 +209,10 @@ export const cancelSubscription = (id: string, key: string, o?: Options) =>
 export const retrieveInvoice = (id: string, o?: Options) =>
   stripeRequest<StripeInvoice>("GET", `/v1/invoices/${encodeURIComponent(id)}`, {}, undefined, o);
 
+/** Voids an open invoice, so it can no longer be paid (a failed upgrade's, before it is tried again). */
+export const voidInvoice = (id: string, key: string, o?: Options) =>
+  stripeRequest<StripeInvoice>("POST", `/v1/invoices/${encodeURIComponent(id)}/void`, {}, key, o);
+
 export const createRefund = (input: { paymentIntent: string; amount: number }, key: string, o?: Options) =>
   stripeRequest<StripeRefund>("POST", "/v1/refunds", { payment_intent: input.paymentIntent, amount: input.amount }, key, o);
 

@@ -5,8 +5,9 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // Then the preview PIN (under both names it is passed by), the assistant's shared secret and model key, the demo
-// accounts' password and Cal's database password; last, the club's Stripe key and webhook secret (membership payments).
-const SECRET_NAMES = "BETTER_AUTH_SECRET|CF_EMAIL_API_TOKEN|GOOGLE_CLIENT_SECRET|BEEHIIV_API_KEY|CAL_API_KEY|CAL_ACCOUNTS|SECRET_ACCESS_KEY|secret_access_key|SITE_PIN|SMOKE_PIN|EVE_SHARED_SECRET|ANTHROPIC_API_KEY|DEMO_PASSWORD|POSTGRES_PASSWORD|MEMBERSHIP_STRIPE_SECRET_KEY|MEMBERSHIP_STRIPE_WEBHOOK_SECRET";
+// accounts' password and Cal's database password; last, the club's Stripe key, webhook secret and
+// read-only contract-check key (membership payments).
+const SECRET_NAMES = "BETTER_AUTH_SECRET|CF_EMAIL_API_TOKEN|GOOGLE_CLIENT_SECRET|BEEHIIV_API_KEY|CAL_API_KEY|CAL_ACCOUNTS|SECRET_ACCESS_KEY|secret_access_key|SITE_PIN|SMOKE_PIN|EVE_SHARED_SECRET|ANTHROPIC_API_KEY|DEMO_PASSWORD|POSTGRES_PASSWORD|MEMBERSHIP_STRIPE_SECRET_KEY|MEMBERSHIP_STRIPE_WEBHOOK_SECRET|MEMBERSHIP_STRIPE_CONTRACT_KEY";
 // A value assigned to a secret name in any env/YAML/JSON/TOML/shell form (`KEY=v`, `KEY: v`, `"KEY": "v"`).
 // Not a value: empty, `$VAR`/`${VAR}`, `<placeholder>`, `process.env…` reads, `: string` type annotations, a comment,
 // and the `?message}` of a shell or compose `${NAME:?message}`, which only requires the variable.
