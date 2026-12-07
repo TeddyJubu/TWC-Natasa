@@ -15,6 +15,7 @@ import { CARD_COLORS, type CardColor } from "./card-colors";
 import { checkProfileName } from "./profile-name";
 import type { Tier } from "@/features/lexicon/prompts";
 import { lookingForReadable } from "@/features/lexicon/lexicon.server";
+import { syncLookingFor } from "@/features/feed/looking-for.server";
 
 export type MembershipStatus = "pending" | "approved" | "declined";
 export type Profile = {
@@ -144,7 +145,17 @@ export function saveProfile({ db, actor }: Ctx, patch: unknown): Profile {
     else throw new AccessError(`You can’t change ${key}.`);
     sets.push(`${key} = ?`);
   }
-  if (sets.length) db.prepare(`update profiles set ${sets.join(", ")} where id = ?`).run(...values, me.id);
+  if (sets.length) {
+    tx(db, () => {
+      const before = db.prepare("select looking_for, directory_visible from profiles where id = ?").get(me.id) as { looking_for: string; directory_visible: number } | undefined;
+      db.prepare(`update profiles set ${sets.join(", ")} where id = ?`).run(...values, me.id);
+      const after = db.prepare("select looking_for, directory_visible from profiles where id = ?").get(me.id) as { looking_for: string; directory_visible: number } | undefined;
+      // Her Looking for post (SYE-84) follows the answer written here too, and her listing: unlisted, it goes; listed again, it's back.
+      if (before && after && (before.looking_for.trim() !== after.looking_for.trim() || before.directory_visible !== after.directory_visible)) {
+        syncLookingFor(db, me.id, after.looking_for);
+      }
+    });
+  }
   return toProfile(db.prepare("select * from profiles where id = ?").get(me.id) as ProfileRow);
 }
 

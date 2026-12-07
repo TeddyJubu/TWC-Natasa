@@ -56,6 +56,9 @@ describe("who can be picked", () => {
     expect(ana.facts.profileUrl).toMatch(/^https:\/\/twc\.example\/members\/ana-\d+$/);
     expect(ana.facts.answers).toContainEqual({ label: "What are you looking for right now?", text: "A studio", visibility: "members" });
     expect(factsText(ana.facts)).toContain("Ceramicist, Clay Co\nAstoria · Western Queens");
+    saveLexicon(as(ANA), { visibility: { looking: "hidden" } });
+    const hidden = adminHighlights(admin(), NOW).candidates.find((c) => c.name === "Ana")!;
+    expect(hidden.facts.answers.map((a) => a.text)).not.toContain("A studio");
   });
   it("is admins' only", () => {
     for (const who of [as(null), as(ANA)]) {

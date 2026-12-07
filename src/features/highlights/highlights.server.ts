@@ -41,7 +41,8 @@ function candidates(db: DB, today: string): HighlightCandidate[] {
           name: m.name, role: m.role, business: m.business, neighborhood: m.neighborhood,
           constellation: CONSTELLATIONS.find((c) => c.id === m.con)?.name ?? "", website: m.website, currently: m.currently,
           profileUrl: `${appUrl()}/members/${memberSlug({ name: m.name, catalogueNumber: m.catalogueNumber })}`,
-          answers: m.answers,
+          // A tab she keeps to herself stays hers: its answers never reach the picker.
+          answers: m.answers.filter((a) => a.visibility !== "hidden"),
         },
       };
     });

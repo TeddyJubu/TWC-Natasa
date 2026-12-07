@@ -7,7 +7,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { saveLexicon } from "@/features/lexicon/lexicon.server";
-import { deletePost, feed } from "./feed.server";
+import { saveProfile } from "@/features/members/members.server";
+import { deletePost, feed, love, reply } from "./feed.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ANA, BEA, CORA, GIA, DORA] = ["b1", "b2", "b3", "b4", "b5"].map(id);
@@ -74,6 +75,39 @@ describe("her Looking for post", () => {
     expect([seen(BEA), seen(CORA), seen(ANA)]).toEqual([["A photographer"], [], ["A photographer"]]);
     saveLexicon(as(ANA), { visibility: { looking: "hidden" } });
     expect([seen(BEA), seen(ANA)]).toEqual([[], ["A photographer"]]);
+  });
+  it("is never shown to a Guest reader, who reads no profile tabs", () => {
+    looking(ANA, "A photographer");
+    expect(seen(GIA)).toEqual([]);
+  });
+  it("takes no love or reply from a reader her tab leaves out", () => {
+    looking(ANA, "A photographer");
+    const { id: post } = db.prepare("select id from feed_posts").get() as { id: string };
+    saveLexicon(as(ANA), { visibility: { looking: "constellation" } });
+    expect(() => love(as(CORA), { postId: post, on: true })).toThrow(/removed/);
+    expect(() => reply(as(CORA), { postId: post, body: "Me!" })).toThrow(/removed/);
+    expect(love(as(BEA), { postId: post, on: true }).loves).toBe(1);
+  });
+  it("leaves no empty page: posts she can't see are passed over to reach older ones", () => {
+    run("insert into feed_posts (id, author_id, kind, body, created_at) values ('old', ?, 'update', 'An older post', '2020-01-01T00:00:00.000Z')", BEA);
+    const hidden = Array.from({ length: 45 }, (_, i) => id(`c${i + 10}`));
+    hidden.forEach((who, i) => {
+      member(who, `H${i}`, "Greenpoint");
+      saveLexicon(as(who), { answers: { looking_for: { kind: "line", text: `Thing ${i}` } }, visibility: { looking: "hidden" } });
+    });
+    const page = feed(as(CORA), {});
+    expect(page.posts.map((p) => p.body)).toEqual(["An older post"]);
+    expect(page.next).toBeNull();
+  });
+  it("follows the answer and the listing saved from her profile card too", () => {
+    saveProfile(as(ANA), { looking_for: "A studio" });
+    expect(posts()).toEqual([{ author_id: ANA, kind: "ask", body: "A studio", looking_for: 1 }]);
+    saveProfile(as(ANA), { directory_visible: false });
+    expect(posts()).toEqual([]);
+    saveProfile(as(ANA), { directory_visible: true });
+    expect(posts()).toHaveLength(1);
+    saveProfile(as(ANA), { looking_for: "" });
+    expect(posts()).toEqual([]);
   });
   it("can be deleted by her; it comes back only when she changes her answer", () => {
     looking(ANA, "A photographer");
