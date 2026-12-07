@@ -1818,6 +1818,32 @@ describe("who an event is for (SYE-54)", () => {
     expect(calls.filter((c) => c.method !== "GET").map((c) => [c.url.pathname.split("/")[3], (c.body as { status?: string })?.status])).toEqual([["nb", "GOING"], ["panel", "NOT_GOING"]]);
   });
 
+  it("paid at the door (SYE-69): ticketed, but members and guests answer, and the cards offer a seat", async () => {
+    // The admin's check keeps it only on a ticketed event, as a plain flag.
+    const base = { title: "Christmas", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "public", showAttendees: true };
+    expect(checkEvent({ ...base, access: { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true } }))
+      .toMatchObject({ ok: true, value: { access: { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true } } });
+    expect((checkEvent({ ...base, access: { kind: "guests", atDoor: true } }) as { value: { access: object } }).value.access).not.toHaveProperty("atDoor");
+    expect(() => db.prepare("insert into event_settings (event_uid, access, pay_at_door) values ('x-door', 'guests', 1)").run()).toThrow(/CHECK/);
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true });
+    expect((await getPublicEvent(as(null), "panel")).access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true });
+    // A guest's RSVP reaches Cal (no NOT_FOR_GUESTS), and so does a member's (no TICKETS_SOON).
+    const MAE = "00000000-0000-4000-8000-0000000005d9";
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Mae', ?, 1, ?, ?)`).run(MAE, `${MAE}@x.test`, now, now);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(MAE);
+    answer = (c) => (c.url.pathname.endsWith("/rsvps") ? ok([]) : c.method !== "GET" ? ok({ uid: "r1", status: "GOING", plusOnes: 0 }) : eventsApi([event("panel")])(c));
+    expect((await rsvpRequest(post("panel", "rsvp", { name: "Guest", email: "door@x.test", status: "GOING" }), "panel", db)).status).toBe(200);
+    await setMemberRsvp(as(MAE), { eventId: "panel", status: "GOING" });
+    expect(calls.filter((c) => c.method !== "GET").map((c) => c.url.pathname.split("/")[3])).toEqual(["panel", "panel"]);
+    expect((await memberGatherings(as(MAE))).find((g) => g.id === "panel")).not.toHaveProperty("ticketed");
+    // Unticked, it is ticketed as before: closed to answers.
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30" });
+    expect((await (await rsvpRequest(post("panel", "rsvp", { name: "Guest", email: "door2@x.test", status: "GOING" }), "panel", db)).json())).toMatchObject({ code: "NOT_FOR_GUESTS" });
+    await expect(setMemberRsvp(as(MAE), { eventId: "panel", status: "GOING" })).rejects.toMatchObject({ code: "TICKETS_SOON" });
+    expect(db.prepare("select pay_at_door from event_settings where event_uid = 'panel'").get()).toEqual({ pay_at_door: 0 });
+  });
+
   it("an admin's save stores it, a save that leaves it out keeps it, and null clears it", async () => {
     const at = { startTime: future(2), endTime: future(3) };
     answer = (c) => ok(event(/community-events\/([\w-]+)/.exec(c.url.pathname)?.[1] ?? "fresh", { ...at, hidden: false }));

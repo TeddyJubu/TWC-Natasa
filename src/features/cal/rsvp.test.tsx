@@ -666,6 +666,24 @@ describe("who it's for, on the panel and the list (SYE-54)", () => {
     expect(screen.queryByText(/Loading your RSVP/)).toBeNull();
   });
 
+  it("paid at the door (SYE-69): the prices as typed, Pay at the door, and the guest RSVP and a member's answer kept; the list still says Ticketed", () => {
+    const door = { ...event, access: { kind: "ticketed" as const, memberPrice: "$15", guestPrice: "$30", atDoor: true as const } };
+    const { unmount } = renderWithQueries(<RsvpPanel event={door} signedIn={false} />);
+    expect(screen.getByText("Member price $15")).toBeTruthy();
+    expect(screen.getByText("Guest price $30")).toBeTruthy();
+    expect(screen.getByText("Pay at the door.")).toBeTruthy();
+    expect(screen.queryByText("Tickets open soon.")).toBeNull();
+    expect(screen.getByLabelText(/Your name/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /ticket|pay/i })).toBeNull();
+    unmount();
+    const seeded = [["rsvps", "event", "evt1"], { status: null, plusOnes: 0, waitlisted: false }] as [unknown[], unknown];
+    const { unmount: gone } = renderWithQueries(<RsvpPanel event={door} member />, [seeded]);
+    expect(screen.getByRole("button", { name: "Going" })).toBeTruthy();
+    gone();
+    renderWithQueries(<EventList events={[{ ...door, uid: "b", slug: "b" }]} />);
+    expect(screen.getByText("Ticketed")).toBeTruthy();
+  });
+
   it("a blank price is left out, never filled in", () => {
     renderWithQueries(<RsvpPanel event={{ ...ticketed, access: { ...ticketed.access, guestPrice: null } }} />);
     expect(screen.getByText("Member price $30")).toBeTruthy();

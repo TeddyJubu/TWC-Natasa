@@ -21,7 +21,7 @@ import {
 import { locationKind, publicLocation } from "./event-state";
 import { monthKey } from "./time";
 import {
-  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
+  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, ticketsSoon, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
   type CalEventDetail, type CalSlot, type EventAccess, type EventInput, type EventMode, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventTypeInput, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
   type GuestRsvpView, type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
@@ -532,8 +532,9 @@ const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, places: Readonly
     // ponytail: a Cal event's category doubles as its neighborhood; add a real field if the two ever need to differ.
     neighborhood: e.category ?? "", starts_at: e.startTime, kind: "gathering", rsvp,
     ...(inner?.has(e.uid) ? { membersOnly: true } : {}),
-    // Nobody answers a ticketed event until tickets exist (SYE-54): the card says so instead of offering a seat.
-    ...(access?.get(e.uid)?.kind === "ticketed" ? { ticketed: true } : {}),
+    // Nobody answers a ticketed event until tickets exist (SYE-54): the card says so instead of offering a seat. One
+    // paid at the door (SYE-69) takes answers like any other.
+    ...(ticketsSoon(access?.get(e.uid)) ? { ticketed: true } : {}),
   };
 };
 async function upcomingFor(db: DB, acc: Account, from: string, listed: Listed): Promise<RawEvent[]> {
@@ -1431,9 +1432,9 @@ function openToVisitors(db: DB, uid: string, answering = false) {
   takenHere(db, uidOf(uid));
 }
 
-/** A ticketed event takes no answer from anyone until tickets exist (SYE-54): an admin can still add someone. */
+/** A ticketed event takes no answer from anyone until tickets exist (SYE-54), unless it is paid at the door (SYE-69): an admin can still add someone. */
 function notTicketed(db: DB, uid: string) {
-  if (eventAccess(db).get(uid)?.kind === "ticketed") throw new CalError(TICKETS_SOON, 409, "TICKETS_SOON");
+  if (ticketsSoon(eventAccess(db).get(uid))) throw new CalError(TICKETS_SOON, 409, "TICKETS_SOON");
 }
 
 export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Response> {
