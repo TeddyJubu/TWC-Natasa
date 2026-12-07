@@ -1,0 +1,221 @@
+// The admin's payment actions on her Details (payments B7b, SYE-75), against the stand-in (e2e/fake-stripe.ts): a refund
+// of a yearly payment within 14 days (once, the exception logged), cancelling now for the Code of Conduct (no refund,
+// whatever her membership), and the Business trial month, which the sweep ends; all admin only and off while payments are.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startFakeStripe, stripeSignature, type FakeStripe } from "../../../e2e/fake-stripe";
+import { openDb, type DB } from "@/server/db";
+import type { Ctx } from "@/server/context.server";
+import { reviewApplication } from "@/features/admin/admin.server";
+import { submitApplication } from "@/features/applications/applications.server";
+import { sampleApplication } from "@/features/applications/fixtures";
+import { runBillingJobs } from "@/features/billing/jobs.server";
+import { payToken } from "@/features/billing/pay-link.server";
+import { startSetup } from "@/features/billing/setup.server";
+import { stripeWebhook } from "@/features/billing/webhook.server";
+import { describeAudit } from "./activity";
+import { endBusinessTrials, monthAfter, paymentAction } from "./billing-actions.server";
+import { adminStandings } from "./standing.server";
+
+const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
+const AUTH = ["BETTER", "AUTH", "SECRET"].join("_");
+const ADMIN = "00000000-0000-4000-8000-00000000000a";
+const ROSA = "00000000-0000-4000-8000-000000000001";
+const AT = "2026-01-01T00:00:00.000Z";
+const NOW = Date.parse("2027-02-01T12:00:00Z");
+const DAY = 24 * 60 * 60_000;
+
+let db: DB;
+let fake: FakeStripe;
+let env: Record<string, string>;
+let application: string;
+const one = <T,>(sql: string, ...args: (string | number | null)[]) => db.prepare(sql).get(...args) as T;
+const run = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).run(...args);
+const as = (who: string): Ctx => ({ db, actor: { id: who, email: `${who}@x.test` } });
+const tier = () => one<{ tier: string; tier_source: string }>("select tier, tier_source from profiles where id = ?", ROSA);
+const audits = (kind: string) => db.prepare("select actor_id, detail from audit_log where kind = ? order by id").all(kind).map((r) => ({ ...r })) as { actor_id: string | null; detail: string }[];
+const stripeOf = (type: string) => [...fake.objects.values()].filter((o) => o.object === type);
+const act = (input: Record<string, unknown>, who = ADMIN) => paymentAction(as(who), { id: ROSA, ...input });
+
+beforeEach(async () => {
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+  fake = await startFakeStripe({ now: () => Date.now() });
+  env = { PAYMENTS_ENABLED: "true", [KEY]: fake.key, [HOOK]: fake.webhookSecret, MEMBERSHIP_STRIPE_API_URL: fake.origin, APP_URL: "https://club.test" };
+  for (const [name, value] of Object.entries({ ...env, [AUTH]: "x".repeat(40) })) vi.stubEnv(name, value);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  db = openDb(":memory:");
+  for (const [id, email] of [[ADMIN, "admin@x.test"], [ROSA, "rosa@x.test"]]) {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, email, AT, AT);
+  }
+  run("update profiles set full_name = 'Rosa Diaz' where id = ?", ROSA);
+  run("insert into user_roles (user_id, role) values (?, 'admin')", ADMIN);
+  application = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  await fake.stop();
+});
+
+async function settle() {
+  for (let i = 0; i < 4; i++) {
+    await runBillingJobs(db);
+    for (const event of fake.events.splice(0)) {
+      const body = JSON.stringify(event);
+      const res = await stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", {
+        method: "POST", body, headers: { "content-length": String(Buffer.byteLength(body)), "stripe-signature": stripeSignature(fake.webhookSecret, body, Math.floor(Date.now() / 1000)) },
+      }), env, Date.now());
+      expect(res.status).toBe(200);
+    }
+  }
+}
+/** Rosa approved on a saved card and charged for the period (a payment from 2027 on is taken at once). */
+async function paying(period: "month" | "year" = "year") {
+  const { url } = await startSetup(db, { t: payToken(application, "member", Date.now()), period }, env, Date.now());
+  fake.complete(url.split("/").pop()!, {});
+  await settle();
+  reviewApplication(as(ADMIN), { id: application, status: "approved" });
+  await settle();
+  expect(tier()).toEqual({ tier: "member", tier_source: "payment" });
+}
+const standing = () => adminStandings(as(ADMIN))[ROSA]!;
+
+describe("refund within 14 days", () => {
+  it("refunds her yearly payment in full once, ends her subscription and makes her a guest", async () => {
+    await paying("year");
+    const sub = standing().subscription!;
+    expect(sub).toMatchObject({ plan: "member_yearly", status: "active", refundPending: false });
+    expect(sub.refundableUntil).toBe(sub.paidAt! + 14 * DAY);
+    const after = act({ action: "refund", confirm: true, attended: false });
+    expect(after.subscription).toMatchObject({ refundPending: true, refundableUntil: null });
+    expect(() => act({ action: "refund", confirm: true, attended: false })).toThrow(expect.objectContaining({ status: 409 }));
+    await settle();
+    expect(stripeOf("refund")).toEqual([expect.objectContaining({ amount: sub.paidCents, status: "succeeded" })]);
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+    expect(one("select status from billing_jobs where kind = 'refund'")).toEqual({ status: "done" });
+    expect(tier()).toEqual({ tier: "guest", tier_source: "payment" });
+    expect(standing().subscription).toBeNull();
+    const [row] = audits("billing.refund");
+    expect(row!.actor_id).toBe(ADMIN);
+    expect(JSON.parse(row!.detail)).toEqual({ subscription: expect.any(Number), cents: sub.paidCents, override: false });
+  });
+
+  it("logs the admin's exception when she has attended an included event", async () => {
+    await paying("year");
+    act({ action: "refund", confirm: true, attended: true });
+    const detail = JSON.parse(audits("billing.refund")[0]!.detail) as Record<string, unknown>;
+    expect(detail.override).toBe(true);
+    expect(describeAudit({ kind: "billing.refund", subject_type: "member", subject_id: ROSA, detail }, () => "Rosa Diaz"))
+      .toBe(`refunded Rosa Diaz’s yearly payment of $${Number(detail.cents) / 100} and ended her subscription, as an exception: she had attended an included event`);
+  });
+
+  it("offers no refund after 14 days, for a monthly plan, or without the admin's answer", async () => {
+    await paying("year");
+    expect(() => act({ action: "refund", confirm: true })).toThrow(expect.objectContaining({ code: "ATTENDED_REQUIRED" }));
+    expect(() => act({ action: "refund", attended: false })).toThrow(expect.objectContaining({ code: "CONFIRM_REQUIRED" }));
+    vi.setSystemTime(NOW + 15 * DAY);
+    expect(standing().subscription!.refundableUntil).toBeNull();
+    expect(() => act({ action: "refund", confirm: true, attended: false })).toThrow(expect.objectContaining({ code: "NOT_REFUNDABLE" }));
+    expect(audits("billing.refund")).toEqual([]);
+  });
+
+  it("refunds nothing when the invoice no longer matches what the admin saw", async () => {
+    await paying("year");
+    act({ action: "refund", confirm: true, attended: false });
+    const invoice = stripeOf("invoice")[0]!;
+    invoice.amount_paid = Number(invoice.amount_paid) - 100;
+    await settle();
+    expect(one("select status, last_error from billing_jobs where kind = 'refund'")).toEqual({ status: "failed", last_error: "invoice-changed" });
+    expect(stripeOf("refund")).toEqual([]);
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "active" });
+  });
+
+  it("refuses a monthly plan", async () => {
+    await paying("month");
+    expect(standing().subscription!.refundableUntil).toBeNull();
+    expect(() => act({ action: "refund", confirm: true, attended: false })).toThrow(expect.objectContaining({ code: "NOT_REFUNDABLE" }));
+  });
+});
+
+describe("cancel now for the Code of Conduct", () => {
+  it("ends her subscription today with no refund, while she stays an approved member", async () => {
+    await paying("year");
+    expect(() => act({ action: "cancel-now" })).toThrow(expect.objectContaining({ code: "CONFIRM_REQUIRED" }));
+    act({ action: "cancel-now", confirm: true });
+    expect(standing().subscription).toMatchObject({ cancelPending: true, refundableUntil: null });
+    expect(() => act({ action: "cancel-now", confirm: true })).toThrow(expect.objectContaining({ code: "ALREADY_CANCELLING" }));
+    await settle();
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+    expect(stripeOf("refund")).toEqual([]);
+    expect(one("select status from profiles where id = ?", ROSA)).toEqual({ status: "approved" });
+    expect(tier()).toEqual({ tier: "guest", tier_source: "payment" });
+    expect(JSON.parse(audits("billing.cancel-now")[0]!.detail)).toEqual({ subscription: expect.any(Number), reason: "conduct" });
+  });
+
+  it("needs a live subscription", () => {
+    expect(() => act({ action: "cancel-now", confirm: true })).toThrow(expect.objectContaining({ code: "NO_SUBSCRIPTION" }));
+  });
+});
+
+describe("the Business trial month", () => {
+  const approveOnly = () => reviewApplication(as(ADMIN), { id: application, status: "approved" });
+
+  it("gives Business for a calendar month, then the sweep hands her tier back to her payment", async () => {
+    await paying("year");
+    const until = new Date(monthAfter(Date.now())).toISOString();
+    expect(until).toBe("2027-03-01T12:00:00.000Z");
+    expect(act({ action: "trial", confirm: true }).trial).toEqual({ until, returnTo: "payment" });
+    expect(tier()).toEqual({ tier: "business", tier_source: "admin" });
+    expect(() => act({ action: "trial", confirm: true })).toThrow(expect.objectContaining({ code: "TRIAL_RUNNING" }));
+    expect(endBusinessTrials(db, Date.parse(until) - 1)).toBe(0);
+    expect(endBusinessTrials(db, Date.parse(until))).toBe(1);
+    expect(tier()).toEqual({ tier: "business", tier_source: "payment" });
+    expect(one("select kind, status from billing_jobs order by id desc limit 1")).toEqual({ kind: "sync_subscription", status: "queued" });
+    await settle();
+    expect(tier()).toEqual({ tier: "member", tier_source: "payment" });
+    expect(standing().trial).toBeNull();
+    const ended = audits("billing.trial-ended")[0]!;
+    expect(ended.actor_id).toBeNull();
+    expect(describeAudit({ kind: "billing.trial-ended", subject_type: "member", subject_id: ROSA, detail: JSON.parse(ended.detail) as Record<string, unknown> }, () => "Rosa Diaz"))
+      .toBe("ended Rosa Diaz’s Business trial month; her tier follows her payment again");
+  });
+
+  it("puts back the tier an admin had set, ends early on request, and keeps a tier an admin changed meanwhile", () => {
+    approveOnly();
+    run("update profiles set tier = 'member', tier_source = 'admin' where id = ?", ROSA);
+    act({ action: "trial", confirm: true });
+    act({ action: "end-trial" });
+    expect(tier()).toEqual({ tier: "member", tier_source: "admin" });
+    expect(JSON.parse(audits("billing.trial-ended")[0]!.detail)).toEqual({ early: true, back: "member" });
+    act({ action: "trial", confirm: true });
+    run("update profiles set tier = 'nonprofit' where id = ?", ROSA);
+    endBusinessTrials(db, monthAfter(Date.now()));
+    expect(tier()).toEqual({ tier: "nonprofit", tier_source: "admin" });
+    expect(JSON.parse(audits("billing.trial-ended")[1]!.detail)).toEqual({ early: false, back: "member", kept: "nonprofit" });
+  });
+
+  it("is not for a pending member or one who already has Business", () => {
+    expect(() => act({ action: "trial", confirm: true })).toThrow(expect.objectContaining({ code: "NOT_APPROVED" }));
+    approveOnly();
+    run("update profiles set tier = 'business' where id = ?", ROSA);
+    expect(() => act({ action: "trial", confirm: true })).toThrow(expect.objectContaining({ code: "ALREADY_BUSINESS" }));
+  });
+});
+
+describe("who may", () => {
+  it("is an admin's only, and nothing while payments are off", () => {
+    expect(() => act({ action: "trial", confirm: true }, ROSA)).toThrow(expect.objectContaining({ status: 403 }));
+    vi.stubEnv("PAYMENTS_ENABLED", "false");
+    reviewApplication(as(ADMIN), { id: application, status: "approved" });
+    expect(standing().payments).toBe(false);
+    for (const action of ["refund", "cancel-now", "trial", "end-trial"]) {
+      expect(() => act({ action, confirm: true, attended: false })).toThrow(expect.objectContaining({ status: 404, code: "PAYMENTS_OFF" }));
+    }
+    expect(audits("billing.trial")).toEqual([]);
+  });
+
+  it("counts the month to the same day, held to a short month's last", () => {
+    expect(new Date(monthAfter(Date.parse("2027-01-31T10:00:00Z"))).toISOString()).toBe("2027-02-28T10:00:00.000Z");
+    expect(new Date(monthAfter(Date.parse("2027-12-15T10:00:00Z"))).toISOString()).toBe("2028-01-15T10:00:00.000Z");
+  });
+});

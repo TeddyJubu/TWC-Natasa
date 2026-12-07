@@ -6,6 +6,7 @@ import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 import { startOutbox } from "@/server/outbox";
 import { startBillingJobs } from "@/features/billing/jobs.server";
+import { startTrialSweep } from "@/features/admin/billing-actions.server";
 import { startUnverifiedPurge } from "@/server/purge-unverified";
 import { startWaitlistPurge } from "@/features/cal/cal.server";
 
@@ -28,5 +29,7 @@ startBillingJobs(getDb());
 startUnverifiedPurge(getDb());
 // Waitlists go 30 days after their event (audit A-22, task E-18, question 36).
 startWaitlistPurge(getDb());
+// Business trial months end when they are over, hourly (payments B7b, SYE-75); always, so one given before payments were turned off still ends.
+startTrialSweep(getDb());
 
 export default createServerEntry({ fetch: (request) => handler.fetch(request) });

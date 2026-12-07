@@ -250,9 +250,10 @@ export async function startSubscription(db: DB, job: Job, now = Date.now()): Pro
  * Stripe subscription, or for a start still in flight the customer and the claim row, whose subscription it finds.
  */
 export async function cancelNow(db: DB, job: Job, now = Date.now()): Promise<JobResult> {
-  const { subscription, customer, claim } = job.payload as { subscription?: string | null; customer?: string; claim?: number };
-  // Approved again since this was queued: her subscription stays (an erasure's or a lost account's has no member).
-  if (job.userId && approved(db, job.userId)) return { done: true };
+  const { subscription, customer, claim, conduct } = job.payload as { subscription?: string | null; customer?: string; claim?: number; conduct?: boolean };
+  // Approved again since this was queued: her subscription stays (an erasure's or a lost account's has no member). An
+  // admin's cancellation for the Code of Conduct (B7b) ends it whatever her membership.
+  if (job.userId && conduct !== true && approved(db, job.userId)) return { done: true };
   let ids: string[] = [];
   if (typeof subscription === "string" && subscription.startsWith("sub_")) ids = [subscription];
   else if (typeof customer === "string" && customer.startsWith("cus_")) {

@@ -20,6 +20,9 @@ export const REMOVED_ACCOUNT = "a removed account";
 const tier = (t: unknown) => (typeof t === "string" ? TIERS[t] ?? t : "an unknown tier");
 const cohort = (c: unknown) => (typeof c === "string" ? COHORTS[c] ?? c : "no");
 const num = (n: unknown) => (typeof n === "number" ? n : 0);
+const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+const day = (iso: unknown) => (typeof iso === "string" && !Number.isNaN(Date.parse(iso)) ? iso.slice(0, 10) : "an unknown date");
+const START_REASONS: Record<string, string> = { approved: "on her approval", "card-saved": "once her card was saved", "sign-in": "when she signed in" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** `op` is the outbox row's kind (email, newsletter, unsubscribe), read now for an outbox row; null once it is gone. */
@@ -73,6 +76,17 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "weekly.question.removed": return `removed the weekly question for the week of ${row.subject_id} (${plural(num(d.answers), "answer")})`;
     case "weekly.answer.removed": return `removed ${whose(subject)} weekly answer for the week of ${String(d.week)}`;
     case "billing.tier": return `changed ${whose(subject)} tier from ${tier(d.from)} to ${tier(d.to)} after her payment`;
+    case "billing.refund": return `refunded ${whose(subject)} yearly payment${typeof d.cents === "number" ? ` of ${money(d.cents)}` : ""} and ended her subscription${d.override ? ", as an exception: she had attended an included event" : ""}`;
+    case "billing.cancel-now": return `cancelled ${whose(subject)} subscription now for breaking the Code of Conduct, with no refund`;
+    case "billing.trial": return `gave ${person(subject)} a free month of Business, until ${day(d.until)}`;
+    case "billing.trial-ended": {
+      const ended = `ended ${whose(subject)} Business trial month${d.early ? " early" : ""}`;
+      if (typeof d.kept === "string") return `${ended}; her tier stays ${tier(d.kept)}, as an admin set it meanwhile`;
+      return `${ended}; ${d.back === "payment" ? "her tier follows her payment again" : `she is back to ${tier(d.back)}`}`;
+    }
+    case "billing.first_payment_expired": return "saw Stripe end a subscription whose first payment was never completed; a new start needs her card saved again";
+    case "billing.start_queued": return `queued the start of ${whose(subject)} subscription${START_REASONS[String(d.reason)] ? `, ${START_REASONS[String(d.reason)]}` : ""}`;
+    case "billing.start_failed": return `gave up starting ${whose(subject)} subscription (${String(d.code)})`;
     case "billing.job_failed": return `gave up on a billing job (${String(d.kind)}, ${String(d.code)})`;
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;

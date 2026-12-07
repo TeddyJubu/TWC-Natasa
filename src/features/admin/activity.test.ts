@@ -66,6 +66,13 @@ describe("Activity's sentences", () => {
     expect(outbox("outbox.failed", { attempts: 5, code: "lease-expired" }, null)).toBe("gave up sending a queued email or newsletter change (lease-expired)");
     expect(outbox("outbox.capped", { cap: 3 }, "email")).toBe("held back an email: its recipient reached the day’s limit of 3");
     expect(say("billing.job_failed", { kind: "sync", code: "stripe-500" }, null)).toBe("gave up on a billing job (sync, stripe-500)");
+    expect(say("billing.start_queued", { reason: "card-saved" })).toBe("queued the start of Rosa Diaz’s subscription, once her card was saved");
+    expect(say("billing.start_failed", { subscription: 3, code: "card-declined" })).toBe("gave up starting Rosa Diaz’s subscription (card-declined)");
+    expect(say("billing.first_payment_expired", {}, ["subscription", "3"])).toBe("saw Stripe end a subscription whose first payment was never completed; a new start needs her card saved again");
+    expect(say("billing.cancel-now", { subscription: 3, reason: "conduct" })).toBe("cancelled Rosa Diaz’s subscription now for breaking the Code of Conduct, with no refund");
+    expect(say("billing.trial", { from_tier: "member", back: "payment", until: "2027-03-01T12:00:00.000Z" })).toBe("gave Rosa Diaz a free month of Business, until 2027-03-01");
+    expect(say("billing.trial-ended", { early: true, back: "member" })).toBe("ended Rosa Diaz’s Business trial month early; she is back to Member");
+    expect(say("billing.trial-ended", { early: false, back: "payment", kept: "nonprofit" })).toBe("ended Rosa Diaz’s Business trial month; her tier stays Nonprofit, as an admin set it meanwhile");
   });
 
   it("says each removal, the weekly question, billing and the second-factor reset in its own words", () => {

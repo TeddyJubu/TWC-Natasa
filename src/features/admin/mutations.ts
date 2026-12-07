@@ -10,10 +10,10 @@ import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
   addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, removeMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
   editLoggedActionFn, removeApplicationFn, removeLoggedActionFn, removeMemberFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
-  setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn, setFoundingCohortFn, setNonprofitVerifiedFn, setTierSourceFn,
+  setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn, setFoundingCohortFn, setNonprofitVerifiedFn, setTierSourceFn, paymentActionFn,
 } from "./fns";
 import type { LoggedActionKind } from "./format";
-import { removeImportedMemberFn } from "./fns";
+import { removeImportedMemberFn, type PaymentAction } from "./fns";
 import { adminCountsQuery } from "./queries";
 
 /** `sendDeclineEmail` is the admin's explicit choice in the decline dialog; nothing else sends it. */
@@ -279,3 +279,10 @@ export const standingMutation = (qc: QueryClient) => ({
   onSuccess: () => invalidate(qc, [["admin", "standings"], ["admin", "registered-2026"], ["admin", "members"], ["admin", "actions"]]),
 });
 export const useSetStanding = () => useMutation(standingMutation(useQueryClient()));
+
+/** A payment action on her Details (B7b, SYE-75): the same lists as a standing change refresh after it. */
+export const paymentActionMutation = (qc: QueryClient) => ({
+  mutationFn: (action: PaymentAction) => paymentActionFn({ data: action }),
+  onSuccess: () => invalidate(qc, [["admin", "standings"], ["admin", "members"], ["admin", "actions"]]),
+});
+export const usePaymentAction = () => useMutation(paymentActionMutation(useQueryClient()));
