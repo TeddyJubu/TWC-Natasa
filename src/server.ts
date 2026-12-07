@@ -11,6 +11,7 @@ import { startTicketSweep } from "@/features/tickets/sweep.server";
 import { startTrialSweep } from "@/features/admin/billing-actions.server";
 import { startBillingSweep } from "@/features/billing/sweep.server";
 import { startUnverifiedPurge } from "@/server/purge-unverified";
+import { startStatsPrune } from "@/features/leads/leads.server";
 import { startWaitlistPurge } from "@/features/cal/cal.server";
 import { startWeeklyEmail } from "@/features/weekly/weekly-email.server";
 
@@ -35,6 +36,8 @@ startTicketWork(getDb());
 startTicketSweep(getDb());
 // Accounts never confirmed are removed after 30 days, at start and daily (audit A-09, question 36).
 startUnverifiedPurge(getDb());
+// Business profile stats are kept 400 days, pruned at start and daily (SYE-78), whether or not her page is visited.
+startStatsPrune(getDb());
 // Waitlists go 30 days after their event (audit A-22, task E-18, question 36).
 startWaitlistPurge(getDb());
 // Business trial months end when they are over, hourly (payments B7b, SYE-75); always, so one given before payments were turned off still ends.

@@ -242,3 +242,34 @@ export function recordView({ db, actor }: Ctx, input: unknown, now = Date.now())
   if (owner) countView(db, me, owner, now);
   return { ok: true };
 }
+
+/**
+ * Removes every member's daily counts older than STATS_DAYS, whether or not her page is ever counted again (a page
+ * nobody visits would otherwise keep them past the retention the legal notes state). Returns how many rows went.
+ */
+export function pruneProfileStats(db: DB, now = Date.now()): number {
+  return Number(db.prepare("delete from profile_stats_daily where day < ?").run(nyDay(now - STATS_DAYS * DAY_MS)).changes);
+}
+
+let pruneTimer: ReturnType<typeof setInterval> | null = null;
+
+/** Runs the prune now and once a day in this process (src/server.ts); never keeps the process alive. Twice does nothing. */
+export function startStatsPrune(db: DB): void {
+  if (pruneTimer) return;
+  const run = () => {
+    try {
+      pruneProfileStats(db);
+    } catch (error) {
+      console.error("[profile-stats] prune failed:", (error as Error | null)?.name ?? "error");
+    }
+  };
+  pruneTimer = setInterval(run, DAY_MS);
+  pruneTimer.unref();
+  run();
+}
+
+/** For tests. */
+export function stopStatsPrune(): void {
+  if (pruneTimer) clearInterval(pruneTimer);
+  pruneTimer = null;
+}

@@ -6,7 +6,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { erasePerson } from "@/server/erase-person";
 import {
-  LEADS_PER_PAIR_DAY, LEADS_PER_SENDER_DAY, OWNER_MAILS_PER_DAY, STATS_DAYS, countView, deleteLead, leadForm, markLead, nyDay, ownLeads, profileStats, recordView, sendLead,
+  LEADS_PER_PAIR_DAY, LEADS_PER_SENDER_DAY, OWNER_MAILS_PER_DAY, STATS_DAYS, countView, deleteLead, leadForm, markLead, nyDay, ownLeads, profileStats, pruneProfileStats, recordView, sendLead, startStatsPrune, stopStatsPrune,
 } from "./leads.server";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -179,5 +179,25 @@ describe("profile stats", () => {
     sendLead(as(reader), { slug: slug(biz), message: "Hi" }, NOW);
     expect(all("select views, leads from profile_stats_daily where owner_id = ? and day = ?", biz, nyDay(NOW))).toEqual([{ views: 2, leads: 1 }]);
     expect(all("select day from profile_stats_daily where day < ?", nyDay(NOW - STATS_DAYS * DAY))).toEqual([]);
+  });
+
+  it("are pruned past STATS_DAYS daily, even for a page nobody visits again", () => {
+    next += 20;
+    const [quiet, busy] = [member(next, "Quinn", "business"), member(next + 1, "Bea", "business")];
+    const add = (who: string, day: string) => db.prepare("insert into profile_stats_daily (owner_id, day, views, leads) values (?, ?, 1, 0)").run(who, day);
+    const edge = nyDay(NOW - STATS_DAYS * DAY);
+    const before = nyDay(NOW - (STATS_DAYS + 1) * DAY);
+    for (const who of [quiet, busy]) { add(who, before); add(who, edge); add(who, nyDay(NOW)); }
+    expect(pruneProfileStats(db, NOW)).toBe(2);
+    expect(all("select owner_id, day from profile_stats_daily order by owner_id, day")).toEqual([
+      { owner_id: quiet, day: edge }, { owner_id: quiet, day: nyDay(NOW) }, { owner_id: busy, day: edge }, { owner_id: busy, day: nyDay(NOW) },
+    ].sort((a, b) => a.owner_id.localeCompare(b.owner_id) || a.day.localeCompare(b.day)));
+    expect(pruneProfileStats(db, NOW)).toBe(0);
+    try {
+      startStatsPrune(db);
+      startStatsPrune(db);
+    } finally {
+      stopStatsPrune();
+    }
   });
 });
