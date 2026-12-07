@@ -73,6 +73,30 @@ describe("database", () => {
     ]);
   });
 
+  it("0056 keeps the release before it working after a rollback: its event edits clear or recompute the amounts", () => {
+    const db = openDb(":memory:");
+    // The event_settings writer of the release before 0056, which knows nothing of the cents or online sales.
+    const legacy = (uid: string, access: string | null, member: string | null, guest: string | null, door = 0) => db.prepare(
+      `insert into event_settings (event_uid, access, member_price, guest_price, pay_at_door) values (?, ?, ?, ?, ?)
+       on conflict (event_uid) do update set access = excluded.access, member_price = excluded.member_price, guest_price = excluded.guest_price,
+         pay_at_door = excluded.pay_at_door, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    ).run(uid, access, member, guest, door);
+    const row = (uid: string) => ({ ...db.prepare("select member_cents, guest_cents, sell_online from event_settings where event_uid = ?").get(uid) });
+    db.exec("insert into event_settings (event_uid, access, member_price, guest_price, member_cents, guest_cents, sell_online) values ('a', 'ticketed', '$30', '$45', 3000, 4500, 1)");
+    legacy("a", "ticketed", "$60", "$45, Zelle");
+    expect(row("a")).toEqual({ member_cents: 6000, guest_cents: null, sell_online: 1 });
+    legacy("a", "ticketed", "$60", "$45, Zelle", 1);
+    expect(row("a")).toEqual({ member_cents: 6000, guest_cents: null, sell_online: 0 });
+    legacy("a", "ticketed", "Free for members", null, 0);
+    expect(row("a")).toEqual({ member_cents: null, guest_cents: null, sell_online: 0 });
+    db.exec("update event_settings set member_price = '$12.50', member_cents = 1250, sell_online = 1 where event_uid = 'a'");
+    legacy("a", "guests", null, null);
+    expect(row("a")).toEqual({ member_cents: null, guest_cents: null, sell_online: 0 });
+    // This release's own writes keep the cents it sends.
+    db.exec("update event_settings set access = 'ticketed', member_price = '$30', member_cents = 3000, sell_online = 1 where event_uid = 'a'");
+    expect(row("a")).toEqual({ member_cents: 3000, guest_cents: null, sell_online: 1 });
+  });
+
   it("0040 rebuilds the outbox for newsletter rows, keeping every row, its topic and the three indexes", () => {
     const db = new DatabaseSync(":memory:");
     db.exec("pragma foreign_keys = on");
