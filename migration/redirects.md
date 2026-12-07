@@ -23,8 +23,8 @@ Source of truth for the `vps-cutover` workstream (SITE-100, SITE-162, SITE-164).
 |---|---|---|---|
 | `/about` | `/about.html` | `/about` | |
 | `/contact` | `/contact.html` | `/contact` | |
-| `/directory` | `/directory.html` | `/members` | Vocabulary shift: Directory → Members (SITE-139). |
-| `/events` | `/events.html` | `/gatherings` | Vocabulary shift: Events → Gatherings. |
+| `/directory` | `/directory.html` | `/directory` | The members-only directory (the app's `/members` forwards there; one hop, 2026-12-07). |
+| `/events` | `/events.html` | `/events` | The app's events page (its `/gatherings` forwards there; one hop, 2026-12-07). |
 | `/fellowship` | `/fellowship.html` | `/fellowship` | Built in this workstream (SITE-006). Western Queens only; no eligibility lists. |
 | `/partnerships` | `/partnerships.html` | `/partnerships` | Built in this workstream (SITE-007). No "current partners" block. |
 | `/editing` | `/editing.html` | `/account` | Editor guide; no equivalent screen yet (SITE-143). `/account` is behind sign-in. |
@@ -47,7 +47,7 @@ Source of truth for the `vps-cutover` workstream (SITE-100, SITE-162, SITE-164).
 | `join.thewomenscollective.club/join` | `https://new.thewomenscollective.club/join` | Already one hop (Caddyfile `@joinform`). Keep. |
 | `join.nbwc.site`, `nbwc.site/apply`, `forms.nbwc.site` | `https://new.thewomenscollective.club/join` | Chain them straight to the new app rather than via `join.thewomenscollective.club{uri}`. |
 | `/login(.html)`, `/forgot-password(.html)`, `/set-password(.html)` (apex) | `https://new.thewomenscollective.club/auth` (`302`) | Decided by `vps-cutover` (SITE-106): the app's sign-in has the reset link. `302` as before, so it can still change. |
-| `/members`, `/members/*` (apex) | `https://new.thewomenscollective.club/members` (`302`) | Old member pages are gone; old slugs don't match the app's `/members/:slug`, so the list page. |
+| `/members`, `/members/*` (apex) | `https://new.thewomenscollective.club/directory` (`302`) | Old member pages are gone; old slugs don't match the app's `/members/:slug`, so the list page. |
 | `/apply-thank-you(.html)` (apex) | `/` (`302`, unchanged) | Sending someone who already applied to a blank form would read as "it didn't work". |
 | `members.thewomenscollective.club/join` | `https://new.thewomenscollective.club/join` | It still served the old form (BRIEF 12, OPS-007). `/join/thanks` stays on intake for stale posts. |
 

@@ -35,7 +35,7 @@ export const KEEP_ON_APEX = new Set(["index.html", "privacy.html", "terms.html",
 export const OLD_TO_NEW: Record<string, string> = {
   "about.html": "/about",
   "contact.html": "/contact",
-  "directory.html": "/members",
+  "directory.html": "/directory",
   "events.html": "/events",
   "fellowship.html": "/fellowship",
   "partnerships.html": "/partnerships",

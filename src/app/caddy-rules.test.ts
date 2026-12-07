@@ -97,7 +97,7 @@ describe("the site blocks as the server has them (README \"Drift check\" compare
     expect(apex.join("\n")).not.toMatch(/unsafe-inline|includeSubDomains|preload|X-Robots-Tag/i);
     // The catch-all is the last redirect and keeps path and query; what it skips is answered 404.
     const redirs = apex.filter((line) => line.startsWith("\tredir "));
-    expect(redirs.at(-1)).toBe(`\tredir @elsewhere ${NEW}{uri} 301`);
+    expect(redirs.at(-1)).toBe(`\tredir @elsewhere ${NEW}{uri} 302`);
     expect(apex).toContain("\t@gone path /404 /404.html /assets/img/directory /assets/img/directory/*");
     expect(apex).toContain("\t@elsewhere not path /404 /404.html /assets/img/directory /assets/img/directory/*");
   });
@@ -113,7 +113,7 @@ describe("the site blocks as the server has them (README \"Drift check\" compare
     const rows = pageRows(readFileSync("migration/redirects.md", "utf8"));
     expect(rows).toHaveLength(12);
     for (const [tidy, html, path] of rows) for (const p of [tidy, html]) expect(to.get(p), p).toBe(`${NEW}${path} 301`);
-    expect(to.get("/")).toBe(`${NEW}/ 301`);
+    expect(to.get("/")).toBe(`${NEW}/ 302`);
   });
 
   it("lets the app's own body limits apply: the app block's max_size is at least the largest, and not far over it", () => {

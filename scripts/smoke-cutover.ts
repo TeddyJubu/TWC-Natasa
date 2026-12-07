@@ -41,10 +41,12 @@ export function checks(md: string, formSlug?: string): Check[] {
   );
   list.push(
     // At launch (docs/LAUNCH.md step 4b) the apex serves no page: its home and everything else forward to the app.
-    { host: APEX, path: "/", ...to(`${NEW}/`) },
-    { host: APEX, path: "/index.html", ...to(`${NEW}/`) },
-    { host: APEX, path: "/privacy", ...to(`${NEW}/privacy`) },
-    { host: APEX, path: "/f/smoke-not-a-form?x=1", ...to(`${NEW}/f/smoke-not-a-form?x=1`) }, // path and query kept
+    // 302, so an undo isn't defeated by a browser's cache; the old pages above are 301s (they never come back).
+    { host: APEX, path: "/", ...to(`${NEW}/`, 302) },
+    { host: APEX, path: "/index.html", ...to(`${NEW}/`, 302) },
+    { host: APEX, path: "/privacy", ...to(`${NEW}/privacy`, 302) },
+    { host: APEX, path: "/privacy.html", ...to(`${NEW}/privacy`) },
+    { host: APEX, path: "/f/smoke-not-a-form?x=1", ...to(`${NEW}/f/smoke-not-a-form?x=1`, 302) }, // path and query kept
     { host: APEX, path: "/about.html?form=x", ...to(`${NEW}/about`) }, // query dropped
     { host: APEX, path: "/404", status: 404 },
     { host: APEX, path: "/404.html", status: 404 },
@@ -53,7 +55,7 @@ export function checks(md: string, formSlug?: string): Check[] {
     { host: APEX, path: "/apply", ...to(`${NEW}/join`) },
     { host: APEX, path: "/apply.html", ...to(`${NEW}/join`) },
     { host: APEX, path: "/login", ...to(`${NEW}/auth`, 302) },
-    { host: APEX, path: "/members/old-page", ...to(`${NEW}/members`, 302) },
+    { host: APEX, path: "/members/old-page", ...to(`${NEW}/directory`, 302) },
     { host: APEX, path: "/apply-thank-you", ...to(`${NEW}/`, 302) },
     { host: "join.thewomenscollective.club", path: "/join", ...to(`${NEW}/join`) },
     { host: "members.thewomenscollective.club", path: "/join", ...to(`${NEW}/join`) },

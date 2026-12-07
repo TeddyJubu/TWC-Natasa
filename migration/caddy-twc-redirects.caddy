@@ -34,13 +34,13 @@
 		method GET HEAD
 		path /directory /directory.html
 	}
-	redir @old_directory https://new.thewomenscollective.club/members 301
+	redir @old_directory https://new.thewomenscollective.club/directory 301
 
 	@old_events {
 		method GET HEAD
 		path /events /events.html
 	}
-	redir @old_events https://new.thewomenscollective.club/gatherings 301
+	redir @old_events https://new.thewomenscollective.club/events 301
 
 	@old_fellowship {
 		method GET HEAD
@@ -90,7 +90,7 @@
 	@signin path /login /login.html /forgot-password /forgot-password.html /set-password /set-password.html
 	redir @signin https://new.thewomenscollective.club/auth 302
 	@oldmembers path /members /members/*
-	redir @oldmembers https://new.thewomenscollective.club/members 302
+	redir @oldmembers https://new.thewomenscollective.club/directory 302
 	@nologin path /apply-thank-you /apply-thank-you.html
 	redir @nologin / 302
 }

@@ -16,9 +16,9 @@ thewomenscollective.club {
 	@old_contact path /contact /contact.html /message-sent /message-sent.html /thanks-contact /thanks-contact.html /thanks-newsletter /thanks-newsletter.html /subscribed /subscribed.html
 	redir @old_contact https://new.thewomenscollective.club/contact 301
 	@old_directory path /directory /directory.html
-	redir @old_directory https://new.thewomenscollective.club/members 301
+	redir @old_directory https://new.thewomenscollective.club/directory 301
 	@old_events path /events /events.html
-	redir @old_events https://new.thewomenscollective.club/gatherings 301
+	redir @old_events https://new.thewomenscollective.club/events 301
 	@old_fellowship path /fellowship /fellowship.html
 	redir @old_fellowship https://new.thewomenscollective.club/fellowship 301
 	@old_partnerships path /partnerships /partnerships.html /thanks-partnership /thanks-partnership.html
@@ -26,11 +26,12 @@ thewomenscollective.club {
 	@old_editing path /editing /editing.html
 	redir @old_editing https://new.thewomenscollective.club/account 301
 
-	# The home page and the coming-soon pages go to the app's.
+	# The home page and the coming-soon pages go to the app's: 302, so a browser doesn't keep it past an undo
+	# (step 3b's brings the coming-soon page back).
 	@home path / /index.html
-	redir @home https://new.thewomenscollective.club/ 301
+	redir @home https://new.thewomenscollective.club/ 302
 	@constellations path /constellations /constellations/
-	redir @constellations https://new.thewomenscollective.club/constellations 301
+	redir @constellations https://new.thewomenscollective.club/constellations 302
 
 	# Application and sign-in URLs (migration/redirects.md): 302 where the owner may still change them.
 	@apply path /apply /apply.html
@@ -38,17 +39,22 @@ thewomenscollective.club {
 	@signin path /login /login.html /forgot-password /forgot-password.html /set-password /set-password.html
 	redir @signin https://new.thewomenscollective.club/auth 302
 	@oldmembers path /members /members/*
-	redir @oldmembers https://new.thewomenscollective.club/members 302
+	redir @oldmembers https://new.thewomenscollective.club/directory 302
 	@nologin path /apply-thank-you /apply-thank-you.html
 	redir @nologin https://new.thewomenscollective.club/ 302
+
+	# The old legal pages' .html addresses go to the app's, which have none (docs/LEGAL-PAGES-REQUIRED.md).
+	@legal_html path_regexp legal ^/(privacy|terms|code-of-conduct)\.html$
+	redir @legal_html https://new.thewomenscollective.club/{re.legal.1} 301
 
 	# Retired: the old 404 page, and the old directory portraits (SITE-118/167; never a stand-in photo).
 	@gone path /404 /404.html /assets/img/directory /assets/img/directory/*
 	error @gone 404
 
-	# Everything else, /privacy, /terms, /code-of-conduct and /f/<slug> included: the same path and query on the app.
+	# Everything else, /privacy, /terms, /code-of-conduct and /f/<slug> included: the same path and query on the app,
+	# with a 302 for the same reason as the home page's.
 	@elsewhere not path /404 /404.html /assets/img/directory /assets/img/directory/*
-	redir @elsewhere https://new.thewomenscollective.club{uri} 301
+	redir @elsewhere https://new.thewomenscollective.club{uri} 302
 
 	handle_errors {
 		respond "{err.status_code} {err.status_text}" {err.status_code}
