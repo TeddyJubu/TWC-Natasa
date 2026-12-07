@@ -22,6 +22,16 @@ vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns"
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/calendar-feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/weekly/fns", () => ({ weeklyQuestionFn: async () => null, answerWeeklyFn: async () => null, profileWeeklyFn: async () => [], adminWeeksFn: async () => null, setWeeklyQuestionFn: async () => null, removeWeeklyQuestionFn: async () => null, removeWeeklyAnswerFn: async () => null }));
+// The Lexicon card loads on its own, outside the queue the other cards' calls share (its own test: lexicon-draft.test.ts).
+vi.mock("@/features/lexicon/fns", () => {
+  const own = {
+    answers: {}, visibility: { story: "members", business: "everyone", looking: "members", favorites: "members", fun: "members", month: "members" },
+    cardPrompts: [], currently: "", tier: "member", founding: false, ambassador: false,
+    star: { points: { cover: false, story: false, business: false, favorites: false, looking: false }, lit: 0, full: false },
+  };
+  return { ownLexiconFn: async () => own, saveLexiconFn: async () => own, lexiconDirectoryFn: async () => [], lexiconProfileFn: async () => null, meTooFn: async () => [], setMemberTierFn: async () => null };
+});
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@tanstack/react-router", async (orig) => ({
@@ -48,7 +58,7 @@ afterEach(() => {
 const base: Profile = {
   id: "u1", full_name: "Rosa Diaz", role_title: "Founder", business: "Diaz Bakery", neighborhood: "Astoria",
   specialty: "Food", bio: "", looking_for: "", website: "", avatar_path: null, business_logo_url: null, directory_visible: false,
-  public_profile: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard",
+  public_profile: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "",
   created_at: "", updated_at: "",
 };
 
@@ -235,14 +245,14 @@ describe("/account", () => {
     const locked = () => screen.getAllByText("Unlocks once you’re welcomed in");
     const joinLinks = () => screen.queryAllByRole("link", { name: /start your application/i });
 
-    it("gatherings, headshot, the members' calendar and introductions show the locked panel, pointing at /join when she hasn't applied", () => {
+    it("gatherings, headshot, the members' calendar, introductions and this week's question show the locked panel, pointing at /join when she hasn't applied", () => {
       renderAccount({ status: "pending", catalogue_number: null });
-      expect(locked()).toHaveLength(4);
-      for (const id of ["events", "headshot", "calendar-feed", "introductions"]) {
+      expect(locked()).toHaveLength(5);
+      for (const id of ["weekly", "events", "headshot", "calendar-feed", "introductions"]) {
         expect(within(document.getElementById(id)!).getByText("Unlocks once you’re welcomed in")).toBeTruthy();
       }
       expect(screen.queryByRole("button", { name: /subscribe to the members’ calendar/i })).toBeNull();
-      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join"]);
+      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join", "/join"]);
       expect(screen.queryByRole("button", { name: /request my session/i })).toBeNull();
     });
 
@@ -250,7 +260,7 @@ describe("/account", () => {
       const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
       await act(async () => { queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })); });
       await waitFor(() => expect(joinLinks()).toHaveLength(0));
-      expect(locked()).toHaveLength(4);
+      expect(locked()).toHaveLength(5);
     });
   });
 
@@ -584,6 +594,12 @@ describe("/account", () => {
   });
 
   describe("navigation", () => {
+    it("carries this week's question right after Your lexicon", async () => {
+      renderAccount();
+      const ids = [...document.querySelectorAll("main section[id]")].map((el) => el.id);
+      expect(ids.indexOf("weekly")).toBe(ids.indexOf("lexicon") + 1);
+      expect(await screen.findByText("No question this week. A new one comes on Mondays.")).toBeTruthy();
+    });
     it("tabs anchor this page's account cards; sign out sits beside her name", () => {
       renderAccount();
       fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
@@ -591,7 +607,7 @@ describe("/account", () => {
       for (const name of ["Home", "Members", "Gatherings", "Introductions", "Admin"]) expect(within(nav).queryByRole("link", { name })).toBeNull();
       // Every card worth jumping to, in page order (the directory is members-only, so it is the Directory card).
       expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-        ["Profile", "#profile"], ["Visibility", "#visibility"], ["Directory card", "#directory-card"], ["Membership", "#membership"],
+        ["Profile", "#profile"], ["Visibility", "#visibility"], ["Directory card", "#directory-card"], ["Membership", "#membership"], ["Your lexicon", "#lexicon"], ["This week’s question", "#weekly"],
         ["Headshot session", "#headshot"], ["Events", "#events"], ["Account settings", "#settings"],
       ]);
       const order = [...document.querySelectorAll("main section[id]")].map((el) => el.id);
@@ -750,6 +766,21 @@ describe("/account", () => {
       expect(screen.queryByRole("button", { name: /save my seat/i })).toBeNull();
       expect(button("Full · Join the waitlist for Supper Club")).toBeTruthy();
       expect(screen.getByRole("link", { name: "Supper Club" }).getAttribute("href")).toBe("/events/supper-club");
+    });
+
+    it("a ticketed event offers no seat or waitlist, only that tickets open soon; an earlier Maybe keeps its way out (SYE-54)", () => {
+      withPlans([
+        ev("t1", { title: "Panel", ticketed: true, full: true }), ev("t2", { title: "Talk", ticketed: true }),
+        ev("t3", { title: "Gala", ticketed: true, rsvp: { place: "luma", url: "https://luma.com/abc", lumaId: "evt-Ab12" } }),
+      ], [{ eventId: "t2", status: "MAYBE", waitlisted: false }]);
+      const row = (name: string) => within(screen.getByRole("link", { name }).closest("li")!);
+      expect(row("Panel").getByText("Tickets open soon")).toBeTruthy();
+      // An outside RSVP set on a ticketed event is no way in either.
+      expect(row("Gala").getByText("Tickets open soon")).toBeTruthy();
+      expect(row("Gala").queryAllByRole("link").map((l) => l.getAttribute("href"))).not.toContain("https://luma.com/abc");
+      expect(row("Panel").queryByRole("button")).toBeNull();
+      expect(row("Talk").queryByRole("button", { name: /Going|waitlist/i })).toBeNull();
+      expect(row("Talk").getByRole("button", { name: /can.t make it/i })).toBeTruthy();
     });
 
     it("formats event day and time in New York time", () => {

@@ -223,12 +223,13 @@ describe("/ (home) structure", () => {
     expect(bands.map((d) => d.querySelector(".twc-cband__st")!.textContent)).toEqual(
       ["Live · Founding 50", "Live", "Launching", "Ambassador wanted", "Ambassador wanted"]);
     expect(bands.every((d) => !d.open)).toBe(true);
-    expect(within(bands[0]).getByRole("link", { name: "Join North Brooklyn" }).getAttribute("href")).toBe("/join");
-    expect(within(bands[1]).getByRole("link", { name: "Join Western Queens" }).getAttribute("href")).toBe("/join");
+    // "Join <constellation>" opens the join flow with that constellation chosen (Tiers spec §6).
+    expect(within(bands[0]).getByRole("link", { name: "Join North Brooklyn" }).getAttribute("href")).toBe("/join?area=north-brooklyn");
+    expect(within(bands[1]).getByRole("link", { name: "Join Western Queens" }).getAttribute("href")).toBe("/join?area=queens");
     for (const d of bands.slice(2)) expect(within(d).getByRole("link", { name: "Apply to lead it" }).getAttribute("href")).toBe("/contact");
     // Applying is open in the three forming constellations too (owner, 2026-12-07); they stay not live.
-    for (const [i, name] of ["Brownstone Brooklyn", "Uptown Manhattan", "Downtown Manhattan"].entries()) {
-      expect(within(bands[i + 2]).getByRole("link", { name: `Join ${name}` }).getAttribute("href")).toBe("/join");
+    for (const [i, [name, id]] of [["Brownstone Brooklyn", "brownstone-brooklyn"], ["Uptown Manhattan", "uptown-manhattan"], ["Downtown Manhattan", "downtown-manhattan"]].entries()) {
+      expect(within(bands[i + 2]).getByRole("link", { name: `Join ${name}` }).getAttribute("href")).toBe(`/join?area=${id}`);
     }
   });
 
@@ -347,8 +348,8 @@ describe("/ (home) structure", () => {
     expect(within(letter as HTMLElement).getByRole("textbox", { name: /email/i })).toBeTruthy();
     expect(container.textContent).not.toMatch(/Your brand here/i);
     expect(screen.queryByRole("link", { name: /See packages/ })).toBeNull();
-    // The Guest arch's "Get the newsletter" stays on this page, at this letter.
-    expect(screen.getByRole("link", { name: "Get the newsletter" }).getAttribute("href")).toBe("#letter");
+    // The Guest arch's "Start free" (Tiers spec §6) stays on this page, at this letter.
+    expect(screen.getByRole("link", { name: "Start free" }).getAttribute("href")).toBe("#letter");
     expect(container.querySelectorAll("#letter")).toHaveLength(1);
   });
 

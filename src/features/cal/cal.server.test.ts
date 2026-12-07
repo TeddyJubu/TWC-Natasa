@@ -9,7 +9,7 @@ import {
   addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, guestLinkAgainRequest, guestRsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   businesses, manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
 } from "./cal.server";
-import { setDraft, setMembersOnly, setOutsideRsvp, setPlace } from "./event-settings.server";
+import { setAccess, setDraft, setMembersOnly, setOutsideRsvp, setPlace } from "./event-settings.server";
 import { checkEvent, outsideLink, type OutsideRsvp } from "./types";
 
 /** A visitor, on an empty database. */
@@ -1706,5 +1706,157 @@ describe("RSVPs on Partiful or Luma (0024)", () => {
       patchStatus = 200;
       expect(await stored()).toEqual(PARTIFUL);
     });
+  });
+});
+
+describe("who an event is for (SYE-54)", () => {
+  const ADMIN = "00000000-0000-4000-8000-0000000005a4";
+  let db: DB;
+  const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
+  const post = (uid: string, path: string, body: unknown) => {
+    const text = JSON.stringify(body);
+    return new Request(`http://app.test/api/gatherings/${uid}/${path}`, {
+      method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": "198.51.100.54" },
+    });
+  };
+  const access = (uid: string) => db.prepare("select access, member_price, guest_price from event_settings where event_uid = ?").get(uid);
+
+  beforeEach(() => {
+    vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-cal-access-")));
+    db = openDb(":memory:");
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'X', ?, 1, ?, ?)`).run(ADMIN, `${ADMIN}@x.test`, now, now);
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(ADMIN);
+    answer = eventsApi([event("nb"), event("panel"), event("coffee"), event("plain")]);
+  });
+
+  it("checks what an admin sets: a known kind, and a ticketed event names at least one price, as typed", () => {
+    const base = { title: "Panel", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "public" };
+    expect(checkEvent({ ...base, access: { kind: "vip" } })).toMatchObject({ ok: false, errors: { access: expect.any(String) } });
+    expect(checkEvent({ ...base, access: { kind: "ticketed", memberPrice: " ", guestPrice: "" } })).toMatchObject({ ok: false, errors: { memberPrice: expect.any(String) } });
+    expect(checkEvent({ ...base, access: { kind: "ticketed", memberPrice: "x".repeat(41) } })).toMatchObject({ ok: false });
+    expect(checkEvent({ ...base, access: { kind: "ticketed", memberPrice: " $30 ", guestPrice: "" } }))
+      .toMatchObject({ ok: true, value: { access: { kind: "ticketed", memberPrice: "$30", guestPrice: null } } });
+    // Prices belong to a ticketed event only.
+    expect(checkEvent({ ...base, access: { kind: "members", memberPrice: "$30" } })).toMatchObject({ ok: true, value: { access: { kind: "members", memberPrice: null, guestPrice: null } } });
+    expect(checkEvent({ ...base, access: null })).toMatchObject({ ok: true, value: { access: null } });
+    expect(checkEvent(base)).toMatchObject({ ok: true });
+    expect((checkEvent(base) as { value: object }).value).not.toHaveProperty("access");
+  });
+
+  it("the public list and page carry it; an event with none says nothing", async () => {
+    setAccess(db, "nb", { kind: "members", memberPrice: null, guestPrice: null });
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$30", guestPrice: "$45" });
+    const list = await listPublicEvents(db, { tab: "all" });
+    expect(Object.fromEntries(list.events.map((e) => [e.uid, e.access]))).toEqual({
+      nb: { kind: "members", memberPrice: null, guestPrice: null },
+      panel: { kind: "ticketed", memberPrice: "$30", guestPrice: "$45" },
+      coffee: null, plain: null,
+    });
+    expect((await getPublicEvent(as(null), "panel")).access).toEqual({ kind: "ticketed", memberPrice: "$30", guestPrice: "$45" });
+  });
+
+  it("a members' or ticketed event refuses a visitor's RSVP and waitlist before Cal hears of them; one open to guests or saying nothing takes it", async () => {
+    setAccess(db, "nb", { kind: "members", memberPrice: null, guestPrice: null });
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$30", guestPrice: null });
+    setAccess(db, "coffee", { kind: "guests", memberPrice: null, guestPrice: null });
+    for (const uid of ["nb", "panel"]) {
+      const refused = await rsvpRequest(post(uid, "rsvp", { name: "Guest", email: "g@x.test", status: "GOING" }), uid, db);
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ code: "NOT_FOR_GUESTS" });
+      const waitlist = await waitlistRequest(db, post(uid, "waitlist", { name: "Guest", email: "g@x.test" }), uid);
+      expect(waitlist.status).toBe(409);
+      expect(await waitlist.json()).toMatchObject({ code: "NOT_FOR_GUESTS" });
+    }
+    expect(calls).toEqual([]);
+    expect(db.prepare("select count(*) as n from event_waitlist").get()).toEqual({ n: 0 });
+    answer = (c) => (c.url.pathname.endsWith("/rsvp") ? ok({ uid: "r1", status: "GOING", plusOnes: 0 }) : eventsApi([event("coffee"), event("plain")])(c));
+    for (const uid of ["coffee", "plain"]) {
+      expect((await rsvpRequest(post(uid, "rsvp", { name: "Guest", email: `g-${uid}@x.test`, status: "GOING" }), uid, db)).status).toBe(200);
+    }
+  });
+
+  it("shuts guests out before an outside RSVP link is named", async () => {
+    setAccess(db, "nb", { kind: "members", memberPrice: null, guestPrice: null });
+    setOutsideRsvp(db, "nb", { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null });
+    expect(await (await rsvpRequest(post("nb", "rsvp", { name: "Guest", email: "g@x.test", status: "GOING" }), "nb", db)).json()).toMatchObject({ code: "NOT_FOR_GUESTS" });
+  });
+
+  it("a guest who answered before can still have her link again", async () => {
+    setAccess(db, "nb", { kind: "members", memberPrice: null, guestPrice: null });
+    answer = (c) => (c.url.pathname.endsWith("/rsvps") ? ok([]) : eventsApi([event("nb")])(c));
+    expect((await guestLinkAgainRequest(post("nb", "rsvp/link", { email: "g@x.test" }), "nb", db)).status).toBe(200);
+  });
+
+  it("the gatherings rows flag a ticketed event, for visitors and members alike, and no other", async () => {
+    const MIA = "00000000-0000-4000-8000-0000000005c7";
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Mia', ?, 1, ?, ?)`).run(MIA, `${MIA}@x.test`, now, now);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(MIA);
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$30", guestPrice: null });
+    setAccess(db, "coffee", { kind: "guests", memberPrice: null, guestPrice: null });
+    const flags = (rows: { id: string; ticketed?: boolean }[]) => Object.fromEntries(rows.map((g) => [g.id, !!g.ticketed]));
+    for (const rows of [await publicGatherings(db, new Date(0).toISOString()), await memberGatherings(as(MIA))]) {
+      expect(flags(rows)).toMatchObject({ panel: true, coffee: false, plain: false });
+    }
+  });
+
+  it("a ticketed event takes no answer from a member, until tickets exist; a members' event takes hers", async () => {
+    const BEA = "00000000-0000-4000-8000-0000000005b4";
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Bea', ?, 1, ?, ?)`).run(BEA, `${BEA}@x.test`, now, now);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$30", guestPrice: null });
+    await expect(setMemberRsvp(as(BEA), { eventId: "panel", status: "GOING" })).rejects.toMatchObject({ status: 409, code: "TICKETS_SOON" });
+    await expect(setMemberWaitlist(as(BEA), { eventId: "panel", on: true })).rejects.toMatchObject({ status: 409, code: "TICKETS_SOON" });
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+    // Her answers on the rest go to Cal: a members' event takes hers, and Can't go is never shut on a ticketed one.
+    setAccess(db, "nb", { kind: "members", memberPrice: null, guestPrice: null });
+    answer = (c) => (c.url.pathname.endsWith("/rsvps") ? ok([]) : c.method !== "GET" ? ok({ uid: "r1", status: "GOING", plusOnes: 0 }) : eventsApi([event("nb"), event("panel")])(c));
+    await setMemberRsvp(as(BEA), { eventId: "nb", status: "GOING" });
+    await setMemberRsvp(as(BEA), { eventId: "panel", status: "NOT_GOING" });
+    expect(calls.filter((c) => c.method !== "GET").map((c) => [c.url.pathname.split("/")[3], (c.body as { status?: string })?.status])).toEqual([["nb", "GOING"], ["panel", "NOT_GOING"]]);
+  });
+
+  it("an admin's save stores it, a save that leaves it out keeps it, and null clears it", async () => {
+    const at = { startTime: future(2), endTime: future(3) };
+    answer = (c) => ok(event(/community-events\/([\w-]+)/.exec(c.url.pathname)?.[1] ?? "fresh", { ...at, hidden: false }));
+    const body = (over: object = {}) => ({ title: "Expert panel", ...at, timeZone: "America/New_York", visibility: "public", showAttendees: true, ...over });
+    const saved = await saveAdminEvent(as(ADMIN), { event: body({ access: { kind: "ticketed", memberPrice: "$30", guestPrice: "$45" } }) });
+    expect(saved.access).toEqual({ kind: "ticketed", memberPrice: "$30", guestPrice: "$45" });
+    expect(access("fresh")).toEqual({ access: "ticketed", member_price: "$30", guest_price: "$45" });
+    // Nothing Cal is sent carries it: it is kept here.
+    expect(calls.every((c) => !c.body || !("access" in (c.body as object)))).toBe(true);
+    await saveAdminEvent(as(ADMIN), { uid: "fresh", version: 0, event: { title: "Expert panel, again" } });
+    expect(access("fresh")).toEqual({ access: "ticketed", member_price: "$30", guest_price: "$45" });
+    await saveAdminEvent(as(ADMIN), { uid: "fresh", version: 1, event: { access: { kind: "members" } } });
+    expect(access("fresh")).toEqual({ access: "members", member_price: null, guest_price: null });
+    await saveAdminEvent(as(ADMIN), { uid: "fresh", version: 2, event: { access: null } });
+    expect(access("fresh")).toEqual({ access: null, member_price: null, guest_price: null });
+  });
+
+  it("shuts guests out before Cal is asked, so a failed save leaves the event closed to them", async () => {
+    const at = { startTime: future(2), endTime: future(3) };
+    answer = (c) => (c.method === "PATCH" ? new Response("down", { status: 502 }) : ok(event("panel", { ...at, hidden: false })));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(saveAdminEvent(as(ADMIN), { uid: "panel", version: 0, event: { access: { kind: "ticketed", memberPrice: "$30" } } })).rejects.toBeTruthy();
+    expect(access("panel")).toEqual({ access: "ticketed", member_price: "$30", guest_price: null });
+  });
+
+  it("is the club's own calendar's alone, apart from open to guests", async () => {
+    vi.stubEnv("CAL_ACCOUNTS", JSON.stringify({ Club: { apiKey: "k1", apiUrl: "http://cal.test" }, Shop: { apiKey: "k2", apiUrl: "http://cal.test" } }));
+    vi.stubEnv("CAL_DEFAULT_ACCOUNT", "Club");
+    const body = { title: "Shop night", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "public", showAttendees: true };
+    for (const kind of ["members", "ticketed"]) {
+      await expect(saveAdminEvent(as(ADMIN), { business: "Shop", event: { ...body, access: { kind, memberPrice: "$5" } } })).rejects.toThrow(/club.s own calendar/i);
+    }
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  it("the database keeps prices only on a ticketed event", () => {
+    for (const column of ["member_price", "guest_price"]) {
+      expect(() => db.prepare(`insert into event_settings (event_uid, access, ${column}) values ('x', 'members', '$5')`).run()).toThrow(/CHECK/);
+      expect(() => db.prepare(`insert into event_settings (event_uid, ${column}) values ('y', '$5')`).run()).toThrow(/CHECK/);
+    }
   });
 });

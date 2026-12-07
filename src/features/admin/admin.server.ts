@@ -17,6 +17,7 @@ import { queueApprovalEmail, type ApprovalEmailResult } from "./approval-email.s
 import { retireContradicted } from "./mail-topics";
 import { prefillProfileFromApplication } from "@/features/members/prefill-from-application";
 import { accountFor, claimForAccount } from "@/features/members/claim";
+import { planName } from "@/features/membership/plans";
 
 
 export type AdminApplication = {
@@ -464,9 +465,9 @@ export function adminCsv(c: Ctx, input: unknown): CsvExport {
   if (kind === "applications") {
     const rows = adminApplications(c).map((a) => [
       a.created_at, a.full_name, a.email, a.neighborhood, typeof a.answers.business === "string" ? a.answers.business : "",
-      a.closed_as ? "closed as duplicate" : a.status, a.reviewed_at, yesNo(a.user_id !== null), JSON.stringify(a.answers),
+      planName(a.answers.plan) ?? "", a.closed_as ? "closed as duplicate" : a.status, a.reviewed_at, yesNo(a.user_id !== null), JSON.stringify(a.answers),
     ]);
-    return { filename, csv: toCsv(["Submitted (UTC)", "Name", "Email", "Neighborhood", "Business", "Status", "Reviewed (UTC)", "Account", "Answers (JSON)"], rows) };
+    return { filename, csv: toCsv(["Submitted (UTC)", "Name", "Email", "Neighborhood", "Business", "Plan", "Status", "Reviewed (UTC)", "Account", "Answers (JSON)"], rows) };
   }
   const rows = [
     ...adminMembers(c).map((m) => [

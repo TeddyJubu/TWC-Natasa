@@ -206,7 +206,7 @@ describe("/admin", () => {
     it.each([
       ["applications", "People", ["Applications", "All members", "Newsletter", "Neighborhoods"]],
       ["bookings", "Calendar", ["Events", "Appointments", "Headshot bookings"]],
-      ["spotlight", "Forms", ["Forms", "Member reviews", "Spotlight answers"]],
+      ["spotlight", "Forms", ["Forms", "Member reviews", "Spotlight answers", "Weekly question"]],
     ] as const)("/admin/%s sits under %s, with its area's pages as tabs", (section, area, tabs) => {
       renderAdmin({}, [], sectionPage(section));
       expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([area]);
@@ -537,6 +537,25 @@ describe("/admin", () => {
       expect(within(rosa).queryByText(/Applied as/)).toBeNull();
       fireEvent.change(screen.getByRole("searchbox"), { target: { value: "june.old" } });
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["June Park"]);
+    });
+
+    it("shows each application's plan and filters by it, with a count for each (Tiers spec §7 step 2)", () => {
+      renderAdmin({ applications: [
+        application("a1", "Pia Baker", { answers: { plan: "business" } }),
+        application("a2", "Lu Smith", { answers: { plan: "member" } }),
+        application("a3", "Ana Cruz"),
+      ] });
+      const apps = card("Applications");
+      const row = (name: string) => within(apps).getByRole("heading", { name }).closest("article")!;
+      expect(within(row("Pia Baker")).getByText(/Plan: Business/)).toBeTruthy();
+      expect(within(row("Ana Cruz")).getByText(/No plan given/)).toBeTruthy();
+      expect(selectOptions(within(apps).getByLabelText("Plan")).map((o) => o.textContent)).toEqual(["Any plan", "Member (1)", "Business (1)", "No plan given (1)"]);
+      chooseValue(within(apps).getByLabelText("Plan"), "member");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Lu Smith"]);
+      chooseValue(within(apps).getByLabelText("Plan"), "business");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Pia Baker"]);
+      chooseValue(within(apps).getByLabelText("Plan"), "none");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Ana Cruz"]);
     });
 
     it("imported members who haven't signed up are read-only rows, in name order, with their own filter", () => {

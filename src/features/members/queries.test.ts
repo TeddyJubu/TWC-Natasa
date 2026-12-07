@@ -153,7 +153,7 @@ describe("member mutation cache effects", () => {
   const keys = (spy: { mock: { calls: unknown[][] } }) =>
     spy.mock.calls.map((c) => (c[0] as { queryKey: unknown }).queryKey);
 
-  it("saving writes the row into the profile cache and refreshes directory, intros and public cards", async () => {
+  it("saving writes the row into the profile cache and refreshes directory, intros, public cards and the Lexicon (its star reads the cover)", async () => {
     const qc = new QueryClient();
     qc.setQueryData(["profile", "u1"], { profile: { id: "u1", full_name: "Old" }, avatarUrl: "/media/avatars/u1/a.png" });
     const spy = vi.spyOn(qc, "invalidateQueries");
@@ -161,15 +161,15 @@ describe("member mutation cache effects", () => {
     fake.results = [saved];
     await new MutationObserver(qc, saveProfileMutation(qc, "u1")).mutate({ full_name: "New" });
     expect(qc.getQueryData(["profile", "u1"])).toEqual({ profile: saved, avatarUrl: "/media/avatars/u1/a.png" });
-    expect(keys(spy)).toEqual([["directory"], ["intros"], ["public-profiles"]]);
+    expect(keys(spy)).toEqual([["directory"], ["intros"], ["public-profiles"], ["lexicon"]]);
   });
 
-  it("uploading refreshes the profile (new image url), directory, intros and public cards", async () => {
+  it("uploading refreshes the profile (new image url), directory, intros, public cards and the Lexicon", async () => {
     const qc = new QueryClient();
     const spy = vi.spyOn(qc, "invalidateQueries");
     fake.results = [profileRow];
     await new MutationObserver(qc, uploadAvatarMutation(qc, "u1")).mutate(new File(["x"], "me.png", { type: "image/png" }));
-    expect(keys(spy)).toEqual(expect.arrayContaining([["profile", "u1"], ["directory"], ["intros"], ["public-profiles"]]));
-    expect(keys(spy)).toHaveLength(4);
+    expect(keys(spy)).toEqual(expect.arrayContaining([["profile", "u1"], ["directory"], ["intros"], ["public-profiles"], ["lexicon"]]));
+    expect(keys(spy)).toHaveLength(5);
   });
 });

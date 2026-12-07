@@ -144,7 +144,7 @@ function SiteNav() {
         {NAV.filter((l) => !l.members || member).map((l) => <Link key={l.to} to={l.to} className={l.wide ? "twc-nav__wide" : undefined}>{l.label}</Link>)}
         {signedIn
           ? <Link to="/account" className={cn(JOIN_CLASS, "twc-btn--sm")}>Account</Link>
-          : <><Link to="/auth">Log in</Link><JoinButton className="twc-btn--sm">Join</JoinButton></>}
+          : <><Link to="/auth">Log in</Link><JoinButton className="twc-btn--sm">Join the Collective</JoinButton></>}
       </nav>
     </header>
   );

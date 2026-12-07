@@ -5,6 +5,7 @@ import { useCopy } from "@/features/form-copy/use-copy";
 import { GUIDELINES, HONEYPOT, LIMITS, applicationContactOptions, coffeeOptions, communityOptions, contactOptions, connectionOptions, eventOptions, heardOptions, industryOptions, parseApplication, supportOptions, type ApplicationInput, type Area } from "./schema";
 import { ApplicationProgress } from "./ApplicationProgress";
 import { ErrorSummary } from "./error-summary";
+import type { AppliedPlan } from "@/features/membership/plans";
 import { FieldErrors, applyDraft, canStoreDrafts, clearDrafts, collectDraft, collectErrors, readDraft, saveDraft, type DraftValues, type FieldError } from "./form-state";
 import { Check, Choices, Field, Input, LongAnswer, Notice, Section, Select } from "./twc-fields";
 
@@ -37,6 +38,8 @@ export interface ApplicationFormProps {
   onSent?: (email: string) => void;
   /** The area she chose: its neighborhoods and its question. */
   area: Area;
+  /** The plan she chose on the step before (member or business); sent with her answers. */
+  plan?: AppliedPlan;
 }
 
 /**
@@ -56,7 +59,7 @@ function sendFailure(error: unknown): Failure {
   return { kind: "send", message: "We couldn’t send your application. Your answers are still here, so please try again." };
 }
 
-export function ApplicationForm({ submit, initial, resettable, onSent, area }: ApplicationFormProps) {
+export function ApplicationForm({ submit, initial, resettable, onSent, area, plan }: ApplicationFormProps) {
   const [status, setStatus] = React.useState<"idle" | "sending" | "sent">("idle");
   const [failure, setFailure] = React.useState<Failure | null>(null);
   const [errors, setErrors] = React.useState<FieldError[]>([]);
@@ -70,10 +73,11 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
   // One key per draft and address (audit A-26): minted on the first send under an address, kept for every retry
   // under it, forgotten with the draft. A replay keeps the first send's answers, so a retry under another address is
   // another application, the address handed to /join/thanks is always the one stored, and going back to an earlier
-  // address goes back to its key.
+  // address goes back to its key. The plan and area she chose are part of it too: a retry after switching either is
+  // another send, never answered as the first one.
   const keys = React.useRef(new Map<string, string>());
-  const keyFor = (email: string) => {
-    const address = email.trim().toLowerCase();
+  const keyFor = (application: ApplicationInput) => {
+    const address = [application.email.trim().toLowerCase(), application.answers.plan ?? "", application.answers.area ?? ""].join("\n");
     const known = keys.current.get(address);
     if (known) return known;
     const minted = newKey();
@@ -105,7 +109,7 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
     // Keep a send failure (and its Retry button, which may hold focus) on screen while retrying.
     setFailure((current) => (current?.kind === "send" ? current : null));
     try {
-      await submit(application, keyFor(application.email));
+      await submit(application, keyFor(application));
     } catch (error) {
       setFailure(sendFailure(error));
       setStatus("idle");
@@ -151,6 +155,7 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area }: A
   return (
     <ApplicationFields
       area={area}
+      plan={plan}
       key={round}
       initial={initial}
       busy={status === "sending"}
@@ -184,6 +189,7 @@ function Received({ onReset }: { onReset?: () => void }) {
 
 interface FieldsProps {
   area: Area;
+  plan?: AppliedPlan;
   initial?: ApplicationFormProps["initial"];
   busy: boolean;
   failure: Failure | null;
@@ -205,7 +211,7 @@ const DRAFT_NOTE: Record<DraftState, string> = {
   unavailable: "This browser can’t save a draft, so keep this page open until you send it.",
 };
 
-function ApplicationFields({ area, initial, busy, failure, errors, attempt, cleared, drafts, onSubmit, onEdit, onClear }: FieldsProps) {
+function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt, cleared, drafts, onSubmit, onEdit, onClear }: FieldsProps) {
   const t = useCopy();
   const [industry, setIndustry] = React.useState<string[]>([]);
   const [newsletter, setNewsletter] = React.useState("");
@@ -307,6 +313,7 @@ function ApplicationFields({ area, initial, busy, failure, errors, attempt, clea
       )}
       <div className="flex flex-col gap-12">
         <input type="hidden" name="area" value={area.id} />
+        {plan && <input type="hidden" name="plan" value={plan} />}
         <Section index="01 — Personal information" title="Start with you." description="Private details stay private unless you explicitly authorize publication.">
           <div className="grid gap-[22px] sm:grid-cols-2">
             <Field id="full-name" label="Full name"><Input ref={nameInput} name="full-name" autoComplete="name" maxLength={LIMITS.fullName} required /></Field>
