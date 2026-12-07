@@ -17,6 +17,11 @@ serve({
   hostname: process.env.HOST || "127.0.0.1",
   port: Number(process.env.PORT || 8788),
   maxRequestBodySize: MAX_BODY,
+  // Caddy keeps its connections to this server open for 2 minutes (reverse_proxy's default keepalive) and reads no
+  // Keep-Alive hint, so an idle connection stays open longer here than there: at Node's default 5 s, a request Caddy
+  // sends on a connection this server is closing meets a reset, and anything but a GET becomes a 502 (Caddy's docs
+  // warn of exactly this). The browser pass's client met the same reset on a busy CI runner. test-built/server.test.ts.
+  node: { keepAliveTimeout: 125_000 },
   middleware: [
     async (_request, next) => withSecurityHeaders(await next()),
     (request, next) => canonicalPath(request) ?? next(),
