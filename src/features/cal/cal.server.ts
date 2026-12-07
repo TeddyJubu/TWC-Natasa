@@ -914,7 +914,10 @@ const ACCESS_OWN_CALENDAR = "Who it’s for works only on the club’s own calen
  * A new event names the fields it was given; a change, those that differ from the event as stored.
  */
 export function changedFields(stored: AdminCalEvent | null, change: EventInput): string[] {
-  const prev: Record<string, unknown> = stored ? { ...storedFields(stored), rsvp: stored.rsvp ?? null, access: stored.access ?? null } : {};
+  // Where it is and the call's details as the admin's copy reads them, also for an event saved before they were kept here.
+  const prev: Record<string, unknown> = stored
+    ? { ...storedFields(stored), mode: stored.mode ?? null, joinDetails: stored.joinDetails ?? null, rsvp: stored.rsvp ?? null, access: stored.access ?? null }
+    : {};
   const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   return Object.entries(change)
     .filter(([key, value]) => value !== undefined && (stored ? !same(value, prev[key]) : value !== null && value !== ""))
@@ -1127,7 +1130,7 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
     db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
     retireEmails(db, moveTopic(uid));
     const mails = enqueueAll(db, people.map((p) => cancelledMail(event, p, note)));
-    logAudit(db, { actor: me.id, kind: "event.cancelled", subject: { type: "event", id: uid }, detail: { calendar: acc.name, emailed: mails, note: !!note } });
+    logAudit(db, { actor: me.id, kind: "event.cancelled", subject: { type: "event", id: uid }, detail: { calendar: acc.name, emailed: mails, note: mails > 0 && !!note } });
     return mails;
   });
   return { notified };
