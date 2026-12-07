@@ -119,8 +119,8 @@ systemctl daemon-reload
 
 That puts back the units with their drop-ins (the alert and the memory budgets), the deploy, backup, restore drill,
 alert and drift scripts, Cal's `/opt/cal/compose.yaml` and the apex coming-soon site in `/opt/nbwc/site/` (its two pages and what they load; not `robots.txt`, `favicon-32.png` or the old `assets/` folder, which aren't tracked). The two
-`caddy` lines are site blocks: paste `deploy/caddy/new.thewomenscollective.club.caddy` and
-`deploy/caddy/cal.thewomenscollective.club.caddy` into `/opt/nbwc/Caddyfile` in place of any older TWC blocks, then
+`caddy` lines are site blocks: paste `deploy/caddy/new.thewomenscollective.club.caddy`,
+`deploy/caddy/cal.thewomenscollective.club.caddy` and `deploy/caddy/thewomenscollective.club.caddy` (the apex) into `/opt/nbwc/Caddyfile` in place of any older TWC blocks, then
 `caddy validate --config /opt/nbwc/Caddyfile` (in Caddy's container) and reload Caddy (README "Hosting and deploy").
 
 ## 6. Cal, empty

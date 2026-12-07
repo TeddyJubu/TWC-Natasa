@@ -62,11 +62,11 @@ describe("siteSeo", () => {
   });
 
   it("gives canonical and og:url only to indexable public pages", () => {
-    for (const path of ["/", "/about", "/join", "/auth"]) {
+    for (const path of ["/", "/about", "/join"]) {
       expect(siteSeo("https://example.com", path, image).links, path).toHaveLength(1);
     }
     // noindex, members-only, one-off and preview pages: no self-referential canonical (og:image stays).
-    for (const path of ["/colors", "/typography", "/components", "/admin", "/account", "/directory", "/members", "/members/rosa-diaz-12", "/reset-password"]) {
+    for (const path of ["/colors", "/typography", "/components", "/admin", "/account", "/directory", "/members", "/members/rosa-diaz-12", "/auth", "/reset-password"]) {
       const { meta, links } = siteSeo("https://example.com", path, image);
       expect(links, path).toEqual([]);
       expect(meta, path).toEqual(imageMeta("https://example.com/og-image.jpg"));

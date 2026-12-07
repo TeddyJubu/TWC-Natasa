@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { injectionProblems, KNOWN_HOSTS, STATIC_HOSTS, STATIC_SCRIPTS } from "../../scripts/smoke-cutover";
+import { injectionProblems, KNOWN_HOSTS, STATIC_HOSTS, STATIC_SCRIPT_PATHS, STATIC_SCRIPTS } from "../../scripts/smoke-cutover";
 
 // GAP-1: an edge-injected SEO-spam script appended before </body> must fail the smoke, on the app's pages (nonce CSP)
 // and on pages with no nonce (the PIN page, the apex's static coming-soon page).
@@ -62,6 +62,19 @@ describe("smoke-cutover injectionProblems", () => {
     expect(injectionProblems(`<a href="//new.thewomenscollective.club/about">a</a><a href="/join">j</a>`, csp)).toEqual([]);
   });
 
+  // Cloudflare's Email Obfuscation, as it was on every page on 2026-12-07 (SYE-53): same-origin, so the CSP let it run.
+  const emailDecode = `<script data-cfasync="false" src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"></script>`;
+
+  it("flags a same-origin script outside the app's /assets/, such as Cloudflare's email decoder, on either host", () => {
+    const page = `<script type="module" src="/assets/main.js"></script>${emailDecode}<script nonce="n0Nc3">$_TSR={}</script>`;
+    expect(injectionProblems(page, csp)).toEqual([`<script src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"> is not the site's own script`]);
+    expect(injectionProblems(`<script src="https://new.thewomenscollective.club/cdn-cgi/x.js"></script>`, csp)).toHaveLength(1);
+    expect(injectionProblems(`<script src="/elsewhere.js"></script>`, csp)).toHaveLength(1);
+    expect(injectionProblems(`<script src="/site.js?v=20261130"></script>${emailDecode}`, null, KNOWN_HOSTS, [], STATIC_SCRIPT_PATHS)).toHaveLength(1);
+    expect(injectionProblems(`<script src="/site.js?v=20261130"></script>`, null, KNOWN_HOSTS, [], STATIC_SCRIPT_PATHS)).toEqual([]);
+    expect(injectionProblems(`<script src="/site.js"></script>`, csp)).toHaveLength(1);
+  });
+
   it("lets a no-nonce static page keep its own listed inline scripts, by body hash, and nothing else", () => {
     const body = "  console.log('ours')\n";
     const hash = createHash("sha256").update(body.trim()).digest("hex");
@@ -75,8 +88,8 @@ describe("smoke-cutover injectionProblems", () => {
 
   it("passes the apex's coming-soon page as the server has it (deploy/apex-coming-soon/index.html)", () => {
     const html = readFileSync(`${import.meta.dirname}/../../deploy/apex-coming-soon/index.html`, "utf8");
-    expect(injectionProblems(html, null, [...KNOWN_HOSTS, ...STATIC_HOSTS], STATIC_SCRIPTS)).toEqual([]);
-    expect(injectionProblems(html.replace("</body>", `${injected}</body>`), null, [...KNOWN_HOSTS, ...STATIC_HOSTS], STATIC_SCRIPTS)).toHaveLength(3);
+    expect(injectionProblems(html, null, [...KNOWN_HOSTS, ...STATIC_HOSTS], STATIC_SCRIPTS, STATIC_SCRIPT_PATHS)).toEqual([]);
+    expect(injectionProblems(html.replace("</body>", `${injected}</body>`), null, [...KNOWN_HOSTS, ...STATIC_HOSTS], STATIC_SCRIPTS, STATIC_SCRIPT_PATHS)).toHaveLength(3);
   });
 
   // The apex's old static pages, from the local legacy snapshot (gitignored, so skipped where it's missing). The

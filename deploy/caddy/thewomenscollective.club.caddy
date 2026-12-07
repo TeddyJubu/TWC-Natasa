@@ -1,0 +1,51 @@
+thewomenscollective.club {
+	# Coming soon only (owner's request, 2026-11-29): the apex serves just the coming-soon page
+	# at / (twc-natasa deploy/apex-coming-soon) and the files it loads. Every other address —
+	# the old site's pages, /f/<slug> forms, /apply, /login, /members/* — forwards to / with a
+	# 302, so nothing dead-ends and nothing leads into the unlaunched app on new.*. 302, not 301,
+	# because some of these addresses will come back at launch. The old pages and the forms
+	# service routes are archived in archive/site-before-coming-soon-only-*.tar.gz and
+	# Caddyfile.bak.before-coming-soon-only-*.
+	root * /srv
+	encode zstd gzip
+	file_server
+
+	header {
+		# Drop X-Robots-Tag when the site is ready to be indexed.
+		X-Robots-Tag "noindex, nofollow"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "geolocation=(), microphone=(), camera=(), interest-cohort=()"
+		X-Frame-Options SAMEORIGIN
+		# Cloudflare Web Analytics (owner's request, 2026-11-29): Cloudflare injects its beacon script from
+		# static.cloudflareinsights.com and it reports to cloudflareinsights.com; nothing else leaves the origin.
+		Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; img-src 'self' data:; media-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+	}
+
+	# HTML always revalidates; site.css and site.js are linked with ?v=<date>, bumped on each edit.
+	@html path / /constellations/ *.html
+	header @html Cache-Control "public, max-age=0, must-revalidate"
+	header /assets/* Cache-Control "public, max-age=31536000, immutable"
+
+	# SITE-118/167: old directory portraits under /assets/img/directory/ stay on disk but
+	# must not be fetchable. 404 — never invent stand-in photos.
+	@old_directory_img path /assets/img/directory /assets/img/directory/*
+	error @old_directory_img 404
+
+	# Anything that is not / or a file on disk goes to the coming-soon page.
+	@elsewhere {
+		not path / /constellations /constellations/
+		not file {path}
+	}
+	redir @elsewhere / 302
+
+	# /constellations/ (2026-11-29) is the constellations page; without the slash it goes there, not home.
+	redir /constellations /constellations/ 302
+
+	# /index.html is the same page; one canonical address.
+	redir /index.html / 302
+
+	handle_errors {
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
+}

@@ -34,6 +34,7 @@ describe("/sitemap.xml", () => {
     expect(paths).toContain("/neighborhoods/astoria");
     expect(paths).not.toContain("/neighborhoods/rego-park");
     expect(paths.filter((p) => /^\/(members|directory)(\/|$)/.test(p))).toEqual([]);
+    expect(paths, "the sign-in page").not.toContain("/auth");
     expect(sitemapXml(seeded(), "https://example.com")).not.toMatch(/Rosa|Listed|Pending/i);
   });
 

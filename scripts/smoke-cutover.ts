@@ -123,6 +123,10 @@ export const STATIC_SCRIPTS = [
   "03b2e7a3fcfb9a48f53bd2f7f4aff7ba75a42f55c31a765e20465b8643afd3bf",
 ];
 
+/** Scripts the apex's coming-soon pages load from their own origin (`deploy/apex-coming-soon/`, installed in `/opt/nbwc/site`).
+ * The app's pages load only its built `/assets/`. */
+export const STATIC_SCRIPT_PATHS = ["/site.js"];
+
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** The `twc_pin` cookie value for a PIN: the same hash `src/server/site-pin.ts` sets (checked by its test). */
@@ -130,7 +134,9 @@ export const pinCookie = (pin: string) => sha256(`twc-site-pin:${pin}`);
 
 /**
  * Markup on a page that didn't come from us: an inline script (no src, not JSON-LD) that doesn't carry the CSP's
- * nonce (with no nonce in the CSP, any inline script whose body hash isn't in `scripts`), or a `href`/`src`/`action` to
+ * nonce (with no nonce in the CSP, any inline script whose body hash isn't in `scripts`), a `<script src>` on the
+ * page's own site outside the app's `/assets/` and `ownScripts` (an edge feature's, such as Cloudflare's
+ * `/cdn-cgi/…/email-decode.min.js`: same-origin, so the CSP's `'self'` lets it run), or a `href`/`src`/`action` to
  * an absolute or protocol-relative URL whose host isn't in `allowed` or under one of them. Scans the raw HTML, so a
  * link inside an injected script's string counts too.
  */
@@ -139,11 +145,28 @@ export function injectionProblems(
   csp: string | null,
   allowed: readonly string[] = KNOWN_HOSTS,
   scripts: readonly string[] = [],
+  ownScripts: readonly string[] = [],
 ): string[] {
   const nonce = /script-src[^;]*'nonce-([^']+)'/.exec(csp ?? "")?.[1];
   const problems: string[] = [];
   for (const [, attrs, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)(?:<\/script\s*>|$)/gi)) {
-    if (/\ssrc=/i.test(attrs) || /type=["']?application\/ld\+json/i.test(attrs)) continue;
+    const src = /\ssrc\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1];
+    if (src !== undefined) {
+      let url: URL;
+      try {
+        url = new URL(src, "https://self.invalid/");
+      } catch {
+        problems.push(`<script src="${src}"> is not a URL`);
+        continue;
+      }
+      const host = url.hostname.toLowerCase();
+      const own = host === "self.invalid" || host === APEX || host.endsWith(`.${APEX}`);
+      if (own && !url.pathname.startsWith("/assets/") && !ownScripts.includes(url.pathname)) {
+        problems.push(`<script src="${src}"> is not the site's own script`);
+      }
+      continue;
+    }
+    if (/type=["']?application\/ld\+json/i.test(attrs)) continue;
     const got = /\snonce=["']?([^"'\s>]+)/i.exec(attrs)?.[1];
     if (nonce && got === nonce) continue;
     const hash = sha256(body.trim());
@@ -206,7 +229,7 @@ async function main(): Promise<number> {
     const url = connect ? connect + page.path : `https://${page.host}${page.path}`;
     const r = await fetch(url, { headers: headersFor(page.host) });
     const found = page.static
-      ? injectionProblems(await r.text(), r.headers.get("content-security-policy"), [...allowed, ...STATIC_HOSTS], STATIC_SCRIPTS)
+      ? injectionProblems(await r.text(), r.headers.get("content-security-policy"), [...allowed, ...STATIC_HOSTS], STATIC_SCRIPTS, STATIC_SCRIPT_PATHS)
       : injectionProblems(await r.text(), r.headers.get("content-security-policy"), allowed);
     const robots = r.headers.get("x-robots-tag");
     if (launch && page.path === "/" && robots) found.push(`X-Robots-Tag: ${robots}`);
