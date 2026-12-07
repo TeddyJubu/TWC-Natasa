@@ -172,15 +172,19 @@ Watch, every 10–15 minutes:
 Roll back (step 4's undo) on any of: `/healthz` down for more than 2 minutes, `/status/mail` `stuck`, a member's data
 showing to a visitor, or a page that fails for everyone.
 
-## 7. Thirty days later: delete the launch copies
+## 7. Thirty days later: delete the launch data copies
 
-Step 1's copies hold member data (the database snapshot and the uploads archive) and secrets (`app.env`), and the
-nightly backup's 30-day cleanup matches none of their names. Once the launch has held for 30 days, delete them by hand,
-so a member who deleted her account since is not kept longer than the nightly backups keep her:
+Step 1's database snapshot and uploads archive hold member data, and the nightly backup's 30-day cleanup matches
+neither name. Once the launch has held for 30 days, delete those two, and only copies older than 30 days, so a newer
+set from a relaunch stays; a member who deleted her account since is then kept no longer than the nightly backups keep
+her:
 
 ```sh
-rm -f /var/backups/twc-natasa/pre-launch-*.db /var/backups/twc-natasa/pre-launch-uploads-*.tgz /etc/twc-natasa/app.env.before-launch-* /opt/nbwc/Caddyfile.before-launch-*
+find /var/backups/twc-natasa -maxdepth 1 \( -name 'pre-launch-*.db' -o -name 'pre-launch-uploads-*.tgz' \) -mtime +30 -print -delete
 ```
 
-**Check:** `ls /var/backups/twc-natasa/pre-launch-* /etc/twc-natasa/app.env.before-launch-* /opt/nbwc/Caddyfile.before-launch-* 2>/dev/null` prints nothing.
-**Undo:** none; by then the nightly backups cover every undo above.
+Keep `app.env.before-launch-*` and `Caddyfile.before-launch-*`/`Caddyfile.before-launch-caddy-*`: they hold no member
+data, the nightly backups don't contain them, and they are what step 3's and step 4's undos restore.
+
+**Check:** `find /var/backups/twc-natasa -maxdepth 1 \( -name 'pre-launch-*.db' -o -name 'pre-launch-uploads-*.tgz' \) -mtime +30` prints nothing.
+**Undo:** none. The snapshot and archive are only needed for step 2's undo, and after 30 days the nightly backups (`nightly-*.db`, `uploads-*.tgz`, kept 30 days) are the restore point.
