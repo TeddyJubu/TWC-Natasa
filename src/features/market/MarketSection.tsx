@@ -41,13 +41,18 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
   const [editing, setEditing] = React.useState<MarketItemInput | null>(null);
   const visId = React.useId();
   // The button that opened the form goes away (Add) or is disabled (Change) while it is open, so focus goes into the
-  // form and, when it closes, back to that button.
+  // form and, when it closes, back to that button; a save that fills the last slot puts the limit line there instead.
+  // The save's list can land a render after the form closes, so this runs again when the list fills, and only while
+  // focus is lost; once she has moved on, it lets go.
   const returnTo = React.useRef<string | null>(null);
+  const full = items.length >= limit;
   React.useEffect(() => {
     if (editing || !returnTo.current) return;
-    document.querySelector<HTMLElement>(`[data-return="${CSS.escape(returnTo.current)}"]`)?.focus();
-    returnTo.current = null;
-  }, [editing]);
+    const lost = !document.activeElement || document.activeElement === document.body;
+    const target = document.querySelector<HTMLElement>(`[data-return="${CSS.escape(returnTo.current)}"]`);
+    if (lost) target?.focus();
+    else if (document.activeElement !== target) returnTo.current = null;
+  }, [editing, full]);
   const edit = (key: string, start: MarketItemInput) => { returnTo.current = `${visId}-${key}`; setEditing(start); };
   if (limit === 0) {
     return <p className="pt-5 text-sm text-app-muted">My market comes with Member and Business membership. Your listings stay saved but nobody sees them.</p>;
@@ -92,7 +97,7 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
       {editing ? <ItemForm userId={userId} start={editing} offers={offers} onDone={() => setEditing(null)} />
         : items.length < limit
           ? <div><button type="button" className={primaryButton} data-return={`${visId}-add`} onClick={() => edit("add", EMPTY)}>Add a listing</button></div>
-          : <p className="text-sm text-app-muted">You have {limit} listings, the most you can keep. Remove one to add another.</p>}
+          : <p className="text-sm text-app-muted" data-return={`${visId}-add`} tabIndex={-1}>You have {limit} listings, the most you can keep. Remove one to add another.</p>}
       <p className="text-xs text-app-muted">{items.length} of {limit} listings. No payments go through the site: members reach you through your profile.</p>
     </div>
   );
