@@ -12,6 +12,7 @@ import event from "@/assets/photography/event.jpg";
 import flower from "@/assets/illustrations/flower.png";
 import { ApplicationForm } from "@/features/applications/ApplicationForm";
 import { AREAS } from "@/features/applications/schema";
+import { BadgeStickers } from "@/features/badges/BadgeStickers";
 import { ProfileShare } from "@/app/share/ProfileShare";
 import { CardDeck, EmptySeatCard, LexiconCard } from "@/features/directory/LexiconCard";
 import { LexiconProfile } from "@/features/directory/LexiconProfile";
@@ -96,6 +97,11 @@ const sections: { name: string; render: () => React.ReactNode }[] = [
   { name: "Stagger", render: () => <Specimen label="children reveal in sequence"><K.Stagger className="grid w-full gap-3 sm:grid-cols-3">{["Meet", "Learn", "Grow"].map((label) => <div key={label} className="rounded-card bg-surface p-6 font-display text-2xl">{label}</div>)}</K.Stagger></Specimen> },
   { name: "Application form", render: () => <Specimen label="Complete membership application · conditional questions · submitting switched off" className="[&>div:first-child]:p-0"><SpecimenApplication /></Specimen> },
   { name: "Profile share", render: () => <Specimen label="ProfileShare · link, QR code (SVG/PNG), members-only note · a demo member"><ProfileShare name="Rosa Diaz" catalogueNumber={12} slug="rosa-diaz-12" /><ProfileShare name="Ana Novak" slug="ana-novak-3" /></Specimen> },
+  { name: "Badge stickers", render: () => <Specimen label='BadgeStickers · on a card corner: all three (default max={3}) · max={1} · and as an inline list'>
+    <div className="relative h-44 w-40 bg-white shadow-[0_1px_3px_rgb(21_20_20/0.18)]"><BadgeStickers badges={["founding", "ambassador", "star_of_the_month"]} className="absolute top-2.5 -right-2" /></div>
+    <div className="relative h-44 w-40 bg-white shadow-[0_1px_3px_rgb(21_20_20/0.18)]"><BadgeStickers badges={["ambassador", "star_of_the_month"]} max={1} className="absolute top-2.5 -right-2" /></div>
+    <BadgeStickers badges={["founding", "ambassador", "star_of_the_month"]} className="items-start" />
+  </Specimen> },
   { name: "Footer", render: () => <Specimen label="brand · statement · contacts · links"><K.Footer className="w-full rounded-card" brand={<K.BrandLockup logoVariant="white" />} statement="Help someone else shine." links={[{ label: "Our mission", href: "#" }]} note="The Women’s Collective" /></Specimen> },
 ];
 

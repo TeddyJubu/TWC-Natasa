@@ -51,6 +51,9 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "member.cohort":
       return d.to ? `put ${person(subject)} in the ${cohort(d.to)} cohort${d.from ? ` (was ${cohort(d.from)})` : ""}` : `took ${person(subject)} out of the ${cohort(d.from)} cohort`;
     case "member.signed-out": return `signed ${person(subject)} out${d.for === "removal" ? " to remove her" : ""}`;
+    case "member.star_of_the_month": return d.to
+      ? `named ${person(d.to)} Star of the Month for ${String(d.month)}${d.from ? `, instead of ${person(d.from)}` : ""}`
+      : `cleared the Star of the Month for ${String(d.month)} (was ${person(d.from)})`;
     case "member.removed": return `removed ${names(subject) ?? "a member"} for good`;
     case "application.removed": return `removed ${d.status === "approved" || d.status === "declined" ? `${d.status === "approved" ? "an" : "a"} ${d.status}` : "a pending"} application for good`;
     case "import.removed": return "removed an imported member’s record for good";
@@ -74,6 +77,9 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "weekly.answer.removed": return `removed ${whose(subject)} weekly answer for the week of ${String(d.week)}`;
     case "billing.tier": return `changed ${whose(subject)} tier from ${tier(d.from)} to ${tier(d.to)} after her payment`;
     case "billing.job_failed": return `gave up on a billing job (${String(d.kind)}, ${String(d.code)})`;
+    case "billing.start_queued": return `queued the start of ${whose(subject)} subscription (${String(d.reason)})`;
+    case "billing.start_failed": return `couldn’t start ${whose(subject)} subscription (${String(d.code)})`;
+    case "billing.first_payment_expired": return "saw a first membership payment expire at Stripe";
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;

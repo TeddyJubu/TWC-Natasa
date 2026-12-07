@@ -68,6 +68,8 @@ function CardStatus({ session }: { session: string }) {
     const ask = async () => {
       try {
         const res = await fetch(`/api/billing/setup-status?session=${encodeURIComponent(session)}`, { cache: "no-store" });
+        // Refused (too many checks): ask again after a minute, without counting it as an answer.
+        if (!res.ok) return void (!stop && setTimeout(() => void ask(), 60_000));
         const { status: now } = (await res.json()) as { status: "pending" | "saved" | "unknown" };
         if (stop) return;
         if (now === "saved") return setStatus("saved");

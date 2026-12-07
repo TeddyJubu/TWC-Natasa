@@ -143,7 +143,7 @@ function DirectoryPage() {
                     </EmptySlot>
                   ) : (
                     <CardDeck key={page} label={`Members, page ${page + 1}`}>
-                      {sheet.map((p) => <LexiconCard key={p.key} card={p} />)}
+                      {sheet.map((p) => <LexiconCard key={p.key} card={p} headingLevel={2} />)}
                     </CardDeck>
                   )}
                   {pages > 1 && (

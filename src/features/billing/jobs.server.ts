@@ -9,6 +9,7 @@ import { logAudit } from "@/server/audit-log";
 import { tx, type DB } from "@/server/db";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { syncSubscription } from "./sync.server";
+import { cancelNow, startSubscription } from "./start.server";
 
 export type JobKind = "start_subscription" | "sync_subscription" | "refund" | "cancel_now";
 export type Job = { id: number; kind: JobKind; userId: string | null; payload: Record<string, unknown>; key: string; tries: number };
@@ -25,7 +26,11 @@ export const TICK_MS = 15_000;
 const BATCH = 20;
 
 /** The handlers of this release. */
-export const HANDLERS: Handlers = { sync_subscription: syncSubscription };
+export const HANDLERS: Handlers = {
+  sync_subscription: syncSubscription,
+  start_subscription: (db, job) => startSubscription(db, job),
+  cancel_now: (db, job) => cancelNow(db, job),
+};
 
 /**
  * Stores one job inside the caller's transaction; false when its key is already stored (the same decision, again).

@@ -4,6 +4,8 @@
 // any order, or twice, end in Stripe's current state. `applySubscription` is the one function that sets a member's tier
 // from payment, and it does so only while her `tier_source` is 'payment': an admin's tier wins.
 import { logAudit } from "@/server/audit-log";
+import { appUrl } from "@/server/config";
+import { notifyAdmins } from "@/server/notify";
 import { tx, type DB } from "@/server/db";
 import { fromStripeTime, retrieveSubscription, retryable, type StripeInvoice, type StripeSubscription } from "@/server/stripe.server";
 import { PLANS, POLICY, isPlanKey, type PlanKey, type Tier } from "./plans";
@@ -23,7 +25,7 @@ export function tierFor(status: string, plan: PlanKey): Tier {
   return "guest";
 }
 
-type Row = { id: number; user_id: string | null; plan: PlanKey };
+type Row = { id: number; user_id: string | null; plan: PlanKey; status: string };
 
 /**
  * Writes Stripe's current state of a subscription onto its row (found by its id, or for a start that never recorded
@@ -33,9 +35,9 @@ type Row = { id: number; user_id: string | null; plan: PlanKey };
 export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now()): "applied" | "unknown" {
   return tx(db, () => {
     const claimId = Number(sub.metadata?.claim);
-    const row = (db.prepare("select id, user_id, plan from subscriptions where stripe_subscription_id = ?").get(sub.id)
+    const row = (db.prepare("select id, user_id, plan, status from subscriptions where stripe_subscription_id = ?").get(sub.id)
       ?? (Number.isInteger(claimId) && claimId > 0
-        ? db.prepare("select id, user_id, plan from subscriptions where id = ? and stripe_subscription_id is null and stripe_customer_id = ?").get(claimId, sub.customer)
+        ? db.prepare("select id, user_id, plan, status from subscriptions where id = ? and stripe_subscription_id is null and stripe_customer_id = ?").get(claimId, sub.customer)
         : undefined)) as Row | undefined;
     if (!row) return "unknown";
     // A price is ours by its lookup key, or, once the key has moved to a replacement price, by the `plan` in its
@@ -57,6 +59,15 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
       fromStripeTime(sub.trial_end), fromStripeTime(sub.cancel_at), fromStripeTime(sub.canceled_at),
       paidAt, invoice?.id ?? null, paidAt, paidAt, paidAt, invoice?.amount_paid ?? null, at, at, row.id,
     );
+    // A first payment Stripe gave up on (about a day after it failed): the admins are told, without her address.
+    if (sub.status === "incomplete_expired" && row.status !== "incomplete_expired") {
+      logAudit(db, { actor: null, kind: "billing.first_payment_expired", subject: { type: "subscription", id: String(row.id) } });
+      if (!notifyAdmins(db, { subject: "A first membership payment expired", text: [
+        "Stripe ended a subscription after its first payment was never completed. Check the member's current account and billing status before taking action; a new start needs a card saved again.",
+        "", `Subscription record: ${row.id}.`,
+        "", `All members: ${appUrl()}/admin/members`,
+      ].join("\n") })) console.warn("[billing] first payment expired, but no admin alert was queued");
+    }
     if (row.user_id === null) return "applied";
     const live = (LIVE as readonly string[]).includes(sub.status);
     const otherLive = db.prepare(`select 1 from subscriptions where user_id = ? and id <> ? and status in ${LIVE_SQL}`).get(row.user_id, row.id);

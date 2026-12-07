@@ -117,7 +117,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
         return (
           // Each tab folds away so the page stays short; one with answers starts open.
           <details key={tab.id} open={hasSaved || undefined} className="group border-t border-ink/15 pt-5">
-            <summary className={cn("flex cursor-pointer list-none items-center gap-2 rounded-sm [&::-webkit-details-marker]:hidden", ring)}>
+            <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-sm [&::-webkit-details-marker]:hidden", ring)}>
               <Icon name="chevron-down" className="size-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
               <h3 className="font-serif text-2xl">{tab.label}</h3>
               <span className="ml-auto text-xs text-app-muted">{seenBy(draft.visibility[tab.id])}</span>

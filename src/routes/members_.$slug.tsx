@@ -90,9 +90,9 @@ function MemberPage() {
     <AppPage trail={false}>
       <AirShell page="/members" admin={viewer?.admin === true} name={own?.profile.full_name || me?.name || me?.email || ""} avatar={own?.avatarUrl} catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}>
       <main id="main" tabIndex={-1} className="outline-none">
-        <nav aria-label="Breadcrumb" className="px-(--twc-gut) py-5 font-plex text-xs uppercase leading-4 tracking-[0.08em] text-sb-muted">
-          <ol className="flex flex-wrap gap-1.5">
-            <li><Link to="/directory" className="twc-link text-sb-blue-ink">Directory</Link></li>
+        <nav aria-label="Breadcrumb" className="px-(--twc-gut) py-2 font-plex text-xs uppercase leading-4 tracking-[0.08em] text-sb-muted">
+          <ol className="flex flex-wrap items-center gap-1.5">
+            <li><Link to="/directory" className="twc-link inline-flex min-h-11 items-center text-sb-blue-ink">Directory</Link></li>
             <li aria-current="page"><span aria-hidden>/ </span>{card.name}</li>
           </ol>
         </nav>
@@ -123,7 +123,7 @@ function MemberPage() {
           <section className="twc-sec" aria-labelledby="neighbors">
             <div className="twc-shead">
               <h2 id="neighbors" className="twc-h2 min-w-0">More neighbors from {card.neighborhood}</h2>
-              <Link to="/directory" className="twc-link font-plex text-xs uppercase leading-5 tracking-[0.08em]">
+              <Link to="/directory" className="twc-link inline-flex min-h-11 items-center font-plex text-xs uppercase leading-5 tracking-[0.08em]">
                 See the directory <span aria-hidden>→</span>
               </Link>
             </div>
