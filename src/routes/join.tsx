@@ -30,6 +30,12 @@ export const Route = createFileRoute("/join")({
   }),
   head: ({ match }) => {
     const where = areaById(match.search.area)?.name ?? "Brooklyn, Queens and Manhattan";
+    if (match.search.plan === "guest") return { meta: [
+      { title: "Join as a guest — The Women’s Collective" },
+      { name: "description", content: "Guests don’t apply: leave your email for The Women’s Collective’s weekly letter and public calendar." },
+      { property: "og:title", content: "Join as a guest — The Women’s Collective" },
+      { property: "og:type", content: "website" },
+    ] };
     return { meta: [
       { title: "Join The Women’s Collective — Membership application" },
       { name: "description", content: `Apply to The Women’s Collective, a community connecting women across ${where}.` },
@@ -67,7 +73,7 @@ function JoinPage() {
             <div className="twc-fhead">
               <span className="twc-eyebrow">Guest · {area.name}</span>
               <h1 className="twc-display">Join as a guest.</h1>
-              <p className="twc-lede">Guests don’t apply. Leave your email for the weekly letter and the public calendar; you can apply for a membership any time.</p>
+              <p className="twc-lede">Guests don’t apply. Leave your email for the weekly letter and the public calendar.</p>
             </div>
           </div>
           <div className="twc-fbody"><GuestSignup area={area.id} /></div>
