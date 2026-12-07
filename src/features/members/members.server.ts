@@ -147,13 +147,11 @@ export function saveProfile({ db, actor }: Ctx, patch: unknown): Profile {
   }
   if (sets.length) {
     tx(db, () => {
-      const before = db.prepare("select looking_for, directory_visible from profiles where id = ?").get(me.id) as { looking_for: string; directory_visible: number } | undefined;
+      const before = db.prepare("select looking_for from profiles where id = ?").get(me.id) as { looking_for: string } | undefined;
       db.prepare(`update profiles set ${sets.join(", ")} where id = ?`).run(...values, me.id);
-      const after = db.prepare("select looking_for, directory_visible from profiles where id = ?").get(me.id) as { looking_for: string; directory_visible: number } | undefined;
-      // Her Looking for post (SYE-84) follows the answer written here too, and her listing: unlisted, it goes; listed again, it's back.
-      if (before && after && (before.looking_for.trim() !== after.looking_for.trim() || before.directory_visible !== after.directory_visible)) {
-        syncLookingFor(db, me.id, after.looking_for);
-      }
+      const after = db.prepare("select looking_for from profiles where id = ?").get(me.id) as { looking_for: string } | undefined;
+      // Her Looking for post (SYE-84) follows the answer written here too; her listing only hides or shows it (the feed's rule).
+      if (before && after && before.looking_for.trim() !== after.looking_for.trim()) syncLookingFor(db, me.id, after.looking_for);
     });
   }
   return toProfile(db.prepare("select * from profiles where id = ?").get(me.id) as ProfileRow);

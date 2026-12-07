@@ -56,10 +56,10 @@ describe("her Looking for post", () => {
     looking(ANA, null);
     expect(posts()).toEqual([]);
   });
-  it("is never made for the guest tier or an unlisted member, and hides when she unlists or becomes a guest", () => {
+  it("is never shown for the guest tier or an unlisted member, and hides when she unlists or becomes a guest", () => {
     looking(GIA, "A coworking spot");
     looking(DORA, "A mentor");
-    expect(posts()).toEqual([]);
+    expect([seen(BEA), seen(CORA)]).toEqual([[], []]);
     looking(ANA, "A photographer");
     run("update profiles set directory_visible = 0 where id = ?", ANA);
     expect(seen(BEA)).toEqual([]);
@@ -99,14 +99,24 @@ describe("her Looking for post", () => {
     expect(page.posts.map((p) => p.body)).toEqual(["An older post"]);
     expect(page.next).toBeNull();
   });
-  it("follows the answer and the listing saved from her profile card too", () => {
+  it("follows the answer saved from her profile card too; her listing only hides it, replies and all", () => {
     saveProfile(as(ANA), { looking_for: "A studio" });
     expect(posts()).toEqual([{ author_id: ANA, kind: "ask", body: "A studio", looking_for: 1 }]);
+    const { id: post } = db.prepare("select id from feed_posts").get() as { id: string };
+    reply(as(BEA), { postId: post, body: "I have one" });
     saveProfile(as(ANA), { directory_visible: false });
-    expect(posts()).toEqual([]);
+    expect(seen(BEA)).toEqual([]);
     saveProfile(as(ANA), { directory_visible: true });
-    expect(posts()).toHaveLength(1);
+    expect(feed(as(BEA), {}).posts.map((p) => [p.id, p.replies.map((r) => r.body)])).toEqual([[post, ["I have one"]]]);
     saveProfile(as(ANA), { looking_for: "" });
+    expect(posts()).toEqual([]);
+  });
+  it("stays deleted when she unlists and lists again with the same answer", () => {
+    looking(ANA, "A photographer");
+    const { id: post } = db.prepare("select id from feed_posts").get() as { id: string };
+    deletePost(as(ANA), { id: post });
+    saveProfile(as(ANA), { directory_visible: false });
+    saveProfile(as(ANA), { directory_visible: true });
     expect(posts()).toEqual([]);
   });
   it("can be deleted by her; it comes back only when she changes her answer", () => {
