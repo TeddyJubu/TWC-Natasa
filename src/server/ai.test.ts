@@ -2,7 +2,8 @@
 // call goes to MockLanguageModelV4 from ai/test.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MockLanguageModelV4 } from "ai/test";
-import { aiHelperOn, aiModel, askModel, plainText } from "./ai";
+import { aiHelperOn, aiModel, anthropicOwnUrl, askModel, plainText } from "./ai";
+import { fakeReply } from "./ai-fake";
 
 const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: 1, reasoning: undefined } };
 const answering = (text: string) => new MockLanguageModelV4({
@@ -28,6 +29,34 @@ describe("the switch", () => {
     expect(model).toMatchObject({ provider: expect.stringContaining("anthropic"), modelId: "claude-haiku-5-5" });
     expect(await aiModel({ AI_HELPER: "true", [KEY]: "k", AI_HELPER_MODEL: "claude-sonnet-5-5" })).toMatchObject({ modelId: "claude-sonnet-5-5" });
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("the stand-in (AI_HELPER_MODEL=fake)", () => {
+  it("answers outside production with no key and no network, and never in production", async () => {
+    const send = vi.spyOn(globalThis, "fetch");
+    const env = { AI_HELPER: "true", AI_HELPER_MODEL: "fake" };
+    expect(aiHelperOn(env)).toBe(true);
+    const model = await aiModel(env);
+    expect(model).toMatchObject({ provider: "fake", modelId: "fake" });
+    const ask = { maxOutputTokens: 100, timeoutMs: 1000 };
+    expect(await askModel(model!, { ...ask, system: "s", prompt: "Write a line.\n\nHer notes:\npots,  stoneware" })).toBe("A draft from your notes: pots, stoneware.");
+    expect(await askModel(model!, { ...ask, system: "s", prompt: "Facts:\n- grew up in Serbia\n- love jazz" })).toBe("You both grew up in Serbia, and love jazz.");
+    expect(send).not.toHaveBeenCalled();
+    expect(aiHelperOn({ ...env, NODE_ENV: "production" })).toBe(false);
+    expect(await aiModel({ ...env, NODE_ENV: "production" })).toBeNull();
+    expect(await aiModel({ ...env, NODE_ENV: "production", [KEY]: "k" })).toMatchObject({ provider: expect.stringContaining("anthropic") });
+  });
+  it("starts every summary with You both, as the page requires", () => {
+    expect(fakeReply("Facts:\n")).toMatch(/^You both /);
+  });
+});
+
+describe("anthropicOwnUrl", () => {
+  it("allows only Anthropic's own API, or nothing set", () => {
+    for (const ok of [undefined, "", " ", "https://api.anthropic.com", "https://api.anthropic.com/", "https://api.anthropic.com/v1", "https://api.anthropic.com/v1/"]) expect(anthropicOwnUrl(ok), ok).toBe(true);
+    for (const bad of ["http://api.anthropic.com", "https://api.anthropic.com.evil.test", "https://evil.test/api.anthropic.com", "http://127.0.0.1:4010", "https://api.anthropic.com:8443/v1",
+      "https://user@api.anthropic.com/v1", "https://api.anthropic.com/proxy", "https://api.anthropic.com/v1?x=1", "not a url"]) expect(anthropicOwnUrl(bad), bad).toBe(false);
   });
 });
 

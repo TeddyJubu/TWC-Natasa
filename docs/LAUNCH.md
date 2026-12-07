@@ -65,7 +65,8 @@ Step 4 changes one line; every other change is a decision of its own, made befor
 | `PAYMENTS_ENABLED` | Unset: no membership payment and no ticket sale. `true` only after `docs/STRIPE-SETUP.md`'s live checks and dry run pass; the start refuses without the two values below. | The owner, after `docs/STRIPE-SETUP.md`. |
 | `MEMBERSHIP_STRIPE_SECRET_KEY`, `MEMBERSHIP_STRIPE_WEBHOOK_SECRET` | Unset until the owner hands them over (`docs/STRIPE-SETUP.md` step 9): the restricted live key and the live webhook's secret. | The owner. |
 | `MEMBERSHIP_STRIPE_API_URL` | Never set in production: the start refuses it. | Nobody. |
-| `AI_HELPER`, `AI_HELPER_MODEL` | Unset: the Lexicon's AI parts are off. Not before the privacy policy names them (`docs/LEGAL-PAGES-REQUIRED.md`). | The owner. |
+| `AI_HELPER`, `AI_HELPER_MODEL` | Unset: the Lexicon's AI parts are off. `AI_HELPER_MODEL=fake` is the local stand-in, which the start refuses. Not before the privacy policy names them (`docs/LEGAL-PAGES-REQUIRED.md`). | The owner. |
+| `ANTHROPIC_BASE_URL` | Unset: calls go to Anthropic's own API. With `AI_HELPER` on, the start refuses any other address, since the privacy policy says members' words go to Anthropic and nowhere else. | Nobody. |
 | `ANTHROPIC_API_KEY` | Unset in `app.env` (Eve's own key is in `eve.env`); needed here only with `AI_HELPER`. | The owner, with `AI_HELPER`. |
 
 Event tickets have no setting of their own: they sell only while `PAYMENTS_ENABLED` is `true`. Bring a guest has

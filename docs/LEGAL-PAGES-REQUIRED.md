@@ -32,6 +32,8 @@ without them.
     (e.g. "grew up in Serbia"), drawn from both members' Lexicon answers. The profile's owner isn't asked, though only
     facts her tab settings already show that reader are sent. No name, email, phone or address is sent. The policy
     must name this before launch; whether a member can opt her answers out of summaries is the owner's call.
+    That they go to Anthropic and nowhere else is held in code: with `AI_HELPER` on, a production start refuses an
+    `ANTHROPIC_BASE_URL` other than Anthropic's own API (`checkProductionEnv`, `src/server/secret.ts`).
   - **Stripe** — once the server's `PAYMENTS_ENABLED` is on (`docs/STRIPE-SETUP.md`; off, nothing reaches Stripe).
     Membership payments: the card a member saves on `/join`'s last step or `/account/billing`, her subscription,
     invoices, refunds and the portal live at Stripe, which holds her name, email and card; the site keeps Stripe's ids,

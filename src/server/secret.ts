@@ -1,3 +1,6 @@
+import { anthropicOwnUrl } from "./ai";
+import { FAKE_AI_MODEL } from "./ai-fake";
+
 /** BETTER_AUTH_SECRET, or a startup error: it signs every session and token, so a missing or short one is fatal. */
 export function authSecret(): string {
   const secret = process.env.BETTER_AUTH_SECRET ?? "";
@@ -14,7 +17,9 @@ type Env = Record<string, string | undefined>;
  * trusts only that origin and every email link uses it (the localhost fallback would fail every sign-in), and one
  * warning when Cloudflare email isn't set up, since then no verification email goes out and nobody can finish
  * signing up. With PAYMENTS_ENABLED, a startup error unless the Stripe key is a restricted live one, the webhook secret
- * is set; and, payments on or off, no test Stripe address. A warning when AI_HELPER is on without its key (the AI parts
+ * is set; and, payments on or off, no test Stripe address. With AI_HELPER on, a startup error when ANTHROPIC_BASE_URL
+ * points anywhere but Anthropic's own API (members' words go there and nowhere else) or AI_HELPER_MODEL names the local
+ * stand-in. A warning when AI_HELPER is on without its key (the AI parts
  * stay off). Outside production it does nothing.
  */
 export function checkProductionEnv(env: Env = process.env, warn: (message: string) => void = console.warn): void {
@@ -36,6 +41,12 @@ export function checkProductionEnv(env: Env = process.env, warn: (message: strin
     if (!env.MEMBERSHIP_STRIPE_WEBHOOK_SECRET?.trim().startsWith("whsec_")) {
       throw new Error("PAYMENTS_ENABLED needs MEMBERSHIP_STRIPE_WEBHOOK_SECRET (whsec_…) in production.");
     }
+  }
+  if (env.AI_HELPER === "true" && !anthropicOwnUrl(env.ANTHROPIC_BASE_URL)) {
+    throw new Error("AI_HELPER needs ANTHROPIC_BASE_URL unset (or Anthropic's own https://api.anthropic.com) in production: members' words go to Anthropic and nowhere else.");
+  }
+  if (env.AI_HELPER === "true" && env.AI_HELPER_MODEL?.trim() === FAKE_AI_MODEL) {
+    throw new Error(`AI_HELPER_MODEL=${FAKE_AI_MODEL} is the local stand-in: unset it in production.`);
   }
   if (env.AI_HELPER === "true" && !env.ANTHROPIC_API_KEY?.trim()) {
     warn("[ai] AI_HELPER is true but ANTHROPIC_API_KEY isn't set: Help me write it and the You both summary stay off.");
