@@ -10,6 +10,7 @@ import { tx, type DB } from "@/server/db";
 import { fromStripeTime, retrieveSubscription, retryable, type StripeInvoice, type StripeSubscription } from "@/server/stripe.server";
 import { PLANS, POLICY, isPlanKey, type PlanKey, type Tier } from "./plans";
 import type { Job, JobResult } from "./jobs.server";
+import { retireRenewal } from "./sweep.server";
 
 /** The statuses that make a subscription her live one (the `subscriptions_live` index's list). */
 export const LIVE = ["starting", "trialing", "active", "past_due", "paused", "incomplete"] as const;
@@ -59,6 +60,8 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
       fromStripeTime(sub.trial_end), fromStripeTime(sub.cancel_at), fromStripeTime(sub.canceled_at),
       paidAt, invoice?.id ?? null, paidAt, paidAt, paidAt, invoice?.amount_paid ?? null, at, at, row.id,
     );
+    // A cancel, or an end, takes back a renewal reminder still waiting in the outbox (slice B6).
+    if (sub.cancel_at != null || !(LIVE as readonly string[]).includes(sub.status)) retireRenewal(db, row.id);
     // A first payment Stripe gave up on (about a day after it failed): the admins are told, without her address.
     if (sub.status === "incomplete_expired" && row.status !== "incomplete_expired") {
       logAudit(db, { actor: null, kind: "billing.first_payment_expired", subject: { type: "subscription", id: String(row.id) } });

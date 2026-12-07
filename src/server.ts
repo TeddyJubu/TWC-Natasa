@@ -6,6 +6,7 @@ import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 import { startOutbox } from "@/server/outbox";
 import { startBillingJobs } from "@/features/billing/jobs.server";
+import { startBillingSweep } from "@/features/billing/sweep.server";
 import { startUnverifiedPurge } from "@/server/purge-unverified";
 import { startWaitlistPurge } from "@/features/cal/cal.server";
 
@@ -28,5 +29,7 @@ startBillingJobs(getDb());
 startUnverifiedPurge(getDb());
 // Waitlists go 30 days after their event (audit A-22, task E-18, question 36).
 startWaitlistPurge(getDb());
+// Renewal reminders 14 days out (only while PAYMENTS_ENABLED) and Stripe events kept 90 days, at start and daily (payments B6).
+startBillingSweep(getDb());
 
 export default createServerEntry({ fetch: (request) => handler.fetch(request) });
