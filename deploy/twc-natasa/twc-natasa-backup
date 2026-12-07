@@ -29,7 +29,8 @@ umask 077
 
 # A run that failed half-way leaves a .tmp; nothing else writes here at 04:15, so tonight's run clears them.
 find "$BACKUPS" -maxdepth 1 -name '*.tmp' -delete
-day=$(date -u +%Y%m%d)
+# TWC_DAY exists for the tests, which name tonight's files before the script runs (a run across midnight UTC).
+day=${TWC_DAY:-$(date -u +%Y%m%d)}
 db="$BACKUPS/nightly-$day.db" uploads="$BACKUPS/uploads-$day.tgz"
 
 # Today's pair from the unit before this one (no roster, never sent off-site) is set aside, database and archive
