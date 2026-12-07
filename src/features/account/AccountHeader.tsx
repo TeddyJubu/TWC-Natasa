@@ -17,10 +17,11 @@ const shortMonthYear = (iso: string | null) =>
  * The profile head (the canvas's .cover + .phead): two colour fields (hers, picked on her card, and stone) with her
  * round portrait over their edge (click to upload), then a badge for where she stands, her name as the page h1, her
  * Specialty, role · business, and only the facts she or an admin set, each dropped when it is missing. Before approval
- * it says where her application stands instead.
+ * it says where her application stands instead; `applied` (an application on file) tells a pending account waiting on a
+ * review from one that hasn't applied yet.
  */
-export function AccountHeader({ userId, profile, avatar, onPreview }: {
-  userId: string; profile: Profile; avatar?: string; onPreview: () => void;
+export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
+  userId: string; profile: Profile; avatar?: string; onPreview: () => void; applied: boolean;
 }) {
   const upload = useUploadAvatar(userId);
   const approved = profile.status === "approved";
@@ -47,7 +48,9 @@ export function AccountHeader({ userId, profile, avatar, onPreview }: {
   ];
   const waiting = declined
     ? "We weren’t able to offer you a membership, so your card stays private."
-    : "Polish your card while you wait — it stays private until you’re welcomed in, and only appears when you turn on Visibility.";
+    : applied
+      ? "Polish your card while you wait — it stays private until you’re welcomed in, and only appears when you turn on Visibility."
+      : "Your card stays private until you apply and are welcomed in, and only appears when you turn on Visibility.";
 
   return (
     <section id="profile" aria-labelledby="account-name">
@@ -68,7 +71,7 @@ export function AccountHeader({ userId, profile, avatar, onPreview }: {
           {(profile.specialty.trim() || work) && <p className="air-role">{[profile.specialty.trim(), work].filter(Boolean).join(" · ")}</p>}
         </div>
         <div className="air-phead-tags">
-          <span className="twc-flag">{approved ? "Verified member" : declined ? "Application not approved" : "Application under review"}</span>
+          <span className="twc-flag">{approved ? "Verified member" : declined ? "Application not approved" : applied ? "Application under review" : "No application yet"}</span>
           {/* A declined account has no card to show anyone, so nothing to preview. */}
           {!declined && (
             <button type="button" onClick={onPreview} className={secondaryButton}>

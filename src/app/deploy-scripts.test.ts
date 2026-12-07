@@ -1004,7 +1004,7 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     writeFileSync(join(dir, "backup.key"), `${AGE_KEY}\n`);
     fakeAge();
     fake("heartbeat");
-    return { backups, env: { TWC_DATA_DIR: data, TWC_BACKUPS: backups, TWC_OFFSITE_ENV: join(dir, "offsite.env"), TWC_BACKUP_KEY: join(dir, "backup.key"), TWC_HEARTBEAT: join(dir, "bin/heartbeat") } };
+    return { backups, env: { TWC_DATA_DIR: data, TWC_BACKUPS: backups, TWC_OFFSITE_ENV: join(dir, "offsite.env"), TWC_BACKUP_KEY: join(dir, "backup.key"), TWC_HEARTBEAT: join(dir, "bin/heartbeat"), TWC_DAY: today } };
   };
 
   it("makes tonight's copies, then copies (never syncs) the last week off-site, encrypted", () => {
@@ -1049,6 +1049,18 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     expect(statSync(`${db}.age`).ino).toBe(sealed);
     expect(log("age").match(/^ARGS -e/gm)).toHaveLength(3);
     expect(log("rclone").match(/^ARGS copy/gm)).toHaveLength(2);
+  });
+
+  it("names tonight's files by the day the suite pinned, even when the clock has passed midnight UTC", () => {
+    fake("rclone");
+    fakeDocker();
+    fake("date", "echo 20991231");
+    const { backups, env } = setup();
+    const r = run("twc-natasa-backup", [], env);
+    expect(r.status, r.out).toBe(0);
+    expect(existsSync(join(backups, `nightly-${today}.db`))).toBe(true);
+    expect(existsSync(join(backups, `uploads-${today}.tgz`))).toBe(true);
+    expect(readdirSync(backups).filter((f) => f.includes("20991231"))).toEqual([]);
   });
 
   it("pings the backup's heartbeat only after a whole backup (audit O-10)", () => {
