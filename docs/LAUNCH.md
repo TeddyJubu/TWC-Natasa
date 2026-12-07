@@ -42,7 +42,7 @@ already the public texts), `sitemap.xml`, custom forms' `noindex` (`/f/<slug>`, 
 - [x] **Uptime monitors** (Better Stack): 5355504 on `https://new.thewomenscollective.club/healthz`, and 5366539 on
       `https://new.thewomenscollective.club/status/mail` (keyword `ok`; it answers 503 `stuck` when mail is stuck).
 - [ ] **Caddy matches the repository**: `systemctl start twc-natasa-drift.service` reports no `differs` line for the TWC blocks.
-- [ ] **The smoke check passes behind the PIN**: `read -rs SMOKE_PIN && export SMOKE_PIN && bun scripts/smoke-cutover.ts` (type the PIN at the silent prompt, so it stays out of the shell history and the process list; `unset SMOKE_PIN` after).
+- [ ] **The smoke check passes behind the PIN**: `bash -c 'read -rsp "PIN: " SMOKE_PIN && export SMOKE_PIN && exec bun scripts/smoke-cutover.ts'` (type the PIN at the silent prompt, so it stays out of the shell history and the process list, and it goes when that shell ends).
 - [ ] **Owner decided** whether the apex `/` keeps the coming-soon page (if it does, its links go straight to the `new.*` paths).
 
 ## 1. Back up everything the launch touches
@@ -171,3 +171,16 @@ Watch, every 10–15 minutes:
 
 Roll back (step 4's undo) on any of: `/healthz` down for more than 2 minutes, `/status/mail` `stuck`, a member's data
 showing to a visitor, or a page that fails for everyone.
+
+## 7. Thirty days later: delete the launch copies
+
+Step 1's copies hold member data (the database snapshot and the uploads archive) and secrets (`app.env`), and the
+nightly backup's 30-day cleanup matches none of their names. Once the launch has held for 30 days, delete them by hand,
+so a member who deleted her account since is not kept longer than the nightly backups keep her:
+
+```sh
+rm -f /var/backups/twc-natasa/pre-launch-*.db /var/backups/twc-natasa/pre-launch-uploads-*.tgz /etc/twc-natasa/app.env.before-launch-* /opt/nbwc/Caddyfile.before-launch-*
+```
+
+**Check:** `ls /var/backups/twc-natasa/pre-launch-* /etc/twc-natasa/app.env.before-launch-* /opt/nbwc/Caddyfile.before-launch-* 2>/dev/null` prints nothing.
+**Undo:** none; by then the nightly backups cover every undo above.

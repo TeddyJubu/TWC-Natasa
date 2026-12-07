@@ -1166,9 +1166,10 @@ the Pro plan and probe the origin, not the visitor's path. Both are open behind 
   database opens.
 - 5366539 on `https://new.thewomenscollective.club/status/mail`, keyword `ok` (it answers 503 `stuck` when mail is stuck).
 
-Check: both show Up in Better Stack, and a test alert reaches the owner's email. If one shows Down with 403 or 503 while
-the site works in a browser, Cloudflare's bot protection is challenging it: a WAF skip rule for that path is a
-Cloudflare change for the owner to make.
+Check: both show Up in Better Stack, and a test alert reaches the owner's email. Reading a Down: a 503 `stuck` from
+`/status/mail` is mail that is stuck (the `/status/mail` paragraph under "Environment"), and a 503 or no answer from `/healthz` is the app or its
+database. A 403 while the site works in a browser is Cloudflare's bot protection challenging the monitor: a WAF skip
+rule for that path is a Cloudflare change for the owner to make.
 
 At launch (`docs/LAUNCH.md`), add a third monitor on `https://new.thewomenscollective.club/`.
 
