@@ -1464,6 +1464,19 @@ describe("members on the event page, and waitlists (0021)", () => {
     await expect(setMemberWaitlist(as(BEA), { eventId: "full", on: true })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
+  it("a full event paid at the door (SYE-69) takes a guest's and a member's waitlist place; ticketed without it, neither", async () => {
+    setAccess(db, "full", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true });
+    expect(await (await waitlistRequest(db, post({ name: "Rosa", email: "rosa@x.test" }), "full")).json()).toEqual({ waitlisted: true });
+    await setMemberWaitlist(as(BEA), { eventId: "full", on: true });
+    expect(waiting().map((w) => (w as { email: string }).email)).toEqual(["rosa@x.test", `${BEA}@x.test`]);
+    db.prepare("delete from event_waitlist").run();
+    setAccess(db, "full", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30" });
+    expect(await (await waitlistRequest(db, post({ name: "Rosa", email: "rosa@x.test" }), "full")).json()).toMatchObject({ code: "NOT_FOR_GUESTS" });
+    await expect(setMemberWaitlist(as(BEA), { eventId: "full", on: true })).rejects.toMatchObject({ code: "TICKETS_SOON" });
+    expect(waiting()).toEqual([]);
+    setAccess(db, "full", null);
+  });
+
   it("a guest joins with name and email only; a second join can't rename someone's place", async () => {
     const first = await waitlistRequest(db, post({ name: "Rosa", email: "Rosa@X.test", status: "GOING", note: "hi" }), "full");
     expect(await first.json()).toEqual({ waitlisted: true });
@@ -1842,6 +1855,22 @@ describe("who an event is for (SYE-54)", () => {
     expect((await (await rsvpRequest(post("panel", "rsvp", { name: "Guest", email: "door2@x.test", status: "GOING" }), "panel", db)).json())).toMatchObject({ code: "NOT_FOR_GUESTS" });
     await expect(setMemberRsvp(as(MAE), { eventId: "panel", status: "GOING" })).rejects.toMatchObject({ code: "TICKETS_SOON" });
     expect(db.prepare("select pay_at_door from event_settings where event_uid = 'panel'").get()).toEqual({ pay_at_door: 0 });
+  });
+
+  it("an admin's save stores paid at the door, a save that leaves access out keeps it, and a save without it clears it", async () => {
+    const at = { startTime: future(2), endTime: future(3) };
+    answer = (c) => ok(event(/community-events\/([\w-]+)/.exec(c.url.pathname)?.[1] ?? "door", { ...at, hidden: false }));
+    const body = (over: object = {}) => ({ title: "Christmas", ...at, timeZone: "America/New_York", visibility: "public", showAttendees: true, ...over });
+    const door = () => db.prepare("select pay_at_door from event_settings where event_uid = 'door'").get();
+    const saved = await saveAdminEvent(as(ADMIN), { event: body({ access: { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true } }) });
+    expect(saved.access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true });
+    expect(door()).toEqual({ pay_at_door: 1 });
+    await saveAdminEvent(as(ADMIN), { uid: "door", version: 0, event: { title: "Christmas, again" } });
+    expect(door()).toEqual({ pay_at_door: 1 });
+    await saveAdminEvent(as(ADMIN), { uid: "door", version: 1, event: { access: { kind: "ticketed", memberPrice: "$15", guestPrice: "$30" } } });
+    expect(door()).toEqual({ pay_at_door: 0 });
+    await saveAdminEvent(as(ADMIN), { uid: "door", version: 2, event: { access: { kind: "guests", atDoor: true } } });
+    expect(door()).toEqual({ pay_at_door: 0 });
   });
 
   it("an admin's save stores it, a save that leaves it out keeps it, and null clears it", async () => {

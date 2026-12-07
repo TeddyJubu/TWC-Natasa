@@ -424,6 +424,16 @@ describe("a full event's waitlist (guests)", () => {
     expect(posts.map((p) => p.url)).toEqual(["/api/gatherings/evt1/waitlist", "/api/gatherings/evt1/waitlist"]);
   });
 
+  it("a full event paid at the door (SYE-69) offers a guest the waitlist too", async () => {
+    replies = [joined()];
+    renderWithQueries(<RsvpPanel event={{ ...full, access: { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true } }} />);
+    expect(screen.getByText("Pay at the door.")).toBeTruthy();
+    fill();
+    fireEvent.click(screen.getByRole("button", { name: "Join the waitlist" }));
+    expect(await screen.findByText("You’re on the waitlist.", { selector: "p.font-display" })).toBeTruthy();
+    expect(posts[0]).toEqual({ url: "/api/gatherings/evt1/waitlist", body: { name: "Rosa", email: "rosa@x.test" } });
+  });
+
   it("offers the waitlist next to Send, posts only name and email, and says so on return", async () => {
     replies = [joined()];
     const { unmount } = renderWithQueries(<RsvpPanel event={full} />);
