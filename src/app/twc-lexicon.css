@@ -118,6 +118,10 @@
   .lex-back-body[data-sparse] .lex-answers { gap: 16px; }
   .lex-back-body[data-sparse] .lex-answers dd { font-size: 27px; line-height: 1.1; }
   .lex-back-body[data-sparse] .lex-looking { font-size: 16px; }
+  .lex-back-body[data-sparse="only"] { justify-content: flex-start; padding-bottom: 0; }
+  .lex-back-body[data-sparse="only"] .lex-looking { padding-bottom: 8px; border-bottom: 1px dashed rgb(21 20 20 / 0.22); }
+  .lex-back-body[data-sparse="only"] .lex-looking-t { display: -webkit-box; margin-top: 2px; white-space: normal; font: 400 27px/1.1 var(--font-hand); -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .lex-back-note { margin: 14px 0 0; font: 500 13px/1.4 var(--font-sans); color: var(--color-sb-muted); }
   .lex-back-meta { margin-top: 12px; }
   .lex-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 16px; }
   .lex-invite { display: flex; flex: 1; flex-direction: column; gap: 12px; font: 400 14px/1.45 var(--font-sans); }
