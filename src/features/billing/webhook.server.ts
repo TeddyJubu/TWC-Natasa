@@ -119,7 +119,7 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
         .run(event.id, event.type, objectId, now).changes > 0;
       if (!stored) return;
       // A ticket's Checkout (event tickets, SYE-79): paid or expired, applied by the tickets module.
-      if (isTicketEvent(event)) {
+      if (isTicketEvent(event, db)) {
         if (applyTicketEvent(db, event, now)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
         return;
       }

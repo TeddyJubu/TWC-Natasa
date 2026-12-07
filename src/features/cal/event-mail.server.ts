@@ -5,7 +5,7 @@
 import { appUrl } from "@/server/email";
 import { firstName, oneLine } from "@/server/notify";
 import { formatRange } from "./time";
-import { RSVP_PLACE_NAME, type OutsideRsvp } from "./types";
+import { formatCents, RSVP_PLACE_NAME, type OutsideRsvp } from "./types";
 
 /** `location` is where it is as everyone is shown it; `joinDetails`, the call's link or dial-in, only in the mail to someone who answered. */
 export type EventFacts = {
@@ -27,11 +27,13 @@ export function changedFacts(before: EventFacts, after: EventFacts): boolean {
     || (before.location ?? "").trim() !== (after.location ?? "").trim() || (before.joinDetails ?? "").trim() !== (after.joinDetails ?? "").trim();
 }
 
-export function cancelledMail(e: EventFacts, to: Recipient, note: string) {
+/** `refund`: the cents of a ticket she bought here (SYE-79), which the cancel refunds in full. */
+export function cancelledMail(e: EventFacts, to: Recipient, note: string, refund?: number) {
   return {
     to: to.email,
     subject: oneLine(`Cancelled: ${e.title}`),
     text: `Hi ${firstName(to.name)},\n\n${oneLine(e.title)} (${when(e)}) has been cancelled.\n\n${note ? `${note}\n\n` : ""}`
+      + (refund !== undefined ? `Your ${formatCents(refund)} ticket is refunded in full; it reaches your card within 5–10 days.\n\n` : "")
       + `Sorry to miss you there. Here's what else is coming up: ${appUrl()}/events\n\n${FOOTER}`,
   };
 }

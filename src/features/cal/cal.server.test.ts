@@ -8,7 +8,7 @@ import { openDb, type DB } from "@/server/db";
 import {
   addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, guestLinkAgainRequest, guestRsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   businesses, manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
-  seatTicket, ticketEvent,
+  releaseTicketSeat, seatTicket, ticketEvent,
 } from "./cal.server";
 import { eventAccess, setAccess, setDraft, setMembersOnly, setOutsideRsvp, setPlace } from "./event-settings.server";
 import { checkEvent, formatCents, outsideLink, priceCents, type OutsideRsvp } from "./types";
@@ -1917,6 +1917,30 @@ describe("who an event is for (SYE-54)", () => {
     answer = (c) => (c.method === "POST" ? new Response("{}", { status: 403 }) : eventsApi(events)(c));
     const quietly = vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, false)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    quietly.mockRestore();
+  });
+
+  it("a refunded ticket's seat (SYE-79): her answer turns Can't go with its name and note kept; nothing to free, nothing written", async () => {
+    const now = new Date().toISOString();
+    const rsvps = (status: string | null) => (c: { method: string; url: URL }) => c.method === "GET" && c.url.pathname.endsWith("/rsvps")
+      ? ok(status ? [{ uid: "r1", name: "Vera V", email: "Vera@X.test", status, plusOnes: 0, note: "step-free", createdAt: now, updatedAt: now }] : []) : null;
+    answer = (c) => rsvps("GOING")(c) ?? (c.method === "POST" ? ok({ uid: "r1", status: "NOT_GOING" }) : ok({}));
+    calls = [];
+    await releaseTicketSeat("open", "vera@x.test");
+    expect(calls.filter((c) => c.method === "POST").map((c) => [c.url.pathname, c.body]))
+      .toEqual([["/v2/community-events/open/rsvps", { name: "Vera V", email: "Vera@X.test", status: "NOT_GOING", note: "step-free" }]]);
+    for (const status of [null, "NOT_GOING"]) {
+      answer = (c) => rsvps(status)(c) ?? ok({});
+      calls = [];
+      await releaseTicketSeat("open", "vera@x.test");
+      expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    }
+    // A cancelled or ended event has no seat to free; Cal down is tried again by the worker.
+    answer = (c) => rsvps("GOING")(c) ?? (c.method === "POST" ? new Response('{"message":"cancelled"}', { status: 400 }) : ok({}));
+    await expect(releaseTicketSeat("open", "vera@x.test")).resolves.toBeUndefined();
+    answer = (c) => rsvps("GOING")(c) ?? (c.method === "POST" ? new Response("{}", { status: 503 }) : ok({}));
+    const quietly = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(releaseTicketSeat("open", "vera@x.test")).rejects.toMatchObject({ status: 503 });
     quietly.mockRestore();
   });
 

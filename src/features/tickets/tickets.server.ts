@@ -7,13 +7,14 @@ import { randomUUID } from "node:crypto";
 import { logAudit } from "@/server/audit-log";
 import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
-import { isMember, type Actor } from "@/server/guard";
+import { isMember, requireAdmin, type Actor } from "@/server/guard";
+import type { Ctx } from "@/server/context.server";
 import { notifyAdmins, oneLine } from "@/server/notify";
 import { enqueueEmail } from "@/server/outbox";
 import { HttpError } from "@/server/request";
 import { createRefund, paymentsEnabled, retrieveRefund, retryable, stripeConfig, stripeRequest } from "@/server/stripe.server";
 import { POLICY } from "@/features/billing/plans";
-import { CalError, rsvpAnswer, seatTicket, ticketEvent, type RawEvent } from "@/features/cal/cal.server";
+import { CalError, releaseTicketSeat, rsvpAnswer, seatTicket, ticketEvent, type RawEvent } from "@/features/cal/cal.server";
 import { eventAccess } from "@/features/cal/event-settings.server";
 import { formatCents, isEmail } from "@/features/cal/types";
 import { benefitsOf } from "@/features/membership/plans";
@@ -144,9 +145,14 @@ const ticketOf = (object: Record<string, unknown>) => {
   return typeof t === "string" && /^[\w-]{16,64}$/.test(t) ? t : null;
 };
 
-/** Whether the event is a ticket's: a payment-mode Checkout with a ticket in its metadata. */
-export const isTicketEvent = ({ type, data: { object } }: StripeEvent) =>
-  (type === "checkout.session.completed" || type === "checkout.session.expired") && object.mode === "payment" && ticketOf(object) !== null;
+/**
+ * Whether the event is a ticket's: a payment-mode Checkout with a ticket in its metadata, or a `charge.refunded` whose
+ * payment intent is a ticket's (a refund made in Stripe's dashboard; membership payments are never in event_tickets).
+ */
+export const isTicketEvent = ({ type, data: { object } }: StripeEvent, db?: DB) =>
+  ((type === "checkout.session.completed" || type === "checkout.session.expired") && object.mode === "payment" && ticketOf(object) !== null)
+  || (type === "charge.refunded" && !!db && typeof object.payment_intent === "string"
+    && !!db.prepare("select 1 from event_tickets where payment_intent_id = ?").get(object.payment_intent));
 
 /**
  * A ticket's Checkout ended: paid (her seat is due now) or expired (the seat it held is free again). A replay, or an
@@ -154,6 +160,7 @@ export const isTicketEvent = ({ type, data: { object } }: StripeEvent) =>
  */
 export function applyTicketEvent(db: DB, event: StripeEvent, now = Date.now()): boolean {
   const object = event.data.object;
+  if (event.type === "charge.refunded") return refundedInStripe(db, object, now);
   const id = ticketOf(object);
   const session = typeof object.id === "string" ? object.id : null;
   if (!id || !session) return false;
@@ -183,6 +190,28 @@ export function applyTicketEvent(db: DB, event: StripeEvent, now = Date.now()): 
   return true;
 }
 
+/**
+ * A ticket refunded in Stripe's dashboard (`charge.refunded`): refunded in full, it is `refunded` (`dashboard`), she is
+ * told, and her seat is given back by the worker. A refund the worker itself asked for is its own to finish, and a
+ * partial one leaves the ticket standing, logged.
+ */
+function refundedInStripe(db: DB, charge: Record<string, unknown>, now: number): boolean {
+  const row = db.prepare("select * from event_tickets where payment_intent_id = ?").get(String(charge.payment_intent)) as Row | undefined;
+  if (!row || !(row.status === "paid" || row.status === "seated" || row.status === "refund_failed")) return false;
+  const refunded = typeof charge.amount_refunded === "number" ? charge.amount_refunded : 0;
+  if (refunded < row.cents) {
+    logAudit(db, { actor: null, kind: "ticket.partly_refunded", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, refunded } });
+    return true;
+  }
+  tx(db, () => {
+    db.prepare("update event_tickets set status = 'refunded', refund_reason = case when status = 'refund_failed' then refund_reason else 'dashboard' end, refunded_at = ?, tries = 0, next_at = ?, lease_until = null, last_error = null where id = ?")
+      .run(now, now, row.id);
+    logAudit(db, { actor: null, kind: "ticket.refunded", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, reason: row.status === "refund_failed" ? row.refund_reason : "dashboard" } });
+    refundedMail(db, { ...row, refund_reason: row.status === "refund_failed" ? row.refund_reason : "dashboard" }, now);
+  });
+  return true;
+}
+
 /** A paid Checkout that names a ticket it doesn't match: kept, logged and told to the admins, never silently dropped. */
 function unmatched(db: DB, ticket: string, session: string, amount: unknown, eventUid: string | null) {
   const cents = typeof amount === "number" ? amount : null;
@@ -195,7 +224,7 @@ function unmatched(db: DB, ticket: string, session: string, amount: unknown, eve
 
 // ---- The work: a paid ticket's seat, a refunding ticket's refund ----
 
-export type TicketDeps = { seat?: typeof seatTicket; refund?: typeof createRefund; retrieve?: typeof retrieveRefund; env?: Env };
+export type TicketDeps = { seat?: typeof seatTicket; refund?: typeof createRefund; retrieve?: typeof retrieveRefund; release?: typeof releaseTicketSeat; env?: Env };
 type Deps = Required<TicketDeps>;
 
 /** What a ticket can't outlast: a full, cancelled, ended or missing event (or details Cal refuses). Anything else is tried again. */
@@ -212,7 +241,7 @@ function dateOf(event: RawEvent) {
 
 function claim(db: DB, now: number): Row[] {
   return tx(db, () => {
-    const due = db.prepare("select * from event_tickets where status in ('paid', 'refunding') and next_at <= ? and (lease_until is null or lease_until <= ?) order by next_at limit 10").all(now, now) as Row[];
+    const due = db.prepare("select * from event_tickets where status in ('paid', 'refunding', 'refunded') and next_at <= ? and (lease_until is null or lease_until <= ?) order by next_at limit 10").all(now, now) as Row[];
     for (const r of due) db.prepare("update event_tickets set lease_until = ?, tries = tries + 1 where id = ?").run(now + TICKET_LEASE_MS, r.id);
     return due.map((r) => ({ ...r, tries: r.tries + 1 }));
   });
@@ -276,6 +305,9 @@ const REASON_WORDS: Record<string, string> = {
   event_full: "the event filled up while you were paying",
   seat_failed: "we couldn't save your seat",
   duplicate: "you had already paid for this event on another payment page",
+  event_cancelled: "the event was cancelled",
+  admin: "the club refunded it",
+  dashboard: "the club refunded it",
 };
 
 async function refund(db: DB, row: Row, deps: Deps, now: number) {
@@ -299,22 +331,48 @@ async function refund(db: DB, row: Row, deps: Deps, now: number) {
   }
   if (made.status !== "succeeded") return tx(db, () => giveUpRefund(db, row, "refund-failed"));
   tx(db, () => {
-    const moved = db.prepare("update event_tickets set status = 'refunded', refund_id = ?, refunded_at = ?, lease_until = null, next_at = null, last_error = null where id = ? and status = 'refunding'").run(made.id, now, row.id).changes;
+    // An admin's refund gives her seat back next (\`release\`); every other reason held no seat, or its event is gone.
+    const moved = db.prepare("update event_tickets set status = 'refunded', refund_id = ?, refunded_at = ?, lease_until = null, tries = 0, next_at = ?, last_error = null where id = ? and status = 'refunding'")
+      .run(made.id, now, row.refund_reason === "admin" ? now : null, row.id).changes;
     if (!moved) return;
     logAudit(db, { actor: null, kind: "ticket.refunded", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, reason: row.refund_reason } });
-    const to = (db.prepare("select email from event_tickets where id = ?").get(row.id) as { email: string | null } | undefined)?.email;
-    if (!to) return;
-    enqueueEmail(db, {
-      to, topic: `ticket:${row.id}`,
-      subject: "Your ticket was refunded",
-      text: [
-        `We refunded your ${formatCents(row.cents)} ticket in full: ${REASON_WORDS[row.refund_reason ?? ""] ?? "the club refunded it"}.`,
-        "It reaches your card within 5–10 days.",
-        "",
-        `Questions? Write to ${POLICY.cancelAddress}.`,
-      ].join("\n"),
-    }, now);
+    refundedMail(db, row, now);
   });
+}
+
+/** She is told her ticket was refunded, and why; a cancelled event's own mail already told her, so no second one. */
+function refundedMail(db: DB, row: Row, now: number) {
+  if (row.refund_reason === "event_cancelled") return;
+  // Read again: an erasure while Stripe was answering took her address, and nothing is sent to it after.
+  const to = (db.prepare("select email from event_tickets where id = ?").get(row.id) as { email: string | null } | undefined)?.email;
+  if (!to) return;
+  enqueueEmail(db, {
+    to, topic: `ticket:${row.id}`,
+    subject: "Your ticket was refunded",
+    text: [
+      `We refunded your ${formatCents(row.cents)} ticket in full: ${REASON_WORDS[row.refund_reason ?? ""] ?? "the club refunded it"}.`,
+      "It reaches your card within 5–10 days.",
+      "",
+      `Questions? Write to ${POLICY.cancelAddress}.`,
+    ].join("\n"),
+  }, now);
+}
+
+/** A refunded ticket's seat goes back in Cal (Can't go); one Cal won't give back after the tries is the admins' to fix. */
+async function release(db: DB, row: Row, deps: Deps, now: number) {
+  const done = () => db.prepare("update event_tickets set next_at = null, lease_until = null, last_error = null where id = ? and status = 'refunded'").run(row.id);
+  if (!row.email) return tx(db, done);
+  try {
+    await deps.release(row.event_uid, row.email);
+  } catch (error) {
+    const code = error instanceof CalError ? error.code ?? "refused" : "UNAVAILABLE";
+    return retryOrGiveUp(db, row, code, now, () => {
+      done();
+      logAudit(db, { actor: null, kind: "ticket.release_failed", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, code } });
+      notifyAdmins(db, { subject: "A refunded ticket still holds a seat", text: `Cal wouldn't turn a refunded ticket's RSVP to Can't go (${code}). Change it in the event's RSVP list; the ticket's id is ${row.id}.` });
+    });
+  }
+  tx(db, done);
 }
 
 function giveUpRefund(db: DB, row: Row, code: string) {
@@ -327,16 +385,21 @@ function giveUpRefund(db: DB, row: Row, code: string) {
 }
 
 /** One pass: each due ticket is seated or refunded, under its lease. */
-export async function runTicketWork(db: DB, { seat: seatFn = seatTicket, refund: refundFn = createRefund, retrieve = retrieveRefund, env = process.env }: TicketDeps = {}, now = () => Date.now()): Promise<void> {
+export async function runTicketWork(db: DB, { seat: seatFn = seatTicket, refund: refundFn = createRefund, retrieve = retrieveRefund, release: releaseFn = releaseTicketSeat, env = process.env }: TicketDeps = {}, now = () => Date.now()): Promise<void> {
   if (!paymentsEnabled(env)) return;
-  const deps: Deps = { seat: seatFn, refund: refundFn, retrieve, env };
+  const deps: Deps = { seat: seatFn, refund: refundFn, retrieve, release: releaseFn, env };
   for (const row of claim(db, now())) {
     try {
       if (row.status === "paid") await seat(db, row, deps, now());
+      else if (row.status === "refunded") await release(db, row, deps, now());
       else await refund(db, row, deps, now());
     } catch (error) {
       console.error("[tickets] work failed:", row.status, (error as Error | null)?.name ?? "Error");
-      retryOrGiveUp(db, row, "error", now(), () => (row.status === "paid" ? toRefund(db, row, "seat_failed", "error", now()) : giveUpRefund(db, row, "error")));
+      retryOrGiveUp(db, row, "error", now(), () => {
+        if (row.status === "paid") toRefund(db, row, "seat_failed", "error", now());
+        else if (row.status === "refunded") db.prepare("update event_tickets set next_at = null, lease_until = null where id = ?").run(row.id);
+        else giveUpRefund(db, row, "error");
+      });
     }
   }
 }
@@ -356,4 +419,40 @@ export async function stopTicketWork(): Promise<void> {
   if (timer) clearInterval(timer);
   timer = undefined;
   await running;
+}
+
+// ---- The admin's view and Refund ticket (slice T3) ----
+
+export type AdminTicket = { id: string; name: string | null; email: string | null; kind: TicketKind; cents: number; status: TicketStatus; refundReason: string | null; paidAt: number | null };
+/** Why an admin refunds a ticket: a short code for the log, never her words. */
+export const ADMIN_REFUND_WHY = ["cant_come", "host", "error", "other"] as const;
+export type AdminRefundWhy = (typeof ADMIN_REFUND_WHY)[number];
+
+/** An event's tickets that were paid, newest first: who, what she paid and where each stands. Admins only. */
+export function adminTickets({ db, actor }: Ctx, input: unknown): AdminTicket[] {
+  requireAdmin(db, actor);
+  const uid = typeof (input as { uid?: unknown } | null)?.uid === "string" ? (input as { uid: string }).uid : "";
+  if (!uid) throw refused("Which event?", 400, "BAD_REQUEST");
+  return (db.prepare("select id, name, email, kind, cents, status, refund_reason, paid_at from event_tickets where event_uid = ? and paid_at is not null order by paid_at desc").all(uid) as
+    { id: string; name: string | null; email: string | null; kind: TicketKind; cents: number; status: TicketStatus; refund_reason: string | null; paid_at: number | null }[])
+    .map((r) => ({ id: r.id, name: r.name, email: r.email, kind: r.kind, cents: r.cents, status: r.status, refundReason: r.refund_reason, paidAt: r.paid_at }));
+}
+
+/**
+ * Refund ticket: a paid or seated ticket is queued for a full refund (`admin`), logged with the admin and her reason's
+ * code; once Stripe says it succeeded, her seat is given back (Can't go) and she is told.
+ */
+export function adminRefundTicket({ db, actor }: Ctx, input: unknown, now = Date.now()): void {
+  const me = requireAdmin(db, actor);
+  const body = (input && typeof input === "object" ? input : {}) as { ticket?: unknown; why?: unknown };
+  const why = ADMIN_REFUND_WHY.find((w) => w === body.why);
+  const ticket = body.ticket;
+  if (typeof ticket !== "string" || !why) throw refused("Choose the ticket and why it is refunded.", 400, "BAD_REQUEST");
+  tx(db, () => {
+    const row = db.prepare("select id, event_uid, cents, status from event_tickets where id = ?").get(ticket) as Pick<Row, "id" | "event_uid" | "cents" | "status"> | undefined;
+    if (!row) throw refused("That ticket wasn’t found.", 404, "NOT_FOUND");
+    if (row.status !== "paid" && row.status !== "seated") throw refused("Only a paid ticket can be refunded here.", 409, "CONFLICT");
+    db.prepare("update event_tickets set status = 'refunding', refund_reason = 'admin', tries = 0, next_at = ?, lease_until = null, last_error = null where id = ?").run(now, row.id);
+    logAudit(db, { actor: me.id, kind: "ticket.refund_queued", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, reason: "admin", why } });
+  });
 }
