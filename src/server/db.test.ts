@@ -21,7 +21,7 @@ describe("database", () => {
 
   it("migrates a fresh database to the newest user_version, with foreign keys on", () => {
     const db = openDb(":memory:");
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(41);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(42);
     expect(one<{ foreign_keys: number }>(db, "pragma foreign_keys").foreign_keys).toBe(1);
     expect(one<{ busy_timeout?: number; timeout?: number }>(db, "pragma busy_timeout")).toEqual({ timeout: 5000 });
   });
@@ -41,11 +41,11 @@ describe("database", () => {
     const db = openDb(":memory:");
     const dir = mkdtempSync(join(tmpdir(), "twc-mig-"));
     for (const name of readdirSync(MIGRATIONS_DIR)) copyFileSync(join(MIGRATIONS_DIR, name), join(dir, name));
-    writeFileSync(join(dir, "0042_bad.sql"), "create table half (id integer); select * from missing_table;");
-    expect(() => migrate(db, dir)).toThrow(/0042_bad\.sql/);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(41);
+    writeFileSync(join(dir, "0043_bad.sql"), "create table half (id integer); select * from missing_table;");
+    expect(() => migrate(db, dir)).toThrow(/0043_bad\.sql/);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(42);
     expect(one(db, "select name from sqlite_master where name = 'half'")).toBeUndefined();
-    expect(() => migrate(db, dir)).toThrow(/0042/);
+    expect(() => migrate(db, dir)).toThrow(/0043/);
   });
 
   it("0040 rebuilds the outbox for newsletter rows, keeping every row, its topic and the three indexes", () => {
@@ -98,7 +98,7 @@ describe("database", () => {
     insert.run(13, "newsletter", "fe@x.test", "newsletter", "{}", "failed", 6, null, "send-failed", null);
     const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(41);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(42);
     expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before);
     expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
       .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);
