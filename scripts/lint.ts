@@ -1,0 +1,80 @@
+// `bun run lint` (SYE-81): ESLint over the whole repository, type-aware, in one process per group of directories, one
+// after the other, each with HEAP_MB of heap. One process for everything kept about 2 GiB live at its 2 GiB heap and
+// failed with "heap out of memory" as files were added: each file linted makes the type checker keep the types its
+// rules asked about, so one process grows with every file, while a group pays for the program once and for its own
+// files only. The groups together are `.`: the last takes everything the others don't. Each fails on a warning, as
+// the one process did, and when its heap, live after a full collection (V8's --trace-gc), passes BUDGET_MB, so the
+// margin under HEAP_MB is kept in CI long before the deploy gate runs out (src/app/gate-memory.test.ts holds these
+// numbers against the gate's memory). The groups' peak resident sizes are printed beside it.
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export const HEAP_MB = 2048;
+export const BUDGET_MB = 1536;
+export const GROUPS: { name: string; args: string[] }[] = [
+  { name: "src/features/cal", args: ["src/features/cal"] },
+  { name: "src/features/eve", args: ["src/features/eve"] },
+  { name: "src/features/admin and billing", args: ["src/features/admin", "src/features/billing"] },
+  {
+    name: "the rest of src/features",
+    args: ["src/features", ...["cal", "eve", "admin", "billing"].flatMap((dir) => ["--ignore-pattern", `src/features/${dir}/**`])],
+  },
+  { name: "src/app", args: ["src/app"] },
+  { name: "the rest of src", args: ["src", "--ignore-pattern", "src/features/**", "--ignore-pattern", "src/app/**"] },
+  { name: "everything outside src", args: [".", "--ignore-pattern", "src/**"] },
+];
+
+/** Writes the process's peak resident size (kB, as Node reports it on every platform) to LINT_RSS_FILE as it exits. */
+const REPORT_RSS = "data:text/javascript," + encodeURIComponent(
+  'process.on("exit", () => process.getBuiltinModule("node:fs").writeFileSync(process.env.LINT_RSS_FILE, String(process.resourceUsage().maxRSS)));',
+);
+/** One line of --trace-gc for a full collection: "[pid:addr]  1234 ms: Mark-Compact 1500.1 (1600.2) -> 900.3 (1650.4) MB, …". */
+const FULL_GC = /^\[\d+:0x[0-9a-f]+\]\s+\d+ ms: Mark-Compact (?:\(reduce\) )?[\d.]+ \([\d.]+\) -> ([\d.]+) \(/;
+const TRACE = /^\[\d+:0x[0-9a-f]+\]\s+\d+ ms: /;
+
+/** The most heap a full collection left live, in MB, and the output with the collector's lines taken out. */
+export function readTrace(stdout: string): { liveMb: number; output: string } {
+  let liveMb = 0;
+  const output = stdout.split("\n").filter((line) => {
+    const full = FULL_GC.exec(line);
+    if (full) liveMb = Math.max(liveMb, Number(full[1]));
+    return !TRACE.test(line);
+  }).join("\n");
+  return { liveMb: Math.round(liveMb), output };
+}
+
+function main(): number {
+  const dir = mkdtempSync(join(tmpdir(), "twc-lint-"));
+  let failed = false;
+  try {
+    for (const [i, group] of GROUPS.entries()) {
+      const rssFile = join(dir, String(i));
+      const started = Date.now();
+      const run = spawnSync(process.execPath, [
+        `--max-old-space-size=${HEAP_MB}`, "--trace-gc", `--import=${REPORT_RSS}`, "node_modules/eslint/bin/eslint.js", "--max-warnings=0", ...group.args,
+      ], { stdio: ["inherit", "pipe", "inherit"], encoding: "utf8", maxBuffer: 512 * 1024 * 1024, env: { ...process.env, LINT_RSS_FILE: rssFile } });
+      const { liveMb, output } = readTrace(run.stdout ?? "");
+      if (output.trim()) process.stdout.write(output.endsWith("\n") ? output : `${output}\n`);
+      let rssMb: number | string = "?";
+      try {
+        rssMb = Math.round(Number(readFileSync(rssFile, "utf8")) / 1024);
+      } catch {
+        // No report: the process died before exiting normally (out of memory, a signal); its status says so below.
+      }
+      const result = run.status === 0 ? "passed" : `failed (${run.error?.message ?? run.signal ?? `exit ${run.status}`})`;
+      console.log(`lint: ${group.name}: ${result}; heap live at most ${liveMb} MB of its ${BUDGET_MB} MB budget (${HEAP_MB} MB heap), peak resident ${rssMb} MB, ${((Date.now() - started) / 1000).toFixed(1)}s`);
+      if (run.status !== 0) failed = true;
+      else if (liveMb > BUDGET_MB) {
+        console.error(`lint: ${group.name} kept ${liveMb} MB live, over its ${BUDGET_MB} MB budget: split the group in scripts/lint.ts before it runs out of heap.`);
+        failed = true;
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return failed ? 1 : 0;
+}
+
+if (process.argv[1]?.endsWith("scripts/lint.ts")) process.exitCode = main();

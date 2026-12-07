@@ -10,7 +10,7 @@
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "start": "node --env-file-if-exists=.env.local server.mjs",
-    "lint": "node --max-old-space-size=2048 node_modules/eslint/bin/eslint.js --max-warnings=0 .",
+    "lint": "node --experimental-strip-types scripts/lint.ts",
     "test": "vitest run",
     "test:built": "vitest run --config vitest.built.config.ts",
     "test:cal-contract": "vitest run --config vitest.cal-contract.config.ts",
