@@ -155,7 +155,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
   );
 }
 
-function Star({ star }: { star: OwnLexicon["star"] }) {
+export function Star({ star }: { star: OwnLexicon["star"] }) {
   return (
     <div className="grid gap-2">
       <p className="air-lbl">Your profile star · {star.lit} of 5 points</p>
@@ -185,10 +185,12 @@ const blank = (id: PromptId): AnswerValue => {
   }
 };
 
-function PromptField({ id, value, onChange, picked, canPick, onPick }: {
+/** One prompt's field. Without `onPick` (the welcome on /account) it offers no "Show on my card". */
+export function PromptField({ id, value, onChange, picked = false, canPick = false, onPick, idPrefix = "lexicon" }: {
   id: PromptId; value: AnswerValue | undefined; onChange: (v: AnswerValue | undefined) => void;
-  picked: boolean; canPick: boolean; onPick: () => void;
+  picked?: boolean; canPick?: boolean; onPick?: () => void; idPrefix?: string;
 }) {
+  const fid = (key: string) => `${idPrefix}-${key}`;
   const p = PROMPTS[id];
   const v = value ?? blank(id);
   const label = `${p.required ? "★ " : ""}${p.label}`;
@@ -265,7 +267,7 @@ function PromptField({ id, value, onChange, picked, canPick, onPick }: {
         ? <span id={fid(`${id}-label`)} className="air-lbl">{label}</span>
         : <label htmlFor={fid(id)} className="air-lbl">{label}</label>}
       {body}
-      {(answered || picked) && id !== "looking_for" && (
+      {onPick && (answered || picked) && id !== "looking_for" && (
         <label className="flex items-center gap-2 text-xs text-app-muted">
           <input type="checkbox" checked={picked} disabled={!picked && !canPick} onChange={onPick} />
           Show on my card{!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}
