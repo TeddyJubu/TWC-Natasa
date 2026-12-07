@@ -19,6 +19,14 @@ export const adminImportedMembersFn = createServerFn().handler(async () => {
   return serve(m.adminImportedMembers);
 });
 
+/** Remove an imported record nobody has claimed (audit A-28, task M-9b); the page confirms and sends `confirm: true`. */
+export const removeImportedMemberFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; confirm: true }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./remove-import.server")]);
+    return serve((c) => m.removeImportedMember(c, data));
+  });
+
 export const adminNeighborhoodsFn = createServerFn().handler(async () => {
   const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
   return serve(m.adminNeighborhoods);
@@ -41,6 +49,22 @@ export const setMemberStatusFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
     return serve((c) => m.setMemberStatus(c, data));
+  });
+
+/** Remove an application for good (audit A-28, task M-9c); the page confirms and sends `confirm: true`. */
+export const removeApplicationFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; confirm: true }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./remove-application.server")]);
+    return serve((c) => m.removeApplication(c, data));
+  });
+
+/** Remove a member for good (audit A-28, task M-9a); the page confirms and sends `confirm: true`. */
+export const removeMemberFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; confirm: true }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./remove.server")]);
+    return serve((c) => m.removeMember(c, data));
   });
 
 /** "Close as duplicate" on a pending application, and Reopen (`closed: false`). */
@@ -104,6 +128,14 @@ export const adminInboxFn = createServerFn().handler(async () => {
   const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
   return serve(m.adminInbox);
 });
+
+/** Delete an inbox message for good (audit A-28, task M-9d); the page confirms and sends `confirm: true`. */
+export const removeMessageFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; confirm: true }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./remove-message.server")]);
+    return serve((c) => m.removeMessage(c, data));
+  });
 
 export const archiveMessageFn = createServerFn({ method: "POST" })
   .validator(pass<{ id: string }>)

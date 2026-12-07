@@ -6,7 +6,7 @@ import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useQuery, type UseMutationResult } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn, constellationLogoSrcSet, initials, SelectControl } from "@/index";
-import { fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { dangerButton, fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, InlineError, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { Icon } from "@/app/layout/icons";
 import { sectionItem, type AdminSection } from "@/app/layout/shell-nav";
@@ -20,10 +20,11 @@ import {
   type ImportedMember, type InboxMessage, type LoggedAction, type MailState,
 } from "./queries";
 import {
-  LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useCreateNeighborhood, useDeleteNote,
-  useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
+  LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useRemoveMessage, useCreateNeighborhood, useDeleteNote,
+  useDownloadCsv, useEditLoggedAction, useRemoveApplication, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
+import { useRemoveImportedMember } from "./mutations";
 import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
 import { useWaiting } from "./waiting";
@@ -516,6 +517,7 @@ export function InboxPanel({ query = "" }: { query?: string }) {
 
 function InboxRow({ message: m }: { message: InboxMessage }) {
   const archive = useArchiveMessage();
+  const remove = useRemoveMessage();
   const about = m.kind === "contact"
     ? m.topic
     : [`Partnership: ${humanizeKey(m.collaboration_type ?? "other")}`, m.business].filter(Boolean).join(" · ");
@@ -529,17 +531,21 @@ function InboxRow({ message: m }: { message: InboxMessage }) {
       <Disclosure label="Message">
         <p className="border-t border-app-rule px-3.5 py-3.5 text-sm break-words whitespace-pre-line text-ink">{m.message}</p>
       </Disclosure>
-      {m.status === "new" && (
-        <>
-          <MutationError mutation={archive} />
-          <div>
-            <button type="button" className={secondaryButton} aria-label={`Archive the message from ${m.name}`} disabled={archive.isPending}
-              onClick={() => archive.mutate(m.id)}>
-              Archive
-            </button>
-          </div>
-        </>
-      )}
+      <MutationError mutation={archive} />
+      <MutationError mutation={remove} />
+      <div className="flex flex-wrap gap-2">
+        {m.status === "new" && (
+          <button type="button" className={secondaryButton} aria-label={`Archive the message from ${m.name}`} disabled={archive.isPending || remove.isPending}
+            onClick={() => archive.mutate(m.id)}>
+            Archive
+          </button>
+        )}
+        <button type="button" className={dangerButton} aria-label={`Delete the message from ${m.name}`} disabled={archive.isPending || remove.isPending}
+          onClick={() => void askConfirm(`Delete the message from ${m.name} for good? It can’t be restored.`, "Delete message", true)
+            .then((yes) => { if (yes) remove.mutate(m.id); })}>
+          Delete
+        </button>
+      </div>
     </Item>
   );
 }
@@ -658,7 +664,24 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
           )}
         </Decisions>
       )}
+      <RemoveApplication id={app.id} name={app.full_name} claimable={app.status === "approved" && !app.user_id} busy={decisions.pending} />
     </Item>
+  );
+}
+
+/** `busy`: a decision on this card is in flight, so removal waits for it. */
+function RemoveApplication({ id, name, claimable, busy }: { id: string; name: string; claimable: boolean; busy: boolean }) {
+  const remove = useRemoveApplication();
+  const lose = claimable ? " It is approved and not yet claimed, so signing up with its address will no longer let her in." : "";
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <button type="button" className={dangerButton} disabled={busy || remove.isPending} aria-label={`Remove ${name}’s application`}
+        onClick={() => void askConfirm(`Remove ${name}’s application for good? Its answers, notes, logged actions and decision email history are deleted, and a decision email still waiting to be sent is cancelled; her account and membership don’t change.${lose} This can’t be undone.`, "Remove application", true)
+          .then((yes) => { if (yes) remove.mutate(id); })}>
+        Remove application
+      </button>
+      <MutationError mutation={remove} />
+    </div>
   );
 }
 
@@ -781,8 +804,28 @@ function ImportedRow({ member }: { member: ImportedMember }) {
       <td className={cell}>No</td>
       <td className={cn(cell, "twc-index whitespace-nowrap")}>—</td>
       <td className={cn(cell, "break-all")}>{member.email}</td>
-      <td className={cn(cell, meta)}>Approved automatically when they sign up with this email.</td>
+      <td className={cell}>
+        <p className={meta}>Approved automatically when they sign up with this email.</p>
+        <RemoveImported id={member.id} name={member.full_name || "Unnamed member"} />
+      </td>
     </tr>
+  );
+}
+
+/** Removing an imported record nobody has claimed (audit A-28): confirmed, then it and its imported Spotlight answers go. */
+function RemoveImported({ id, name }: { id: string; name: string }) {
+  const remove = useRemoveImportedMember();
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      <div>
+        <button type="button" className={dangerButton} disabled={remove.isPending} aria-label={`Remove ${name}’s imported record`}
+          onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and the Spotlight answers and old-site applications imported with it are deleted, with any notes and logged actions on those applications, so signing up with this email is no longer decided by the import.`, "Remove record", true)
+            .then((yes) => { if (yes) remove.mutate(id); })}>
+          Remove
+        </button>
+      </div>
+      <MutationError mutation={remove} />
+    </div>
   );
 }
 
@@ -874,7 +917,25 @@ function MemberDetails({ member, name, app, actions, reviews }: {
           : "No application linked to this account."}
       </p>
       {answers.length > 0 && <AnswerList entries={answers} />}
+      {!member.admin && <RemoveMember id={member.id} name={name} />}
     </Disclosure>
+  );
+}
+
+/** Removing her for good (audit A-28): confirmed, then everything the club keeps about her goes, as when she deletes her own account. */
+function RemoveMember({ id, name }: { id: string; name: string }) {
+  const remove = useRemoveMember();
+  return (
+    <div className="flex flex-col gap-2 border-t border-app-rule px-3.5 py-3.5">
+      <div>
+        <button type="button" className={dangerButton} disabled={remove.isPending}
+          onClick={() => void askConfirm(`Remove ${name} for good? Her account, profile, applications, notes, messages and form answers are deleted, she is signed out, her upcoming RSVPs become “can’t go” and she is taken off the newsletter. This can’t be undone.`, "Remove member", true)
+            .then((yes) => { if (yes) remove.mutate(id); })}>
+          Remove member
+        </button>
+      </div>
+      <MutationError mutation={remove} />
+    </div>
   );
 }
 

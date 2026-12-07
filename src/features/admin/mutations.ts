@@ -8,11 +8,12 @@ import type { Decision } from "./decision";
 import { postApi } from "@/app/api";
 import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
-  addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
-  editLoggedActionFn, removeLoggedActionFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
+  addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, removeMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
+  editLoggedActionFn, removeApplicationFn, removeLoggedActionFn, removeMemberFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
   setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn,
 } from "./fns";
 import type { LoggedActionKind } from "./format";
+import { removeImportedMemberFn } from "./fns";
 import { adminCountsQuery } from "./queries";
 
 /** `sendDeclineEmail` is the admin's explicit choice in the decline dialog; nothing else sends it. */
@@ -134,10 +135,24 @@ export const setMemberStatusMutation = (qc: QueryClient) => ({
   onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"]]),
 });
 
+// Removing a member takes her from every admin list (her applications, notes, messages and sign-up too), the directory,
+// public cards, intros, the newsfeed (her posts, loves and replies) and the events (her RSVPs). onSettled: a refusal
+// after Cal answered may still have changed her RSVPs.
+export const removeMemberMutation = (qc: QueryClient) => ({
+  mutationFn: (id: string) => removeMemberFn({ data: { id, confirm: true } }),
+  onSettled: () => invalidate(qc, [["admin"], ["directory"], ["public-profiles"], ["intros"], ["feed"], ["events"], ["rsvps"]]),
+});
+
 // Her neighborhood shows on the directory, her public page and in intros.
 export const setMemberNeighborhoodMutation = (qc: QueryClient) => ({
   mutationFn: (data: { id: string; neighborhood: string | null }) => setMemberNeighborhoodFn({ data }),
   onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"], ["profile"]]),
+});
+
+// Removing an imported record takes it, and the Spotlight answers imported under it, off the admin lists.
+export const removeImportedMemberMutation = (qc: QueryClient) => ({
+  mutationFn: (id: string) => removeImportedMemberFn({ data: { id, confirm: true } }),
+  onSuccess: () => invalidate(qc, [["admin", "imported-members"], ["admin", "spotlights"]]),
 });
 
 export const setBookingStatusMutation = (qc: QueryClient) => ({
@@ -164,6 +179,11 @@ export const archiveMessageMutation = (qc: QueryClient) => ({
   onSuccess: () => invalidate(qc, [["admin", "inbox"]]),
 });
 
+export const removeMessageMutation = (qc: QueryClient) => ({
+  mutationFn: (id: string) => removeMessageFn({ data: { id, confirm: true } }),
+  onSuccess: () => invalidate(qc, [["admin", "inbox"]]),
+});
+
 export type NoteInput = { applicationId: string; body: string } | { memberId: string; body: string };
 
 export const addNoteMutation = (qc: QueryClient) => ({
@@ -185,18 +205,28 @@ export async function downloadCsv(kind: "applications" | "members"): Promise<voi
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+// Removing an application takes its notes, logged actions and decision emails with it (invalidate adds the counts).
+export const removeApplicationMutation = (qc: QueryClient) => ({
+  mutationFn: (id: string) => removeApplicationFn({ data: { id, confirm: true } }),
+  onSuccess: () => invalidate(qc, [["admin", "applications"], ["admin", "notes"], ["admin", "logged-actions"], ["admin", "decision-mails"]]),
+});
+
 export const useReviewApplication = () => useMutation(reviewApplicationMutation(useQueryClient()));
+export const useRemoveApplication = () => useMutation(removeApplicationMutation(useQueryClient()));
 export const useSetMemberStatus = () => useMutation(setMemberStatusMutation(useQueryClient()));
 /** "Send it again" for a welcome that did not go: the welcome on its own, to an approved application. */
 export const useResendWelcome = () => {
   const qc = useQueryClient();
   return useMutation({ mutationFn: emailApproval, onSuccess: () => invalidate(qc, [["admin", "decision-mails"]]) });
 };
+export const useRemoveMember = () => useMutation(removeMemberMutation(useQueryClient()));
 export const useSetMemberNeighborhood = () => useMutation(setMemberNeighborhoodMutation(useQueryClient()));
 export const useSetBookingStatus = () => useMutation(setBookingStatusMutation(useQueryClient()));
+export const useRemoveImportedMember = () => useMutation(removeImportedMemberMutation(useQueryClient()));
 export const useCreateNeighborhood = () => useMutation(createNeighborhoodMutation(useQueryClient()));
 export const useUpdateNeighborhood = () => useMutation(updateNeighborhoodMutation(useQueryClient()));
 export const useArchiveMessage = () => useMutation(archiveMessageMutation(useQueryClient()));
+export const useRemoveMessage = () => useMutation(removeMessageMutation(useQueryClient()));
 export const useAddNote = () => useMutation(addNoteMutation(useQueryClient()));
 export const useDeleteNote = () => useMutation(deleteNoteMutation(useQueryClient()));
 export const useDownloadCsv = () => useMutation({ mutationFn: downloadCsv });

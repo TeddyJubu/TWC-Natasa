@@ -404,6 +404,29 @@ describe("/admin", () => {
       expect(fake.calls).toEqual([["archiveMessageFn", { id: "m1" }], ["adminInboxFn"]]);
       await waitFor(() => expect(within(card("Inbox")).getByText("Nothing waiting.")).toBeTruthy());
     });
+
+    it("deletes a message, new or archived, only after the admin confirms (audit A-28, M-9d)", async () => {
+      renderAdmin({ inbox: [msg("m1"), msg("m2", { name: "Ana Ruiz", email: "ana@x.test", status: "archived" })] });
+      chooseValue(within(card("Inbox")).getByLabelText("View"), "archived");
+      fake.results = [null, [msg("m1")]];
+      fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Ana Ruiz" }));
+      await settle();
+      expect(confirm).toHaveBeenLastCalledWith("Delete the message from Ana Ruiz for good? It can’t be restored.");
+      expect(fake.calls).toEqual([["removeMessageFn", { id: "m2", confirm: true }], ["adminInboxFn"]]);
+      await waitFor(() => expect(within(card("Inbox")).getByText("Nothing archived.")).toBeTruthy());
+      fake.reset();
+      chooseValue(within(card("Inbox")).getByLabelText("View"), "new");
+      confirm.mockReturnValueOnce(false);
+      fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Rosa Diaz" }));
+      await settle();
+      expect(confirm).toHaveBeenLastCalledWith("Delete the message from Rosa Diaz for good? It can’t be restored.");
+      expect(fake.calls).toEqual([]);
+      fake.results = [null, []];
+      fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Rosa Diaz" }));
+      await settle();
+      expect(fake.calls).toEqual([["removeMessageFn", { id: "m1", confirm: true }], ["adminInboxFn"]]);
+      await waitFor(() => expect(within(card("Inbox")).getByText("Nothing waiting.")).toBeTruthy());
+    });
   });
 
   describe("search, notes and CSV (CRM-041, CRM-055, CRM-186)", () => {
@@ -446,6 +469,8 @@ describe("/admin", () => {
   });
 
   describe("filters, member detail and neighborhood (CRM-062, CRM-060, CRM-059)", () => {
+    // These draw the long cards whole, CPU-bound: 0.2–0.6 s on a laptop, 2–13 s on a 2 vCPU server running the deploy gate.
+    const LONG_LISTS = 30_000;
     it("long cards show 20 rows, then Show more", () => {
       renderAdmin({ members: Array.from({ length: 25 }, (_, i) => member(`m${i}`, `Member ${i}`)) });
       // Rows are counted with a selector: role queries over the whole admin page take seconds on the VPS's CPU.
@@ -455,7 +480,7 @@ describe("/admin", () => {
       fireEvent.click(within(all).getByText("Show 5 more · 5 not shown"));
       expect(rows()).toBe(25);
       expect(within(all).queryByText(/Show \d+ more/)).toBeNull();
-    });
+    }, LONG_LISTS);
 
     it("status filters compose with the search box", () => {
       renderAdmin({
@@ -474,7 +499,7 @@ describe("/admin", () => {
       chooseValue(within(all).getByLabelText("Neighborhood"), "");
       chooseValue(within(all).getByLabelText("Status"), "approved");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Natasa Admin", "Rosa Diaz"]);
-    });
+    }, LONG_LISTS);
 
     it("a constellation filter counts each one's applications and members, by the area applied for, else the neighborhood", () => {
       renderAdmin({
@@ -500,7 +525,7 @@ describe("/admin", () => {
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Ida Moss"]);
       chooseValue(within(all).getByLabelText("Constellation"), "downtown");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Di Vane"]);
-    });
+    }, LONG_LISTS);
 
     it("show the account's address, the application's beside it when it differs, and find her by either (A-27)", () => {
       renderAdmin({ members: [...members, member("u3", "June Park", { email: "june@x.test", applicationEmail: "june.old@x.test" })] });
@@ -522,9 +547,32 @@ describe("/admin", () => {
       const row = within(all).getByRole("rowheader", { name: "Nell Ames" }).closest("tr")!;
       expect(within(row).getByText("Not signed up yet")).toBeTruthy();
       expect(within(row).getByText("nell@x.test")).toBeTruthy();
-      expect(within(row).queryByRole("button")).toBeNull();
+      expect(within(row).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Remove Nell Ames’s imported record"]);
       chooseValue(within(all).getByLabelText("Status"), "not_signed_up");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Nell Ames"]);
+    });
+
+    it("removes an imported record only once the admin confirms, and says why when it is refused (task M-9b)", async () => {
+      renderAdmin({ "imported-members": [{ id: "m-1", email: "nell@x.test", full_name: "Nell Ames", business: "Bakery", neighborhood: "Ridgewood", member_since: null }] });
+      const row = within(card("All members")).getByRole("rowheader", { name: "Nell Ames" }).closest("tr")!;
+      const button = within(row).getByRole("button", { name: "Remove Nell Ames’s imported record" });
+      confirm.mockReturnValueOnce(false);
+      fireEvent.click(button);
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+      expect(confirm.mock.calls[0][0]).toMatch(/^Remove Nell Ames’s imported record for good\?/);
+      expect(fake.calls.some((c) => c[0] === "removeImportedMemberFn")).toBe(false);
+
+      fake.results = [new Error("This record belongs to an account now (she has signed up), so it isn’t removed here. Nothing was changed.")];
+      fireEvent.click(button);
+      await waitFor(() => expect(fake.calls.filter((c) => c[0] === "removeImportedMemberFn")).toEqual([["removeImportedMemberFn", { id: "m-1", confirm: true }]]));
+      expect((await within(row).findByRole("alert")).textContent).toMatch(/belongs to an account now/);
+
+      // Once it goes through, the lists are read again and the row is gone.
+      fake.results = [null, []];
+      fireEvent.click(button);
+      await waitFor(() => expect(within(card("All members")).queryByRole("rowheader", { name: "Nell Ames" })).toBeNull());
+      expect(fake.calls.filter((c) => c[0] === "removeImportedMemberFn")).toHaveLength(2);
+      expect(fake.calls.at(-1)?.[0]).not.toBe("removeImportedMemberFn");
     });
 
     it("a member's Details show her newest application with its origin, and save a corrected neighborhood", async () => {
@@ -969,9 +1017,8 @@ describe("/admin", () => {
   it("bookings: when member names fail, shows an inline error with Retry instead of Unknown member", async () => {
     fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
     renderAdmin({ bookings: [booking], members: FETCH });
-    await settle();
-    const bookings = card("Headshot bookings");
-    const alert = within(bookings).getByRole("alert");
+    // The read and its retry both fail before the alert shows: wait for it, not a fixed pause (a slower host misses 20 ms).
+    const alert = await within(card("Headshot bookings")).findByRole("alert", {}, { timeout: 4000 });
     expect(alert.textContent).toMatch(/member names/i);
     expect(screen.queryByText(/unknown member/i)).toBeNull();
     fake.results = [members];

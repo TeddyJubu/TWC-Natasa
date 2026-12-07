@@ -880,6 +880,14 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(log("heartbeat")).toBe("");
   });
 
+  it("never lets a command's own exit 3 pass for REPORTED when the email did not go out (audit O-10)", () => {
+    const go = deploy({ bun: '[ "$2" = test ] && exit 3; exit 0' });
+    fake("alert", "exit 1");
+    const r = go();
+    expect(r.status, r.out).toBe(1);
+    expect(log("heartbeat")).toBe("");
+  });
+
   it("counts a failure that exits 128 on its own, as git does, as reported, and one stopped by a signal as not (audit O-10)", () => {
     const r = deploy({ git: `[ "$1 $2" = "clone -q" ] && exit 128\n${GIT}` })();
     expect(r.status, r.out).toBe(REPORTED);

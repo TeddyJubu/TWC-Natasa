@@ -235,7 +235,16 @@ describe("scripts/seed-demo.ts", () => {
     expect(reseeded.status, reseeded.stderr).toBe(0);
     expect(reseeded.stdout).toContain("with this password (shown once): ");
 
-    expect(run("--remove").status).toBe(0);
+    // Launch day (docs/LAUNCH.md): the dry run prints the count it would remove and removes nothing.
+    const plan = run("--remove", "--dry-run");
+    expect(plan.status, plan.stderr).toBe(0);
+    expect(plan.stdout).toMatch(/demo rows: .*users 100/);
+    expect(plan.stdout).toContain("DRY RUN: would remove the demo rows above");
+    expect(run("--check").status).toBe(1);
+
+    const removed = run("--remove");
+    expect(removed.status).toBe(0);
+    expect(removed.stdout).toMatch(/removed: .*users 100/);
     expect(run("--check").status).toBe(0);
   }, 60_000);
 

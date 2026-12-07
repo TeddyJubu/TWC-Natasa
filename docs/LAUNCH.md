@@ -1,0 +1,190 @@
+# Launch day: lifting the preview
+
+The site has been a private preview behind `SITE_PIN`. Launch is **unsetting `SITE_PIN` and restarting the app**: no
+rebuild. Every page reads the PIN per request (`sitePinOn`, `src/server/config.ts`; `previewOn`,
+`src/app/site-preview.ts`), so the same release that served the preview serves the public site. This runbook is for
+the server, as root, on the VPS. Run the steps in order; each one's check passes before the next. Each has its undo.
+
+Hosts: the app `new.thewomenscollective.club`, the apex `thewomenscollective.club`. Paths: release
+`/opt/twc-natasa-releases/current`, data `/var/lib/twc-natasa/data`, env `/etc/twc-natasa/app.env`, Caddy
+`/opt/nbwc/Caddyfile` (shared with other projects: touch only the TWC blocks), backups `/var/backups/twc-natasa`.
+
+## What changes when the PIN comes off
+
+| PIN-only behaviour | Where | At launch |
+|---|---|---|
+| Every page, `/api`, `/media` and asset needs the PIN cookie; the form pages, sign-in and the members' calendar feed are open | `src/server/site-pin.ts`, `src/server/pin-open.ts` | `pinGate` does nothing without `SITE_PIN`; the code stays. |
+| The form pages and sign-in show only the name in the header, and the footer's links load from the server | `AppNav bare`, `AppFooter bare`, `StatusPage` (`src/app/layout/`) | Runtime: full nav and router links once `SITE_PIN` is unset. |
+| After sign-in, `/auth` hands her on to `?next=` with a full page load, so the gate sees that page | `src/routes/auth.tsx` | Runtime: drawn in the browser once `SITE_PIN` is unset. |
+| `/calendar.ics` is `private, max-age=300` (only the browser that entered the PIN keeps it) | `src/features/calendar-feed/calendar-feed.server.ts` | Runtime: `public, max-age=300`. |
+| Event covers are `private, max-age=3600` | `src/server/covers.ts` | Runtime: `public, max-age=60` for a listed event. |
+| A production start refuses while demo members exist and `SITE_PIN` is unset | `checkDemoBeforeLaunch`, `src/server/demo-seed.ts` | Step 2 removes them, so the restart in step 4 starts. |
+| `X-Robots-Tag: noindex, nofollow` and doubled security headers on the app host; `X-Robots-Tag` on the apex | Caddy (`/opt/nbwc/Caddyfile`; the app block is tracked in `deploy/caddy/new.thewomenscollective.club.caddy`, the apex block is not) | Step 3: merge "launch day: drop the PIN-era Caddy headers" (TeddyJubu/TWC-Natasa#145), install its block, delete the apex line by hand. |
+| The 404 and error pages' links load from the server | `src/app/layout/StatusPages.tsx` | Kept: a full load there is harmless. |
+
+Not tied to the PIN, so unchanged at launch: `robots.txt`, `llms.txt` and `llms-full.txt` (`src/server/site-text/`,
+already the public texts), `sitemap.xml`, custom forms' `noindex` (`/f/<slug>`, until the CRM's "listed" switch),
+`X-Robots-Tag: noindex` on signed-in pages, `/review`, `/spotlight` and the calendar feeds.
+
+## Before step 1 (all must be true)
+
+- [ ] **The launch-prep pull request (TeddyJubu/TWC-Natasa#144, which brought this file) is merged and deployed** while the
+      PIN is still on, ahead of launch for soak time once the owner agrees (with `SITE_PIN` set it changes nothing on the
+      server): `readlink /opt/twc-natasa-releases/current` is its merge commit or later, and `curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/healthz` gives `200`.
+- [ ] **Legal pages live**: `/privacy`, `/terms`, `/code-of-conduct` written, reviewed, re-linked (`docs/LEGAL-PAGES-REQUIRED.md`).
+      Check, with the PIN cookie: each gives `200` and the footer links all three.
+- [ ] **Edge injection closed** (README "Hosting and deploy", GAP-1): Cloudflare password, 2FA and API tokens rotated,
+      members and audit log reviewed, the `cf-w-416feb67` script deleted, no Snippets, Zaraz, Apps or rules rewriting
+      HTML, Rocket Loader and Email Obfuscation off. Check: `curl -s https://new.thewomenscollective.club/ | grep -ci betaflight` and the same for the apex give `0`.
+- [ ] **Backups and alerts** (README "Backup", "Alerts"): last night's `journalctl -u twc-natasa-backup --since yesterday` ends with `off-site copy: … is up to date`;
+      `twc-natasa-alert "Test alert" "Testing the TWC alert email."` reaches the admins.
+- [ ] **Restore drill passed on** `____-__-__` (within the last 7 days): `twc-natasa-restore-drill` printed `PASS restore drill`.
+- [x] **Uptime monitors** (Better Stack): 5355504 on `https://new.thewomenscollective.club/healthz`, and 5366539 on
+      `https://new.thewomenscollective.club/status/mail` (keyword `ok`; it answers 503 `stuck` when mail is stuck).
+- [ ] **Caddy matches the repository**: `systemctl start twc-natasa-drift.service` reports no `differs` line for the TWC blocks.
+- [ ] **The smoke check passes behind the PIN**: `bash -c 'read -rsp "PIN: " SMOKE_PIN && export SMOKE_PIN && exec bun scripts/smoke-cutover.ts'` (type the PIN at the silent prompt, so it stays out of the shell history and the process list, and it goes when that shell ends).
+- [ ] **Owner decided** whether the apex `/` keeps the coming-soon page (if it does, its links go straight to the `new.*` paths).
+
+## 1. Back up everything the launch touches
+
+```sh
+TS=$(date -u +%Y%m%dT%H%M%SZ)
+sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-launch-$TS.db'"
+sqlite3 /var/backups/twc-natasa/pre-launch-$TS.db 'pragma quick_check'      # ok
+cp -p /etc/twc-natasa/app.env /etc/twc-natasa/app.env.before-launch-$TS
+cp -p /opt/nbwc/Caddyfile /opt/nbwc/Caddyfile.before-launch-$TS
+tar -czf /var/backups/twc-natasa/pre-launch-uploads-$TS.tgz -C /var/lib/twc-natasa/data uploads   # step 2 deletes the demo members' upload folders
+echo $TS                                                                    # keep it for the undos below
+```
+
+**Check:** `quick_check` prints `ok`, and `ls -l /var/backups/twc-natasa/pre-launch-$TS.db /var/backups/twc-natasa/pre-launch-uploads-$TS.tgz /etc/twc-natasa/app.env.before-launch-$TS /opt/nbwc/Caddyfile.before-launch-$TS` lists all four, and `tar -tzf /var/backups/twc-natasa/pre-launch-uploads-$TS.tgz | head` lists `uploads/avatars/…` and `uploads/feed/…`.
+**Undo:** nothing to undo; these are the copies the later undos use.
+
+## 2. Remove the demo members
+
+They share one known password: with the PIN gone anyone could sign in as one and read the members-only directory.
+
+```sh
+cd /opt/twc-natasa-releases/current
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/seed-demo.ts --remove --dry-run   # the count, nothing removed
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/seed-demo.ts --remove --confirm
+sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/seed-demo.ts --check              # exit 0
+```
+
+The dry run prints `demo rows: users 100, …` and `DRY RUN: would remove the demo rows above`. The removal deletes every
+`@demo.twc.invalid` account with its applications, posts, loves, replies, sessions and upload folders, and rewinds the
+catalogue numbers if no real member was numbered after them (README "Demo data"; tested in `src/server/demo-seed.test.ts`).
+
+**Check:** `--check` exits `0`, and
+`sqlite3 /var/lib/twc-natasa/data/twc.db "select count(*) from \"user\" where email like '%@demo.twc.invalid'"` prints `0`.
+**Undo:** never copy the snapshot over the live database: `/join` and the other forms stay open behind the PIN, so it would drop every real application, message and sign-up since step 1. Demo members are only needed behind the PIN; if you go back behind it and want them again, seed them anew as README "Demo data" says (`scripts/seed-demo.ts --confirm`, which refuses while any demo row is left). The snapshot is for undoing a removal that went wrong: read what you need from it with `sqlite3`, row by row. A folder removed by mistake comes back from the uploads archive alone: `tar -xzf /var/backups/twc-natasa/pre-launch-uploads-$TS.tgz -C /var/lib/twc-natasa/data uploads/<bucket>/<id>`, then `chown -R www-data: /var/lib/twc-natasa/data/uploads/<bucket>/<id>`.
+
+## 3. Caddy: the app host's headers, and the apex's noindex
+
+Do this right before step 4: until the PIN comes off, the PIN page already says `noindex` itself. The app block's change
+is its own pull request, "launch day: drop the PIN-era Caddy headers" (TeddyJubu/TWC-Natasa#145), merged only now: the
+nightly drift check compares the server's block with main, so merged earlier it would report the block as differing
+every night. It drops the block's `header { … }`: `X-Robots-Tag "noindex, nofollow"` goes, and the app's own tested
+`X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` are no longer doubled. The apex block is not in the
+repository and the drift check does not read it, so its line is deleted by hand.
+
+**3a. Merge the pull request and wait for the deploy.** Merge TeddyJubu/TWC-Natasa#145, then wait for
+`twc-natasa-deploy.timer` to deploy it (or start `twc-natasa-deploy.service`).
+*Check:* `grep -c X-Robots-Tag /opt/twc-natasa/deploy/caddy/new.thewomenscollective.club.caddy` prints `0`, and
+`curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/healthz` gives `200`.
+*Undo:* revert the pull request on GitHub; the next deploy brings the `header { … }` block back into the checkout.
+
+**3b. Install the block, with an undo copy.**
+
+```sh
+cp -p /opt/nbwc/Caddyfile /opt/nbwc/Caddyfile.before-launch-caddy-$TS
+```
+
+In `/opt/nbwc/Caddyfile`, replace the `new.thewomenscollective.club { … }` block with
+`/opt/twc-natasa/deploy/caddy/new.thewomenscollective.club.caddy` (only that block; the file is shared with other
+projects), and in the `thewomenscollective.club` block delete the `X-Robots-Tag` line, so the coming-soon page and the
+redirects stop carrying `noindex`.
+*Check:* `diff /opt/nbwc/Caddyfile.before-launch-caddy-$TS /opt/nbwc/Caddyfile` shows only the app block's `header { … }`
+lines and its comment, and the apex's `X-Robots-Tag` line.
+*Undo:* `cp -p /opt/nbwc/Caddyfile.before-launch-caddy-$TS /opt/nbwc/Caddyfile`.
+
+**3c. Validate.** `caddy validate --config /opt/nbwc/Caddyfile`.
+*Check:* it ends `Valid configuration`. *Undo:* if not, 3b's undo; Caddy is still running the old file.
+
+**3d. Reload Caddy** as for any block change (README "Hosting and deploy").
+*Check:* `curl -sI https://new.thewomenscollective.club/healthz | grep -ci x-robots-tag` and
+`curl -sI https://thewomenscollective.club/ | grep -ci x-robots-tag` both print `0`, and
+`curl -sI https://new.thewomenscollective.club/healthz | grep -ci '^permissions-policy'` prints `1`.
+*Undo:* 3b's undo, validate, reload.
+
+**3e. Run the drift check.** `systemctl start twc-natasa-drift.service`, then `journalctl -u twc-natasa-drift -n 20`.
+*Check:* no `differs` line (for the app block or anything else). *Undo:* nothing to undo; a `differs` line for the app
+block means 3b pasted something else, so paste it again and repeat 3c to 3e.
+
+## 4. Lift the PIN
+
+```sh
+sed -i '/^SITE_PIN/d' /etc/twc-natasa/app.env
+grep -c '^SITE_PIN' /etc/twc-natasa/app.env      # 0
+systemctl restart twc-natasa
+systemctl is-active twc-natasa                   # active
+```
+
+A restart that fails with `Demo members are still in the database` means step 2 didn't happen: run it, then restart.
+
+**Check:**
+- `curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/` gives `200` with no cookie, and the body has no PIN form: `curl -s https://new.thewomenscollective.club/ | grep -c '/__pin'` prints `0`.
+- `curl -sI https://new.thewomenscollective.club/` has one each of `content-security-policy`, `permissions-policy`, `referrer-policy`, `x-content-type-options`, `strict-transport-security: max-age=31536000`, and no `x-robots-tag`; the same for `/about`.
+- The form pages now carry the site's nav: `curl -s https://new.thewomenscollective.club/join | grep -c 'aria-label="Main"'` prints `1` (it printed `0` behind the PIN).
+- `curl -sI https://new.thewomenscollective.club/calendar.ics | grep -i cache-control` says `public, max-age=300`.
+- `curl -sI 'https://new.thewomenscollective.club/review?t=x'` (and `/spotlight?t=x`) gives `cache-control: private, no-store` and `x-robots-tag: noindex`; `/members` redirects to `/directory` with `x-robots-tag: noindex`.
+- A hashed asset from the page (`curl -sI https://new.thewomenscollective.club/assets/<name>.js`) has `cache-control: public, max-age=31536000, immutable`.
+- `bun scripts/smoke-cutover.ts --launch` passes (it also fails on any `X-Robots-Tag` on the two home pages).
+- In a private window: sign in from `/auth?next=/events`; she lands on `/events` without a full page reload, and the header is the full nav.
+
+**Undo (back behind the PIN):** `cp -p /etc/twc-natasa/app.env.before-launch-$TS /etc/twc-natasa/app.env`, `systemctl restart twc-natasa`; then step 3's undo. `curl -s https://new.thewomenscollective.club/ | grep -c '/__pin'` prints `1` again.
+
+## 5. Search engines
+
+```sh
+curl -s https://new.thewomenscollective.club/robots.txt | grep -E '^(Allow|Sitemap):'   # Allow: /  and  Sitemap: https://new.thewomenscollective.club/sitemap.xml
+curl -s https://new.thewomenscollective.club/sitemap.xml | grep -c '<loc>'              # the public pages
+curl -s https://new.thewomenscollective.club/sitemap.xml | grep -c -- '-demo-'          # 0
+```
+
+Then, by hand: in Google Search Console add the domain property `thewomenscollective.club` (a DNS TXT record in
+Cloudflare), submit `https://new.thewomenscollective.club/sitemap.xml` and request indexing of `/` (and a recrawl, after
+the edge injection). In Bing Webmaster Tools import the site from Search Console and submit the same sitemap.
+
+**Check:** both consoles show the sitemap as read, with no error. **Undo:** remove the sitemap in each console; after
+going back behind the PIN, use Search Console's Removals for the site until it is public again.
+
+## 6. The first hour
+
+Watch, every 10–15 minutes:
+- `journalctl -u twc-natasa --since '-15 min' | grep -iE 'error|failed|refus'`: nothing new beyond the usual.
+- `curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/healthz` and `/status/mail` give `200`; the uptime monitors stay Up.
+- The outbox drains: `sqlite3 /var/lib/twc-natasa/data/twc.db "select status, count(*) from outbox group by status"` shows no growing `pending` and no new `failed` or `capped`.
+- 5xx at the edge: Cloudflare → Analytics → Traffic, status codes, for `new.*`; Caddy's log for the app block if one is configured.
+- Sign-ups and applications arrive: `sqlite3 /var/lib/twc-natasa/data/twc.db "select count(*) from \"user\" where createdAt > strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')"` and the admin Inbox and Applications.
+- Rate limits: a burst of `429` in Cloudflare's analytics from one country or ASN is a bot; add a WAF rule rather than loosening the app's limits.
+
+Roll back (step 4's undo) on any of: `/healthz` down for more than 2 minutes, `/status/mail` `stuck`, a member's data
+showing to a visitor, or a page that fails for everyone.
+
+## 7. Thirty days later: delete the launch data copies
+
+Step 1's database snapshot and uploads archive hold member data, and the nightly backup's 30-day cleanup matches
+neither name. Once the launch has held for 30 days, delete those two, and only copies older than 30 days, so a newer
+set from a relaunch stays; a member who deleted her account since is then kept no longer than the nightly backups keep
+her:
+
+```sh
+find /var/backups/twc-natasa -maxdepth 1 \( -name 'pre-launch-*.db' -o -name 'pre-launch-uploads-*.tgz' \) -mtime +29 -print -delete   # +29: 30 whole days or more
+```
+
+Keep `app.env.before-launch-*` and `Caddyfile.before-launch-*`/`Caddyfile.before-launch-caddy-*`: they hold no member
+data, the nightly backups don't contain them, and they are what step 3's and step 4's undos restore.
+
+**Check:** it printed the step-1 files by name, and `ls -l /var/backups/twc-natasa/pre-launch-*` lists none from the launch's `$TS` (only a newer set from a relaunch, if any).
+**Undo:** none. The snapshot and archive are only needed for step 2's undo, and after 30 days the nightly backups (`nightly-*.db`, `uploads-*.tgz`, kept 30 days) are the restore point.

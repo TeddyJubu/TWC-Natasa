@@ -50,7 +50,11 @@ readonly REPORTED=3
 reported= stopped=
 finish() {
   local status=$1
-  (( status != 0 )) && [[ -n $reported && -z $stopped ]] && status=$REPORTED
+  if (( status != 0 )) && [[ -n $reported && -z $stopped ]]; then
+    status=$REPORTED
+  elif (( status == REPORTED )); then
+    status=1
+  fi
   if (( status == 0 || status == REPORTED )); then "$HEARTBEAT" deploy || true; fi
   exit "$status"
 }
