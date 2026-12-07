@@ -1,4 +1,4 @@
-import { extractBearerToken, verifyJwtHmac, type AuthFn } from "eve/channels/auth";
+import { extractBearerToken, localDev, verifyJwtHmac, type AuthFn } from "eve/channels/auth";
 import { eveChannel } from "eve/channels/eve";
 
 // Only the app can reach Eve: it signs a five-minute token for the admin it has just checked. That admin's id (`sub`)
@@ -19,4 +19,12 @@ function appAdmin(): AuthFn<Request> {
   };
 }
 
-export default eveChannel({ auth: appAdmin() });
+// `eve eval` (eve/evals) runs on `eve dev`, whose loopback caller localDev() admits and nothing else does: `eve start`
+// sets no dev flag, so in production every request still needs the app's token. Only that caller may stub tools.
+const evalRunner = localDev();
+export default eveChannel({
+  auth: [appAdmin(), async (request) => {
+    const caller = await evalRunner(request);
+    return caller ? { ...caller, allowToolStubs: true } : null;
+  }],
+});

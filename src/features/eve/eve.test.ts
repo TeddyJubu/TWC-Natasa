@@ -4,6 +4,9 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { isPinOpen } from "@/server/pin-open";
 import { saveAdminForm } from "@/features/forms/forms.server";
+import { setStarOfTheMonth } from "@/features/badges/badges.server";
+import { clubMonth } from "@/features/badges/rules";
+import { mondayOf } from "@/features/weekly/weekly";
 import { EVE_OPERATIONS } from "./catalog.server";
 import { CARD_CHANGED, countMessage, decideProposal, eveCatalog, listProposals, propose, proxyEve, redact, resetSessionSweep, shapeRead, signEveToken, SESSION_AUDIENCE, sweepOldSessions, TOOL_AUDIENCE, toolRequest, uncountMessage, verifyEveToken } from "./eve.server";
 import { isSitePath, safeCssColor, safeCssKey, safeHref, safeImage } from "./genui/safe";
@@ -278,6 +281,69 @@ describe("Eve changes an existing event or form only as a patch on a version", (
     const proposal = (await propose(as(ADMIN), "save_form", { name: "Coffee chat", slug: "coffee-chat", open: false, questions: [{ key: "name", type: "short", label: "Your name", required: true }, { key: "email", type: "email", label: "Email", required: true }] })).proposalId;
     expect(await confirm(proposal)).toMatchObject({ ok: true, label: "Create a custom form" });
     expect(db.prepare("select name, open, version from custom_forms where slug = 'coffee-chat'").get()).toEqual({ name: "Coffee chat", open: 0, version: 1 });
+  });
+});
+
+// SYE-82: what merged on 2026-12-07 (tiers and plans, standing, the Lexicon, the weekly question, the Guestbook, the
+// market, articles, badges and Stars of the Month, Admin activity's audit rows), each answered from the app's own read.
+describe("Eve's reads of the club's newer records", () => {
+  const NEW_READS = ["get_plans", "get_member_standing", "get_member_profile", "get_member_guestbook", "get_member_market", "list_member_articles", "get_article",
+    "get_member_badges", "get_badge_rules", "list_stars_of_the_month", "list_weekly_questions", "list_admin_activity"];
+  const run = async (name: string, input: unknown = {}) => EVE_OPERATIONS[name].run(as(ADMIN), input);
+
+  it("are reads, refused to anyone but an admin both on the service route and in the operation itself", async () => {
+    const member = signEveToken(MEMBER, TOOL_AUDIENCE, SECRET);
+    for (const name of NEW_READS) {
+      expect(EVE_OPERATIONS[name]?.kind, name).toBe("read");
+      expect((await tool(member, { action: "read", operation: name, input: { id: MEMBER, slug: "x" } })).status, name).toBe(403);
+      await expect(Promise.resolve().then(() => EVE_OPERATIONS[name].run(as(MEMBER), { id: MEMBER, slug: "x" })), name).rejects.toMatchObject({ status: 403 });
+      await expect(Promise.resolve().then(() => EVE_OPERATIONS[name].run(as(null), { id: MEMBER, slug: "x" })), name).rejects.toMatchObject({ status: 401 });
+    }
+  });
+
+  it("answers plans and a member's standing from plans.ts and her stored tier", async () => {
+    expect(await run("get_plans")).toMatchObject({ paidFrom: "1 January 2027", limits: { articlesPerMonth: { guest: 0, member: 1, business: 3 } }, benefitsOfTier: { nonprofit: "business" } });
+    db.prepare("update profiles set tier = 'nonprofit', founding_cohort = 'registered_2026' where id = ?").run(MEMBER);
+    const standing = await run("get_member_standing", { id: MEMBER }) as { standing: Record<string, unknown>; entitlements: Record<string, unknown>; articlesThisMonth: Record<string, unknown> };
+    expect(standing.standing).toMatchObject({ tier: "nonprofit", tierSource: "admin", cohort: "registered_2026", nonprofitVerifiedAt: null });
+    expect(standing.entitlements).toMatchObject({ standing: "member", tier: "nonprofit", benefits: "business", limits: { articlesPerMonth: 3 }, features: { marketOffers: { allowed: true } } });
+    expect(standing.articlesThisMonth).toMatchObject({ used: 0, limit: 3 });
+    // An admin's own account reads as the member she is, never as unlimited: her entitlements and her article allowance.
+    expect((await run("get_member_standing", { id: ADMIN }) as { entitlements: { standing: string } }).entitlements.standing).toBe("none");
+    db.prepare("update profiles set status = 'approved', tier = 'member' where id = ?").run(ADMIN);
+    expect(await run("get_member_standing", { id: ADMIN })).toMatchObject({ entitlements: { standing: "member", limits: { articlesPerMonth: 1 } }, articlesThisMonth: { limit: 1 } });
+    // /membership's published perks are in the answer, word for word.
+    expect(JSON.stringify(await run("get_plans"))).toContain("15% off Collective Services");
+    await expect(run("get_member_standing", { id: "nobody" })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("answers badges, Stars of the Month and the weekly question from what is stored, and Activity with its audit rows", async () => {
+    db.prepare("update profiles set founding = 1, catalogue_number = 7 where id = ?").run(MEMBER);
+    const month = clubMonth();
+    setStarOfTheMonth(as(ADMIN), { month, id: MEMBER });
+    expect(await run("get_member_badges", { id: MEMBER })).toEqual({ id: MEMBER, badges: ["founding", "star_of_the_month"], introductionsMade: 0, publishedArticles: 0, starMonths: [month] });
+    expect(await run("list_stars_of_the_month")).toEqual([{ month, id: MEMBER, name: "Rosa Member", catalogueNumber: 7 }]);
+    expect(await run("get_badge_rules")).toMatchObject({ connectorIntroductions: 5, storytellerArticles: 6, notShownYet: { host: expect.any(String) } });
+    db.prepare("insert into weekly_questions (week, question) values (?, 'What are you reading?')").run(mondayOf());
+    expect(await run("list_weekly_questions")).toMatchObject({ weeks: [{ question: "What are you reading?", answers: 0, current: true }] });
+    const activity = await run("list_admin_activity", {}) as { entries: { text: string }[] };
+    expect(activity.entries).toHaveLength(1);
+    expect(activity.entries[0].text).toMatch(/Star of the Month/);
+  });
+
+  it("reads a member's page and its tabs as an admin sees them on the site, and says when one isn't shown", async () => {
+    db.prepare("update profiles set catalogue_number = null where id = ?").run(MEMBER);
+    await expect(run("get_member_profile", { id: MEMBER })).rejects.toMatchObject({ status: 409 });
+    // Unlisted: her page is shown to nobody else, admins included, so Eve says so rather than reading around it.
+    db.prepare("update profiles set catalogue_number = 7, directory_visible = 0 where id = ?").run(MEMBER);
+    expect(await run("get_member_profile", { id: MEMBER })).toEqual({ shown: false });
+    db.prepare("update profiles set catalogue_number = 7, directory_visible = 1, tier = 'member' where id = ?").run(MEMBER);
+    expect(await run("get_member_profile", { id: MEMBER })).toMatchObject({ card: expect.any(Object), own: false });
+    expect(await run("get_member_market", { id: MEMBER })).toEqual({ shown: false });
+    expect(await run("list_member_articles", { id: MEMBER })).toEqual([]);
+    db.prepare("update profiles set directory_visible = 0 where id = ?").run(MEMBER);
+    expect(await run("list_member_articles", { id: MEMBER })).toEqual({ shown: false });
+    expect(await run("get_article", { slug: "no-such-article" })).toEqual({ shown: false });
   });
 });
 
