@@ -56,3 +56,9 @@ export function trustedOrigins(env: Env = process.env): string[] {
  * who is not an approved member or admin). Read at each call, so a test or a restart flips it.
  */
 export const lexiconEveryoneOn = (env: Env = process.env) => env.LEXICON_EVERYONE === "on";
+
+/**
+ * The Monday email for the weekly question (src/features/weekly/weekly-email.server.ts): off unless WEEKLY_EMAIL is
+ * "on". Read at each sweep, so a restart flips it.
+ */
+export const weeklyEmailOn = (env: Env = process.env) => env.WEEKLY_EMAIL === "on";
