@@ -64,6 +64,10 @@ describe("adminActivity", () => {
     const row = db.prepare("insert into outbox (kind, recipient, subject, body, status, created_at, updated_at, next_at) values ('newsletter', 'a@x.test', 'Hi', 'Hi', 'failed', ?, ?, ?)").run(at, at, at);
     audit("2026-11-04T10:00:00.000Z", { actor: null, kind: "outbox.failed", subject: { type: "outbox", id: String(row.lastInsertRowid) }, detail: { attempts: 5, code: "http-500" } });
     expect(lines("newsletter")).toEqual([`${SYSTEM_ACTOR} gave up sending a newsletter sign-up (http-500)`]);
+    db.prepare("delete from outbox where id = ?").run(row.lastInsertRowid);
+    const later = Date.parse("2026-11-05T10:00:00.000Z");
+    db.prepare("insert into outbox (id, kind, recipient, subject, body, status, created_at, updated_at, next_at) values (?, 'unsubscribe', 'b@x.test', 'Hi', 'Hi', 'erase_queued', ?, ?, ?)").run(row.lastInsertRowid, later, later, later);
+    expect(lines("the site")).toEqual([`${SYSTEM_ACTOR} gave up sending a queued email or newsletter change (http-500)`]);
   });
 
   it("names an application by her account's current name once one is linked", () => {

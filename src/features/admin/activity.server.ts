@@ -20,7 +20,10 @@ type Row = {
 };
 
 const MEMBER_NAME = "coalesce(nullif(trim(mp.full_name), ''), nullif(trim(mu.name), ''), 'Unnamed member')";
-/** Both tables as one stream, newest first; an action on an application names her account's current name when it has one. */
+/**
+ * Both tables as one stream, newest first; an action on an application names her account's current name when it has one.
+ * An outbox row counts only if it was made before the audit row, since SQLite can give a deleted row's id to a newer one.
+ */
 const STREAM = `
   select 'a' as src, a.id, a.created_at as at, a.actor_id, a.action as kind, null as subject_type, null as subject_id, a.detail,
     a.application_id,
@@ -31,7 +34,8 @@ const STREAM = `
   left join "user" mu on mu.id = coalesce(a.member_id, app.user_id) left join profiles mp on mp.id = mu.id
   union all
   select 'l', l.id, l.at, l.actor_id, l.kind, l.subject_type, l.subject_id, l.detail, null, null,
-    case when l.subject_type = 'outbox' then (select o.kind from outbox o where o.id = cast(l.subject_id as integer)) end
+    case when l.subject_type = 'outbox' then (select o.kind from outbox o where o.id = cast(l.subject_id as integer)
+      and o.created_at <= cast(round((julianday(l.at) - 2440587.5) * 86400000) as integer)) end
   from audit_log l
   order by at desc, src desc, id desc`;
 
