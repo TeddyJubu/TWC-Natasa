@@ -81,3 +81,12 @@ describe("the sign-in pages' text links (SYE-76)", () => {
     expect(slink).toMatch(/\binline-flex\b/);
   });
 });
+
+describe("the event editor's way back (SYE-80)", () => {
+  it("\"Back to events\" is a 44px target on the new and the edit page", () => {
+    for (const page of ["admin_.events.new.tsx", "admin_.events.$uid.tsx"]) {
+      const src = readFileSync(`${process.cwd()}/src/routes/_authenticated/_admin/${page}`, "utf8");
+      expect(src).toMatch(/className=\{cn\(linkClass, "inline-flex min-h-11 items-center"\)\}>Back to events</);
+    }
+  });
+});
