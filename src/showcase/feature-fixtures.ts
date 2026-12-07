@@ -53,7 +53,7 @@ export const welcomeProfile: Profile = {
   founding: false, ambassador: false, currently: "", created_at: "", updated_at: "",
 };
 export const welcomeLexicon: OwnLexicon = {
-  answers: {}, visibility: { story: "members", business: "everyone", looking: "members", favorites: "members", fun: "members", month: "members" },
+  answers: {}, visibility: { story: "members", business: "everyone", looking: "members", favorites: "members", fun: "members", month: "members", articles: "everyone" },
   cardPrompts: [], currently: "", tier: "member", founding: false, ambassador: false,
   star: { points: { cover: true, story: false, business: false, favorites: false, looking: false }, lit: 1, full: false },
 };

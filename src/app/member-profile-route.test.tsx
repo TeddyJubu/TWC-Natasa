@@ -10,13 +10,13 @@ import { lexMember, lexProfile } from "@/showcase/lexicon-fixtures";
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/directory/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, market: null as unknown, articles: [] as unknown[], badges: {} as Record<string, string[]>, read: { weekly: 0, guestbook: 0, market: 0, articles: 0, badges: 0 } }));
-vi.mock("@/features/badges/fns", async (orig) => ({ ...(await orig<object>()), memberBadgesFn: async () => { side.read.badges++; return side.badges; } }));
-vi.mock("@/features/articles/fns", async (orig) => ({ ...(await orig<object>()), memberArticlesFn: async () => { side.read.articles++; return side.articles; } }));
-vi.mock("@/features/market/fns", async (orig) => ({ ...(await orig<object>()), marketTabFn: async () => { side.read.market++; return side.market; } }));
-vi.mock("@/features/weekly/fns", async (orig) => ({ ...(await orig<object>()), profileWeeklyFn: async () => { side.read.weekly++; return side.weekly; } }));
+vi.mock("@/features/badges/fns", async (orig) => ({ ...(await orig<object>()), memberBadgesFn: async () => { side.read.badges++; await (await import("@/test/fake-fns")).serverAnswer(); return side.badges; } }));
+vi.mock("@/features/articles/fns", async (orig) => ({ ...(await orig<object>()), memberArticlesFn: async () => { side.read.articles++; await (await import("@/test/fake-fns")).serverAnswer(); return side.articles; } }));
+vi.mock("@/features/market/fns", async (orig) => ({ ...(await orig<object>()), marketTabFn: async () => { side.read.market++; await (await import("@/test/fake-fns")).serverAnswer(); return side.market; } }));
+vi.mock("@/features/weekly/fns", async (orig) => ({ ...(await orig<object>()), profileWeeklyFn: async () => { side.read.weekly++; await (await import("@/test/fake-fns")).serverAnswer(); return side.weekly; } }));
 vi.mock("@/features/guestbook/fns", async (orig) => ({
   ...(await orig<object>()),
-  guestbookFn: async () => { side.read.guestbook++; if (side.guestbook instanceof Error) throw side.guestbook; return side.guestbook; },
+  guestbookFn: async () => { side.read.guestbook++; await (await import("@/test/fake-fns")).serverAnswer(); if (side.guestbook instanceof Error) throw side.guestbook; return side.guestbook; },
 }));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
@@ -228,14 +228,21 @@ describe("/members/:slug page", () => {
     expect(await screen.findByText("Tile and light")).toBeTruthy();
   });
 
+  it("leaves Articles and socials out when the server says this reader may not see that tab", async () => {
+    side.market = { name: "Simone", own: false, admin: false, items: [] };
+    fake.results = [[]];
+    show(page({ articles: undefined }));
+    await screen.findByRole("tab", { name: "My market" });
+    expect(screen.queryByRole("tab", { name: "Articles and socials" })).toBeNull();
+  });
+
   it("puts her computed badges on the cover and her neighbors' on their cards, at most 3", async () => {
     const neighbor = { ...lexMember, key: "catalogue-41", catalogueNumber: 41, slug: "lena-cho-41", name: "Lena Cho" };
     side.badges = { [lexProfile.card.key]: ["founding", "connector", "storyteller", "star_of_the_month"], "catalogue-41": [] };
     fake.results = [[]];
     show(page({ neighbors: [neighbor] }));
-    await settled("badges");
     const cover = screen.getByRole("heading", { level: 1 }).closest("section")!;
-    expect(within(cover).getByRole("list", { name: "Badges" }).textContent).toBe("Founding MemberConnectorStoryteller");
+    expect((await within(cover).findByRole("list", { name: "Badges" })).textContent).toBe("Founding MemberConnectorStoryteller");
     expect(within(screen.getByRole("article", { name: "Lena Cho" })).queryByRole("list", { name: "Badges" })).toBeNull();
   });
 

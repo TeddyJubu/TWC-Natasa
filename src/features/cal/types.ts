@@ -34,7 +34,31 @@ export type CalEvent = {
 export const EVENT_ACCESS = ["members", "guests", "ticketed"] as const;
 export type EventAccessKind = (typeof EVENT_ACCESS)[number];
 /** `atDoor`: a ticketed event paid in person at the door (SYE-69), which keeps the member and guest RSVP. */
-export type EventAccess = { kind: EventAccessKind; memberPrice: string | null; guestPrice: string | null; atDoor?: true };
+/**
+ * Who an event is for. On a ticketed event, `memberPrice` and `guestPrice` are the labels shown (#159's free text, or an
+ * amount written as "$30"); `memberCents` and `guestCents` are there when the label is an amount (SYE-79), and
+ * `online` when the admin chose to sell tickets on the site, which excludes `atDoor`.
+ */
+export type EventAccess = {
+  kind: EventAccessKind; memberPrice: string | null; guestPrice: string | null; atDoor?: true;
+  memberCents?: number; guestCents?: number; online?: true;
+};
+
+/** The most a ticket may cost, in cents ($1,000). */
+export const MAX_TICKET_CENTS = 100_000;
+/** The least a card can be charged (Stripe's minimum for USD): a ticket sold online costs at least this. */
+export const MIN_ONLINE_CENTS = 50;
+
+/** An amount typed as 30, 30.00, $30 or $12.50, in cents; null for anything else (a label such as "$15, Zelle"). */
+export function priceCents(text: string): number | null {
+  const m = /^\$?\s*(\d{1,4})(?:\.(\d{2}))?$/.exec(text.trim());
+  if (!m) return null;
+  const cents = Number(m[1]) * 100 + Number(m[2] ?? 0);
+  return cents <= MAX_TICKET_CENTS ? cents : null;
+}
+
+/** Cents as a price reads on the page: $30, or $12.50 when there are cents. */
+export const formatCents = (cents: number) => `$${Math.floor(cents / 100)}${cents % 100 ? `.${String(cents % 100).padStart(2, "0")}` : ""}`;
 export const EVENT_ACCESS_LABEL: Record<EventAccessKind, string> = {
   members: "Included for members of its constellation",
   guests: "Open to guests",
@@ -44,6 +68,8 @@ export const EVENT_ACCESS_LABEL: Record<EventAccessKind, string> = {
 export const ACCESS_TAG: Record<EventAccessKind, string> = { members: "Included for members", guests: "Guests welcome", ticketed: "Ticketed" };
 /** A ticketed event with no way to answer yet: no tickets exist, so nobody RSVPs ("Tickets open soon"). One paid at the door takes answers. */
 export const ticketsSoon = (access: EventAccess | null | undefined) => access?.kind === "ticketed" && !access.atDoor;
+/** Tickets sold on the site (SYE-79): the page carries `online` only while card payments are on. Buying is the RSVP. */
+export const ticketsOnSale = (access: EventAccess | null | undefined) => access?.kind === "ticketed" && !!access.online;
 /** Visitors answer here only when the event is open to guests, is paid at the door, or says nothing about who it is for. */
 export const guestsWelcome = (access: EventAccess | null | undefined) => !access || access.kind === "guests" || (access.kind === "ticketed" && !!access.atDoor);
 // Call providers' hosts: one of these anywhere in the text is a call, even without a path ("meet.google.com, code 1234").
@@ -241,8 +267,22 @@ function checkAccess(raw: unknown): CheckResult<EventAccess | null> {
   if (memberPrice.length > PRICE_MAX) errors.memberPrice = `Please keep the price under ${PRICE_MAX} characters.`;
   if (guestPrice.length > PRICE_MAX) errors.guestPrice = `Please keep the price under ${PRICE_MAX} characters.`;
   if (!memberPrice && !guestPrice) errors.memberPrice = "Add the member price, the guest price or both.";
+  const atDoor = input.atDoor === true, online = input.online === true;
+  const [memberCents, guestCents] = [priceCents(memberPrice), priceCents(guestPrice)];
+  if (atDoor && online) errors.online = "Choose one: tickets sold online, or paid at the door.";
+  if (online) {
+    const amount = "For tickets sold online, write an amount of at least $0.50, such as 30 or 12.50.";
+    if (memberPrice && (memberCents === null || memberCents < MIN_ONLINE_CENTS)) errors.memberPrice = amount;
+    if (guestPrice && (guestCents === null || guestCents < MIN_ONLINE_CENTS)) errors.guestPrice = amount;
+  }
   if (Object.keys(errors).length) return fail(errors);
-  return { ok: true, value: { kind, memberPrice: memberPrice || null, guestPrice: guestPrice || null, ...(input.atDoor === true ? { atDoor: true as const } : {}) } };
+  return { ok: true, value: {
+    kind,
+    memberPrice: memberCents !== null ? formatCents(memberCents) : memberPrice || null,
+    guestPrice: guestCents !== null ? formatCents(guestCents) : guestPrice || null,
+    ...(memberCents !== null ? { memberCents } : {}), ...(guestCents !== null ? { guestCents } : {}),
+    ...(atDoor ? { atDoor: true as const } : {}), ...(online ? { online: true as const } : {}),
+  } };
 }
 
 export type EventInput = {
