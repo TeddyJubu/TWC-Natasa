@@ -74,6 +74,27 @@ describe("LexiconCard front", () => {
     expect(card.querySelector(".lex-fullstar")!.textContent).toBe("Full star");
   });
 
+  it("Nonprofit carries Business benefits: the ribbon and her promotion", () => {
+    const card = cardOf({ ...lexBusiness, tier: "nonprofit" });
+    expect(within(card).getByRole("img", { name: "Business member" })).toBeTruthy();
+    expect(card.querySelector(".lex-promo")).not.toBeNull();
+  });
+
+  it("Guest: the basic card, front only, with no Currently line and Learn more instead of Turn over", () => {
+    const card = cardOf({ ...lexMember, tier: "guest", basic: true, currently: undefined });
+    expect(faces(card).back).toBeNull();
+    expect(within(card).queryByRole("button", { name: /Turn over/ })).toBeNull();
+    expect(within(card).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/amara-singh-12");
+    vi.useFakeTimers();
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
+    fireEvent.pointerEnter(card, { pointerType: "mouse" });
+    act(() => { vi.advanceTimersByTime(500); });
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    expect(card.hasAttribute("data-flipped")).toBe(false);
+    expect(faces(card).front.hasAttribute("inert")).toBe(false);
+  });
+
   it("a promotion is never shown for a tier other than Business, and Member has no ribbon", () => {
     const card = cardOf({ ...lexMember, back: { ...lexMember.back, promotion: "20% off" } });
     expect(within(card).queryByRole("img", { name: "Business member" })).toBeNull();
@@ -93,12 +114,12 @@ describe("LexiconCard front", () => {
 });
 
 describe("LexiconCard back and turning over", () => {
-  it("the back: up to three answers she picked, Looking for, Learn more to her page and Say hi", () => {
+  it("the back: up to three answers she picked under their short card labels, Looking for in one line, Learn more to her page and Say hi", () => {
     const card = cardOf(lexMember);
     const { back } = faces(card);
-    expect([...back.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Where did you grow up?", "Book on your nightstand", "Your favorite neighborhood spot"]);
+    expect([...back.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Grew up in", "Reading", "Favorite spot"]);
     expect(back.querySelector("dd")!.textContent).toBe("Belgrade, Serbia");
-    expect(back.querySelector(".lex-looking")!.textContent).toContain("A shop that wants");
+    expect(back.querySelector(".lex-looking .lex-looking-t")!.textContent).toContain("A shop that wants");
     expect(within(back).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/amara-singh-12");
     expect(within(back).getByRole("link", { name: /Say hi/ }).getAttribute("href")).toBe("/contact");
   });
@@ -217,7 +238,7 @@ describe("LexiconProfile", () => {
     expect(screen.getByText("You both grew up in Serbia and go to Café Grumpy.")).toBeTruthy();
     cleanup();
     page(lexEmptyProfile);
-    expect(screen.getByText("Find out what you share.")).toBeTruthy();
+    expect(screen.getByText("Find out what you share. Book a coffee.")).toBeTruthy();
     cleanup();
     page(lexOwnProfile);
     expect(screen.queryByLabelText("What you share")).toBeNull();
@@ -239,6 +260,7 @@ describe("LexiconProfile", () => {
     const panel = screen.getByRole("tabpanel");
     expect(within(panel).getByRole("button", { name: /You too, and 3 more/ })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: /4 members have it on repeat/ })).toBeTruthy();
+    expect(within(panel).getByText(/No one else yet/).tagName).toBe("P");
     expect(load).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("button", { name: /1 member loves this book/ }));
     expect(await screen.findByRole("link", { name: lexMember.name })).toBeTruthy();

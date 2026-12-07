@@ -7,9 +7,10 @@
 // margin under HEAP_MB is kept in CI long before the deploy gate runs out (src/app/gate-memory.test.ts holds these
 // numbers against the gate's memory). The groups' peak resident sizes are printed beside it.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const HEAP_MB = 2048;
 export const BUDGET_MB = 1536;
@@ -77,4 +78,5 @@ function main(): number {
   return failed ? 1 : 0;
 }
 
-if (process.argv[1]?.endsWith("scripts/lint.ts")) process.exitCode = main();
+// Run as a script (any separator, any link in its path), never when a test imports it.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exitCode = main();

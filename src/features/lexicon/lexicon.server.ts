@@ -11,6 +11,7 @@ import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
 import { may, placedFirst, readsDirectory } from "@/server/entitlements";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
+import { tierHas } from "@/features/membership/plans";
 import { conOf } from "@/features/directory/people";
 import { matchKeys, type MatchKey } from "./normalise";
 import {
@@ -94,6 +95,13 @@ function load(db: DB, rows: Row[]): Map<string, Person> {
     if (!isPromptId(k.prompt) || !p.answers[k.prompt]) continue;
     p.keys.set(k.prompt, [...(p.keys.get(k.prompt) ?? []), { key: k.key, shown: k.shown }]);
   }
+  // An answer saved before its prompt was matched (Motto's Me too) has no stored keys yet: they are worked out here.
+  for (const p of out.values()) {
+    for (const id of Object.keys(p.answers) as PromptId[]) if (!p.keys.has(id)) {
+      const keys = matchKeys(id, p.answers[id]!);
+      if (keys.length) p.keys.set(id, keys);
+    }
+  }
   return out;
 }
 
@@ -117,7 +125,9 @@ export function starOf(p: Pick<Person, "row" | "answers">): ProfileStar {
 const view = (prompt: PromptId, value: AnswerValue): AnswerView =>
   ({ prompt, tab: PROMPTS[prompt].tab, label: PROMPTS[prompt].label, text: answerText(value), value });
 
-const sees = (reader: Reader | null, p: Person, tab: TabId) => canSee(reader, { id: p.row.id, con: p.con }, p.tabs[tab]);
+/** Her stored tier carries the full card and profile (§8); the Guest tier's is the basic card and the cover only, to everyone but herself. */
+const full = (row: Pick<Row, "tier">) => tierHas(row.tier, "fullProfile");
+const sees = (reader: Reader | null, p: Person, tab: TabId) => (full(p.row) || reader?.id === p.row.id) && canSee(reader, { id: p.row.id, con: p.con }, p.tabs[tab]);
 
 function cardPrompts(row: Row): PromptId[] {
   const list = parse(row.card_prompts);
@@ -132,7 +142,7 @@ function cardOf(p: Person, reader: Reader | null): LexiconCard {
     answers: cardPrompts(r).filter((id) => p.answers[id] && sees(reader, p, PROMPTS[id].tab)).map((id) => view(id, p.answers[id]!)),
   };
   if (p.answers.looking_for && sees(reader, p, "looking")) back.lookingFor = answerText(p.answers.looking_for);
-  if (r.tier === "business" && p.answers.promotion && sees(reader, p, "business")) back.promotion = answerText(p.answers.promotion);
+  if (tierHas(r.tier, "goldRibbon") && p.answers.promotion && sees(reader, p, "business")) back.promotion = answerText(p.answers.promotion);
   return {
     key: `catalogue-${n}`,
     catalogueNumber: n,
@@ -141,10 +151,11 @@ function cardOf(p: Person, reader: Reader | null): LexiconCard {
     ...(p.con && { constellation: p.con }),
     ...(image && { image, imageAlt: `Portrait of ${r.full_name}` }),
     ...(r.business_logo_url && { logo: mediaUrl("avatars", r.business_logo_url) }),
-    ...(r.currently.trim() && { currently: r.currently.trim() }),
+    ...(full(r) && r.currently.trim() && { currently: r.currently.trim() }),
     tier: r.tier, founding: r.founding === 1, ambassador: r.ambassador === 1,
     starFull: starOf(p).full,
     back,
+    ...(!full(r) && { basic: true as const }),
   };
 }
 
@@ -243,7 +254,7 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
     ...(socials.length > 0 && { socials }),
     star: starOf(owner),
     tabs,
-    youBoth: own ? null : youBoth(owner, people.get(reader.id), reader),
+    youBoth: own || !full(row) ? null : youBoth(owner, people.get(reader.id), reader),
     neighbors: neighbors.map((p) => cardOf(p, reader)),
   };
 }
@@ -285,7 +296,10 @@ export function lookingForReadable(c: Ctx, owners: { id: string; neighborhood: s
   const set = new Map((c.db.prepare(`select user_id, visibility from lexicon_tabs where tab = 'looking' and user_id in (${ids.map(() => "?").join(", ")})`)
     .all(...ids) as { user_id: string; visibility: Visibility }[]).map((t) => [t.user_id, t.visibility]));
   const fallback = TABS.find((t) => t.id === "looking")!.defaultVisibility;
-  return new Set(owners.filter((o) => canSee(reader, { id: o.id, con: conOfRow(o) }, set.get(o.id) ?? fallback)).map((o) => o.id));
+  // A Guest's page is the cover only (§8), so her Looking for line goes nowhere either.
+  const fullIds = new Set((c.db.prepare(`select id, tier from profiles where id in (${ids.map(() => "?").join(", ")})`).all(...ids) as { id: string; tier: string }[])
+    .filter((r) => tierHas(r.tier, "fullProfile")).map((r) => r.id));
+  return new Set(owners.filter((o) => (fullIds.has(o.id) || o.id === reader.id) && canSee(reader, { id: o.id, con: conOfRow(o) }, set.get(o.id) ?? fallback)).map((o) => o.id));
 }
 
 // ---------- Her own Lexicon ----------
