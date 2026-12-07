@@ -704,6 +704,8 @@ describe("/admin", () => {
       const details = () => within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!;
       const picker = () => within(details()).getByLabelText("Neighborhood for Rosa Diaz");
       expect(picker().textContent).toContain("Astoria");
+      // At 390 the row's column is narrow: the picker wraps Save under it instead of shrinking to 38px.
+      expect(picker().className).toMatch(/\bmin-w-40\b/);
       // Another admin (or the assistant) moves her to Sunnyside; the list is read again.
       act(() => { queryClient.setQueryData(["admin", "members"], [members[0], member("u1", "Rosa Diaz", { email: "rosa@x.test", neighborhood: "Sunnyside" })]); });
       await waitFor(() => expect(picker().textContent).toContain("Sunnyside"));
@@ -1147,13 +1149,14 @@ describe("/admin", () => {
     const row = screen.getByRole("row", { name: /Rosa Diaz/ });
     fake.results = [{ url: "https://new.example/review?t=abc", expires_at: "2026-12-09T15:00:00Z" },
       { u1: { state: "active", created_at: "2026-11-09T15:00:00Z", expires_at: "2026-12-09T15:00:00Z", used_at: null } }];
-    fireEvent.click(within(row).getByRole("button", { name: "Make a review link for Rosa Diaz" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Make review link for Rosa Diaz" }));
     const url = (await within(row).findByRole("textbox", { name: /Shown once/ })) as HTMLInputElement;
     expect(url.value).toBe("https://new.example/review?t=abc");
     expect(url.readOnly).toBe(true);
     expect(fake.calls[0]).toEqual(["mintReviewLinkFn", { member_id: "u1", purpose: "review" }]);
     await waitFor(() => expect(row.textContent).toMatch(/Review link open until/));
     expect(within(row).getByRole("button", { name: "Revoke the review link for Rosa Diaz" })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "New review link for Rosa Diaz" }).textContent).toBe("New review link");
   });
 
   it("members: Revoke closes a live link; pending members get no link control", async () => {
@@ -1172,12 +1175,12 @@ describe("/admin", () => {
     const row = screen.getByRole("row", { name: /Rosa Diaz/ });
     fake.results = [{ url: "https://new.example/spotlight?t=abc", expires_at: "2026-12-09T15:00:00Z" },
       { u1: { state: "active", created_at: "2026-11-09T15:00:00Z", expires_at: "2026-12-09T15:00:00Z", used_at: null } }];
-    fireEvent.click(within(row).getByRole("button", { name: "Make a Spotlight link for Rosa Diaz" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Invite to Spotlight for Rosa Diaz" }));
     const url = (await within(row).findByRole("textbox", { name: /Shown once/ })) as HTMLInputElement;
     expect(url.value).toBe("https://new.example/spotlight?t=abc");
     expect(fake.calls[0]).toEqual(["mintReviewLinkFn", { member_id: "u1", purpose: "spotlight" }]);
     await waitFor(() => expect(row.textContent).toMatch(/Spotlight link open until/));
-    expect(within(row).getByRole("button", { name: "Make a review link for Rosa Diaz" }).textContent).toBe("Make review link");
+    expect(within(row).getByRole("button", { name: "Make review link for Rosa Diaz" }).textContent).toBe("Make review link");
   });
 
   it("Spotlight answers: lists sent and imported answers with the question's words (CRM-037, CRM-097)", () => {
