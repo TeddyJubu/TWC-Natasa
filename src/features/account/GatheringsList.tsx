@@ -115,6 +115,7 @@ function Ticket({ ev, plan, color, ready, busy, onChange, heading: H }: {
           <span><span className="sr-only">{when.weekday}, {when.month} {when.day} · </span>{where && `${where} · `}<span className="inline-flex items-center gap-1.5">{color && <span aria-hidden className="size-2 rounded-full bg-(--hood)" style={hoodStyle(color)} />}{ev.neighborhood}</span> · {when.time}</span>
         </p>
         {ev.membersOnly && <p><Chip>Members only</Chip></p>}
+        {ev.atDoor && <p className="air-meta">{ev.atDoor.memberPrice ? `Member price ${ev.atDoor.memberPrice} · pay at the door` : "Pay at the door"}</p>}
         <div className="air-t-row">
           {ev.description && <p className="whitespace-pre-line">{ev.description}</p>}
           {/* Her answer is a state with a quiet way out; an invitation is the only button with a border. */}

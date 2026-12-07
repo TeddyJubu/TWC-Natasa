@@ -520,7 +520,9 @@ export async function sitemapEvents(db: DB): Promise<{ slug: string; updated: st
 
 // ---- The gatherings cards on /account, /feed and the neighborhood pages ----
 
-export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; mode: EventMode | null; neighborhood: string; starts_at: string; kind: string; rsvp?: OutsideRsvp | null; membersOnly?: boolean; ticketed?: boolean };
+export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; mode: EventMode | null; neighborhood: string; starts_at: string; kind: string; rsvp?: OutsideRsvp | null; membersOnly?: boolean; ticketed?: boolean;
+  /** Paid at the door (SYE-69): the member price as typed (null when none), so a seat is never taken without knowing it costs money. */
+  atDoor?: { memberPrice: string | null } };
 
 /** `inner` (the members-only uids) is passed only for members, to mark the members-only ones. A card shows where, never a call's link. */
 const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, places: ReadonlyMap<string, KeptPlace>, inner?: ReadonlySet<string>, access?: ReadonlyMap<string, EventAccess>) => (e: RawEvent): GatheringRow => {
@@ -535,6 +537,7 @@ const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, places: Readonly
     // Nobody answers a ticketed event until tickets exist (SYE-54): the card says so instead of offering a seat. One
     // paid at the door (SYE-69) takes answers like any other.
     ...(ticketsSoon(access?.get(e.uid)) ? { ticketed: true } : {}),
+    ...(access?.get(e.uid)?.atDoor ? { atDoor: { memberPrice: access.get(e.uid)!.memberPrice } } : {}),
   };
 };
 async function upcomingFor(db: DB, acc: Account, from: string, listed: Listed): Promise<RawEvent[]> {

@@ -1849,7 +1849,10 @@ describe("who an event is for (SYE-54)", () => {
     expect((await rsvpRequest(post("panel", "rsvp", { name: "Guest", email: "door@x.test", status: "GOING" }), "panel", db)).status).toBe(200);
     await setMemberRsvp(as(MAE), { eventId: "panel", status: "GOING" });
     expect(calls.filter((c) => c.method !== "GET").map((c) => c.url.pathname.split("/")[3])).toEqual(["panel", "panel"]);
-    expect((await memberGatherings(as(MAE))).find((g) => g.id === "panel")).not.toHaveProperty("ticketed");
+    const card = (await memberGatherings(as(MAE))).find((g) => g.id === "panel")!;
+    expect(card).not.toHaveProperty("ticketed");
+    // The card names what it costs, so a seat is never taken without knowing.
+    expect(card.atDoor).toEqual({ memberPrice: "$15" });
     // Unticked, it is ticketed as before: closed to answers.
     setAccess(db, "panel", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30" });
     expect((await (await rsvpRequest(post("panel", "rsvp", { name: "Guest", email: "door2@x.test", status: "GOING" }), "panel", db)).json())).toMatchObject({ code: "NOT_FOR_GUESTS" });

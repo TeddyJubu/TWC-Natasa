@@ -841,6 +841,15 @@ describe("/account", () => {
       expect(row("Talk").getByRole("button", { name: /can.t make it/i })).toBeTruthy();
     });
 
+    it("an event paid at the door offers a seat and names what it costs (SYE-69)", () => {
+      withPlans([ev("d1", { title: "Christmas", atDoor: { memberPrice: "$15" } }), ev("d2", { title: "Swap", atDoor: { memberPrice: null } })], []);
+      const row = (name: string) => within(screen.getByRole("link", { name }).closest("li")!);
+      expect(row("Christmas").getByText("Member price $15 · pay at the door")).toBeTruthy();
+      expect(row("Christmas").getByRole("button", { name: /Going/ })).toBeTruthy();
+      expect(row("Christmas").queryByText("Tickets open soon")).toBeNull();
+      expect(row("Swap").getByText("Pay at the door")).toBeTruthy();
+    });
+
     it("formats event day and time in New York time", () => {
       setTz("Asia/Tokyo");
       const ev = { id: "e1", title: "Supper Club", description: "", location: "Bar", neighborhood: "Astoria", starts_at: "2026-11-09T00:30:00Z", created_at: "" };
