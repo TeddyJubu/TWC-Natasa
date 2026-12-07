@@ -74,6 +74,7 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "guestbook.remove": return `removed a guestbook note from ${person(d.writer)} to ${person(d.owner)}`;
     case "weekly.question.set": return `${d.changed ? "changed" : "set"} the weekly question for the week of ${row.subject_id}`;
     case "weekly.question.removed": return `removed the weekly question for the week of ${row.subject_id} (${plural(num(d.answers), "answer")})`;
+    case "weekly.email.queued": return `queued the Monday question email for the week of ${String(d.week)} (${plural(num(d.mails), "email")})`;
     case "weekly.answer.removed": return `removed ${whose(subject)} weekly answer for the week of ${String(d.week)}`;
     case "billing.tier": return `changed ${whose(subject)} tier from ${tier(d.from)} to ${tier(d.to)} after her payment`;
     case "billing.job_failed": return `gave up on a billing job (${String(d.kind)}, ${String(d.code)})`;
