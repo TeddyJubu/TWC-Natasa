@@ -1,4 +1,4 @@
--- (Named 0901 until the Captain assigns its number: the loader refuses the gap, so it cannot merge before then.)
+-- (Number 0061 is the Captain's, after 0057–0060 (#197, #211, #195, #205); the loader refuses the gap until those land.)
 -- The Lexicon's badges an admin awards (Nataša's spec "Member Card & Profile Design — The Lexicon", §7; task SYE-87):
 -- Collaborator ("an Incubator pairing"), Host ("hosted or spoke at an event") and Wellness Champion ("6 wellness or
 -- sports meetups"). The app records none of those facts (no Incubator pairings; Cal's host is the club's own account,
