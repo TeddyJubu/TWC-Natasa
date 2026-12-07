@@ -11,6 +11,7 @@ import { canSeeAvatarFolder, checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, 
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { memberSlug } from "@/features/members/map";
+import { excerptOf } from "@/features/articles/format";
 import { FEED_FILTERS, FEED_KINDS, MAX_ALT, MAX_PHOTOS, MAX_POST, MAX_REPLY, type FeedKind } from "./kinds";
 
 export type { FeedFilter, FeedKind } from "./kinds";
@@ -24,6 +25,8 @@ export type FeedReply = { id: string; author: FeedAuthor; body: string; createdA
 export type PostLoves = { loves: number; loved: boolean; lovedBy: string[] };
 export type FeedPost = PostLoves & {
   id: string; kind: FeedKind; body: string; createdAt: string; author: FeedAuthor; photos: FeedPhoto[]; replies: FeedReply[]; canDelete: boolean;
+  /** A member's new article (SYE-61): the post points at it, shown only while it is published. */
+  article?: { slug: string; title: string; excerpt: string };
 };
 /** `next` is the cursor for older posts (null at the end). `week`: posts in the last seven days; `mine`: her own tally. */
 export type FeedPage = { posts: FeedPost[]; next: string | null; neighborhood: string | null; week: number; mine: { posts: number; loves: number } };
@@ -32,7 +35,7 @@ type AuthorRow = {
   author_id: string; full_name: string; role_title: string; business: string; neighborhood: string | null; avatar_path: string | null;
   directory_visible: number; status: string; catalogue_number: number | null;
 };
-type PostRow = AuthorRow & { id: string; kind: FeedKind; body: string; photos: string; created_at: string };
+type PostRow = AuthorRow & { id: string; kind: FeedKind; body: string; photos: string; created_at: string; article_slug: string | null; article_title: string | null; article_body: string | null };
 type ReplyRow = AuthorRow & { id: string; body: string; created_at: string };
 
 const AUTHOR = "a.full_name, a.role_title, a.business, a.neighborhood, a.avatar_path, a.directory_visible, a.status, a.catalogue_number";
@@ -99,10 +102,13 @@ function repliesOf(c: Ctx, me: string, admin: boolean, postIds: string[], avatar
   return out;
 }
 
-/** A post that exists and whose author is still in, or a 404. */
+/** An article's post counts only while the article is published (SYE-61). */
+const SHOWN = "(p.article_id is null or exists (select 1 from articles sa where sa.id = p.article_id and sa.status = 'published'))";
+
+/** A post that exists, is shown, and whose author is still in, or a 404. */
 function livePost(db: DB, id: unknown): string {
   const postId = str(id, "post", 64);
-  if (!db.prepare(`select 1 from feed_posts p join profiles a on a.id = p.author_id where p.id = ? and ${ACTIVE}`).get(postId)) throw GONE();
+  if (!db.prepare(`select 1 from feed_posts p join profiles a on a.id = p.author_id where p.id = ? and ${ACTIVE} and ${SHOWN}`).get(postId)) throw GONE();
   return postId;
 }
 
@@ -123,14 +129,15 @@ export function feed(c: Ctx, input: unknown): FeedPage {
   const admin = isAdmin(db, me);
   const hood = (db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined)?.neighborhood ?? null;
 
-  const where = [ACTIVE];
+  const where = [ACTIVE, SHOWN];
   const args: (string | number)[] = [];
   if (cursor) { where.push("(p.created_at, p.id) < (?, ?)"); args.push(...cursor); }
   if (filter === "hood") { where.push(hood ? "a.neighborhood = ?" : "0"); if (hood) args.push(hood); }
   if (filter === "asks") where.push("p.kind in ('ask', 'offer')");
   if (filter === "gatherings") where.push("p.kind = 'gathering'");
   const rows = db.prepare(
-    `select p.id, p.kind, p.body, p.photos, p.created_at, p.author_id, ${AUTHOR} from feed_posts p join profiles a on a.id = p.author_id
+    `select p.id, p.kind, p.body, p.photos, p.created_at, p.author_id, ar.slug as article_slug, ar.title as article_title, ar.body as article_body, ${AUTHOR}
+     from feed_posts p join profiles a on a.id = p.author_id left join articles ar on ar.id = p.article_id
      where ${where.join(" and ")} order by p.created_at desc, p.id desc limit ${PAGE + 1}`,
   ).all(...args) as PostRow[];
   const page = rows.slice(0, PAGE);
@@ -146,7 +153,9 @@ export function feed(c: Ctx, input: unknown): FeedPage {
     photos: (JSON.parse(r.photos) as { name: string; alt: string }[]).map((p) => ({ url: mediaUrl("feed", p.name)!, alt: p.alt })),
     ...loves.get(r.id)!,
     replies: replies.get(r.id)!,
-    canDelete: admin || r.author_id === me.id,
+    // An article's post goes with its article: she unpublishes it, an admin removes it.
+    canDelete: !r.article_slug && (admin || r.author_id === me.id),
+    ...(r.article_slug ? { article: { slug: r.article_slug, title: r.article_title!, excerpt: excerptOf(r.article_body!) } } : {}),
   }));
 
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
@@ -155,13 +164,13 @@ export function feed(c: Ctx, input: unknown): FeedPage {
     posts,
     next: rows.length > PAGE && last ? `${last.created_at}|${last.id}` : null,
     neighborhood: hood,
-    week: count(`select count(*) as n from feed_posts p join profiles a on a.id = p.author_id where ${ACTIVE} and p.created_at >= ?`, weekAgo),
+    week: count(`select count(*) as n from feed_posts p join profiles a on a.id = p.author_id where ${ACTIVE} and ${SHOWN} and p.created_at >= ?`, weekAgo),
     mine: {
-      posts: count("select count(*) as n from feed_posts where author_id = ?", me.id),
+      posts: count(`select count(*) as n from feed_posts p where p.author_id = ? and ${SHOWN}`, me.id),
       // Only lovers still in, like each post's own count (lovesOf).
       loves: count(
         `select count(*) as n from feed_loves l join feed_posts p on p.id = l.post_id join profiles a on a.id = l.member_id
-         where p.author_id = ? and l.member_id <> ? and ${ACTIVE}`, me.id, me.id),
+         where p.author_id = ? and l.member_id <> ? and ${ACTIVE} and ${SHOWN}`, me.id, me.id),
     },
   };
 }
@@ -218,8 +227,9 @@ export function reply(c: Ctx, input: unknown): FeedReply[] {
 export function deletePost(c: Ctx, input: unknown): void {
   const me = requireMember(c.db, c.actor);
   const id = str(isObject(input) ? input.id : undefined, "post", 64);
-  const row = c.db.prepare("select author_id, photos from feed_posts where id = ?").get(id) as { author_id: string; photos: string } | undefined;
+  const row = c.db.prepare("select author_id, photos, article_id from feed_posts where id = ?").get(id) as { author_id: string; photos: string; article_id: string | null } | undefined;
   if (!row) throw GONE();
+  if (row.article_id) throw new AccessError("This post is an article’s: unpublish the article, or an admin removes it.", 409);
   if (row.author_id !== me.id && !isAdmin(c.db, me)) throw new AccessError("You can only delete your own posts.");
   c.db.prepare("delete from feed_posts where id = ?").run(id);
   // After the delete: a failed delete never loses a photo the post still shows.

@@ -17,8 +17,9 @@ create table member_links_new (
   expires_at text not null,
   used_at text
 );
-insert into member_links_new (id, member_id, purpose, token_hash, created_by, created_at, expires_at, used_at)
-  select id, member_id, purpose, token_hash, created_by, created_at, expires_at, used_at from member_links;
+-- Each row keeps its rowid: the admin's link states pick a member's newest link by max(rowid).
+insert into member_links_new (rowid, id, member_id, purpose, token_hash, created_by, created_at, expires_at, used_at)
+  select rowid, id, member_id, purpose, token_hash, created_by, created_at, expires_at, used_at from member_links;
 drop table member_links;
 alter table member_links_new rename to member_links;
 create index member_links_member on member_links (member_id, purpose, created_at);

@@ -157,7 +157,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
     });
   }
 
-  // "View directory card" (and the save bar's Preview, which shows unsaved edits too) opens her member pass.
+  // "View directory card" (and the save bar's Preview, which shows unsaved edits too) opens her Lexicon card.
   const preview = () => setPassOpen(true);
 
   // A declined account: the head (its honest message and the Contact link) and Account settings, nothing to fill in
@@ -210,7 +210,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         />
       </div>
       <MemberDialog member={openMember} onClose={() => setOpenMember(null)} />
-      <PassDialog open={passOpen} onClose={() => setPassOpen(false)} userId={userId} facts={{ ...card, approved, avatar }} />
+      <PassDialog open={passOpen} onClose={() => setPassOpen(false)} facts={{ ...card, approved, avatar }} />
     </main>
   );
 }
