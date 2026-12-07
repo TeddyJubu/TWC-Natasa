@@ -164,6 +164,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       const session: Obj = {
         id: id("cs_test"), object: "checkout.session", mode: "setup", status: "open", customer: p.customer,
         setup_intent: null, success_url: p.success_url, cancel_url: p.cancel_url, metadata: p.metadata ?? {},
+        intent_metadata: (p.setup_intent_data as Obj | undefined)?.metadata ?? {},
       };
       session.url = `${origin}/checkout/${String(session.id)}`;
       objects.set(session.id as string, session);
@@ -231,9 +232,10 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     if (session.status !== "open") return session;
     const pm = { id: id("pm"), object: "payment_method", customer: session.customer, declined: !!card.declined, card: { brand: "visa", last4: card.declined ? "0002" : "4242" } };
     objects.set(pm.id, pm);
-    const intent = { id: id("seti"), object: "setup_intent", status: "succeeded", customer: session.customer, payment_method: pm.id, metadata: session.metadata };
+    const intent = { id: id("seti"), object: "setup_intent", status: "succeeded", customer: session.customer, payment_method: pm.id, metadata: session.intent_metadata ?? {} };
     objects.set(intent.id, intent);
     Object.assign(session, { status: "complete", setup_intent: intent.id });
+    emit("setup_intent.succeeded", intent);
     emit("checkout.session.completed", session);
     return session;
   }

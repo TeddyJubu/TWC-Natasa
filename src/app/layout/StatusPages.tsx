@@ -4,6 +4,7 @@ import { useLocation, useRouter, type ErrorComponentProps } from "@tanstack/reac
 import { ConstellationLogo } from "@/index";
 import { isPinOpen } from "@/server/pin-open";
 import { AppFooter, AppNav, AppPage } from "./AppLayout";
+import { signInNext } from "@/app/same-site-path";
 import { Icon } from "./twc";
 
 const QUICK = [
@@ -41,8 +42,16 @@ export function StatusPage({ script, title, intro, children, bare: asked }: {
 
 // Both load their links from the server, which also asks for the PIN where one is needed.
 export function NotFound() {
+  return <NotFoundPage />;
+}
+
+// `returnTo` (a member's page, which answers a visitor with this 404) makes Sign in come back to it; only a same-site
+// path that is not sign-in or an API is taken (`signInNext`), anything else keeps the plain /account.
+export function NotFoundPage({ returnTo }: { returnTo?: string }) {
   const { pathname, href } = useLocation();
   const underEvents = pathname.startsWith("/events/");
+  const back = signInNext(returnTo);
+  const quick = back ? QUICK.map((l) => (l.label === "Sign in" ? { ...l, to: `/auth?next=${encodeURIComponent(back)}` } : l)) : QUICK;
   return (
     <StatusPage
       script="page not found"
@@ -53,7 +62,7 @@ export function NotFound() {
       {underEvents && <p className="basis-full text-sm">If this is a members’ event, <a href={`/auth?next=${encodeURIComponent(href)}`} className="twc-inlink">log in to see it</a>.</p>}
       <a href="/" className="twc-btn">Back to home <Icon name="arrow" className="twc-arrow" /></a>
       <nav aria-label="Try instead" className="flex flex-wrap gap-x-2 text-sm text-sb-muted">
-        {QUICK.map((l, i) => (
+        {quick.map((l, i) => (
           <React.Fragment key={l.to}>
             {i > 0 && <span aria-hidden>·</span>}
             <a href={l.to} className="twc-inlink">{l.label}</a>

@@ -9,7 +9,7 @@ import { bad, isObject } from "@/server/validate";
 import { mediaUrl } from "@/server/media";
 import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
-import { may } from "@/server/entitlements";
+import { may, readsDirectory } from "@/server/entitlements";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { conOf } from "@/features/directory/people";
 import { matchKeys, type MatchKey } from "./normalise";
@@ -152,7 +152,7 @@ function cardOf(p: Person, reader: Reader | null): LexiconCard {
 export function lexiconDirectory(c: Ctx): LexiconCard[] {
   requireSession(c.actor);
   const reader = readerOf(c);
-  if (!reader) return [];
+  if (!reader || !readsDirectory(c.db, c.actor)) return [];
   const people = load(c.db, listedRows(c.db));
   return [...people.values()].map((p) => cardOf(p, reader));
 }
@@ -203,10 +203,13 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
   if (!reader || n === null) return null;
   const row = ownerRow(c.db, reader, n);
   if (!row) return null;
-  const meRow = c.db.prepare("select * from profiles where id = ?").get(reader.id) as Row | undefined;
-  const people = world(c.db, [row, ...(meRow ? [meRow] : [])]);
-  const owner = people.get(row.id)!;
   const own = row.id === reader.id;
+  // A reader without the directory (the guest tier, Tiers §2) has only her own page, and nobody else on it.
+  const directoryOn = readsDirectory(c.db, c.actor);
+  if (!own && !directoryOn) return null;
+  const meRow = c.db.prepare("select * from profiles where id = ?").get(reader.id) as Row | undefined;
+  const people = directoryOn ? world(c.db, [row, ...(meRow ? [meRow] : [])]) : load(c.db, [row]);
+  const owner = people.get(row.id)!;
   const meTooOn = may(c.db, c.actor, "meToo");
   const tabs: ProfileTab[] = TABS.filter((t) => sees(reader, owner, t.id)).map((t) => ({
     id: t.id, label: t.label,
@@ -218,7 +221,7 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
       return { ...answer, meToo: { count: sharers(people, owner, id, reader).length, you } };
     }),
   }));
-  const neighbors = row.neighborhood
+  const neighbors = directoryOn && row.neighborhood
     ? [...people.values()].filter((p) => p.row.id !== row.id && p.row.directory_visible === 1 && p.row.status === "approved" && p.row.neighborhood === row.neighborhood)
       .sort((a, b) => a.row.catalogue_number! - b.row.catalogue_number!).slice(0, 4)
     : [];
@@ -255,7 +258,7 @@ export function meToo(c: Ctx, input: { slug: string; prompt: unknown }): Lexicon
  */
 export function tabVisibleTo(db: DB, actor: Ctx["actor"], ownerId: string, tab: TabId): boolean {
   const reader = readerOf({ db, actor });
-  if (!reader) return false;
+  if (!reader || (reader.id !== ownerId && !readsDirectory(db, actor))) return false;
   const row = db.prepare(`select * from profiles where id = ? and status = 'approved' and (directory_visible = 1 or id = ?)`).get(ownerId, reader.id) as Row | undefined;
   if (!row) return false;
   return sees(reader, load(db, [row]).get(row.id)!, tab);
@@ -426,9 +429,16 @@ export function setMemberTier({ db, actor }: Ctx, input: unknown): MemberTier {
       ambassador: (input.ambassador as boolean | undefined) ?? old.ambassador === 1,
     };
     db.prepare("update profiles set tier = ?, founding = ?, ambassador = ? where id = ?").run(next.tier, next.founding ? 1 : 0, next.ambassador ? 1 : 0, id);
+    // An admin's tier wins (payments design): setting it takes it from her payment until an admin hands it back
+    // (setTierSource in src/features/admin/standing.server.ts), so a later sync never overwrites it.
+    const tookOver = input.tier !== undefined
+      && db.prepare("update profiles set tier_source = 'admin' where id = ? and tier_source <> 'admin'").run(id).changes > 0;
     logAudit(db, {
       actor: me.id, kind: "member.tier", subject: { type: "member", id },
-      detail: { from_tier: old.tier, tier: next.tier, from_founding: old.founding === 1, founding: next.founding, from_ambassador: old.ambassador === 1, ambassador: next.ambassador },
+      detail: {
+        from_tier: old.tier, tier: next.tier, from_founding: old.founding === 1, founding: next.founding, from_ambassador: old.ambassador === 1, ambassador: next.ambassador,
+        ...(tookOver && { tier_source: "admin" }),
+      },
     });
     return next;
   });

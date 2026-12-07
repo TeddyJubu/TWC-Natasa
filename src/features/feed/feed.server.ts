@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { AccessError, isAdmin, requireMember } from "@/server/guard";
+import { requireFeature } from "@/server/entitlements";
 import { canSeeAvatarFolder, checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
 import { bad, isObject, oneOf, str } from "@/server/validate";
@@ -172,7 +173,7 @@ export type NewPost = { kind: unknown; body: unknown; photos: { bytes: Uint8Arra
  * written are removed, so a failed post leaves nothing behind.
  */
 export function createPost(c: Ctx, input: NewPost): { id: string } {
-  const me = requireMember(c.db, c.actor);
+  const me = requireFeature(c.db, c.actor, "feedPosts");
   const kind = oneOf(input.kind, FEED_KINDS, "post type");
   const body = str(input.body ?? "", "post", MAX_POST).trim();
   if (input.photos.length > MAX_PHOTOS) throw new AccessError(`Up to ${MAX_PHOTOS} photos a post.`, 400);
@@ -204,7 +205,7 @@ export function love(c: Ctx, input: unknown): PostLoves {
 
 /** Replies as her; returns the post's replies. */
 export function reply(c: Ctx, input: unknown): FeedReply[] {
-  const me = requireMember(c.db, c.actor);
+  const me = requireFeature(c.db, c.actor, "feedPosts");
   if (!isObject(input)) throw bad("reply");
   const postId = livePost(c.db, input.postId);
   const body = str(input.body, "reply", MAX_REPLY).trim();
@@ -249,7 +250,7 @@ const postLimit = rateLimit(10, 10 * 60 * 1000);
 export function feedRequest(c: Ctx, request: Request): Promise<Response> {
   return respond(async () => {
     checkSize(request, MAX_FEED_REQUEST);
-    const me = requireMember(c.db, c.actor);
+    const me = requireFeature(c.db, c.actor, "feedPosts");
     if (!postLimit(me.id)) throw new HttpError("That’s a lot of posts at once. Please wait a few minutes.", 429);
     const form = await readForm(request);
     const files = form.getAll("photo");
