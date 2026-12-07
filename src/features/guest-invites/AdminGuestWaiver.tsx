@@ -17,17 +17,18 @@ const tidy = (s: string) => s.replace(/\r\n?/g, "\n").trim();
 
 export function GuestWaiverPanel() {
   const saved = useQuery(adminGuestWaiverQuery);
+  // Held here, not in the form: a save remounts the form on the new words, and its "Saved" must outlive that.
+  const save = useSetGuestWaiver();
   return (
     <Card id="guests" title="Guest waiver" subtitle="What a member’s invited guest reads and accepts before she’s on the list. Empty, Bring a guest is off.">
       {saved.isError ? <InlineError message={errorMessage(saved.error)} onRetry={() => void saved.refetch()} />
         : !saved.data ? <p className={meta}>Loading the waiver…</p>
-        : <WaiverForm key={saved.data.updatedAt ?? "none"} saved={saved.data} />}
+        : <WaiverForm key={saved.data.updatedAt ?? "none"} saved={saved.data} save={save} />}
     </Card>
   );
 }
 
-function WaiverForm({ saved }: { saved: { body: string; invited: number; accepted: number } }) {
-  const save = useSetGuestWaiver();
+function WaiverForm({ saved, save }: { saved: { body: string; invited: number; accepted: number }; save: ReturnType<typeof useSetGuestWaiver> }) {
   const [body, setBody] = React.useState(saved.body);
   const id = React.useId();
   const dirty = tidy(body) !== saved.body;
@@ -45,9 +46,11 @@ function WaiverForm({ saved }: { saved: { body: string; invited: number; accepte
         {on ? "Bring a guest is on." : "Bring a guest is off until a waiver is saved."}
         {saved.invited > 0 && ` ${saved.invited} invitation${saved.invited === 1 ? "" : "s"} so far, ${saved.accepted} accepted.`}
       </p>
-      <label htmlFor={`${id}-waiver`} className={meta}>Waiver (plain text; line breaks are kept)</label>
-      <textarea id={`${id}-waiver`} className={cn(fieldClass, "min-h-[240px] font-sans")} value={body} maxLength={WAIVER_MAX}
-        onChange={(e) => { save.reset(); setBody(e.target.value); }} />
+      <div className="grid gap-1.5">
+        <label htmlFor={`${id}-waiver`} className={meta}>Waiver (plain text; line breaks are kept)</label>
+        <textarea id={`${id}-waiver`} className={cn(fieldClass, "min-h-[240px] font-sans")} value={body} maxLength={WAIVER_MAX}
+          onChange={(e) => { save.reset(); setBody(e.target.value); }} />
+      </div>
       <p className={meta}>A guest who has already accepted keeps the words she accepted. Changing it asks anyone who opens her invitation to read the new one.</p>
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" disabled={!dirty || save.isPending} className={primaryButton}>{save.isPending ? "Saving…" : "Save waiver"}</button>

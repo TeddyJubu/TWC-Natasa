@@ -125,6 +125,7 @@ describe("the admin's waiver", () => {
     fireEvent.change(field, { target: { value: "New words" } });
     fireEvent.click(screen.getByRole("button", { name: "Save waiver" }));
     await waitFor(() => expect(calls).toEqual([{ fn: "save", data: { body: "New words" } }]));
+    expect(await screen.findByText("Saved")).toBeTruthy();
     expect(confirm).not.toHaveBeenCalled();
     fireEvent.change(await screen.findByLabelText(/Waiver/), { target: { value: "  " } });
     confirm.mockResolvedValueOnce(false);
