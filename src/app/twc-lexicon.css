@@ -151,6 +151,7 @@
   .lex-cover .lex-tab { top: -15px; left: 22px; font-size: 11.5px; padding: 7px 14px 6px; }
   .lex-cover .lex-polaroid { max-width: 340px; margin: 0; padding: 12px 12px 44px; }
   .lex-cover .lex-stickers { top: 18px; right: -10px; }
+  .lex-cover:has(.lex-ribbon) .lex-stickers { top: 56px; }
   .lex-cover-txt { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
   .lex-eyebrow { margin: 0; font: 600 11px/1.4 var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-sb-muted); }
   .lex-title { margin: 0; font: italic 400 clamp(2.8rem, 6vw, 4.6rem)/0.95 var(--font-serif); letter-spacing: -0.02em; overflow-wrap: anywhere; }
