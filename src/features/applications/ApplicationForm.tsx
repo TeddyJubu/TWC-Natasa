@@ -73,10 +73,11 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area, pla
   // One key per draft and address (audit A-26): minted on the first send under an address, kept for every retry
   // under it, forgotten with the draft. A replay keeps the first send's answers, so a retry under another address is
   // another application, the address handed to /join/thanks is always the one stored, and going back to an earlier
-  // address goes back to its key.
+  // address goes back to its key. The plan and area she chose are part of it too: a retry after switching either is
+  // another send, never answered as the first one.
   const keys = React.useRef(new Map<string, string>());
-  const keyFor = (email: string) => {
-    const address = email.trim().toLowerCase();
+  const keyFor = (application: ApplicationInput) => {
+    const address = [application.email.trim().toLowerCase(), application.answers.plan ?? "", application.answers.area ?? ""].join("\n");
     const known = keys.current.get(address);
     if (known) return known;
     const minted = newKey();
@@ -108,7 +109,7 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area, pla
     // Keep a send failure (and its Retry button, which may hold focus) on screen while retrying.
     setFailure((current) => (current?.kind === "send" ? current : null));
     try {
-      await submit(application, keyFor(application.email));
+      await submit(application, keyFor(application));
     } catch (error) {
       setFailure(sendFailure(error));
       setStatus("idle");

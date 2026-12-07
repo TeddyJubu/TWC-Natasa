@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { PAID_FROM, PRICE, usd } from "@/features/membership/plans";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -564,15 +565,16 @@ describe("/join's plan step (Tiers spec §7 step 2)", () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({ area: "uptown-manhattan" } as never);
     renderSignedOut();
     expect(screen.getByRole("heading", { name: "Choose your plan", level: 2 })).toBeTruthy();
-    expect(screen.getByText(/paid membership starts 1 January 2027; nothing is charged before then/i)).toBeTruthy();
+    expect(screen.getByText(new RegExp(`paid membership starts ${PAID_FROM}; nothing is charged before then`, "i"))).toBeTruthy();
     expect(screen.getByText(/an application is a request, not a confirmed place/i)).toBeTruthy();
     const plans = within(screen.getByRole("region", { name: "Choose your plan" }));
     for (const plan of ["guest", "member", "business"]) {
       expect(plans.getByRole("link", { name: new RegExp(`^${plan}`, "i") }).getAttribute("href")).toContain(`plan=${plan}`);
     }
-    expect(plans.getByRole("link", { name: /^member/i }).textContent).toMatch(/\$25 a month or \$250 a year.*3-month minimum/);
-    expect(plans.getByRole("link", { name: /^business/i }).textContent).toMatch(/\$45 a month or \$450 a year/);
-    expect(screen.getByText(/nonprofit\? choose business/i).textContent).toMatch(/\$220 a year/);
+    // Prices from plans.ts, the one place they live.
+    expect(plans.getByRole("link", { name: /^member/i }).textContent).toContain(`${usd(PRICE.member.month)} a month or ${usd(PRICE.member.year)} a year. Monthly has a ${PRICE.member.minimumMonths}-month minimum.`);
+    expect(plans.getByRole("link", { name: /^business/i }).textContent).toContain(`${usd(PRICE.business.month)} a month or ${usd(PRICE.business.year)} a year`);
+    expect(screen.getByText(/nonprofit\? choose business/i).textContent).toContain(`${usd(PRICE.nonprofit.year)} a year`);
     expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
     expectNoSkippedHeadings();
   });
@@ -584,10 +586,12 @@ describe("/join's plan step (Tiers spec §7 step 2)", () => {
     expect(screen.getByRole("link", { name: /^Queens/ }).getAttribute("href")).toMatch(/area=queens.*plan=business|plan=business.*area=queens/);
   });
 
-  it("Guest is no application: the newsletter sign-up instead", () => {
+  it("Guest is no application: its own page with the newsletter sign-up, even while applications are paused", () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({ area: "queens", plan: "guest" } as never);
+    vi.spyOn(Route, "useLoaderData").mockReturnValue({ kind: "application", open: false, closed: "Paused until spring." } as never);
     renderSignedOut();
-    expect(screen.getByRole("heading", { name: "Join as a guest", level: 2 })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Join as a guest.", level: 1 })).toBeTruthy();
+    expect(screen.queryByText(/membership application/i)).toBeNull();
     expect(screen.getByRole("button", { name: /sign me up/i })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
     expect(document.querySelector("input[name=plan]")).toBeNull();

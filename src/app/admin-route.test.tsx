@@ -550,6 +550,8 @@ describe("/admin", () => {
       expect(within(row("Pia Baker")).getByText(/Plan: Business/)).toBeTruthy();
       expect(within(row("Ana Cruz")).getByText(/No plan given/)).toBeTruthy();
       expect(selectOptions(within(apps).getByLabelText("Plan")).map((o) => o.textContent)).toEqual(["Any plan", "Member (1)", "Business (1)", "No plan given (1)"]);
+      chooseValue(within(apps).getByLabelText("Plan"), "member");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Lu Smith"]);
       chooseValue(within(apps).getByLabelText("Plan"), "business");
       expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Pia Baker"]);
       chooseValue(within(apps).getByLabelText("Plan"), "none");

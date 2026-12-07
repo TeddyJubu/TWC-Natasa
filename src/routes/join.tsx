@@ -57,6 +57,25 @@ function JoinPage() {
   const navigate = useNavigate();
   // Prefill is a convenience: while it loads, or if it fails, the form simply starts empty.
   const { data: applicant } = useQuery(applicantQuery);
+  // Guest is no application (Tiers spec §7): its own page, open even while applications are paused.
+  if (area && plan === "guest") {
+    return (
+      <AppPage>
+        <AppNav bare />
+        <main id="main" tabIndex={-1} className="outline-none">
+          <div className="twc-phd">
+            <div className="twc-fhead">
+              <span className="twc-eyebrow">Guest · {area.name}</span>
+              <h1 className="twc-display">Join as a guest.</h1>
+              <p className="twc-lede">Guests don’t apply. Leave your email for the weekly letter and the public calendar; you can apply for a membership any time.</p>
+            </div>
+          </div>
+          <div className="twc-fbody"><GuestSignup area={area.id} /></div>
+        </main>
+        <AppFooter bare />
+      </AppPage>
+    );
+  }
   if (state.closed) {
     const [first = "", ...rest] = paragraphs(state.closed);
     return (
@@ -80,7 +99,7 @@ function JoinPage() {
           <p className="twc-fmono twc-fhead__side">{t("psst — there’s a seat for you")}</p>
         </div>
         <div className="twc-fbody">
-          {!area ? <AreaChoice plan={plan} /> : !plan ? <><AreaSwitch area={area} /><PlanChoice area={area.id} /></> : plan === "guest" ? <GuestSignup area={area.id} /> : (
+          {!area ? <AreaChoice plan={plan} /> : !plan ? <><AreaSwitch area={area} /><PlanChoice area={area.id} /></>  : plan === "guest" ? null : (
             <>
               <AreaSwitch area={area} plan={plan} />
               <PlanSwitch area={area.id} plan={plan} />

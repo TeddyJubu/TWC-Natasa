@@ -187,8 +187,6 @@
   .twc-hband, .twc-person__ph { transition: none; }
   .twc-person:hover .twc-person__ph { translate: none; }
 }
-}
-
 /* ---- /membership: the Tiers spec's tables and fact lists (ink rules, mono column heads; scrolls sideways on a phone) ---- */
 .twc-ptable-wrap { overflow-x: auto; }
 .twc-ptable-wrap:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 3px; }
@@ -197,3 +195,4 @@
 .twc-ptable thead th { font-family: var(--font-mono); font-size: 12px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; }
 .twc-ptable tbody th { font-weight: 600; width: 26%; }
 .twc-pfacts { display: grid; gap: var(--twc-space-10); max-width: 75ch; padding-left: 1.2em; list-style: disc; font-size: 16px; line-height: 1.5; }
+}

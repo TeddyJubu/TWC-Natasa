@@ -12,6 +12,10 @@ export const PRICE = {
   /** Founding terms (§4). */
   founderBusiness: { month: 25, year: 295 },
   firstYearMember2027: 100,
+  /** §2's examples and the headshot. */
+  workshopGuestExample: 45,
+  workshopMemberExample: 30,
+  headshot: 20,
 } as const;
 
 export const usd = (n: number) => `$${n}`;
@@ -31,6 +35,6 @@ export const PLANS: readonly { id: PlanId; name: string; price: string; terms: s
 
 export const NONPROFIT_NOTE = `Nonprofit? Choose Business and tell us about your organization: the nonprofit rate is ${usd(PRICE.nonprofit.year)} a year, with proof of nonprofit status, and gets Business benefits.`;
 
-export const isAppliedPlan = (v: unknown): v is AppliedPlan => v === "member" || v === "business";
-export const isPlan = (v: unknown): v is PlanId => v === "guest" || isAppliedPlan(v);
+export const isPlan = (v: unknown): v is PlanId => PLANS.some((p) => p.id === v);
+export const isAppliedPlan = (v: unknown): v is AppliedPlan => isPlan(v) && v !== "guest";
 export const planName = (v: unknown): string | undefined => PLANS.find((p) => p.id === v)?.name;

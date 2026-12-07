@@ -33,9 +33,9 @@ const INCLUDES: [string, string, string, string][] = [
   ["News feed posts", "No", "Unlimited", "Unlimited"],
   ["Articles with a shareable link", "No", "1 a month", "3 a month, plus one featured in the newsletter each quarter"],
   ["Monday Highlights", "No", "Can be picked", "A guaranteed spotlight once a year: newsletter, Instagram and a short reel"],
-  ["Workshops and panels", "Guest price (e.g. $45)", "Member price (e.g. $30)", "4 free tickets a year, then member price"],
+  ["Workshops and panels", `Guest price (e.g. ${usd(PRICE.workshopGuestExample)})`, `Member price (e.g. ${usd(PRICE.workshopMemberExample)})`, "4 free tickets a year, then member price"],
   ["Speak, host or pitch an idea", "No", "Can apply", "Gets priority"],
-  ["Headshot", "$20", "$20", "One refresh a year included"],
+  ["Headshot", usd(PRICE.headshot), usd(PRICE.headshot), "One refresh a year included"],
   ["Perks and Market", "No", "Member perks, can sell in the Market", "Can post her own offers, plus 15% off Collective Services"],
   ["Bring a guest", "No", "Yes, to a Coffee Connection or Happy Hour", "Yes"],
 ];
@@ -80,7 +80,7 @@ const PAYMENT = [
 const JOIN_STEPS = [
   { field: "twc-c-lime", title: "Choose", text: "Your constellation, then your plan: Guest, Member or Business." },
   { field: "twc-c-butter", title: "Apply", text: "One form, about you and your work. An application is a request, not a confirmed place." },
-  { field: "twc-c-sky", title: "Welcome", text: "Every application is read by a person. We reply by email; once approved, your member card, events and the members’ directory." },
+  { field: "twc-c-sky", title: "Welcome", text: "Every application is read by a person. We reply by email; once you’re approved, your member card, events and the members’ directory open to you." },
 ];
 
 function Table({ caption, head, rows }: { caption: string; head: string[]; rows: string[][] }) {

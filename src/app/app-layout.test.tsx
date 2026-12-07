@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { AREAS } from "@/features/applications/schema";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -365,7 +366,7 @@ describe("join buttons", () => {
     const buttons = [...container.querySelectorAll<HTMLAnchorElement>("a.twc-btn, a.sb-pill")]
       // An ambassador's application ("Apply to lead it", "Apply to be an ambassador") goes to /contact: it is no join.
       .filter((a) => (a.getAttribute("href") ?? "").startsWith("/join") || (joinish.test(a.textContent ?? "") && a.getAttribute("href") !== "/contact"));
-    const JOIN = /^\/join(\?(area=[a-z-]+|plan=(member|business)))?$/;
+    const JOIN = new RegExp(`^/join(\\?(area=(${AREAS.map((a) => a.id).join("|")})|plan=(member|business)))?$`);
     for (const a of buttons) {
       expect(a.getAttribute("href")).toMatch(JOIN);
       expect(a.className.split(" ")).toEqual(expect.arrayContaining(JOIN_CLASS.split(" ")));

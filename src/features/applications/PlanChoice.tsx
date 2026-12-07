@@ -3,9 +3,9 @@
 // is a link (?plan=), so it works before the page's script has loaded and switching keeps the form's answers.
 import { Link } from "@tanstack/react-router";
 import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
-import { NONPROFIT_NOTE, PAID_FROM, PLANS, isAppliedPlan, type AppliedPlan } from "@/features/membership/plans";
+import { NONPROFIT_NOTE, PAID_FROM, PLANS, isAppliedPlan, type AppliedPlan, type PlanId } from "@/features/membership/plans";
 
-const FIELD: Record<string, string> = { guest: "twc-c-stone", member: "twc-c-blush", business: "twc-c-sky" };
+const FIELD: Record<PlanId, string> = { guest: "twc-c-stone", member: "twc-c-blush", business: "twc-c-sky" };
 
 export function PlanChoice({ area }: { area: string }) {
   return (
@@ -46,12 +46,10 @@ export function PlanSwitch({ area, plan }: { area: string; plan: AppliedPlan }) 
   );
 }
 
-/** Guest: no application, the weekly letter and the public calendar. */
+/** Guest: no application, the weekly letter and the public calendar (its page gives the heading). */
 export function GuestSignup({ area }: { area: string }) {
   return (
-    <section aria-labelledby="guest-title" className="flex max-w-[60ch] flex-col gap-5">
-      <h2 id="guest-title" className="twc-h3">Join as a guest</h2>
-      <p className="twc-lede">Guests don’t apply. Leave your email for the weekly letter and the public calendar; you can apply for a membership any time.</p>
+    <section aria-label="Guest sign-up" className="flex max-w-[60ch] flex-col gap-5">
       <NewsletterSignup />
       <p className="text-[15px] text-sb-muted">
         <Link to="/join" search={{ area }} className="twc-inlink">Choose another plan</Link>
