@@ -20,6 +20,7 @@ import { accountFor, claimForAccount } from "@/features/members/claim";
 import { isAppliedPlan, planName } from "@/features/membership/plans";
 import { savedCards } from "@/features/billing/setup.server";
 import { paymentsEnabled } from "@/server/stripe.server";
+import { billingDecision } from "@/features/billing/start.server";
 
 
 export type AdminApplication = {
@@ -193,6 +194,8 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown, then?: () 
     if (app.user_id) {
       db.prepare("update profiles set status = ? where id = ? and status is not ? and status is not 'approved'").run(status, app.user_id, status);
       if (status === "approved") prefillProfileFromApplication(db, app.user_id, { fromApproval: true });
+      // Membership payments (slice B4): her start queued on approval, or her starts voided and subscription cancelled.
+      billingDecision(db, app.user_id);
     }
     then?.();
   });
@@ -252,6 +255,7 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (appl
       db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, app.id, status);
     }
     if (changed && status === "approved") prefillProfileFromApplication(db, id, { fromApproval: true });
+    if (changed) billingDecision(db, id);
     if (changed) {
       // Every application of hers, not only the newest: an older one's welcome or decline must not arrive after this.
       retireContradicted(db, status, { memberId: id });

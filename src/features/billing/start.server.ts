@@ -1,0 +1,201 @@
+// Server-only: a member's subscription starts on approval (membership payments slice B4, SYE-57; the design's "Card
+// saved at application, first payment on approval"). A decision never calls Stripe: `billingDecision` runs inside the
+// deciding transaction and queues a `start_subscription` job, or voids her waiting starts and queues `cancel_now`.
+// The worker's start (`startSubscription`) first claims, in one `tx()`, a `subscriptions` row in status `starting`
+// (the partial unique index makes it the one start per member), and only then calls Stripe with the key
+// `start:<row id>` and the row id in the subscription's metadata, so a retry resumes the same start and a crash between
+// the call and its record is found again by listing her customer's subscriptions. The first charge is never before
+// 1 January 2027, the founding cohorts' never before 1 January 2028; the first-year coupon is used once per person.
+import { logAudit } from "@/server/audit-log";
+import { appUrl } from "@/server/config";
+import { tx, type DB } from "@/server/db";
+import { notifyAdmins } from "@/server/notify";
+import {
+  cancelSubscription, createSubscription, listSubscriptions, paymentsEnabled, pricesByLookupKey, retryable,
+  type StripeErrorCode, type StripeSubscription,
+} from "@/server/stripe.server";
+import { isAppliedPlan } from "@/features/membership/plans";
+import { claimBilling } from "./claim-billing";
+import { MAX_TRIES, enqueueJob, type Job, type JobResult } from "./jobs.server";
+import { FIRST_YEAR_COUPON, FOUNDING_COHORTS, FOUNDING_TRIAL_END, PAID_FROM, PLANS, type Cohort, type PlanKey } from "./plans";
+import { LIVE, applySubscription } from "./sync.server";
+
+type Env = Record<string, string | undefined>;
+const LIVE_SQL = `(${LIVE.map((s) => `'${s}'`).join(", ")})`;
+
+/** Her card to charge: the newest saved, not superseded, among her account's customer and her applications'. */
+function usableSetup(db: DB, userId: string): { id: number; plan: PlanKey; payment_method_id: string; stripe_customer_id: string } | undefined {
+  return db.prepare(`select s.id, s.plan, s.payment_method_id, c.stripe_customer_id from billing_setups s
+    join billing_customers c on c.id = s.billing_customer_id
+    where s.saved_at is not null and s.superseded_at is null and c.stripe_customer_id is not null
+      and (c.user_id = ? or s.application_id in (select id from applications where user_id = ?))
+    order by s.saved_at desc, s.id desc limit 1`).get(userId, userId) as ReturnType<typeof usableSetup>;
+}
+
+const hasLive = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${LIVE_SQL}`).get(userId);
+const approved = (db: DB, userId: string) => !!db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(userId);
+
+/**
+ * Queues her start when one is owed, inside the caller's transaction: payments on, she is approved, she has a card
+ * saved, no live subscription and no start already waiting. Each start is its own generation (its key names the audit
+ * row that records it), so an approval, an undo and a second approval are three. Returns whether one was queued.
+ */
+export function startIfOwed(db: DB, userId: string, reason: string, env: Env = process.env, now = Date.now()): boolean {
+  if (!paymentsEnabled(env)) return false;
+  return tx(db, () => {
+    if (!approved(db, userId)) return false;
+    claimBilling(db, userId, now);
+    if (hasLive(db, userId) || !usableSetup(db, userId)) return false;
+    if (db.prepare("select 1 from billing_jobs where user_id = ? and kind = 'start_subscription' and status in ('queued', 'running')").get(userId)) return false;
+    const audit = logAudit(db, { actor: null, kind: "billing.start_queued", subject: { type: "member", id: userId }, detail: { reason } });
+    return enqueueJob(db, { kind: "start_subscription", userId, payload: {}, key: `start:${userId}:${audit}` }, now);
+  });
+}
+
+/**
+ * After a decision on her (an application's review or her own status), inside its transaction. Approved: a member who
+ * chose a paid plan holds tier guest from payment until her subscription is active (an admin's tier stays hers), and
+ * her start is queued when she has a card. Anything else: her waiting starts are voided and a live subscription is
+ * cancelled now (`cancel_now`), which the sync turns into guest. Nothing while payments are off.
+ */
+export function billingDecision(db: DB, userId: string, env: Env = process.env, now = Date.now()): void {
+  if (!paymentsEnabled(env)) return;
+  tx(db, () => {
+    if (approved(db, userId)) {
+      const app = db.prepare("select answers from applications where user_id = ? and closed_as is null order by created_at desc, id desc limit 1").get(userId) as { answers: string } | undefined;
+      const plan = app ? (JSON.parse(app.answers) as { plan?: unknown }).plan : undefined;
+      // The default tier (member, set by an admin's 0042 default) becomes payment's; a tier an admin chose stays hers.
+      if (isAppliedPlan(plan) && !hasLive(db, userId)) {
+        db.prepare("update profiles set tier_source = 'payment', tier = 'guest' where id = ? and (tier_source = 'payment' or tier = 'member')").run(userId);
+      }
+      startIfOwed(db, userId, "approved", env, now);
+      return;
+    }
+    db.prepare("update billing_jobs set status = 'void', claimed_at = null, updated_at = ? where user_id = ? and kind = 'start_subscription' and status = 'queued'").run(now, userId);
+    for (const sub of db.prepare(`select id, stripe_subscription_id, stripe_customer_id from subscriptions where user_id = ? and status in ${LIVE_SQL}`).all(userId) as { id: number; stripe_subscription_id: string | null; stripe_customer_id: string }[]) {
+      enqueueJob(db, { kind: "cancel_now", userId, payload: { subscription: sub.stripe_subscription_id, customer: sub.stripe_customer_id, claim: sub.id }, key: `cancel:${sub.id}:${now}` }, now);
+    }
+  });
+}
+
+/** The first charge's date: the founding cohorts' trial to 2028, else 1 January 2027 while that is still ahead. */
+export function firstChargeAt(cohort: Cohort | null, now: number): number | undefined {
+  if (cohort && FOUNDING_COHORTS.includes(cohort)) return FOUNDING_TRIAL_END;
+  return now < PAID_FROM ? PAID_FROM : undefined;
+}
+
+const addMonths = (ms: number, months: number) => {
+  const d = new Date(ms);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d.getTime();
+};
+
+type Claimed = { row: number; resumed: boolean; userId: string; setup: NonNullable<ReturnType<typeof usableSetup>>; cohort: Cohort | null; coupon: boolean };
+
+/** The claim before Stripe is called: one `starting` row per member, or this job's own from an earlier try. */
+function claimStart(db: DB, job: Job, now: number): Claimed | "nothing" {
+  return tx(db, () => {
+    const userId = job.userId;
+    if (!userId || !approved(db, userId)) return "nothing";
+    claimBilling(db, userId, now);
+    const setup = usableSetup(db, userId);
+    if (!setup) return "nothing";
+    const profile = db.prepare("select founding_cohort, first_year_used_at from profiles where id = ?").get(userId) as { founding_cohort: Cohort | null; first_year_used_at: string | null };
+    const coupon = setup.plan === "member_yearly" && profile.founding_cohort === "registered_2026" && !profile.first_year_used_at;
+    const mine = db.prepare("select id from subscriptions where job_id = ? and status = 'starting'").get(job.id) as { id: number } | undefined;
+    if (mine) {
+      db.prepare("update subscriptions set claimed_at = ?, updated_at = ? where id = ?").run(now, now, mine.id);
+      return { row: mine.id, resumed: true, userId, setup, cohort: profile.founding_cohort, coupon };
+    }
+    if (hasLive(db, userId)) return "nothing";
+    const row = Number(db.prepare(`insert into subscriptions (user_id, job_id, stripe_customer_id, plan, status, claimed_at, created_at, updated_at)
+      values (?, ?, ?, ?, 'starting', ?, ?, ?)`).run(userId, job.id, setup.stripe_customer_id, setup.plan, now, now, now).lastInsertRowid);
+    return { row, resumed: false, userId, setup, cohort: profile.founding_cohort, coupon };
+  });
+}
+
+/** Records Stripe's answer on the claimed row, the coupon's use and the minimum term, in one transaction. */
+function recordStart(db: DB, claimed: Claimed, sub: StripeSubscription, now: number) {
+  tx(db, () => {
+    applySubscription(db, sub, now);
+    const startAt = (sub.trial_end ?? sub.current_period_start) * 1000;
+    const months = PLANS[claimed.setup.plan].minimumMonths;
+    if (months) db.prepare("update subscriptions set minimum_until = ? where id = ? and minimum_until is null").run(addMonths(startAt, months), claimed.row);
+    if (claimed.coupon) db.prepare("update profiles set first_year_used_at = coalesce(first_year_used_at, ?) where id = ?").run(new Date(now).toISOString(), claimed.userId);
+    const gone = db.prepare("select 1 from subscriptions where id = ? and user_id is null").get(claimed.row);
+    // Her account was deleted while Stripe was answering: what was just made is cancelled at once.
+    if (gone) enqueueJob(db, { kind: "cancel_now", payload: { subscription: sub.id, customer: sub.customer, claim: claimed.row }, key: `cancel:gone:${claimed.row}` }, now);
+  });
+}
+
+/** The start that gave up: the claim is released (`start_failed`, not live), and the admins are told, without her address. */
+function giveUp(db: DB, claimed: Claimed, code: string, now: number) {
+  tx(db, () => {
+    db.prepare("update subscriptions set status = 'start_failed', claimed_at = null, updated_at = ? where id = ? and status = 'starting'").run(now, claimed.row);
+    logAudit(db, { actor: null, kind: "billing.start_failed", subject: { type: "member", id: claimed.userId }, detail: { subscription: claimed.row, code } });
+    notifyAdmins(db, {
+      subject: "A membership payment couldn’t be started",
+      text: [`Stripe refused or couldn't be reached when starting a member's subscription (${code}). She is approved; her tier stays guest until it starts.`, "",
+        `See her in All members: ${appUrl()}/admin/members`].join("\n"),
+    });
+  });
+}
+
+const fail = (code: StripeErrorCode | string, retry: boolean): JobResult => ({ done: false, code, retry });
+
+/** The `start_subscription` job. */
+export async function startSubscription(db: DB, job: Job, now = Date.now()): Promise<JobResult> {
+  const claimed = claimStart(db, job, now);
+  if (claimed === "nothing") return { done: true };
+  const last = (code: string, retry: boolean) => {
+    if (!retry || job.tries >= MAX_TRIES) giveUp(db, claimed, code, Date.now());
+    return fail(code, retry);
+  };
+  // A resumed start may have reached Stripe before its worker stopped: find what it made before making anything.
+  if (claimed.resumed) {
+    const listed = await listSubscriptions(claimed.setup.stripe_customer_id);
+    if (!listed.ok) return last(listed.code, retryable(listed.code));
+    const made = listed.data.data.find((s) => s.metadata?.claim === String(claimed.row));
+    if (made) {
+      recordStart(db, claimed, made, Date.now());
+      return { done: true };
+    }
+  }
+  const prices = await pricesByLookupKey([claimed.setup.plan]);
+  if (!prices.ok) return last(prices.code, retryable(prices.code));
+  const price = prices.data.data.find((p) => p.lookup_key === claimed.setup.plan);
+  if (!price) return last("no-price", false);
+  const made = await createSubscription({
+    customer: claimed.setup.stripe_customer_id, paymentMethod: claimed.setup.payment_method_id, priceId: price.id,
+    coupon: claimed.coupon ? FIRST_YEAR_COUPON : undefined, trialEnd: firstChargeAt(claimed.cohort, now),
+    metadata: { claim: String(claimed.row) },
+  }, `start:${claimed.row}`);
+  if (!made.ok) return last(made.code, retryable(made.code));
+  recordStart(db, claimed, made.data, Date.now());
+  return { done: true };
+}
+
+/**
+ * The `cancel_now` job: ends a subscription at once, with no refund (refunds are an admin's, B7). Its payload names the
+ * Stripe subscription, or for a start still in flight the customer and the claim row, whose subscription it finds.
+ */
+export async function cancelNow(db: DB, job: Job, now = Date.now()): Promise<JobResult> {
+  const { subscription, customer, claim } = job.payload as { subscription?: string | null; customer?: string; claim?: number };
+  let ids: string[] = [];
+  if (typeof subscription === "string" && subscription.startsWith("sub_")) ids = [subscription];
+  else if (typeof customer === "string" && customer.startsWith("cus_")) {
+    // A start in flight: wait for its lease, then cancel whatever it made.
+    const starting = db.prepare("select claimed_at from subscriptions where id = ? and status = 'starting'").get(claim ?? 0) as { claimed_at: number } | undefined;
+    if (starting && now - starting.claimed_at < 2 * 60_000) return fail("start-in-flight", true);
+    const listed = await listSubscriptions(customer);
+    if (!listed.ok) return fail(listed.code, retryable(listed.code));
+    ids = listed.data.data.filter((s) => s.metadata?.claim === String(claim) && s.status !== "canceled").map((s) => s.id);
+    db.prepare("update subscriptions set status = 'start_failed', claimed_at = null, updated_at = ? where id = ? and status = 'starting' and stripe_subscription_id is null").run(now, claim ?? 0);
+  } else return fail("bad-payload", false);
+  for (const id of ids) {
+    const done = await cancelSubscription(id, `${job.key}:${id}`);
+    if (!done.ok) return fail(done.code, retryable(done.code));
+    applySubscription(db, done.data, Date.now());
+  }
+  return { done: true };
+}

@@ -108,7 +108,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     const invoice: Obj = {
       id: id("in"), object: "invoice", subscription: sub.id, customer: sub.customer, amount_due: amount,
       amount_paid: paid ? amount : 0, status: paid ? "paid" : "open", payment_intent: amount > 0 ? id("pi") : null,
-      hosted_invoice_url: `${origin}/invoice/${String(sub.id)}`, status_transitions: { paid_at: paid ? seconds(at) : null },
+      hosted_invoice_url: `https://invoice.stripe.com/i/${String(sub.id)}`, status_transitions: { paid_at: paid ? seconds(at) : null },
     };
     objects.set(invoice.id as string, invoice);
     sub.latest_invoice = invoice.id;

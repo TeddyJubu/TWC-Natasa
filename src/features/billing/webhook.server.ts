@@ -12,6 +12,8 @@ import { HttpError, checkSize, refusal } from "@/server/request";
 import { paymentsEnabled, stripeConfig, verifySignature } from "@/server/stripe.server";
 import { enqueueJob } from "./jobs.server";
 import { recordSetup } from "./setup.server";
+import { enqueueEmail } from "@/server/outbox";
+import { appUrl } from "@/server/config";
 
 type Env = Record<string, string | undefined>;
 
@@ -52,6 +54,31 @@ function subscriptionOf({ type, data: { object } }: Event): string | null {
   return typeof id === "string" && /^sub_\w{1,250}$/.test(id) ? id : null;
 }
 
+/** Stripe's own page for paying an invoice: the only link a payment email carries. */
+const HOSTED_INVOICE = /^https:\/\/invoice\.stripe\.com\/[\w/-]{1,300}$/;
+
+/**
+ * A charge that failed or needs her to confirm it (slice B4): one outbox email to her account's address with Stripe's
+ * page to pay it, inside the webhook's transaction. Her tier follows from the sync, not from this.
+ */
+function paymentNeeded(db: DB, subscription: string, invoice: Record<string, unknown>, now: number) {
+  const her = db.prepare(`select u.email, s.status from subscriptions s join "user" u on u.id = s.user_id where s.stripe_subscription_id = ?`).get(subscription) as { email: string; status: string } | undefined;
+  if (!her || typeof invoice.id !== "string") return;
+  const link = typeof invoice.hosted_invoice_url === "string" && HOSTED_INVOICE.test(invoice.hosted_invoice_url) ? invoice.hosted_invoice_url : `${appUrl()}/account`;
+  const first = her.status === "incomplete" || her.status === "starting";
+  enqueueEmail(db, {
+    to: her.email,
+    topic: `payment:${invoice.id.slice(0, 100)}`,
+    subject: first ? "Finish your first membership payment" : "Your membership payment didn’t go through",
+    text: [
+      first ? "Your membership is approved, but your card couldn’t be charged for your first payment, or your bank asked you to confirm it."
+        : "We couldn’t take your membership payment. Stripe will try again over the next days; you keep your membership meanwhile.",
+      "", "Pay it, or update your card, on Stripe's secure page:", link, "",
+      "Questions? Write to info@thewomenscollective.club.",
+    ].join("\n"),
+  }, now);
+}
+
 const BAD_SIGNATURE = () => new HttpError("The signature didn't check.", 400, "BAD_SIGNATURE");
 
 export async function stripeWebhook(db: DB, request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
@@ -80,6 +107,7 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
         return;
       }
       if (!subscription) return;
+      if (event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") paymentNeeded(db, subscription, event.data.object, now);
       // One sync due now per subscription is enough: it reads Stripe's state when it runs, not the event's. One waiting
       // out a retry's pause doesn't count, so the new event is synced without that wait.
       const waiting = db.prepare("select 1 from billing_jobs where kind = 'sync_subscription' and status = 'queued' and next_at <= ? and json_extract(payload, '$.subscription') = ?").get(now, subscription);

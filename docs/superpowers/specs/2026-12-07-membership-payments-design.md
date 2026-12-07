@@ -215,7 +215,7 @@ Each slice is one PR, behind `PAYMENTS_ENABLED`, in this order:
 | B1 | `plans.ts`, the migration (billing tables plus `tier_source`, `founding_cohort`, `nonprofit_verified_at`), `stripe.server.ts` (fetch, restricted key, idempotency keys, fixed error codes), `e2e/fake-stripe.ts` | M, 1–2 days | phase 1's T-A and T-B merged |
 | B2 | The webhook route: signature, idempotency, `CSRF_EXEMPT`, PIN-open, `applySubscription`, the tier rules and their tests | M, 2 days | B1 |
 | B3 | Card at application: join step 5 (Checkout setup), the return page, `claimForAccount` carries the customer, "Finish your payment details", "card saved / no card" in the admin's applications | M, 2 days | B2 |
-| B4 | Subscription on approval: `billing_jobs` and its worker, `start_subscription`, the 2027-01-01 start, the failure emails through the outbox, the admin alert | M–L, 3 days | B3 |
+| B4 | Subscription on approval: `billing_jobs` and its worker, `start_subscription`, the 2027-01-01 start, the failure emails through the outbox, the admin alert (built: `start.server.ts`; an undone approval voids a queued start or queues `cancel_now`, and erasing her cancels hers) | M–L, 3 days | B3 |
 | B5 | `/account/billing`: standing, next charge, cancel at period end with the minimum, keep my membership, the portal link, upgrade Member → Business (founder price automatic) | M, 2 days | B4 |
 | B6 | Renewal reminders (daily sweep, outbox topic), the payment-failed email, the `billing_events` retention | S, 1 day | B4 |
 | B7 | Admin: refund within 14 days, cancel now (Code of Conduct), nonprofit verification, founding cohorts and the registered-by-2026 list, a trial month, tier hand-back | M, 2–3 days | B5 |

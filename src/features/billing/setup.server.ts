@@ -10,6 +10,7 @@ import { createCustomer, createSetupCheckout, paymentsEnabled } from "@/server/s
 import { isObject } from "@/server/validate";
 import { planFor, type Cohort, type Period, type PlanKey } from "./plans";
 import { payPath, readPayToken } from "./pay-link.server";
+import { startIfOwed } from "./start.server";
 
 type Env = Record<string, string | undefined>;
 
@@ -88,6 +89,10 @@ export function recordSetup(db: DB, intent: Intent, now = Date.now()): boolean {
   db.prepare("update billing_setups set payment_method_id = ?, saved_at = ? where id = ?").run(card, now, row.id);
   db.prepare("update billing_setups set superseded_at = ? where billing_customer_id = ? and id <> ? and saved_at is not null and superseded_at is null")
     .run(now, row.billing_customer_id, row.id);
+  // A card saved after her approval starts the subscription (slice B4), through the same claim as an approval's.
+  const owner = db.prepare(`select coalesce(c.user_id, a.user_id) as user_id from billing_setups s join billing_customers c on c.id = s.billing_customer_id
+    left join applications a on a.id = s.application_id where s.id = ?`).get(row.id) as { user_id: string | null };
+  if (owner.user_id) startIfOwed(db, owner.user_id, "card-saved", process.env, now);
   return true;
 }
 
