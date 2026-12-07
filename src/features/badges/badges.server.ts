@@ -9,17 +9,18 @@ import { bad, isObject } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { badgesFor, clubMonth, isMonth, type BadgesByCard, type StarOfTheMonth } from "./rules";
 
-type Row = { id: string; catalogue_number: number; founding: number; ambassador: number; referrals: number };
+type Row = { id: string; catalogue_number: number; founding: number; ambassador: number; referrals: number; articles: number };
 
 /** Every listed member's badges, by card key; {} for a signed-in account that may not read members. */
 export function memberBadges({ db, actor }: Ctx, at: Date = new Date()): BadgesByCard {
   const me = requireSession(actor);
   if (!isAdmin(db, me) && !isMember(db, me.id)) return {};
   const rows = db.prepare(`select p.id, p.catalogue_number, p.founding, p.ambassador,
-      (select count(*) from referrals r where r.introducer_id = p.id) as referrals
+      (select count(*) from referrals r where r.introducer_id = p.id) as referrals,
+      (select count(*) from articles a where a.author_id = p.id and a.status = 'published') as articles
     from profiles p where p.status = 'approved' and p.catalogue_number is not null and (p.directory_visible = 1 or p.id = ?)`).all(me.id) as Row[];
   const star = (db.prepare("select user_id from star_of_the_month where month = ?").get(clubMonth(at)) as { user_id: string } | undefined)?.user_id;
-  return Object.fromEntries(rows.map((r) => [`catalogue-${r.catalogue_number}`, badgesFor({ founding: r.founding === 1, referrals: r.referrals, ambassador: r.ambassador === 1, starOfTheMonth: r.id === star })]));
+  return Object.fromEntries(rows.map((r) => [`catalogue-${r.catalogue_number}`, badgesFor({ founding: r.founding === 1, referrals: r.referrals, articles: r.articles, ambassador: r.ambassador === 1, starOfTheMonth: r.id === star })]));
 }
 
 /** Admins: up to the 24 latest stars named, newest first (a month ahead sorts first). */

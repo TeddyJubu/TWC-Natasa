@@ -11,7 +11,7 @@ import { AppointmentsPanel, GatheringsPanel } from "@/features/cal/admin-ui";
 import { WeeklyQuestionPanel } from "@/features/weekly/AdminWeekly";
 
 /** Each admin section's page: its one-line purpose, its card, and a search box for the cards that filter by one. */
-const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ query?: string }>; search?: boolean }> = {
+const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ query?: string }>; search?: boolean; hint?: string }> = {
   inbox: { intro: "Contact messages and partnership inquiries. Archive one once it’s answered.", Panel: InboxPanel, search: true },
   applications: { intro: "Everyone who has asked to join. Approve or decline, add notes, and download the list.", Panel: ApplicationsPanel, search: true },
   reviews: { intro: "Members’ answers to their review links. Apply what they ask on their profile, then mark it handled.", Panel: MemberReviewsPanel },
@@ -23,7 +23,7 @@ const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ 
   events: { intro: "The calendar, kept in Cal: add an event, change or cancel it, and see who’s coming.", Panel: GatheringsPanel },
   appointments: { intro: "Bookable appointments in Cal: who has booked, and the types people can book.", Panel: AppointmentsPanel },
   neighborhoods: { intro: "The neighborhoods members choose from, with their colours and logos.", Panel: NeighborhoodsPanel },
-  activity: { intro: "Who approved, declined, noted or moved whom, newest first. It can’t be edited.", Panel: ActivityPanel },
+  activity: { intro: "Everything admins and the site have recorded, newest first: decisions, notes, tiers, cohorts, removals and more. It can’t be edited.", Panel: ActivityPanel, search: true, hint: "A name or anything the line says" },
 };
 
 // `admin_` un-nests it from /admin's page while keeping the `_admin` guard; /admin/forms is a static route, so it wins.
@@ -43,7 +43,7 @@ export const Route = createFileRoute("/_authenticated/_admin/admin_/$section")({
 function SectionPage() {
   const { user } = Route.useRouteContext();
   const section = Route.useParams().section as AdminSection;
-  const { intro, Panel, search } = PAGES[section];
+  const { intro, Panel, search, hint } = PAGES[section];
   const [query, setQuery] = React.useState("");
   // The router keeps this page mounted from one section to the next: start each one with an empty search.
   React.useEffect(() => { setQuery(""); }, [section]);
@@ -55,7 +55,7 @@ function SectionPage() {
           <div className="flex max-w-250 flex-col gap-6 px-4 pt-5 pb-14 sm:px-8 sm:pt-8">
             <AreaTabs page={`/admin/${section}`} />
             <p className="text-[15px] text-app-muted">{intro}</p>
-            {search && <AdminSearch value={query} onChange={setQuery} label={`Search ${sectionItem(section).label.toLowerCase()}`} />}
+            {search && <AdminSearch value={query} onChange={setQuery} label={`Search ${sectionItem(section).label.toLowerCase()}`} hint={hint} />}
             <Panel key={section} query={query} />
           </div>
         </main>

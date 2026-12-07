@@ -1,93 +1,57 @@
-import * as React from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogClose, DialogContent } from "@ui-sdk/react/dialog";
-import { cn, formatCatalogueNumber, initials } from "@/index";
-import { useSaveProfile } from "@/features/members/mutations";
-import { CARD_COLORS, type CardColor } from "@/features/members/card-colors";
-import { secondaryButton } from "@/app/layout/app-classes";
-import { Icon } from "@/app/layout/icons";
-import { errorMessage } from "./helpers";
+import { cn } from "@/index";
+import { ring } from "@/app/layout/app-classes";
+import { InlineError } from "@/app/layout/app-ui";
+import { LexiconCard } from "@/features/directory/LexiconCard";
+import { conOf } from "@/features/directory/people";
+import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
+import { lexiconProfileQuery } from "@/features/lexicon/queries";
+import { memberSlug } from "@/features/members/map";
 
-/** What the pass shows: her card as it stands (unsaved edits included), and only facts she or an admin set. */
+/** Her card as it stands on /account (unsaved edits included): the facts the card's front shows. */
 export type PassFacts = {
-  full_name: string; role_title: string; business: string; specialty: string; neighborhood: string | null;
-  catalogue_number: number | null; member_since: string | null; card_color: CardColor; approved: boolean; avatar?: string;
+  full_name: string; role_title: string; business: string; neighborhood: string | null;
+  catalogue_number: number | null; approved: boolean; avatar?: string;
 };
 
-const NY = "America/New_York";
-const date = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleDateString("en-US", { timeZone: NY, ...o });
-const COLOR_NAMES: Record<CardColor, string> = { mustard: "Mustard", rose: "Rose", lilac: "Lilac", mint: "Mint" };
-/** How many characters the name's size must fit across: its longest word, or more for a name long enough to run tall. */
-const nameChars = (name: string) =>
-  Math.max(...name.split(/[\s-]+/).map((word) => word.length), Math.ceil(1.3 * Math.sqrt(name.length)));
-
 /**
- * "View directory card": her member card in a modal ui-sdk Dialog — side by side on wide screens, stacked below —
- * with the colour swatches under it. A swatch saves on the spot; the pass shows the choice straight away.
+ * "View directory card" (and the save bar's Preview): her own Lexicon card, the card members see in the directory, front
+ * and back, in the directory's card dialog. It is the server's card for her page (her answers, tier, badges, star) with
+ * her unsaved edits to the front laid over it, so Preview shows them. Only an approved member has a card; the card
+ * colour she once picked is not on it (the Lexicon card wears her constellation's colour).
  */
-export function PassDialog({ open, onClose, userId, facts }: { open: boolean; onClose: () => void; userId: string; facts: PassFacts }) {
-  const save = useSaveProfile(userId);
-  const color = save.isPending ? save.variables.card_color ?? facts.card_color : facts.card_color;
-  const nameId = React.useId();
+export function PassDialog({ open, onClose, facts }: { open: boolean; onClose: () => void; facts: PassFacts }) {
+  const slug = facts.catalogue_number === null ? undefined : memberSlug({ name: facts.full_name, catalogueNumber: facts.catalogue_number });
+  const hasCard = facts.approved && slug !== undefined;
+  const page = useQuery({ ...lexiconProfileQuery(slug ?? ""), enabled: open && hasCard });
+  const base = page.data?.card;
+  // Her draft name, blank included (the save would leave it blank too).
+  const name = facts.full_name.trim() || "Your name";
+  const card: Card | undefined = base && {
+    ...base,
+    name,
+    role: facts.role_title,
+    business: facts.business,
+    neighborhood: facts.neighborhood ?? "",
+    constellation: facts.neighborhood ? conOf(facts.neighborhood) : undefined,
+    image: facts.avatar,
+    imageAlt: facts.avatar ? `${name}’s portrait` : undefined,
+  };
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-    <DialogContent aria-labelledby={nameId} className="pass-dialog">
-      <div className="pass-dialog-in">
-        <DialogClose className={cn(secondaryButton, "pass-close")}>
-          Close<span className="sr-only"> your directory card</span>
-        </DialogClose>
-        <MemberPass facts={{ ...facts, card_color: color }} nameId={nameId} />
-        <fieldset className="pass-colors">
-          <legend>Card colour</legend>
-          {CARD_COLORS.map((c) => (
-            <label key={c} className={cn("pass-swatch", `pass--${c}`)}>
-              <input
-                type="radio" name="pass-color" value={c} checked={color === c} disabled={save.isPending}
-                onChange={() => save.mutate({ card_color: c })}
-              />
-              <span className="sr-only">{COLOR_NAMES[c]}</span>
-            </label>
-          ))}
-          {save.isError && <p role="alert" className="pass-error">{errorMessage(save.error)}</p>}
-        </fieldset>
-      </div>
-    </DialogContent>
+      <DialogContent aria-label={hasCard ? name : "Your directory card"} className="dprof-dialog">
+        <div className="dprof-center">
+          <div className="lex-dialog">
+            <DialogClose className={cn("lex-dialog-x", ring)} aria-label="Close your directory card">×</DialogClose>
+            {!hasCard ? <p className="lex-sheet p-6 text-sm">Your directory card is drawn once you’re welcomed in: your star number, your colour and your lexicon on its back.</p>
+              : card ? <LexiconCard card={card} headingLevel={2} />
+              : page.isError ? <InlineError message="We couldn’t load your card." onRetry={() => void page.refetch()} />
+              : <p role="status" className="lex-sheet p-6 text-sm">Loading your card…</p>}
+          </div>
+        </div>
+      </DialogContent>
     </Dialog>
-  );
-}
-
-/** Her card as the canvas's profile dialog: her colour, her portrait (or initials), her name and only the facts that are set. */
-function MemberPass({ facts: f, nameId }: { facts: PassFacts; nameId: string }) {
-  const number = f.approved && f.catalogue_number !== null ? formatCatalogueNumber(f.catalogue_number) : null;
-  const since = f.approved ? f.member_since : null;
-  const hood = f.neighborhood || null;
-  const name = f.full_name || "Your name";
-  const work = [f.role_title, f.business].map((s) => s.trim()).filter(Boolean).join(", ");
-  const fields = [
-    ...(hood ? [["Neighborhood", hood]] : []),
-    ...(f.specialty.trim() ? [["Specialty", f.specialty.trim()]] : []),
-    ...(number ? [["Member", `No. ${number}`]] : []),
-    ...(since ? [["Joined", date(since, { month: "short", year: "numeric" })]] : []),
-  ];
-
-  return (
-    <div className="pass-wrap">
-      <article className={cn("pass", `pass--${f.card_color}`)} aria-labelledby={nameId}>
-        <p className="pass-top"><span>The Women’s Collective · Member card</span></p>
-        <div className="pass-photo">
-          {f.avatar ? <img src={f.avatar} alt="" /> : <span aria-hidden className="pass-initials">{initials(f.full_name)}</span>}
-          {f.approved && <p className="pass-tab"><Icon name="badge-check" />Verified member</p>}
-        </div>
-        <div className="pass-stub">
-          <h2 id={nameId} style={{ "--name-chars": nameChars(name) } as React.CSSProperties}>{name}</h2>
-          {work && <p className="pass-role">{work}</p>}
-          {fields.length > 0 && (
-            <dl className="pass-grid">
-              {fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-            </dl>
-          )}
-        </div>
-      </article>
-    </div>
   );
 }
