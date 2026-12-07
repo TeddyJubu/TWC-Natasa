@@ -139,6 +139,11 @@ describe("admin on a phone (SYE-96)", () => {
     expect(src).toMatch(/<a className=\{cn\(linkClass, "inline-flex min-h-11 items-center gap-1\.5"\)\} href=\{href\} target="_blank"/);
     expect(src).toMatch(/cn\(linkClass, "twc-hit [^"]*"\)\} href=\{info\.answers\[1\]\}/);
   });
+  it("a question's Required switch and Answer type picker are 44px tall", () => {
+    const editor = readFileSync(`${process.cwd()}/src/features/forms/FormEditor.tsx`, "utf8");
+    expect(editor).toMatch(/function CompactSwitch[\s\S]*?<label className="air-pick /);
+    expect(editor).toMatch(/id=\{id\(`\$\{q\.uid\}-type`\)\}[\s\S]{0,200}className=\{cn\("min-h-11 /);
+  });
   it("a custom form's Answers, Questions and Settings tabs and its Change in Settings are 44px tall", () => {
     const src = panels();
     expect(src).toMatch(/id=\{`form-tab-\$\{tab\}`\}\s*className=\{cn\("min-h-11 /);
