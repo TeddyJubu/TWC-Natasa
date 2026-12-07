@@ -219,6 +219,7 @@ export function EventsWidget({ events }: { events: CalEvent[] }) {
               {e.title}<span className="sr-only"> (opens in a new tab)</span>
             </a>
             <EventStatus event={e} />
+            {e.access && <span className="twc-chip twc-chip--ring">{ACCESS_TAG[e.access.kind]}</span>}
             <EventDateTime event={e} />
             {where && <EventLocation location={where} />}
           </li>

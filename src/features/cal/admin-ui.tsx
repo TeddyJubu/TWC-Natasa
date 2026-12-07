@@ -253,7 +253,9 @@ const ACCESS_HINT: Record<EventAccessKind | "", string> = {
 };
 /** Whether two copies of an event agree on everything the editor holds as typed. Who can see it and where people RSVP aren't here: the form follows those by itself. */
 const DETAILS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "showAttendees"] as const;
-const sameDetails = (a: AdminCalEvent, b: AdminCalEvent) => DETAILS.every((key) => a[key] === b[key]);
+// Who it's for is compared by value: an object read again is never the same one.
+const sameDetails = (a: AdminCalEvent, b: AdminCalEvent) =>
+  DETAILS.every((key) => a[key] === b[key]) && JSON.stringify(accessFields(a.access)) === JSON.stringify(accessFields(b.access));
 
 /**
  * Create, edit or duplicate an event. A new event starts as a Draft, which only admins can open, until an admin
@@ -429,8 +431,8 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       </FormField>
       {d.access === "ticketed" && (
         <>
-          {text("memberPrice", "Member price", "As it should read, such as $30. Leave it blank if members don’t have a price.")}
-          {text("guestPrice", "Guest price", "As it should read, such as $45. Leave it blank if guests can’t come.")}
+          {text("memberPrice", "Member price", "As it should read, such as $30. Leave it blank and no member price is shown.")}
+          {text("guestPrice", "Guest price", "As it should read, such as $45. Leave it blank and no guest price is shown.")}
         </>
       )}
       <FormField label="Where people RSVP" hint={d.rsvpPlace === "site" ? "On the event’s page here." : `The event’s page links there. If the time or place changes, change it on ${RSVP_PLACE_NAME[d.rsvpPlace]} too.`}>

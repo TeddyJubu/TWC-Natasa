@@ -635,6 +635,7 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   const uid = uidOf(input.eventId);
   notDraft(db, uid, who);
   takenHere(db, uid);
+  notTicketed(db, uid);
   const acc = account();
   const mine = await ownRsvp(acc, uid, who.email);
   await call(acc, "community-events", {
@@ -748,6 +749,7 @@ export async function setMemberWaitlist({ db, actor }: Ctx, input: unknown): Pro
   notDraft(db, uid, who);
   takenHere(db, uid);
   if (!input.on) return leaveWaitlist(db, uid, who.email);
+  notTicketed(db, uid);
   await joinWaitlist(db, account(), uid, { name: memberName(db, who), email: who.email, userId: who.id });
 }
 
@@ -886,6 +888,8 @@ const moves = (before: RawEvent, after: Pick<EventInput, "startTime" | "endTime"
   && changedFacts(factsOf(before, kept), factsOf({ ...before, startTime: after.startTime, endTime: after.endTime, location: after.location }, keptAfter(after, kept)));
 const OWN_CALENDAR_ONLY = "Members-only events work only on the club’s own calendar.";
 const NOT_FOR_GUESTS = "Guests can’t RSVP to this event here.";
+const TICKETS_SOON = "Tickets for this event open soon.";
+const ACCESS_OWN_CALENDAR = "Who it’s for works only on the club’s own calendar.";
 
 /** What a change to an event would do: the event as stored, its fields after, whether it is made on the stored version, and how many people would be emailed. */
 export type ChangePreview = { before: AdminCalEvent; after: EventInput; current: boolean; emailed: number };
@@ -918,6 +922,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   const members = visibility === "members";
   const draft = visibility === "draft";
   if (members && acc.name !== account().name) throw new CalError(OWN_CALENDAR_ONLY, 400, "BAD_REQUEST");
+  if (access && access.kind !== "guests" && acc.name !== account().name) throw new CalError(ACCESS_OWN_CALENDAR, 400, "BAD_REQUEST");
   const body = { ...fields, hidden: visibility !== "public" };
   // Who a move must tell, read before anything is written: if it can't be read, the change is refused (audit A-06), and
   // it is who is told if the read after the write fails. Eve's Confirm: these are the most the save emails.
@@ -933,6 +938,8 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   // Closing happens here before Cal, opening after it: a failure on the way leaves the event restricted.
   if (uid && members) setMembersOnly(db, uid, true);
   if (uid && draft) setDraft(db, uid, true);
+  // So is who it's for, when it shuts guests out; opening it waits for Cal, below.
+  if (uid && access && !guestsWelcome(access)) setAccess(db, uid, access);
   // The place is kept before Cal is sent "Online" in place of a call's link, so an answer that never comes (Cal may
   // have saved it all the same) can't lose the link; a save that failed is then settled by placeAfterFailure.
   const place = mode ? { mode, joinDetails: mode === "in_person" ? null : joinDetails ?? null } : undefined;
@@ -1398,11 +1405,17 @@ export async function sendRsvp(uid: string, input: unknown, ip: string, business
 }
 
 /** The visitors' routes know no caller, so a members-only event or a draft isn't there for them; members answer as themselves. */
-function openToVisitors(db: DB, uid: string) {
+function openToVisitors(db: DB, uid: string, answering = false) {
   if (membersOnlyUids(db).has(uidOf(uid)) || draftUids(db).has(uidOf(uid))) throw notFound("That event");
+  // Who it's for (SYE-54): a members' or ticketed event takes no new guest answer until there is a way in for her. A
+  // guest who answered before still gets her link again ("Email me my link"), so she can change it.
+  if (answering && !guestsWelcome(eventAccess(db).get(uidOf(uid)))) throw new CalError(NOT_FOR_GUESTS, 409, "NOT_FOR_GUESTS");
   takenHere(db, uidOf(uid));
-  // Who it's for (SYE-54): a members' or ticketed event takes no guest RSVP until there is a way in for her.
-  if (!guestsWelcome(eventAccess(db).get(uidOf(uid)))) throw new CalError(NOT_FOR_GUESTS, 409, "NOT_FOR_GUESTS");
+}
+
+/** A ticketed event takes no answer from anyone until tickets exist (SYE-54): an admin can still add someone. */
+function notTicketed(db: DB, uid: string) {
+  if (eventAccess(db).get(uid)?.kind === "ticketed") throw new CalError(TICKETS_SOON, 409, "TICKETS_SOON");
 }
 
 export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Response> {
@@ -1411,7 +1424,7 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     if (!rsvpLimit(ip, uidOf(uid))) throw limited();
     const input = await readJson(request);
     const who = checked(checkRsvp(input)); // before the event is looked up: a bad form gets one answer, whatever the address
-    openToVisitors(db, uid);
+    openToVisitors(db, uid, true);
     const result = await sendRsvp(uid, input, ip, businessOf(input));
     // A seat after all: her waiting place is no longer needed.
     if (result.status === "GOING" && isObject(input) && typeof input.email === "string") leaveWaitlist(db, uidOf(uid), input.email);
@@ -1550,7 +1563,7 @@ export function waitlistRequest(db: DB, request: Request, uid: string): Promise<
     if (!rsvpLimit(ip, uidOf(uid))) throw limited();
     const input = await readJson(request);
     const { name, email } = checked(checkRsvp(isObject(input) ? { name: input.name, email: input.email, status: "MAYBE" } : {}));
-    openToVisitors(db, uid);
+    openToVisitors(db, uid, true);
     await joinWaitlist(db, account(businessOf(input)), uidOf(uid), { name, email, userId: null });
     return { waitlisted: true };
   });

@@ -632,8 +632,21 @@ describe("who it's for, on the panel and the list (SYE-54)", () => {
     expect(screen.getByRole("link", { name: "Log in" })).toBeTruthy();
     unmount();
     // A member answers as herself, with no Join button.
-    renderWithQueries(<RsvpPanel event={members} member />);
+    const seeded = [["rsvps", "event", "evt1"], { status: "GOING", plusOnes: 0, waitlisted: false }] as [unknown[], unknown];
+    fake.results = Array.from({ length: 6 }, () => seeded[1]);
+    renderWithQueries(<RsvpPanel event={members} member />, [seeded]);
     expect(screen.queryByRole("link", { name: /Join to attend/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Going" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a members' event with an outside RSVP gives a visitor no link there, and a member keeps it", () => {
+    const partiful = { ...members, rsvp: { place: "partiful" as const, url: "https://partiful.com/e/abc", lumaId: null } };
+    const { unmount } = renderWithQueries(<RsvpPanel event={partiful} signedIn={false} />);
+    expect(screen.queryByText(/RSVPs for this event are on Partiful/)).toBeNull();
+    expect(screen.getByRole("link", { name: /Join to attend/ })).toBeTruthy();
+    unmount();
+    renderWithQueries(<RsvpPanel event={partiful} member />);
+    expect(screen.getByText(/RSVPs for this event are on Partiful/)).toBeTruthy();
   });
 
   it("a ticketed event: the prices as typed and Tickets open soon, with no button to a checkout that doesn't exist", () => {
@@ -644,6 +657,13 @@ describe("who it's for, on the panel and the list (SYE-54)", () => {
     expect(screen.queryByRole("button", { name: /ticket/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /ticket/i })).toBeNull();
     expect(screen.queryByLabelText(/Your name/)).toBeNull();
+  });
+
+  it("a ticketed event takes no answer from a member either, until tickets exist", () => {
+    renderWithQueries(<RsvpPanel event={ticketed} member />);
+    expect(screen.getByText("Tickets open soon.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Going" })).toBeNull();
+    expect(screen.queryByText(/Loading your RSVP/)).toBeNull();
   });
 
   it("a blank price is left out, never filled in", () => {

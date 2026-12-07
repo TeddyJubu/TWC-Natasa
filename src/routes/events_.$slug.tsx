@@ -122,7 +122,7 @@ function GatheringPage() {
           </div>
         ) : (
           <>
-            <EventHero event={event} membersOnly={first?.membersOnly}><EarlyRsvp event={event} visitor={!member} /></EventHero>
+            <EventHero event={event} membersOnly={first?.membersOnly}><EarlyRsvp event={event} visitor={!(!who && viewer.isPending) && !(member && !business)} /></EventHero>
             <div className="twc-sec grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_420px]">
               <div className="flex min-w-0 flex-col gap-6">
                 <EventDescription text={event.description} />
@@ -157,7 +157,7 @@ function EarlyRsvp({ event, visitor }: { event: CalEventDetail; visitor: boolean
   };
   return (
     <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 lg:hidden">
-      <button type="button" className="twc-btn" onClick={go}>{visitor && event.access?.kind === "members" ? "Join to attend" : visitor && event.access?.kind === "ticketed" ? "See prices" : isFull(event) ? "Join the waitlist" : visitor && event.access?.kind === "guests" ? "Come as a guest" : "RSVP"}</button>
+      <button type="button" className="twc-btn" onClick={go}>{event.access?.kind === "ticketed" ? "See prices" : visitor && event.access?.kind === "members" ? "Join to attend" : isFull(event) ? "Join the waitlist" : visitor && event.access?.kind === "guests" ? "Come as a guest" : "RSVP"}</button>
       {left !== null && <span className="text-sm">{left === 1 ? "1 spot left" : `${left} spots left`}</span>}
     </div>
   );

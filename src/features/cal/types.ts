@@ -120,7 +120,7 @@ export type GuestRsvpView = {
 };
 /** `emailed`: a confirmation with her own link is on its way (task E-15b); `joining`: it says how to join. */
 export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; emailed?: boolean; joining?: boolean };
-export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE" | "ENDED" | "NOT_FOR_GUESTS";
+export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE" | "ENDED" | "NOT_FOR_GUESTS" | "TICKETS_SOON";
 /** A signed-in member's own answer for one event, and whether she is waiting for a place (event_waitlist, 0021). */
 export type MemberEventRsvp = { status: RsvpStatus | null; plusOnes: number; waitlisted: boolean };
 /** One person waiting for a place at a full event, for the admin only. */

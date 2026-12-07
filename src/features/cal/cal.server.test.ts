@@ -1764,7 +1764,9 @@ describe("who an event is for (SYE-54)", () => {
       const refused = await rsvpRequest(post(uid, "rsvp", { name: "Guest", email: "g@x.test", status: "GOING" }), uid, db);
       expect(refused.status).toBe(409);
       expect(await refused.json()).toMatchObject({ code: "NOT_FOR_GUESTS" });
-      expect((await waitlistRequest(db, post(uid, "waitlist", { name: "Guest", email: "g@x.test" }), uid)).status).toBe(409);
+      const waitlist = await waitlistRequest(db, post(uid, "waitlist", { name: "Guest", email: "g@x.test" }), uid);
+      expect(waitlist.status).toBe(409);
+      expect(await waitlist.json()).toMatchObject({ code: "NOT_FOR_GUESTS" });
     }
     expect(calls).toEqual([]);
     expect(db.prepare("select count(*) as n from event_waitlist").get()).toEqual({ n: 0 });
@@ -1772,6 +1774,29 @@ describe("who an event is for (SYE-54)", () => {
     for (const uid of ["coffee", "plain"]) {
       expect((await rsvpRequest(post(uid, "rsvp", { name: "Guest", email: `g-${uid}@x.test`, status: "GOING" }), uid, db)).status).toBe(200);
     }
+  });
+
+  it("shuts guests out before an outside RSVP link is named", async () => {
+    setAccess(db, "nb", { kind: "members", memberPrice: null, guestPrice: null });
+    setOutsideRsvp(db, "nb", { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null });
+    expect(await (await rsvpRequest(post("nb", "rsvp", { name: "Guest", email: "g@x.test", status: "GOING" }), "nb", db)).json()).toMatchObject({ code: "NOT_FOR_GUESTS" });
+  });
+
+  it("a guest who answered before can still have her link again", async () => {
+    setAccess(db, "nb", { kind: "members", memberPrice: null, guestPrice: null });
+    answer = (c) => (c.url.pathname.endsWith("/rsvps") ? ok([]) : eventsApi([event("nb")])(c));
+    expect((await guestLinkAgainRequest(post("nb", "rsvp/link", { email: "g@x.test" }), "nb", db)).status).toBe(200);
+  });
+
+  it("a ticketed event takes no answer from a member, until tickets exist; a members' event takes hers", async () => {
+    const BEA = "00000000-0000-4000-8000-0000000005b4";
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Bea', ?, 1, ?, ?)`).run(BEA, `${BEA}@x.test`, now, now);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$30", guestPrice: null });
+    await expect(setMemberRsvp(as(BEA), { eventId: "panel", status: "GOING" })).rejects.toMatchObject({ status: 409, code: "TICKETS_SOON" });
+    await expect(setMemberWaitlist(as(BEA), { eventId: "panel", on: true })).rejects.toMatchObject({ status: 409, code: "TICKETS_SOON" });
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
   it("an admin's save stores it, a save that leaves it out keeps it, and null clears it", async () => {
@@ -1789,5 +1814,27 @@ describe("who an event is for (SYE-54)", () => {
     expect(access("fresh")).toEqual({ access: "members", member_price: null, guest_price: null });
     await saveAdminEvent(as(ADMIN), { uid: "fresh", version: 2, event: { access: null } });
     expect(access("fresh")).toEqual({ access: null, member_price: null, guest_price: null });
+  });
+
+  it("shuts guests out before Cal is asked, so a failed save leaves the event closed to them", async () => {
+    const at = { startTime: future(2), endTime: future(3) };
+    answer = (c) => (c.method === "PATCH" ? new Response("down", { status: 502 }) : ok(event("panel", { ...at, hidden: false })));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(saveAdminEvent(as(ADMIN), { uid: "panel", version: 0, event: { access: { kind: "ticketed", memberPrice: "$30" } } })).rejects.toBeTruthy();
+    expect(access("panel")).toEqual({ access: "ticketed", member_price: "$30", guest_price: null });
+  });
+
+  it("is the club's own calendar's alone, apart from open to guests", async () => {
+    vi.stubEnv("CAL_ACCOUNTS", JSON.stringify({ Club: { apiKey: "k1", apiUrl: "http://cal.test" }, Shop: { apiKey: "k2", apiUrl: "http://cal.test" } }));
+    vi.stubEnv("CAL_DEFAULT_ACCOUNT", "Club");
+    const body = { title: "Shop night", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "public", showAttendees: true };
+    for (const kind of ["members", "ticketed"]) {
+      await expect(saveAdminEvent(as(ADMIN), { business: "Shop", event: { ...body, access: { kind, memberPrice: "$5" } } })).rejects.toThrow(/club.s own calendar/i);
+    }
+    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+  });
+
+  it("the database keeps prices only on a ticketed event", () => {
+    expect(() => db.prepare("insert into event_settings (event_uid, access, member_price) values ('x', 'members', '$5')").run()).toThrow(/CHECK/);
   });
 });

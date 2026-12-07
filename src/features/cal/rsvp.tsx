@@ -283,6 +283,7 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
   event: CalEvent; business?: string; member?: boolean; checking?: boolean; signedIn?: boolean;
 }) {
   const closed = event.status === "CANCELLED" ? "This event has been cancelled." : isEnded(event) ? "This event has ended." : null;
+  const insider = member && !business;
   // A form (or a tapped answer) that turns into the outside button takes focus with it: keep the reader in the panel.
   const panel = React.useRef<HTMLElement>(null);
   const elsewhere = !!event.rsvp;
@@ -303,15 +304,24 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
     <aside ref={panel} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card flex flex-col gap-5 self-start bg-sb-cream outline-none lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
       <h2 id="rsvp-title" className="twc-h3">{event.status === "CANCELLED" ? "Cancelled" : isEnded(event) ? "Ended" : "Are you coming?"}</h2>
       {event.status !== "CANCELLED" && !isEnded(event) && <CapacityBar event={event} />}
-      {!closed && <EventAccessFacts event={event} visitor={!checking && !(member && !business)} />}
+      {!closed && <EventAccessFacts event={event} visitor={!checking && !insider} />}
       {/* Members answer through her account on the club's own calendar; another business's event takes the form. */}
-      {closed ? <p>{closed}</p> : event.rsvp ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />
-        : checking ? <p role="status" className="text-sm">Loading…</p> : member && !business ? <MemberRsvp event={event} />
-        // A members' or ticketed event has no guest form (SYE-54): the facts above are her way in.
-        : !guestsWelcome(event.access) ? (signedIn === false && !business ? <p className="text-sm">Member? <Link to="/auth" search={{ next: `/events/${event.slug}` }} className="twc-link">Log in</Link> to answer.</p> : null)
+      {closed ? <p>{closed}</p>
+        // Ticketed (SYE-54): nobody answers until tickets exist; the facts above say so.
+        : event.access?.kind === "ticketed" ? (!checking && !insider && signedIn === false && !business ? <MembersLogIn slug={event.slug} /> : null)
+        : event.rsvp && (insider || guestsWelcome(event.access)) ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />
+        : checking ? <p role="status" className="text-sm">Loading…</p>
+        // A members' event has no way in for a visitor but joining: no guest form, and no outside RSVP link either.
+        : !insider && !guestsWelcome(event.access) ? (signedIn === false && !business ? <MembersLogIn slug={event.slug} /> : null)
+        : event.rsvp ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />
+        : insider ? <MemberRsvp event={event} />
         : <GuestRsvp event={event} business={business} memberHint={signedIn === false && !business} />}
     </aside>
   );
+}
+
+function MembersLogIn({ slug }: { slug: string }) {
+  return <p className="text-sm">Member? <Link to="/auth" search={{ next: `/events/${slug}` }} className="twc-link">Log in</Link> to answer.</p>;
 }
 
 /** RSVPs are on Partiful or Luma: one way there. Luma's own form can open here, but nothing of it loads before the tap. */
