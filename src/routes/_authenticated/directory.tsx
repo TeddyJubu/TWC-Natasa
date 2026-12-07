@@ -1,6 +1,7 @@
 // The signed-in directory (DESIGN.md "Member directory"): the canvas's `directory()` — its page head, the search,
-// constellation and neighborhood filters, the people grid of directory cards beside the constellation map; a card or
-// a star opens her profile. Members and admins read the real directory (`directoryQuery`); anyone else signed in
+// constellation and neighborhood filters, a sheet of Lexicon cards (Nataša's spec §2: each turns over to her answers
+// and Learn more / Say hi; Business members first) beside the constellation map, whose star opens her card in the
+// page's one dialog. Members and admins read the real directory (`lexiconDirectoryQuery`); anyone else signed in
 // sees only a notice (owner's decision, 2026-12-01: members only, behind the preview's PIN too).
 import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
@@ -12,11 +13,13 @@ import { fieldClass, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { AirShell } from "@/features/account/AirShell";
 import { matchesSearch } from "@/features/admin/format";
-import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
+import { CONSTELLATIONS, conName, type ConId } from "@/features/directory/constellations";
 import { DirectoryMap } from "@/features/directory/DirectoryMap";
-import { PersonCard, PersonDialog } from "@/features/directory/directory-people";
-import { fromMember, whereOf, type Person } from "@/features/directory/people";
-import { directoryQuery, profileQuery, viewerQuery } from "@/features/members/queries";
+import { CardDialog } from "@/features/directory/directory-people";
+import { CardDeck, LexiconCard } from "@/features/directory/LexiconCard";
+import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
+import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
+import { profileQuery, viewerQuery } from "@/features/members/queries";
 
 export const Route = createFileRoute("/_authenticated/directory")({
   head: () => ({
@@ -40,9 +43,10 @@ function DirectoryPage() {
   // 2026-12-01): anyone else signed in (pending, declined) gets a notice and no card from any source.
   const member = viewer.data?.member === true || viewer.data?.admin === true;
   const outsider = viewer.isSuccess && !member;
-  const list = useQuery({ ...directoryQuery, enabled: member });
-  const all: Person[] = React.useMemo(
-    () => (member ? (list.data ?? []).map(fromMember) : []),
+  const list = useQuery({ ...lexiconDirectoryQuery, enabled: member });
+  // Business members come first (spec §2 and §8), each group in catalogue order as the server sends it.
+  const all: Card[] = React.useMemo(
+    () => (member ? [...(list.data ?? [])].sort((a, b) => Number(b.tier === "business") - Number(a.tier === "business")) : []),
     [member, list.data],
   );
 
@@ -53,11 +57,11 @@ function DirectoryPage() {
   const [openKey, setOpenKey] = React.useState<string | null>(null);
   const conId = React.useId();
 
-  const inCon = all.filter((p) => con === "all" || p.con === con);
-  const count = (name: string) => inCon.filter((p) => p.hood === name).length;
-  const hoods = [...new Set(inCon.map((p) => p.hood).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const shown = inCon.filter((p) => (hood === "All" || p.hood === hood)
-    && matchesSearch(query, [p.name, p.role, p.business, p.member?.specialty, p.hood, whereOf(p), p.line]));
+  const inCon = all.filter((p) => con === "all" || p.constellation === con);
+  const count = (name: string) => inCon.filter((p) => p.neighborhood === name).length;
+  const hoods = [...new Set(inCon.map((p) => p.neighborhood).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const shown = inCon.filter((p) => (hood === "All" || p.neighborhood === hood)
+    && matchesSearch(query, [p.name, p.role, p.business, p.neighborhood, p.constellation && conName(p.constellation), p.currently, p.back.lookingFor]));
   const pages = Math.max(1, Math.ceil(shown.length / SHEET_SIZE));
   const sheet = shown.slice(page * SHEET_SIZE, page * SHEET_SIZE + SHEET_SIZE);
   const open = all.find((p) => p.key === openKey) ?? null;
@@ -106,7 +110,7 @@ function DirectoryPage() {
                   <div className="dir-bar">
                     <label className="dir-search">
                       <span className="sr-only">Search members</span>
-                      <input type="search" value={query} onChange={(e) => filter(() => setQuery(e.target.value))} placeholder="Search by name, business, or specialty" className={fieldClass} autoComplete="off" spellCheck={false} />
+                      <input type="search" value={query} onChange={(e) => filter(() => setQuery(e.target.value))} placeholder="Search by name, business or neighborhood" className={fieldClass} autoComplete="off" spellCheck={false} />
                     </label>
                     <div className="dir-hood">
                       <label htmlFor={conId} className="dir-hood-l">Constellation</label>
@@ -135,9 +139,9 @@ function DirectoryPage() {
                       )}
                     </EmptySlot>
                   ) : (
-                    <div role="group" aria-label={`Members, page ${page + 1}`} className="people">
-                      {sheet.map((p) => <PersonCard key={p.key} person={p} onOpen={() => setOpenKey(p.key)} />)}
-                    </div>
+                    <CardDeck label={`Members, page ${page + 1}`}>
+                      {sheet.map((p) => <LexiconCard key={p.key} card={p} />)}
+                    </CardDeck>
                   )}
                   {pages > 1 && (
                     <div className="dir-pager">
@@ -149,12 +153,12 @@ function DirectoryPage() {
                 </div>
                 <DirectoryMap
                   con={con} onCon={chooseCon} onPin={setOpenKey}
-                  pins={all.filter((p) => p.con).map((p) => ({ key: p.key, name: p.name, hood: p.hood, con: p.con!, caption: [p.role, p.business].filter(Boolean).join(", ") }))}
+                  pins={all.filter((p) => p.constellation).map((p) => ({ key: p.key, name: p.name, hood: p.neighborhood, con: p.constellation!, caption: [p.role, p.business].filter(Boolean).join(", ") }))}
                 />
               </div>
             )}
           </section>
-          <PersonDialog person={open} onClose={() => setOpenKey(null)} />
+          <CardDialog card={open} onClose={() => setOpenKey(null)} />
         </main>
       </AirShell>
     </AppPage>

@@ -12,6 +12,9 @@ import event from "@/assets/photography/event.jpg";
 import flower from "@/assets/illustrations/flower.png";
 import { ApplicationForm } from "@/features/applications/ApplicationForm";
 import { AREAS } from "@/features/applications/schema";
+import { CardDeck, EmptySeatCard, LexiconCard } from "@/features/directory/LexiconCard";
+import { LexiconProfile } from "@/features/directory/LexiconProfile";
+import { lexAmbassador, lexBusiness, lexEmptyProfile, lexMember, lexMonth, lexNoPhoto, lexOwnProfile, lexProfile, lexUptown, lexVisitor } from "@/showcase/lexicon-fixtures";
 
 export const Route = createFileRoute("/components")({
   beforeLoad: () => previewOnly(),
@@ -50,6 +53,8 @@ const sections: { name: string; render: () => React.ReactNode }[] = [
   { name: "Tabs", render: () => <Specimen label="items"><K.Tabs className="w-full" items={[{ label: "Mentorship", content: <K.Text>Panel one.</K.Text> }, { label: "Masterclasses", content: <K.Text>Panel two.</K.Text> }, { label: "Events", content: <K.Text>Panel three.</K.Text> }]} /></Specimen> },
   { name: "FeatureCard", render: () => <Specimen label='variant="soft|photo"'><div className="grid w-full gap-3 md:grid-cols-3"><K.FeatureCard tag="Level 12" title="Summit" /><K.FeatureCard variant="photo" image={event} title="Talks & Dinner" description="Over a photo." /><K.FeatureCard tag="7:00 PM" title="Mixer" /></div></Specimen> },
   { name: "MemberCard", render: () => <><Specimen label='variant="grid"'><div className="grid w-full gap-4 md:grid-cols-3">{demoMembers.slice(0, 3).map((member) => <K.MemberCard key={member.id} member={member} />)}</div></Specimen><Specimen label='variant="featured"'><K.MemberCard className="w-full" member={demoMembers[3]} variant="featured" /></Specimen></> },
+  { name: "LexiconCard", render: () => <SpecimenLexiconCards /> },
+  { name: "LexiconProfile", render: () => <SpecimenLexiconProfile /> },
   { name: "BigCountdown", render: () => <Specimen label="target · ornament · unit"><K.BigCountdown className="w-full text-8xl" target="2027-04-24" ornament={flower} /></Specimen> },
   { name: "Timeline", render: () => <Specimen label="items"><K.Timeline className="w-full" items={[{ time: "09:00 AM", title: "Arrival", description: "Coffee.", image: event }, { time: "10:30 AM", title: "Keynote", image: p2 }]} /></Specimen> },
   { name: "ImageFrame", render: () => <Specimen label='shape="card|panel|thumb"'><div className="grid w-full grid-cols-3 gap-4"><K.ImageFrame src={p1} alt="" /><K.ImageFrame src={p2} alt="" shape="panel" /><K.ImageFrame src={p3} alt="" shape="thumb" ratio="square" /></div></Specimen> },
@@ -93,6 +98,50 @@ const sections: { name: string; render: () => React.ReactNode }[] = [
 
 /** The real application form as a specimen: every question and follow-up works, but submitting is switched off, so
  *  it never says it sent what it didn't (audit A-54). The capture handler stops the submit before the form sees it. */
+/** The Lexicon card in every version (app code; fixtures in src/showcase/lexicon-fixtures.ts). Hover, tap or Enter turns one over. */
+function SpecimenLexiconCards() {
+  return (
+    <>
+      <Specimen label="Member · Business · Ambassador (lead) · Founding · no portrait · nonprofit" className="w-full">
+        <div className="w-full bg-sb-ground p-6 sm:p-10">
+          <CardDeck label="Lexicon cards">
+            <LexiconCard card={lexMember} />
+            <LexiconCard card={lexBusiness} />
+            <LexiconCard card={lexAmbassador} lead />
+            <LexiconCard card={lexNoPhoto} />
+            <LexiconCard card={lexUptown} />
+          </CardDeck>
+        </div>
+      </Specimen>
+      <Specimen label='Empty seat · version="visitor" (built, not shown to visitors until the owner says so)' className="w-full">
+        <div className="w-full bg-sb-ground p-6 sm:p-10">
+          <CardDeck label="Other card versions">
+            <EmptySeatCard con="uptown" />
+            <LexiconCard card={lexVisitor} version="visitor" />
+          </CardDeck>
+        </div>
+      </Specimen>
+    </>
+  );
+}
+
+const noMeToo = () => Promise.resolve([lexMember, lexAmbassador]);
+
+/** The profile page's body: another member's full page, her own half-filled page, and an empty one. */
+function SpecimenLexiconProfile() {
+  return (
+    <>
+      {([["another member, full", lexProfile], ["her own page, half filled", lexOwnProfile], ["another member, empty", lexEmptyProfile]] as const).map(([label, profile]) => (
+        <Specimen key={label} label={label} className="w-full">
+          <div className="w-full bg-sb-ground px-4 py-10 sm:px-10">
+            <LexiconProfile profile={profile} month={{ status: "ok", events: profile === lexProfile ? lexMonth : [] }} loadMeToo={noMeToo} />
+          </div>
+        </Specimen>
+      ))}
+    </>
+  );
+}
+
 function SpecimenApplication() {
   return (
     <section aria-label="Application form specimen" className="flex w-full flex-col gap-4" onSubmitCapture={(e) => { e.preventDefault(); e.stopPropagation(); }}>

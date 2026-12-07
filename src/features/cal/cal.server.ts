@@ -596,6 +596,19 @@ export async function memberRsvps({ db, actor }: Ctx): Promise<string[]> {
   return (await plansOf(db, who.email)).filter((p) => p.status === "GOING").map((p) => p.eventId);
 }
 
+/**
+ * The events one member said she's going to in the next FEED_DAYS, for her profile's "This month" tab. The caller has
+ * already decided the reader may see that tab (`profileMonth`); only the cards' facts leave here, never a guest list.
+ */
+export async function goingSoon(db: DB, email: string, now = Date.now()): Promise<GatheringRow[]> {
+  const going = new Set((await plansOf(db, email)).filter((p) => p.status === "GOING").map((p) => p.eventId));
+  if (going.size === 0) return [];
+  const until = now + FEED_DAYS * 86_400_000;
+  const events = await upcomingFor(db, account(), new Date(now).toISOString(), forMembers);
+  return events.filter((e) => going.has(e.uid) && Date.parse(e.startTime) <= until)
+    .map(toGathering(outsideRsvps(db), eventPlaces(db), membersOnlyUids(db)));
+}
+
 /** A draft is the admins' alone (audit A-39): for anyone else it is an event that doesn't exist. */
 function openTo(db: DB, uid: string, actor: Actor): boolean {
   return !draftUids(db).has(uid) || isAdmin(db, actor);
