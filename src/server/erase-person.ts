@@ -82,6 +82,13 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
       where :id in (introducer_id, member_a_id, member_b_id))`);
     // A lead's mail carries the sender's name and words (SYE-78), so it goes with either account, before the lead cascades.
     mine(`delete from outbox where topic in (select 'lead:' || id from profile_leads where :id in (owner_id, sender_id))`);
+    // A coffee request's mail names the asker and carries her address and note, so it goes with either account (SYE-84).
+    mine(`delete from outbox where topic in (select 'coffee:' || id from coffee_requests where :id in (requester_id, member_id))`);
+    // A guest invitation's mail names the member and the guest, so it goes with either (SYE-70), and so does the
+    // invitation by the guest's address; her inviter's go with her account (`on delete cascade`).
+    mine(`delete from outbox where topic in (select 'guest-invite:' || id from guest_invitations
+      where member_id = :id or guest_email = :address)`);
+    mine("delete from guest_invitations where guest_email = :address");
     if (id) mine(`delete from "user" where id = :id`);
   });
 }
