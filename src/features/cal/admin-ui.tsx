@@ -562,6 +562,7 @@ export function CancelEventDialog({ event, business }: { event: AdminCalEvent; b
       >
         <p>It stays on the calendar marked cancelled, and no one can RSVP. {event.goingCount} {event.goingCount === 1 ? "person is" : "people are"} going.</p>
         {event.rsvp && <p>Guests on {RSVP_PLACE_NAME[event.rsvp.place]} must be told there.</p>}
+        {event.access?.online && <p>Every ticket paid online is refunded in full, and its email says so.</p>}
         {!ended && (
           <FormField label="A note for them (optional)" hint="Everyone going, maybe or on the waitlist gets an email saying it’s cancelled, with this note.">
             {(p) => <textarea {...p} className={fieldClass} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}

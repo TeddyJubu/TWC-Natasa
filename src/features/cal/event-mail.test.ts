@@ -252,6 +252,29 @@ describe("a stored mail that no longer holds is never sent (audit A-06, task E-1
     expect(JSON.parse(rows[1].detail)).toMatchObject({ status: "NOT_GOING" });
   });
 
+  it("a cancel refunds every ticket paid online, and her cancel mail says so, one paid but not yet on Cal's list too (SYE-79)", async () => {
+    const add = (id: string, email: string, name: string, cents: number, status: string) => db.prepare(
+      "insert into event_tickets (id, event_uid, email, name, kind, cents, status, created_at, expires_at, paid_at) values (?, 'e1', ?, ?, 'guest', ?, ?, 0, 0, ?)",
+    ).run(id, email, name, cents, status, status === "open" ? null : 1);
+    add("ticket-ana-000001", "ana@x.test", "Ana Diaz", 3000, "seated");
+    add("ticket-zed-000001", "zed@x.test", "Zed Q", 4550, "paid");
+    add("ticket-ivy-000001", "ivy@x.test", "Ivy", 3000, "open");
+    add("ticket-old-000001", "old@x.test", "Old", 3000, "refunded");
+    await cancelAdminEvent(ctx(), { uid: "e1" });
+    expect(db.prepare("select email, status, refund_reason from event_tickets order by email").all().map((r) => ({ ...r }))).toEqual([
+      { email: "ana@x.test", status: "refunding", refund_reason: "event_cancelled" }, { email: "ivy@x.test", status: "expired", refund_reason: null },
+      { email: "old@x.test", status: "refunded", refund_reason: null }, { email: "zed@x.test", status: "refunding", refund_reason: "event_cancelled" },
+    ]);
+    await settled();
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test", "zed@x.test"]);
+    const textTo = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    expect(textTo("ana@x.test")).toContain("Your $30 ticket is refunded in full; it reaches your card within 5–10 days.");
+    expect(textTo("zed@x.test")).toMatch(/^Hi Zed,[\s\S]*Your \$45\.50 ticket is refunded in full/);
+    expect(textTo("bea@x.test")).not.toContain("ticket");
+    const queued = db.prepare("select actor_id, detail from audit_log where kind = 'ticket.refund_queued' order by id").all() as { actor_id: string; detail: string }[];
+    expect(queued.map((r) => [r.actor_id, JSON.parse(r.detail).reason])).toEqual([[ADMIN, "event_cancelled"], [ADMIN, "event_cancelled"]]);
+  });
+
   it("a cancel that emails nobody logs that no note went, whatever was typed", async () => {
     current = stored({ startTime: future(-2), endTime: future(-1.9) });
     await cancelAdminEvent(ctx(), { uid: "e1", note: "Rain, sorry" });

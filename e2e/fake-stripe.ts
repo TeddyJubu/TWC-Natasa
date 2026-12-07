@@ -210,6 +210,12 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       objects.set(session.id as string, session);
       return { status: 200, body: session };
     }
+    if (method === "POST" && (m = path.match(/^\/v1\/checkout\/sessions\/([\w-]+)\/expire$/))) {
+      const session = objects.get(m[1]);
+      if (!session || session.object !== "checkout.session") return missing("session");
+      if (session.status !== "open") return error(400, "invalid_request_error", "Only Checkout Sessions with a status of open can be expired.");
+      return { status: 200, body: expire(m[1]) };
+    }
     if (method === "GET" && (m = path.match(/^\/v1\/checkout\/sessions\/([\w-]+)$/))) {
       const session = objects.get(m[1]);
       return session ? { status: 200, body: expand(session, p.expand) } : missing("checkout session");

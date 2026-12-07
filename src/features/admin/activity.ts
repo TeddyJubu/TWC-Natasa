@@ -27,6 +27,7 @@ const REFUND: Record<string, string> = {
   event_cancelled: "the event was cancelled", event_full: "the event was full", seat_failed: "her RSVP couldn’t be written",
   duplicate: "she had already paid on another page", admin: "an admin refunded it", dashboard: "refunded in Stripe",
 };
+const WHY: Record<string, string> = { cant_come: "she can’t come", host: "the club changed the event", error: "paid by mistake", other: "another reason" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** `op` is the outbox row's kind (email, newsletter, unsubscribe), read now for an outbox row; null once it is gone. */
@@ -117,6 +118,9 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "ticket.seated": return "put a paid ticket’s RSVP on the event";
     case "ticket.seat_failed": return `couldn’t put a paid ticket’s RSVP on the event (${String(d.code)}), and queued its refund`;
     case "ticket.refunded": return `refunded a ${money(num(d.cents))} event ticket (${REFUND[String(d.reason)] ?? String(d.reason)})`;
+    case "ticket.refund_queued": return `queued a full refund of a ${money(num(d.cents))} event ticket (${REFUND[String(d.reason)] ?? String(d.reason)}${WHY[String(d.why)] ? `: ${WHY[String(d.why)]}` : ""})`;
+    case "ticket.partly_refunded": return `saw ${money(num(d.refunded))} of a ${money(num(d.cents))} event ticket refunded in Stripe; the ticket stands`;
+    case "ticket.release_failed": return `couldn’t turn a refunded ticket’s RSVP to Can’t go (${String(d.code)}), and told the admins`;
     case "ticket.refund_failed": return `couldn’t refund a ${money(num(d.cents))} event ticket (${String(d.code)})`;
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
