@@ -20,7 +20,8 @@ export const REMOVED_ACCOUNT = "a removed account";
 const tier = (t: unknown) => (typeof t === "string" ? TIERS[t] ?? t : "an unknown tier");
 const cohort = (c: unknown) => (typeof c === "string" ? COHORTS[c] ?? c : "no");
 const num = (n: unknown) => (typeof n === "number" ? n : 0);
-const money = (c: unknown) => { const n = num(c); return `$${Math.floor(n / 100)}${n % 100 ? `.${String(n % 100).padStart(2, "0")}` : ""}`; };
+const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+const day = (iso: unknown) => (typeof iso === "string" && !Number.isNaN(Date.parse(iso)) ? iso.slice(0, 10) : "an unknown date");
 const REFUND: Record<string, string> = {
   event_cancelled: "the event was cancelled", event_full: "the event was full", seat_failed: "her RSVP couldn’t be written",
   admin: "an admin refunded it", dashboard: "refunded in Stripe",
@@ -82,15 +83,23 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "weekly.email.queued": return `queued the Monday question email for the week of ${String(d.week)} (${plural(num(d.mails), "email")})`;
     case "weekly.answer.removed": return `removed ${whose(subject)} weekly answer for the week of ${String(d.week)}`;
     case "billing.tier": return `changed ${whose(subject)} tier from ${tier(d.from)} to ${tier(d.to)} after her payment`;
+    case "billing.refund": return `refunded ${whose(subject)} yearly payment${typeof d.cents === "number" ? ` of ${money(d.cents)}` : ""} and ended her subscription${d.override ? ", as an exception: she had attended an included event" : ""}`;
+    case "billing.cancel-now": return `cancelled ${whose(subject)} subscription now for breaking the Code of Conduct, with no refund`;
+    case "billing.trial": return `gave ${person(subject)} a free month of Business, until ${day(d.until)}`;
+    case "billing.trial-ended": {
+      const ended = `ended ${whose(subject)} Business trial month${d.early ? " early" : ""}`;
+      if (typeof d.kept === "string") return `${ended}; her tier stays ${tier(d.kept)}, as an admin set it meanwhile`;
+      return `${ended}; ${d.back === "payment" ? "her tier follows her payment again" : `she is back to ${tier(d.back)}`}`;
+    }
     case "billing.job_failed": return `gave up on a billing job (${String(d.kind)}, ${String(d.code)})`;
     case "billing.start_queued": return `queued the start of ${whose(subject)} subscription (${String(d.reason)})`;
     case "billing.start_failed": return `couldn’t start ${whose(subject)} subscription (${String(d.code)})`;
     case "billing.first_payment_expired": return "saw a first membership payment expire at Stripe";
-    case "ticket.paid": return `saw a ${money(d.cents)} event ticket paid at Stripe`;
+    case "ticket.paid": return `saw a ${money(num(d.cents))} event ticket paid at Stripe`;
     case "ticket.seated": return "put a paid ticket’s RSVP on the event";
     case "ticket.seat_failed": return `couldn’t put a paid ticket’s RSVP on the event (${String(d.code)}), and queued its refund`;
-    case "ticket.refunded": return `refunded a ${money(d.cents)} event ticket (${REFUND[String(d.reason)] ?? String(d.reason)})`;
-    case "ticket.refund_failed": return `couldn’t refund a ${money(d.cents)} event ticket (${String(d.code)})`;
+    case "ticket.refunded": return `refunded a ${money(num(d.cents))} event ticket (${REFUND[String(d.reason)] ?? String(d.reason)})`;
+    case "ticket.refund_failed": return `couldn’t refund a ${money(num(d.cents))} event ticket (${String(d.code)})`;
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;

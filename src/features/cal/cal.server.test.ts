@@ -1861,7 +1861,7 @@ describe("who an event is for (SYE-54)", () => {
       "insert into event_settings (event_uid, access, member_price, sell_online) values ('b2', 'ticketed', '$15, Zelle', 1)",
       "insert into event_settings (event_uid, access, member_cents) values ('b3', 'guests', 3000)",
       "insert into event_settings (event_uid, access, member_cents) values ('b4', 'ticketed', 100001)",
-    ]) expect(() => db.prepare(bad).run(), bad).toThrow(/CHECK/);
+    ]) expect(() => db.prepare(bad).run(), bad).toThrow(/CHECK|event_settings: amounts/);
     setAccess(db, "work", { kind: "members", memberPrice: null, guestPrice: null });
     expect(db.prepare("select member_cents, guest_cents, sell_online from event_settings where event_uid = 'work'").get()).toEqual({ member_cents: null, guest_cents: null, sell_online: 0 });
   });

@@ -44,12 +44,13 @@ export type AnswerValue =
   | { kind: "story"; text: string }
   | { kind: "list"; items: string[] }
   | { kind: "promotion"; text: string; ends?: string }
-  | { kind: "choice"; choice: Choice };
+  | { kind: "choice"; choice: Choice }
+  | { kind: "link"; url: string };
 export type AnswerKind = AnswerValue["kind"];
 
 export type PromptId =
   | "live_now" | "grew_up" | "lived_elsewhere" | "school" | "first_job" | "business_story" | "friends_word"
-  | "what_i_do" | "services" | "promotion" | "project" | "can_help"
+  | "what_i_do" | "services" | "promotion" | "project" | "can_help" | "instagram" | "linkedin"
   | "looking_for" | "community_question"
   | "spot" | "book" | "screen" | "podcast" | "song" | "dream_trip" | "motto"
   | "coffee_or_tea" | "best_advice" | "want_to_learn" | "hidden_talent" | "recharge";
@@ -78,6 +79,10 @@ export const PROMPTS: Record<PromptId, Prompt> = {
   promotion: { tab: "business", label: "Your current promotion", kind: "promotion" },
   project: { tab: "business", label: "A project you’re working on", kind: "line" },
   can_help: { tab: "business", label: "“I can help with…”", kind: "list" },
+  // Her socials (spec §3 "Articles and socials"): an https link each, read with My business's visibility and shown on
+  // the profile's Articles and socials tab, never in My business itself nor on the card.
+  instagram: { tab: "business", label: "Instagram", kind: "link", placeholder: "https://www.instagram.com/…" },
+  linkedin: { tab: "business", label: "LinkedIn", kind: "link", placeholder: "https://www.linkedin.com/in/…" },
   looking_for: { tab: "looking", label: "What are you looking for right now?", kind: "line", required: true },
   community_question: { tab: "looking", label: "A question you’re asking the community", kind: "line" },
   spot: { tab: "favorites", label: "Your favorite neighborhood spot", kind: "name", required: true, meToo: true, both: (s) => `love ${s}`, placeholder: "e.g. Café Grumpy" },
@@ -103,7 +108,7 @@ export const REQUIRED_PROMPTS: readonly PromptId[] = PROMPT_ORDER.filter((id) =>
 export const isPromptId = (v: unknown): v is PromptId => typeof v === "string" && Object.hasOwn(PROMPTS, v);
 
 /** Limits, checked by the server (lexicon.server.ts) and offered by the editor. */
-export const LIMITS = { short: 80, line: 160, story: 600, items: 6, item: 60, places: 5, currently: 80, cardAnswers: 3 } as const;
+export const LIMITS = { short: 80, line: 160, story: 600, items: 6, item: 60, places: 5, currently: 80, cardAnswers: 3, url: 200 } as const;
 
 const placeText = (p: Place) => [p.place, p.country].filter(Boolean).join(", ");
 
@@ -118,8 +123,12 @@ export function answerText(v: AnswerValue): string {
     case "list": return v.items.join(" · ");
     case "promotion": return v.text;
     case "choice": return CHOICES[v.choice];
+    case "link": return v.url;
   }
 }
+
+/** A social link on her profile: the prompt it answers, its label and the https address. */
+export type SocialLink = { prompt: PromptId; label: string; url: string };
 
 // ---------- Read models (lexicon.server.ts builds them; T-C renders them) ----------
 
@@ -157,6 +166,8 @@ export type LexiconProfile = {
   own: boolean;
   memberSince?: string;
   bio?: string; website?: string;
+  /** Her socials (Instagram, LinkedIn), when this reader may see My business; none set, none sent. */
+  socials?: SocialLink[];
   star: ProfileStar;
   tabs: ProfileTab[];
   youBoth: YouBoth[] | null;

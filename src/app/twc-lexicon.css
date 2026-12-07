@@ -151,6 +151,7 @@
   .lex-cover .lex-tab { top: -15px; left: 22px; font-size: 11.5px; padding: 7px 14px 6px; }
   .lex-cover .lex-polaroid { max-width: 340px; margin: 0; padding: 12px 12px 44px; }
   .lex-cover .lex-stickers { top: 18px; right: -10px; }
+  .lex-cover:has(.lex-ribbon) .lex-stickers { top: 56px; }
   .lex-cover-txt { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
   .lex-eyebrow { margin: 0; font: 600 11px/1.4 var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-sb-muted); }
   .lex-title { margin: 0; font: italic 400 clamp(2.8rem, 6vw, 4.6rem)/0.95 var(--font-serif); letter-spacing: -0.02em; overflow-wrap: anywhere; }
@@ -193,6 +194,8 @@
     box-shadow: inset 0 0 0 1px rgb(21 20 20 / 0.14); font: 600 11.5px/1.2 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; translate: 0 4px;
     transition: translate 0.2s var(--twc-ease), background-color 0.2s var(--twc-ease); }
   .lex-ntab:hover { translate: 0 0; }
+  /* All nine of her pages fit in one row on a wide notebook; narrower, the row scrolls. */
+  @media (min-width: 1100px) { .lex-ntab { padding-inline: 14px; } }
   .lex-ntab[aria-selected="true"], .lex-ntab[data-selected] { z-index: 2; translate: 0 0; background: var(--color-sb-paper); box-shadow: inset 1px 1px 0 rgb(21 20 20 / 0.14), inset -1px 0 0 rgb(21 20 20 / 0.14); }
   .lex-ntab[aria-selected="true"]::after, .lex-ntab[data-selected]::after { content: ""; position: absolute; left: 10px; right: 10px; top: 4px; height: 4px; border-radius: 2px; background: var(--con); }
   .lex-ntab:focus-visible { outline: 2px solid var(--color-sb-blue-ink); outline-offset: -4px; }

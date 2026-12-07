@@ -9,7 +9,10 @@ import { lexMember, lexProfile } from "@/showcase/lexicon-fixtures";
 
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/directory/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
-const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, read: { weekly: 0, guestbook: 0 } }));
+const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, market: null as unknown, articles: [] as unknown[], badges: {} as Record<string, string[]>, read: { weekly: 0, guestbook: 0, market: 0, articles: 0, badges: 0 } }));
+vi.mock("@/features/badges/fns", async (orig) => ({ ...(await orig<object>()), memberBadgesFn: async () => { side.read.badges++; return side.badges; } }));
+vi.mock("@/features/articles/fns", async (orig) => ({ ...(await orig<object>()), memberArticlesFn: async () => { side.read.articles++; return side.articles; } }));
+vi.mock("@/features/market/fns", async (orig) => ({ ...(await orig<object>()), marketTabFn: async () => { side.read.market++; return side.market; } }));
 vi.mock("@/features/weekly/fns", async (orig) => ({ ...(await orig<object>()), profileWeeklyFn: async () => { side.read.weekly++; return side.weekly; } }));
 vi.mock("@/features/guestbook/fns", async (orig) => ({
   ...(await orig<object>()),
@@ -34,10 +37,13 @@ afterEach(() => {
   vi.restoreAllMocks();
   side.weekly = [];
   side.guestbook = null;
-  side.read = { weekly: 0, guestbook: 0 };
+  side.market = null;
+  side.articles = [];
+  side.badges = {};
+  side.read = { weekly: 0, guestbook: 0, market: 0, articles: 0, badges: 0 };
 });
 // The read has answered and React has rendered what it said.
-const settled = async (key: "weekly" | "guestbook") => {
+const settled = async (key: keyof typeof side.read) => {
   await waitFor(() => expect(side.read[key]).toBeGreaterThan(0));
   await act(async () => {});
 };
@@ -177,6 +183,72 @@ describe("/members/:slug page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/Remove this note by Rosa Diaz\?/)).toBeTruthy();
+  });
+
+  it("adds My market before the Guestbook, only when the server lets this reader see it", async () => {
+    side.guestbook = { notes: [], canWrite: false, canRemove: false };
+    fake.results = [[]];
+    show(page());
+    await settled("market");
+    expect(screen.queryByRole("tab", { name: "My market" })).toBeNull();
+    cleanup();
+    side.market = { name: "Simone", own: false, admin: false, items: [{ id: 1, kind: "give", title: "A box of tile samples" }] };
+    fake.results = [[]];
+    show(page());
+    await screen.findByRole("tab", { name: "My market" });
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(tabs.slice(-2)).toEqual(["My market", "Guestbook"]);
+    fireEvent.click(screen.getByRole("tab", { name: "My market" }));
+    expect(await screen.findByText("A box of tile samples")).toBeTruthy();
+  });
+
+  it("adds Articles after her own tabs and before My market, listing her published articles", async () => {
+    side.market = { name: "Simone", own: false, admin: false, items: [] };
+    side.articles = [{ id: "a1", slug: "tile-and-light-1", title: "Tile and light", excerpt: "Notes from a studio.", publishedAt: "2026-11-30T15:00:00Z", status: "published" }];
+    fake.results = [[]];
+    show(page());
+    await screen.findByRole("tab", { name: "My market" });
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(tabs.indexOf("Articles and socials")).toBe(tabs.indexOf("My market") - 1);
+    fireEvent.click(screen.getByRole("tab", { name: "Articles and socials" }));
+    expect(await screen.findByText("Tile and light")).toBeTruthy();
+  });
+
+  it("puts her computed badges on the cover and her neighbors' on their cards, at most 3", async () => {
+    const neighbor = { ...lexMember, key: "catalogue-41", catalogueNumber: 41, slug: "lena-cho-41", name: "Lena Cho" };
+    side.badges = { [lexProfile.card.key]: ["founding", "connector", "storyteller", "star_of_the_month"], "catalogue-41": [] };
+    fake.results = [[]];
+    show(page({ neighbors: [neighbor] }));
+    await settled("badges");
+    const cover = screen.getByRole("heading", { level: 1 }).closest("section")!;
+    expect(within(cover).getByRole("list", { name: "Badges" }).textContent).toBe("Founding MemberConnectorStoryteller");
+    expect(within(screen.getByRole("article", { name: "Lena Cho" })).queryByRole("list", { name: "Badges" })).toBeNull();
+  });
+
+  it("lists her website and the socials she set beside her articles, each opening in a new tab", async () => {
+    fake.results = [[]];
+    show(page({ website: "https://softearth.example", socials: [{ prompt: "instagram", label: "Instagram", url: "https://www.instagram.com/softearth" }] }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Articles and socials" }));
+    const links = within(screen.getByRole("list", { name: /’s links$/ })).getAllByRole("link");
+    expect(links.map((l) => [l.textContent, l.getAttribute("href"), l.getAttribute("target")])).toEqual([
+      ["Website ↗ (opens in a new tab)", "https://softearth.example", "_blank"],
+      ["Instagram ↗ (opens in a new tab)", "https://www.instagram.com/softearth", "_blank"],
+    ]);
+  });
+
+  it("draws no links list when she has set none", async () => {
+    fake.results = [[]];
+    show(page({ website: undefined, socials: undefined }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Articles and socials" }));
+    expect(screen.queryByRole("list", { name: /’s links$/ })).toBeNull();
+  });
+
+  it("says when she hasn’t published an article yet", async () => {
+    fake.results = [[]];
+    show(page());
+    fireEvent.click(await screen.findByRole("tab", { name: "Articles and socials" }));
+    await settled("articles");
+    expect(await screen.findByText(/hasn’t published an article yet/)).toBeTruthy();
   });
 
   it("keeps the Guestbook tab when its read fails, so its error and Retry show", async () => {

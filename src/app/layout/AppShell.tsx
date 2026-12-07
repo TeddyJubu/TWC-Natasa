@@ -75,10 +75,38 @@ function ShellNav({ page, onSignOut, onNavigate }: { page: ShellPage; onSignOut:
 }
 
 /** Below lg: the brand and a menu button opening the nav in a modal left drawer (focus trapped, Escape closes). */
+/**
+ * While a sticky bar shows (the menu bar below lg, the TopBar from lg), the page keeps its height clear
+ * (`--twc-header-h`, which the page's scroll-padding reads, twc.css), so a field focused with Tab, a link to a section
+ * and scrollIntoView stop below it instead of under it. A hidden or unstuck bar clears only the height it set itself.
+ */
+function useKeptClear(ref: React.RefObject<HTMLElement | null>) {
+  React.useEffect(() => {
+    const el = ref.current, root = document.documentElement;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let mine = "";
+    const drop = () => {
+      if (mine && root.style.getPropertyValue("--twc-header-h") === mine) root.style.removeProperty("--twc-header-h");
+      mine = "";
+    };
+    const measure = () => {
+      const height = Math.ceil(el.getBoundingClientRect().height);
+      if (height > 0 && getComputedStyle(el).position === "sticky") root.style.setProperty("--twc-header-h", (mine = `${height}px`));
+      else drop();
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => { watch.disconnect(); drop(); };
+  }, [ref]);
+}
+
 function MobileBar(props: { page: ShellPage; onSignOut: () => void }) {
   const [open, setOpen] = React.useState(false);
+  const bar = React.useRef<HTMLElement>(null);
+  useKeptClear(bar);
   return (
-    <div className="air-panel sticky top-0 z-20 flex min-h-16 items-center justify-between gap-3 border-b border-ink px-4 py-2.5 lg:hidden">
+    <header ref={bar} className="air-panel sticky top-0 z-20 flex min-h-16 items-center justify-between gap-3 border-b border-ink px-4 py-2.5 lg:hidden">
       <Brand />
       <Drawer side="left" open={open} onOpenChange={setOpen}>
         <DrawerTrigger aria-label="Open menu" className={cn("air-icon-btn shrink-0 text-ink", ring)}>
@@ -97,7 +125,7 @@ function MobileBar(props: { page: ShellPage; onSignOut: () => void }) {
           </div>
         </DrawerContent>
       </Drawer>
-    </div>
+    </header>
   );
 }
 
@@ -140,11 +168,13 @@ export type Who = { name: string; avatar?: string };
  */
 export function TopBar({ title, heading, who }: { title: string; heading?: boolean; who?: Who }) {
   const Title = heading ? "h1" : "p";
+  const bar = React.useRef<HTMLDivElement>(null);
+  useKeptClear(bar);
   return (
-    <div className="air-panel z-20 flex flex-wrap items-end justify-between gap-x-5 gap-y-3 border-b border-ink px-4 pt-8 pb-4 sm:px-8 lg:sticky lg:top-0 lg:max-w-250 lg:pt-12">
+    <div ref={bar} className="air-panel z-20 flex flex-wrap items-end justify-between gap-x-5 gap-y-3 border-b border-ink px-4 pt-8 pb-4 sm:px-8 lg:sticky lg:top-0 lg:max-w-250 lg:pt-12">
       <Title className="air-title min-w-0 truncate text-ink">{title}</Title>
       {who && (
-        <Link to="/account" aria-label={`${who.name}, your account`} className={cn("mb-1 flex min-w-0 items-center gap-2.5 rounded-full text-sm font-semibold text-ink underline-offset-4 hover:underline", ring)}>
+        <Link to="/account" aria-label={`${who.name}, your account`} className={cn("mb-1 flex min-h-11 min-w-0 items-center gap-2.5 rounded-full text-sm font-semibold text-ink underline-offset-4 hover:underline", ring)}>
           {who.avatar
             ? <span className="air-avatar"><img src={who.avatar} alt="" /></span>
             : <span aria-hidden className="air-avatar">{initials(who.name)}</span>}

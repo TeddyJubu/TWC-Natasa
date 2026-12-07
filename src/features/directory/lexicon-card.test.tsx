@@ -43,6 +43,13 @@ describe("LexiconCard front", () => {
     expect(front.querySelector(".lex-polaroid img")!.getAttribute("alt")).toBe(lexMember.imageAlt);
   });
 
+  it("shows her computed badges once read, at most 3, and none when she has none", () => {
+    const { front } = faces(cardOf(lexMember, { badges: ["founding", "connector", "storyteller", "star_of_the_month"] }));
+    expect(within(front).getByRole("list", { name: "Badges" }).textContent).toBe("Founding MemberConnectorStoryteller");
+    cleanup();
+    expect(within(faces(cardOf(lexMember, { badges: [] })).front).queryByRole("list", { name: "Badges" })).toBeNull();
+  });
+
   it("drops what she hasn't filled: no business, no Currently, no stickers, initials instead of a photo", () => {
     const card = cardOf(lexNoPhoto);
     const { front } = faces(card);

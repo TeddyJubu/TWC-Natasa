@@ -113,6 +113,9 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
   const [cover, setCover] = React.useState<File | null>(null);
   const [removeCover, setRemoveCover] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
+  // Opening the editor replaces the button that opened it: focus starts in its first field.
+  const titleField = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => { titleField.current?.focus(); }, []);
   const dirty = title !== (article?.title ?? "") || body !== (article?.body ?? "") || !!cover || removeCover;
   useUnsavedGuard(dirty && !save.isPending && !save.isSuccess, "this article");
   // Back keeps the page (only the search changes), which the guard lets through: it asks here instead.
@@ -137,7 +140,7 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
     <form onSubmit={submit} className="flex max-w-[760px] flex-col gap-5" aria-label={article ? "Edit article" : "New article"}>
       <label className="flex flex-col gap-1.5">
         <span className="font-medium">Title</span>
-        <input className={fieldClass} value={title} maxLength={MAX_TITLE} required onChange={(e) => setTitle(e.target.value)} />
+        <input ref={titleField} className={fieldClass} value={title} maxLength={MAX_TITLE} required onChange={(e) => setTitle(e.target.value)} />
       </label>
       <label className="flex flex-col gap-1.5">
         <span className="font-medium">Your article</span>
@@ -146,7 +149,7 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
       </label>
       <div className="flex flex-col gap-1.5">
         <span className="font-medium">Cover photo (optional)</span>
-        <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Cover photo" onChange={(e) => void pick(e)} />
+        <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Cover photo" className="min-h-11" onChange={(e) => void pick(e)} />
         {cover ? <span className="text-sm">New cover: {cover.name}</span>
           : article?.cover && !removeCover ? (
             <span className="flex items-center gap-3 text-sm">

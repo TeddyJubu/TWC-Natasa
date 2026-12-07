@@ -4,6 +4,8 @@ import { cn } from "@/index";
 import { ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
 import { LexiconCard } from "@/features/directory/LexiconCard";
+import { badgesOf } from "@/features/directory/lexicon-text";
+import { memberBadgesQuery } from "@/features/badges/queries";
 import { conOf } from "@/features/directory/people";
 import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
 import { lexiconProfileQuery } from "@/features/lexicon/queries";
@@ -25,6 +27,7 @@ export function PassDialog({ open, onClose, facts }: { open: boolean; onClose: (
   const slug = facts.catalogue_number === null ? undefined : memberSlug({ name: facts.full_name, catalogueNumber: facts.catalogue_number });
   const hasCard = facts.approved && slug !== undefined;
   const page = useQuery({ ...lexiconProfileQuery(slug ?? ""), enabled: open && hasCard });
+  const badges = useQuery({ ...memberBadgesQuery, enabled: open && hasCard }).data;
   const base = page.data?.card;
   // Her draft name, blank included (the save would leave it blank too).
   const name = facts.full_name.trim() || "Your name";
@@ -46,7 +49,7 @@ export function PassDialog({ open, onClose, facts }: { open: boolean; onClose: (
           <div className="lex-dialog">
             <DialogClose className={cn("lex-dialog-x", ring)} aria-label="Close your directory card">×</DialogClose>
             {!hasCard ? <p className="lex-sheet p-6 text-sm">Your directory card is drawn once you’re welcomed in: your star number, your colour and your lexicon on its back.</p>
-              : card ? <LexiconCard card={card} headingLevel={2} />
+              : card ? <LexiconCard card={card} headingLevel={2} badges={badgesOf(badges, card.key)} />
               : page.isError ? <InlineError message="We couldn’t load your card." onRetry={() => void page.refetch()} />
               : <p role="status" className="lex-sheet p-6 text-sm">Loading your card…</p>}
           </div>

@@ -164,9 +164,9 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
       <div className="flex flex-wrap items-center justify-between gap-3">
         {hideTitle ? <p aria-live="polite" className="sr-only">{title}</p> : <h3 aria-live="polite" className="twc-cal-title">{title}</h3>}
         <div className="ml-auto flex gap-2">
-          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" aria-label="Previous month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, -1)); }}>‹</button>
+          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm min-w-11" aria-label="Previous month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, -1)); }}>‹</button>
           <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={goToday}>Today</button>
-          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" aria-label="Next month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, 1)); }}>›</button>
+          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm min-w-11" aria-label="Next month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, 1)); }}>›</button>
         </div>
       </div>
       <table ref={grid} role="grid" aria-label={title} onKeyDown={onKeyDown} className="twc-cal">

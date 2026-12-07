@@ -432,7 +432,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       {d.access === "ticketed" && (
         <>
           {text("memberPrice", "Member price", "Such as 30 or $12.50, or as it should read. Leave it blank and no member price is shown.")}
-          {text("guestPrice", "Guest price", "Such as 45 or $12.50, or as it should read. Leave it blank and no guest ticket is offered.")}
+          {text("guestPrice", "Guest price", "Such as 45 or $12.50, or as it should read. Leave it blank and no guest price is shown; sold online, no guest ticket is offered.")}
           <Toggle label="Paid at the door" description="Members and guests RSVP here as usual, and the page says “Pay at the door” instead of “Tickets open soon”. Nothing is charged here." checked={d.atDoor} onCheckedChange={(on) => { set("atDoor", on); if (on) set("online", false); }} />
           <Toggle label="Sell tickets online" description="Members and guests buy a ticket here with a card, and buying it is their RSVP. Each price must be an amount. Until card payments are switched on, the page still says “Tickets open soon”." checked={d.online} onCheckedChange={(on) => { set("online", on); if (on) set("atDoor", false); }} />
         </>
