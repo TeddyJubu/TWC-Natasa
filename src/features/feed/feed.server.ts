@@ -12,6 +12,8 @@ import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/req
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { memberSlug } from "@/features/members/map";
 import { excerptOf } from "@/features/articles/format";
+import { lookingForReadable } from "@/features/lexicon/lexicon.server";
+import { LOOKING_SHOWN } from "./looking-for.server";
 import { FEED_FILTERS, FEED_KINDS, MAX_ALT, MAX_PHOTOS, MAX_POST, MAX_REPLY, type FeedKind } from "./kinds";
 
 export type { FeedFilter, FeedKind } from "./kinds";
@@ -27,6 +29,8 @@ export type FeedPost = PostLoves & {
   id: string; kind: FeedKind; body: string; createdAt: string; author: FeedAuthor; photos: FeedPhoto[]; replies: FeedReply[]; canDelete: boolean;
   /** A member's new article (SYE-61): the post points at it, shown only while it is published. */
   article?: { slug: string; title: string; excerpt: string };
+  /** Her Lexicon "Looking for" answer (SYE-84): it changes with her answer and goes when she clears it. */
+  lookingFor?: true;
 };
 /** `next` is the cursor for older posts (null at the end). `week`: posts in the last seven days; `mine`: her own tally. */
 export type FeedPage = { posts: FeedPost[]; next: string | null; neighborhood: string | null; week: number; mine: { posts: number; loves: number } };
@@ -35,7 +39,7 @@ type AuthorRow = {
   author_id: string; full_name: string; role_title: string; business: string; neighborhood: string | null; avatar_path: string | null;
   directory_visible: number; status: string; catalogue_number: number | null;
 };
-type PostRow = AuthorRow & { id: string; kind: FeedKind; body: string; photos: string; created_at: string; article_slug: string | null; article_title: string | null; article_body: string | null };
+type PostRow = AuthorRow & { id: string; kind: FeedKind; body: string; photos: string; created_at: string; looking_for: number; article_slug: string | null; article_title: string | null; article_body: string | null };
 type ReplyRow = AuthorRow & { id: string; body: string; created_at: string };
 
 const AUTHOR = "a.full_name, a.role_title, a.business, a.neighborhood, a.avatar_path, a.directory_visible, a.status, a.catalogue_number";
@@ -108,7 +112,7 @@ const SHOWN = "(p.article_id is null or exists (select 1 from articles sa where 
 /** A post that exists, is shown, and whose author is still in, or a 404. */
 function livePost(db: DB, id: unknown): string {
   const postId = str(id, "post", 64);
-  if (!db.prepare(`select 1 from feed_posts p join profiles a on a.id = p.author_id where p.id = ? and ${ACTIVE} and ${SHOWN}`).get(postId)) throw GONE();
+  if (!db.prepare(`select 1 from feed_posts p join profiles a on a.id = p.author_id where p.id = ? and ${ACTIVE} and ${SHOWN} and ${LOOKING_SHOWN}`).get(postId)) throw GONE();
   return postId;
 }
 
@@ -129,19 +133,22 @@ export function feed(c: Ctx, input: unknown): FeedPage {
   const admin = isAdmin(db, me);
   const hood = (db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined)?.neighborhood ?? null;
 
-  const where = [ACTIVE, SHOWN];
+  const where = [ACTIVE, SHOWN, LOOKING_SHOWN];
   const args: (string | number)[] = [];
   if (cursor) { where.push("(p.created_at, p.id) < (?, ?)"); args.push(...cursor); }
   if (filter === "hood") { where.push(hood ? "a.neighborhood = ?" : "0"); if (hood) args.push(hood); }
   if (filter === "asks") where.push("p.kind in ('ask', 'offer')");
   if (filter === "gatherings") where.push("p.kind = 'gathering'");
   const rows = db.prepare(
-    `select p.id, p.kind, p.body, p.photos, p.created_at, p.author_id, ar.slug as article_slug, ar.title as article_title, ar.body as article_body, ${AUTHOR}
+    `select p.id, p.kind, p.body, p.photos, p.created_at, p.looking_for, p.author_id, ar.slug as article_slug, ar.title as article_title, ar.body as article_body, ${AUTHOR}
      from feed_posts p join profiles a on a.id = p.author_id left join articles ar on ar.id = p.article_id
      where ${where.join(" and ")} order by p.created_at desc, p.id desc limit ${PAGE + 1}`,
   ).all(...args) as PostRow[];
-  const page = rows.slice(0, PAGE);
-  const last = page.at(-1);
+  const last = rows.slice(0, PAGE).at(-1);
+  // A Looking for post is her Looking for tab: only a reader that tab lets in sees it (the cursor still counts it).
+  const looking = rows.slice(0, PAGE).filter((r) => r.looking_for === 1);
+  const readable = looking.length ? lookingForReadable(c, looking.map((r) => ({ id: r.author_id, neighborhood: r.neighborhood }))) : new Set<string>();
+  const page = rows.slice(0, PAGE).filter((r) => r.looking_for === 0 || readable.has(r.author_id));
 
   // A fixed number of queries per page, however many posts: loves and replies by post id, each author's portrait rule once.
   const ids = page.map((r) => r.id);
@@ -155,6 +162,7 @@ export function feed(c: Ctx, input: unknown): FeedPage {
     replies: replies.get(r.id)!,
     // An article's post goes with its article: she unpublishes it, an admin removes it.
     canDelete: !r.article_slug && (admin || r.author_id === me.id),
+    ...(r.looking_for === 1 ? { lookingFor: true as const } : {}),
     ...(r.article_slug ? { article: { slug: r.article_slug, title: r.article_title!, excerpt: excerptOf(r.article_body!) } } : {}),
   }));
 
@@ -164,7 +172,7 @@ export function feed(c: Ctx, input: unknown): FeedPage {
     posts,
     next: rows.length > PAGE && last ? `${last.created_at}|${last.id}` : null,
     neighborhood: hood,
-    week: count(`select count(*) as n from feed_posts p join profiles a on a.id = p.author_id where ${ACTIVE} and ${SHOWN} and p.created_at >= ?`, weekAgo),
+    week: count(`select count(*) as n from feed_posts p join profiles a on a.id = p.author_id where ${ACTIVE} and ${SHOWN} and ${LOOKING_SHOWN} and p.created_at >= ?`, weekAgo),
     mine: {
       posts: count(`select count(*) as n from feed_posts p where p.author_id = ? and ${SHOWN}`, me.id),
       // Only lovers still in, like each post's own count (lovesOf).

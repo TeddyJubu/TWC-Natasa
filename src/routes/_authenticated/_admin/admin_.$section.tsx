@@ -9,6 +9,7 @@ import {
 } from "@/features/admin/panels";
 import { AppointmentsPanel, GatheringsPanel } from "@/features/cal/admin-ui";
 import { WeeklyQuestionPanel } from "@/features/weekly/AdminWeekly";
+import { HighlightsPanel } from "@/features/highlights/AdminHighlights";
 
 /** Each admin section's page: its one-line purpose, its card, and a search box for the cards that filter by one. */
 const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ query?: string }>; search?: boolean; hint?: string }> = {
@@ -19,6 +20,7 @@ const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ 
   members: { intro: "Every member profile: approve or decline, fix a neighborhood, send a review or Spotlight link.", Panel: MembersPanel, search: true },
   newsletter: { intro: "Who is on the newsletter list. Read-only here; Beehiiv holds the list itself.", Panel: NewsletterPanel, search: true },
   spotlight: { intro: "Answers to the weekly Spotlight, sent and imported.", Panel: SpotlightPanel },
+  highlights: { intro: "Monday Highlights: pick a member with a full star for each Monday and copy her facts. Nothing is sent from here.", Panel: HighlightsPanel },
   question: { intro: "The weekly Lexicon question: set one for this week or a later Monday, and see how many answered.", Panel: WeeklyQuestionPanel },
   events: { intro: "The calendar, kept in Cal: add an event, change or cancel it, and see who’s coming.", Panel: GatheringsPanel },
   appointments: { intro: "Bookable appointments in Cal: who has booked, and the types people can book.", Panel: AppointmentsPanel },

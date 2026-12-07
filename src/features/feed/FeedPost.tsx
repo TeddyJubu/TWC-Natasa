@@ -38,7 +38,7 @@ const When = ({ iso }: { iso: string }) => <time dateTime={iso} title={postedAt(
 /** `canReply`: false on a tier without feed posts (Tiers §2), which reads the thread but adds nothing to it. */
 export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boolean }) {
   // A new article (SYE-61) reads as one, whatever kind its post is stored as.
-  const kind = post.article ? { ...KINDS[post.kind], label: "Article" } : KINDS[post.kind];
+  const kind = post.article ? { ...KINDS[post.kind], label: "Article" } : post.lookingFor ? { ...KINDS[post.kind], label: "Looking for" } : KINDS[post.kind];
   const love = useLove(post.id);
   const remove = useDeletePost(post.id);
   const [replying, setReplying] = React.useState(false);
