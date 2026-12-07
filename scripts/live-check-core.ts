@@ -165,7 +165,7 @@ export function results(c: Config, r: Runner, startedAt: Date, ok: boolean) {
  * A call's link, as people paste one: a provider's meeting address with its path (a Zoom /j/, a Meet code, a Teams
  * meetup), never just the provider's name in a sentence. None may be in the public feed: a visitor reads "Online".
  */
-const CALL_LINK = /(?:zoom\.us\/(?:j|my|w|s)\/|meet\.google\.com\/[a-z]{3}-|teams\.microsoft\.com\/l\/meetup-join|teams\.live\.com\/meet|webex\.com\/(?:meet|join)|whereby\.com\/[\w-]|meet\.jit\.si\/[\w-])/i;
+const CALL_LINK = /(?:zoom\.(?:us|com)\/(?:j|my|w|s|wc)\/|meet\.google\.com\/[a-z]{3}-|teams\.microsoft\.com\/l\/meetup-join|teams\.live\.com\/meet|webex\.com\/(?:meet|join)|whereby\.com\/[\w-]|meet\.jit\.si\/[\w-])/i;
 
 /**
  * /calendar.ics as a subscribed calendar app reads it (SYE-89), by a real iCalendar parser (ical.js): one calendar,
