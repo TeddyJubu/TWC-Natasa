@@ -158,15 +158,23 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           ) : (
             <>
               <p className="lex-back-title">{name}’s lexicon</p>
-              {answers.length > 0 && (
-                <dl className="lex-answers">
-                  {answers.slice(0, 3).map((a) => (
-                    <div key={a.prompt}><dt>{a.label}</dt><dd>{a.text}</dd></div>
-                  ))}
-                </dl>
+              <div className="lex-back-body" data-sparse={answers.length < 3 || undefined}>
+                {answers.length > 0 && (
+                  <dl className="lex-answers">
+                    {answers.slice(0, 3).map((a) => (
+                      <div key={a.prompt}><dt>{a.label}</dt><dd>{a.text}</dd></div>
+                    ))}
+                  </dl>
+                )}
+                {business && promotion && <p className="lex-promo"><span>Now</span> {promotion}</p>}
+                {lookingFor && <p className="lex-looking"><span>Looking for</span> {lookingFor}</p>}
+              </div>
+              {(card.neighborhood || card.starFull) && (
+                <p className="lex-meta lex-back-meta">
+                  {card.neighborhood && <span className="lex-pill">{card.neighborhood}</span>}
+                  {card.starFull && <FullStar />}
+                </p>
               )}
-              {business && promotion && <p className="lex-promo"><span>Now</span> {promotion}</p>}
-              {lookingFor && <p className="lex-looking"><span>Looking for</span> {lookingFor}</p>}
               <div className="lex-acts">
                 <Link to="/members/$slug" params={{ slug: card.slug }} className="twc-btn twc-btn--sm">
                   Learn more<span className="sr-only"> about {card.name}</span>
