@@ -192,7 +192,8 @@ export async function openGuestInvite({ db }: Ctx, input: unknown, client: strin
   const waiver = guestWaiver(db);
   if (!invited || !waiver) return null;
   const event = await invitedEvent(db, invited.event_uid).catch(() => null);
-  if (!event || event.status !== "SCHEDULED" || Date.parse(event.startTime) <= Date.now()) return null;
+  // An event that has since moved its RSVPs elsewhere, or turned ticketed, takes no invited guest here either.
+  if (!event || !welcomes(event, "business")) return null;
   const member = (db.prepare("select full_name from profiles where id = ?").get(invited.member_id) as { full_name: string }).full_name;
   const { title, startTime, endTime, timeZone, location } = event;
   return { guestName: invited.guest_name, memberName: oneLine(member) || "A member", event: { title, startTime, endTime, timeZone, location }, waiver };
@@ -212,7 +213,7 @@ export async function acceptGuestInvite({ db }: Ctx, input: unknown, client: str
     throw new HttpError("The waiver has changed since you opened it. Read it again, then accept.", 409, "WAIVER_CHANGED");
   }
   const event = await invitedEvent(db, invited.event_uid).catch(() => null);
-  if (!event || event.status !== "SCHEDULED" || Date.parse(event.startTime) <= Date.now()) throw invalid();
+  if (!event || !welcomes(event, "business")) throw invalid();
   if (full(event)) throw new HttpError("This event is full now. Ask the member who invited you about the next one.", 409, "EVENT_FULL");
   const at = now();
   // Everything checked before Cal was read is checked again here, where nothing can land between check and write:
@@ -230,7 +231,9 @@ export async function acceptGuestInvite({ db }: Ctx, input: unknown, client: str
   } catch (error) {
     // A timeout may still have landed: when Cal has her now, her acceptance stands. Otherwise the link and her free
     // visit are given back, so she can try again (a retry keeps an answer that landed meanwhile).
-    if (await invitedGuestComing(invited.event_uid, invited.guest_email).catch(() => false)) {
+    // Only an answer that never came (a timeout, Cal unavailable) may have landed; a refusal (4xx) wrote nothing.
+    const unknown = !(error instanceof HttpError) || error.status >= 500;
+    if (unknown && await invitedGuestComing(invited.event_uid, invited.guest_email).catch(() => false)) {
       logAudit(db, { actor: null, kind: "guest.accepted", subject: { type: "guest_invitation", id: invited.id }, detail: { event: invited.event_uid, member: invited.member_id } });
       return { emailed: false };
     }

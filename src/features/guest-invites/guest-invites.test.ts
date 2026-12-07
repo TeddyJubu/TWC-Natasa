@@ -17,6 +17,7 @@ import {
   INVITES_PER_DAY, acceptGuestInvite, adminGuestWaiver, bringGuestView, inviteGuest, openGuestInvite, setGuestWaiver, withdrawGuest,
 } from "./guest-invites.server";
 import { kindWelcomesGuest } from "./guest-invites";
+import { HttpError } from "@/server/request";
 import { extendGuestInvitations } from "@/features/cal/guest-links.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
@@ -202,6 +203,24 @@ describe("the guest's link", () => {
     await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-8")).resolves.toEqual({ emailed: false });
     expect(db.prepare("select waiver from guest_invitations").get()).toEqual({ waiver: WAIVER });
     expect(db.prepare("select count(*) as n from audit_log where kind = 'guest.accepted'").get()).toEqual({ n: 1 });
+  });
+  it("a refusal from Cal (a 4xx) gives the link back even when an older answer of hers is on the list", async () => {
+    await invite(MAYA);
+    const token = tokenOf(mails()[0]!.body);
+    cal.rsvpInvitedGuest.mockRejectedValueOnce(new HttpError("RSVPs for this event are on Luma.", 409));
+    cal.invitedGuestComing.mockResolvedValueOnce(true);
+    await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-10")).rejects.toMatchObject({ status: 409 });
+    expect(db.prepare("select accepted_at from guest_invitations").get()).toEqual({ accepted_at: null });
+    expect(cal.invitedGuestComing).not.toHaveBeenCalled();
+  });
+  it("an event that has moved its RSVPs elsewhere opens and accepts nothing, and spends no free visit", async () => {
+    await invite(MAYA);
+    const token = tokenOf(mails()[0]!.body);
+    cal.invitedEvent.mockResolvedValue(event({ rsvp: { place: "luma", url: "https://lu.ma/x" } as CalEvent["rsvp"] }));
+    expect(await openGuestInvite(as(null), { token }, "ip-11")).toBeNull();
+    await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-11")).rejects.toMatchObject({ status: 404 });
+    expect(cal.rsvpInvitedGuest).not.toHaveBeenCalled();
+    expect(db.prepare("select accepted_at from guest_invitations").get()).toEqual({ accepted_at: null });
   });
   it("an event that moves later keeps a waiting link open until its new start; a withdrawn one stays shut", async () => {
     await invite(MAYA);
