@@ -39,6 +39,7 @@ import { adminFormCopy, publicFormCopy, saveFormCopy } from "@/features/form-cop
 import { TINY } from "@/test/images";
 import { introduce, introductionChoices } from "@/features/introductions/introductions.server";
 import { myEntitlements } from "@/features/membership/membership.server";
+import { marketTab, ownMarket, removeMarketItem, saveMarketItem } from "@/features/market/market.server";
 import { lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, tabVisibleTo } from "@/features/lexicon/lexicon.server";
 import {
   adminRemoveGuestbookNote, decideGuestbookNote, deleteOwnGuestbookNote, guestbook, ownGuestbook, setGuestbookVisibility, writeGuestbookNote,
@@ -969,6 +970,31 @@ describe("introductions", () => {
   });
 });
 
+// My market (SYE-65): approved members and admins keep and read listings, only of listed members; only an admin takes one down.
+describe("market", () => {
+  const [S, R] = [id("9e71"), id("9e72")];
+  beforeAll(() => {
+    for (const [who, mail] of [[S, "market-s@x.test"], [R, "market-r@x.test"]] as const) {
+      addUser(who, mail);
+      run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Mar' where id = ?", who);
+    }
+  });
+  it("refuses anon and a pending member: no listing kept, none read", () => {
+    for (const who of [anon(), as(C)]) {
+      throwsAccess(() => saveMarketItem(who, { kind: "give", title: "Lamp" }));
+      throwsAccess(() => ownMarket(who));
+    }
+    saveMarketItem(as(S), { kind: "give", title: "Lamp" });
+    for (const who of [anon(), as(C)]) expect(marketTab(who, `m-${cat(S)}`)).toBeNull();
+    expect(marketTab(as(R), `m-${cat(S)}`)!.items.map((i) => i.title)).toEqual(["Lamp"]);
+  });
+  it("lets only an admin take a listing down", () => {
+    const item = ownMarket(as(S)).items[0]!;
+    for (const who of [anon(), as(C), as(R)]) throwsAccess(() => removeMarketItem(who, { id: item.id, confirm: true }));
+    expect(removeMarketItem(as(A), { id: item.id, confirm: true })).toEqual({ removed: true });
+  });
+});
+
 // Tier gating (SYE-66): what an account may do comes only from her stored tier and status (src/server/entitlements.ts,
 // the table in src/features/membership/plans.ts). Pending, declined and signed-out accounts get nothing gated; the guest
 // tier gets none of the Member extras; Nonprofit gets Business's; an admin is not limited.
@@ -1062,7 +1088,7 @@ async function serverFunctionNames(): Promise<string[]> {
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
     import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/guestbook/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"),
-    import("@/features/membership/fns"),
+    import("@/features/membership/fns"), import("@/features/market/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }
