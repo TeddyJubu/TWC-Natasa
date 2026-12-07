@@ -62,7 +62,7 @@ const HOSTED_INVOICE = /^https:\/\/invoice\.stripe\.com\/[\w/,.-]{1,300}(\?[\w=&
  * with Stripe's page to pay it, inside the webhook's transaction. A first invoice can arrive before the start has
  * recorded its subscription, so she is then found by the invoice's customer. Her tier follows from the sync, not from this.
  */
-function paymentNeeded(db: DB, event: string, subscription: string, invoice: Record<string, unknown>, now: number) {
+function paymentNeeded(db: DB, event: string, type: string, subscription: string, invoice: Record<string, unknown>, env: Env, now: number) {
   const her = (db.prepare(`select u.email, s.status from subscriptions s join "user" u on u.id = s.user_id where s.stripe_subscription_id = ?`).get(subscription)
     ?? (typeof invoice.customer === "string"
       ? db.prepare(`select u.email, 'starting' as status from billing_customers c join "user" u on u.id = c.user_id where c.stripe_customer_id = ?`).get(invoice.customer)
@@ -74,16 +74,20 @@ function paymentNeeded(db: DB, event: string, subscription: string, invoice: Rec
   // kept (90 days), not only while the first email is in the outbox (30 days).
   if (db.prepare(`select 1 from billing_events where object_id = ? and stripe_event_id <> ?
     and type in ('invoice.payment_failed', 'invoice.payment_action_required')`).get(invoice.id.slice(0, 255), event)) return;
-  const link = typeof invoice.hosted_invoice_url === "string" && HOSTED_INVOICE.test(invoice.hosted_invoice_url) ? invoice.hosted_invoice_url : `${appUrl()}/account`;
+  const stripePage = typeof invoice.hosted_invoice_url === "string" && HOSTED_INVOICE.test(invoice.hosted_invoice_url) ? invoice.hosted_invoice_url : null;
   const first = her.status === "incomplete" || her.status === "starting";
+  const confirm = type === "invoice.payment_action_required";
   enqueueEmail(db, {
     to: her.email,
     topic,
     subject: first ? "Finish your first membership payment" : "Your membership payment didn’t go through",
     text: [
-      first ? "Your membership is approved, but your card couldn’t be charged for your first payment, or your bank asked you to confirm it."
-        : "We couldn’t take your membership payment. Stripe will try again over the next days; you keep your membership meanwhile.",
-      "", "Pay it, or update your card, on Stripe's secure page:", link, "",
+      first
+        ? (confirm ? "Your membership is approved, and your bank asked you to confirm your first payment." : "Your membership is approved, but your card couldn’t be charged for your first payment.")
+        : (confirm ? "Your bank asked you to confirm your membership payment. You keep your membership meanwhile."
+          : "We couldn’t take your membership payment. Stripe will try again over the next days; you keep your membership meanwhile."),
+      "", ...(stripePage ? ["Confirm or pay it, or update your card, on Stripe's secure page:", stripePage]
+        : ["Sign in to see your membership and update your card:", `${appUrl(env)}/account`]), "",
       "Questions? Write to info@thewomenscollective.club.",
     ].join("\n"),
   }, now);
@@ -117,7 +121,7 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
         return;
       }
       if (!subscription) return;
-      if (event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") paymentNeeded(db, event.id, subscription, event.data.object, now);
+      if (event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") paymentNeeded(db, event.id, event.type, subscription, event.data.object, env, now);
       // Paid after all: an email asking her to pay it that hasn't gone yet never does (slice B6).
       if (event.type === "invoice.paid" && objectId) retireEmails(db, `payment:${objectId.slice(0, 100)}`);
       // One sync due now per subscription is enough: it reads Stripe's state when it runs, not the event's. One waiting

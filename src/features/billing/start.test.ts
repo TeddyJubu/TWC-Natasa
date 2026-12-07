@@ -337,6 +337,23 @@ describe("failures", () => {
     expect(mail.body).toContain("https://invoice.stripe.com/i/");
   });
 
+  it("tells the admins once, without her address, when her first payment expires", async () => {
+    vi.setSystemTime(PAID_FROM + 86_400_000);
+    await saveCard("year", true);
+    approve();
+    await settle();
+    const sub = stripeSubs()[0].id as string;
+    fake.setStatus(sub, "incomplete_expired");
+    await settle();
+    fake.setStatus(sub, "incomplete_expired");
+    await settle();
+    const alerts = db.prepare("select recipient, body from outbox where subject = 'A first membership payment expired'").all() as { recipient: string; body: string }[];
+    expect(alerts.map((a) => a.recipient)).toEqual(["admin@x.test"]);
+    expect(alerts[0].body).not.toContain("rosa@");
+    expect(one<{ n: number }>("select count(*) as n from audit_log where kind = 'billing.first_payment_expired'").n).toBe(1);
+    expect(tier().tier).toBe("guest");
+  });
+
   it("gives up after a refusal that can't change, releases the claim and tells the admins", async () => {
     await saveCard();
     approve();
