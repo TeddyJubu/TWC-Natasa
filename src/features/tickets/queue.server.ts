@@ -1,22 +1,36 @@
-// Server-only: the ticket moves another feature starts (SYE-79, slice T3). Plain SQL with no Stripe or Cal call, so
-// cal.server.ts (an event's cancel) can queue them inside its own transaction; tickets.server.ts's worker does the rest.
+// Server-only: the ticket moves an event's cancel starts (SYE-79, slice T3). `refundEventTickets` is plain SQL, so
+// cal.server.ts queues it inside its own transaction; tickets.server.ts's worker does the rest.
 import { logAudit } from "@/server/audit-log";
 import type { DB } from "@/server/db";
+import { paymentsEnabled, stripeRequest } from "@/server/stripe.server";
 
 /**
- * An event is cancelled: each paid or seated ticket is queued for a full refund (`event_cancelled`), and each open
- * payment page stops holding a seat. Returns each refunded address with her name and amount, for the cancel mail to
- * say so: the cancel mails every one of them, so the worker's own refund mail isn't sent for these.
+ * An event is cancelled: each paid or seated ticket is queued for a full refund (`event_cancelled`, of what Stripe
+ * hasn't refunded already), and each open payment page stops holding a seat, marked so that a payment still made on it
+ * is refunded at once. Returns each refunded address with her name and amount, for the cancel mail to say so (the cancel
+ * mails every one of them, so the worker's own refund mail isn't sent for these), and the open pages to close at Stripe.
  */
-export function refundEventTickets(db: DB, eventUid: string, actor: string | null, now: number): Map<string, { name: string; cents: number }> {
-  db.prepare("update event_tickets set status = 'expired' where event_uid = ? and status = 'open'").run(eventUid);
-  const due = db.prepare("select id, name, email, cents from event_tickets where event_uid = ? and status in ('paid', 'seated')").all(eventUid) as { id: string; name: string | null; email: string | null; cents: number }[];
+export function refundEventTickets(db: DB, eventUid: string, actor: string | null, now: number): { told: Map<string, { name: string; cents: number }>; sessions: string[] } {
+  const open = db.prepare("update event_tickets set status = 'expired', last_error = 'event_cancelled' where event_uid = ? and status in ('open', 'expired') and payment_intent_id is null returning status, checkout_session_id, expires_at")
+    .all(eventUid) as { checkout_session_id: string | null; expires_at: number }[];
+  const due = db.prepare("select id, name, email, cents, refunded_cents from event_tickets where event_uid = ? and status in ('paid', 'seated')").all(eventUid) as
+    { id: string; name: string | null; email: string | null; cents: number; refunded_cents: number }[];
   const queue = db.prepare("update event_tickets set status = 'refunding', refund_reason = 'event_cancelled', tries = 0, next_at = ?, lease_until = null, last_error = null where id = ? and status in ('paid', 'seated')");
   const told = new Map<string, { name: string; cents: number }>();
   for (const t of due) {
     if (!queue.run(now, t.id).changes) continue;
-    logAudit(db, { actor, kind: "ticket.refund_queued", subject: { type: "event", id: eventUid }, detail: { ticket: t.id, cents: t.cents, reason: "event_cancelled" } });
-    if (t.email) told.set(t.email.trim().toLowerCase(), { name: t.name ?? "", cents: t.cents });
+    const cents = t.cents - t.refunded_cents;
+    logAudit(db, { actor, kind: "ticket.refund_queued", subject: { type: "event", id: eventUid }, detail: { ticket: t.id, cents, reason: "event_cancelled" } });
+    if (t.email && cents > 0) told.set(t.email.trim().toLowerCase(), { name: t.name ?? "", cents });
   }
-  return told;
+  return { told, sessions: open.filter((o) => o.checkout_session_id && o.expires_at > now).map((o) => o.checkout_session_id!) };
+}
+
+/** Closes a cancelled event's open payment pages at Stripe, so no one pays on one; a page Stripe won't close is left to its own expiry. */
+export async function expireTicketCheckouts(sessions: string[], env = process.env): Promise<void> {
+  if (!paymentsEnabled(env)) return;
+  for (const id of sessions) {
+    const answer = await stripeRequest("POST", `/v1/checkout/sessions/${encodeURIComponent(id)}/expire`, {}, `ticket-expire:${id}`, { env }).catch(() => null);
+    if (!answer?.ok) console.warn("[tickets] couldn't close a cancelled event's payment page:", answer?.code ?? "error");
+  }
 }

@@ -8,7 +8,7 @@ import { CalError, type RawEvent } from "@/features/cal/cal.server";
 import { setAccess } from "@/features/cal/event-settings.server";
 import { stripeWebhook } from "@/features/billing/webhook.server";
 import { CHECKOUT_MS, TICKET_LEASE_MS, EXPIRY_MARGIN_MS, REFUND_CHECK_FOR_MS, REFUND_CHECK_MS, TICKET_MAX_TRIES, TICKET_RETRY_MS, adminRefundTicket, adminTickets, openTicketCheckout, runTicketWork, ticketPrice, ticketStatus } from "./tickets.server";
-import { refundEventTickets } from "./queue.server";
+import { expireTicketCheckouts, refundEventTickets } from "./queue.server";
 
 const fresh = vi.hoisted(() => ({ event: null as unknown, answer: null as string | null, read: () => {} }));
 vi.mock("@/features/cal/cal.server", async (orig) => ({
@@ -398,7 +398,8 @@ describe("the seat", () => {
 });
 
 describe("refunds after the seat (slice T3)", () => {
-  const release = vi.fn(async (_event: string, _email: string) => {});
+  const release = vi.fn(async (_db: DB, _event: string, _email: string) => {});
+  const released = () => release.mock.calls.map((c) => c.slice(1));
   const run = () => runTicketWork(db, { seat, release, env }, () => clock);
   const intentOf = () => one<{ payment_intent_id: string }>("select payment_intent_id from event_tickets").payment_intent_id;
   const as = (id: string) => ({ db, actor: { id, email: `${id}@x.test` } }) as unknown as Parameters<typeof adminRefundTicket>[0];
@@ -428,7 +429,7 @@ describe("refunds after the seat (slice T3)", () => {
     expect(outbox().at(-1)!.body).toContain("We refunded your $30 ticket in full: the club refunded it.");
     await run();
     await run();
-    expect(release.mock.calls).toEqual([["panel", "rosa@x.test"]]);
+    expect(released()).toEqual([["panel", "rosa@x.test"]]);
     expect(audit()).toEqual(["ticket.paid", "ticket.seated", "ticket.refunded"]);
   });
 
@@ -448,7 +449,7 @@ describe("refunds after the seat (slice T3)", () => {
     expect(release).not.toHaveBeenCalled();
     clock += TICKET_LEASE_MS;
     await run();
-    expect(release.mock.calls).toEqual([["panel", "rosa@x.test"]]);
+    expect(released()).toEqual([["panel", "rosa@x.test"]]);
     expect(tickets()[0]).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
   });
 
@@ -488,7 +489,7 @@ describe("refunds after the seat (slice T3)", () => {
     expect(tickets()[0]).toMatchObject({ status: "refunded" });
     expect(fake.objects.get(intentOf())!.amount_refunded).toBe(3000);
     await run();
-    expect(release.mock.calls).toEqual([["panel", "rosa@x.test"]]);
+    expect(released()).toEqual([["panel", "rosa@x.test"]]);
     expect(outbox().at(-1)!.body).toContain("We refunded your $30 ticket in full: the club refunded it.");
     const queued = db.prepare("select actor_id, detail from audit_log where kind = 'ticket.refund_queued'").get() as { actor_id: string; detail: string };
     expect([queued.actor_id, JSON.parse(queued.detail)]).toEqual(["adm", { ticket, cents: 3000, reason: "admin", why: "host" }]);
@@ -522,5 +523,52 @@ describe("refunds after the seat (slice T3)", () => {
     expect(tickets()[0]).toMatchObject({ status: "refunded" });
     expect(outbox().some((m) => m.subject === "Your ticket was refunded")).toBe(false);
     expect(release).not.toHaveBeenCalled();
+  });
+
+  it("refunds only what Stripe's dashboard left, after a partial refund, and says that amount in the cancel", async () => {
+    await seated();
+    dashboardRefund(1000);
+    await deliver();
+    const { told } = refundEventTickets(db, "panel", null, clock);
+    expect(told.get("rosa@x.test")).toEqual({ name: "Rosa Diaz", cents: 2000 });
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded", refund_reason: "event_cancelled" });
+    // The worker asked Stripe only for the $20 the dashboard left (this stand-in's charge saw only the worker's refund).
+    expect(fake.objects.get(intentOf())!.amount_refunded).toBe(2000);
+    expect(audit()).toEqual(["ticket.paid", "ticket.seated", "ticket.partly_refunded", "ticket.refund_queued", "ticket.refunded"]);
+  });
+
+  it("applies a dashboard refund Stripe tells of before the paid Checkout, and never seats that ticket", async () => {
+    const { ticket } = await buy(rosa);
+    fake.complete(sessionOf(ticket));
+    const intent = String(fake.objects.get(sessionOf(ticket))!.payment_intent);
+    fake.events.unshift({ id: "evt_dash_early", type: "charge.refunded", created: Math.floor(clock / 1000), data: { object: { id: "ch_dash", object: "charge", payment_intent: intent, amount_refunded: 3000 } } });
+    await deliver();
+    expect(tickets()[0]).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
+    expect(db.prepare("select count(*) as n from stripe_refunds_seen").get()).toEqual({ n: 0 });
+    await run();
+    expect(seat).not.toHaveBeenCalled();
+    expect(audit()).toEqual(["ticket.paid", "ticket.refunded"]);
+    // A membership payment's refund is kept for a while too, and changes no ticket.
+    fake.events.push({ id: "evt_member", type: "charge.refunded", created: 1, data: { object: { id: "ch_m", object: "charge", payment_intent: "pi_member", amount_refunded: 900 } } });
+    await deliver();
+    expect(tickets()).toHaveLength(1);
+  });
+
+  it("closes a cancelled event's open payment pages at Stripe, and refunds one paid before it closed, telling her", async () => {
+    const first = (await buy()).ticket;
+    const second = (await buy(rosa)).ticket;
+    const { sessions } = refundEventTickets(db, "panel", null, clock);
+    expect(sessions).toEqual([sessionOf(first), sessionOf(second)]);
+    fake.complete(sessionOf(second));
+    await expireTicketCheckouts(sessions, env);
+    expect(fake.objects.get(sessionOf(first))!.status).toBe("expired");
+    await deliver();
+    expect(tickets().map((t) => [t.status, t.refund_reason])).toEqual([["expired", null], ["refunding", "event_cancelled"]]);
+    expect(outbox().at(-1)).toMatchObject({ recipient: "rosa@x.test", subject: "The event was cancelled: your ticket is refunded" });
+    await run();
+    expect(seat).not.toHaveBeenCalled();
+    expect(tickets()[1]).toMatchObject({ status: "refunded" });
+    expect(outbox().filter((m) => m.recipient === "rosa@x.test")).toHaveLength(1);
   });
 });

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { coverVersion } from "@/server/covers";
 import type { Ctx } from "@/server/context.server";
+import { enqueueEmail } from "@/server/outbox";
 import { openDb, type DB } from "@/server/db";
 import {
   addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, guestLinkAgainRequest, guestRsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
@@ -1926,21 +1927,25 @@ describe("who an event is for (SYE-54)", () => {
       ? ok(status ? [{ uid: "r1", name: "Vera V", email: "Vera@X.test", status, plusOnes: 0, note: "step-free", createdAt: now, updatedAt: now }] : []) : null;
     answer = (c) => rsvps("GOING")(c) ?? (c.method === "POST" ? ok({ uid: "r1", status: "NOT_GOING" }) : ok({}));
     calls = [];
-    await releaseTicketSeat("open", "vera@x.test");
+    // A move mail with the call's details not yet sent to her never goes, as after any Can't go; another's stays.
+    enqueueEmail(db, { to: "vera@x.test", subject: "Moved", text: "join: https://call.test/x", topic: "event:open" });
+    enqueueEmail(db, { to: "ana@x.test", subject: "Moved", text: "join: https://call.test/x", topic: "event:open" });
+    await releaseTicketSeat(db, "open", "vera@x.test");
+    expect(db.prepare("select recipient from outbox where topic = 'event:open'").all().map((r) => (r as { recipient: string }).recipient)).toEqual(["ana@x.test"]);
     expect(calls.filter((c) => c.method === "POST").map((c) => [c.url.pathname, c.body]))
       .toEqual([["/v2/community-events/open/rsvps", { name: "Vera V", email: "Vera@X.test", status: "NOT_GOING", note: "step-free" }]]);
     for (const status of [null, "NOT_GOING"]) {
       answer = (c) => rsvps(status)(c) ?? ok({});
       calls = [];
-      await releaseTicketSeat("open", "vera@x.test");
+      await releaseTicketSeat(db, "open", "vera@x.test");
       expect(calls.filter((c) => c.method === "POST")).toEqual([]);
     }
     // A cancelled or ended event has no seat to free; Cal down is tried again by the worker.
     answer = (c) => rsvps("GOING")(c) ?? (c.method === "POST" ? new Response('{"message":"cancelled"}', { status: 400 }) : ok({}));
-    await expect(releaseTicketSeat("open", "vera@x.test")).resolves.toBeUndefined();
+    await expect(releaseTicketSeat(db, "open", "vera@x.test")).resolves.toBeUndefined();
     answer = (c) => rsvps("GOING")(c) ?? (c.method === "POST" ? new Response("{}", { status: 503 }) : ok({}));
     const quietly = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    await expect(releaseTicketSeat("open", "vera@x.test")).rejects.toMatchObject({ status: 503 });
+    await expect(releaseTicketSeat(db, "open", "vera@x.test")).rejects.toMatchObject({ status: 503 });
     quietly.mockRestore();
   });
 

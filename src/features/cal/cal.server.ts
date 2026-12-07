@@ -9,7 +9,7 @@ import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/se
 import { notifyAdmins, oneLine } from "@/server/notify";
 import { logAudit } from "@/server/audit-log";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
-import { refundEventTickets } from "@/features/tickets/queue.server";
+import { expireTicketCheckouts, refundEventTickets } from "@/features/tickets/queue.server";
 import { extendGuestInvitations, extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
@@ -1131,19 +1131,21 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   // The waitlist goes with the cancel, and the mails to everyone on it are stored in the same transaction, in place of
   // any move mail not yet sent (a move's details must never follow its cancel). The cancel's own mails carry no topic,
   // so neither a repeat cancel nor a guest's Can't go takes them back.
-  const notified = tx(db, () => {
+  const { notified, sessions } = tx(db, () => {
     db.prepare("delete from event_waitlist where event_uid = ?").run(uid);
     db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
     retireEmails(db, moveTopic(uid));
     // Tickets sold online (SYE-79): every paid one is refunded in full, and her cancel mail says so; one paid but not
     // yet on Cal's list (or on a past event) is told too, since no other mail tells her of that refund.
-    const refunds = refundEventTickets(db, uid, me.id, Date.now());
+    const { told: refunds, sessions } = refundEventTickets(db, uid, me.id, Date.now());
     const told = new Set(people.map((p) => p.email.trim().toLowerCase()));
     const holders = [...refunds].filter(([email]) => !told.has(email)).map(([email, t]) => ({ name: t.name, email }));
     const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(event, p, note, refunds.get(p.email.trim().toLowerCase())?.cents)));
     logAudit(db, { actor: me.id, kind: "event.cancelled", subject: { type: "event", id: uid }, detail: { calendar: acc.name, emailed: mails, note: mails > 0 && !!note } });
-    return mails;
+    return { notified: mails, sessions };
   });
+  // Its open ticket pages are closed at Stripe after the cancel is stored; one still paid is refunded at once.
+  await expireTicketCheckouts(sessions);
   return { notified };
 }
 
@@ -1265,13 +1267,14 @@ export async function seatTicket(db: DB, eventId: string, who: { name: string; e
 
 /**
  * A refunded ticket's seat goes back (an admin's refund, or one made in Stripe's dashboard): her Cal answer turns to
- * Can't go, its name and note kept. No answer, one already Can't go, or a cancelled or ended event leave nothing to do.
+ * Can't go, its name and note kept, and a move mail not yet sent (the call's details) never goes, as for any Can't go.
+ * No answer, one already Can't go, or a cancelled or ended event leave nothing to give back.
  */
-export async function releaseTicketSeat(eventId: string, email: string): Promise<void> {
+export async function releaseTicketSeat(db: DB, eventId: string, email: string): Promise<void> {
   const uid = uidOf(eventId);
   const acc = account();
   const mine = await rsvpOf(uid, email);
-  if (!mine || mine.status === "NOT_GOING") return;
+  if (!mine || mine.status === "NOT_GOING") return tx(db, () => withdrawn(db, uid, email));
   await call(acc, "community-events", {
     path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: mine.name, email: mine.email, status: "NOT_GOING", ...(mine.note ? { note: mine.note } : {}) },
   }).catch((error: unknown) => {
@@ -1279,6 +1282,7 @@ export async function releaseTicketSeat(eventId: string, email: string): Promise
     if (failure.code !== "BAD_REQUEST" && failure.code !== "NOT_FOUND") throw failure;
   });
   invalidate(acc);
+  tx(db, () => withdrawn(db, uid, email));
 }
 
 // ---- Bring a guest (task SYE-70, src/features/guest-invites/) ----
