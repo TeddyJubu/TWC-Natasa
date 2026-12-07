@@ -256,6 +256,27 @@ describe("which card, and when not", () => {
 });
 
 describe("failures", () => {
+  it("cancels a start Stripe answers only after she was declined and the undo's cancellation already ran", async () => {
+    await saveCard();
+    approve();
+    const real = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/v1/subscriptions") && init?.method === "POST") {
+        setMemberStatus(as(ADMIN), { id: ROSA, status: "declined" });
+        vi.setSystemTime(Date.now() + 3 * 60_000);
+        await runBillingJobs(db);
+        expect(one("select status from subscriptions")).toEqual({ status: "start_failed" });
+      }
+      return real(input, init);
+    });
+    await runBillingJobs(db);
+    vi.mocked(globalThis.fetch).mockRestore();
+    await settle();
+    expect(stripeSubs()).toHaveLength(1);
+    expect(stripeSubs()[0]).toMatchObject({ status: "canceled" });
+    expect(tier().tier).toBe("guest");
+  });
+
   it("retries a start Stripe couldn't answer, resuming the same claim, and makes one subscription", async () => {
     await saveCard();
     approve();

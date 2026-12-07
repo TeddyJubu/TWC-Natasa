@@ -155,8 +155,12 @@ function recordStart(db: DB, claimed: Claimed, sub: StripeSubscription, now: num
     if (months) db.prepare("update subscriptions set minimum_until = ? where id = ? and minimum_until is null").run(addMonths(startAt, months), claimed.row);
     if (claimed.coupon) db.prepare("update profiles set first_year_used_at = coalesce(first_year_used_at, ?) where id = ?").run(new Date(now).toISOString(), claimed.userId);
     const gone = db.prepare("select 1 from subscriptions where id = ? and user_id is null").get(claimed.row);
-    // Her account was deleted while Stripe was answering: what was just made is cancelled at once.
+    // Her account was deleted, or she is no longer approved (a cancellation queued by the undo may have run, found
+    // nothing yet and released the claim), while Stripe was answering: what was just made is cancelled at once.
     if (gone) enqueueJob(db, { kind: "cancel_now", payload: { subscription: sub.id, customer: sub.customer, claim: claimed.row }, key: `cancel:gone:${claimed.row}` }, now);
+    else if (!approved(db, claimed.userId)) {
+      enqueueJob(db, { kind: "cancel_now", userId: claimed.userId, payload: { subscription: sub.id, customer: sub.customer, claim: claimed.row }, key: `cancel:late:${sub.id}` }, now);
+    }
   });
 }
 

@@ -52,8 +52,13 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
   if (!link) throw BAD_LINK();
   const period: Period | null = input.period === "month" || input.period === "year" ? input.period : null;
   if (!period) throw new HttpError("Please choose monthly or yearly.", 400, "INVALID");
-  const app = db.prepare("select id, email, user_id from applications where id = ?").get(link.applicationId) as { id: string; email: string; user_id: string | null } | undefined;
+  const app = db.prepare("select id, email, user_id, status, closed_as from applications where id = ?").get(link.applicationId) as
+    { id: string; email: string; user_id: string | null; status: string; closed_as: string | null } | undefined;
   if (!app) throw BAD_LINK();
+  // A declined application, or one closed as a duplicate, has nothing to save a card for.
+  if (app.status === "declined" || app.closed_as !== null) {
+    throw new HttpError("This application is closed, so there’s nothing to pay for. If that’s a mistake, write to us at info@thewomenscollective.club.", 409, "CLOSED");
+  }
   const profile = app.user_id
     ? db.prepare("select founding_cohort, nonprofit_verified_at from profiles where id = ?").get(app.user_id) as { founding_cohort: Cohort | null; nonprofit_verified_at: string | null } | undefined
     : undefined;
