@@ -46,6 +46,17 @@ export function releaseGuestLink(db: DB, link: GuestLink, stamp: number): void {
   db.prepare("update guest_rsvp_links set used_at = null where event_uid = ? and email = ? and used_at = ?").run(link.event_uid, link.email, stamp);
 }
 
+/**
+ * An event moved: a member's guest invitations still waiting on it (SYE-70; member_links of purpose 'guest') open until
+ * its new start. A withdrawn, used or lapsed one stays shut.
+ */
+export function extendGuestInvitations(db: DB, eventUid: string, startsAt: number, now = Date.now()): void {
+  if (!Number.isFinite(startsAt)) return;
+  const at = new Date(now).toISOString();
+  db.prepare(`update member_links set expires_at = ? where purpose = 'guest' and used_at is null and expires_at > ?
+    and id in (select link_id from guest_invitations where event_uid = ? and accepted_at is null)`).run(new Date(startsAt).toISOString(), at, eventUid);
+}
+
 /** An event moved: the links still open for it last until its new end. */
 export function extendGuestLinks(db: DB, eventUid: string, endsAt: number): void {
   if (Number.isFinite(endsAt)) db.prepare("update guest_rsvp_links set expires_at = ? where event_uid = ? and used_at is null").run(endsAt, eventUid);

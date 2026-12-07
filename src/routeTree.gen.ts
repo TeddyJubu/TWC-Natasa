@@ -23,6 +23,7 @@ import { Route as ContactRouteImport } from './routes/contact'
 import { Route as EventsRouteImport } from './routes/events'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as FellowshipRouteImport } from './routes/fellowship'
+import { Route as GuestRouteImport } from './routes/guest'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as JoinRouteImport } from './routes/join'
 import { Route as LeadershipRouteImport } from './routes/leadership'
@@ -161,6 +162,11 @@ const FaqRoute = FaqRouteImport.update({
 const FellowshipRoute = FellowshipRouteImport.update({
   id: '/fellowship',
   path: '/fellowship',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GuestRoute = GuestRouteImport.update({
+  id: '/guest',
+  path: '/guest',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HealthzRoute = HealthzRouteImport.update({
@@ -535,6 +541,7 @@ export interface FileRoutesByFullPath {
   '/events': typeof EventsRoute
   '/faq': typeof FaqRoute
   '/fellowship': typeof FellowshipRoute
+  '/guest': typeof GuestRoute
   '/healthz': typeof HealthzRoute
   '/join': typeof JoinRoute
   '/leadership': typeof LeadershipRoute
@@ -619,6 +626,7 @@ export interface FileRoutesByTo {
   '/events': typeof EventsRoute
   '/faq': typeof FaqRoute
   '/fellowship': typeof FellowshipRoute
+  '/guest': typeof GuestRoute
   '/healthz': typeof HealthzRoute
   '/join': typeof JoinRoute
   '/leadership': typeof LeadershipRoute
@@ -705,6 +713,7 @@ export interface FileRoutesById {
   '/events': typeof EventsRoute
   '/faq': typeof FaqRoute
   '/fellowship': typeof FellowshipRoute
+  '/guest': typeof GuestRoute
   '/healthz': typeof HealthzRoute
   '/join': typeof JoinRoute
   '/leadership': typeof LeadershipRoute
@@ -792,6 +801,7 @@ export interface FileRouteTypes {
     | '/events'
     | '/faq'
     | '/fellowship'
+    | '/guest'
     | '/healthz'
     | '/join'
     | '/leadership'
@@ -876,6 +886,7 @@ export interface FileRouteTypes {
     | '/events'
     | '/faq'
     | '/fellowship'
+    | '/guest'
     | '/healthz'
     | '/join'
     | '/leadership'
@@ -961,6 +972,7 @@ export interface FileRouteTypes {
     | '/events'
     | '/faq'
     | '/fellowship'
+    | '/guest'
     | '/healthz'
     | '/join'
     | '/leadership'
@@ -1048,6 +1060,7 @@ export interface RootRouteChildren {
   EventsRoute: typeof EventsRoute
   FaqRoute: typeof FaqRoute
   FellowshipRoute: typeof FellowshipRoute
+  GuestRoute: typeof GuestRoute
   HealthzRoute: typeof HealthzRoute
   JoinRoute: typeof JoinRoute
   LeadershipRoute: typeof LeadershipRoute
@@ -1206,6 +1219,13 @@ declare module '@tanstack/react-router' {
       path: '/fellowship'
       fullPath: '/fellowship'
       preLoaderRoute: typeof FellowshipRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/guest': {
+      id: '/guest'
+      path: '/guest'
+      fullPath: '/guest'
+      preLoaderRoute: typeof GuestRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/healthz': {
@@ -1765,6 +1785,7 @@ const rootRouteChildren: RootRouteChildren = {
   EventsRoute: EventsRoute,
   FaqRoute: FaqRoute,
   FellowshipRoute: FellowshipRoute,
+  GuestRoute: GuestRoute,
   HealthzRoute: HealthzRoute,
   JoinRoute: JoinRoute,
   LeadershipRoute: LeadershipRoute,
