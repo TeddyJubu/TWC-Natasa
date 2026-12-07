@@ -101,6 +101,6 @@ ruling (2026-12-07): T2 merges as designed (migration 0057), and this slice then
 - The admin's Confirm is refused on an unpaid request while payments are on.
 - Refund needs an admin and a reason. It refunds once (one Stripe refund for two clicks), declines the request, logs
   it, and emails her. A failed refund is `refund_failed` with an alert, and Refund tries again.
-- `charge.refunded` from the dashboard declines the request.
+- `charge.refunded` from the dashboard declines the request, once the worker has read the payment's refunds from Stripe and they `succeeded`.
 - Erasure leaves no address or context on her payment rows (`erase-person.test.ts`).
 - Every new audit kind has an Activity sentence (#182's test).

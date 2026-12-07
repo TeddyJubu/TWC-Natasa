@@ -211,6 +211,8 @@ const reasonOf = (row: OneOffRow): string => {
 };
 
 function refunded(db: DB, row: OneOffRow, now: number) {
+  // Refunded in Stripe's dashboard, now confirmed: her request is declined, as an admin's refund declines it.
+  if (row.refund_reason === "dashboard") db.prepare("update headshot_bookings set status = 'declined' where payment_id = ?").run(row.id);
   logAudit(db, { actor: null, kind: "headshot.refunded", subject: row.subject ? { type: "member", id: row.subject } : undefined, detail: { payment: row.id, cents: row.cents, reason: row.refund_reason } });
   if (!row.email) return;
   enqueueEmail(db, {
@@ -233,13 +235,12 @@ function refundFailed(db: DB, row: OneOffRow, code: string) {
   });
 }
 
-/** Refunded in Stripe's dashboard: her request is declined, as an admin's refund declines it. */
-function refundedElsewhere(db: DB, row: OneOffRow, _reason: string | null, now: number) {
-  db.prepare("update headshot_bookings set status = 'declined' where payment_id = ?").run(row.id);
-  refunded(db, row, now);
+/** Refunded in Stripe's dashboard: her request stands until the worker has Stripe's word that the refund went through. */
+function refundQueuedElsewhere(db: DB, row: OneOffRow, reason: string | null) {
+  logAudit(db, { actor: null, kind: "headshot.refund_queued", subject: row.subject ? { type: "member", id: row.subject } : undefined, detail: { payment: row.id, cents: row.cents, reason } });
 }
 
-export const headshotPurpose: Purpose = { paid, unmatched, refunded, refundFailed, refundedElsewhere };
+export const headshotPurpose: Purpose = { paid, unmatched, refunded, refundFailed, refundQueuedElsewhere };
 
 // ---- The admin's side ----
 

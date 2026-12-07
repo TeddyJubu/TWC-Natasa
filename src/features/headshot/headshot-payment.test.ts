@@ -9,6 +9,7 @@ import { bookHeadshot, headshotCheckout, headshotPayment } from "@/features/even
 import { setBookingStatus } from "@/features/admin/admin.server";
 import { erasePerson } from "@/server/erase-person";
 import { runOneOffWork } from "@/features/one-off/purposes.server";
+import { REFUND_CHECK_MS } from "@/features/one-off/one-off.server";
 import { sweepTicketDetails } from "@/features/tickets/sweep.server";
 import { createRefund } from "@/server/stripe.server";
 import { HEADSHOT_CENTS, bookIfCovered, openHeadshotCheckout, refundHeadshot } from "./headshot.server";
@@ -37,6 +38,13 @@ const work = () => runOneOffWork(db, { env }, () => clock);
 const pay = (id = ROSA, f = ASK) => openHeadshotCheckout(db, id, f, env, clock);
 const lastPayment = () => payments().at(-1)!;
 const sessions = () => [...fake.objects.values()].filter((o) => o.object === "checkout.session");
+const intentOf = () => (db.prepare("select payment_intent_id from event_tickets order by rowid desc limit 1").get() as { payment_intent_id: string }).payment_intent_id;
+/** A refund made in Stripe's dashboard: Stripe holds the refund, and tells of it with `charge.refunded`. */
+async function dashboardRefund(amount: number, intent = intentOf()) {
+  const made = await createRefund({ paymentIntent: intent, amount }, `dashboard-${amount}-${clock}`, { env });
+  if (!made.ok) throw new Error(made.code);
+  return made.data;
+}
 
 async function post(e: object) {
   const body = JSON.stringify(e);
@@ -248,24 +256,48 @@ describe("the headshot payment", () => {
     expect(payments().map((p) => p.status)).toEqual(["seated", "seated"]);
   });
 
-  it("declines the request when the payment is refunded in Stripe's dashboard (charge.refunded)", async () => {
+  it("declines the request once Stripe's dashboard refund has gone through (charge.refunded, then the refund itself)", async () => {
     await paid();
-    const intent = (db.prepare("select payment_intent_id from event_tickets").get() as { payment_intent_id: string }).payment_intent_id;
-    const refundedAt = { id: "evt_dash", type: "charge.refunded", created: Math.floor(clock / 1000), data: { object: { id: "ch_dash", object: "charge", payment_intent: intent, amount_refunded: 2000 } } };
-    await post(refundedAt);
-    await post({ ...refundedAt, id: "evt_dash2" });
+    await dashboardRefund(2000);
+    await deliver();
+    // Stripe's charge total is only word of a refund: nothing changes for her until the worker has read the refund.
+    expect(lastPayment()).toMatchObject({ status: "refunding", refund_reason: "dashboard" });
+    expect(booking()?.status).toBe("requested");
+    await work();
+    await work();
     expect(booking()?.status).toBe("declined");
     expect(lastPayment()).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
     expect(mail().filter((m) => m.subject === "Your headshot payment is refunded")).toHaveLength(1);
-    expect(audit()).toEqual(["headshot.paid", "headshot.refunded"]);
+    expect(audit()).toEqual(["headshot.paid", "headshot.refund_queued", "headshot.refunded"]);
+  });
+
+  it("keeps her request while a dashboard refund is pending, and leaves it to the admins when that refund fails", async () => {
+    admin();
+    await paid();
+    fake.refundsPending(true);
+    const made = await dashboardRefund(2000);
+    await deliver();
+    await work();
+    expect(lastPayment()).toMatchObject({ status: "refunding", refund_reason: "dashboard" });
+    fake.objects.get(made.id)!.status = "failed";
+    clock += REFUND_CHECK_MS;
+    await work();
+    expect(lastPayment()).toMatchObject({ status: "refund_failed" });
+    expect(booking()?.status).toBe("requested");
+    expect(mail().some((m) => m.subject === "Your headshot payment is refunded")).toBe(false);
+    expect(mail().some((m) => m.subject === "A headshot refund didn't go through")).toBe(true);
+    expect(audit()).toEqual(["headshot.paid", "headshot.refund_queued", "headshot.refund_failed"]);
   });
 
   it("applies a dashboard refund that arrived before its Checkout's completion", async () => {
     await pay();
     const session = fake.complete(sessionOf(lastPayment().id));
     const completed = fake.events.splice(0);
-    await post({ id: "evt_early", type: "charge.refunded", created: Math.floor(clock / 1000), data: { object: { id: "ch_e", object: "charge", payment_intent: session.payment_intent, amount_refunded: 2000 } } });
+    await dashboardRefund(2000, String(session.payment_intent));
+    await deliver();
     for (const e of completed) await post(e);
+    expect(lastPayment()).toMatchObject({ status: "refunding", refund_reason: "dashboard" });
+    await work();
     expect(lastPayment()).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
     expect(booking()?.status).toBe("declined");
     expect(headshotPayment(as(ROSA)).cents).toBe(2000);
@@ -278,12 +310,14 @@ describe("the headshot payment", () => {
     fake.failNext(400, "invalid_request_error");
     await work();
     expect(lastPayment().status).toBe("refund_failed");
-    const intent = (db.prepare("select payment_intent_id from event_tickets").get() as { payment_intent_id: string }).payment_intent_id;
-    await post({ id: "evt_dash3", type: "charge.refunded", created: Math.floor(clock / 1000), data: { object: { id: "ch_3", object: "charge", payment_intent: intent, amount_refunded: 2000 } } });
+    await dashboardRefund(2000);
+    await deliver();
+    await work();
     // Its reason stays the admin's, as a ticket's does (T3).
     expect(lastPayment()).toMatchObject({ status: "refunded", refund_reason: "admin" });
     expect(booking()?.status).toBe("declined");
   });
+
 
   it("keeps her address on a headshot payment past the tickets' 30-day sweep, which asks no calendar about it", async () => {
     await paid();

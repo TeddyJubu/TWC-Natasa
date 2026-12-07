@@ -132,6 +132,7 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "headshot.duplicate": return `saw a ${money(num(d.cents))} headshot session paid that ${subject ? `${whose(subject)} request` : "no account"} doesn’t need, and queued its refund`;
     case "headshot.unmatched": return `saw a paid headshot Checkout that matches no payment${typeof d.cents === "number" ? ` (${money(d.cents)})` : ""}, and told the admins`;
     case "headshot.refund_asked": return `refunded ${whose(subject)} ${money(num(d.cents))} headshot session and declined her request`;
+    case "headshot.refund_queued": return `saw a ${money(num(d.cents))} headshot session refunded in Stripe, and is checking the refund went through`;
     case "headshot.refunded": return `refunded a ${money(num(d.cents))} headshot session (${HEADSHOT_REFUND[String(d.reason)] ?? String(d.reason)})`;
     case "headshot.refund_failed": return `couldn’t refund a ${money(num(d.cents))} headshot session (${String(d.code)})`;
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;

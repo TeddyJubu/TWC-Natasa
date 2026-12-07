@@ -14,7 +14,7 @@ import { notifyAdmins, oneLine } from "@/server/notify";
 import { enqueueEmail } from "@/server/outbox";
 import { HttpError } from "@/server/request";
 import { createRefund, paymentsEnabled, retrieveRefund, stripeConfig } from "@/server/stripe.server";
-import { CHECKOUT_MS, LEASE_MS, MAX_TRIES, RETRY_MS, markPaid, openCheckout, queueRefund, retryOrGiveUp, runWork, type OneOffRow, type Purpose, type WorkDeps } from "@/features/one-off/one-off.server";
+import { CHECKOUT_MS, LEASE_MS, MAX_TRIES, RETRY_MS, listRefunds, markPaid, openCheckout, queueRefund, retryOrGiveUp, runWork, type OneOffRow, type Purpose, type WorkDeps } from "@/features/one-off/one-off.server";
 import { POLICY } from "@/features/billing/plans";
 import { CalError, releaseTicketSeat, rsvpAnswer, seatTicket, ticketEvent, type RawEvent } from "@/features/cal/cal.server";
 import { eventAccess } from "@/features/cal/event-settings.server";
@@ -172,7 +172,7 @@ function unmatched(db: DB, { id: ticket, session, cents, subject: eventUid }: { 
 
 // ---- The work: a paid ticket's seat, a refunded ticket's release ----
 
-export type TicketDeps = { seat?: typeof seatTicket; refund?: typeof createRefund; retrieve?: typeof retrieveRefund; release?: typeof releaseTicketSeat; env?: Env };
+export type TicketDeps = { seat?: typeof seatTicket; refund?: typeof createRefund; retrieve?: typeof retrieveRefund; listRefunds?: typeof listRefunds; release?: typeof releaseTicketSeat; env?: Env };
 type Deps = WorkDeps & { seat: typeof seatTicket; release: typeof releaseTicketSeat };
 
 /** What a ticket can't outlast: a full, cancelled, ended or missing event (or details Cal refuses). Anything else is tried again. */
@@ -212,7 +212,7 @@ async function seat(db: DB, row: Row, deps: Deps, now: number) {
   tx(db, () => {
     const moved = db.prepare("update event_tickets set status = 'seated', seated_at = ?, lease_until = null, next_at = null, last_error = null where id = ? and status = 'paid'").run(now, row.id).changes;
     // Refunded in Stripe's dashboard while Cal was writing her seat: the seat is written, so its release may go now.
-    if (!moved) return void db.prepare("update event_tickets set lease_until = null where id = ? and status = 'refunded'").run(row.id);
+    if (!moved) return void db.prepare("update event_tickets set lease_until = null where id = ? and status in ('refunding', 'refunded')").run(row.id);
     logAudit(db, { actor: null, kind: "ticket.seated", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id } });
     // Read again: an erasure while Cal was answering took her address, and nothing is sent to it after.
     const to = (db.prepare("select email from event_tickets where id = ?").get(row.id) as { email: string | null } | undefined)?.email;
@@ -303,11 +303,12 @@ export const ticketPurpose = ({ seat: seatFn = seatTicket, release: releaseFn = 
   release: async (db, row, deps, now) => {
     await release(db, row, { ...deps, seat: seatFn, release: releaseFn }, now);
   },
-  // An admin's refund gives her seat back next; every other reason held no seat, or its event is gone.
-  releaseAfter: (row) => row.refund_reason === "admin",
+  // An admin's or Stripe dashboard's refund gives her seat back next; every other reason held no seat, or its event is gone.
+  releaseAfter: (row) => row.refund_reason === "admin" || row.refund_reason === "dashboard",
   refunded,
   refundFailed,
-  refundedElsewhere: (db, row, _reason, now) => refunded(db, row, now),
+  refundQueuedElsewhere: (db, row, reason) =>
+    logAudit(db, { actor: null, kind: "ticket.refund_queued", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, reason } }),
   partlyRefunded: (db, row, amount) =>
     logAudit(db, { actor: null, kind: "ticket.partly_refunded", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, refunded: amount } }),
 });
