@@ -1,3 +1,4 @@
+-- (Named 0901 until the Captain confirms its number, expected 0064: the loader refuses the gap, so it cannot merge before then.)
 -- One-off payments (SYE-86, docs/superpowers/specs/2026-12-07-headshot-payment-design.md): `event_tickets` (0058) holds
 -- every one-off payment, not only tickets: its `purpose` (a ticket, or a headshot session), its `subject` (the event's
 -- uid for a ticket, the member's id for a headshot) and `context` (what the purpose needs once paid: a headshot's date,
