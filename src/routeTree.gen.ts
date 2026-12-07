@@ -85,6 +85,7 @@ import { Route as ApiCalendarTokenRouteImport } from './routes/api/calendar.$tok
 import { Route as ApiEveSplatRouteImport } from './routes/api/eve.$'
 import { Route as ApiFormsSlugRouteImport } from './routes/api/forms.$slug'
 import { Route as ApiGatheringsManageRouteImport } from './routes/api/gatherings.manage'
+import { Route as ApiLexiconHelpRouteImport } from './routes/api/lexicon.help'
 import { Route as ApiStripeWebhookRouteImport } from './routes/api/stripe.webhook'
 import { Route as ApiTicketsIdRouteImport } from './routes/api/tickets.$id'
 import { Route as FSlugThanksRouteImport } from './routes/f.$slug_.thanks'
@@ -478,6 +479,11 @@ const ApiGatheringsManageRoute = ApiGatheringsManageRouteImport.update({
   path: '/api/gatherings/manage',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiLexiconHelpRoute = ApiLexiconHelpRouteImport.update({
+  id: '/api/lexicon/help',
+  path: '/api/lexicon/help',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiStripeWebhookRoute = ApiStripeWebhookRouteImport.update({
   id: '/api/stripe/webhook',
   path: '/api/stripe/webhook',
@@ -621,6 +627,7 @@ export interface FileRoutesByFullPath {
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/api/gatherings/manage': typeof ApiGatheringsManageRoute
+  '/api/lexicon/help': typeof ApiLexiconHelpRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/tickets/$id': typeof ApiTicketsIdRoute
   '/f/$slug/thanks': typeof FSlugThanksRoute
@@ -709,6 +716,7 @@ export interface FileRoutesByTo {
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/api/gatherings/manage': typeof ApiGatheringsManageRoute
+  '/api/lexicon/help': typeof ApiLexiconHelpRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/tickets/$id': typeof ApiTicketsIdRoute
   '/f/$slug/thanks': typeof FSlugThanksRoute
@@ -800,6 +808,7 @@ export interface FileRoutesById {
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/api/gatherings/manage': typeof ApiGatheringsManageRoute
+  '/api/lexicon/help': typeof ApiLexiconHelpRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/tickets/$id': typeof ApiTicketsIdRoute
   '/f/$slug_/thanks': typeof FSlugThanksRoute
@@ -890,6 +899,7 @@ export interface FileRouteTypes {
     | '/api/eve/$'
     | '/api/forms/$slug'
     | '/api/gatherings/manage'
+    | '/api/lexicon/help'
     | '/api/stripe/webhook'
     | '/api/tickets/$id'
     | '/f/$slug/thanks'
@@ -978,6 +988,7 @@ export interface FileRouteTypes {
     | '/api/eve/$'
     | '/api/forms/$slug'
     | '/api/gatherings/manage'
+    | '/api/lexicon/help'
     | '/api/stripe/webhook'
     | '/api/tickets/$id'
     | '/f/$slug/thanks'
@@ -1068,6 +1079,7 @@ export interface FileRouteTypes {
     | '/api/eve/$'
     | '/api/forms/$slug'
     | '/api/gatherings/manage'
+    | '/api/lexicon/help'
     | '/api/stripe/webhook'
     | '/api/tickets/$id'
     | '/f/$slug_/thanks'
@@ -1151,6 +1163,7 @@ export interface RootRouteChildren {
   ApiEveSplatRoute: typeof ApiEveSplatRoute
   ApiFormsSlugRoute: typeof ApiFormsSlugRoute
   ApiGatheringsManageRoute: typeof ApiGatheringsManageRoute
+  ApiLexiconHelpRoute: typeof ApiLexiconHelpRoute
   ApiStripeWebhookRoute: typeof ApiStripeWebhookRoute
   ApiTicketsIdRoute: typeof ApiTicketsIdRoute
   FSlugThanksRoute: typeof FSlugThanksRoute
@@ -1694,6 +1707,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGatheringsManageRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/lexicon/help': {
+      id: '/api/lexicon/help'
+      path: '/api/lexicon/help'
+      fullPath: '/api/lexicon/help'
+      preLoaderRoute: typeof ApiLexiconHelpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/stripe/webhook': {
       id: '/api/stripe/webhook'
       path: '/api/stripe/webhook'
@@ -1901,6 +1921,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiEveSplatRoute: ApiEveSplatRoute,
   ApiFormsSlugRoute: ApiFormsSlugRoute,
   ApiGatheringsManageRoute: ApiGatheringsManageRoute,
+  ApiLexiconHelpRoute: ApiLexiconHelpRoute,
   ApiStripeWebhookRoute: ApiStripeWebhookRoute,
   ApiTicketsIdRoute: ApiTicketsIdRoute,
   FSlugThanksRoute: FSlugThanksRoute,
