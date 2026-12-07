@@ -42,7 +42,8 @@ describe("an admin's tab change", () => {
     const asked = server.calls.slice(before).map((c) => c.fn);
     expect(before).toBe(8);
     // Her reviews, handled ones included (M-11), are part of what the members page shows.
-    expect(asked).toEqual(["adminImportedMembersFn", "reviewLinkStatesFn", "reviewLinkStatesFn", "memberReviewHistoryFn"]);
+    // The registered-by-2026 list is a card of the members page too (B7, SYE-63).
+    expect([...asked].sort()).toEqual(["adminImportedMembersFn", "adminRegistered2026Fn", "memberReviewHistoryFn", "reviewLinkStatesFn", "reviewLinkStatesFn"]);
     for (const list of ["adminInboxFn", "adminBookingsFn", "adminReviewsFn"]) expect(server.count(list), list).toBe(0);
     expect(server.count("adminCountsFn")).toBe(1);
   });

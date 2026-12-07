@@ -24,7 +24,9 @@ import {
   useDownloadCsv, useEditLoggedAction, useRemoveApplication, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
-import { useRemoveImportedMember } from "./mutations";
+import { useRemoveImportedMember, useSetStanding, type StandingChange } from "./mutations";
+import { adminRegistered2026Query, adminStandingsQuery, type BillingStanding } from "./queries";
+import { COHORTS, type Cohort } from "@/features/billing/plans";
 import { useSetMemberTier } from "@/features/lexicon/queries";
 import { TIERS, type Tier } from "@/features/lexicon/prompts";
 import { decisionText, resendText, type Decision } from "./decision";
@@ -764,6 +766,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
     && matchesSearch(query, [m.full_name, m.email, "applicationEmail" in m ? m.applicationEmail : null, m.business]));
   const page = usePage(list);
   return (
+    <>
     <Card id="members" title="All members" action={<CsvButton kind="members" />}
       subtitle={members.data ? `${shownOf(list.length, all.length)}${members.data.length} profiles${waiting.length ? ` · ${waiting.length} not signed up yet` : ""} · approve or decline directly` : "Every member profile"}>
       {decisions.outcome}
@@ -806,6 +809,8 @@ export function MembersPanel({ query = "" }: { query?: string }) {
         {page.more}
       </QueryGate>
     </Card>
+    <Registered2026Card query={query} />
+    </>
   );
 }
 
@@ -923,6 +928,7 @@ function MemberDetails({ member, name, app, actions, reviews }: {
         <MutationError mutation={save} />
       </form>
       <MemberTier member={member} name={name} />
+      <MemberStanding id={member.id} name={name} />
       <div className="border-t border-app-rule px-3.5 py-3.5">
         <LoggedActions subject={{ memberId: member.id }} name={name} actions={actions} />
       </div>
@@ -960,6 +966,114 @@ function MemberTier({ member, name }: { member: AdminMember; name: string }) {
 }
 
 const TIER_LABELS: Record<Tier, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
+
+const COHORT_LABELS: Record<Cohort, string> = {
+  nb50: "North Brooklyn Founding 50", wq12: "First 12 Western Queens", registered_2026: "Registered by 31 December 2026",
+};
+/** When she registered, from what is stored: her account and her first application, each only when before the cutoff. */
+const registeredText = (r: BillingStanding["registeredBy2026"]) =>
+  [r.account && `Account made ${formatDate(r.account)}`, r.application && `First application ${formatDate(r.application)}`].filter(Boolean).join(" · ")
+  || "No account or application from before 1 January 2027";
+
+/**
+ * Her billing standing (payments design B7, SYE-63): who sets her tier, her founding cohort and her nonprofit
+ * verification. Stored facts only; each change is the server's to check against plans.ts and to log.
+ */
+function MemberStanding({ id, name }: { id: string; name: string }) {
+  const standings = useQuery(adminStandingsQuery);
+  const save = useSetStanding();
+  const cohortId = React.useId();
+  const s = standings.data?.[id];
+  const [cohort, setCohort] = React.useState<string | null>(null);
+  if (!s) return standings.isError ? <InlineError message="We couldn’t load her billing standing right now." onRetry={() => void standings.refetch()} /> : null;
+  const picked = cohort ?? s.cohort ?? "";
+  const change = (c: StandingChange) => { save.reset(); save.mutate(c, { onSuccess: () => setCohort(null) }); };
+  if (!s.confirmed) {
+    return (
+      <section aria-label={`Billing standing for ${name}`} className="border-t border-app-rule px-3.5 py-3.5">
+        <p className={meta}>Her account isn’t confirmed yet, so her tier source, cohort and nonprofit status can’t be set.</p>
+      </section>
+    );
+  }
+  return (
+    <section aria-label={`Billing standing for ${name}`} className="flex flex-col gap-3 border-t border-app-rule px-3.5 py-3.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <p>Tier set by: <b>{s.tierSource === "admin" ? "an admin" : "her payment"}</b>{s.syncPending && " · a sync from Stripe is queued; her tier changes when it lands"}</p>
+        <button type="button" className={secondaryButton} disabled={save.isPending}
+          onClick={() => {
+            if (s.tierSource === "payment") return change({ id, source: "admin" });
+            void askConfirm(`Hand ${name}’s tier back to payment? It then follows her subscription; with no live subscription she becomes a Guest.`, "Hand back")
+              .then((yes) => { if (yes) change({ id, source: "payment" }); });
+          }}>
+          {s.tierSource === "admin" ? "Hand tier back to payment" : "Set tier by admin"}
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <p>Nonprofit status: <b>{s.nonprofitVerifiedAt ? `verified ${formatDate(s.nonprofitVerifiedAt)}` : "not verified"}</b></p>
+        <button type="button" className={secondaryButton} disabled={save.isPending}
+          onClick={() => change({ id, verified: !s.nonprofitVerifiedAt })}>
+          {s.nonprofitVerifiedAt ? "Clear verification" : "Mark nonprofit verified"}
+        </button>
+      </div>
+      <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); change({ id, cohort: picked || null }); }}>
+        <label htmlFor={cohortId} className={meta}>Founding cohort for {name}</label>
+        <div className="flex flex-wrap gap-2">
+          <SelectControl id={cohortId} value={picked} disabled={save.isPending} onValueChange={(next) => { save.reset(); setCohort(next); }} className={cn(fieldClass, "min-w-0 flex-1")}>
+            <option value="">No cohort</option>
+            {COHORTS.map((c) => <option key={c} value={c}>{COHORT_LABELS[c]}</option>)}
+          </SelectControl>
+          <button type="submit" className={secondaryButton} disabled={save.isPending || picked === (s.cohort ?? "")}>Save cohort</button>
+        </div>
+        <p className={meta}>{registeredText(s.registeredBy2026)}</p>
+      </form>
+      {save.isSuccess && <p role="status" className={meta}>Saved</p>}
+      <MutationError mutation={save} />
+    </section>
+  );
+}
+
+/** The registered-by-2026 list (design, "$100 first year"): approved members who registered before the cutoff. */
+function Registered2026Card({ query = "" }: { query?: string }) {
+  const list = useQuery(adminRegistered2026Query);
+  const save = useSetStanding();
+  const rows = (list.data ?? []).filter((r) => matchesSearch(query, [r.name, r.email, r.business]));
+  return (
+    <Card id="registered-2026" title="Registered by 31 December 2026"
+      subtitle={list.data ? `${rows.length} approved members with an account or application from before 1 January 2027` : "Approved members who registered in 2026"}>
+      <QueryGate query={list} what="the registered-by-2026 list">
+        <MutationError mutation={save} />
+        {rows.length === 0 ? <Empty>No approved member registered before 1 January 2027.</Empty> : (
+          <div role="region" aria-label="Registered by 2026" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent">
+            <table className="w-full min-w-[44rem] text-left text-[15px]">
+              <caption className="sr-only">Approved members who registered before 1 January 2027</caption>
+              <thead>
+                <tr className="border-b border-app-rule">
+                  {["Name", "Registered", "Cohort"].map((h) => <th key={h} scope="col" className={headCell}>{h}</th>)}
+                  <th scope="col" className={headCell}><span className="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>{rows.map((r) => (
+                <tr key={r.id} className="border-b border-app-rule last:border-b-0">
+                  <th scope="row" className={cn(cell, "font-medium")}>{r.name || "Unnamed member"}</th>
+                  <td className={cell}>{registeredText(r)}</td>
+                  <td className={cell}>{r.cohort ? COHORT_LABELS[r.cohort] : "None"}</td>
+                  <td className={cell}>
+                    {!r.cohort && (
+                      <button type="button" className={secondaryButton} disabled={save.isPending}
+                        onClick={() => { save.reset(); save.mutate({ id: r.id, cohort: "registered_2026" }); }}>
+                        Add to registered by 2026<span className="sr-only">: {r.name}</span>
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </QueryGate>
+    </Card>
+  );
+}
 
 /** Removing her for good (audit A-28): confirmed, then everything the club keeps about her goes, as when she deletes her own account. */
 function RemoveMember({ id, name }: { id: string; name: string }) {
