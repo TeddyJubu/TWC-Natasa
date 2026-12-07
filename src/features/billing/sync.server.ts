@@ -9,6 +9,7 @@ import { notifyAdmins } from "@/server/notify";
 import { tx, type DB } from "@/server/db";
 import { fromStripeTime, retrieveSubscription, retryable, type StripeInvoice, type StripeSubscription } from "@/server/stripe.server";
 import { PLANS, POLICY, isPlanKey, type PlanKey, type Tier } from "./plans";
+import { itemPrice } from "./price";
 import type { Job, JobResult } from "./jobs.server";
 import { REMINDED, retireRenewal } from "./sweep.server";
 
@@ -45,6 +46,8 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
     // metadata, which every price of ours carries too. One that is neither gives no tier: the row keeps its last plan,
     // and she is guest while it is live.
     const price = sub.items?.data?.[0]?.price;
+    // The amount and currency she is on, as Stripe has them; a sync that names neither keeps what was stored.
+    const amount = itemPrice(sub.items?.data?.[0]);
     const lookup = isPlanKey(price?.lookup_key) ? price.lookup_key : price?.metadata?.plan;
     const known = isPlanKey(lookup);
     const plan = known ? lookup : row.plan;
@@ -52,12 +55,13 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
     const paidAt = invoice?.status === "paid" ? fromStripeTime(invoice.status_transitions?.paid_at) : null;
     db.prepare(`update subscriptions set stripe_subscription_id = ?, plan = ?, status = ?, claimed_at = null,
       current_period_start = ?, current_period_end = ?, trial_end = ?, cancel_at = ?, canceled_at = ?,
+      price_cents = coalesce(?, price_cents), currency = coalesce(?, currency),
       latest_invoice_id = case when ? is null then latest_invoice_id else ? end,
       latest_paid_at = case when ? is null then latest_paid_at else ? end,
       latest_paid_cents = case when ? is null then latest_paid_cents else ? end,
       synced_at = ?, updated_at = ? where id = ?`).run(
       sub.id, plan, sub.status, fromStripeTime(sub.current_period_start), fromStripeTime(sub.current_period_end),
-      fromStripeTime(sub.trial_end), fromStripeTime(sub.cancel_at), fromStripeTime(sub.canceled_at),
+      fromStripeTime(sub.trial_end), fromStripeTime(sub.cancel_at), fromStripeTime(sub.canceled_at), amount?.cents ?? null, amount?.currency ?? null,
       paidAt, invoice?.id ?? null, paidAt, paidAt, paidAt, invoice?.amount_paid ?? null, at, at, row.id,
     );
     // A cancel, a pause or an end takes back a renewal reminder still waiting in the outbox (slice B6).
