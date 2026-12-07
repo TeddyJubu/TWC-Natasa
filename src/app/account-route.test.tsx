@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
 import type { MemberProfile } from "@/index";
 import { demoMembers } from "@/showcase/demo-members";
 import type { Profile } from "@/features/members/queries";
@@ -177,16 +178,30 @@ describe("/account", () => {
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Profile", "Account settings"]);
   });
 
-  it("still shows a pending application as in review", () => {
-    renderAccount({ status: "pending", catalogue_number: null });
-    expect(screen.getByText("Application under review")).toBeTruthy();
+  const withApplication = (queryClient: QueryClient) =>
+    act(async () => { queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })); });
+
+  it("still shows a pending application as in review", async () => {
+    const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
+    await withApplication(queryClient);
+    await waitFor(() => expect(screen.getByText("Application under review")).toBeTruthy());
     expect(screen.getByText(/being reviewed/i)).toBeTruthy();
   });
 
-  it("a pending member sees the review state: honest subline, no verified badge, membership card agrees", () => {
+  // Live check, 2026-12-07: an account made at /auth with no application on file said "Application under review".
+  it("a pending account with no application says so, and the membership card agrees", () => {
     renderAccount({ status: "pending", catalogue_number: null, member_since: null });
+    expect(screen.getByText("No application yet")).toBeTruthy();
+    expect(screen.queryByText(/under review|being reviewed|while you wait/i)).toBeNull();
+    expect(screen.getByText(/stays private until you apply/)).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Membership" })).getByText("You haven’t applied yet")).toBeTruthy();
+  });
+
+  it("a pending member sees the review state: honest subline, no verified badge, membership card agrees", async () => {
+    const { queryClient } = renderAccount({ status: "pending", catalogue_number: null, member_since: null });
+    await withApplication(queryClient);
     expect(screen.getByRole("heading", { level: 1, name: "Rosa Diaz" })).toBeTruthy();
-    expect(screen.getByText(/application under review/i)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/application under review/i)).toBeTruthy());
     expect(screen.queryByText(/approved member since/i)).toBeNull();
     expect(screen.queryByText(/verified member/i)).toBeNull();
     expect(screen.queryByText("Verified")).toBeNull();
