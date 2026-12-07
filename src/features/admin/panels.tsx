@@ -25,6 +25,8 @@ import {
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
 import { useRemoveImportedMember } from "./mutations";
+import { useSetMemberTier } from "@/features/lexicon/queries";
+import { TIERS, type Tier } from "@/features/lexicon/prompts";
 import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
 import { useWaiting } from "./waiting";
@@ -917,10 +919,34 @@ function MemberDetails({ member, name, app, actions, reviews }: {
           : "No application linked to this account."}
       </p>
       {answers.length > 0 && <AnswerList entries={answers} />}
+      <MemberTier member={member} name={name} />
       {!member.admin && <RemoveMember id={member.id} name={name} />}
     </Disclosure>
   );
 }
+
+/** Her tier and the Founding and Ambassador flags (0043, ruling 6): admins only, each change logged. */
+function MemberTier({ member, name }: { member: AdminMember; name: string }) {
+  const save = useSetMemberTier();
+  const id = React.useId();
+  const set = (input: { tier?: Tier; founding?: boolean; ambassador?: boolean }) => { save.reset(); save.mutate({ id: member.id, ...input }); };
+  return (
+    <div className="flex flex-col gap-2 border-t border-app-rule px-3.5 py-3.5">
+      <label htmlFor={id} className={meta}>Tier for {name}</label>
+      <SelectControl id={id} value={member.tier} disabled={save.isPending} onValueChange={(next) => set({ tier: next as Tier })} className={cn(fieldClass, "min-w-0")}>
+        {TIERS.map((t) => <option key={t} value={t}>{TIER_LABELS[t]}</option>)}
+      </SelectControl>
+      <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+        <label className="flex items-center gap-2"><input type="checkbox" checked={member.founding} disabled={save.isPending} onChange={(e) => set({ founding: e.currentTarget.checked })} />Founding member</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={member.ambassador} disabled={save.isPending} onChange={(e) => set({ ambassador: e.currentTarget.checked })} />Ambassador</label>
+      </div>
+      {save.isSuccess && <p role="status" className={meta}>Saved</p>}
+      <MutationError mutation={save} />
+    </div>
+  );
+}
+
+const TIER_LABELS: Record<Tier, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
 
 /** Removing her for good (audit A-28): confirmed, then everything the club keeps about her goes, as when she deletes her own account. */
 function RemoveMember({ id, name }: { id: string; name: string }) {

@@ -12,6 +12,8 @@ import { prefillProfileFromApplication } from "./prefill-from-application";
 import { toMemberProfile } from "./map";
 import { CARD_COLORS, type CardColor } from "./card-colors";
 import { checkProfileName } from "./profile-name";
+import type { Tier } from "@/features/lexicon/prompts";
+import { lookingForReadable } from "@/features/lexicon/lexicon.server";
 
 export type MembershipStatus = "pending" | "approved" | "declined";
 export type Profile = {
@@ -19,17 +21,21 @@ export type Profile = {
   bio: string; looking_for: string; website: string; avatar_path: string | null; business_logo_url: string | null;
   directory_visible: boolean; public_profile: boolean; status: MembershipStatus; catalogue_number: number | null;
   member_since: string | null; card_color: CardColor; created_at: string; updated_at: string;
+  /** Admin-set (0043, ruling 6): never hers to change. */
+  tier: Tier; founding: boolean; ambassador: boolean;
+  /** Her "Currently" line (0043), saved through the Lexicon. */
+  currently: string;
 };
 
 /** `hasApplication`: she has applied (any status), so /account needn't point her at /join. */
 export type ProfileData = { profile: Profile; avatarUrl: string | undefined; logoUrl?: string; hasApplication: boolean };
-type ProfileRow = Omit<Profile, "directory_visible" | "public_profile"> & {
-  directory_visible: number; public_profile: number; application_draft_at?: string | null;
+type ProfileRow = Omit<Profile, "directory_visible" | "public_profile" | "founding" | "ambassador"> & {
+  directory_visible: number; public_profile: number; founding: number; ambassador: number; card_prompts?: string; application_draft_at?: string | null;
 };
 
 export const toProfile = (row: ProfileRow): Profile => {
-  const { application_draft_at: _draft, directory_visible, public_profile, ...rest } = row;
-  return { ...rest, directory_visible: directory_visible === 1, public_profile: public_profile === 1 };
+  const { application_draft_at: _draft, card_prompts: _picks, directory_visible, public_profile, founding, ambassador, ...rest } = row;
+  return { ...rest, directory_visible: directory_visible === 1, public_profile: public_profile === 1, founding: founding === 1, ambassador: ambassador === 1 };
 };
 
 const avatar = (path: string | null) => mediaUrl("avatars", path);
@@ -38,12 +44,18 @@ const card = (row: ProfileRow, withLogo = false): MemberProfile =>
 
 const LISTED = "status = 'approved' and directory_visible = 1";
 
+/** Her Looking for line only where her Lexicon's Looking for tab lets this reader see it (0043). */
+function withLookingFor(c: Ctx, rows: ProfileRow[]): ProfileRow[] {
+  const readable = lookingForReadable(c, rows);
+  return rows.map((r) => (readable.has(r.id) ? r : { ...r, looking_for: "" }));
+}
+
 /** Approved, listed members, for approved members and admins only (public_directory()); others get an empty list. */
 export function directory({ db, actor }: Ctx): MemberProfile[] {
   const me = requireSession(actor);
   if (!isMember(db, me.id) && !isAdmin(db, me)) return [];
   const rows = db.prepare(`select * from profiles where ${LISTED} order by catalogue_number`).all() as ProfileRow[];
-  return rows.map((row) => card(row, true));
+  return withLookingFor({ db, actor }, rows).map((row) => card(row, true));
 }
 
 /** A member page: always members-only (owner decision, 2026-11-24), so there is no audience left to tell apart. */
@@ -64,7 +76,8 @@ export function memberPage({ db, actor }: Ctx, catalogueNumber: number): MemberP
     ? db.prepare(`select * from profiles where ${LISTED} and neighborhood = ? and id <> ? order by catalogue_number limit ${NEIGHBORS}`)
       .all(row.neighborhood, row.id) as ProfileRow[]
     : [];
-  return { member: show(row), neighbors: neighbors.map(show) };
+  const [member, ...rest] = withLookingFor({ db, actor }, [row, ...neighbors]);
+  return { member: show(member!), neighbors: rest.map(show) };
 }
 
 /**
@@ -98,7 +111,7 @@ export function intros({ db, actor }: Ctx, neighborhood: string | null): MemberP
     `select * from profiles where id <> ? and ${LISTED}
      order by (case when ? is not null and neighborhood = ? then 0 else 1 end), catalogue_number limit ${INTROS}`,
   ).all(me.id, neighborhood, neighborhood) as ProfileRow[];
-  return rows.map((row) => card(row));
+  return withLookingFor({ db, actor: me }, rows).map((row) => card(row));
 }
 
 // What a member may change on her own card. status, catalogue_number, member_since (and roles) are admin-only
