@@ -83,11 +83,18 @@ function messageText(v: unknown): string {
   return t;
 }
 
+/** The oldest New York day kept: STATS_DAYS calendar days before today there, counted on the date, never in 24-hour steps across a clock change. */
+export function oldestDay(now: number): string {
+  const d = new Date(`${nyDay(now)}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - STATS_DAYS);
+  return d.toISOString().slice(0, 10);
+}
+
 function bump(db: DB, owner: string, column: "views" | "leads", now: number) {
   const day = nyDay(now);
   db.prepare(`insert into profile_stats_daily (owner_id, day, ${column}) values (?, ?, 1)
     on conflict (owner_id, day) do update set ${column} = ${column} + 1`).run(owner, day);
-  db.prepare("delete from profile_stats_daily where owner_id = ? and day < ?").run(owner, nyDay(now - STATS_DAYS * DAY_MS));
+  db.prepare("delete from profile_stats_daily where owner_id = ? and day < ?").run(owner, oldestDay(now));
 }
 
 /** A member sends a lead from a Business member's page. Refused alike for any page without a lead form for her. */
@@ -248,7 +255,7 @@ export function recordView({ db, actor }: Ctx, input: unknown, now = Date.now())
  * nobody visits would otherwise keep them past the retention the legal notes state). Returns how many rows went.
  */
 export function pruneProfileStats(db: DB, now = Date.now()): number {
-  return Number(db.prepare("delete from profile_stats_daily where day < ?").run(nyDay(now - STATS_DAYS * DAY_MS)).changes);
+  return Number(db.prepare("delete from profile_stats_daily where day < ?").run(oldestDay(now)).changes);
 }
 
 let pruneTimer: ReturnType<typeof setInterval> | null = null;

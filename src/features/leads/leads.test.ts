@@ -6,7 +6,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { erasePerson } from "@/server/erase-person";
 import {
-  LEADS_PER_PAIR_DAY, LEADS_PER_SENDER_DAY, OWNER_MAILS_PER_DAY, STATS_DAYS, countView, deleteLead, leadForm, markLead, nyDay, ownLeads, profileStats, pruneProfileStats, recordView, sendLead, startStatsPrune, stopStatsPrune,
+  LEADS_PER_PAIR_DAY, LEADS_PER_SENDER_DAY, OWNER_MAILS_PER_DAY, STATS_DAYS, countView, deleteLead, leadForm, markLead, nyDay, ownLeads, oldestDay, profileStats, pruneProfileStats, recordView, sendLead, startStatsPrune, stopStatsPrune,
 } from "./leads.server";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -193,6 +193,14 @@ describe("profile stats", () => {
       { owner_id: quiet, day: edge }, { owner_id: quiet, day: nyDay(NOW) }, { owner_id: busy, day: edge }, { owner_id: busy, day: nyDay(NOW) },
     ].sort((a, b) => a.owner_id.localeCompare(b.owner_id) || a.day.localeCompare(b.day)));
     expect(pruneProfileStats(db, NOW)).toBe(0);
+    // Counted on the calendar: late on a standard-time evening, the cutoff isn't pushed a day later by the clock change.
+    const late = Date.parse("2028-11-06T04:30:00Z");
+    expect(nyDay(late)).toBe("2028-11-05");
+    expect(oldestDay(late)).toBe("2027-10-02");
+    add(quiet, "2027-10-01");
+    add(quiet, "2027-10-02");
+    expect(pruneProfileStats(db, late)).toBe(5);
+    expect(all("select day from profile_stats_daily where owner_id = ?", quiet)).toEqual([{ day: "2027-10-02" }]);
     try {
       startStatsPrune(db);
       startStatsPrune(db);
