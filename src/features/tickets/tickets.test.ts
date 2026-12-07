@@ -69,6 +69,10 @@ const buy = (actor: { id: string; email: string } | null = null, input: object =
 const sessionOf = (ticket: string) => one<{ checkout_session_id: string }>("select checkout_session_id from event_tickets where id = ?", ticket).checkout_session_id;
 const seat = vi.fn(async (..._args: unknown[]) => fresh.event as RawEvent);
 const work = () => runTicketWork(db, { seat, env }, () => clock);
+function admin() {
+  db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`).run(AT, AT);
+  db.prepare("insert into user_roles (user_id, role) values ('adm', 'admin')").run();
+}
 
 describe("the price", () => {
   it("is the member price for an approved member of a paid tier, and the guest price for anyone else", () => {
@@ -127,6 +131,15 @@ describe("Get tickets", () => {
     await expect(buy(null, { name: "Xena", email: "xena@x.test" })).rejects.toMatchObject({ status: 409, code: "EVENT_FULL" });
   });
 
+  it("counts a paid ticket still waiting for its Cal seat against the spots too", async () => {
+    fresh.event = event({ spotsLeft: 1 });
+    const { ticket } = await buy();
+    fake.complete(sessionOf(ticket));
+    await deliver();
+    expect(tickets()[0]).toMatchObject({ status: "paid" });
+    await expect(buy(null, { name: "Wanda", email: "wanda@x.test" })).rejects.toMatchObject({ status: 409, code: "IN_CHECKOUT" });
+  });
+
   it("leaves no ticket holding a seat when Stripe can't open the page", async () => {
     fake.failNext(500);
     await expect(buy()).rejects.toMatchObject({ status: 503 });
@@ -154,7 +167,8 @@ describe("paying", () => {
     expect(tickets().map((t) => t.status)).toEqual(["paid", "expired"]);
   });
 
-  it("ignores a paid session whose amount isn't the ticket's, and a declined card leaves it open", async () => {
+  it("doesn't take a paid session whose amount isn't the ticket's, but logs it and tells the admins; a declined card leaves it open", async () => {
+    admin();
     const { ticket } = await buy();
     fake.complete(sessionOf(ticket), { declined: true });
     expect(fake.events).toEqual([]);
@@ -162,6 +176,31 @@ describe("paying", () => {
     fake.complete(sessionOf(ticket));
     await deliver();
     expect(tickets()[0]).toMatchObject({ status: "open" });
+    expect(audit()).toEqual(["ticket.unmatched"]);
+    expect(outbox()).toEqual([expect.objectContaining({ recipient: "ada@x.test", subject: "A ticket payment didn't match its ticket" })]);
+    expect(outbox()[0]!.body).toContain(ticket);
+    expect(outbox()[0]!.body).not.toContain("vera@x.test");
+  });
+
+  it("refunds a payment that lands after its page expired and she opened another, and keeps the other", async () => {
+    const first = await buy();
+    clock += CHECKOUT_MS;
+    const second = await buy();
+    expect(tickets().map((t) => t.status)).toEqual(["expired", "open"]);
+    fake.complete(sessionOf(first.ticket));
+    await deliver();
+    expect(tickets()).toEqual([
+      expect.objectContaining({ id: first.ticket, status: "refunding", refund_reason: "duplicate" }),
+      expect.objectContaining({ id: second.ticket, status: "open" }),
+    ]);
+    expect(audit()).toEqual(["ticket.paid", "ticket.duplicate"]);
+    await work();
+    expect(seat).not.toHaveBeenCalled();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    expect(outbox().at(-1)!.body).toContain("you had already paid for this event on another payment page");
+    fake.complete(sessionOf(second.ticket));
+    await deliver();
+    expect(tickets()[1]).toMatchObject({ status: "paid" });
   });
 });
 
@@ -218,9 +257,25 @@ describe("the seat", () => {
     seat.mockReset();
   });
 
+  it("keeps trying, and tells the admins once, when Cal refuses the club's key, and refunds only after the last try", async () => {
+    admin();
+    seat.mockRejectedValue(new CalError("The calendar refused that request.", 403, "FORBIDDEN"));
+    await paid();
+    await paid(rosa);
+    await work();
+    expect(tickets().map((t) => t.status)).toEqual(["paid", "paid"]);
+    expect(outbox().filter((m) => m.recipient === "ada@x.test").map((m) => m.subject)).toEqual(["Cal refused a paid ticket's RSVP"]);
+    for (let i = 1; i < TICKET_MAX_TRIES; i++) {
+      clock += TICKET_RETRY_MS[Math.min(i - 1, TICKET_RETRY_MS.length - 1)];
+      await work();
+    }
+    expect(tickets().map((t) => [t.status, t.refund_reason])).toEqual([["refunding", "seat_failed"], ["refunding", "seat_failed"]]);
+    expect(outbox().filter((m) => m.recipient === "ada@x.test")).toHaveLength(1);
+    seat.mockReset();
+  });
+
   it("tells the admins, and keeps the ticket, when Stripe refuses the refund", async () => {
-    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`).run(AT, AT);
-    db.prepare("insert into user_roles (user_id, role) values ('adm', 'admin')").run();
+    admin();
     seat.mockRejectedValueOnce(new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST"));
     await paid();
     await work();

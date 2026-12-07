@@ -76,12 +76,13 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
 
   const ticket = tx(db, () => {
     db.prepare("update event_tickets set status = 'expired' where event_uid = ? and status = 'open' and expires_at <= ?").run(event.uid, now);
-    const held = db.prepare("select id, status, checkout_url from event_tickets where event_uid = ? and email = ? and status in ('open', 'paid', 'seated', 'refunding')")
+    const held = db.prepare("select id, status, checkout_url from event_tickets where event_uid = ? and email = ? and status in ('open', 'paid', 'seated')")
       .get(event.uid, email) as Pick<Row, "id" | "status" | "checkout_url"> | undefined;
     if (held && held.status !== "open") throw refused("You already have a ticket to this event.", 409, "TICKET_EXISTS");
     if (held?.checkout_url) return { id: held.id, url: held.checkout_url };
     if (held) throw refused("Your payment page is opening in another tab. Please try again in a minute.", 409, "IN_CHECKOUT");
-    const open = (db.prepare("select count(*) as n from event_tickets where event_uid = ? and status = 'open'").get(event.uid) as { n: number }).n;
+    // A paid ticket isn't in Cal's count until its seat is written, which can wait out a Cal outage: it holds a seat too.
+    const open = (db.prepare("select count(*) as n from event_tickets where event_uid = ? and status in ('open', 'paid')").get(event.uid) as { n: number }).n;
     if (typeof event.spotsLeft === "number" && open >= event.spotsLeft) {
       throw event.spotsLeft <= 0 ? refused("This event is full.", 409, "EVENT_FULL")
         : refused("The last seats are in other people's checkout just now. Please try again in half an hour.", 409, "IN_CHECKOUT");
@@ -146,11 +147,33 @@ export function applyTicketEvent(db: DB, event: StripeEvent, now = Date.now()): 
   }
   if (object.payment_status !== "paid") return false;
   const intent = typeof object.payment_intent === "string" ? object.payment_intent : null;
-  const row = db.prepare("select cents, event_uid from event_tickets where id = ? and checkout_session_id = ? and status in ('open', 'expired')").get(id, session) as { cents: number; event_uid: string } | undefined;
-  if (!row || !intent || object.amount_total !== row.cents) return false;
-  db.prepare("update event_tickets set status = 'paid', payment_intent_id = ?, paid_at = ?, next_at = ?, tries = 0, lease_until = null where id = ?").run(intent, now, now, id);
+  const row = db.prepare("select cents, event_uid, email from event_tickets where id = ? and checkout_session_id = ? and status in ('open', 'expired')").get(id, session) as { cents: number; event_uid: string; email: string | null } | undefined;
+  if (!row || !intent || object.amount_total !== row.cents) {
+    const applied = intent && db.prepare("select 1 from event_tickets where id = ? and checkout_session_id = ? and payment_intent_id = ?").get(id, session, intent);
+    if (!applied) unmatched(db, id, session, object.amount_total, row?.event_uid ?? null);
+    return false;
+  }
   logAudit(db, { actor: null, kind: "ticket.paid", subject: { type: "event", id: row.event_uid }, detail: { ticket: id, cents: row.cents } });
+  // Paid late, after its page had expired and she opened another that holds her place: the money is recorded and
+  // refunded in full, never a second seat (and never a second live ticket, which the database refuses).
+  const other = row.email && db.prepare("select 1 from event_tickets where event_uid = ? and email = ? and id <> ? and status in ('open', 'paid', 'seated')").get(row.event_uid, row.email, id);
+  if (other) {
+    db.prepare("update event_tickets set status = 'refunding', refund_reason = 'duplicate', payment_intent_id = ?, paid_at = ?, next_at = ?, tries = 0, lease_until = null where id = ?").run(intent, now, now, id);
+    logAudit(db, { actor: null, kind: "ticket.duplicate", subject: { type: "event", id: row.event_uid }, detail: { ticket: id, cents: row.cents } });
+    return true;
+  }
+  db.prepare("update event_tickets set status = 'paid', payment_intent_id = ?, paid_at = ?, next_at = ?, tries = 0, lease_until = null where id = ?").run(intent, now, now, id);
   return true;
+}
+
+/** A paid Checkout that names a ticket it doesn't match: kept, logged and told to the admins, never silently dropped. */
+function unmatched(db: DB, ticket: string, session: string, amount: unknown, eventUid: string | null) {
+  const cents = typeof amount === "number" ? amount : null;
+  logAudit(db, { actor: null, kind: "ticket.unmatched", subject: eventUid ? { type: "event", id: eventUid } : undefined, detail: { ticket, session, cents } });
+  notifyAdmins(db, {
+    subject: "A ticket payment didn't match its ticket",
+    text: `Stripe says Checkout ${session} was paid${cents === null ? "" : ` (${formatCents(cents)})`}, but it doesn't match ticket ${ticket}. Check it in Stripe's dashboard and refund it there if it shouldn't stand.`,
+  });
 }
 
 // ---- The work: a paid ticket's seat, a refunding ticket's refund ----
@@ -158,7 +181,9 @@ export function applyTicketEvent(db: DB, event: StripeEvent, now = Date.now()): 
 export type TicketDeps = { seat?: typeof seatTicket; refund?: typeof createRefund; env?: Env };
 type Deps = Required<TicketDeps>;
 
-const permanent = (error: CalError) => error.status >= 400 && error.status < 500 && error.status !== 429;
+/** What a ticket can't outlast: a full, cancelled, ended or missing event (or details Cal refuses). Anything else is tried again. */
+const PERMANENT = new Set(["EVENT_FULL", "BAD_REQUEST", "NOT_FOUND"]);
+const permanent = (error: CalError) => PERMANENT.has(error.code ?? "");
 
 function dateOf(event: RawEvent) {
   try {
@@ -200,6 +225,10 @@ async function seat(db: DB, row: Row, deps: Deps, now: number) {
     const failure = error instanceof CalError ? error : new CalError("The calendar is unavailable.", 503, "UNAVAILABLE");
     const code = failure.code ?? "refused";
     if (permanent(failure)) return tx(db, () => toRefund(db, row, failure.code === "EVENT_FULL" ? "event_full" : "seat_failed", code, now));
+    // Cal refusing our key is ours to fix: the tries buy time, and the admins hear of it once, not once per ticket.
+    if (failure.code === "FORBIDDEN" && !db.prepare("select 1 from event_tickets where status = 'paid' and last_error = 'FORBIDDEN'").get()) {
+      notifyAdmins(db, { subject: "Cal refused a paid ticket's RSVP", text: "Cal refused the club's key while writing a paid ticket's RSVP. Check the Cal key; the ticket is tried again for a few hours, then refunded." });
+    }
     return retryOrGiveUp(db, row, code, now, () => toRefund(db, row, "seat_failed", code, now));
   }
   tx(db, () => {
@@ -225,6 +254,7 @@ async function seat(db: DB, row: Row, deps: Deps, now: number) {
 const REASON_WORDS: Record<string, string> = {
   event_full: "the event filled up while you were paying",
   seat_failed: "we couldn't save your seat",
+  duplicate: "you had already paid for this event on another payment page",
 };
 
 async function refund(db: DB, row: Row, deps: Deps, now: number) {

@@ -1224,7 +1224,9 @@ export async function seatTicket(db: DB, eventId: string, who: { name: string; e
   });
   if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING" } }).catch((error: unknown) => {
-    throw toCalError(error);
+    // Cal saying she has already answered is her seat already written (a retry after a lost answer).
+    const failure = toCalError(error);
+    if (failure.code !== "RSVP_EXISTS") throw failure;
   });
   invalidate(acc);
   tx(db, () => leaveWaitlist(db, uid, who.email));

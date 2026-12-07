@@ -1889,6 +1889,13 @@ describe("who an event is for (SYE-54)", () => {
     expect(calls.filter((c) => c.method === "POST").map((c) => [c.url.pathname, c.body])).toEqual([["/v2/community-events/open/rsvps", { name: "Vera", email: "vera@x.test", status: "GOING" }]]);
     expect((db.prepare("select count(*) as n from guest_rsvp_links where email = 'vera@x.test'").get() as { n: number }).n).toBe(1);
     await expect(seatTicket(db, "gone", { name: "Vera", email: "vera@x.test" }, true)).rejects.toMatchObject({ status: 400 });
+    // Cal saying she has already answered is her seat already written; Cal refusing the key is not.
+    answer = (c) => (c.method === "POST" ? new Response('{"message":"RSVP exists"}', { status: 409 }) : eventsApi(events)(c));
+    expect((await seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, false)).uid).toBe("open");
+    answer = (c) => (c.method === "POST" ? new Response("{}", { status: 403 }) : eventsApi(events)(c));
+    const quietly = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, false)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    quietly.mockRestore();
   });
 
   it("paid at the door (SYE-69): ticketed, but members and guests answer, and the cards offer a seat", async () => {

@@ -20,13 +20,13 @@ create table event_tickets (
   next_at integer,
   lease_until integer,
   last_error text,
-  refund_reason text check (refund_reason is null or refund_reason in ('event_cancelled', 'event_full', 'seat_failed', 'admin', 'dashboard')),
+  refund_reason text check (refund_reason is null or refund_reason in ('event_cancelled', 'event_full', 'seat_failed', 'duplicate', 'admin', 'dashboard')),
   created_at integer not null,
   expires_at integer not null,
   paid_at integer,
   seated_at integer,
   refunded_at integer
 );
-create unique index event_tickets_live on event_tickets (event_uid, email) where status in ('open', 'paid', 'seated', 'refunding');
+create unique index event_tickets_live on event_tickets (event_uid, email) where status in ('open', 'paid', 'seated');
 create index event_tickets_due on event_tickets (status, next_at);
 create index event_tickets_user on event_tickets (user_id);
