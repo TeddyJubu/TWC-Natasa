@@ -56,8 +56,10 @@ describe("prompt catalogue", () => {
   it("has the spec's four required prompts (the cover is the fifth) and every prompt in a tab", () => {
     expect(REQUIRED_PROMPTS).toEqual(["live_now", "what_i_do", "looking_for", "spot"]);
     expect(PROMPT_ORDER).toHaveLength(Object.keys(PROMPTS).length);
-    expect(TABS.find((t) => t.id === "business")!.defaultVisibility).toBe("everyone");
-    expect(TABS.filter((t) => t.id !== "business").every((t) => t.defaultVisibility === "members")).toBe(true);
+    // Spec §3: My business and Articles and socials default to Everyone, every other tab to Members.
+    const everyone: string[] = ["business", "articles"];
+    for (const t of everyone) expect(TABS.find((x) => x.id === t)!.defaultVisibility).toBe("everyone");
+    expect(TABS.filter((t) => !everyone.includes(t.id)).every((t) => t.defaultVisibility === "members")).toBe(true);
   });
 });
 
@@ -261,11 +263,21 @@ describe("her socials (spec §3, Articles and socials)", () => {
     expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Bea")!.back.answers.some((a) => a.prompt === "instagram")).toBe(false);
     expect(ownLexicon(as(BEA)).cardPrompts).not.toContain("instagram");
   });
-  it("go with My business's visibility, and none set sends none", () => {
+  it("go with the Articles and socials tab's own visibility, which the page reads too, and none set sends none", () => {
+    expect(lexiconProfile(as(ANA), slug(BEA))!.articles).toBe(true);
     save(BEA, { visibility: { business: "hidden" } });
+    expect(lexiconProfile(as(ANA), slug(BEA))!.socials).toHaveLength(2);
+    save(BEA, { visibility: { business: "everyone", articles: "hidden" } });
     expect(lexiconProfile(as(ANA), slug(BEA))!.socials).toBeUndefined();
+    expect(lexiconProfile(as(ANA), slug(BEA))!.articles).toBeUndefined();
+    expect(lexiconProfile(as(ANA), slug(BEA))!.tabs.map((t) => t.id)).not.toContain("articles");
     expect(lexiconProfile(as(BEA), slug(BEA))!.socials).toHaveLength(2);
-    save(BEA, { visibility: { business: "everyone" }, answers: { instagram: null, linkedin: null } });
+    expect(lexiconProfile(as(BEA), slug(BEA))!.articles).toBe(true);
+    expect(tabVisibleTo(db, as(ANA).actor, BEA, "articles")).toBe(false);
+    save(BEA, { visibility: { articles: "constellation" } });
+    expect(lexiconProfile(as(ANA), slug(BEA))!.articles).toBe(true);
+    expect(lexiconProfile(as(CORA), slug(BEA))!.articles).toBeUndefined();
+    save(BEA, { visibility: { articles: "everyone" }, answers: { instagram: null, linkedin: null } });
     expect(lexiconProfile(as(ANA), slug(BEA))!.socials).toBeUndefined();
   });
 });

@@ -23,6 +23,12 @@ vi.mock("@/features/lexicon-ai/fns", () => ({
   helperStateFn: async () => null,
   youBothSummaryFn: async (opts: { data: unknown }) => { ai.asked.push(opts.data); await (await import("@/test/fake-fns")).serverAnswer(); return ai.summary; },
 }));
+const leads = vi.hoisted(() => ({ form: 0, views: 0 }));
+vi.mock("@/features/leads/fns", async (orig) => ({
+  ...(await orig<object>()),
+  leadFormFn: async () => { leads.form++; return { to: "Simone", from: "Ana Petrović" }; },
+  recordViewFn: async () => { leads.views++; },
+}));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { fake } from "@/test/fake-fns";
@@ -153,6 +159,24 @@ describe("/members/:slug page", () => {
     expect(within(own).queryByRole("button", { name: "Introduce me" })).toBeNull();
   });
 
+  it("mounts the lead form on another member's Business page only, and only then records the view", async () => {
+    leads.form = 0; leads.views = 0;
+    fake.results = [[]];
+    show(page());
+    expect(await screen.findByRole("heading", { name: "Work with Simone", level: 2 })).toBeTruthy();
+    expect(leads.views).toBe(1);
+    cleanup();
+    for (const extra of [{ own: true }, { card: { ...lexProfile.card, tier: "member" as const } }]) {
+      leads.form = 0; leads.views = 0;
+      fake.results = [[]];
+      show(page(extra));
+      await screen.findByRole("heading", { level: 1 });
+      expect(screen.queryByRole("heading", { name: /Work with/ })).toBeNull();
+      expect([leads.form, leads.views]).toEqual([0, 0]);
+      cleanup();
+    }
+  });
+
   it("offers Book a coffee on another member's cover and in the empty You both strip, in the spec's button order, never on her own page", () => {
     fake.results = [[]];
     show(page({ youBoth: [] }));
@@ -270,6 +294,14 @@ describe("/members/:slug page", () => {
     expect(tabs.indexOf("Articles and socials")).toBe(tabs.indexOf("My market") - 1);
     fireEvent.click(screen.getByRole("tab", { name: "Articles and socials" }));
     expect(await screen.findByText("Tile and light")).toBeTruthy();
+  });
+
+  it("leaves Articles and socials out when the server says this reader may not see that tab", async () => {
+    side.market = { name: "Simone", own: false, admin: false, items: [] };
+    fake.results = [[]];
+    show(page({ articles: undefined }));
+    await screen.findByRole("tab", { name: "My market" });
+    expect(screen.queryByRole("tab", { name: "Articles and socials" })).toBeNull();
   });
 
   it("puts her computed badges on the cover and her neighbors' on their cards, at most 3", async () => {

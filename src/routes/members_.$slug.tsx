@@ -22,6 +22,8 @@ import { marketTabQuery } from "@/features/market/queries";
 import { IntroduceButton } from "@/features/introductions/IntroduceButton";
 import { youBothSummaryQuery } from "@/features/lexicon-ai/queries";
 import { BookCoffeeButton } from "@/features/coffee/BookCoffeeButton";
+import { LeadForm } from "@/features/leads/LeadForm";
+import { tierHas } from "@/features/membership/plans";
 import { profileWeeklyQuery } from "@/features/weekly/queries";
 import { mondayOf } from "@/features/weekly/weekly";
 
@@ -82,8 +84,8 @@ function MemberPage() {
   const viewer = useQuery(viewerQuery).data;
   // Her answer to this week's question, as the weekly read model lets this reader see it; none, no line.
   const thisWeek = useQuery(profileWeeklyQuery(card.slug)).data?.find((a) => a.week === mondayOf());
-  // Articles and socials shows to every reader of this page: memberArticles answers an empty list when she may not
-  // read them, and her socials come with My business's visibility (lexiconProfile).
+  // Articles and socials shows when the server says this reader may see that tab (its visibility, lexiconProfile);
+  // memberArticles holds to the same rule.
   // My market and the Guestbook show only when the server says this reader may see them (null otherwise). Once a read
   // has failed the tab stays, so its own error line and Retry show (keyed on errorUpdatedAt: a retry's pending state
   // must not take the tab away again).
@@ -117,7 +119,7 @@ function MemberPage() {
               badges={badgesOf(badges, card.key)}
               bothSummary={bothSummary}
               extraTabs={card.basic && !profile.own ? [] : [
-                { id: "articles", label: "Articles and socials", body: <><ProfileSocials profile={profile} name={firstName} /><ArticlesTab slug={card.slug} name={firstName} own={profile.own} /></> },
+                ...(profile.articles ? [{ id: "articles", label: "Articles and socials", body: <><ProfileSocials profile={profile} name={firstName} /><ArticlesTab slug={card.slug} name={firstName} own={profile.own} /></> }] : []),
                 ...(market ? [{ id: "market", label: "My market", body: <MarketTab slug={card.slug} heading="h3" /> }] : []),
                 ...(guestbook ? [{ id: "guestbook", label: "Guestbook", body: <GuestbookTab slug={card.slug} name={firstName} /> }] : []),
               ]}
@@ -131,6 +133,9 @@ function MemberPage() {
               )}
               bothAction={profile.own ? undefined : <BookCoffeeButton member={{ name: card.name, catalogueNumber: card.catalogueNumber }} />}
             />
+            {/* The lead form (§8 Business extras) on another member's page when her tier carries it, and nothing on anyone
+                else's: mounted, it also counts this view for her profile stats. The server still decides who may send. */}
+            {!profile.own && tierHas(card.tier, "leadForm") && <div className="mt-8 max-w-[680px]"><LeadForm slug={card.slug} heading="h2" /></div>}
           </div>
         </div>
 

@@ -16,7 +16,7 @@ export const VISIBILITY_LABELS: Record<Visibility, string> = {
   hidden: "Hidden",
 };
 
-export type TabId = "story" | "business" | "looking" | "favorites" | "fun" | "month";
+export type TabId = "story" | "business" | "looking" | "favorites" | "fun" | "month" | "articles";
 export type ConId = "nb" | "wq" | "sb" | "uptown" | "downtown";
 
 export const TABS: readonly { id: TabId; label: string; defaultVisibility: Visibility }[] = [
@@ -26,6 +26,8 @@ export const TABS: readonly { id: TabId; label: string; defaultVisibility: Visib
   { id: "favorites", label: "Favorites", defaultVisibility: "members" },
   { id: "fun", label: "Just for fun", defaultVisibility: "members" },
   { id: "month", label: "This month", defaultVisibility: "members" },
+  // Her articles (the articles feature) and her socials below; spec §3: Everyone.
+  { id: "articles", label: "Articles and socials", defaultVisibility: "everyone" },
 ];
 export const TAB_IDS: readonly TabId[] = TABS.map((t) => t.id);
 export const tabLabel = (id: TabId) => TABS.find((t) => t.id === id)!.label;
@@ -81,10 +83,10 @@ export const PROMPTS: Record<PromptId, Prompt> = {
   promotion: { tab: "business", card: "Now", label: "Your current promotion", kind: "promotion" },
   project: { tab: "business", card: "Working on", label: "A project you’re working on", kind: "line" },
   can_help: { tab: "business", card: "Can help with", label: "“I can help with…”", kind: "list" },
-  // Her socials (spec §3 "Articles and socials"): an https link each, read with My business's visibility and shown on
-  // the profile's Articles and socials tab, never in My business itself nor on the card.
-  instagram: { tab: "business", card: "Instagram", label: "Instagram", kind: "link", placeholder: "https://www.instagram.com/…" },
-  linkedin: { tab: "business", card: "LinkedIn", label: "LinkedIn", kind: "link", placeholder: "https://www.linkedin.com/in/…" },
+  // Her socials (spec §3 "Articles and socials"): an https link each, read with that tab's visibility and shown on it,
+  // never on the card.
+  instagram: { tab: "articles", card: "Instagram", label: "Instagram", kind: "link", placeholder: "https://www.instagram.com/…" },
+  linkedin: { tab: "articles", card: "LinkedIn", label: "LinkedIn", kind: "link", placeholder: "https://www.linkedin.com/in/…" },
   looking_for: { tab: "looking", card: "Looking for", label: "What are you looking for right now?", kind: "line", required: true },
   community_question: { tab: "looking", card: "Asking", label: "A question you’re asking the community", kind: "line" },
   spot: { tab: "favorites", card: "Favorite spot", label: "Your favorite neighborhood spot", kind: "name", required: true, meToo: true, both: (s) => `love ${s}`, placeholder: "e.g. Café Grumpy" },
@@ -170,8 +172,10 @@ export type LexiconProfile = {
   own: boolean;
   memberSince?: string;
   bio?: string; website?: string;
-  /** Her socials (Instagram, LinkedIn), when this reader may see My business; none set, none sent. */
+  /** Her socials (Instagram, LinkedIn), when this reader may see Articles and socials; none set, none sent. */
   socials?: SocialLink[];
+  /** This reader may see her Articles and socials tab (its visibility, §3). */
+  articles?: true;
   star: ProfileStar;
   tabs: ProfileTab[];
   youBoth: YouBoth[] | null;

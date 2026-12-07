@@ -246,7 +246,8 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
   const people = directoryOn ? world(c.db, [row, ...(meRow ? [meRow] : [])]) : load(c.db, [row]);
   const owner = people.get(row.id)!;
   const meTooOn = may(c.db, c.actor, "meToo");
-  const tabs: ProfileTab[] = TABS.filter((t) => sees(reader, owner, t.id)).map((t) => ({
+  // Articles and socials is drawn by the page from the articles feature and `socials`; only whether it shows is decided here.
+  const tabs: ProfileTab[] = TABS.filter((t) => t.id !== "articles" && sees(reader, owner, t.id)).map((t) => ({
     id: t.id, label: t.label,
     answers: t.id === "month" ? [] : PROMPT_ORDER.filter((id) => PROMPTS[id].tab === t.id && PROMPTS[id].kind !== "link" && owner.answers[id]).map((id) => {
       const answer = view(id, owner.answers[id]!);
@@ -256,8 +257,8 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
       return { ...answer, meToo: { count: sharers(people, owner, id, reader).length, you } };
     }),
   }));
-  // Her socials go with My business's visibility, onto the Articles and socials tab.
-  const socials: SocialLink[] = !sees(reader, owner, "business") ? [] : PROMPT_ORDER.flatMap((id) => {
+  const articles = sees(reader, owner, "articles");
+  const socials: SocialLink[] = !articles ? [] : PROMPT_ORDER.flatMap((id) => {
     const v = owner.answers[id];
     return v?.kind === "link" ? [{ prompt: id, label: PROMPTS[id].label, url: v.url }] : [];
   });
@@ -273,6 +274,7 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
     ...(row.bio.trim() && { bio: row.bio.trim() }),
     ...(row.website.trim() && { website: row.website.trim() }),
     ...(socials.length > 0 && { socials }),
+    ...(articles && { articles: true as const }),
     star: starOf(owner),
     tabs,
     youBoth: both,
@@ -317,6 +319,15 @@ export function tabVisibleTo(db: DB, actor: Ctx["actor"], ownerId: string, tab: 
   const row = db.prepare(`select * from profiles where id = ? and status = 'approved' and (directory_visible = 1 or id = ?)`).get(ownerId, reader.id) as Row | undefined;
   if (!row) return false;
   return sees(reader, load(db, [row]).get(row.id)!, tab);
+}
+
+/**
+ * A listed member's tab that is open to anyone at all: set to Everyone while the switch is on (`effectiveVisibility`).
+ * For reads that a visitor or a pending account may also make (her articles' list when the Lexicon is public).
+ */
+export function tabOpenToAnyone(db: DB, ownerId: string, tab: TabId): boolean {
+  const row = db.prepare(`select * from profiles where id = ? and status = 'approved' and directory_visible = 1`).get(ownerId) as Row | undefined;
+  return !!row && sees(null, load(db, [row]).get(row.id)!, tab);
 }
 
 /**

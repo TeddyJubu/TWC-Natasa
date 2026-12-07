@@ -68,6 +68,8 @@ export const EVENT_ACCESS_LABEL: Record<EventAccessKind, string> = {
 export const ACCESS_TAG: Record<EventAccessKind, string> = { members: "Included for members", guests: "Guests welcome", ticketed: "Ticketed" };
 /** A ticketed event with no way to answer yet: no tickets exist, so nobody RSVPs ("Tickets open soon"). One paid at the door takes answers. */
 export const ticketsSoon = (access: EventAccess | null | undefined) => access?.kind === "ticketed" && !access.atDoor;
+/** Tickets sold on the site (SYE-79): the page carries `online` only while card payments are on. Buying is the RSVP. */
+export const ticketsOnSale = (access: EventAccess | null | undefined) => access?.kind === "ticketed" && !!access.online;
 /** Visitors answer here only when the event is open to guests, is paid at the door, or says nothing about who it is for. */
 export const guestsWelcome = (access: EventAccess | null | undefined) => !access || access.kind === "guests" || (access.kind === "ticketed" && !!access.atDoor);
 // Call providers' hosts: one of these anywhere in the text is a call, even without a path ("meet.google.com, code 1234").
