@@ -16,12 +16,12 @@ import { appUrl } from "@/server/email";
 import { logAudit } from "@/server/audit-log";
 import { enqueueEmail } from "@/server/outbox";
 import { firstName, oneLine } from "@/server/notify";
-import { AccessError, requireAdmin, requireMember, type SignedIn } from "@/server/guard";
+import { AccessError, isMember, requireAdmin, requireMember, type SignedIn } from "@/server/guard";
 import { requireFeature, standingOf } from "@/server/entitlements";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { activeLink, hashToken } from "@/features/member-links/member-links.server";
-import { invitedEvent, rsvpInvitedGuest } from "@/features/cal/cal.server";
+import { invitedEvent, invitedGuestComing, rsvpInvitedGuest } from "@/features/cal/cal.server";
 import { formatRange } from "@/features/cal/time";
 import { isEmail, type CalEvent } from "@/features/cal/types";
 import { lockedWording, type Benefits } from "@/features/membership/plans";
@@ -45,10 +45,13 @@ const eventUidOf = (input: unknown) => {
   return uid;
 };
 
-/** Her benefits for this feature: an admin is not limited (Business's events), an account with no standing has none. */
+/**
+ * Her benefits for this feature: an admin is not limited (Business's events), an account with no standing has none.
+ * An admin whose own profile isn't approved has none either: her guest's link opens only while its member is approved.
+ */
 function benefitsOf(db: DB, me: SignedIn): Benefits | null {
   const s = standingOf(db, me);
-  return s.kind === "admin" ? "business" : s.kind === "member" ? s.benefits : null;
+  return s.kind === "admin" ? (isMember(db, me.id) ? "business" : null) : s.kind === "member" ? s.benefits : null;
 }
 
 /** Whether the event can take her guest now: upcoming, scheduled, RSVPs here, not ticketed, a kind her plan covers. */
@@ -81,18 +84,16 @@ export async function bringGuestView({ db, actor }: Ctx, input: unknown): Promis
   return welcomes(event, benefits) && !full(event) ? { state: "open", title: event.title } : OFF;
 }
 
+/** One answer for every address that can't be invited, so the form tells no one who is a member, or who came before. */
+const NOT_INVITABLE = "We can’t send an invitation to that address for this event. A friend who’s been to a gathering before, or is already a member, can RSVP or join herself.";
+
 /** The refusals the database can answer, checked before Cal is asked and again inside the transaction. */
 function refuseFromRows(db: DB, me: SignedIn, uid: string, email: string) {
   if (mine(db, me.id, uid)) throw new AccessError("You’ve already invited a guest to this event.", 409, "ALREADY_INVITED");
-  if (db.prepare("select 1 from guest_invitations where event_uid = ? and guest_email = ?").get(uid, email)) {
-    throw new AccessError("She has already been invited to this event.", 409, "ALREADY_INVITED");
-  }
-  if (db.prepare("select 1 from guest_invitations where guest_email = ? and accepted_at is not null").get(email)) {
-    throw new AccessError("She has already had her free first visit as a guest. She can join to come again.", 409, "FIRST_VISIT_USED");
-  }
-  if (db.prepare(`select 1 from "user" u join profiles p on p.id = u.id where lower(trim(u.email)) = ? and p.status = 'approved'`).get(email)) {
-    throw new AccessError("She’s already a member, so she can RSVP herself.", 409, "ALREADY_MEMBER");
-  }
+  const taken = db.prepare("select 1 from guest_invitations where event_uid = ? and guest_email = ?").get(uid, email)
+    || db.prepare("select 1 from guest_invitations where guest_email = ? and accepted_at is not null").get(email)
+    || db.prepare(`select 1 from "user" u join profiles p on p.id = u.id where lower(trim(u.email)) = ? and p.status = 'approved'`).get(email);
+  if (taken) throw new AccessError(NOT_INVITABLE, 409, "NOT_INVITABLE");
 }
 
 /** The invitation email: who invites her, to what and when, and her link. Never the member's address. */
@@ -120,6 +121,7 @@ const sentToday = (db: DB, memberId: string) => (db.prepare("select count(*) as 
 /** Invites one guest to one event: `{ eventUid, name, email }`. Members whose tier has it, and admins. */
 export async function inviteGuest({ db, actor }: Ctx, input: unknown): Promise<BringGuestView> {
   const me = requireFeature(db, actor, "bringGuest");
+  if (!benefitsOf(db, me)) throw new AccessError("Your own profile needs approving before you can invite a guest.", 409, "NOT_APPROVED");
   if (!isObject(input)) throw bad("invitation");
   const uid = eventUidOf(input);
   const name = oneLine(str(input.name, "name", 1000));
@@ -226,7 +228,12 @@ export async function acceptGuestInvite({ db }: Ctx, input: unknown, client: str
   try {
     result = await rsvpInvitedGuest(db, invited.event_uid, { name: invited.guest_name, email: invited.guest_email });
   } catch (error) {
-    // Cal refused her RSVP: the link and her free visit are given back, so she can try again.
+    // A timeout may still have landed: when Cal has her now, her acceptance stands. Otherwise the link and her free
+    // visit are given back, so she can try again (a retry keeps an answer that landed meanwhile).
+    if (await invitedGuestComing(invited.event_uid, invited.guest_email).catch(() => false)) {
+      logAudit(db, { actor: null, kind: "guest.accepted", subject: { type: "guest_invitation", id: invited.id }, detail: { event: invited.event_uid, member: invited.member_id } });
+      return { emailed: false };
+    }
     tx(db, () => {
       db.prepare("update member_links set used_at = null where id = ? and used_at = ?").run(invited.link_id, at);
       db.prepare("update guest_invitations set accepted_at = null, waiver = null where id = ? and accepted_at = ?").run(invited.id, at);

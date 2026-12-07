@@ -9,7 +9,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import type { CalEvent } from "@/features/cal/types";
 
-const cal = vi.hoisted(() => ({ invitedEvent: vi.fn(), rsvpInvitedGuest: vi.fn() }));
+const cal = vi.hoisted(() => ({ invitedEvent: vi.fn(), rsvpInvitedGuest: vi.fn(), invitedGuestComing: vi.fn() }));
 vi.mock("@/features/cal/cal.server", () => cal);
 
 import { erasePerson } from "@/server/erase-person";
@@ -17,6 +17,7 @@ import {
   INVITES_PER_DAY, acceptGuestInvite, adminGuestWaiver, bringGuestView, inviteGuest, openGuestInvite, setGuestWaiver, withdrawGuest,
 } from "./guest-invites.server";
 import { kindWelcomesGuest } from "./guest-invites";
+import { extendGuestInvitations } from "@/features/cal/guest-links.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [MAYA, BIZ, GUEST_TIER, PEN, ADMIN, OTHER] = ["71", "72", "73", "74", "75", "76"].map(id);
@@ -59,6 +60,7 @@ beforeEach(() => {
   run("insert into user_roles (user_id, role) values (?, 'admin')", ADMIN);
   cal.invitedEvent.mockReset().mockImplementation(async (_db: DB, uid: string) => event({ uid }));
   cal.rsvpInvitedGuest.mockReset().mockResolvedValue({ emailed: true });
+  cal.invitedGuestComing.mockReset().mockResolvedValue(false);
   run("insert into guest_waiver (id, body) values (1, ?)", WAIVER);
 });
 afterAll(() => vi.unstubAllEnvs());
@@ -145,13 +147,13 @@ describe("inviting", () => {
     await expect(inviteGuest(as(MAYA), { eventUid: "ev-1", name: " ", email: "f@x.test" })).rejects.toThrow(/her name/);
     await expect(inviteGuest(as(MAYA), { eventUid: "ev-1", name: "F", email: "nope" })).rejects.toThrow(/valid email/);
     await expect(invite(MAYA, `${MAYA}@x.test`)).rejects.toThrow(/your own address/);
-    await expect(invite(MAYA, `${OTHER}@x.test`)).rejects.toMatchObject({ code: "ALREADY_MEMBER" });
+    await expect(invite(MAYA, `${OTHER}@x.test`)).rejects.toMatchObject({ code: "NOT_INVITABLE" });
     await expect(inviteGuest(as(MAYA), { eventUid: "../x", name: "F", email: "f@x.test" })).rejects.toThrow(/Invalid event/);
   });
   it("one guest per member per event, one invitation per guest per event", async () => {
     await invite(MAYA);
     await expect(invite(MAYA, "second@x.test")).rejects.toThrow(/already invited a guest/);
-    await expect(invite(OTHER)).rejects.toThrow(/already been invited to this event/);
+    await expect(invite(OTHER)).rejects.toMatchObject({ code: "NOT_INVITABLE" });
     await expect(invite(MAYA, "second@x.test", "ev-2")).resolves.toMatchObject({ state: "invited" });
   });
 });
@@ -171,7 +173,7 @@ describe("the guest's link", () => {
     // Used: it opens nothing again, and her free first visit is spent.
     expect(await openGuestInvite(as(null), { token }, "ip-1")).toBeNull();
     await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-1")).rejects.toMatchObject({ status: 404 });
-    await expect(invite(OTHER, "friend@x.test", "ev-2")).rejects.toMatchObject({ code: "FIRST_VISIT_USED" });
+    await expect(invite(OTHER, "friend@x.test", "ev-2")).rejects.toMatchObject({ code: "NOT_INVITABLE" });
     expect(await bringGuestView(as(MAYA), { eventUid: "ev-1" })).toMatchObject({ state: "invited", acceptedAt: row.accepted_at });
   });
   it("refuses a waiver she didn't read, an unticked one, and opens nothing while the waiver is empty", async () => {
@@ -191,6 +193,31 @@ describe("the guest's link", () => {
     await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-3")).rejects.toThrow(/Cal down/);
     expect(db.prepare("select accepted_at, waiver from guest_invitations").get()).toEqual({ accepted_at: null, waiver: null });
     await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-3")).resolves.toEqual({ emailed: true });
+  });
+  it("keeps her acceptance when the RSVP failed but Cal has her after all (a timeout that landed)", async () => {
+    await invite(MAYA);
+    const token = tokenOf(mails()[0]!.body);
+    cal.rsvpInvitedGuest.mockRejectedValueOnce(new Error("timeout"));
+    cal.invitedGuestComing.mockResolvedValueOnce(true);
+    await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-8")).resolves.toEqual({ emailed: false });
+    expect(db.prepare("select waiver from guest_invitations").get()).toEqual({ waiver: WAIVER });
+    expect(db.prepare("select count(*) as n from audit_log where kind = 'guest.accepted'").get()).toEqual({ n: 1 });
+  });
+  it("an event that moves later keeps a waiting link open until its new start; a withdrawn one stays shut", async () => {
+    await invite(MAYA);
+    await invite(OTHER, "olga-friend@x.test");
+    const [kept, gone] = mails().map((m) => tokenOf(m.body));
+    withdrawGuest(as(OTHER), { eventUid: "ev-1" });
+    const later = new Date(Date.parse(START) + 2 * 86_400_000).toISOString();
+    extendGuestInvitations(db, "ev-1", Date.parse(later));
+    expect((db.prepare("select expires_at from member_links where id = (select link_id from guest_invitations)").get() as { expires_at: string }).expires_at).toBe(later);
+    expect(await openGuestInvite(as(null), { token: kept }, "ip-9")).not.toBeNull();
+    expect(await openGuestInvite(as(null), { token: gone }, "ip-9")).toBeNull();
+  });
+  it("an admin whose own profile isn't approved can't invite (her guest's link would never open)", async () => {
+    run("update profiles set status = 'pending' where id = ?", ADMIN);
+    expect(await bringGuestView(as(ADMIN), { eventUid: "ev-1" })).toEqual({ state: "off" });
+    await expect(invite(ADMIN)).rejects.toMatchObject({ code: "NOT_APPROVED" });
   });
   it("opens nothing once her member is no longer approved, the event has started, or for a bad token", async () => {
     await invite(MAYA);

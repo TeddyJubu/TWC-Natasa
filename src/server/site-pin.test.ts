@@ -45,9 +45,9 @@ describe("pinGate", () => {
 
   it("leaves the form pages, sign-in, their posts, the assets and only their server functions open", async () => {
     for (const path of ["/join", "/join/", "/join/thanks", "/review?t=x", "/contact", "/partnerships", "/spotlight?t=x", "/f/salon", "/f/salon/thanks", "/auth?mode=signup",
-      "/reset-password", "/verified", "/assets/app-abc.js", "/_serverFn/open-openFormFn", "/_serverFn/open-applicantFn?payload=x", "/guest", "/_serverFn/open-openGuestInviteFn", "/_serverFn/open-acceptGuestInviteFn"]) expect(await get(path)).toBeNull();
+      "/reset-password", "/verified", "/assets/app-abc.js", "/_serverFn/open-openFormFn", "/_serverFn/open-applicantFn?payload=x", "/guest", "/rsvp", "/_serverFn/open-openGuestInviteFn", "/_serverFn/open-acceptGuestInviteFn"]) expect(await get(path)).toBeNull();
     // /api/newsletter too: /join's Guest plan is the letter's sign-up (Tiers spec §7), on a page open past the PIN.
-    for (const path of ["/api/applications", "/api/contact", "/api/newsletter", "/api/partnerships", "/api/review", "/api/spotlight", "/api/forms/salon", "/api/auth/sign-up/email", "/_serverFn/open-openReviewFn"]) {
+    for (const path of ["/api/applications", "/api/contact", "/api/newsletter", "/api/partnerships", "/api/review", "/api/spotlight", "/api/forms/salon", "/api/auth/sign-up/email", "/_serverFn/open-openReviewFn", "/api/gatherings/manage"]) {
       expect(await pinGate(new Request(`http://club.test${path}`, { method: "POST", body: "{}" }), PIN)).toBeNull();
     }
     // A dot-dot path is resolved before the gate sees it.
