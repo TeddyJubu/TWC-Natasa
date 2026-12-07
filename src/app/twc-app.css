@@ -567,7 +567,7 @@ a.air-entry-name:hover { text-decoration: underline; }
 
 /* Phones: the small pills, the filters and the text buttons are 44px-tall tap targets too, as the header's links are */
 @media (max-width: 640px) {
-  .air-btn--sm, .air-filter, .dir-filters .air-filter, .air .dir-search .twc-input, .dir-select { min-height: 44px; }
+  .air-btn--sm, .air-filter, .dir-filters .air-filter, .air-feed-filters .air-filter, .air .dir-search .twc-input, .dir-select { min-height: 44px; }
   button.air-link { display: inline-flex; align-items: center; min-height: 44px; }
 }
 }

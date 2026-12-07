@@ -40,6 +40,15 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
   const remove = useDeleteMarketItem(userId);
   const [editing, setEditing] = React.useState<MarketItemInput | null>(null);
   const visId = React.useId();
+  // The button that opened the form goes away (Add) or is disabled (Change) while it is open, so focus goes into the
+  // form and, when it closes, back to that button.
+  const returnTo = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (editing || !returnTo.current) return;
+    document.querySelector<HTMLElement>(`[data-return="${CSS.escape(returnTo.current)}"]`)?.focus();
+    returnTo.current = null;
+  }, [editing]);
+  const edit = (key: string, start: MarketItemInput) => { returnTo.current = `${visId}-${key}`; setEditing(start); };
   if (limit === 0) {
     return <p className="pt-5 text-sm text-app-muted">My market comes with Member and Business membership. Your listings stay saved but nobody sees them.</p>;
   }
@@ -72,7 +81,7 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
                 {item.endsOn && <p className="text-xs text-app-muted">{item.expired ? "Ended" : "Until"} {endLabel(item.endsOn)}</p>}
               </div>
               <div className="flex gap-2">
-                {(offers || item.kind !== "offer") && <button type="button" className={secondaryButton} onClick={() => setEditing(formOf(item))} disabled={editing !== null}>Change</button>}
+                {(offers || item.kind !== "offer") && <button type="button" className={secondaryButton} data-return={`${visId}-${item.id}`} onClick={() => edit(String(item.id), formOf(item))} disabled={editing !== null}>Change</button>}
                 <button type="button" className={secondaryButton} onClick={() => void drop(item)} disabled={remove.isPending || editing !== null}>Remove</button>
               </div>
             </li>
@@ -82,7 +91,7 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
       {remove.isError && <p role="alert" className="text-sm text-danger">{errorMessage(remove.error)}</p>}
       {editing ? <ItemForm userId={userId} start={editing} offers={offers} onDone={() => setEditing(null)} />
         : items.length < limit
-          ? <div><button type="button" className={primaryButton} onClick={() => setEditing(EMPTY)}>Add a listing</button></div>
+          ? <div><button type="button" className={primaryButton} data-return={`${visId}-add`} onClick={() => edit("add", EMPTY)}>Add a listing</button></div>
           : <p className="text-sm text-app-muted">You have {limit} listings, the most you can keep. Remove one to add another.</p>}
       <p className="text-xs text-app-muted">{items.length} of {limit} listings. No payments go through the site: members reach you through your profile.</p>
     </div>
@@ -96,6 +105,7 @@ function ItemForm({ userId, start, offers, onDone }: { userId: string; start: Ma
   const dirty = !same(draft, start);
   useUnsavedGuard(dirty, "your listing");
   const set = (patch: Partial<MarketItemInput>) => { save.reset(); setDraft((d) => ({ ...d, ...patch })); };
+  React.useEffect(() => { document.getElementById(ids.kind)?.focus(); }, [ids.kind]);
   const setKind = (kind: MarketKind) => set({ kind, ...(kind !== "sell" && { price: "" }), ...(kind !== "offer" && { endsOn: "" }) });
   async function cancel() {
     if (dirty && !(await askConfirm("Discard your changes to this listing?", "Discard", true, "Keep editing"))) return;
