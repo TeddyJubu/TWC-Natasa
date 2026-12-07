@@ -43,6 +43,9 @@ async function chunks(response: Response): Promise<Uint8Array[]> {
   for (let r = await reader.read(); !r.done; r = await reader.read()) out.push(r.value);
   return out;
 }
+/** The bytes are these: length, then one Buffer comparison. toEqual walks a 5 MB array element by element, seconds on a small host. */
+const sameBytes = (got: Uint8Array, want: Uint8Array) =>
+  expect({ length: got.length, equal: Buffer.from(got.buffer, got.byteOffset, got.length).equals(want) }).toEqual({ length: want.length, equal: true });
 const joined = (parts: Uint8Array[]) => {
   const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
@@ -138,7 +141,7 @@ describe("serveMedia", () => {
       .toEqual([200, "image/jpeg", String(big.length), "nosniff"]);
     const parts = await chunks(res);
     expect(Math.max(...parts.map((p) => p.length))).toBeLessThanOrEqual(64 * 1024);
-    expect(joined(parts)).toEqual(big);
+    sameBytes(joined(parts), big);
   });
 
   it("fails the body, never sends other bytes, when the file changed between its headers and its first read", async () => {
@@ -159,7 +162,7 @@ describe("serveMedia", () => {
     writeMedia("neighborhood-logos", "swap.webp", WEBP);
     const parts = [first.value!];
     for (let r = await reader.read(); !r.done; r = await reader.read()) parts.push(r.value);
-    expect(joined(parts)).toEqual(old);
+    sameBytes(joined(parts), old);
     expect(get("/media/neighborhood-logos/swap.webp").headers.get("Content-Type")).toBe("image/webp");
     expect(readdirSync(join(dir, "uploads", "neighborhood-logos")).filter((n) => n.startsWith("."))).toEqual([]); // no temp file left
   });
