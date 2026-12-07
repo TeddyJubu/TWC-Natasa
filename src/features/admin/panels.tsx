@@ -909,6 +909,7 @@ function MemberDetails({ member, name, app, actions, reviews }: {
         {save.isSuccess && <p role="status" className={meta}>Saved</p>}
         <MutationError mutation={save} />
       </form>
+      <MemberTier member={member} name={name} />
       <div className="border-t border-app-rule px-3.5 py-3.5">
         <LoggedActions subject={{ memberId: member.id }} name={name} actions={actions} />
       </div>
@@ -919,7 +920,6 @@ function MemberDetails({ member, name, app, actions, reviews }: {
           : "No application linked to this account."}
       </p>
       {answers.length > 0 && <AnswerList entries={answers} />}
-      <MemberTier member={member} name={name} />
       {!member.admin && <RemoveMember id={member.id} name={name} />}
     </Disclosure>
   );

@@ -8,6 +8,7 @@ import { cn, SelectControl } from "@/index";
 import { InlineError, Letter } from "@/app/layout/app-ui";
 import { fieldClass, mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
+import { Icon } from "@/app/layout/icons";
 import type { Profile } from "@/features/members/queries";
 import { ownLexiconQuery, useSaveLexicon } from "@/features/lexicon/queries";
 import {
@@ -19,6 +20,9 @@ import { filled, lexiconChanges, rebaseDraft, type Draft } from "./lexicon-draft
 
 const FORM = "account-lexicon";
 const fid = (key: string) => `lexicon-${key}`;
+
+/** "Everyone" reads as members while the server's switch is off. */
+const seenBy = (v: Visibility) => (v === "everyone" ? "Everyone (members, for now)" : VISIBILITY_LABELS[v]);
 
 const EMPTY_TAB: Record<Exclude<TabId, "month">, string> = {
   story: "Your My story page is empty. Add 3 and light up a point of your star.",
@@ -35,7 +39,7 @@ const STAR_LABELS: Record<StarPoint, string> = {
 export function LexiconSection({ userId, profile, avatar, no }: { userId: string; profile: Profile; avatar?: string; no: number }) {
   const state = useQuery(ownLexiconQuery(userId));
   return (
-    <Letter id="lexicon" no={no} title="Your lexicon" subtitle="Your page in the Collective’s friendship book. Only members see it, and only tabs you let them.">
+    <Letter id="lexicon" no={no} rule title="Your lexicon" subtitle="Your page in the Collective’s friendship book. Only members see it, and only tabs you let them.">
       {state.data ? <LexiconForm userId={userId} saved={state.data} profile={profile} avatar={avatar} />
         : state.isError ? <InlineError message={errorMessage(state.error)} onRetry={() => void state.refetch()} />
         : <p className="text-sm text-app-muted">Loading your lexicon…</p>}
@@ -81,7 +85,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
   );
 
   return (
-    <form id={FORM} noValidate onSubmit={submit} className="grid gap-8">
+    <form id={FORM} noValidate onSubmit={submit} className="grid gap-8 pt-5">
       {/* Nothing is typed while a save is out, so the answer it brings back never drops an edit. */}
       <fieldset disabled={save.isPending} className="grid gap-8">
       <Star star={saved.star} />
@@ -89,7 +93,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
       <div className="grid gap-2">
         <label htmlFor={fid("currently")} className="air-lbl">Currently</label>
         <input
-          id={fid("currently")} value={draft.currently} maxLength={LIMITS.currently} placeholder="launching my spring collection" className={fieldClass}
+          id={fid("currently")} value={draft.currently} maxLength={LIMITS.currently} placeholder="e.g. launching my spring collection" className={fieldClass}
           onChange={(e) => { const currently = e.currentTarget.value; setDone(false); setDraft((d) => ({ ...d, currently })); }}
         />
         <p className="text-xs text-app-muted">One line on your card, in your own words. Change it whenever you like.</p>
@@ -109,18 +113,25 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
       {TABS.map((tab) => {
         const ids = PROMPT_ORDER.filter((id) => PROMPTS[id].tab === tab.id && !PROMPTS[id].required);
         const answered = PROMPT_ORDER.some((id) => PROMPTS[id].tab === tab.id && filled(draft.answers[id]));
+        const hasSaved = PROMPT_ORDER.some((id) => PROMPTS[id].tab === tab.id && filled(saved.answers[id]));
         return (
-          <fieldset key={tab.id} className="grid gap-4 border-t border-ink/15 pt-5">
+          // Each tab folds away so the page stays short; one with answers starts open.
+          <details key={tab.id} open={hasSaved || undefined} className="group border-t border-ink/15 pt-5">
+            <summary className={cn("flex cursor-pointer list-none items-center gap-2 rounded-sm [&::-webkit-details-marker]:hidden", ring)}>
+              <Icon name="chevron-down" className="size-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
+              <h3 className="font-serif text-2xl">{tab.label}</h3>
+              <span className="ml-auto text-xs text-app-muted">{seenBy(draft.visibility[tab.id])}</span>
+            </summary>
+          <fieldset className="mt-4 grid gap-4">
             <legend className="sr-only">{tab.label}</legend>
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <h3 aria-hidden="true" className="font-serif text-2xl">{tab.label}</h3>
+            <div className="flex flex-wrap items-end justify-end gap-3">
               <div className="grid gap-1">
                 <label htmlFor={fid(`vis-${tab.id}`)} className="air-lbl">Who sees {tab.label}</label>
                 <SelectControl
                   id={fid(`vis-${tab.id}`)} value={draft.visibility[tab.id]} className={fieldClass}
                   onValueChange={(v) => { setDone(false); setDraft((d) => ({ ...d, visibility: { ...d.visibility, [tab.id]: v as Visibility } })); }}
                 >
-                  {VISIBILITIES.map((v) => <option key={v} value={v}>{v === "everyone" ? "Everyone (members, for now)" : VISIBILITY_LABELS[v]}</option>)}
+                  {VISIBILITIES.map((v) => <option key={v} value={v}>{seenBy(v)}</option>)}
                 </SelectControl>
               </div>
             </div>
@@ -129,6 +140,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
               : !answered && <p className="air-empty text-sm">{EMPTY_TAB[tab.id]}</p>}
             {ids.map(prompt)}
           </fieldset>
+          </details>
         );
       })}
 
