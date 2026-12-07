@@ -13,7 +13,7 @@ import { paymentsEnabled, stripeConfig, verifySignature } from "@/server/stripe.
 import { enqueueJob } from "./jobs.server";
 import { POLICY } from "./plans";
 import { recordSetup } from "./setup.server";
-import { enqueueEmail } from "@/server/outbox";
+import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { appUrl } from "@/server/config";
 
 type Env = Record<string, string | undefined>;
@@ -63,7 +63,7 @@ const HOSTED_INVOICE = /^https:\/\/invoice\.stripe\.com\/[\w/,.-]{1,300}(\?[\w=&
  * with Stripe's page to pay it, inside the webhook's transaction. A first invoice can arrive before the start has
  * recorded its subscription, so she is then found by the invoice's customer. Her tier follows from the sync, not from this.
  */
-function paymentNeeded(db: DB, type: string, subscription: string, invoice: Record<string, unknown>, env: Env, now: number) {
+function paymentNeeded(db: DB, event: string, type: string, subscription: string, invoice: Record<string, unknown>, env: Env, now: number) {
   const her = (db.prepare(`select u.email, s.status from subscriptions s join "user" u on u.id = s.user_id where s.stripe_subscription_id = ?`).get(subscription)
     ?? (typeof invoice.customer === "string"
       ? db.prepare(`select u.email, 'starting' as status from billing_customers c join "user" u on u.id = c.user_id where c.stripe_customer_id = ?`).get(invoice.customer)
@@ -71,6 +71,11 @@ function paymentNeeded(db: DB, type: string, subscription: string, invoice: Reco
   if (!her || typeof invoice.id !== "string") return;
   const topic = `payment:${invoice.id.slice(0, 100)}`;
   if (db.prepare("select 1 from outbox where topic = ?").get(topic)) return;
+  // Smart Retries fail the same invoice again over the following weeks: one email for it, as long as its events are
+  // kept (90 days), not only while the first email is in the outbox (30 days); none once it is paid, whatever order
+  // the events arrive in.
+  if (db.prepare(`select 1 from billing_events where object_id = ? and stripe_event_id <> ?
+    and type in ('invoice.paid', 'invoice.payment_failed', 'invoice.payment_action_required')`).get(invoice.id.slice(0, 255), event)) return;
   const stripePage = typeof invoice.hosted_invoice_url === "string" && HOSTED_INVOICE.test(invoice.hosted_invoice_url) ? invoice.hosted_invoice_url : null;
   const first = her.status === "incomplete" || her.status === "starting";
   const confirm = type === "invoice.payment_action_required";
@@ -118,7 +123,9 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
         return;
       }
       if (!subscription) return;
-      if (event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") paymentNeeded(db, event.type, subscription, event.data.object, env, now);
+      if (event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") paymentNeeded(db, event.id, event.type, subscription, event.data.object, env, now);
+      // Paid after all: an email asking her to pay it that hasn't gone yet never does (slice B6).
+      if (event.type === "invoice.paid" && objectId) retireEmails(db, `payment:${objectId.slice(0, 100)}`);
       // One sync due now per subscription is enough: it reads Stripe's state when it runs, not the event's. One waiting
       // out a retry's pause doesn't count, so the new event is synced without that wait.
       const waiting = db.prepare("select 1 from billing_jobs where kind = 'sync_subscription' and status = 'queued' and next_at <= ? and json_extract(payload, '$.subscription') = ?").get(now, subscription);
