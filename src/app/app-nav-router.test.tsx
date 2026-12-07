@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-router";
 import { AppFooter, AppNav } from "@/app/layout/AppLayout";
 import { installDomStubs } from "@/test/dom";
+import { renderToString } from "react-dom/server";
 
 afterEach(cleanup);
 
@@ -83,5 +84,29 @@ describe("AppNav and AppFooter under a real router", () => {
     const router = await renderApp();
     expect(await click(within(screen.getByRole("navigation", { name: "Footer" })).getByRole("link", { name: "Events" }))).toBe(true);
     await waitFor(() => expect(router.state.location.pathname).toBe("/events"));
+  });
+});
+
+describe("AppNav on the server (SYE-95)", () => {
+  it("draws the signed-out nav even when a loader has put a member viewer in the cache, then the member's once hydrated", async () => {
+    installDomStubs();
+    window.scrollTo = () => undefined;
+    const member = { signedIn: true, member: true, admin: false };
+    const serverClient = new QueryClient();
+    serverClient.setQueryData(["viewer"], member);
+    const serverRouter = makeRouter();
+    await serverRouter.load();
+    const html = renderToString(<QueryClientProvider client={serverClient}><RouterProvider router={serverRouter} /></QueryClientProvider>);
+    expect(html).toContain("Home page");
+    expect(html).toContain("Log in");
+    expect(html).not.toContain("Directory");
+
+    const router = makeRouter();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    queryClient.setQueryData(["viewer"], member);
+    render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Directory" })).toBeTruthy();
+    expect(within(nav).getByRole("link", { name: "Account" })).toBeTruthy();
   });
 });
