@@ -54,6 +54,7 @@ import {
 import {
   adminWeeks, answerWeekly, profileWeekly, removeWeeklyAnswer, removeWeeklyQuestion, setWeeklyQuestion, weeklyQuestion,
 } from "@/features/weekly/weekly.server";
+import { setWeeklyEmail, weeklyEmailSetting } from "@/features/weekly/weekly-email.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [A, B, C, D, E, F, G] = ["a", "b", "c", "d", "e", "f", "10"].map(id);
@@ -996,6 +997,16 @@ describe("weekly question", () => {
     }
     expect(weeklyQuestion(as(A))!.answers.map((a) => a.answer)).toEqual(["Sesame"]);
     removeWeeklyQuestion(as(A), { week, confirm: true });
+  });
+  // The Monday email (0051): each member reads and switches only her own; a pending account and anon neither.
+  it("a member reads and switches her own Monday email; a pending account and anon neither", () => {
+    for (const who of [anon(), as(P)]) {
+      throwsAccess(() => weeklyEmailSetting(who));
+      throwsAccess(() => setWeeklyEmail(who, { on: false }));
+    }
+    expect(setWeeklyEmail(as(M), { on: false }).on).toBe(false);
+    expect(weeklyEmailSetting(as(A)).on).toBe(true);
+    expect(setWeeklyEmail(as(M), { on: true }).on).toBe(true);
   });
 });
 

@@ -11,7 +11,10 @@ import { tx, type DB } from "@/server/db";
 import { HttpError, checkSize, refusal } from "@/server/request";
 import { paymentsEnabled, stripeConfig, verifySignature } from "@/server/stripe.server";
 import { enqueueJob } from "./jobs.server";
+import { POLICY } from "./plans";
 import { recordSetup } from "./setup.server";
+import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { appUrl } from "@/server/config";
 
 type Env = Record<string, string | undefined>;
 
@@ -52,6 +55,46 @@ function subscriptionOf({ type, data: { object } }: Event): string | null {
   return typeof id === "string" && /^sub_\w{1,250}$/.test(id) ? id : null;
 }
 
+/** Stripe's own page for paying an invoice: the only link a payment email carries. */
+const HOSTED_INVOICE = /^https:\/\/invoice\.stripe\.com\/[\w/,.-]{1,300}(\?[\w=&.-]{1,300})?$/;
+
+/**
+ * A charge that failed or needs her to confirm it (slice B4): one outbox email per invoice to her account's address
+ * with Stripe's page to pay it, inside the webhook's transaction. A first invoice can arrive before the start has
+ * recorded its subscription, so she is then found by the invoice's customer. Her tier follows from the sync, not from this.
+ */
+function paymentNeeded(db: DB, event: string, type: string, subscription: string, invoice: Record<string, unknown>, env: Env, now: number) {
+  const her = (db.prepare(`select u.email, s.status from subscriptions s join "user" u on u.id = s.user_id where s.stripe_subscription_id = ?`).get(subscription)
+    ?? (typeof invoice.customer === "string"
+      ? db.prepare(`select u.email, 'starting' as status from billing_customers c join "user" u on u.id = c.user_id where c.stripe_customer_id = ?`).get(invoice.customer)
+      : undefined)) as { email: string; status: string } | undefined;
+  if (!her || typeof invoice.id !== "string") return;
+  const topic = `payment:${invoice.id.slice(0, 100)}`;
+  if (db.prepare("select 1 from outbox where topic = ?").get(topic)) return;
+  // Smart Retries fail the same invoice again over the following weeks: one email for it, as long as its events are
+  // kept (90 days), not only while the first email is in the outbox (30 days); none once it is paid, whatever order
+  // the events arrive in.
+  if (db.prepare(`select 1 from billing_events where object_id = ? and stripe_event_id <> ?
+    and type in ('invoice.paid', 'invoice.payment_failed', 'invoice.payment_action_required')`).get(invoice.id.slice(0, 255), event)) return;
+  const stripePage = typeof invoice.hosted_invoice_url === "string" && HOSTED_INVOICE.test(invoice.hosted_invoice_url) ? invoice.hosted_invoice_url : null;
+  const first = her.status === "incomplete" || her.status === "starting";
+  const confirm = type === "invoice.payment_action_required";
+  enqueueEmail(db, {
+    to: her.email,
+    topic,
+    subject: first ? "Finish your first membership payment" : "Your membership payment didn’t go through",
+    text: [
+      first
+        ? (confirm ? "Your membership is approved, and your bank asked you to confirm your first payment." : "Your membership is approved, but your card couldn’t be charged for your first payment.")
+        : (confirm ? "Your bank asked you to confirm your membership payment. You keep your membership meanwhile."
+          : "We couldn’t take your membership payment. Stripe will try again over the next days; you keep your membership meanwhile."),
+      "", ...(stripePage ? ["Confirm or pay it, or update your card, on Stripe's secure page:", stripePage]
+        : ["Sign in to see your membership and update your card:", `${appUrl(env)}/account`]), "",
+      `Questions? Write to ${POLICY.cancelAddress}.`,
+    ].join("\n"),
+  }, now);
+}
+
 const BAD_SIGNATURE = () => new HttpError("The signature didn't check.", 400, "BAD_SIGNATURE");
 
 export async function stripeWebhook(db: DB, request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
@@ -76,10 +119,13 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
       if (!stored) return;
       // A saved card (step 5): the signed intent names the card and the setup, so it is recorded here, with no call.
       if (event.type === "setup_intent.succeeded") {
-        if (recordSetup(db, event.data.object, typeof event.created === "number" ? event.created * 1000 : now, now)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
+        if (recordSetup(db, event.data.object, typeof event.created === "number" ? event.created * 1000 : now, now, env)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
         return;
       }
       if (!subscription) return;
+      if (event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") paymentNeeded(db, event.id, event.type, subscription, event.data.object, env, now);
+      // Paid after all: an email asking her to pay it that hasn't gone yet never does (slice B6).
+      if (event.type === "invoice.paid" && objectId) retireEmails(db, `payment:${objectId.slice(0, 100)}`);
       // One sync due now per subscription is enough: it reads Stripe's state when it runs, not the event's. One waiting
       // out a retry's pause doesn't count, so the new event is synced without that wait.
       const waiting = db.prepare("select 1 from billing_jobs where kind = 'sync_subscription' and status = 'queued' and next_at <= ? and json_extract(payload, '$.subscription') = ?").get(now, subscription);

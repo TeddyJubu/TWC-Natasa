@@ -15,6 +15,7 @@ import { PAY_LINK_DAYS, payToken, readPayToken } from "./pay-link.server";
 import { setupStatus, startSetup } from "./setup.server";
 import { claimBilling } from "./claim-billing";
 import { stripeWebhook } from "./webhook.server";
+import { setupStatusRequest } from "./setup-routes.server";
 
 const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
 const AUTH = ["BETTER", "AUTH", "SECRET"].join("_");
@@ -116,6 +117,22 @@ describe("step 5: Stripe's Checkout in setup mode", () => {
     await expect(startSetup(db, { t, period: "year" }, env, NOW + 31 * 86_400_000)).rejects.toMatchObject({ code: "INVALID_LINK" });
     await expect(startSetup(db, { t: payToken(ROSA, "member", NOW), period: "year" }, env, NOW)).rejects.toMatchObject({ code: "INVALID_LINK" });
     await expect(startSetup(db, { t, period: "week" }, env, NOW)).rejects.toMatchObject({ code: "INVALID" });
+  });
+
+  it("refuses a declined application and one closed as a duplicate", async () => {
+    for (const set of ["status = 'declined'", "closed_as = 'duplicate', closed_at = '2026-12-01T00:00:00.000Z'"]) {
+      const application = apply();
+      run(`update applications set ${set} where id = ?`, application);
+      await expect(startSetup(db, { t: payToken(application, "member", NOW), period: "year" }, env, NOW)).rejects.toMatchObject({ status: 409, code: "CLOSED" });
+    }
+    expect(one<{ n: number }>("select count(*) as n from billing_setups").n).toBe(0);
+  });
+
+  it("limits the return page's status checks per client", () => {
+    const ask = () => setupStatusRequest(db, new Request("https://club.test/api/billing/setup-status?session=cs_x", { headers: { "cf-connecting-ip": "203.0.113.9" } })).status;
+    for (let i = 0; i < 400; i++) expect(ask()).toBe(200);
+    expect(ask()).toBe(429);
+    expect(setupStatusRequest(db, new Request("https://club.test/api/billing/setup-status?session=cs_x", { headers: { "cf-connecting-ip": "203.0.113.10" } })).status).toBe(200);
   });
 
   it("says so when Stripe can't be reached, and stores no Stripe id it never got", async () => {

@@ -92,6 +92,8 @@
   .lex-turn > span { padding: 4px 8px; border-radius: var(--twc-radius-pill); background: var(--color-sb-paper); box-shadow: inset 0 0 0 1px rgb(21 20 20 / 0.25); font: 500 10.5px/1 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; }
   .lex-turn:focus-visible { outline: 2px solid var(--color-sb-blue-ink); outline-offset: 3px; }
   .lex-turnback { position: absolute !important; top: 12px; right: 12px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(21 20 20 / 0.3); background: var(--color-sb-paper); font-size: 16px; cursor: pointer; }
+  /* The 32px circle as drawn, its tap target 44px (6px of it round the circle) */
+  .lex-turnback::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
   .lex-turnback:hover { background: var(--color-sb-cream); }
   .lex-turnback:focus-visible, .lex-acts a:focus-visible { outline: 2px solid var(--color-sb-blue-ink); outline-offset: 2px; }
 
@@ -158,9 +160,11 @@
   .lex-bio { max-width: 58ch; margin: 4px 0 0; font: 400 16px/1.6 var(--font-sans); white-space: pre-line; }
   .lex-cover-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
   /* Share and Introduce me are other features' own buttons: on the cover they take the outline pill beside Say hi, in
-     the member shell's button type (twc-app.css sets every twc-btn under .app-ground in 14px sentence case). */
-  .lex-cover-acts .air-btn { min-height: 44px; padding: 7px 14px; box-shadow: inset 0 0 0 var(--twc-border-control) var(--color-sb-ink); color: var(--color-sb-ink); font: 600 14px/20px var(--font-sans); letter-spacing: 0; text-transform: none; }
-  .lex-cover-acts .air-btn:hover:not(:disabled) { background: var(--color-sb-ink); color: var(--color-sb-paper); }
+     the member shell's button type (twc-app.css sets every twc-btn under .app-ground in 14px sentence case). Only the
+     triggers themselves (`>`): their dialogs render in place, and a descendant rule would turn the dialogs' ink buttons
+     ink on ink. */
+  .lex-cover-acts > .air-btn { min-height: 44px; padding: 7px 14px; box-shadow: inset 0 0 0 var(--twc-border-control) var(--color-sb-ink); color: var(--color-sb-ink); font: 600 14px/20px var(--font-sans); letter-spacing: 0; text-transform: none; }
+  .lex-cover-acts > .air-btn:hover:not(:disabled) { background: var(--color-sb-ink); color: var(--color-sb-paper); }
 
   /* The profile star: five points that light in her constellation's colour. */
   .lex-star { display: flex; align-items: center; gap: 14px; margin-top: 4px; }

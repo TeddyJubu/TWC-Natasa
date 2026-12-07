@@ -20,6 +20,7 @@ import { accountFor, claimForAccount } from "@/features/members/claim";
 import { isAppliedPlan, planName } from "@/features/membership/plans";
 import { savedCards } from "@/features/billing/setup.server";
 import { paymentsEnabled } from "@/server/stripe.server";
+import { billingDecision } from "@/features/billing/start.server";
 
 
 export type AdminApplication = {
@@ -164,6 +165,9 @@ export const DECLINE_THE_MEMBER = "She is an approved member, and declining an a
  * approving it approves her, and the two refusals hold for an application she sent signed out.
  * Approving also prefills blank profile fields from that application (private draft; visibility stays off).
  * The applications_review trigger only timestamps the row (0031); the profile is set here, by the same rule.
+ * While payments are on, the decision's billing goes in the same transaction (`billingDecision`, no network call):
+ * approval queues her start (or holds her at guest until she saves a card); any other decision voids a queued start
+ * and queues the cancellation of a live subscription.
  */
 export function reviewApplication({ db, actor }: Ctx, input: unknown, then?: () => void): void {
   const me = requireAdmin(db, actor);
@@ -193,6 +197,8 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown, then?: () 
     if (app.user_id) {
       db.prepare("update profiles set status = ? where id = ? and status is not ? and status is not 'approved'").run(status, app.user_id, status);
       if (status === "approved") prefillProfileFromApplication(db, app.user_id, { fromApproval: true });
+      // Membership payments (slice B4): her start queued on approval, or her starts voided and subscription cancelled.
+      billingDecision(db, app.user_id);
     }
     then?.();
   });
@@ -233,6 +239,8 @@ export function closeAsDuplicate({ db, actor }: Ctx, input: unknown): void {
  * application the same decision (0004 / CRM-069), recorded as this admin. Approving prefills blank profile fields
  * from that application (private draft; visibility stays off). Undo-decline does not prefill.
  * It claims nothing: an application she sent signed out is linked at her next sign-in, or by deciding on it.
+ * While payments are on, a changed status's billing goes in the same transaction (`billingDecision`): approval queues
+ * her start; any other status voids a queued start and queues the cancellation of a live subscription.
  * Returns that newest application's id (null when she has none), for the welcome email.
  */
 export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (applicationId: string | null) => void): string | null {
@@ -252,6 +260,7 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (appl
       db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, app.id, status);
     }
     if (changed && status === "approved") prefillProfileFromApplication(db, id, { fromApproval: true });
+    if (changed) billingDecision(db, id);
     if (changed) {
       // Every application of hers, not only the newest: an older one's welcome or decline must not arrive after this.
       retireContradicted(db, status, { memberId: id });

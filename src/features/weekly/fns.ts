@@ -29,6 +29,19 @@ export const profileWeeklyFn = createServerFn()
     return serve((c) => w.profileWeekly(c, data.slug));
   });
 
+/** Her Monday email for the question (weekly-email.server.ts): whether it is offered, and whether she gets it. */
+export const weeklyEmailFn = createServerFn().handler(async () => {
+  const [{ serve }, w] = await Promise.all([import("@/server/context.server"), import("./weekly-email.server")]);
+  return serve(w.weeklyEmailSetting);
+});
+
+export const setWeeklyEmailFn = createServerFn({ method: "POST" })
+  .validator(pass<{ on: boolean }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, w] = await Promise.all([import("@/server/context.server"), import("./weekly-email.server")]);
+    return serve((c) => w.setWeeklyEmail(c, data));
+  });
+
 export const adminWeeksFn = createServerFn().handler(async () => {
   const [{ serve }, w] = await Promise.all([import("@/server/context.server"), import("./weekly.server")]);
   return serve(w.adminWeeks);
