@@ -8,7 +8,8 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { mediaFile } from "@/server/media";
 import { TINY } from "@/test/images";
-import { feed } from "@/features/feed/feed.server";
+import { deletePost, feed, love } from "@/features/feed/feed.server";
+import { serveMedia } from "@/server/media";
 import {
   allowance, articleRequest, liftArticleLimit, memberArticles, monthOf, myArticles, publishArticle, readArticle, removeArticle, saveArticle, unpublishArticle,
 } from "./articles.server";
@@ -48,6 +49,8 @@ describe("writing", () => {
     const a = write(BEA);
     expect(a.status).toBe("draft");
     expect(readArticle(as(BEA), a.slug)).toMatchObject({ article: { title: "On bread", mine: true } });
+    // A form's CRLF line breaks are stored as typed.
+    expect(saveArticle(as(BEA), { id: a.id, title: "t", body: "a\r\n\r\nb" }).body).toBe("a\n\nb");
     for (const who of [CARA, ADMIN, PIA, null]) expect(readArticle(as(who), a.slug)).toBeNull();
   });
 
@@ -124,6 +127,25 @@ describe("publishing", () => {
   });
 });
 
+describe("its feed post and cover while it is down", () => {
+  it("counts nothing, takes no love, can't be deleted on its own, and its cover is the author's and admins' alone", () => {
+    const a = saveArticle(as(BEA), { title: "t", body: "b", cover: TINY.png });
+    publishArticle(as(BEA), { id: a.id });
+    const post = feed(as(CARA), {}).posts.find((p) => p.article)!;
+    expect(post.canDelete).toBe(false);
+    expect(() => deletePost(as(BEA), { id: post.id })).toThrow(expect.objectContaining({ status: 409 }));
+    expect(feed(as(BEA), {}).mine.posts).toBe(1);
+    const cover = (db.prepare("select cover from articles where id = ?").get(a.id) as { cover: string }).cover;
+    const media = (who: string) => serveMedia(db, as(who).actor, `/media/feed/${cover}`).status;
+    expect(media(CARA)).toBe(200);
+    unpublishArticle(as(BEA), { id: a.id });
+    expect(feed(as(BEA), {}).mine.posts).toBe(0);
+    expect(feed(as(CARA), {}).week).toBe(0);
+    expect(() => love(as(CARA), { postId: post.id, on: true })).toThrow(/removed/);
+    expect([media(CARA), media(BEA), media(ADMIN)]).toEqual([404, 200, 200]);
+  });
+});
+
 describe("reading", () => {
   it("members and admins read a published article; a visitor or pending account gets the sign-in note, never the words", () => {
     const a = write(BEA, "On bread", "The secret is time.");
@@ -142,17 +164,20 @@ describe("reading", () => {
     const read = readArticle(as(null), a.slug);
     expect(read).toMatchObject({ article: { body: "Words.", indexable: true, author: { name: "Bea" } } });
     expect(read && "article" in read && read.article.cover).toBeFalsy();
+    // Member pages are members' only: no link to hers.
+    expect(read && "article" in read && read.article.author.slug).toBeFalsy();
     // Cara isn't listed: her article stays for members.
     const c = write(CARA);
     publishArticle(as(CARA), { id: c.id });
     expect(readArticle(as(null), c.slug)).toEqual({ signIn: true });
   });
 
-  it("an author no longer in takes her articles with her", () => {
+  it("an author no longer in takes her articles with her, from herself too", () => {
     const a = write(BEA);
     publishArticle(as(BEA), { id: a.id });
     run("update profiles set status = 'declined' where id = ?", BEA);
     expect(readArticle(as(CARA), a.slug)).toBeNull();
+    expect(readArticle(as(BEA), a.slug)).toBeNull();
     expect(feed(as(CARA), {}).posts.filter((p) => p.article)).toEqual([]);
     run("update profiles set status = 'approved' where id = ?", BEA);
   });
@@ -207,6 +232,11 @@ describe("the formatting subset", () => {
     ]);
     expect(inline("see https://example.com/x. <b>")).toEqual([{ text: "see " }, { text: "https://example.com/x", href: "https://example.com/x" }, { text: ". <b>" }]);
     expect(inline("javascript:alert(1) http://plain.test")).toEqual([{ text: "javascript:alert(1) http://plain.test" }]);
+    expect(inline("https://en.wikipedia.org/wiki/Bread_(food), then (https://x.test/a).")).toEqual([
+      { text: "https://en.wikipedia.org/wiki/Bread_(food)", href: "https://en.wikipedia.org/wiki/Bread_(food)" },
+      { text: ", then (" }, { text: "https://x.test/a", href: "https://x.test/a" }, { text: ")." },
+    ]);
+    expect(excerptOf("ab😀cd", 3)).toBe("ab…");
     expect(excerptOf("## Head\n\n" + "word ".repeat(100), 30)).toBe("word word word word word…");
   });
 });

@@ -10,6 +10,7 @@ describe("ArticleBody", () => {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
     expect(html).not.toContain('href="javascript');
+    expect(html).toContain("[x](javascript:alert(1))");
     expect(html).toContain('<a href="https://example.com" target="_blank" rel="nofollow ugc noopener noreferrer"');
   });
 });

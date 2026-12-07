@@ -39,8 +39,8 @@ const insider = (db: DB, actor: Actor) => !!actor && (isMember(db, actor.id) || 
 
 /** Who may read a published article by this author: the author, members and admins, and while the switch is on anyone, for a listed author. */
 function readable(db: DB, actor: Actor, authorId: string, a: AuthorRow | undefined): boolean {
-  if (actor?.id === authorId) return true;
   if (!active(db, authorId, a)) return false;
+  if (actor?.id === authorId) return true;
   if (insider(db, actor)) return true;
   return lexiconEveryoneOn() && listed(a);
 }
@@ -86,7 +86,8 @@ export function readArticle(c: Ctx, slug: unknown): ArticleRead {
     // A visitor gets no cover: the feed bucket serves members only.
     ...summary(row, insider(c.db, c.actor) || mine),
     body: row.body,
-    author: { name: a?.full_name || "A member", slug: listed(a) ? memberSlug({ name: a!.full_name, catalogueNumber: a!.catalogue_number! }) : undefined },
+    // Member pages are members' only: a visitor gets her name without the link.
+    author: { name: a?.full_name || "A member", slug: listed(a) && (insider(c.db, c.actor) || mine) ? memberSlug({ name: a!.full_name, catalogueNumber: a!.catalogue_number! }) : undefined },
     mine, admin, indexable: lexiconEveryoneOn() && listed(a) && row.status === "published",
     ...(admin ? { authorId: row.author_id } : {}),
   };
@@ -181,14 +182,15 @@ export type ArticleInput = { id?: unknown; title: unknown; body: unknown; cover?
 export function saveArticle(c: Ctx, input: ArticleInput): ArticleSummary & { body: string } {
   const me = requireMember(c.db, c.actor);
   const title = str(input.title, "title", MAX_TITLE * 4).trim();
-  const body = str(input.body, "article", MAX_BODY * 2).trim();
+  // A form sends line breaks as CRLF: counted as typed.
+  const body = str(input.body, "article", MAX_BODY * 2).replace(/\r\n?/g, "\n").trim();
   if (!title) throw new AccessError("Please add a title.", 400);
   if ([...title].length > MAX_TITLE) throw new AccessError(`Please keep the title under ${MAX_TITLE} characters.`, 400);
   if (!body) throw new AccessError("Please write your article.", 400);
   if (body.length > MAX_BODY) throw new AccessError(`Please keep the article under ${MAX_BODY.toLocaleString("en-US")} characters.`, 400);
   const was = input.id ? own(c.db, me.id, input.id) : null;
   const id = was?.id ?? randomUUID();
-  const cover = input.cover ? `${me.id}/article-${id}-${Date.now()}.${checkImage(input.cover, MAX_FEED_IMAGE_EDGE)}` : null;
+  const cover = input.cover ? `${me.id}/article-${id}-${randomUUID().slice(0, 8)}.${checkImage(input.cover, MAX_FEED_IMAGE_EDGE)}` : null;
   const keep = input.removeCover ? null : was?.cover ?? null;
   try {
     if (cover) writeMedia("feed", cover, input.cover!);

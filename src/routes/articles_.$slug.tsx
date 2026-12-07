@@ -1,7 +1,7 @@
 // One member's article (SYE-61): approved members and admins read it; a visitor reads it only while the Lexicon's
 // "everyone" switch is on, and gets a sign-in note otherwise, never its words. noindex until that switch is on.
 import { Link, createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { NotFound } from "@/app/layout/StatusPages";
 import { askConfirm } from "@/app/layout/confirm";
@@ -39,8 +39,8 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: 
 
 function ArticlePage() {
   const { slug } = Route.useParams();
-  const loaded = Route.useLoaderData();
-  const read = useQuery(articleQuery(slug)).data ?? loaded;
+  // The cache only, never the loader's copy: after a sign-out or another account's sign-in it reads again.
+  const read = useSuspenseQuery(articleQuery(slug)).data;
   if (!read) return <NotFound />;
   return (
     <AppPage>

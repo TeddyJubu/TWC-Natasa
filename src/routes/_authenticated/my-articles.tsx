@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
 import { InlineError } from "@/app/layout/app-ui";
 import { fieldClass } from "@/app/layout/app-classes";
+import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { AirShell } from "@/features/account/AirShell";
 import { errorMessage } from "@/features/account/helpers";
@@ -59,8 +60,10 @@ function MyArticlesPage() {
           </section>
           <section className="air-sec flex flex-col gap-8">
             {viewer.isPending || (member && mine.isPending) ? <p role="status">Loading…</p>
+              : viewer.isError ? <InlineError message="We couldn’t check your membership right now." onRetry={() => void viewer.refetch()} />
               : !member ? <p>Articles are for members. They open once you’re welcomed in.</p>
               : mine.isError ? <InlineError message="We couldn’t load your articles right now." onRetry={() => void mine.refetch()} />
+              : edit && edit !== "new" && !editing ? <p>That article isn’t there. <Link to="/my-articles" className="twc-link">Back to my articles</Link></p>
               : edit ? <Editor key={edit} article={editing ?? undefined} onDone={() => open()} onClose={() => open()} />
               : (
                 <>
@@ -111,6 +114,11 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
   const [problem, setProblem] = React.useState<string | null>(null);
   const dirty = title !== (article?.title ?? "") || body !== (article?.body ?? "") || !!cover || removeCover;
   useUnsavedGuard(dirty && !save.isPending && !save.isSuccess, "this article");
+  // Back keeps the page (only the search changes), which the guard lets through: it asks here instead.
+  const close = async () => {
+    if (dirty && !(await askConfirm("Leave this article? Your unsaved changes to this article will be lost.", "Leave", true, "Stay"))) return;
+    onClose();
+  };
   const pick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -149,7 +157,7 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
       {(problem || save.error) && <p role="alert" className="text-sm">{problem ?? errorMessage(save.error)}</p>}
       <div className="flex flex-wrap gap-3">
         <button type="submit" className="twc-btn" disabled={save.isPending}>{save.isPending ? "Saving…" : article ? "Save changes" : "Save as draft"}</button>
-        <button type="button" className="twc-btn twc-btn--outline" onClick={onClose}>Back to my articles</button>
+        <button type="button" className="twc-btn twc-btn--outline" onClick={() => void close()}>Back to my articles</button>
       </div>
       {!article && <p className="text-sm">It stays a draft, seen only by you, until you publish it.</p>}
     </form>

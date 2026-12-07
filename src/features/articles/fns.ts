@@ -16,7 +16,7 @@ export const articleFn = createServerFn()
   .validator(pass<Record<string, unknown>>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./articles.server")]);
-    return serve((c) => m.readArticle(c, data.slug));
+    return serve((c) => m.readArticle(c, data?.slug));
   });
 
 /** A member's published articles for her profile's Articles tab, by her member page's slug. */

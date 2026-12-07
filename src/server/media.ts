@@ -148,6 +148,11 @@ export function canSeeAvatarFolder(db: DB, actor: Actor, ownerId: string): boole
 export const canSeeFeedFolder = (db: DB, actor: Actor, authorId: string): boolean =>
   (isMember(db, actor?.id) || isAdmin(db, actor)) && (isMember(db, authorId) || isAdmin(db, authorId));
 
+const canSeeArticleCover = (db: DB, actor: Actor, name: string): boolean => {
+  const row = db.prepare("select author_id, status from articles where cover = ?").get(name) as { author_id: string; status: string } | undefined;
+  return !row || row.status === "published" || row.author_id === actor?.id || isAdmin(db, actor);
+};
+
 export const notFound = () => new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" } });
 
 /**
@@ -168,6 +173,8 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
   let file = mediaFile(bucket, rest.join("/"));
   if (file && bucket === "avatars" && !canSeeAvatarFolder(db, actor, rest[0])) file = null;
   if (file && bucket === "feed" && !canSeeFeedFolder(db, actor, rest[0])) file = null;
+  // An article's cover (SYE-61) shows only while it is published, except to its author and admins.
+  if (file && bucket === "feed" && !canSeeArticleCover(db, actor, rest.join("/"))) file = null;
   // Only neighborhood logos are for anyone; every member file is private.
   const open = bucket === "neighborhood-logos";
   if (!file) return notFound();

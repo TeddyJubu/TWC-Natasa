@@ -12,7 +12,7 @@ create table articles (
   cover text check (cover is null or length(cover) between 1 and 200),
   status text not null default 'draft' check (status in ('draft', 'published')),
   published_at text,
-  first_published_month text check (first_published_month is null or first_published_month glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]'),
+  first_published_month text check (first_published_month is null or (first_published_month glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]' and substr(first_published_month, 6, 2) between '01' and '12')),
   created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   check (status = 'draft' or (published_at is not null and first_published_month is not null))
@@ -23,7 +23,7 @@ create index articles_month on articles (author_id, first_published_month);
 -- An admin lifts a member's allowance for one month (YYYY-MM, New York): she may then publish without the limit.
 create table article_lifts (
   member_id text not null references profiles (id) on delete cascade,
-  month text not null check (month glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]'),
+  month text not null check (month glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]' and substr(month, 6, 2) between '01' and '12'),
   lifted_by text,
   lifted_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   primary key (member_id, month)

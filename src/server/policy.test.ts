@@ -828,6 +828,8 @@ describe("articles", () => {
   const [W, Q, R] = [id("a71"), id("a72"), id("a73")];
   let article = { id: "", slug: "" };
   beforeAll(() => {
+    // These expect the "everyone" switch off, whatever the environment says.
+    vi.stubEnv("LEXICON_EVERYONE", "");
     addUser(W, "writer@x.test");
     addUser(Q, "writer-pending@x.test");
     addUser(R, "reader@x.test");

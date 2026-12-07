@@ -25,7 +25,8 @@ export type MyArticles = { articles: (ArticleSummary & { body: string })[]; allo
 export type Inline = { text: string; bold?: true; italic?: true; href?: string };
 export type Block = { kind: "p"; lines: Inline[][] } | { kind: "h"; text: Inline[] } | { kind: "ul"; items: Inline[][] };
 
-const LINK = /https:\/\/[^\s<>()"']+[^\s<>()"'.,;:!?]/g;
+// Balanced (…) pairs stay in an address, as in /wiki/Thing_(x); a closing one with no opener, or sentence punctuation, ends it.
+const LINK = /https:\/\/(?:[^\s<>()"']|\([^\s<>()"']*\))*(?:[^\s<>()"'.,;:!?]|\([^\s<>()"']*\))/g;
 
 /** **bold**, *italic*, then https:// links inside each piece. Unmatched marks stay as typed. */
 export function inline(text: string): Inline[] {
@@ -65,5 +66,6 @@ export function blocks(body: string): Block[] {
 export function excerptOf(body: string, max = 220): string {
   const text = blocks(body).filter((b) => b.kind !== "h").flatMap((b) => (b.kind === "p" ? b.lines : b.items)).map((l) => l.map((p) => p.text).join(""))
     .join(" ").replace(/\s+/g, " ").trim();
-  return text.length > max ? `${text.slice(0, max - 1).replace(/\s+\S*$/, "")}…` : text;
+  const chars = [...text];
+  return chars.length > max ? `${chars.slice(0, max - 1).join("").replace(/\s+\S*$/, "")}…` : text;
 }
