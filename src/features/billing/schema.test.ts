@@ -53,6 +53,31 @@ describe("billing tables", () => {
     expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
   });
 
+  it("tie a saved card to its application and pair it with its saved time, and refuse a bare Stripe id", () => {
+    const application = (db.prepare("insert into applications (email, full_name) values ('rosa@x.test', 'N') returning id").get() as { id: string }).id;
+    const customer = Number(run("insert into billing_customers (application_id, stripe_customer_id, created_at) values (?, 'cus_1', 0)", application).lastInsertRowid);
+    const setup = (app: string | null, pm: string | null, saved: number | null, session = `cs_${Math.random()}`) =>
+      run("insert into billing_setups (application_id, billing_customer_id, checkout_session_id, payment_method_id, plan, saved_at, created_at) values (?, ?, ?, ?, 'member_yearly', ?, 0)", app, customer, session, pm, saved);
+    setup(application, "pm_1", 5);
+    setup(application, null, null);
+    expect(() => setup(null, null, null)).toThrow(/NOT NULL/);
+    expect(() => setup(application, "pm_1", null)).toThrow(/CHECK/);
+    expect(() => setup(application, null, 5)).toThrow(/CHECK/);
+    expect(() => setup(application, "pm_", 5)).toThrow(/CHECK/);
+    expect(() => setup(application, null, null, "cs_")).toThrow(/CHECK/);
+    expect(() => run("insert into billing_customers (stripe_customer_id, created_at) values ('cus_', 0)")).toThrow(/CHECK/);
+    run("delete from applications where id = ?", application);
+    expect(db.prepare("select count(*) as n from billing_setups").get()).toEqual({ n: 0 });
+  });
+
+  it("store each Stripe event once by its id", () => {
+    const event = (id: string) => run("insert into billing_events (stripe_event_id, type, received_at) values (?, 'invoice.paid', 0)", id);
+    event("evt_1");
+    expect(() => event("evt_1")).toThrow(/UNIQUE|PRIMARY/);
+    expect(() => event("evt_")).toThrow(/CHECK/);
+    expect(() => run("insert into billing_events (stripe_event_id, type, received_at) values ('evt_2', '', 0)")).toThrow(/CHECK/);
+  });
+
   it("send one renewal reminder per subscription and period end", () => {
     subscription("active", "sub_1");
     const remind = () => run("insert into billing_reminders (subscription_id, period_end, sent_at) values (1, 100, 0) on conflict do nothing").changes;

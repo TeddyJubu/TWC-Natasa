@@ -19,7 +19,7 @@ const o = () => ({ env });
 
 beforeEach(async () => {
   fake = await startFakeStripe();
-  env = { [KEY]: fake.key, MEMBERSHIP_STRIPE_API_URL: fake.origin };
+  env = { PAYMENTS_ENABLED: "true", [KEY]: fake.key, MEMBERSHIP_STRIPE_API_URL: fake.origin };
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -47,14 +47,16 @@ describe("configuration", () => {
     expect(stripeConfig({ [KEY]: " rk_test_x " })).toEqual({ key: "rk_test_x", webhookSecret: "", api: "https://api.stripe.com" });
   });
 
-  it("answers not-configured without a key, and sends nothing", async () => {
+  it("answers disabled while payments are off, and not-configured without a key, sending nothing", async () => {
     const send = vi.fn();
-    expect(await stripeRequest("GET", "/v1/prices", {}, undefined, { env: {}, fetch: send })).toEqual({ ok: false, code: "not-configured", status: 0 });
+    expect(await stripeRequest("GET", "/v1/prices", {}, undefined, { env: { [KEY]: fake.key }, fetch: send })).toEqual({ ok: false, code: "disabled", status: 0 });
+    expect(await stripeRequest("GET", "/v1/prices", {}, undefined, { env: { PAYMENTS_ENABLED: "true" }, fetch: send })).toEqual({ ok: false, code: "not-configured", status: 0 });
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("refuses a write without an idempotency key, and a read with one", async () => {
+  it("refuses a write without an idempotency key or with a blank one, and a read with one", async () => {
     await expect(stripeRequest("POST", "/v1/customers", {}, undefined, o())).rejects.toThrow(/idempotency/);
+    await expect(stripeRequest("POST", "/v1/customers", {}, " ", o())).rejects.toThrow(/idempotency/);
     await expect(stripeRequest("GET", "/v1/prices", {}, "k", o())).rejects.toThrow(/idempotency/);
   });
 });
@@ -115,6 +117,7 @@ describe("against the stand-in", () => {
     expect((await retrieveInvoice(invoice!.id, o())).ok).toBe(true);
     const refund = await createRefund({ paymentIntent: invoice!.payment_intent!, amount: invoice!.amount_paid }, "refund:1", o());
     expect(refund.ok && refund.data.amount).toBe(PLANS.member_yearly.cents);
+    expect(await createRefund({ paymentIntent: invoice!.payment_intent!, amount: 1 }, "refund:2", o())).toMatchObject({ ok: false, code: "invalid-request" });
     const cancelled = await cancelSubscription(sub.data.id, "cancel:1", o());
     expect(cancelled.ok && cancelled.data.status).toBe("canceled");
     const portal = await createPortalSession({ customer, returnUrl: "https://x.test/account/billing" }, "portal:1", o());
@@ -164,6 +167,13 @@ describe("failures", () => {
     expect(logged).not.toContain(fake.key);
   });
 
+  it("keeps the status of an answer whose body isn't JSON", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const html = (status: number) => async () => new Response("<html>", { status });
+    expect(await stripeRequest("GET", "/v1/prices", {}, undefined, { env, fetch: html(502) as never })).toEqual({ ok: false, code: "unavailable", status: 502 });
+    expect(await stripeRequest("GET", "/v1/prices", {}, undefined, { env, fetch: html(200) as never })).toEqual({ ok: false, code: "bad-answer", status: 200 });
+  });
+
   it("sends the key, the pinned version and the idempotency key as headers, never in the address", async () => {
     const send = vi.fn(async () => new Response("{}", { status: 200 }));
     await stripeRequest("POST", "/v1/customers", { email: "rosa@x.test" }, "customer:h", { env, fetch: send as never });
@@ -187,7 +197,7 @@ describe("the stand-in's events", () => {
     await new Promise<void>((r) => hook.listen(0, "127.0.0.1", r));
     await fake.stop();
     fake = await startFakeStripe({ webhookUrl: `http://127.0.0.1:${(hook.address() as AddressInfo).port}/`, now: () => 1_800_000_000_000 });
-    env = { [KEY]: fake.key, MEMBERSHIP_STRIPE_API_URL: fake.origin };
+    env = { PAYMENTS_ENABLED: "true", [KEY]: fake.key, MEMBERSHIP_STRIPE_API_URL: fake.origin };
     await saved();
     await fake.resend(fake.events[0].id);
     expect(await fake.settle()).toEqual([200, 200]);

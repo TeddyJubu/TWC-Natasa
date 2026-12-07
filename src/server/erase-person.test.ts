@@ -92,7 +92,7 @@ function seed(id: string, email: string, legacy: string): Marks {
   // Billing (membership payments): her account and application leave these rows; what stays is Stripe's ids alone.
   const customer = one<{ id: number }>(`insert into billing_customers (application_id, user_id, stripe_customer_id, created_at) values (?, ?, ?, 0) returning id`, applied, id, `cus_${id}`).id;
   run(`insert into billing_setups (application_id, billing_customer_id, plan, created_at) values (?, ?, 'member_yearly', 0)`, applied, customer);
-  const job = one<{ id: number }>(`insert into billing_jobs (kind, user_id, payload, idempotency_key, next_at, created_at, updated_at) values ('cancel_now', ?, '{}', ?, 0, 0, 0) returning id`, id, `cancel:${id}`).id;
+  const job = one<{ id: number }>(`insert into billing_jobs (kind, user_id, payload, idempotency_key, next_at, created_at, updated_at) values ('cancel_now', ?, '{}', ?, 0, 0, 0) returning id`, id, `cancel:${hash(id).slice(0, 12)}`).id;
   run(`insert into subscriptions (user_id, job_id, stripe_subscription_id, stripe_customer_id, plan, status, created_at, updated_at) values (?, ?, ?, ?, 'member_yearly', 'active', 0, 0)`, id, job, `sub_${id}`, `cus_${id}`);
   return marks;
 }
