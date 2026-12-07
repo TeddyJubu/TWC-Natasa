@@ -113,7 +113,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
       {TABS.map((tab) => {
         const ids = PROMPT_ORDER.filter((id) => PROMPTS[id].tab === tab.id && !PROMPTS[id].required);
         const answered = PROMPT_ORDER.some((id) => PROMPTS[id].tab === tab.id && filled(draft.answers[id]));
-        const hasSaved = PROMPT_ORDER.some((id) => PROMPTS[id].tab === tab.id && filled(saved.answers[id]));
+        const hasSaved = ids.some((id) => filled(saved.answers[id]));
         return (
           // Each tab folds away so the page stays short; one with answers starts open.
           <details key={tab.id} open={hasSaved || undefined} className="group border-t border-ink/15 pt-5">
