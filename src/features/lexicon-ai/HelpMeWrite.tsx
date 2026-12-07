@@ -43,13 +43,14 @@ function HelpDialog({ prompt, current, left, onUse, onClose }: {
   const ids = { notes: React.useId(), count: React.useId(), draft: React.useId(), draftCount: React.useId() };
   const { max, oneLine } = HELP_FIELDS[prompt];
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
+    // Rendered into the body: the button sits inside the Lexicon editor's form, and a form may not hold another.
+    <Dialog open container={document.body} onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(560px,calc(100vw-32px))] overflow-y-auto rounded-lg bg-sb-paper p-6 text-left text-sb-ink shadow-xl backdrop:bg-black/50">
         <DialogTitle className="font-serif text-3xl">Help me write it</DialogTitle>
         <DialogDescription className="mt-2 text-[15px]/[1.5] text-app-muted">
           {HELP_FIELDS[prompt].label} Give us a few rough notes and we’ll suggest a draft. You edit it, and nothing is saved until you save. Only your notes are sent to the writing helper.
         </DialogDescription>
-        <form className="mt-4 grid gap-4" onSubmit={(e) => { e.preventDefault(); if (!write.isPending && notes.trim()) write.mutate(); }}>
+        <form className="mt-4 grid gap-4" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); if (!write.isPending && notes.trim()) write.mutate(); }}>
           <div className="grid gap-1.5">
             <label htmlFor={ids.notes} className="air-lbl">Your notes</label>
             <textarea

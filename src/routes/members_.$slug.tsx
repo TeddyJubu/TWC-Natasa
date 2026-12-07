@@ -94,8 +94,8 @@ function MemberPage() {
   const guestbook = shown(useQuery(guestbookQuery(card.slug)));
   const badges = useQuery(memberBadgesQuery).data;
   // "You both" in one sentence (SYE-94): cached in the profile, or asked for when the profile says so; the facts' line meanwhile.
-  const asked = useQuery({ ...youBothSummaryQuery(card.slug), enabled: profile.youBothAsk === true }).data;
-  const bothSummary = profile.youBothSummary ?? asked?.summary;
+  const asked = useQuery({ ...youBothSummaryQuery(card.slug, profile.youBoth ?? []), enabled: profile.youBothAsk === true }).data;
+  const bothSummary = profile.youBothSummary ?? (profile.youBothAsk ? asked?.summary : undefined);
   const firstName = card.name.trim().split(/\s+/)[0] || card.name;
 
   return (

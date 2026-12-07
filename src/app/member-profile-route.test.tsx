@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { isNotFound, isRedirect } from "@tanstack/react-router";
 import type { LexiconProfile } from "@/features/lexicon/queries";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
 import { lexMember, lexProfile } from "@/showcase/lexicon-fixtures";
@@ -227,6 +228,28 @@ describe("/members/:slug page", () => {
       await waitFor(() => expect(ai.asked).toHaveLength(2));
       await act(async () => {});
       expect(strip().textContent).toContain("You both grew up in Serbia and go to Café Grumpy.");
+    });
+
+    it("never shows a sentence asked for earlier once the profile offers none, or for other facts", async () => {
+      ai.summary = { summary: "You both grew up in Serbia and love a table at Café Grumpy." };
+      fake.results = [[]];
+      const view = show(page({ youBothAsk: true }));
+      expect(await within(strip()).findByText("You both grew up in Serbia and love a table at Café Grumpy.")).toBeTruthy();
+      // Her Favorites hidden since: one fact left, no sentence offered; the earlier one is not reused.
+      const fewer = page({ youBoth: [{ prompt: "grew_up", text: "grew up in Serbia" }] });
+      vi.spyOn(Route, "useLoaderData").mockReturnValue(fewer as never);
+      view.rerender(<QueryClientProvider client={view.queryClient}><Page /></QueryClientProvider>);
+      expect(strip().textContent).toContain("You both grew up in Serbia.");
+      expect(strip().textContent).not.toContain("Café Grumpy");
+      // Other facts, a sentence offered again: asked anew, never the old one meanwhile.
+      ai.summary = null;
+      const other = page({ youBoth: [{ prompt: "grew_up", text: "grew up in Serbia" }, { prompt: "school", text: "studied at Hunter College" }], youBothAsk: true });
+      vi.spyOn(Route, "useLoaderData").mockReturnValue(other as never);
+      view.rerender(<QueryClientProvider client={view.queryClient}><Page /></QueryClientProvider>);
+      expect(strip().textContent).not.toContain("Café Grumpy");
+      await waitFor(() => expect(ai.asked).toHaveLength(2));
+      await act(async () => {});
+      expect(strip().textContent).toContain("You both grew up in Serbia and studied at Hunter College.");
     });
   });
 

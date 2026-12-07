@@ -45,3 +45,13 @@ it("shows the server's refusal, and offers no draft once none are left", async (
   open(vi.fn(), 0);
   expect((screen.getByRole("button", { name: "Write a draft" }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+it("asks for a draft without submitting a form it sits in (the Lexicon editor saves on submit)", async () => {
+  postApi.mockResolvedValue({ draft: "Pots.", left: 2 });
+  const save = vi.fn((e: React.FormEvent) => e.preventDefault());
+  renderWithQueries(<form onSubmit={save}><HelpMeWrite prompt="what_i_do" current="pots" left={3} onUse={vi.fn()} /></form>, []);
+  fireEvent.click(screen.getByRole("button", { name: /Help me write it/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Write a draft" }));
+  expect(await screen.findByLabelText("Your draft")).toBeTruthy();
+  expect(save).not.toHaveBeenCalled();
+});
