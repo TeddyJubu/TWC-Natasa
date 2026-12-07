@@ -43,12 +43,12 @@ Answer each by replacing its `null` in `facts.ts` with the owner's or the attorn
 | `responseTime` (for data requests) | Owner | the data-request paragraph in Privacy "Your choices" |
 | `internalAccess` (who inside the club sees what, by role) | Owner | "Inside the club" in Privacy "Who can see it" |
 | `otherSharing` (any sharing beyond the listed services, or a statement that there is none) | Owner | the end of Privacy "Outside services" |
-| `photoPolicy` (event photos: use, opt-out, take-down) | Owner | "Photos" in Terms "Events" |
-| `feeAndRefunds` | Owner | "Cost" in Terms "Membership" |
-| `headshotCost` (AGENTS.md: no page may price it until decided) | Owner | "Directory headshots" in Terms "Membership" |
-| `membershipEnding` (how it ends, by her or the club; reapplying) | Owner | Terms "Ending membership" |
+| `photoPolicy` (event photos: use, opt-out, take-down). Her join flow has a photo opt-out box; the rule itself is still the owner's | Owner | "Photos" in Terms "Events" |
+| `feeAndRefunds` — **answered** from Nataša's membership document (2026-12-07, §5), attorney to review. No price in it: prices aren't final, so the Terms link `/membership` | Owner | "Cost" in Terms "Membership" |
+| `headshotCost` — **answered** from Nataša's document (§2): $20, one refresh a year included with Business. AGENTS.md's "no page may price it" rule needs the owner's word to retire before go-live | Owner | "Directory headshots" in Terms "Membership" |
+| `membershipEnding` — **answered** from Nataša's document (§4, §5), attorney to review. Her document gives `info@nbwc.site` for cancelling, not the site's info@thewomenscollective.club, so the page says "by emailing the club" | Owner | Terms "Ending membership" |
 | `postsOwnership` (who owns posts and photos, what the club may do with them) | Owner | Terms "What you post" |
-| `eventRules` (rules and any waiver) | Owner, attorney for a waiver | "At events" in Terms "Events" |
+| `eventRules` (rules and any waiver). Her join flow has an event waiver and a guest waiver for invited guests; their text is still to come | Owner, attorney for a waiver | "At events" in Terms "Events" |
 | `governingLaw` (law and venue) | Owner + attorney | Terms "Governing law and disputes" (with `disputes`) |
 | `conductRules` (what isn't tolerated) | Owner | Code of conduct "What isn't tolerated" |
 | `reportHandlers` (who receives reports; who handles one about them) | Owner | Code of conduct "Reporting something" |

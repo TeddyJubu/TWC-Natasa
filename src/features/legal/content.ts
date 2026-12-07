@@ -247,7 +247,11 @@ export function buildTerms(facts: LegalFacts): LegalDoc {
       ] },
       need(facts, ["memberGeography"], (f) => [{ h3: "Who can join" }, ...words(f.memberGeography)]),
       need(facts, ["minimumAge"], (f) => [{ p: "You must be " + f.minimumAge + " or over to apply." }]),
-      need(facts, ["feeAndRefunds"], (f) => [{ h3: "Cost" }, ...words(f.feeAndRefunds)]),
+      need(facts, ["feeAndRefunds"], (f) => [
+        { h3: "Cost" },
+        { p: ["The prices are the ones shown on the ", link("/membership", "membership page"), " when you join."] },
+        ...words(f.feeAndRefunds),
+      ]),
       need(facts, ["headshotCost"], (f) => [{ h3: "Directory headshots" }, ...words(f.headshotCost)]),
     ]),
     always({ id: "account", toc: "Your account", title: "Your account" }, [

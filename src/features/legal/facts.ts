@@ -96,9 +96,24 @@ export const FACTS: LegalFacts = {
   internalAccess: null,
   otherSharing: null,
   photoPolicy: null,
-  feeAndRefunds: null,
-  headshotCost: null,
-  membershipEnding: null,
+  // From Nataša's membership document, 2026-12-07 (§5; captain-cap-jack handoffs/natasa-specs/membership-tiers-pricing.txt),
+  // still subject to the attorney. No price is typed here: the prices aren't final ($25/$45 or $20/$40), so the Terms point at /membership.
+  feeAndRefunds: [
+    "Guest is free. Member, Business and Nonprofit are paid plans. Paid membership starts on 1 January 2027.",
+    "The Member monthly plan has a 3-month minimum. After that, a monthly plan can be cancelled at any time, effective at the end of the paid month, with no partial refunds.",
+    "A yearly plan is refunded in full if you ask within 14 days and haven’t attended an included event.",
+    "Every plan renews automatically. We email you a reminder 14 days before each yearly renewal.",
+    "If your membership is ended for breaking the code of conduct, there is no refund.",
+  ],
+  // From Nataša's membership document, 2026-12-07 (§2), still subject to the attorney.
+  headshotCost: "A directory headshot session costs $20. Business membership includes one headshot refresh a year.",
+  // From Nataša's membership document, 2026-12-07 (§5; captain-cap-jack handoffs/natasa-specs/membership-tiers-pricing.txt),
+  // still subject to the attorney.
+  membershipEnding: [
+    "You can cancel in your account settings or by emailing the club.",
+    "When you leave, your profile, posts and photos are removed within 30 days.",
+    "If you cancel and come back later, you pay the standard price.",
+  ],
   postsOwnership: null,
   eventRules: null,
   governingLaw: null,
