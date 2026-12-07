@@ -58,6 +58,15 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "market.item-removed": return `took down ${whose(d.member)} market listing${typeof d.kind === "string" && MARKET[d.kind] ? ` (${MARKET[d.kind]})` : ""}`;
     case "article.removed": return `removed an article by ${person(d.author)}`;
     case "article.limit-lifted": return `lifted ${whose(subject)} article limit for ${String(d.month)}`;
+    case "event.created": return "created an event";
+    case "event.updated": return `edited an event${typeof d.fields === "string" && d.fields ? ` (fields: ${d.fields.split(",").join(", ")})` : ""}`;
+    case "event.published": return "made an event public";
+    case "event.link_only": return "made an event visible only by link";
+    case "event.members_only": return "made an event members-only";
+    case "event.drafted": return "moved an event back to draft";
+    case "event.access_changed": return "changed who an event is for";
+    case "event.cancelled": return `cancelled an event (emailed ${num(d.emailed)})`;
+    case "event.rsvp_set": return "set an RSVP on an event";
     case "review.handled": return `marked ${whose(d.member)} review handled`;
     case "guestbook.remove": return `removed a guestbook note from ${person(d.writer)} to ${person(d.owner)}`;
     case "weekly.question.set": return `${d.changed ? "changed" : "set"} the weekly question for the week of ${row.subject_id}`;

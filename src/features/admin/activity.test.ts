@@ -87,5 +87,15 @@ describe("Activity's sentences", () => {
     expect(say("market.item-removed", { member: "u1", kind: "swap" }, ["market_item", "4"])).toBe("took down Rosa Diaz’s market listing (to swap)");
     expect(say("article.removed", { author: "gone", status: "published" }, ["article", "a1"])).toBe(`removed an article by ${REMOVED_ACCOUNT}`);
     expect(say("article.limit-lifted", { month: "2026-12" })).toBe("lifted Rosa Diaz’s article limit for 2026-12");
+    const ev = (kind: string, detail: Record<string, unknown> = {}) => say(kind, { calendar: "Main", ...detail }, ["event", "uid1"]);
+    expect(ev("event.created", { fields: "title,start" })).toBe("created an event");
+    expect(ev("event.updated", { fields: "title,location" })).toBe("edited an event (fields: title, location)");
+    expect(ev("event.published")).toBe("made an event public");
+    expect(ev("event.link_only")).toBe("made an event visible only by link");
+    expect(ev("event.members_only")).toBe("made an event members-only");
+    expect(ev("event.drafted")).toBe("moved an event back to draft");
+    expect(ev("event.access_changed", { fields: "access" })).toBe("changed who an event is for");
+    expect(ev("event.cancelled", { emailed: 4, note: true })).toBe("cancelled an event (emailed 4)");
+    expect(ev("event.rsvp_set", { status: "yes" })).toBe("set an RSVP on an event");
   });
 });
