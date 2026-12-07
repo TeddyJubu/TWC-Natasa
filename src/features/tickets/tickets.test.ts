@@ -186,7 +186,13 @@ describe("Get tickets", () => {
         method: "POST", body, headers: { "content-type": "application/json", "content-length": String(body.length), "cf-connecting-ip": ip },
       }), uid);
     };
-    for (let i = 0; i < HOLDS_PER_EVENT; i++) expect((await post("203.0.113.7", `v${i}@x.test`)).status).toBe(200);
+    const signedIn = (ip: string) => checkoutRequest(db, rosa, new Request("https://club.test/api/tickets/panel/checkout", {
+      method: "POST", body: "{}", headers: { "content-type": "application/json", "content-length": "2", "cf-connecting-ip": ip },
+    }), "panel");
+    expect((await signedIn("203.0.113.7")).status).toBe(200);
+    // Her own page, given back again, holds no new seat and counts nothing.
+    for (let i = 0; i < 4; i++) expect((await signedIn("203.0.113.7")).status).toBe(200);
+    for (let i = 1; i < HOLDS_PER_EVENT; i++) expect((await post("203.0.113.7", `v${i}@x.test`)).status).toBe(200);
     const refused = await post("203.0.113.7", "another@x.test");
     expect(refused.status).toBe(429);
     expect(tickets()).toHaveLength(HOLDS_PER_EVENT);
