@@ -233,9 +233,8 @@ describe("/members/:slug page", () => {
     side.badges = { [lexProfile.card.key]: ["founding", "connector", "storyteller", "star_of_the_month"], "catalogue-41": [] };
     fake.results = [[]];
     show(page({ neighbors: [neighbor] }));
-    await settled("badges");
     const cover = screen.getByRole("heading", { level: 1 }).closest("section")!;
-    expect(within(cover).getByRole("list", { name: "Badges" }).textContent).toBe("Founding MemberConnectorStoryteller");
+    expect((await within(cover).findByRole("list", { name: "Badges" })).textContent).toBe("Founding MemberConnectorStoryteller");
     expect(within(screen.getByRole("article", { name: "Lena Cho" })).queryByRole("list", { name: "Badges" })).toBeNull();
   });
 
