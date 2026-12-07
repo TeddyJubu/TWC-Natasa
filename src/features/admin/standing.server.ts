@@ -16,6 +16,10 @@ export type TierSource = "admin" | "payment";
 /** What is stored about her standing, read for her Details: nothing here is worked out or assumed. */
 export type BillingStanding = {
   tierSource: TierSource; cohort: Cohort | null; nonprofitVerifiedAt: string | null;
+  /** Her address is confirmed: nothing here can be set before (the 30-day purge may remove the account). */
+  confirmed: boolean;
+  /** A sync of her subscription from Stripe is queued or running, so her tier may still change. */
+  syncPending: boolean;
   /** When her account was made, and her first application sent, when either was before REGISTERED_BY. */
   registeredBy2026: { account: string | null; application: string | null };
 };
@@ -26,7 +30,7 @@ const CUTOFF = new Date(REGISTERED_BY).toISOString();
 
 type Row = {
   id: string; tier: string; tier_source: TierSource; founding_cohort: Cohort | null; nonprofit_verified_at: string | null;
-  account_at: string | null; applied_at: string | null; verified: number | null;
+  account_at: string | null; applied_at: string | null; verified: number | null; sync_pending: number;
 };
 /**
  * Her account's creation and her first application, each only when before the cutoff. An application is hers when it
@@ -35,6 +39,7 @@ type Row = {
  */
 const ROWS = `select p.id, p.full_name, p.business, p.status, p.tier, p.tier_source, p.founding_cohort, p.nonprofit_verified_at,
     u.email, u.emailVerified as verified,
+    exists (select 1 from billing_jobs j where j.user_id = p.id and j.kind = 'sync_subscription' and j.status in ('queued', 'running')) as sync_pending,
     case when u.createdAt < :cutoff then u.createdAt end as account_at,
     (select min(a.created_at) from applications a where a.created_at < :cutoff and (a.user_id = p.id or (
       a.user_id is null and u.emailVerified = 1 and lower(a.email) = lower(u.email)
@@ -43,6 +48,7 @@ const ROWS = `select p.id, p.full_name, p.business, p.status, p.tier, p.tier_sou
 
 const standing = (r: Row): BillingStanding => ({
   tierSource: r.tier_source, cohort: r.founding_cohort, nonprofitVerifiedAt: r.nonprofit_verified_at,
+  confirmed: r.verified === 1, syncPending: r.sync_pending === 1,
   registeredBy2026: { account: r.account_at, application: r.applied_at },
 });
 
@@ -53,10 +59,13 @@ export function adminStandings({ db, actor }: Ctx): Record<string, BillingStandi
   return Object.fromEntries(rows.map((r) => [r.id, standing(r)]));
 }
 
-/** The registered-by-2026 list (design, "$100 first year"): approved members with an account or an application from before the cutoff. */
+/**
+ * The registered-by-2026 list (design, "$100 first year"): approved members with a confirmed account and an account or
+ * an application from before the cutoff (an unconfirmed one can't be given a cohort yet).
+ */
 export function adminRegistered2026({ db, actor }: Ctx): Registered2026[] {
   requireAdmin(db, actor);
-  const rows = db.prepare(`select * from (${ROWS}) where status = 'approved' and (account_at is not null or applied_at is not null) order by full_name`)
+  const rows = db.prepare(`select * from (${ROWS}) where status = 'approved' and verified = 1 and (account_at is not null or applied_at is not null) order by full_name`)
     .all({ cutoff: CUTOFF }) as (Row & { full_name: string; email: string | null; business: string })[];
   return rows.map((r) => ({ id: r.id, name: r.full_name, email: r.email, business: r.business, cohort: r.founding_cohort, account: r.account_at, application: r.applied_at }));
 }

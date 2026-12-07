@@ -617,7 +617,7 @@ describe("/admin", () => {
 
     it("a member's Details show her billing standing as stored, and each change is one call the server checks (B7, SYE-63)", async () => {
       const standing = (over: Record<string, unknown> = {}) => ({
-        tierSource: "admin", cohort: null, nonprofitVerifiedAt: null, registeredBy2026: { account: "2026-06-01T12:00:00.000Z", application: null }, ...over,
+        tierSource: "admin", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, registeredBy2026: { account: "2026-06-01T12:00:00.000Z", application: null }, ...over,
       });
       renderAdmin({ standings: { u1: standing() }, "registered-2026": [{ id: "u1", name: "Rosa Diaz", cohort: null, account: "2026-06-01T12:00:00.000Z", application: null }] });
       const details = within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!;
@@ -639,6 +639,11 @@ describe("/admin", () => {
         chooseValue(within(b).getByLabelText("Founding cohort for Rosa Diaz"), "nb50");
         fireEvent.click(within(b).getByRole("button", { name: "Save cohort" }));
       }, ["setFoundingCohortFn", { id: "u1", cohort: "nb50" }]);
+      cleanup();
+      renderAdmin({ standings: { u1: standing({ confirmed: false }) } });
+      const unconfirmed = within(card("All members")).getByRole("region", { name: "Billing standing for Rosa Diaz" });
+      expect(unconfirmed.textContent).toContain("isn’t confirmed yet");
+      expect(within(unconfirmed).queryAllByRole("button")).toEqual([]);
       await run(() => {
         const list = card("Registered by 31 December 2026");
         expect(within(list).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.textContent).toContain("Account made");

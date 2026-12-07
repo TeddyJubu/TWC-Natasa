@@ -988,10 +988,17 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
   if (!s) return standings.isError ? <InlineError message="We couldn’t load her billing standing right now." onRetry={() => void standings.refetch()} /> : null;
   const picked = cohort ?? s.cohort ?? "";
   const change = (c: StandingChange) => { save.reset(); save.mutate(c, { onSuccess: () => setCohort(null) }); };
+  if (!s.confirmed) {
+    return (
+      <section aria-label={`Billing standing for ${name}`} className="border-t border-app-rule px-3.5 py-3.5">
+        <p className={meta}>Her account isn’t confirmed yet, so her tier source, cohort and nonprofit status can’t be set.</p>
+      </section>
+    );
+  }
   return (
     <section aria-label={`Billing standing for ${name}`} className="flex flex-col gap-3 border-t border-app-rule px-3.5 py-3.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <p>Tier set by: <b>{s.tierSource === "admin" ? "an admin" : "her payment"}</b></p>
+        <p>Tier set by: <b>{s.tierSource === "admin" ? "an admin" : "her payment"}</b>{s.syncPending && " · a sync from Stripe is queued; her tier changes when it lands"}</p>
         <button type="button" className={secondaryButton} disabled={save.isPending}
           onClick={() => {
             if (s.tierSource === "payment") return change({ id, source: "admin" });

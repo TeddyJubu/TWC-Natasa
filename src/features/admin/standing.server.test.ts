@@ -77,6 +77,9 @@ describe("billing standing (B7, admin parts)", () => {
     refused(() => setFoundingCohort(as(ADMIN), { id: pia, cohort: "registered_2026" }), 409);
     refused(() => setNonprofitVerified(as(ADMIN), { id: pia, verified: true }), 409);
     refused(() => setTierSource(as(ADMIN), { id: pia, source: "payment" }), 409);
+    expect(db.prepare("select tier_source, founding_cohort, nonprofit_verified_at, tier from profiles where id = ?").get(pia))
+      .toEqual({ tier_source: "admin", founding_cohort: null, nonprofit_verified_at: null, tier: "member" });
+    expect(adminStandings(as(ADMIN))[pia]).toMatchObject({ confirmed: false });
     expect(audit()).toEqual([]);
   });
 
@@ -120,6 +123,7 @@ describe("billing standing (B7, admin parts)", () => {
     setTierSource(as(ADMIN), { id: ROSA, source: "payment" });
     expect(db.prepare("select tier from profiles where id = ?").get(ROSA)).toEqual({ tier: "business" });
     expect(db.prepare("select kind, user_id, payload from billing_jobs").all()).toEqual([{ kind: "sync_subscription", user_id: ROSA, payload: JSON.stringify({ subscription: "sub_1" }) }]);
+    expect(adminStandings(as(ADMIN))[ROSA]).toMatchObject({ tierSource: "payment", syncPending: true });
   });
 
   it("hands her tier back to payment and takes it again, logged both ways", () => {
