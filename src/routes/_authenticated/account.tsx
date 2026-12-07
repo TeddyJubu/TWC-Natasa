@@ -23,6 +23,7 @@ import { YoureIn } from "@/features/account/YoureIn";
 import { LexiconSection } from "@/features/account/LexiconSection";
 import { GuestbookSection } from "@/features/guestbook/GuestbookSection";
 import { WeeklySection } from "@/features/weekly/WeeklyQuestion";
+import { MarketSection } from "@/features/market/MarketSection";
 import { Locked } from "@/features/account/shared";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { PROFILE_FORM, changedFields, errorMessage, fieldId, type CardKey, type ProfileEditor } from "@/features/account/helpers";
@@ -156,7 +157,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
     });
   }
 
-  // "View directory card" (and the save bar's Preview, which shows unsaved edits too) opens her member pass.
+  // "View directory card" (and the save bar's Preview, which shows unsaved edits too) opens her Lexicon card.
   const preview = () => setPassOpen(true);
 
   // A declined account: the head (its honest message and the Contact link) and Account settings, nothing to fill in
@@ -193,6 +194,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <MembershipCard profile={profile} applied={applied} />
         <LexiconSection userId={userId} profile={profile} avatar={avatar} no={6} />
         <WeeklySection locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />
+        <MarketSection userId={userId} locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />
         <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
         <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
         <Letter id="calendar-feed" no={9} title="Members’ calendar" subtitle="Our events in your own calendar app">
@@ -208,7 +210,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         />
       </div>
       <MemberDialog member={openMember} onClose={() => setOpenMember(null)} />
-      <PassDialog open={passOpen} onClose={() => setPassOpen(false)} userId={userId} facts={{ ...card, approved, avatar }} />
+      <PassDialog open={passOpen} onClose={() => setPassOpen(false)} facts={{ ...card, approved, avatar }} />
     </main>
   );
 }

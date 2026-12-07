@@ -28,6 +28,7 @@ import { useRemoveImportedMember, useSetStanding, type StandingChange } from "./
 import { adminRegistered2026Query, adminStandingsQuery, type BillingStanding } from "./queries";
 import { COHORTS, type Cohort } from "@/features/billing/plans";
 import { useSetMemberTier } from "@/features/lexicon/queries";
+import { ArticleLimitLift } from "@/features/articles/ArticleLimitLift";
 import { TIERS, type Tier } from "@/features/lexicon/prompts";
 import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
@@ -632,7 +633,7 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
       headingId={`application-${app.id}`} title={app.full_name} status={app.closed_as ? CLOSED_AS_DUPLICATE : app.status}
       details={<>
         <p className={cn(meta, "break-words")}>{app.email} · {app.neighborhood || "No neighborhood given"} · Submitted {formatDate(app.created_at)}</p>
-        <p className={meta}>{applicationOrigin(app.answers)} · {planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given"} · {app.user_id ? "Linked to an account" : "No account yet"}</p>
+        <p className={meta}>{applicationOrigin(app.answers)} · {planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given"} · {app.user_id ? "Linked to an account" : "No account yet"}{app.card && ` · ${app.card === "saved" ? "Card saved" : "No card"}`}</p>
       </>}
     >
       {app.duplicate && (
@@ -930,6 +931,7 @@ function MemberDetails({ member, name, app, actions, reviews }: {
       </form>
       <MemberTier member={member} name={name} />
       <MemberStanding id={member.id} name={name} />
+      {!member.admin && member.status === "approved" && <ArticleLimitLift memberId={member.id} name={name} className="border-t border-app-rule px-3.5 py-3.5" />}
       <div className="border-t border-app-rule px-3.5 py-3.5">
         <LoggedActions subject={{ memberId: member.id }} name={name} actions={actions} />
       </div>

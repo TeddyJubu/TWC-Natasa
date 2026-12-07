@@ -9,6 +9,7 @@ import { demoMembers } from "@/showcase/demo-members";
 import type { Profile } from "@/features/members/queries";
 import { NEIGHBORHOOD_SEED } from "@/features/neighborhoods/queries";
 import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
+import { PassDialog } from "@/features/account/MemberPass";
 import { restoreTz, setTz } from "@/test/tz";
 import { fake } from "@/test/fake-fns";
 
@@ -23,6 +24,7 @@ vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/calendar-feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/weekly/fns", () => ({ weeklyQuestionFn: async () => null, answerWeeklyFn: async () => null, profileWeeklyFn: async () => [], adminWeeksFn: async () => null, setWeeklyQuestionFn: async () => null, removeWeeklyQuestionFn: async () => null, removeWeeklyAnswerFn: async () => null }));
+vi.mock("@/features/market/fns", () => ({ ownMarketFn: async () => ({ items: [], visibility: "members", limit: 6, offers: false }), marketTabFn: async () => null, saveMarketItemFn: async () => null, deleteMarketItemFn: async () => null, setMarketVisibilityFn: async () => null, removeMarketItemFn: async () => null }));
 // The Lexicon card loads on its own, outside the queue the other cards' calls share (its own test: lexicon-draft.test.ts).
 vi.mock("@/features/lexicon/fns", () => {
   const own = {
@@ -30,7 +32,14 @@ vi.mock("@/features/lexicon/fns", () => {
     cardPrompts: [], currently: "", tier: "member", founding: false, ambassador: false,
     star: { points: { cover: false, story: false, business: false, favorites: false, looking: false }, lit: 0, full: false },
   };
-  return { ownLexiconFn: async () => own, saveLexiconFn: async () => own, lexiconDirectoryFn: async () => [], lexiconProfileFn: async () => null, meTooFn: async () => [], setMemberTierFn: async () => null };
+  // Her own page's card, as the server gives it to "View directory card" (fictional).
+  const card = {
+    key: "catalogue-27", catalogueNumber: 27, slug: "rosa-diaz-27", name: "Rosa Diaz", role: "Founder", business: "Diaz Bakery", neighborhood: "Astoria",
+    constellation: "wq", tier: "member", founding: false, ambassador: false, starFull: false,
+    back: { answers: [{ prompt: "spot", tab: "favorites", label: "Your favorite neighborhood spot", text: "Kinship Coffee", value: { kind: "name", name: "Kinship Coffee" } }] },
+  };
+  const page = { card, own: true, star: own.star, tabs: [], youBoth: null, neighbors: [] };
+  return { ownLexiconFn: async () => own, saveLexiconFn: async () => own, lexiconDirectoryFn: async () => [], lexiconProfileFn: async () => page, meTooFn: async () => [], setMemberTierFn: async () => null };
 });
 // The Guestbook card loads on its own too (its rules: src/features/guestbook/guestbook.test.ts and policy.test.ts).
 vi.mock("@/features/guestbook/fns", () => {
@@ -239,28 +248,29 @@ describe("/account", () => {
     const stat = (label: string) => within(cover).getByText(label).nextElementSibling?.textContent;
     expect([stat("Member"), stat("Joined")]).toEqual(["No. 27", "Jan 2026"]);
     fireEvent.click(within(cover).getByRole("button", { name: "View directory card" }));
+    // Her own Lexicon card, the one members see in the directory: her star number on its tab, her answers on its back.
     const pass = screen.getByRole("dialog", { name: "Rosa Diaz" });
-    expect(within(pass).getByText("No. 27")).toBeTruthy();
+    const own = await within(pass).findByRole("article", { name: "Rosa Diaz" });
+    expect(own.querySelector(".lex-tab")!.textContent).toContain("Star #27");
+    expect(within(own).getByText("Kinship Coffee")).toBeTruthy();
+    expect(within(pass).queryByRole("radio")).toBeNull();
     const membership = screen.getByRole("region", { name: "Membership" });
     expect(within(membership).getByText("Verified")).toBeTruthy();
     expect(within(membership).getByText("No. 27")).toBeTruthy();
-    // A swatch saves her pass colour on the spot.
-    fireEvent.click(within(pass).getByRole("radio", { name: "Rose" }));
-    await waitFor(() => expect(fake.calls).toContainEqual(["saveProfileFn", { card_color: "rose" }]));
   });
 
   describe("before approval", () => {
     const locked = () => screen.getAllByText("Unlocks once you’re welcomed in");
     const joinLinks = () => screen.queryAllByRole("link", { name: /start your application/i });
 
-    it("gatherings, headshot, the members' calendar, introductions, this week's question and the Guestbook show the locked panel, pointing at /join when she hasn't applied", () => {
+    it("gatherings, headshot, the members' calendar, introductions, this week's question, the Guestbook and her market show the locked panel, pointing at /join when she hasn't applied", () => {
       renderAccount({ status: "pending", catalogue_number: null });
-      expect(locked()).toHaveLength(6);
-      for (const id of ["weekly", "events", "headshot", "calendar-feed", "introductions", "guestbook"]) {
+      expect(locked()).toHaveLength(7);
+      for (const id of ["weekly", "events", "headshot", "calendar-feed", "introductions", "guestbook", "market"]) {
         expect(within(document.getElementById(id)!).getByText("Unlocks once you’re welcomed in")).toBeTruthy();
       }
       expect(screen.queryByRole("button", { name: /subscribe to the members’ calendar/i })).toBeNull();
-      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join", "/join", "/join"]);
+      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join", "/join", "/join", "/join"]);
       expect(screen.queryByRole("button", { name: /request my session/i })).toBeNull();
     });
 
@@ -268,7 +278,7 @@ describe("/account", () => {
       const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
       await act(async () => { queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })); });
       await waitFor(() => expect(joinLinks()).toHaveLength(0));
-      expect(locked()).toHaveLength(6);
+      expect(locked()).toHaveLength(7);
     });
   });
 
@@ -550,15 +560,42 @@ describe("/account", () => {
       expect(screen.getByRole("heading", { level: 1, name: "Rosa M. Diaz" })).toBeTruthy();
     });
 
-    it("Preview card opens her member pass with her unsaved values", () => {
+    it("Preview card opens her Lexicon card with her unsaved values", async () => {
       renderAccount();
       editDirectoryCard();
       fireEvent.change(screen.getByLabelText(/^full name/i), { target: { value: "Rosa M. Diaz" } });
       fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Head Baker" } });
       fireEvent.click(button(/preview card/i));
       const dialog = screen.getByRole("dialog", { name: "Rosa M. Diaz" });
-      expect(within(dialog).getByText("Head Baker, Diaz Bakery")).toBeTruthy();
+      const own = await within(dialog).findByRole("article", { name: "Rosa M. Diaz" });
+      expect(within(own).getByText("Head Baker · Diaz Bakery")).toBeTruthy();
       expect(fake.calls).toEqual([]);
+    });
+  });
+
+  describe("card preview of unsaved edits", () => {
+    const facts = { full_name: "", role_title: "Founder", business: "Diaz Bakery", neighborhood: "Astoria", catalogue_number: 27, approved: true };
+    it("a cleared name shows the card's \"Your name\", never the saved one", async () => {
+      renderWithQueries(<PassDialog open onClose={() => {}} facts={facts} />);
+      const own = await screen.findByRole("article", { name: "Your name" });
+      expect(own.textContent).not.toContain("Rosa Diaz");
+    });
+    it("her portrait's alt text follows the draft name", async () => {
+      renderWithQueries(<PassDialog open onClose={() => {}} facts={{ ...facts, full_name: "Rosa M. Diaz", avatar: "/media/avatars/u1.webp" }} />);
+      const own = await screen.findByRole("article", { name: "Rosa M. Diaz" });
+      expect(within(own).getAllByAltText("Rosa M. Diaz’s portrait").length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("card preview before approval", () => {
+    it("says her card is drawn once she's welcomed in, instead of waiting on a card she doesn't have yet", () => {
+      renderAccount({ status: "pending", catalogue_number: null });
+      editDirectoryCard();
+      fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Head Baker" } });
+      fireEvent.click(button(/preview card/i));
+      const dialog = screen.getByRole("dialog", { name: "Your directory card" });
+      expect(within(dialog).getByText(/drawn once you’re welcomed in/)).toBeTruthy();
+      expect(within(dialog).queryByText(/Loading/)).toBeNull();
     });
   });
 
