@@ -87,6 +87,15 @@ describe("an introduction", () => {
       .toEqual([{ kind: "introduction", introducer_id: CORA, member_a_id: ANA, member_b_id: BEA }]);
     expect(referralCount(as(CORA), CORA)).toBe(1);
   });
+  it("leaves the profile links out of the email to a Guest-tier member, who can't open them", () => {
+    run("update profiles set tier = 'guest' where id = ?", BEA);
+    introduce(as(CORA), { a: num(ANA), b: num(BEA) });
+    const [toAna, toBea] = mails();
+    expect(toAna!.body).toContain(`/members/bea-gomez-${num(BEA)}`);
+    expect(toBea!.body).not.toContain("/members/");
+    expect(toBea!.body).not.toContain("each other's profile");
+    expect(toBea!.body).toContain("Hi Ana and Bea,");
+  });
   it("is not repeated for the same two within the pair window, in either order or by anyone", () => {
     introduce(as(CORA), { a: num(ANA), b: num(BEA) });
     throws(() => introduce(as(CORA), { a: num(BEA), b: num(ANA) }), /recently/);
