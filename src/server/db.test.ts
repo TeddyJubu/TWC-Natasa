@@ -93,6 +93,17 @@ describe("database", () => {
       legacy("a", "ticketed", member, guest);
       expect(row("a").sell_online, `${member} ${guest}`).toBe(guest === null ? 1 : 0);
     }
+    // An amount as the editor reads one, with or without its dollar sign, keeps online sales.
+    for (const [member, cents] of [["60", 6000], ["60.00", 6000], ["$ 12.50", 1250], [" 7.05 ", 705], ["1000", 100000]] as const) {
+      db.exec("update event_settings set member_price = '$30', member_cents = 3000, guest_price = '$45', guest_cents = 4500, pay_at_door = 0, sell_online = 1 where event_uid = 'a'");
+      legacy("a", "ticketed", member, "$45");
+      expect(row("a"), member).toEqual({ member_cents: cents, guest_cents: 4500, sell_online: 1 });
+    }
+    for (const member of ["10000", "60.5", "6.0.0", "60.000", "."]) {
+      db.exec("update event_settings set member_price = '$30', member_cents = 3000, guest_price = '$45', guest_cents = 4500, pay_at_door = 0, sell_online = 1 where event_uid = 'a'");
+      legacy("a", "ticketed", member, "$45");
+      expect(row("a"), member).toEqual({ member_cents: null, guest_cents: 4500, sell_online: 0 });
+    }
     legacy("a", "ticketed", "$60", "$45, Zelle");
     expect(row("a")).toEqual({ member_cents: 6000, guest_cents: null, sell_online: 0 });
     legacy("a", "ticketed", "Free for members", null, 0);

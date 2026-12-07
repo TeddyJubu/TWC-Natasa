@@ -6,7 +6,7 @@
 -- access, the labels and pay_at_door and knows nothing of these columns. So the rules that tie them to those columns are
 -- not CHECKs, which would refuse that release's edits, but triggers: a new row is refused when it breaks them, and an
 -- update brings the row back to them (cents and online sales go when the event stops being ticketed, paid at the door
--- turns online sales off, a label changed without its cents gets the cents its text says, none for other text, and online
+-- turns online sales off, a label changed without its cents gets the cents its text says (read as the editor reads an amount: 60, 60.00, $60, $ 12.50), none for other text, and online
 -- sales go off when a price is no longer an amount the site can charge: text, or under Stripe's $0.50).
 alter table event_settings add column member_cents integer check (member_cents is null or member_cents between 0 and 100000);
 alter table event_settings add column guest_cents integer check (guest_cents is null or guest_cents between 0 and 100000);
@@ -33,16 +33,18 @@ create trigger event_settings_amounts_update after update of access, member_pric
 begin
   update event_settings set
     member_cents = case when new.access is not 'ticketed' then null
-      when new.member_price is not old.member_price and new.member_cents is old.member_cents then case when new.member_price glob '$[0-9]*' and substr(new.member_price, 2) not glob '*[^0-9.]*'
-      and (instr(new.member_price, '.') = 0 or (instr(new.member_price, '.') = length(new.member_price) - 2 and substr(new.member_price, 2) not glob '*.*.*'))
-      and length(new.member_price) <= 8 and cast(substr(new.member_price, 2) as real) <= 1000
-    then cast(round(cast(substr(new.member_price, 2) as real) * 100) as integer) end
+      when new.member_price is not old.member_price and new.member_cents is old.member_cents then case when (case when substr(trim(new.member_price), 1, 1) = '$' then ltrim(substr(trim(new.member_price), 2)) else trim(new.member_price) end) <> '' and (case when substr(trim(new.member_price), 1, 1) = '$' then ltrim(substr(trim(new.member_price), 2)) else trim(new.member_price) end) not glob '*[^0-9.]*'
+      and ((instr((case when substr(trim(new.member_price), 1, 1) = '$' then ltrim(substr(trim(new.member_price), 2)) else trim(new.member_price) end), '.') = 0 and length((case when substr(trim(new.member_price), 1, 1) = '$' then ltrim(substr(trim(new.member_price), 2)) else trim(new.member_price) end)) <= 4)
+        or (instr((case when substr(trim(new.member_price), 1, 1) = '$' then ltrim(substr(trim(new.member_price), 2)) else trim(new.member_price) end), '.') between 2 and 5 and instr((case when substr(trim(new.member_price), 1, 1) = '$' then ltrim(substr(trim(new.member_price), 2)) else trim(new.member_price) end), '.') = length((case when substr(trim(new.member_price), 1, 1) = '$' then ltrim(substr(trim(new.member_price), 2)) else trim(new.member_price) end)) - 2 and substr((case when substr(trim(new.member_price), 1, 1) = '$' then ltrim(substr(trim(new.member_price), 2)) else trim(new.member_price) end), instr((case when substr(trim(new.member_price), 1, 1) = '$' then ltrim(substr(trim(new.member_price), 2)) else trim(new.member_price) end), '.') + 1) not glob '*.*'))
+      and cast((case when substr(trim(new.member_price), 1, 1) = '$' then ltrim(substr(trim(new.member_price), 2)) else trim(new.member_price) end) as real) <= 1000
+    then cast(round(cast((case when substr(trim(new.member_price), 1, 1) = '$' then ltrim(substr(trim(new.member_price), 2)) else trim(new.member_price) end) as real) * 100) as integer) end
       else new.member_cents end,
     guest_cents = case when new.access is not 'ticketed' then null
-      when new.guest_price is not old.guest_price and new.guest_cents is old.guest_cents then case when new.guest_price glob '$[0-9]*' and substr(new.guest_price, 2) not glob '*[^0-9.]*'
-      and (instr(new.guest_price, '.') = 0 or (instr(new.guest_price, '.') = length(new.guest_price) - 2 and substr(new.guest_price, 2) not glob '*.*.*'))
-      and length(new.guest_price) <= 8 and cast(substr(new.guest_price, 2) as real) <= 1000
-    then cast(round(cast(substr(new.guest_price, 2) as real) * 100) as integer) end
+      when new.guest_price is not old.guest_price and new.guest_cents is old.guest_cents then case when (case when substr(trim(new.guest_price), 1, 1) = '$' then ltrim(substr(trim(new.guest_price), 2)) else trim(new.guest_price) end) <> '' and (case when substr(trim(new.guest_price), 1, 1) = '$' then ltrim(substr(trim(new.guest_price), 2)) else trim(new.guest_price) end) not glob '*[^0-9.]*'
+      and ((instr((case when substr(trim(new.guest_price), 1, 1) = '$' then ltrim(substr(trim(new.guest_price), 2)) else trim(new.guest_price) end), '.') = 0 and length((case when substr(trim(new.guest_price), 1, 1) = '$' then ltrim(substr(trim(new.guest_price), 2)) else trim(new.guest_price) end)) <= 4)
+        or (instr((case when substr(trim(new.guest_price), 1, 1) = '$' then ltrim(substr(trim(new.guest_price), 2)) else trim(new.guest_price) end), '.') between 2 and 5 and instr((case when substr(trim(new.guest_price), 1, 1) = '$' then ltrim(substr(trim(new.guest_price), 2)) else trim(new.guest_price) end), '.') = length((case when substr(trim(new.guest_price), 1, 1) = '$' then ltrim(substr(trim(new.guest_price), 2)) else trim(new.guest_price) end)) - 2 and substr((case when substr(trim(new.guest_price), 1, 1) = '$' then ltrim(substr(trim(new.guest_price), 2)) else trim(new.guest_price) end), instr((case when substr(trim(new.guest_price), 1, 1) = '$' then ltrim(substr(trim(new.guest_price), 2)) else trim(new.guest_price) end), '.') + 1) not glob '*.*'))
+      and cast((case when substr(trim(new.guest_price), 1, 1) = '$' then ltrim(substr(trim(new.guest_price), 2)) else trim(new.guest_price) end) as real) <= 1000
+    then cast(round(cast((case when substr(trim(new.guest_price), 1, 1) = '$' then ltrim(substr(trim(new.guest_price), 2)) else trim(new.guest_price) end) as real) * 100) as integer) end
       else new.guest_cents end
   where event_uid = new.event_uid;
   update event_settings set sell_online = 0
