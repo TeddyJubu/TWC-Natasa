@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { EmptySeatCard, LexiconCard } from "./LexiconCard";
-import { LexiconProfile, meTooLine, youBothLine } from "./LexiconProfile";
+import { LexiconProfile } from "./LexiconProfile";
+import { meTooLine, youBothLine } from "./lexicon-text";
 import type { LexiconCard as Card } from "./lexicon-shape";
 import { lexAmbassador, lexBusiness, lexEmptyProfile, lexMember, lexMonth, lexNoPhoto, lexOwnProfile, lexProfile } from "@/showcase/lexicon-fixtures";
 

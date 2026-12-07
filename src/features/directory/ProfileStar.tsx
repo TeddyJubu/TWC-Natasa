@@ -2,7 +2,7 @@
 import type { ProfileStar as Star, StarPoint } from "./lexicon-shape";
 
 /** Clockwise from the top, as the spec lists them. */
-export const STAR_POINTS: { id: StarPoint; label: string }[] = [
+const STAR_POINTS: { id: StarPoint; label: string }[] = [
   { id: "cover", label: "Cover" },
   { id: "story", label: "My story" },
   { id: "business", label: "My business" },

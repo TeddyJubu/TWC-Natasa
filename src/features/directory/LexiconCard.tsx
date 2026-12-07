@@ -10,9 +10,8 @@ import { cn, initials } from "@/index";
 import { JoinButton } from "@/app/layout/twc";
 import { conName } from "./constellations";
 import type { ConId, LexiconCard as Card } from "./lexicon-shape";
+import { SAY_HI_HREF, stickersOf } from "./lexicon-text";
 
-/** The contact path members have today: a note to the team, who make the introduction (no direct messages yet). */
-export const SAY_HI_HREF = "/contact";
 
 export type CardVersion = "member" | "visitor";
 
@@ -31,11 +30,6 @@ export interface LexiconCardProps {
 const tiltOf = (n: number) => String(((n % 5) + 5) % 5);
 
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
-
-/** Washi stickers: only badges the data carries, Founding and Ambassador (admin-set; §7's other rules are phase 2). */
-export function stickersOf(card: Card): string[] {
-  return [card.founding && "Founding", card.ambassador && "Ambassador"].filter((s): s is string => !!s).slice(0, 3);
-}
 
 function Tab({ con, number, ambassador }: { con?: ConId; number: number; ambassador: boolean }) {
   return (

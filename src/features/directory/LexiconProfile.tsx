@@ -9,9 +9,10 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { safeHref } from "@/index";
 import { conName } from "./constellations";
-import { FullStar, Polaroid, SAY_HI_HREF, Stickers, stickersOf } from "./LexiconCard";
+import { FullStar, Polaroid, Stickers } from "./LexiconCard";
+import { meTooLine, SAY_HI_HREF, stickersOf, youBothLine } from "./lexicon-text";
 import { ProfileStar } from "./ProfileStar";
-import type { AnswerView, LexiconCard, LexiconProfile as Profile, MonthEvent, ProfileTab, PromptId, TabId, YouBoth } from "./lexicon-shape";
+import type { AnswerView, LexiconCard, LexiconProfile as Profile, MonthEvent, ProfileTab, PromptId, TabId } from "./lexicon-shape";
 
 export type { MonthEvent };
 
@@ -26,28 +27,6 @@ export interface LexiconProfileProps {
 }
 
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
-
-/** "You both grew up in Serbia, love Pilates and go to Café Grumpy". */
-export function youBothLine(items: YouBoth[]): string {
-  const parts = items.map((i) => i.text.trim()).filter(Boolean);
-  if (parts.length === 0) return "";
-  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
-  return `You both ${list}`;
-}
-
-const ME_TOO: Partial<Record<PromptId, [string, string]>> = {
-  book: ["loves this book", "love this book"],
-  screen: ["loves this one", "love this one"],
-  podcast: ["listens too", "listen too"],
-  song: ["has it on repeat", "have it on repeat"],
-  spot: ["loves this spot", "love this spot"],
-  dream_trip: ["dreams of it too", "dream of it too"],
-  motto: ["lives by it too", "live by it too"],
-};
-export function meTooLine(prompt: PromptId, count: number): string {
-  const [one, many] = ME_TOO[prompt] ?? ["shares it", "share it"];
-  return count === 1 ? `1 member ${one}` : `${count} members ${many}`;
-}
 
 const EMPTY_OWN: Record<TabId, string> = {
   story: "Your My story page is empty. Add 3 and light up a point of your star.",
