@@ -117,7 +117,16 @@ describe("/faq", () => {
 
   it("leaves out questions that have no settled answer", () => {
     show(Faq);
-    expect(main().textContent).not.toMatch(/How much does membership cost|Is the headshot session paid|guest/i);
+    expect(main().textContent).not.toMatch(/Is the headshot session paid|guest pass|bring a guest/i);
+  });
+
+  // The cost is settled by the client's Tiers spec (2026-12-07): the answer names no price (plans.ts holds them) and links /membership.
+  it("answers what membership costs without naming a price, linking the membership page", () => {
+    show(Faq);
+    const answer = screen.getByText(/Guest is free and needs no application/).closest("details, div, li")!;
+    expect(answer.textContent).toMatch(/starting 1 January 2027; nothing is charged before then, and women who join in 2026 get founding terms/);
+    expect(answer.textContent).not.toMatch(/\$\d/);
+    expect(within(answer as HTMLElement).getByRole("link", { name: "the membership page" }).getAttribute("href")).toBe("/membership");
   });
 
   it("links contact, and the closing panel to /contact and /join", () => {

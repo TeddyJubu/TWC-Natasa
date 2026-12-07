@@ -36,11 +36,15 @@ export function Icon({ name, className }: { name: IconName; className?: string }
 
 export const JOIN_HREF = "/join";
 export const JOIN_CLASS = "twc-btn";
-/** The one join call to action: the canvas's solid ink pill to plain `/join` (no `?area=`; the form asks), worded as the
- *  canvas words it at that spot ("Join", "Join North Brooklyn", "Become a member"…). `className` is for layout and size. */
-export function JoinButton({ className, style, onClick, children = "Join us" }: { className?: string; style?: React.CSSProperties; onClick?: () => void; children?: React.ReactNode }) {
+/** The one join call to action: the canvas's solid ink pill to `/join`, worded as the Tiers spec's sign-up table (§6)
+ *  words it at that spot. `area` and `plan` are the steps already chosen there (a constellation's own button, a pricing
+ *  column's), which the join flow then skips; without them the flow starts at choosing a constellation. `className` is
+ *  for layout and size. */
+export function JoinButton({ className, style, onClick, area, plan, children = "Join us" }: {
+  className?: string; style?: React.CSSProperties; onClick?: () => void; area?: string; plan?: "member" | "business"; children?: React.ReactNode;
+}) {
   return (
-    <Link to={JOIN_HREF} onClick={onClick} style={style} className={cn(JOIN_CLASS, className)}>
+    <Link to={JOIN_HREF} search={area || plan ? { ...(area && { area }), ...(plan && { plan }) } : undefined} onClick={onClick} style={style} className={cn(JOIN_CLASS, className)}>
       {children} <Icon name="arrow" className="twc-arrow" />
     </Link>
   );

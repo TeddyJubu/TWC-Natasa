@@ -7,7 +7,7 @@ import { getRouter } from "@/router";
 
 /** Good values for each key (any one a route takes), so a test can tell which keys a route's validateSearch knows. */
 const SAMPLES: Record<string, unknown[]> = {
-  mode: ["signup"], reset: ["done"], email: ["rosa@x.test"], area: ["queens"], error: ["TOKEN_EXPIRED"], t: ["token"], tab: ["past", "settings"],
+  mode: ["signup"], reset: ["done"], email: ["rosa@x.test"], area: ["queens"], plan: ["member"], error: ["TOKEN_EXPIRED"], t: ["token"], tab: ["past", "settings"],
   view: ["calendar"], category: ["Workshops"], month: ["2027-01"], q: ["yoga"], business: ["rosa-studio"], from: ["evt-1"], seat: ["s1"],
   confirmed: ["1"], moved: ["1"], next: ["/events/supper"],
 };

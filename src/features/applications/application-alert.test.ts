@@ -14,7 +14,7 @@ vi.mock("@/server/email", async (orig) => ({
   },
 }));
 
-import { adminApplications } from "@/features/admin/admin.server";
+import { adminApplications, adminCsv } from "@/features/admin/admin.server";
 import { runOutbox } from "@/server/outbox";
 import { submitApplicationRequest } from "./applications.server";
 import { sampleApplication } from "./fixtures";
@@ -284,5 +284,22 @@ describe("the five areas", () => {
 
   it("refuses an area that is not one of the five", async () => {
     expect((await post(sampleApplication("mars@x.test", { answers: { area: "Mars" } }))).status).toBe(400);
+  });
+});
+
+describe("the plan (Tiers spec §7 step 2)", () => {
+  it("stores the plan she chose, and the admin's list and CSV show it", async () => {
+    const body = sampleApplication("plan@x.test", { fullName: "Pia Plan", answers: { plan: "business" } });
+    expect((await post(body, "203.0.113.60")).status).toBe(204);
+    expect(adminApplications(as(ADMIN))[0]!.answers.plan).toBe("business");
+    const { csv } = adminCsv(as(ADMIN), { kind: "applications" });
+    const [head, row] = csv.trim().split("\r\n");
+    expect(head).toContain('"Business","Plan","Status"');
+    expect(row).toContain('"Business","pending"');
+  });
+
+  it("refuses a plan that takes no application (Guest) or none of the plans", async () => {
+    expect((await post(sampleApplication("guest@x.test", { answers: { plan: "guest" as never } }), "203.0.113.61")).status).toBe(400);
+    expect((await post(sampleApplication("np@x.test", { answers: { plan: "nonprofit" as never } }), "203.0.113.62")).status).toBe(400);
   });
 });
