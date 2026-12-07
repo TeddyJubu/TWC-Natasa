@@ -1,5 +1,5 @@
 -- migrate: foreign_keys off
--- (Numbered 0059, the number the Captain gave it: 0055 Bring a guest, 0056 and 0057 tickets and 0058 Business extras come first.)
+-- (Numbered 0060, the number the Captain gave it: 0057 and 0058 tickets and 0059 Business extras come first.)
 -- Articles and socials gets a visibility of its own, like the other Lexicon tabs (Lexicon spec §3: "She can set each
 -- tab to: everyone, all members, my constellation only, or hidden"; default Everyone, prompts.ts TABS). SQLite can't
 -- change a check constraint, so lexicon_tabs is rebuilt with 'articles' allowed; every row is kept as it was.

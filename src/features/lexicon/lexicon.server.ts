@@ -14,6 +14,7 @@ import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { tierHas } from "@/features/membership/plans";
 import { conOf } from "@/features/directory/people";
 import { matchKeys, type MatchKey } from "./normalise";
+import { syncLookingFor } from "@/features/feed/looking-for.server";
 import {
   CHOICES, LIMITS, PROMPTS, PROMPT_ORDER, STAR_POINTS, TABS, TAB_IDS, TIERS, VISIBILITIES, answerText, isPromptId,
   type AnswerValue, type AnswerView, type Choice, type ConId, type LexiconCard, type LexiconPatch, type LexiconProfile,
@@ -106,6 +107,24 @@ function load(db: DB, rows: Row[]): Map<string, Person> {
 }
 
 const listedRows = (db: DB) => db.prepare(`select * from profiles where ${LISTED} order by catalogue_number`).all() as Row[];
+
+/** A listed member as the Monday Highlights picker (SYE-84) reads her: her stored cover, her star and her answers in page order. */
+export type ListedLexicon = {
+  id: string; name: string; role: string; business: string; neighborhood: string; website: string; currently: string;
+  tier: Tier; catalogueNumber: number; memberSince: string | null; con?: ConId; star: ProfileStar;
+  answers: { label: string; text: string; visibility: Visibility }[];
+};
+
+/** Every listed member's Lexicon, for an admin's eyes only (the caller checks). */
+export function listedLexicons(db: DB): ListedLexicon[] {
+  const people = load(db, listedRows(db));
+  return [...people.values()].map((p) => ({
+    id: p.row.id, name: p.row.full_name, role: p.row.role_title, business: p.row.business, neighborhood: p.row.neighborhood ?? "",
+    website: p.row.website, currently: p.row.currently, tier: p.row.tier, catalogueNumber: p.row.catalogue_number!,
+    memberSince: p.row.member_since, con: p.con, star: starOf(p),
+    answers: PROMPT_ORDER.filter((id) => p.answers[id]).map((id) => ({ label: PROMPTS[id].label, text: answerText(p.answers[id]!), visibility: p.tabs[PROMPTS[id].tab] })),
+  }));
+}
 
 /** §6: five points, each lit by a part of her page. */
 export function starOf(p: Pick<Person, "row" | "answers">): ProfileStar {
@@ -432,7 +451,11 @@ export function saveLexicon({ db, actor }: Ctx, patch: unknown): OwnLexicon {
     if (!db.prepare("select 1 from profiles where id = ?").get(me.id)) throw new AccessError("We couldn’t find your profile.", 404);
     for (const [prompt, value] of answers) {
       if (prompt === "looking_for") {
-        db.prepare("update profiles set looking_for = ? where id = ?").run(value && value.kind === "line" ? value.text : "", me.id);
+        const next = value && value.kind === "line" ? value.text : "";
+        const before = (db.prepare("select looking_for from profiles where id = ?").get(me.id) as { looking_for: string }).looking_for;
+        db.prepare("update profiles set looking_for = ? where id = ?").run(next, me.id);
+        // Her feed post follows a set, changed or cleared answer; resaving the same words leaves it (or its removal) alone.
+        if (next.trim() !== before.trim()) syncLookingFor(db, me.id, next);
         continue;
       }
       db.prepare("delete from lexicon_answers where user_id = ? and prompt = ?").run(me.id, prompt);
