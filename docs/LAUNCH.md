@@ -265,3 +265,57 @@ included) and `results.json`: each step's result and time, the failed step and w
 output nor the file holds the PIN cookie or the password. **Undo:** what it changes it puts back, after a failure too;
 if a line says `UNDO FAILED`, put that thing back by hand on her `/account` (or just remove her, step 4). Nothing
 else is written: it answers no question, RSVPs to nothing and sends no form.
+
+## Before launch, and after a change to a busy page: the load check
+
+`scripts/load-check.ts` measures the built app under load on a copy of the demo community, locally. It never touches
+the live site: it builds nothing and calls nothing outside the machine it runs on. It starts the built server
+(`bun run build` first) on a fresh data folder with the stand-in Cal, seeds the same demo world as the end-to-end
+suite (100 members, 160 feed posts, 107 applications), and then does three things:
+- It records, in Chromium, the reads that `/directory`, `/feed`, `/account`, a member profile, `/events` and an event
+  page make for a signed-in member. Then it replays each page as views (the HTML plus those reads) at rising
+  concurrency, spread across `--members` accounts.
+- It sends the seven body-taking routes (RSVP, feed post, application, contact, guestbook note, Book a coffee, lead
+  form) at per-minute rates with every rate limit left on, each visitor from its own client IP, while `--background`
+  workers keep viewing pages.
+- It samples the server's RSS every second and searches the server's log for `SQLITE_BUSY`.
+
+```sh
+bun run build
+node --experimental-strip-types scripts/load-check.ts --out load-check-out
+# Linux, the VPS's share: pin the server to 4 CPUs and the generator to the rest
+taskset -c 4-9 node --experimental-strip-types scripts/load-check.ts --cpus 0-3 --out load-check-out
+```
+
+Options: `--levels 1,2,4,8,16,32,64` (concurrent viewers), `--seconds 15` per level, `--members 12`,
+`--background 8`, `--write-minutes 3`, `--rates rsvp=30,feedPost=10,application=6,contact=6,guestbookNote=10,bookCoffee=10,leadForm=6`
+(per minute), `--cal-ms 150` (how slowly the stand-in Cal answers an RSVP), `--give-up-ms 10000`, `--timeout-ms 15000`.
+Playwright's Chromium, or `CHROMIUM_PATH`.
+
+**Reading it:** one line per page and level gives views a second, p50 and p95 per view, how many failed (an error or a
+timeout), and how many "met a limit" (a 429, which counts apart from failures). After those comes one line per write
+route (ok, limited, failed), then memory at the start, the peak and the end, and the `SQLITE_BUSY` count.
+`load-check-out/` holds `load-check.json` (every number, plus the RSS samples by phase) and `server.log`.
+
+`/account` meets Better Auth's own per-IP limit on `/api/auth/list-accounts` when one address reloads it many times a
+second. That is the limit working, not something a member does. On macOS the listen backlog
+(`kern.ipc.somaxconn`, 128) resets connections once about 64 viewers each run a page's reads at once. Read
+`ECONNRESET` there as the Mac's limit, and measure that level on Linux.
+
+Measured 2026-12-07 on an M-series Mac (unpinned; the server is one Node process, so its JavaScript uses one core
+either way), 24 members, 8 s a level. p50 / p95 per view:
+
+| Page | ×1 | ×4 | ×16 | ×64 |
+|---|---|---|---|---|
+| `/directory` (5 reads) | 7 / 9 ms | 21 / 26 | 83 / 92 | 328 / 353, 30 of 1614 reset |
+| `/feed` (8) | 8 / 9 | 26 / 33 | 105 / 135 | 413 / 491, 13 of 1237 reset |
+| `/account` (18) | 13 / 15 | 45 / 57 | 180 / 205 | 557 / 2162, 46 of 761 reset |
+| a profile (9) | 13 / 15 | 41 / 50 | 157 / 183 | 644 / 701 |
+| `/events` (1) | 4 / 6 | 14 / 16 | 52 / 58 | 205 / 239 |
+| an event (3) | 5 / 6 | 17 / 19 | 63 / 71 | 251 / 289 |
+
+Throughput levels off from ×4 (about 190 views/s for `/directory` and 90 for `/account`), so latency after that
+grows with the queue. The writes at the default rates, beside 8 viewers, were all 2xx with none limited: RSVP 174 /
+192 ms (150 of it the stand-in Cal), feed post 11 / 40, application 7 / 15, contact 6 / 14, guestbook note 11 / 39,
+Book a coffee 12 / 39, lead form 17 / 39. RSS went from 168 MB to 890 MB and stayed flat through the writes.
+`SQLITE_BUSY` appeared 0 times, and the log had no error lines.
