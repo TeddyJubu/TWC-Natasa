@@ -617,3 +617,75 @@ describe("an event whose RSVPs are elsewhere", () => {
     expect(again).toHaveBeenCalledWith({ queryKey: ["cal"] });
   });
 });
+
+describe("who it's for, on the panel and the list (SYE-54)", () => {
+  const members = { ...event, title: "North Brooklyn Coffee Connection", access: { kind: "members" as const, memberPrice: null, guestPrice: null } };
+  const ticketed = { ...event, access: { kind: "ticketed" as const, memberPrice: "$30", guestPrice: "$45" } };
+  const guests = { ...event, access: { kind: "guests" as const, memberPrice: null, guestPrice: null } };
+
+  it("a members' event: its constellation, Join to attend for a visitor, and no guest form", () => {
+    const { unmount } = renderWithQueries(<RsvpPanel event={members} signedIn={false} />);
+    expect(screen.getByText("Included, North Brooklyn constellation")).toBeTruthy();
+    expect(screen.getByText("Members only")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Join to attend/ }).getAttribute("href")).toBe("/join");
+    expect(screen.queryByLabelText(/Your name/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Log in" })).toBeTruthy();
+    unmount();
+    // A member answers as herself, with no Join button.
+    const seeded = [["rsvps", "event", "evt1"], { status: "GOING", plusOnes: 0, waitlisted: false }] as [unknown[], unknown];
+    fake.results = Array.from({ length: 6 }, () => seeded[1]);
+    renderWithQueries(<RsvpPanel event={members} member />, [seeded]);
+    expect(screen.queryByRole("link", { name: /Join to attend/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Going" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("a members' event with an outside RSVP gives a visitor no link there, and a member keeps it", () => {
+    const partiful = { ...members, rsvp: { place: "partiful" as const, url: "https://partiful.com/e/abc", lumaId: null } };
+    const { unmount } = renderWithQueries(<RsvpPanel event={partiful} signedIn={false} />);
+    expect(screen.queryByText(/RSVPs for this event are on Partiful/)).toBeNull();
+    expect(screen.getByRole("link", { name: /Join to attend/ })).toBeTruthy();
+    unmount();
+    renderWithQueries(<RsvpPanel event={partiful} member />);
+    expect(screen.getByText(/RSVPs for this event are on Partiful/)).toBeTruthy();
+  });
+
+  it("a ticketed event: the prices as typed and Tickets open soon, with no button to a checkout that doesn't exist", () => {
+    renderWithQueries(<RsvpPanel event={ticketed} />);
+    expect(screen.getByText("Member price $30")).toBeTruthy();
+    expect(screen.getByText("Guest price $45")).toBeTruthy();
+    expect(screen.getByText("Tickets open soon.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /ticket/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /ticket/i })).toBeNull();
+    expect(screen.queryByLabelText(/Your name/)).toBeNull();
+  });
+
+  it("a ticketed event takes no answer from a member either, until tickets exist", () => {
+    renderWithQueries(<RsvpPanel event={ticketed} member />);
+    expect(screen.getByText("Tickets open soon.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Going" })).toBeNull();
+    expect(screen.queryByText(/Loading your RSVP/)).toBeNull();
+  });
+
+  it("a blank price is left out, never filled in", () => {
+    renderWithQueries(<RsvpPanel event={{ ...ticketed, access: { ...ticketed.access, guestPrice: null } }} />);
+    expect(screen.getByText("Member price $30")).toBeTruthy();
+    expect(screen.queryByText(/Guest price/)).toBeNull();
+  });
+
+  it("an event open to guests says so and keeps the guest RSVP; one that says nothing shows no such block", () => {
+    const { unmount } = renderWithQueries(<RsvpPanel event={guests} />);
+    expect(screen.getByText("Come as a guest")).toBeTruthy();
+    expect(screen.getByLabelText(/Your name/)).toBeTruthy();
+    unmount();
+    renderWithQueries(<RsvpPanel event={event} />);
+    expect(screen.queryByText("Who it’s for")).toBeNull();
+    expect(screen.getByLabelText(/Your name/)).toBeTruthy();
+  });
+
+  it("the list marks each one in a word", () => {
+    renderWithQueries(<EventList events={[{ ...members, uid: "a", slug: "a" }, { ...ticketed, uid: "b", slug: "b" }, { ...guests, uid: "c", slug: "c" }, { ...event, uid: "d", slug: "d" }]} />);
+    expect(screen.getByText("Included for members")).toBeTruthy();
+    expect(screen.getByText("Ticketed")).toBeTruthy();
+    expect(screen.getByText("Guests welcome")).toBeTruthy();
+  });
+});
