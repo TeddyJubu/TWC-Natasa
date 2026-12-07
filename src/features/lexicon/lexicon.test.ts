@@ -239,7 +239,9 @@ describe("tiers on the card and page (§8)", () => {
     expect(page.tabs).toEqual([]);
     expect(page.youBoth).toBeNull();
     expect(page.socials).toBeUndefined();
-    expect(lexiconProfile(as(ANA), slug(ANA))!.card.basic).toBe(true);
+    const own = lexiconProfile(as(ANA), slug(ANA))!;
+    expect(own.card.basic).toBe(true);
+    expect(own.tabs.map((t) => t.id)).toContain("favorites"); // her own page keeps what she has written, for her alone
     expect(lexiconDirectory(as(ADMIN)).find((c) => c.name === "Bea")!.basic).toBeUndefined();
   });
 });

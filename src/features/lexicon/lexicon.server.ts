@@ -125,9 +125,9 @@ export function starOf(p: Pick<Person, "row" | "answers">): ProfileStar {
 const view = (prompt: PromptId, value: AnswerValue): AnswerView =>
   ({ prompt, tab: PROMPTS[prompt].tab, label: PROMPTS[prompt].label, text: answerText(value), value });
 
-/** Her stored tier carries the full card and profile (§8); the Guest tier's is the basic card and the cover only. */
+/** Her stored tier carries the full card and profile (§8); the Guest tier's is the basic card and the cover only, to everyone but herself. */
 const full = (row: Pick<Row, "tier">) => tierHas(row.tier, "fullProfile");
-const sees = (reader: Reader | null, p: Person, tab: TabId) => full(p.row) && canSee(reader, { id: p.row.id, con: p.con }, p.tabs[tab]);
+const sees = (reader: Reader | null, p: Person, tab: TabId) => (full(p.row) || reader?.id === p.row.id) && canSee(reader, { id: p.row.id, con: p.con }, p.tabs[tab]);
 
 function cardPrompts(row: Row): PromptId[] {
   const list = parse(row.card_prompts);
@@ -299,7 +299,7 @@ export function lookingForReadable(c: Ctx, owners: { id: string; neighborhood: s
   // A Guest's page is the cover only (§8), so her Looking for line goes nowhere either.
   const fullIds = new Set((c.db.prepare(`select id, tier from profiles where id in (${ids.map(() => "?").join(", ")})`).all(...ids) as { id: string; tier: string }[])
     .filter((r) => tierHas(r.tier, "fullProfile")).map((r) => r.id));
-  return new Set(owners.filter((o) => fullIds.has(o.id) && canSee(reader, { id: o.id, con: conOfRow(o) }, set.get(o.id) ?? fallback)).map((o) => o.id));
+  return new Set(owners.filter((o) => (fullIds.has(o.id) || o.id === reader.id) && canSee(reader, { id: o.id, con: conOfRow(o) }, set.get(o.id) ?? fallback)).map((o) => o.id));
 }
 
 // ---------- Her own Lexicon ----------
