@@ -110,7 +110,7 @@ function MemberPage() {
               loadMeToo={(prompt) => meTooFn({ data: { slug: card.slug, prompt } })}
               thisWeek={thisWeek}
               badges={badgesOf(badges, card.key)}
-              extraTabs={[
+              extraTabs={card.basic ? [] : [
                 { id: "articles", label: "Articles and socials", body: <><ProfileSocials profile={profile} name={firstName} /><ArticlesTab slug={card.slug} name={firstName} own={profile.own} /></> },
                 ...(market ? [{ id: "market", label: "My market", body: <MarketTab slug={card.slug} heading="h3" /> }] : []),
                 ...(guestbook ? [{ id: "guestbook", label: "Guestbook", body: <GuestbookTab slug={card.slug} name={firstName} /> }] : []),

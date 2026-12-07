@@ -189,7 +189,7 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, e
           <span className="lex-both-k" aria-hidden>✦ In common</span>
           {both ? <p>{both}.</p> : (
             <>
-              <p>Find out what you share.</p>
+              <p>Find out what you share. Book a coffee.</p>
               <Link to={SAY_HI_HREF} className="twc-btn twc-btn--sm twc-btn--outline">Say hi<span className="sr-only"> to {card.name}</span></Link>
             </>
           )}

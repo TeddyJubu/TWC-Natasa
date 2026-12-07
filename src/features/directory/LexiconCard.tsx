@@ -13,6 +13,8 @@ import { conName } from "./constellations";
 import type { ConId, LexiconCard as Card } from "./lexicon-shape";
 import { SAY_HI_HREF, stickersOf } from "./lexicon-text";
 import { BadgeStickers } from "@/features/badges/BadgeStickers";
+import { PROMPTS } from "@/features/lexicon/prompts";
+import { tierHas } from "@/features/membership/plans";
 import type { BadgeId } from "@/features/badges/rules";
 
 
@@ -92,7 +94,10 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
   const backTurn = React.useRef<HTMLButtonElement>(null);
   const hoverTimer = React.useRef<number | undefined>(undefined);
   const H = headingLevel === 2 ? "h2" : "h3";
-  const business = card.tier === "business";
+  // The gold ribbon and the promotion line come with Business benefits, Nonprofit included (§2, Tiers §1).
+  const business = tierHas(card.tier, "goldRibbon");
+  // The Guest tier's basic card (§8): the front only, with no Currently line and nothing to turn over.
+  const basic = card.basic === true;
   const work = [card.role, card.business].filter(Boolean).join(" · ");
   const visitor = version === "visitor";
   const { answers, lookingFor, promotion } = card.back;
@@ -142,6 +147,13 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
             </p>
           )}
           {card.currently && <p className="lex-currently"><span>Currently:</span> {card.currently}</p>}
+          {basic ? (
+            <div className="lex-acts lex-basic-acts">
+              <Link to="/members/$slug" params={{ slug: card.slug }} className="twc-btn twc-btn--sm twc-btn--outline">
+                Learn more<span className="sr-only"> about {card.name}</span>
+              </Link>
+            </div>
+          ) : (
           <button
             ref={frontTurn}
             type="button"
@@ -151,9 +163,10 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           >
             <span aria-hidden>Turn over ↻</span>
           </button>
+          )}
         </div>
 
-        <div
+        {!basic && <div
           className="lex-face lex-back"
           inert={!flipped}
           onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); turn(false); } }}
@@ -175,12 +188,12 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
                 {answers.length > 0 && (
                   <dl className="lex-answers">
                     {answers.slice(0, 3).map((a) => (
-                      <div key={a.prompt}><dt>{a.label}</dt><dd>{a.text}</dd></div>
+                      <div key={a.prompt}><dt>{PROMPTS[a.prompt]?.card ?? a.label}</dt><dd>{a.text}</dd></div>
                     ))}
                   </dl>
                 )}
                 {business && promotion && <p className="lex-promo"><span>Now</span> {promotion}</p>}
-                {lookingFor && <p className="lex-looking"><span>Looking for</span> {lookingFor}</p>}
+                {lookingFor && <p className="lex-looking"><span>Looking for</span> <span className="lex-looking-t">{lookingFor}</span></p>}
               </div>
               {(card.neighborhood || card.starFull) && (
                 <p className="lex-meta lex-back-meta">
@@ -198,7 +211,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
               </div>
             </>
           )}
-        </div>
+        </div>}
       </div>
     </article>
   );

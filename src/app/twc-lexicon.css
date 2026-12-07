@@ -85,7 +85,9 @@
   .lex-ribbon { position: absolute !important; top: -6px; right: 22px; z-index: 5 !important; display: grid; place-items: start center; width: 30px; height: 48px; padding-top: 12px;
     background: var(--color-sb-gold); color: var(--color-sb-ink); font-size: 14px; line-height: 1; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%); box-shadow: inset 0 0 0 1px rgb(21 20 20 / 0.2); }
   .lex-card--business .lex-stickers { top: 52px; }
-  .lex-card--business .lex-tab { max-width: calc(100% - 72px); }
+  /* Beside the ribbon the tab is narrower: it wraps her star number under the constellation rather than cut the name. */
+  .lex-card--business .lex-tab { max-width: calc(100% - 72px); flex-wrap: wrap; row-gap: 1px; white-space: normal; }
+  .lex-card--business .lex-tab > span { white-space: nowrap; }
 
   /* Turning it over: the whole front is the button; its words sit in the corner. */
   .lex-turn { position: absolute !important; inset: 0; z-index: 6 !important; display: flex; align-items: flex-end; justify-content: flex-end; padding: 14px; border-radius: inherit; cursor: pointer; }
@@ -108,7 +110,9 @@
   .lex-week blockquote { margin: 4px 0 0; font: 400 24px/1.12 var(--font-hand); overflow-wrap: anywhere; }
   .lex-promo { margin: 12px 0 0; padding: 7px 10px; width: 100%; background: color-mix(in srgb, var(--color-sb-gold) 34%, var(--color-sb-paper)); font: 500 13px/1.35 var(--font-sans); }
   .lex-promo > span, .lex-looking > span { display: block; font: 600 10px/1.3 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; }
-  .lex-looking { margin: 12px 0 0; font: 500 14px/1.35 var(--font-sans); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .lex-looking { margin: 12px 0 0; font: 500 14px/1.35 var(--font-sans); }
+  /* "Looking for" in one line (§2), the rest of it on her profile. */
+  .lex-looking-t { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .lex-looking > span { color: var(--color-sb-muted); }
   .lex-back-body { display: flex; flex: 1; flex-direction: column; width: 100%; }
   .lex-back-body[data-sparse] { justify-content: center; padding-bottom: 12px; }

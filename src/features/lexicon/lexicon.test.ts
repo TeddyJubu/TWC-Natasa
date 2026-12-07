@@ -71,7 +71,8 @@ describe("matching is deterministic on normalised answers", () => {
   });
   it("never matches free text", () => {
     expect(matchKeys("first_job", { kind: "line", text: "Lifeguard" })).toEqual([]);
-    expect(matchKeys("motto", { kind: "line", text: "Carpe diem" })).toEqual([]);
+    // Motto is a favorite, and every favorite has Me too (spec §3, §5): matched only when the whole line is the same, normalised.
+    expect(matchKeys("motto", { kind: "line", text: "Carpe diem!" })).toEqual([{ key: "line:carpe diem", shown: "Carpe diem!" }]);
   });
 });
 
@@ -176,6 +177,15 @@ describe("You both and Me too", () => {
     expect(lexiconProfile(as(ANA), slug(ANA))!.youBoth).toBeNull();
     expect(lexiconProfile(as(ADMIN), slug(ANA))!.youBoth).toEqual([]);
   });
+  it("Me too covers her motto, even one saved before it was matched", () => {
+    save(ANA, { answers: { motto: { kind: "line", text: "Done is better than perfect" } } });
+    save(BEA, { answers: { motto: { kind: "line", text: "Done is better than perfect!" } } });
+    run("delete from lexicon_keys where prompt = 'motto'");
+    const fav = lexiconProfile(as(ADMIN), slug(ANA))!.tabs.find((t) => t.id === "favorites")!;
+    expect(fav.answers.find((a) => a.prompt === "motto")!.meToo).toEqual({ count: 1, you: false });
+    save(ANA, { answers: { motto: null } });
+    save(BEA, { answers: { motto: null } });
+  });
   it("counts other listed members the viewer may see, and says whether she shares it", () => {
     const fav = lexiconProfile(as(BEA), slug(ANA))!.tabs.find((t) => t.id === "favorites")!;
     expect(fav.answers.find((a) => a.prompt === "book")!.meToo).toEqual({ count: 0, you: true }); // Cora: constellation only; Dora unlisted
@@ -208,6 +218,29 @@ describe("the profile star (§6)", () => {
     expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Bea")!.back.promotion).toBe("10% off");
     expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Ana")!.back.promotion).toBeUndefined();
     run("update profiles set tier = 'member' where id = ?", BEA);
+  });
+});
+
+describe("tiers on the card and page (§8)", () => {
+  afterEach(() => run("update profiles set tier = 'member' where id in (?, ?)", ANA, BEA));
+  it("gives a Nonprofit member's card her promotion, as Business", () => {
+    save(BEA, { answers: { promotion: { kind: "promotion", text: "Free consult", ends: "2999-01-01" } } });
+    run("update profiles set tier = 'nonprofit' where id = ?", BEA);
+    expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Bea")!.back.promotion).toBe("Free consult");
+    save(BEA, { answers: { promotion: null } });
+  });
+  it("draws a Guest's basic card and her page's cover only: no back, no Currently, no tabs, no You both", () => {
+    run("update profiles set tier = 'guest' where id = ?", ANA);
+    const card = lexiconDirectory(as(ADMIN)).find((c) => c.name === "Ana")!;
+    expect(card.basic).toBe(true);
+    expect(card.back).toEqual({ answers: [] });
+    expect(card.currently).toBeUndefined();
+    const page = lexiconProfile(as(BEA), slug(ANA))!;
+    expect(page.tabs).toEqual([]);
+    expect(page.youBoth).toBeNull();
+    expect(page.socials).toBeUndefined();
+    expect(lexiconProfile(as(ANA), slug(ANA))!.card.basic).toBe(true);
+    expect(lexiconDirectory(as(ADMIN)).find((c) => c.name === "Bea")!.basic).toBeUndefined();
   });
 });
 
