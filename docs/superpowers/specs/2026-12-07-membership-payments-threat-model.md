@@ -1,6 +1,6 @@
 # Membership payments: threat model (as merged)
 
-SYE-77, written 2026-12-07 against `main` after slices B1–B4 and B6 (#175, #178, #186) and B7a (standing). It covers the
+SYE-77, written 2026-12-07 against `main` after slices B1–B4 and B6 (#175, #178, #186), B7a (standing) and the stored subscription price (#191). It covers the
 payments code as it is on `main` today. Work still in open pull requests is listed under "Not yet merged". The design is
 [2026-12-07-membership-payments-design.md](2026-12-07-membership-payments-design.md), and the threat model follows its
 names. Each row gives the asset or entry point, what could go wrong, what stops it in the code, and the test that proves it.
@@ -16,6 +16,7 @@ The test is named as `file` › "test name". Anything a test can't prove before 
 | Money: charges, the first-charge date, coupons, cancellations | Stripe, driven by `billing_jobs` | The job worker, on a decision or event the server made |
 | A member's tier (paid access) | `profiles.tier`, `tier_source` | `applySubscription` (from Stripe's state, only while `tier_source = 'payment'`) and an admin |
 | Which price she is charged | `planFor` from her standing, `PLANS` by lookup key | The server alone, never the request |
+| The price she is quoted | `subscriptions.price_cents` and `currency`, written from Stripe's subscription item at the start and on each sync | `applySubscription` only; read through `subscriptionPrice` |
 | Billing rows (`billing_customers`, `billing_setups`, `billing_jobs`, `subscriptions`, `billing_events`, `billing_reminders`) | SQLite | The server. They hold Stripe ids, never an address or a name |
 | Her address in billing mail | `outbox` (payment and renewal emails) | The outbox worker, under its caps |
 | The step-5 pay link | Her thank-you email, and the answer to her own signed-in application | Whoever holds the link. It is signed, scoped to one application and plan, and expires after 30 days |
@@ -70,6 +71,7 @@ The test is named as `file` › "test name". Anything a test can't prove before 
 | Mail while payments are off | The sweep queues nothing | `sweep.test.ts` › "sends nothing while payments are off" |
 | Mail floods one address | The outbox's per-recipient day cap applies to billing mail too | `sweep.test.ts` › "goes through the outbox's caps, and leaves with her account" |
 | Card details in mail | Emails carry the date, the amount, Stripe's hosted page and the club's address, and nothing of the card | `sweep.test.ts` (body assertions against card words) |
+| A renewal reminder quotes today's price to someone on an older one | The reminder quotes the price stored from her Stripe subscription item (migration 0052), never `PLANS`, and names no amount when none is stored. The database refuses a negative amount or a malformed currency | `sweep.test.ts` › "quotes the price her subscription was made at, never today's PLANS …"; `price.test.ts` › "stays what her Stripe price says after the club's price changes …"; › "is refused by the database when it isn't an amount or a currency" |
 | `billing_events` grows forever | Rows older than 90 days are purged daily | `sweep.test.ts` › "removes events older than 90 days and keeps newer ones, payments on or off" |
 
 ### `src/server/stripe.server.ts` (the only Stripe client)
@@ -100,11 +102,11 @@ The test is named as `file` › "test name". Anything a test can't prove before 
 - **Decision 15 (owner):** the Stripe Customer, with its email and payment history, outlives erasure until the owner chooses whether to delete it or keep it for the accounts.
 - **Rate limits are per process and in memory** (`rateLimit`), like every other route. A restart resets them.
 - **Pay links are bearer tokens for 30 days.** Anyone holding her thank-you email can save a card on her application. That card would be charged only on the club's approval, for the plan she applied for.
-- **The quoted renewal price** is `PLANS` until #191 (SYE-77) merges. After that it is the stored price her subscription was made at.
+- **A stored price is Stripe's list amount** (unit amount × quantity), before any discount. A member on a coupon renews at the list price, which is what the reminder says. A recurring coupon, if one is ever added, would need its own line.
 
 ## Not yet merged
 
-- **B5 `/account/billing`** (cancel at period end, the portal, upgrades): its own entry points need rows here when it lands.
+- **B5 `/account/billing`** (cancel at period end, the portal, upgrades): its own entry points need rows here when it lands. It quotes her price through `subscriptionPrice`.
 - **B7b** (#190): the admin's refund within 14 days, cancel now, and the Business trial month. The `refund` job's checks against Stripe's invoice belong here once it merges.
 
 ## For B8's live dry run
