@@ -424,9 +424,16 @@ export function setMemberTier({ db, actor }: Ctx, input: unknown): MemberTier {
       ambassador: (input.ambassador as boolean | undefined) ?? old.ambassador === 1,
     };
     db.prepare("update profiles set tier = ?, founding = ?, ambassador = ? where id = ?").run(next.tier, next.founding ? 1 : 0, next.ambassador ? 1 : 0, id);
+    // An admin's tier wins (payments design): setting it takes it from her payment until an admin hands it back
+    // (setTierSource in src/features/admin/standing.server.ts), so a later sync never overwrites it.
+    const tookOver = input.tier !== undefined
+      && db.prepare("update profiles set tier_source = 'admin' where id = ? and tier_source <> 'admin'").run(id).changes > 0;
     logAudit(db, {
       actor: me.id, kind: "member.tier", subject: { type: "member", id },
-      detail: { from_tier: old.tier, tier: next.tier, from_founding: old.founding === 1, founding: next.founding, from_ambassador: old.ambassador === 1, ambassador: next.ambassador },
+      detail: {
+        from_tier: old.tier, tier: next.tier, from_founding: old.founding === 1, founding: next.founding, from_ambassador: old.ambassador === 1, ambassador: next.ambassador,
+        ...(tookOver && { tier_source: "admin" }),
+      },
     });
     return next;
   });

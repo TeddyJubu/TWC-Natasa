@@ -39,7 +39,8 @@ type Row = {
  */
 const ROWS = `select p.id, p.full_name, p.business, p.status, p.tier, p.tier_source, p.founding_cohort, p.nonprofit_verified_at,
     u.email, u.emailVerified as verified,
-    exists (select 1 from billing_jobs j where j.user_id = p.id and j.kind = 'sync_subscription' and j.status in ('queued', 'running')) as sync_pending,
+    exists (select 1 from billing_jobs j where j.kind = 'sync_subscription' and j.status in ('queued', 'running') and (j.user_id = p.id
+      or json_extract(j.payload, '$.subscription') in (select s.stripe_subscription_id from subscriptions s where s.user_id = p.id))) as sync_pending,
     case when u.createdAt < :cutoff then u.createdAt end as account_at,
     (select min(a.created_at) from applications a where a.created_at < :cutoff and (a.user_id = p.id or (
       a.user_id is null and u.emailVerified = 1 and lower(a.email) = lower(u.email)

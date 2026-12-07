@@ -124,6 +124,11 @@ describe("billing standing (B7, admin parts)", () => {
     expect(db.prepare("select tier from profiles where id = ?").get(ROSA)).toEqual({ tier: "business" });
     expect(db.prepare("select kind, user_id, payload from billing_jobs").all()).toEqual([{ kind: "sync_subscription", user_id: ROSA, payload: JSON.stringify({ subscription: "sub_1" }) }]);
     expect(adminStandings(as(ADMIN))[ROSA]).toMatchObject({ tierSource: "payment", syncPending: true });
+    // A webhook's sync carries no member, only her subscription: it counts as hers too.
+    db.prepare("update billing_jobs set user_id = null").run();
+    expect(adminStandings(as(ADMIN))[ROSA]).toMatchObject({ syncPending: true });
+    db.prepare("update billing_jobs set status = 'done'").run();
+    expect(adminStandings(as(ADMIN))[ROSA]).toMatchObject({ syncPending: false });
   });
 
   it("hands her tier back to payment and takes it again, logged both ways", () => {
