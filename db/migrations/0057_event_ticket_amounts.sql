@@ -6,7 +6,8 @@
 -- access, the labels and pay_at_door and knows nothing of these columns. So the rules that tie them to those columns are
 -- not CHECKs, which would refuse that release's edits, but triggers: a new row is refused when it breaks them, and an
 -- update brings the row back to them (cents and online sales go when the event stops being ticketed, paid at the door
--- turns online sales off, a label changed without its cents gets the cents its text says, none for other text).
+-- turns online sales off, a label changed without its cents gets the cents its text says, none for other text, and online
+-- sales go off when a price is no longer an amount the site can charge: text, or under Stripe's $0.50).
 alter table event_settings add column member_cents integer check (member_cents is null or member_cents between 0 and 100000);
 alter table event_settings add column guest_cents integer check (guest_cents is null or guest_cents between 0 and 100000);
 alter table event_settings add column sell_online integer not null default 0 check (sell_online in (0, 1));
@@ -45,5 +46,6 @@ begin
       else new.guest_cents end
   where event_uid = new.event_uid;
   update event_settings set sell_online = 0
-  where event_uid = new.event_uid and sell_online = 1 and (access is not 'ticketed' or pay_at_door = 1 or (member_cents is null and guest_cents is null));
+  where event_uid = new.event_uid and sell_online = 1 and (access is not 'ticketed' or pay_at_door = 1 or (member_cents is null and guest_cents is null)
+    or (coalesce(member_price, '') <> '' and coalesce(member_cents, 0) < 50) or (coalesce(guest_price, '') <> '' and coalesce(guest_cents, 0) < 50));
 end;

@@ -168,7 +168,7 @@ Beehiiv with its retries; an opt-in that fails six times is `failed` on its row 
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
 | `bun run start` | Production server (`node server.mjs`) on `HOST:PORT` |
 | `bun run test:built` | The built-server suite (`test-built/`): starts `node server.mjs` over `dist/` on a scratch `DATA_DIR` and checks it over HTTP. Needs `bun run build` first |
-| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
+| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`) and the member flows (`e2e/member-flows.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
 | `bun run check` | typecheck + lint + test + build + test:built + test:browser (CI runs the same) |
 
 ## Database
@@ -1335,3 +1335,14 @@ checks the stylesheet tests can't make: the month grid's chip is 11px, one line 
 `scroll-padding-top` is the sticky header's height, full and compact (A-46). The server's APP_URL stays
 `https://built.test`, as production requires https, so the sign-in call is replayed from the test with that Origin.
 It runs last in `bun run check` and in CI, never in the server's deploy, which has no browser.
+
+The member flows (`e2e/member-flows.spec.ts`, SYE-85) run in the same step on their own build and stand-in Cal, with the
+demo community seeded into the scratch database by the preview's own seed (`src/server/demo-seed.ts`, given a one-pixel
+photo pool instead of its downloads, `e2e/demo-world.ts`). The first test is the after-deploy live check's member walk
+(`memberSteps` in `scripts/live-check.ts`), so every build proves that script too; the rest walk what members do: a
+Lexicon answer picked for her card shows on its back and on her profile; another member turns her card, opens each tab,
+shares it, introduces her and leaves a Guestbook note she approves; a market listing added, seen on her profile and
+removed; an article written, published and read on her profile and in the feed; a weekly question an admin sets, she
+answers and another member sees; the guest tier's locked directory and composer; and a visitor's 404 on a member's page
+that signs her in and back to it. Each waits on what the page reads or says, never on time, and the whole file takes
+under a minute. An admin's second factor and a member's tier are set in the database, as their own steps would.

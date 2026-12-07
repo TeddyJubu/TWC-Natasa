@@ -1,0 +1,31 @@
+// Her billing page's data (membership payments slice B5), as the server answers it. Client-safe: types only.
+import type { Tier } from "./plans";
+
+/** Her subscription's status, ours (`starting`) or Stripe's live ones; `none` without one that is live. */
+export type BillingStatus = "none" | "starting" | "trialing" | "active" | "past_due" | "paused" | "incomplete";
+
+export type BillingView = {
+  /** Payments are off: the page says nothing about billing. */
+  enabled: boolean;
+  /** Her subscription's status, ours (`starting`) or Stripe's; `none` without one that is live. */
+  status: BillingStatus;
+  tier: Tier;
+  /** "$250 a year", the price her subscription was made at; null before the first sync stores it. */
+  price: string | null;
+  /** Her next charge (a trial's end, else the period's end), as epoch milliseconds; null once she has asked to end. */
+  nextChargeAt: number | null;
+  /** When her membership ends, once she has asked. */
+  endsAt: number | null;
+  /** The earliest end she can ask for: the period's end, or the Member monthly minimum when that is later. */
+  cancelFrom: number | null;
+  /** Ending at `cancelFrom` still leaves monthly charges before it (the Member monthly minimum). */
+  chargesUntilEnd: boolean;
+  /** "Finish your payment details": step 5's link while a paid plan waits on a card. */
+  payLink: string | null;
+  /** A card is saved and nothing has started yet: it is charged on approval. */
+  cardSaved: boolean;
+  /** Business, with the price a new Business subscription of hers gets ("$295 a year"), when she can move up. */
+  upgrade: { price: string } | null;
+  /** Stripe's portal (card and invoices) is open to her. */
+  portal: boolean;
+};
