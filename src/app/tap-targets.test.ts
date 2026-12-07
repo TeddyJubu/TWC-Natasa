@@ -131,7 +131,10 @@ describe("admin on a phone (SYE-96)", () => {
   it("a form card's 32px Duplicate and Delete take 44px-tall hit areas that meet in their 6px gap, never past the card", () => {
     const src = panels();
     expect(src.match(/relative z-10 grid size-8 [^"]*after:absolute after:-inset-x-\[3px\] after:-inset-y-1\.5 after:content-\[''\]/g)).toHaveLength(2);
-    expect(src).toMatch(/<div className="flex shrink-0 items-center gap-1\.5">\s*<StatusChip status=\{status\} \/>/); // 3px + 3px
+    expect(src).toMatch(/<div className="flex min-w-0 flex-wrap items-center gap-1\.5">\s*<StatusChip status=\{status\} \/>/); // 3px + 3px
+  });
+  it("a form card's title row wraps, so its status and actions drop under a long title in a narrow card instead of overflowing it", () => {
+    expect(panels()).toMatch(/<div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">\s*<h3 id=\{headingId\}/);
   });
   it("the form editor's Back to forms and its public links are 44px tall; Answers go to takes .twc-hit", () => {
     const src = panels();
