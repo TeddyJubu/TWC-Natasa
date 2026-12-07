@@ -37,7 +37,11 @@ it("shows each new member feature in its states, from seeded data, and sends not
 
   const market = section("My market tab");
   for (const words of ["Hand-thrown mugs", "Ring light for a tripod", "Shipping boxes, 20 medium", "15% off a first portrait session"]) expect(market.getAllByText(words).length).toBeGreaterThan(0);
-  expect(market.getByRole("button", { name: /Take down/ })).toBeTruthy();
+  // An admin's Take down asks, then fails at the specimen's client: the listing stays, and nothing reads the server.
+  fireEvent.click(market.getByRole("button", { name: "Take down" }));
+  fireEvent.click(market.getByRole("button", { name: "Take it down" }));
+  await waitFor(() => expect(market.getByRole("alert").textContent).toMatch(/couldn’t take it down/));
+  expect(market.getAllByText("Hand-thrown mugs")).toHaveLength(2);
   expect(market.getByText(/Your market is empty/)).toBeTruthy();
 
   const articles = section("Articles tab");
@@ -45,7 +49,18 @@ it("shows each new member feature in its states, from seeded data, and sends not
   expect(articles.getByText("Ines hasn’t published an article yet.")).toBeTruthy();
   expect(articles.getByRole("link", { name: "Write one" })).toBeTruthy();
 
-  expect(section("Welcome prompts").getByRole("region", { name: "You’re in" })).toBeTruthy();
+  // The welcome walks on: Next leaves the cover for the first ★ prompt.
+  const welcome = section("Welcome prompts");
+  expect(welcome.getByText("Prompt 1 of 5")).toBeTruthy();
+  fireEvent.click(welcome.getByRole("button", { name: "Next" }));
+  await waitFor(() => expect(welcome.getByText("Prompt 2 of 5")).toBeTruthy());
+
+  // Its own note's Delete asks first, in the page's one confirm dialog.
+  fireEvent.click(guestbook.getByRole("button", { name: "Delete my note" }));
+  const ask = await screen.findByRole("alertdialog");
+  expect(within(ask).getByText("Delete your note?")).toBeTruthy();
+  fireEvent.click(within(ask).getByRole("button", { name: /Cancel|Keep/ }));
+
   fireEvent.click(section("Introduce me").getByRole("button", { name: "Introduce me" }));
   await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
   expect(within(screen.getByRole("dialog")).getByText(/Marisol Vega/)).toBeTruthy();

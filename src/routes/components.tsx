@@ -24,6 +24,7 @@ import { EventAccessFacts } from "@/features/cal/events-ui";
 import { GuestbookTab } from "@/features/guestbook/GuestbookTab";
 import { IntroduceButton } from "@/features/introductions/IntroduceButton";
 import { MarketTab } from "@/features/market/MarketTab";
+import { ConfirmHost } from "@/app/layout/ConfirmHost";
 import { Seeded } from "@/showcase/Seeded";
 import { accessKinds, featureSeeds, welcomeProfile } from "@/showcase/feature-fixtures";
 
@@ -127,12 +128,13 @@ const sections: { name: string; render: () => React.ReactNode }[] = [
 ];
 
 const SLUG = "ines-moreau-31";
-/** A member feature on its own ground (the signed-in shells' `air` styles), reading seeded demo data and sending nothing. */
+/** A member feature on its own ground (the signed-in shells' `air` styles), reading seeded demo data and sending nothing:
+ *  its forms and buttons work, and every change stops at `Seeded`. Its confirm steps open in the page's `ConfirmHost`. */
 function Member({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <Specimen label={label} className="w-full">
       <Seeded data={featureSeeds(SLUG)}>
-        <div className="app-ground air w-full p-5 text-ink sm:p-8" onSubmitCapture={(e) => { e.preventDefault(); e.stopPropagation(); }}>{children}</div>
+        <div className="app-ground air w-full p-5 text-ink sm:p-8">{children}</div>
       </Seeded>
     </Specimen>
   );
@@ -203,6 +205,7 @@ function Components() {
   const shown = sections.filter((s) => s.name.toLowerCase().includes(q.toLowerCase()));
   return (
     <Shell>
+      <ConfirmHost />
       <div className="grid gap-10 md:grid-cols-[13rem_1fr]">
         <aside className="md:sticky md:top-8 md:self-start">
           <K.Input aria-label="Search components" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} className="h-11" />
