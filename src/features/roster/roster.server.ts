@@ -12,7 +12,7 @@ import { join } from "node:path";
 import type { Ctx } from "@/server/context.server";
 import { dataDir, type DB } from "@/server/db";
 import { isAdmin, isMember, type Actor } from "@/server/guard";
-import { notFound, notModified } from "@/server/media";
+import { imageResponse, notFound, notModified } from "@/server/media";
 
 export type Constellation = "NB" | "WQ" | "SB" | "UP" | "DT";
 export type RosterMember = {
@@ -80,7 +80,11 @@ export function roster({ db, actor }: Ctx): Roster {
   };
 }
 
-/** `/media/roster/<file>`: a photo roster.json names, to a viewer who may see the roster; anything else a 404. */
+/**
+ * `/media/roster/<file>`: a photo roster.json names, to a viewer who may see the roster; anything else a 404. Served as
+ * `/media` serves an upload (`imageResponse`): its type read from its first bytes, never its name, with `nosniff`, so a
+ * file that is no PNG, JPEG or WebP is a 404 too, and streamed.
+ */
 export function serveRosterPhoto(db: DB, actor: Actor, pathname: string, headers?: Headers): Response {
   const name = pathname.slice("/media/roster/".length);
   if (!FILE.test(name) || !canSeeRoster(db, actor) || !shown(db, stored()).entries.some((m) => m.file === name)) return notFound();
@@ -89,6 +93,12 @@ export function serveRosterPhoto(db: DB, actor: Actor, pathname: string, headers
   try { stat = statSync(file); } catch { return notFound(); }
   const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
   const base = { "Cache-Control": "private, no-cache", ETag: etag, "Last-Modified": stat.mtime.toUTCString() };
-  if (headers && notModified(headers, etag, stat.mtimeMs)) return new Response(null, { status: 304, headers: base });
-  return new Response(readFileSync(file), { headers: { ...base, "Content-Type": "image/webp" } });
+  // Its bytes first: a file that is no image is a 404 on a revalidation too, never a 304 that keeps an older copy.
+  const image = imageResponse(file, stat, base);
+  if (!image) return notFound();
+  if (headers && notModified(headers, etag, stat.mtimeMs)) {
+    void image.body?.cancel();
+    return new Response(null, { status: 304, headers: base });
+  }
+  return image;
 }

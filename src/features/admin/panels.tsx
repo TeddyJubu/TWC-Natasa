@@ -20,7 +20,7 @@ import {
   type ImportedMember, type InboxMessage, type LoggedAction, type MailState,
 } from "./queries";
 import {
-  LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useCreateNeighborhood, useDeleteNote,
+  LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useRemoveMessage, useCreateNeighborhood, useDeleteNote,
   useDownloadCsv, useEditLoggedAction, useRemoveApplication, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
@@ -516,6 +516,7 @@ export function InboxPanel({ query = "" }: { query?: string }) {
 
 function InboxRow({ message: m }: { message: InboxMessage }) {
   const archive = useArchiveMessage();
+  const remove = useRemoveMessage();
   const about = m.kind === "contact"
     ? m.topic
     : [`Partnership: ${humanizeKey(m.collaboration_type ?? "other")}`, m.business].filter(Boolean).join(" · ");
@@ -529,17 +530,21 @@ function InboxRow({ message: m }: { message: InboxMessage }) {
       <Disclosure label="Message">
         <p className="border-t border-app-rule px-3.5 py-3.5 text-sm break-words whitespace-pre-line text-ink">{m.message}</p>
       </Disclosure>
-      {m.status === "new" && (
-        <>
-          <MutationError mutation={archive} />
-          <div>
-            <button type="button" className={secondaryButton} aria-label={`Archive the message from ${m.name}`} disabled={archive.isPending}
-              onClick={() => archive.mutate(m.id)}>
-              Archive
-            </button>
-          </div>
-        </>
-      )}
+      <MutationError mutation={archive} />
+      <MutationError mutation={remove} />
+      <div className="flex flex-wrap gap-2">
+        {m.status === "new" && (
+          <button type="button" className={secondaryButton} aria-label={`Archive the message from ${m.name}`} disabled={archive.isPending || remove.isPending}
+            onClick={() => archive.mutate(m.id)}>
+            Archive
+          </button>
+        )}
+        <button type="button" className={dangerButton} aria-label={`Delete the message from ${m.name}`} disabled={archive.isPending || remove.isPending}
+          onClick={() => void askConfirm(`Delete the message from ${m.name} for good? It can’t be restored.`, "Delete message", true)
+            .then((yes) => { if (yes) remove.mutate(m.id); })}>
+          Delete
+        </button>
+      </div>
     </Item>
   );
 }
