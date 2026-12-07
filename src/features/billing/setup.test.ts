@@ -251,6 +251,22 @@ describe("her account's claim", () => {
       .toEqual([{ application_id: kept, superseded: 0 }]);
   });
 
+  it("gives her account its other customer's card back when the application holding her current card is removed", async () => {
+    const kept = apply("rosa@x.test", "member");
+    const removed = apply("rosa@x.test", "business");
+    await saveCard(kept, "year", "member");
+    await saveCard(removed, "year", "business");
+    run("update billing_setups set saved_at = saved_at + 1000 where application_id = ?", removed);
+    verify(ROSA, "rosa@x.test");
+    verify(ADMIN, "admin@x.test");
+    run("insert into user_roles (user_id, role) values (?, 'admin')", ADMIN);
+    claimForAccount(db, ROSA);
+    removeApplication(as(ADMIN), { id: removed, confirm: true });
+    expect(one("select application_id from billing_customers where user_id = ?", ROSA)).toEqual({ application_id: kept });
+    expect(db.prepare("select application_id, superseded_at is not null as superseded from billing_setups").all().map((r) => ({ ...r })))
+      .toEqual([{ application_id: kept, superseded: 0 }]);
+  });
+
   it("claims for neither of two accounts whose addresses differ only by case", async () => {
     const application = apply("rosa@x.test");
     await saveCard(application);
