@@ -89,13 +89,17 @@ export function setOutsideRsvp(db: DB, uid: string, rsvp: OutsideRsvp | null): v
 
 /** Who each event is for, as an admin set it (SYE-54), in one read. */
 export const eventAccess = (db: DB): ReadonlyMap<string, EventAccess> =>
-  new Map((db.prepare("select event_uid, access, member_price, guest_price from event_settings where access is not null").all() as { event_uid: string; access: EventAccessKind; member_price: string | null; guest_price: string | null }[])
-    .map((r) => [r.event_uid, { kind: r.access, memberPrice: r.access === "ticketed" ? r.member_price : null, guestPrice: r.access === "ticketed" ? r.guest_price : null }]));
+  new Map((db.prepare("select event_uid, access, member_price, guest_price, pay_at_door from event_settings where access is not null").all() as { event_uid: string; access: EventAccessKind; member_price: string | null; guest_price: string | null; pay_at_door: number }[])
+    .map((r) => [r.event_uid, {
+      kind: r.access, memberPrice: r.access === "ticketed" ? r.member_price : null, guestPrice: r.access === "ticketed" ? r.guest_price : null,
+      ...(r.access === "ticketed" && r.pay_at_door === 1 ? { atDoor: true as const } : {}),
+    }]));
 
 export function setAccess(db: DB, uid: string, access: EventAccess | null): void {
   const ticketed = access?.kind === "ticketed";
   db.prepare(
-    `insert into event_settings (event_uid, access, member_price, guest_price) values (?, ?, ?, ?)
-     on conflict (event_uid) do update set access = excluded.access, member_price = excluded.member_price, guest_price = excluded.guest_price, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-  ).run(uid, access?.kind ?? null, ticketed ? access.memberPrice : null, ticketed ? access.guestPrice : null);
+    `insert into event_settings (event_uid, access, member_price, guest_price, pay_at_door) values (?, ?, ?, ?, ?)
+     on conflict (event_uid) do update set access = excluded.access, member_price = excluded.member_price, guest_price = excluded.guest_price,
+       pay_at_door = excluded.pay_at_door, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+  ).run(uid, access?.kind ?? null, ticketed ? access.memberPrice : null, ticketed ? access.guestPrice : null, ticketed && access.atDoor ? 1 : 0);
 }

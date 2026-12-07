@@ -126,7 +126,7 @@ function FeedPage() {
               <section className="air-blk" aria-labelledby="mine-title">
                 <h2 id="mine-title">Your constellation</h2>
                 <p className="text-app-muted">{[hood, area?.name].filter(Boolean).join(" · ") || "Choose your neighborhood on your profile."}</p>
-                <p className="mt-2"><Link to="/directory" className={cn("air-link", ring)}>Who’s in the directory →</Link></p>
+                <p className="mt-2"><Link to="/directory" className={cn("air-link inline-flex min-h-11 items-center", ring)}>Who’s in the directory →</Link></p>
               </section>
               <ComingUp userId={user.id} />
               <Neighbors userId={user.id} hood={hood} onOpen={setOpenMember} />
@@ -177,7 +177,7 @@ function Neighbors({ userId, hood, onOpen }: { userId: string; hood: string | nu
       <ul>
         {list.map((m) => (
           <li key={m.id}>
-            <button type="button" onClick={() => onOpen(m)} aria-label={`View ${m.name}’s profile`} className={cn("air-who-row", ring)}>
+            <button type="button" onClick={() => onOpen(m)} aria-haspopup="dialog" className={cn("air-who-row min-h-11", ring)}>
               <MiniStamp name={m.name} image={m.image} size="s" />
               <span className="min-w-0"><b>{m.name}</b>{(m.role || m.neighborhood) && <small>{[m.role, m.neighborhood].filter(Boolean).join(" · ")}</small>}</span>
             </button>
@@ -214,7 +214,7 @@ function ComingUp({ userId }: { userId: string }) {
           );
         })}
       </ul>
-      <p className="mt-2"><Link to="/calendar" className={cn("air-link", ring)}>The calendar →</Link></p>
+      <p className="mt-2"><Link to="/calendar" className={cn("air-link inline-flex min-h-11 items-center", ring)}>The calendar →</Link></p>
     </section>
   );
 }

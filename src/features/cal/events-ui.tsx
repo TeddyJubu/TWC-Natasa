@@ -303,7 +303,8 @@ export function EventLocation({ location, map = false, mode, join = false }: { l
 
 /**
  * Who an event is for, in the membership spec's words (§3, members and guests), with the one way in for a visitor:
- * "Join to attend" for a members' event, prices and "Tickets open soon" for a ticketed one (no checkout yet, so no
+ * "Join to attend" for a members' event, prices and "Tickets open soon" for a ticketed one ("Pay at the door", with the
+ * RSVP below, for one paid in person; SYE-69) (no checkout yet, so no
  * button), and for one open to guests the guest RSVP below. A price is the admin's own words, and a blank one is left out.
  */
 export function EventAccessFacts({ event, visitor }: { event: Pick<CalEvent, "access" | "title" | "location" | "mode">; visitor: boolean }) {
@@ -326,7 +327,7 @@ export function EventAccessFacts({ event, visitor }: { event: Pick<CalEvent, "ac
           <React.Fragment key={who}><dt className="font-medium">{who}</dt><dd>{what}</dd></React.Fragment>
         ))}
       </dl>
-      {access.kind === "ticketed" && <p className="text-sm">Tickets open soon.</p>}
+      {access.kind === "ticketed" && <p className="text-sm">{access.atDoor ? "Pay at the door." : "Tickets open soon."}</p>}
       {visitor && access.kind === "members" && <div><JoinButton>Join to attend</JoinButton></div>}
     </div>
   );
