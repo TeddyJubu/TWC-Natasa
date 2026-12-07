@@ -17,8 +17,8 @@ import {
 import { locationKind, publicLocation } from "./event-state";
 import { formatRange, isoToWall, timeZones, wallToIso } from "./time";
 import {
-  checkEvent, checkEventType, checkRsvp, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_PLACES, RSVP_STATUSES, slugify,
-  type AdminBooking, type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventMode, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
+  checkEvent, checkEventType, checkRsvp, EVENT_ACCESS, EVENT_ACCESS_LABEL, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_PLACES, RSVP_STATUSES, slugify,
+  type AdminBooking, type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventAccess, type EventAccessKind, type EventMode, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
 } from "./types";
 import { ConfirmDialog, FormField } from "./ui";
 import { useToast } from "./use-toast";
@@ -234,11 +234,28 @@ function editorFields(event?: AdminCalEvent, template?: AdminCalEvent) {
     visibility: event?.visibility ?? ("draft" as EventVisibility), showAttendees: source?.showAttendees ?? true,
     // A copy is a new event: its RSVP page elsewhere isn't this one's.
     rsvpPlace: (event?.rsvp?.place ?? "site") as RsvpPlace | "site", rsvpUrl: event?.rsvp?.url ?? "", lumaId: event?.rsvp?.lumaId ?? "",
+    ...accessFields(source?.access),
   };
 }
+/** Who it's for, as the editor holds it: "" says nothing. */
+const accessFields = (access: EventAccess | null | undefined) => ({
+  access: (access?.kind ?? "") as EventAccessKind | "", memberPrice: access?.memberPrice ?? "", guestPrice: access?.guestPrice ?? "",
+});
+const accessUnchanged = (d: ReturnType<typeof accessFields>, stored: EventAccess | null | undefined) => {
+  const was = accessFields(stored);
+  return d.access === was.access && (d.access !== "ticketed" || (d.memberPrice.trim() === was.memberPrice && d.guestPrice.trim() === was.guestPrice));
+};
+const ACCESS_HINT: Record<EventAccessKind | "", string> = {
+  "": "Not said: visitors RSVP as guests.",
+  members: "Visitors see “Join to attend”, and can’t RSVP as guests.",
+  guests: "Visitors RSVP as guests on the event’s page.",
+  ticketed: "Visitors see the prices and “Tickets open soon”, and can’t RSVP as guests. Type each price as it should read.",
+};
 /** Whether two copies of an event agree on everything the editor holds as typed. Who can see it and where people RSVP aren't here: the form follows those by itself. */
 const DETAILS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "showAttendees"] as const;
-const sameDetails = (a: AdminCalEvent, b: AdminCalEvent) => DETAILS.every((key) => a[key] === b[key]);
+// Who it's for is compared by value: an object read again is never the same one.
+const sameDetails = (a: AdminCalEvent, b: AdminCalEvent) =>
+  DETAILS.every((key) => a[key] === b[key]) && JSON.stringify(accessFields(a.access)) === JSON.stringify(accessFields(b.access));
 
 /**
  * Create, edit or duplicate an event. A new event starts as a Draft, which only admins can open, until an admin
@@ -329,6 +346,8 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       title: d.title, slug, description: d.description, category: matchCategory(d.category, known), coverImageUrl: d.coverImageUrl,
       mode: d.mode, location: d.mode === "online" ? "" : d.address, joinDetails: d.mode === "in_person" ? "" : d.joinDetails,
       timeZone: d.timeZone, capacity: d.capacity, visibility: d.visibility, showAttendees: d.showAttendees,
+      ...(editing && accessUnchanged(d, event?.access) ? {}
+        : { access: d.access ? { kind: d.access, memberPrice: d.memberPrice, guestPrice: d.guestPrice } : null }),
       // Left out when untouched, so an old tab can't undo a choice made since.
       ...(editing && d.rsvpPlace === kept.rsvpPlace && d.rsvpUrl === kept.rsvpUrl && d.lumaId === kept.lumaId ? {}
         : { rsvp: d.rsvpPlace === "site" ? null : { place: d.rsvpPlace, url: d.rsvpUrl, lumaId: d.lumaId } }),
@@ -342,7 +361,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     sentD.current = d;
     return save.mutate(checked.value);
   };
-  const text = (key: "title" | "slug" | "coverImageUrl" | "address" | "joinDetails" | "rsvpUrl" | "lumaId", label: string, hint?: string, required?: boolean) => (
+  const text = (key: "title" | "slug" | "coverImageUrl" | "address" | "joinDetails" | "rsvpUrl" | "lumaId" | "memberPrice" | "guestPrice", label: string, hint?: string, required?: boolean) => (
     <FormField label={label} hint={hint} error={errors[key]} required={required}>
       {(p) => <input {...p} className={fieldClass} value={d[key]} onChange={(e) => set(key, e.target.value)} />}
     </FormField>
@@ -402,6 +421,20 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
           </SelectControl>
         )}
       </FormField>
+      <FormField label="Who it’s for" hint={ACCESS_HINT[d.access]} error={errors.access}>
+        {(p) => (
+          <SelectControl {...p} className={fieldClass} value={d.access} onValueChange={(v) => set("access", v as EventAccessKind | "")}>
+            <option value="">Not said</option>
+            {EVENT_ACCESS.map((k) => <option key={k} value={k}>{EVENT_ACCESS_LABEL[k]}</option>)}
+          </SelectControl>
+        )}
+      </FormField>
+      {d.access === "ticketed" && (
+        <>
+          {text("memberPrice", "Member price", "As it should read, such as $30. Leave it blank and no member price is shown.")}
+          {text("guestPrice", "Guest price", "As it should read, such as $45. Leave it blank and no guest price is shown.")}
+        </>
+      )}
       <FormField label="Where people RSVP" hint={d.rsvpPlace === "site" ? "On the event’s page here." : `The event’s page links there. If the time or place changes, change it on ${RSVP_PLACE_NAME[d.rsvpPlace]} too.`}>
         {(p) => (
           <SelectControl {...p} className={fieldClass} value={d.rsvpPlace} onValueChange={(v) => set("rsvpPlace", v as RsvpPlace | "site")}>
