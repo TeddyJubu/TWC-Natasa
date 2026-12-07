@@ -281,9 +281,12 @@ export type RawEvent = CalEvent & { hidden?: boolean; showAttendees?: boolean; [
  * asked), a location that isn't a physical place leaves as "Online" (`publicLocation`); a guest gets the link only by
  * email, with her Going or Maybe (`confirmGuest`, task E-15b), and on her own link's page.
  */
-/** Tickets are on sale on a page only while card payments are on; until then an online event reads "Tickets open soon". */
-function onSaleHere(access: EventAccess | undefined): EventAccess | null {
-  if (!access?.online || paymentsEnabled()) return access ?? null;
+/**
+ * Tickets are on sale on a page only while card payments are on, and never on an event whose RSVPs are on Partiful or
+ * Luma (Get tickets would refuse it, RSVP_ELSEWHERE); until then an online event reads "Tickets open soon".
+ */
+function onSaleHere(access: EventAccess | undefined, rsvp: OutsideRsvp | null): EventAccess | null {
+  if (!access?.online || (paymentsEnabled() && !rsvp)) return access ?? null;
   const { online: _, ...rest } = access;
   return rest;
 }
@@ -298,7 +301,7 @@ export function toPublicEvent(e: RawEvent, business?: string | null, rsvp: Outsi
     capacity: ours ? e.capacity ?? null : null, status: e.status, host: { name: e.host?.name ?? null, username: e.host?.username ?? null },
     goingCount: ours ? e.goingCount ?? 0 : 0, maybeCount: ours ? e.maybeCount ?? 0 : 0, spotsLeft: ours ? e.spotsLeft ?? null : null,
     attendees: !ours || e.showAttendees === false ? [] : (e.attendees ?? []).map((name) => String(name).trim().split(/\s+/)[0]).filter(Boolean),
-    rsvp, access: onSaleHere(access),
+    rsvp, access: onSaleHere(access, rsvp),
   };
 }
 

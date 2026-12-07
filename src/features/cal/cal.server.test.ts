@@ -1928,6 +1928,9 @@ describe("who an event is for (SYE-54)", () => {
     expect((await adminEvent(as(ADMIN), { uid: "panel" })).access).toEqual({ ...stored, online: true });
     vi.stubEnv("PAYMENTS_ENABLED", "true");
     expect((await getPublicEvent(as(null), "panel")).access).toEqual({ ...stored, online: true });
+    // RSVPs on Partiful or Luma: Get tickets would refuse it, so the page never offers it.
+    setOutsideRsvp(db, "panel", { place: "luma", url: "https://lu.ma/x", lumaId: null });
+    expect((await getPublicEvent(as(null), "panel")).access).toEqual(stored);
     vi.unstubAllEnvs();
   });
 

@@ -100,6 +100,7 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
 const SAID: Record<TicketState, string> = {
   confirming: "Payment received. We’re saving your seat…",
   confirmed: "You’re going. Your ticket is in your email.",
+  refunding: "We couldn’t save your seat, so your ticket is being refunded in full. We’ll email you when it’s done; if no email comes within a few days, write to us.",
   refunded: "We couldn’t save your seat, so your ticket was refunded in full. Our email says why.",
   unknown: "We couldn’t find that payment. If you paid, your ticket email is on its way; if it doesn’t come, write to us.",
 };
@@ -111,7 +112,7 @@ export function TicketReturn({ ticket, now = () => Date.now() }: { ticket: strin
   const answer = useQuery({
     queryKey: ["ticket", ticket],
     queryFn: () => readTicket(ticket),
-    refetchInterval: (q) => (q.state.data === "confirming" || q.state.data === undefined) && now() - started.current < TICKET_POLL_FOR_MS ? TICKET_POLL_MS : false,
+    refetchInterval: (q) => (q.state.data === "confirming" || q.state.data === "refunding" || q.state.data === undefined) && now() - started.current < TICKET_POLL_FOR_MS ? TICKET_POLL_MS : false,
     retry: 2,
   });
   const state = answer.data;
@@ -124,7 +125,7 @@ export function TicketReturn({ ticket, now = () => Date.now() }: { ticket: strin
     : late ? "Payment received. Saving your seat is taking longer than usual; we’ll email you as soon as it’s done."
     : SAID[state];
   return (
-    <div role="status" aria-live="polite" className={state === "refunded" || state === "unknown" ? "twc-notice twc-notice--danger" : "twc-notice"}>
+    <div role="status" aria-live="polite" className={state === "refunding" || state === "refunded" || state === "unknown" ? "twc-notice twc-notice--danger" : "twc-notice"}>
       <p>{text}</p>
     </div>
   );

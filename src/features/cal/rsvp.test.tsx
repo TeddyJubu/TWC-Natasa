@@ -7,7 +7,7 @@ import { fake } from "@/test/fake-fns";
 import { EventList } from "./events-ui";
 import { forgetEndedRsvps } from "./queries";
 import { RsvpPanel } from "./rsvp";
-import { GetTickets } from "@/features/tickets/GetTickets";
+import { GetTickets, TicketReturn } from "@/features/tickets/GetTickets";
 import { TICKET_POLL_MS } from "@/features/tickets/client";
 import type { CalEvent } from "./types";
 
@@ -784,5 +784,19 @@ describe("tickets sold here (SYE-79)", () => {
     expect(await screen.findByText("You’re going. Your ticket is in your email.", undefined, { timeout: TICKET_POLL_MS + 2_000 })).toBeTruthy();
     expect(asked[0]).toBe("/api/tickets/t-0000000000000001");
     expect(screen.queryByRole("form", { name: /Get tickets/ })).toBeNull();
+  });
+
+  it("shows how her ticket stands after sales close or the event ends or is cancelled, and never calls a refund still owed done", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ status: "confirmed" })));
+    const closedSales = { ...onSale, access: { ...onSale.access, online: undefined } };
+    for (const shown of [closedSales, { ...onSale, status: "CANCELLED" as const }, { ...onSale, startTime: "2020-01-01T18:00:00Z", endTime: "2020-01-01T20:00:00Z" }]) {
+      renderWithQueries(<RsvpPanel event={shown} ticket="t-0000000000000001" />);
+      expect(await screen.findByText("You’re going. Your ticket is in your email.")).toBeTruthy();
+      cleanup();
+    }
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ status: "refunding" })));
+    renderWithQueries(<TicketReturn ticket="t-0000000000000002" />);
+    expect(await screen.findByText(/your ticket is being refunded in full\. We’ll email you when it’s done/)).toBeTruthy();
+    expect(screen.queryByText(/was refunded in full/)).toBeNull();
   });
 });

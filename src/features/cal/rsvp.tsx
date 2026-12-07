@@ -307,9 +307,11 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
       {event.status !== "CANCELLED" && !isEnded(event) && <CapacityBar event={event} />}
       {!closed && <EventAccessFacts event={event} visitor={!checking && !insider} />}
       {/* Members answer through her account on the club's own calendar; another business's event takes the form. */}
-      {closed ? <p>{closed}</p>
-        // Tickets sold here (SYE-79): buying is the RSVP; back from Stripe's page, how her ticket stands.
-        : ticketsOnSale(event.access) && !business ? (ticket ? <TicketReturn ticket={ticket} /> : checking ? <p role="status" className="text-sm">Loading…</p> : <GetTickets event={event} signedIn={signedIn === true} />)
+      {/* Back from Stripe's page (SYE-79): how her ticket stands, even once sales have closed or the event has ended. */}
+      {ticket && !business ? <TicketReturn ticket={ticket} />
+        : closed ? <p>{closed}</p>
+        // Tickets sold here (SYE-79): buying is the RSVP.
+        : ticketsOnSale(event.access) && !business ? (checking ? <p role="status" className="text-sm">Loading…</p> : <GetTickets event={event} signedIn={signedIn === true} />)
         // Ticketed (SYE-54): nobody answers until tickets exist; the facts above say so.
         : ticketsSoon(event.access) ? (!checking && !insider && signedIn === false && !business ? <MembersLogIn slug={event.slug} /> : null)
         : event.rsvp && (insider || guestsWelcome(event.access)) ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />

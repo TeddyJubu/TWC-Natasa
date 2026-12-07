@@ -2,7 +2,7 @@
 import { postApi } from "@/app/api";
 import { Refusal } from "@/app/refusal";
 
-export type TicketState = "confirming" | "confirmed" | "refunded" | "unknown";
+export type TicketState = "confirming" | "confirmed" | "refunding" | "refunded" | "unknown";
 /** How often the return page asks, and for how long, before it says the email will follow. */
 export const TICKET_POLL_MS = 2_000;
 export const TICKET_POLL_FOR_MS = 3 * 60_000;
@@ -19,5 +19,5 @@ export async function readTicket(id: string): Promise<TicketState> {
   if (!res.ok) throw new Refusal("We couldn’t check your ticket just now.", res.status, "UNAVAILABLE");
   const data = (await res.json().catch(() => null)) as { status?: unknown } | null;
   const status = data?.status;
-  return status === "confirming" || status === "confirmed" || status === "refunded" ? status : "unknown";
+  return status === "confirming" || status === "confirmed" || status === "refunding" || status === "refunded" ? status : "unknown";
 }
