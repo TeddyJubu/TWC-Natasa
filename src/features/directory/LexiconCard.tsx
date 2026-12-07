@@ -138,7 +138,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
             ref={frontTurn}
             type="button"
             className="lex-turn"
-            aria-label={visitor ? `Turn ${name}’s card over` : `Read ${name}’s lexicon`}
+            aria-label={visitor ? `Turn over ${name}’s card` : `Turn over: read ${name}’s lexicon`}
             onClick={() => turn(true)}
           >
             <span aria-hidden>Turn over ↻</span>
