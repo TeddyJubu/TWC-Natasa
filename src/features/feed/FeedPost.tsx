@@ -8,6 +8,7 @@ import { fieldClass, ring } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { errorMessage } from "@/features/account/helpers";
 import { KINDS, MAX_REPLY } from "./kinds";
+import { ProfileLinks } from "./profile-links";
 import { lovedLine, postedAgo, postedAt } from "./format";
 import { useDeletePost, useDeleteReply, useLove, useReply } from "./mutations";
 import type { FeedAuthor, FeedPost as Post, FeedReply } from "./queries";
@@ -24,9 +25,10 @@ export function MiniStamp({ name, image, size }: { name: string; image?: string;
   );
 }
 
-/** Her name, linked to her member page when she has one. */
+/** Her name, linked to her member page when she has one and the reader may open it. */
 function Name({ author }: { author: FeedAuthor }) {
-  return author.slug
+  const links = React.useContext(ProfileLinks);
+  return author.slug && links
     ? <Link to="/members/$slug" params={{ slug: author.slug }} className={cn("air-entry-name", ring)}>{author.name}</Link>
     : <span className="air-entry-name">{author.name}</span>;
 }
@@ -100,7 +102,7 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
         )}
         {love.isError && <p role="alert" className="air-entry-err ml-auto">{errorMessage(love.error)}</p>}
       </footer>
-      {(post.replies.length > 0 || replying) && <Thread post={post} replying={replying} field={replyField} />}
+      {(post.replies.length > 0 || (replying && canReply)) && <Thread post={post} replying={replying && canReply} field={replyField} />}
     </article>
   );
 }

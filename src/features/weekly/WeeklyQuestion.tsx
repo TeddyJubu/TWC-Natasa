@@ -11,6 +11,7 @@ import { fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/a
 import { Icon } from "@/app/layout/icons";
 import { errorMessage } from "@/features/account/helpers";
 import { MiniStamp } from "@/features/feed/FeedPost";
+import { ProfileLinks } from "@/features/feed/profile-links";
 import { tabLabel } from "@/features/lexicon/prompts";
 import { lockedWording } from "@/features/membership/plans";
 import { useAnswerWeekly, useRemoveWeeklyAnswer, weeklyQuestionQuery } from "./queries";
@@ -118,6 +119,7 @@ function Answers({ q }: { q: WeeklyQuestion }) {
 
 function AnswerRow({ week, a }: { week: string; a: WeeklyAnswerView }) {
   const remove = useRemoveWeeklyAnswer();
+  const links = React.useContext(ProfileLinks);
   async function drop() {
     if (!(await askConfirm(`Remove ${a.name}’s answer? She can answer again this week.`, "Remove answer", true))) return;
     remove.mutate({ week, slug: a.slug });
@@ -126,7 +128,7 @@ function AnswerRow({ week, a }: { week: string; a: WeeklyAnswerView }) {
     <li className="flex items-start gap-3">
       <MiniStamp name={a.name} image={a.image} />
       <div className="min-w-0 flex-1">
-        <Link to="/members/$slug" params={{ slug: a.slug }} className={cn("air-entry-name", ring)}>{a.name}</Link>
+        {links ? <Link to="/members/$slug" params={{ slug: a.slug }} className={cn("air-entry-name", ring)}>{a.name}</Link> : <span className="air-entry-name">{a.name}</span>}
         {a.neighborhood && <span className="air-entry-meta"> · {a.neighborhood}</span>}
         <p className="air-entry-b mt-0.5">{a.answer}</p>
         {remove.isError && <p role="alert" className="air-entry-err">{errorMessage(remove.error)}</p>}

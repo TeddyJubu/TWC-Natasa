@@ -203,11 +203,13 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
   if (!reader || n === null) return null;
   const row = ownerRow(c.db, reader, n);
   if (!row) return null;
-  const meRow = c.db.prepare("select * from profiles where id = ?").get(reader.id) as Row | undefined;
-  const people = world(c.db, [row, ...(meRow ? [meRow] : [])]);
-  const owner = people.get(row.id)!;
   const own = row.id === reader.id;
-  if (!own && !readsDirectory(c.db, c.actor)) return null;
+  // A reader without the directory (the guest tier, Tiers §2) has only her own page, and nobody else on it.
+  const directoryOn = readsDirectory(c.db, c.actor);
+  if (!own && !directoryOn) return null;
+  const meRow = c.db.prepare("select * from profiles where id = ?").get(reader.id) as Row | undefined;
+  const people = directoryOn ? world(c.db, [row, ...(meRow ? [meRow] : [])]) : load(c.db, [row]);
+  const owner = people.get(row.id)!;
   const meTooOn = may(c.db, c.actor, "meToo");
   const tabs: ProfileTab[] = TABS.filter((t) => sees(reader, owner, t.id)).map((t) => ({
     id: t.id, label: t.label,
@@ -219,7 +221,7 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
       return { ...answer, meToo: { count: sharers(people, owner, id, reader).length, you } };
     }),
   }));
-  const neighbors = row.neighborhood
+  const neighbors = directoryOn && row.neighborhood
     ? [...people.values()].filter((p) => p.row.id !== row.id && p.row.directory_visible === 1 && p.row.status === "approved" && p.row.neighborhood === row.neighborhood)
       .sort((a, b) => a.row.catalogue_number! - b.row.catalogue_number!).slice(0, 4)
     : [];

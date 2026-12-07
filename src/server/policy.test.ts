@@ -1042,8 +1042,15 @@ describe("entitlements by tier", () => {
     expect(lexiconProfile(as(Gu), slugOf(Me))).toBeNull();
     expect(tabVisibleTo(db, as(Gu).actor, Me, "favorites")).toBe(false);
     expect(guestbook(as(Gu), slugOf(Me))).toBeNull();
+    run("insert into weekly_questions (week, question) values ('2026-11-30', 'Guest-check question?') on conflict do nothing");
+    run("insert into weekly_answers (week, user_id, answer) values ('2026-11-30', ?, 'Member answer')", Me);
+    expect(profileWeekly(as(Bu), slugOf(Me)).map((a) => a.answer)).toContain("Member answer");
     expect(profileWeekly(as(Gu), slugOf(Me))).toEqual([]);
-    expect(lexiconProfile(as(Gu), slugOf(Gu))!.card.name).toBe("Tier guest");
+    run("update profiles set neighborhood = (select name from neighborhoods order by sort_order limit 1) where id in (?, ?)", Me, Gu);
+    const ownPage = lexiconProfile(as(Gu), slugOf(Gu))!;
+    expect(ownPage.card.name).toBe("Tier guest");
+    expect(ownPage.neighbors).toEqual([]);
+    expect(lexiconProfile(as(Bu), slugOf(Gu))!.neighbors.length).toBeGreaterThan(0);
     expect(tabVisibleTo(db, as(Gu).actor, Gu, "favorites")).toBe(true);
     for (const who of [Me, Bu, Np, A]) {
       expect(directory(as(who)).length).toBeGreaterThan(0);
