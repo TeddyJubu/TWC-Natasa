@@ -120,6 +120,9 @@
     .lex-inner, .lex-card[data-flipped] .lex-inner { transform: none; transition: none; }
     .lex-back { transform: none; }
     .lex-face { backface-visibility: visible; -webkit-backface-visibility: visible; }
+    /* No transition in a card: the theme's reduced-motion rule gives every property a 0.01ms one, and a control still
+       mid-transition from hidden can't take the focus the turn hands it. */
+    .lex-card, .lex-card * { transition-property: none !important; }
     .lex-card:not([data-flipped]) .lex-back, .lex-card[data-flipped] .lex-front { visibility: hidden; }
   }
 

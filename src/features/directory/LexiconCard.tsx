@@ -5,6 +5,7 @@
 // the keyboard; under reduced motion it swaps faces without turning. The face out of sight is inert, so neither a
 // screen reader nor Tab reaches it. Only what the payload carries is drawn: an empty field is dropped.
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { Link } from "@tanstack/react-router";
 import { cn, initials } from "@/index";
 import { JoinButton } from "@/app/layout/twc";
@@ -78,7 +79,6 @@ const hoverQuery = "(hover: hover) and (pointer: fine)";
 /** One member's card, front and back. */
 export function LexiconCard({ card, version = "member", lead = false, headingLevel = 3, className }: LexiconCardProps) {
   const [flipped, setFlipped] = React.useState(false);
-  const focusTo = React.useRef<"front" | "back" | null>(null);
   const frontTurn = React.useRef<HTMLButtonElement>(null);
   const backTurn = React.useRef<HTMLButtonElement>(null);
   const hoverTimer = React.useRef<number | undefined>(undefined);
@@ -90,17 +90,13 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
   const { answers, lookingFor, promotion } = card.back;
   const name = first(card.name);
 
-  React.useEffect(() => {
-    if (!focusTo.current) return;
-    (focusTo.current === "back" ? backTurn : frontTurn).current?.focus();
-    focusTo.current = null;
-  }, [flipped]);
   React.useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
-  const turn = (to: boolean, focus: boolean) => {
+  // The face being left turns inert, which drops its focus: the turn is committed first, then focus moves across.
+  const turn = (to: boolean) => {
     window.clearTimeout(hoverTimer.current);
-    if (focus) focusTo.current = to ? "back" : "front";
-    setFlipped(to);
+    flushSync(() => setFlipped(to));
+    (to ? backTurn : frontTurn).current?.focus();
   };
   // Hover turns it only for a fine pointer, after a short pause so sweeping across a sheet doesn't spin every card.
   const hover = (to: boolean) => (e: React.PointerEvent) => {
@@ -138,7 +134,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
             type="button"
             className="lex-turn"
             aria-label={visitor ? `Turn ${name}’s card over` : `Read ${name}’s lexicon`}
-            onClick={() => turn(true, true)}
+            onClick={() => turn(true)}
           >
             <span aria-hidden>Turn over ↻</span>
           </button>
@@ -147,10 +143,10 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
         <div
           className="lex-face lex-back"
           inert={!flipped}
-          onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); turn(false, true); } }}
+          onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); turn(false); } }}
         >
           <Tab con={card.constellation} number={card.catalogueNumber} ambassador={card.ambassador} />
-          <button ref={backTurn} type="button" className="lex-turnback" aria-label={`Turn ${name}’s card back`} onClick={() => turn(false, true)}>
+          <button ref={backTurn} type="button" className="lex-turnback" aria-label={`Turn ${name}’s card back`} onClick={() => turn(false)}>
             <span aria-hidden>↺</span>
           </button>
           {visitor ? (
