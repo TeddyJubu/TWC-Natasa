@@ -44,6 +44,9 @@ describe("Activity's sentences", () => {
     expect(say("member.cohort", { from: null, to: "nb50" })).toBe("put Rosa Diaz in the North Brooklyn Founding 50 cohort");
     expect(say("member.cohort", { from: "wq12", to: null })).toBe("took Rosa Diaz out of the first 12 Western Queens cohort");
     expect(say("member.nonprofit-verified")).toBe("verified Rosa Diaz’s nonprofit status");
+    expect(say("member.star_of_the_month", { month: "2026-12", from: null, to: "u1" })).toBe("named Rosa Diaz Star of the Month for 2026-12");
+    expect(say("member.star_of_the_month", { month: "2026-12", from: "u1", to: "u2" })).toBe("named Ana Ruiz Star of the Month for 2026-12, instead of Rosa Diaz");
+    expect(say("member.star_of_the_month", { month: "2026-12", from: "u2", to: null })).toBe("cleared the Star of the Month for 2026-12 (was Ana Ruiz)");
     expect(say("member.tier-source", { from: "admin", to: "payment", from_tier: "business", tier: "guest" }))
       .toBe("handed Rosa Diaz’s tier back to her payment, so with no live subscription she went from Business to Guest");
     expect(say("member.tier-source", { from: "payment", to: "admin" })).toBe("took Rosa Diaz’s tier over from her payment");
