@@ -209,8 +209,8 @@ describe("/members/:slug page", () => {
     show(page());
     await screen.findByRole("tab", { name: "My market" });
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
-    expect(tabs.indexOf("Articles")).toBe(tabs.indexOf("My market") - 1);
-    fireEvent.click(screen.getByRole("tab", { name: "Articles" }));
+    expect(tabs.indexOf("Articles and socials")).toBe(tabs.indexOf("My market") - 1);
+    fireEvent.click(screen.getByRole("tab", { name: "Articles and socials" }));
     expect(await screen.findByText("Tile and light")).toBeTruthy();
   });
 
@@ -225,10 +225,28 @@ describe("/members/:slug page", () => {
     expect(within(screen.getByRole("article", { name: "Lena Cho" })).queryByRole("list", { name: "Badges" })).toBeNull();
   });
 
+  it("lists her website and the socials she set beside her articles, each opening in a new tab", async () => {
+    fake.results = [[]];
+    show(page({ website: "https://softearth.example", socials: [{ prompt: "instagram", label: "Instagram", url: "https://www.instagram.com/softearth" }] }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Articles and socials" }));
+    const links = within(screen.getByRole("list", { name: /’s links$/ })).getAllByRole("link");
+    expect(links.map((l) => [l.textContent, l.getAttribute("href"), l.getAttribute("target")])).toEqual([
+      ["Website ↗ (opens in a new tab)", "https://softearth.example", "_blank"],
+      ["Instagram ↗ (opens in a new tab)", "https://www.instagram.com/softearth", "_blank"],
+    ]);
+  });
+
+  it("draws no links list when she has set none", async () => {
+    fake.results = [[]];
+    show(page({ website: undefined, socials: undefined }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Articles and socials" }));
+    expect(screen.queryByRole("list", { name: /’s links$/ })).toBeNull();
+  });
+
   it("says when she hasn’t published an article yet", async () => {
     fake.results = [[]];
     show(page());
-    fireEvent.click(await screen.findByRole("tab", { name: "Articles" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Articles and socials" }));
     await settled("articles");
     expect(await screen.findByText(/hasn’t published an article yet/)).toBeTruthy();
   });
