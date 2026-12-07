@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { isNotFound, isRedirect } from "@tanstack/react-router";
 import type { LexiconProfile } from "@/features/lexicon/queries";
 import { renderWithQueries } from "@/test/dom";
@@ -9,6 +9,12 @@ import { lexMember, lexProfile } from "@/showcase/lexicon-fixtures";
 
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/directory/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, read: { weekly: 0, guestbook: 0 } }));
+vi.mock("@/features/weekly/fns", async (orig) => ({ ...(await orig<object>()), profileWeeklyFn: async () => { side.read.weekly++; return side.weekly; } }));
+vi.mock("@/features/guestbook/fns", async (orig) => ({
+  ...(await orig<object>()),
+  guestbookFn: async () => { side.read.guestbook++; if (side.guestbook instanceof Error) throw side.guestbook; return side.guestbook; },
+}));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { fake } from "@/test/fake-fns";
@@ -26,7 +32,15 @@ afterEach(() => {
   cleanup();
   fake.reset();
   vi.restoreAllMocks();
+  side.weekly = [];
+  side.guestbook = null;
+  side.read = { weekly: 0, guestbook: 0 };
 });
+// The read has answered and React has rendered what it said.
+const settled = async (key: "weekly" | "guestbook") => {
+  await waitFor(() => expect(side.read[key]).toBeGreaterThan(0));
+  await act(async () => {});
+};
 
 // Fictional women only: the repository is public.
 const page = (extra: Partial<LexiconProfile> = {}): LexiconProfile => ({ ...lexProfile, neighbors: [], ...extra } as LexiconProfile);
@@ -105,6 +119,80 @@ describe("/members/:slug page", () => {
     show(page({ neighbors: [lexMember] }));
     const section = screen.getByRole("heading", { name: `More neighbors from ${lexProfile.card.neighborhood}` }).closest("section")!;
     expect(within(section).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/amara-singh-12");
+  });
+
+  it("offers Share on every page and Introduce me only on another member's", () => {
+    fake.results = [[]];
+    show(page());
+    const cover = screen.getByRole("main").querySelector(".lex-cover-acts") as HTMLElement;
+    expect(within(cover).getByRole("button", { name: /Share/ })).toBeTruthy();
+    expect(within(cover).getByRole("button", { name: "Introduce me" })).toBeTruthy();
+    cleanup();
+    fake.results = [[]];
+    show(page({ own: true }));
+    const own = screen.getByRole("main").querySelector(".lex-cover-acts") as HTMLElement;
+    expect(within(own).getByRole("button", { name: /Share/ })).toBeTruthy();
+    expect(within(own).queryByRole("button", { name: "Introduce me" })).toBeNull();
+  });
+
+  it("shows her answer to this week's question, and none from an earlier week", async () => {
+    const { mondayOf, addWeeks } = await import("@/features/weekly/weekly");
+    side.weekly = [{ week: addWeeks(mondayOf(), -1), question: "Last week?", answer: "Old answer", tab: "fun" }];
+    fake.results = [[]];
+    show(page());
+    await settled("weekly");
+    expect(screen.queryByText("Old answer")).toBeNull();
+    cleanup();
+    side.weekly = [{ week: mondayOf(), question: "Best bagel in your constellation?", answer: "Kossar’s, toasted", tab: "favorites" }];
+    fake.results = [[]];
+    show(page());
+    expect(await screen.findByText("Kossar’s, toasted")).toBeTruthy();
+    expect(screen.getByText("Best bagel in your constellation?")).toBeTruthy();
+  });
+
+  it("adds the Guestbook tab only when the server lets this reader see it", async () => {
+    fake.results = [[]];
+    show(page());
+    await settled("guestbook");
+    expect(screen.queryByRole("tab", { name: "Guestbook" })).toBeNull();
+    cleanup();
+    side.guestbook = { notes: [], canWrite: false, canRemove: false };
+    fake.results = [[]];
+    show(page());
+    expect(await screen.findByRole("tab", { name: "Guestbook" })).toBeTruthy();
+  });
+
+  it("an admin's Remove on a Guestbook note asks first, in the page's own confirm dialog", async () => {
+    side.guestbook = { notes: [{ id: 1, body: "Lovely to meet you.", at: "2026-12-01T00:00:00Z", writer: { name: "Rosa Diaz" } }], canWrite: false, canRemove: true };
+    fake.results = [[]];
+    show(page());
+    fireEvent.click(await screen.findByRole("tab", { name: "Guestbook" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/Remove this note by Rosa Diaz\?/)).toBeTruthy();
+  });
+
+  it("keeps the Guestbook tab when its read fails, so its error and Retry show", async () => {
+    side.guestbook = new Error("down");
+    fake.results = [[]];
+    show(page());
+    fireEvent.click(await screen.findByRole("tab", { name: "Guestbook" }));
+    expect(await screen.findByText("We couldn’t load the Guestbook.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(side.read.guestbook).toBeLessThan(5);
+  });
+
+  it("its 404 sends Sign in back to this page", () => {
+    window.history.replaceState(null, "", "/members/simone-brooks-7");
+    try {
+      const NotFoundC = Route.options.notFoundComponent as React.ComponentType;
+      renderWithQueries(<NotFoundC />);
+      expect(within(screen.getByRole("navigation", { name: "Try instead" })).getByRole("link", { name: "Sign in" }).getAttribute("href"))
+        .toBe(`/auth?next=${encodeURIComponent("/members/simone-brooks-7")}`);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("only links a safe website", () => {

@@ -254,6 +254,20 @@ describe("ruling 6: tier, founding and ambassador are admin-set and logged", () 
     expect(() => setMemberTier(as(ADMIN), { id: id("999"), tier: "guest" })).toThrow(/find/);
     expect(db.prepare("select count(*) as n from audit_log where kind = 'member.tier'").get()).toEqual({ n: 1 });
   });
+  it("an admin's tier change takes the tier from her payment, in the same change as its audit row, so a later sync can't overwrite it", () => {
+    const source = () => db.prepare("select tier, tier_source from profiles where id = ?").get(ANA);
+    db.prepare("update profiles set tier_source = 'payment' where id = ?").run(ANA);
+    const before = db.prepare("select max(id) as id from audit_log").get() as { id: number | null };
+    setMemberTier(as(ADMIN), { id: ANA, founding: true });
+    expect(source()).toMatchObject({ tier_source: "payment" });
+    setMemberTier(as(ADMIN), { id: ANA, tier: "nonprofit" });
+    expect(source()).toEqual({ tier: "nonprofit", tier_source: "admin" });
+    const details = (db.prepare("select detail from audit_log where kind = 'member.tier' and id > ? order by id").all(before.id ?? 0) as { detail: string }[]).map((r) => JSON.parse(r.detail));
+    expect(details[0]).not.toHaveProperty("tier_source");
+    expect(details[1]).toMatchObject({ tier: "nonprofit", tier_source: "admin" });
+    expect(() => setMemberTier(as(ADMIN), { id: ANA, tier: "gold" })).toThrow(/Invalid/);
+    expect(source()).toEqual({ tier: "nonprofit", tier_source: "admin" });
+  });
   it("defaults every approved member to tier member", () => {
     expect(ownLexicon(as(CORA))).toMatchObject({ tier: "member", founding: false, ambassador: false });
   });

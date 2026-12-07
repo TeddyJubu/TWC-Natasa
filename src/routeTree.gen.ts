@@ -65,6 +65,7 @@ import { Route as BookingUidRouteImport } from './routes/booking.$uid'
 import { Route as EmbedEventsRouteImport } from './routes/embed.events'
 import { Route as EventsSlugRouteImport } from './routes/events_.$slug'
 import { Route as FSlugRouteImport } from './routes/f.$slug'
+import { Route as JoinPayRouteImport } from './routes/join_.pay'
 import { Route as JoinThanksRouteImport } from './routes/join_.thanks'
 import { Route as MediaSplatRouteImport } from './routes/media/$'
 import { Route as MembersSlugRouteImport } from './routes/members_.$slug'
@@ -72,6 +73,8 @@ import { Route as NeighborhoodsSlugRouteImport } from './routes/neighborhoods_.$
 import { Route as StatusMailRouteImport } from './routes/status.mail'
 import { Route as AuthenticatedAdminAdminRouteImport } from './routes/_authenticated/_admin/admin'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiBillingSetupRouteImport } from './routes/api/billing.setup'
+import { Route as ApiBillingSetupStatusRouteImport } from './routes/api/billing.setup-status'
 import { Route as ApiBookingUidRouteImport } from './routes/api/booking.$uid'
 import { Route as ApiCalendarTokenRouteImport } from './routes/api/calendar.$token'
 import { Route as ApiEveSplatRouteImport } from './routes/api/eve.$'
@@ -367,6 +370,11 @@ const FSlugRoute = FSlugRouteImport.update({
   path: '/f/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const JoinPayRoute = JoinPayRouteImport.update({
+  id: '/join_/pay',
+  path: '/join/pay',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const JoinThanksRoute = JoinThanksRouteImport.update({
   id: '/join_/thanks',
   path: '/join/thanks',
@@ -400,6 +408,16 @@ const AuthenticatedAdminAdminRoute = AuthenticatedAdminAdminRouteImport.update({
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingSetupRoute = ApiBillingSetupRouteImport.update({
+  id: '/api/billing/setup',
+  path: '/api/billing/setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingSetupStatusRoute = ApiBillingSetupStatusRouteImport.update({
+  id: '/api/billing/setup-status',
+  path: '/api/billing/setup-status',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiBookingUidRoute = ApiBookingUidRouteImport.update({
@@ -540,6 +558,7 @@ export interface FileRoutesByFullPath {
   '/embed/events': typeof EmbedEventsRoute
   '/events/$slug': typeof EventsSlugRoute
   '/f/$slug': typeof FSlugRoute
+  '/join/pay': typeof JoinPayRoute
   '/join/thanks': typeof JoinThanksRoute
   '/media/$': typeof MediaSplatRoute
   '/members/$slug': typeof MembersSlugRoute
@@ -547,6 +566,8 @@ export interface FileRoutesByFullPath {
   '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/billing/setup': typeof ApiBillingSetupRoute
+  '/api/billing/setup-status': typeof ApiBillingSetupStatusRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
   '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
@@ -618,6 +639,7 @@ export interface FileRoutesByTo {
   '/embed/events': typeof EmbedEventsRoute
   '/events/$slug': typeof EventsSlugRoute
   '/f/$slug': typeof FSlugRoute
+  '/join/pay': typeof JoinPayRoute
   '/join/thanks': typeof JoinThanksRoute
   '/media/$': typeof MediaSplatRoute
   '/members/$slug': typeof MembersSlugRoute
@@ -625,6 +647,8 @@ export interface FileRoutesByTo {
   '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/billing/setup': typeof ApiBillingSetupRoute
+  '/api/billing/setup-status': typeof ApiBillingSetupStatusRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
   '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
@@ -699,6 +723,7 @@ export interface FileRoutesById {
   '/embed/events': typeof EmbedEventsRoute
   '/events_/$slug': typeof EventsSlugRoute
   '/f/$slug': typeof FSlugRoute
+  '/join_/pay': typeof JoinPayRoute
   '/join_/thanks': typeof JoinThanksRoute
   '/media/$': typeof MediaSplatRoute
   '/members_/$slug': typeof MembersSlugRoute
@@ -706,6 +731,8 @@ export interface FileRoutesById {
   '/status/mail': typeof StatusMailRoute
   '/_authenticated/_admin/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/billing/setup': typeof ApiBillingSetupRoute
+  '/api/billing/setup-status': typeof ApiBillingSetupStatusRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
   '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
@@ -779,6 +806,7 @@ export interface FileRouteTypes {
     | '/embed/events'
     | '/events/$slug'
     | '/f/$slug'
+    | '/join/pay'
     | '/join/thanks'
     | '/media/$'
     | '/members/$slug'
@@ -786,6 +814,8 @@ export interface FileRouteTypes {
     | '/status/mail'
     | '/admin'
     | '/api/auth/$'
+    | '/api/billing/setup'
+    | '/api/billing/setup-status'
     | '/api/booking/$uid'
     | '/api/calendar/$token'
     | '/api/eve/$'
@@ -857,6 +887,7 @@ export interface FileRouteTypes {
     | '/embed/events'
     | '/events/$slug'
     | '/f/$slug'
+    | '/join/pay'
     | '/join/thanks'
     | '/media/$'
     | '/members/$slug'
@@ -864,6 +895,8 @@ export interface FileRouteTypes {
     | '/status/mail'
     | '/admin'
     | '/api/auth/$'
+    | '/api/billing/setup'
+    | '/api/billing/setup-status'
     | '/api/booking/$uid'
     | '/api/calendar/$token'
     | '/api/eve/$'
@@ -937,6 +970,7 @@ export interface FileRouteTypes {
     | '/embed/events'
     | '/events_/$slug'
     | '/f/$slug'
+    | '/join_/pay'
     | '/join_/thanks'
     | '/media/$'
     | '/members_/$slug'
@@ -944,6 +978,8 @@ export interface FileRouteTypes {
     | '/status/mail'
     | '/_authenticated/_admin/admin'
     | '/api/auth/$'
+    | '/api/billing/setup'
+    | '/api/billing/setup-status'
     | '/api/booking/$uid'
     | '/api/calendar/$token'
     | '/api/eve/$'
@@ -1013,12 +1049,15 @@ export interface RootRouteChildren {
   EmbedEventsRoute: typeof EmbedEventsRoute
   EventsSlugRoute: typeof EventsSlugRoute
   FSlugRoute: typeof FSlugRoute
+  JoinPayRoute: typeof JoinPayRoute
   JoinThanksRoute: typeof JoinThanksRoute
   MediaSplatRoute: typeof MediaSplatRoute
   MembersSlugRoute: typeof MembersSlugRoute
   NeighborhoodsSlugRoute: typeof NeighborhoodsSlugRoute
   StatusMailRoute: typeof StatusMailRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiBillingSetupRoute: typeof ApiBillingSetupRoute
+  ApiBillingSetupStatusRoute: typeof ApiBillingSetupStatusRoute
   ApiBookingUidRoute: typeof ApiBookingUidRoute
   ApiCalendarTokenRoute: typeof ApiCalendarTokenRoute
   ApiEveSplatRoute: typeof ApiEveSplatRoute
@@ -1425,6 +1464,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/join_/pay': {
+      id: '/join_/pay'
+      path: '/join/pay'
+      fullPath: '/join/pay'
+      preLoaderRoute: typeof JoinPayRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/join_/thanks': {
       id: '/join_/thanks'
       path: '/join/thanks'
@@ -1472,6 +1518,20 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/$'
       fullPath: '/api/auth/$'
       preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/setup': {
+      id: '/api/billing/setup'
+      path: '/api/billing/setup'
+      fullPath: '/api/billing/setup'
+      preLoaderRoute: typeof ApiBillingSetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/setup-status': {
+      id: '/api/billing/setup-status'
+      path: '/api/billing/setup-status'
+      fullPath: '/api/billing/setup-status'
+      preLoaderRoute: typeof ApiBillingSetupStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/booking/$uid': {
@@ -1681,12 +1741,15 @@ const rootRouteChildren: RootRouteChildren = {
   EmbedEventsRoute: EmbedEventsRoute,
   EventsSlugRoute: EventsSlugRoute,
   FSlugRoute: FSlugRoute,
+  JoinPayRoute: JoinPayRoute,
   JoinThanksRoute: JoinThanksRoute,
   MediaSplatRoute: MediaSplatRoute,
   MembersSlugRoute: MembersSlugRoute,
   NeighborhoodsSlugRoute: NeighborhoodsSlugRoute,
   StatusMailRoute: StatusMailRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiBillingSetupRoute: ApiBillingSetupRoute,
+  ApiBillingSetupStatusRoute: ApiBillingSetupStatusRoute,
   ApiBookingUidRoute: ApiBookingUidRoute,
   ApiCalendarTokenRoute: ApiCalendarTokenRoute,
   ApiEveSplatRoute: ApiEveSplatRoute,

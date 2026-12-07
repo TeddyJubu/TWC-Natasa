@@ -13,7 +13,7 @@ vi.mock("@tanstack/react-router", async (orig) => ({
   useRouter: () => router,
 }));
 
-import { ErrorPage, NotFound } from "@/app/layout/StatusPages";
+import { ErrorPage, NotFound, NotFoundPage } from "@/app/layout/StatusPages";
 
 afterEach(() => {
   cleanup();
@@ -43,6 +43,18 @@ describe("NotFound", () => {
     }
     renderWithQueries(<NotFound />);
     expect(screen.queryByRole("link", { name: "log in to see it" })).toBeNull();
+  });
+});
+
+describe("NotFoundPage returnTo (a member's page)", () => {
+  const signIn = () => within(screen.getByRole("navigation", { name: "Try instead" })).getByRole("link", { name: "Sign in" }).getAttribute("href");
+  it("Sign in comes back to her page after signing in", () => {
+    renderWithQueries(<NotFoundPage returnTo="/members/simone-brooks-7" />);
+    expect(signIn()).toBe(`/auth?next=${encodeURIComponent("/members/simone-brooks-7")}`);
+  });
+  it.each(["//evil.example/x", "https://evil.example", "/auth?next=/x", "/api/x", "/\\evil"])("keeps /account for %s", (bad) => {
+    renderWithQueries(<NotFoundPage returnTo={bad} />);
+    expect(signIn()).toBe("/account");
   });
 });
 
