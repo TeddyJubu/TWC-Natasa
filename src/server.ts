@@ -9,6 +9,7 @@ import { startBillingJobs } from "@/features/billing/jobs.server";
 import { startTrialSweep } from "@/features/admin/billing-actions.server";
 import { startUnverifiedPurge } from "@/server/purge-unverified";
 import { startWaitlistPurge } from "@/features/cal/cal.server";
+import { startWeeklyEmail } from "@/features/weekly/weekly-email.server";
 
 // Also in front of everything: the assistant's tools route answers this machine only.
 export { hostOnly } from "@/server/host-only";
@@ -31,5 +32,7 @@ startUnverifiedPurge(getDb());
 startWaitlistPurge(getDb());
 // Business trial months end when they are over, hourly (payments B7b, SYE-75); always, so one given before payments were turned off still ends.
 startTrialSweep(getDb());
+// The weekly question's Monday email, only while WEEKLY_EMAIL is "on" (migration 0051): the sweep looks hourly.
+startWeeklyEmail(getDb());
 
 export default createServerEntry({ fetch: (request) => handler.fetch(request) });

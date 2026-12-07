@@ -1,8 +1,9 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  adminWeeksFn, answerWeeklyFn, profileWeeklyFn, removeWeeklyAnswerFn, removeWeeklyQuestionFn, setWeeklyQuestionFn, weeklyQuestionFn,
+  adminWeeksFn, answerWeeklyFn, profileWeeklyFn, removeWeeklyAnswerFn, removeWeeklyQuestionFn, setWeeklyEmailFn, setWeeklyQuestionFn,
+  weeklyEmailFn, weeklyQuestionFn,
 } from "./fns";
-import type { AdminWeeks, ProfileWeeklyAnswer, SetWeeklyInput, WeeklyQuestion } from "./weekly";
+import type { AdminWeeks, ProfileWeeklyAnswer, SetWeeklyInput, WeeklyEmailSetting, WeeklyQuestion } from "./weekly";
 
 export type * from "./weekly";
 
@@ -18,6 +19,21 @@ export const profileWeeklyQuery = (slug: string) =>
     queryKey: ["weekly", "profile", slug],
     queryFn: (): Promise<ProfileWeeklyAnswer[]> => profileWeeklyFn({ data: { slug } }),
   });
+
+/** Her Monday email setting (the /account card's checkbox). */
+export const weeklyEmailQuery = queryOptions({
+  queryKey: ["weekly", "email"],
+  queryFn: (): Promise<WeeklyEmailSetting> => weeklyEmailFn(),
+});
+
+/** Switches her Monday email; the server's answer is the setting. */
+export function useSetWeeklyEmail() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (on: boolean) => setWeeklyEmailFn({ data: { on } }),
+    onSuccess: (s) => qc.setQueryData(weeklyEmailQuery.queryKey, s),
+  });
+}
 
 export const adminWeeksQuery = queryOptions({
   queryKey: ["weekly", "admin"],
