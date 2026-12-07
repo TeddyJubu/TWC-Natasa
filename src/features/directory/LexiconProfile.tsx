@@ -47,6 +47,7 @@ const EMPTY_OWN: Record<TabId, string> = {
   favorites: "Your Favorites page is empty. Add 3 and light up a point of your star.",
   fun: "Your Just for fun page is empty. Add an answer or two.",
   month: "Nothing on your calendar this month. The events you RSVP to show here.",
+  articles: "Your Articles and socials page is empty. Add your Instagram or LinkedIn, or publish an article.",
 };
 
 const monthFmt = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "America/New_York" });

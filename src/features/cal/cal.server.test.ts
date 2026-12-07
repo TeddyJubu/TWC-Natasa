@@ -1949,6 +1949,20 @@ describe("who an event is for (SYE-54)", () => {
     quietly.mockRestore();
   });
 
+  it("tickets on sale (SYE-79): the page says so only while card payments are on; the editor always sees the switch", async () => {
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", memberCents: 1500, guestCents: 3000, online: true });
+    const stored = { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", memberCents: 1500, guestCents: 3000 };
+    vi.stubEnv("PAYMENTS_ENABLED", "");
+    expect((await getPublicEvent(as(null), "panel")).access).toEqual(stored);
+    expect((await adminEvent(as(ADMIN), { uid: "panel" })).access).toEqual({ ...stored, online: true });
+    vi.stubEnv("PAYMENTS_ENABLED", "true");
+    expect((await getPublicEvent(as(null), "panel")).access).toEqual({ ...stored, online: true });
+    // RSVPs on Partiful or Luma: Get tickets would refuse it, so the page never offers it.
+    setOutsideRsvp(db, "panel", { place: "luma", url: "https://lu.ma/x", lumaId: null });
+    expect((await getPublicEvent(as(null), "panel")).access).toEqual(stored);
+    vi.unstubAllEnvs();
+  });
+
   it("paid at the door (SYE-69): ticketed, but members and guests answer, and the cards offer a seat", async () => {
     // The admin's check keeps it only on a ticketed event, as a plain flag.
     const base = { title: "Christmas", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "public", showAttendees: true };

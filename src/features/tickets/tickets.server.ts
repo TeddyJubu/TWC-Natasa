@@ -128,12 +128,14 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
 }
 
 /** What the return page may know about a ticket: its state, by its unguessable id, and nothing else. */
-export function ticketStatus(db: DB, id: unknown): "confirming" | "confirmed" | "refunded" | "unknown" {
+export function ticketStatus(db: DB, id: unknown): "confirming" | "confirmed" | "refunding" | "refunded" | "unknown" {
   if (typeof id !== "string" || !/^[\w-]{16,64}$/.test(id)) return "unknown";
   const row = db.prepare("select status from event_tickets where id = ?").get(id) as { status: TicketStatus } | undefined;
   if (!row || row.status === "expired") return "unknown";
   if (row.status === "seated") return "confirmed";
-  if (row.status === "refunding" || row.status === "refunded" || row.status === "refund_failed") return "refunded";
+  // A refund still owed (asked for, pending at Stripe, or left to the admins) is never told as done.
+  if (row.status === "refunding" || row.status === "refund_failed") return "refunding";
+  if (row.status === "refunded") return "refunded";
   return "confirming";
 }
 

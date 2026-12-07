@@ -21,7 +21,7 @@ describe("database", () => {
 
   it("migrates a fresh database to the newest user_version, with foreign keys on", () => {
     const db = openDb(":memory:");
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(58);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(62);
     expect(one<{ foreign_keys: number }>(db, "pragma foreign_keys").foreign_keys).toBe(1);
     expect(one<{ busy_timeout?: number; timeout?: number }>(db, "pragma busy_timeout")).toEqual({ timeout: 5000 });
   });
@@ -41,11 +41,11 @@ describe("database", () => {
     const db = openDb(":memory:");
     const dir = mkdtempSync(join(tmpdir(), "twc-mig-"));
     for (const name of readdirSync(MIGRATIONS_DIR)) copyFileSync(join(MIGRATIONS_DIR, name), join(dir, name));
-    writeFileSync(join(dir, "0059_bad.sql"), "create table half (id integer); select * from missing_table;");
-    expect(() => migrate(db, dir)).toThrow(/0059_bad\.sql/);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(58);
+    writeFileSync(join(dir, "0063_bad.sql"), "create table half (id integer); select * from missing_table;");
+    expect(() => migrate(db, dir)).toThrow(/0063_bad\.sql/);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(62);
     expect(one(db, "select name from sqlite_master where name = 'half'")).toBeUndefined();
-    expect(() => migrate(db, dir)).toThrow(/0059/);
+    expect(() => migrate(db, dir)).toThrow(/0063/);
   });
 
   it("0057 gives a ticketed event's price label its cents when the label is exactly an amount, and leaves any other text a label", () => {
@@ -156,12 +156,16 @@ describe("database", () => {
     migrate(db, upTo41);
     db.exec(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('u1', 'Ana', 'ana@x.test', 1, '2026-01-01', '2026-01-01')`);
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(58);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(62);
     expect({ ...one<Record<string, unknown>>(db, "select tier, founding, ambassador, currently, card_prompts from profiles where id = 'u1'") })
       .toEqual({ tier: "member", founding: 0, ambassador: 0, currently: "", card_prompts: "[]" });
     expect(() => db.exec("update profiles set tier = 'gold' where id = 'u1'")).toThrow(/CHECK/);
     expect(() => db.exec(`update profiles set card_prompts = '["a","b","c","d"]' where id = 'u1'`)).toThrow(/CHECK/);
     expect(() => db.exec("insert into lexicon_tabs (user_id, tab, visibility) values ('u1', 'story', 'public')")).toThrow(/CHECK/);
+    // 0060: Articles and socials has a visibility of its own; an unknown tab is still refused.
+    db.exec("insert into lexicon_tabs (user_id, tab, visibility) values ('u1', 'articles', 'hidden')");
+    expect(() => db.exec("insert into lexicon_tabs (user_id, tab, visibility) values ('u1', 'market', 'hidden')")).toThrow(/CHECK/);
+    db.exec("delete from lexicon_tabs where user_id = 'u1'");
     db.exec(`insert into lexicon_answers (user_id, prompt, value) values ('u1', 'book', '{"kind":"title","title":"X"}')`);
     db.exec("insert into lexicon_keys (user_id, prompt, key, shown) values ('u1', 'book', 'title:x', 'X')");
     db.exec(`delete from "user" where id = 'u1'`);
@@ -186,6 +190,32 @@ describe("database", () => {
     expect(one(db, "select count(*) as n from guestbook_notes")).toEqual({ n: 0 });
   });
 
+  it("0060 lets Articles and socials keep a narrowed My business for a member with a social link, and keeps every tab row", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma foreign_keys = on");
+    const before60 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) < 60) copyFileSync(join(MIGRATIONS_DIR, name), join(before60, name));
+    migrate(db, before60);
+    for (const id of ["a", "b", "c", "d"]) db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, '2026-01-01', '2026-01-01')`).run(id, `${id}@x.test`);
+    const tab = db.prepare("insert into lexicon_tabs (user_id, tab, visibility) values (?, ?, ?)");
+    const link = db.prepare(`insert into lexicon_answers (user_id, prompt, value) values (?, ?, '{"kind":"link","url":"https://example.com/x"}')`);
+    tab.run("a", "business", "hidden"); link.run("a", "instagram");          // narrowed, with a link: carried over
+    tab.run("b", "business", "constellation"); link.run("b", "linkedin");    // the same, constellation only
+    tab.run("c", "business", "hidden"); tab.run("c", "story", "hidden");     // narrowed, no link: the tab keeps its default
+    tab.run("d", "business", "everyone"); link.run("d", "instagram");        // not narrowed: nothing to carry
+    migrate(db);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(62);
+    expect(db.prepare("select user_id, tab, visibility from lexicon_tabs order by user_id, tab").all().map((r) => ({ ...r }))).toEqual([
+      { user_id: "a", tab: "articles", visibility: "hidden" }, { user_id: "a", tab: "business", visibility: "hidden" },
+      { user_id: "b", tab: "articles", visibility: "constellation" }, { user_id: "b", tab: "business", visibility: "constellation" },
+      { user_id: "c", tab: "business", visibility: "hidden" }, { user_id: "c", tab: "story", visibility: "hidden" },
+      { user_id: "d", tab: "business", visibility: "everyone" },
+    ]);
+    expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
+    db.exec(`delete from "user" where id = 'a'`);
+    expect(one(db, "select count(*) as n from lexicon_tabs where user_id = 'a'")).toEqual({ n: 0 });
+  });
+
   it("0041 rebuilds the outbox for a Beehiiv deletion, keeping every row of a populated 0040 database, its topic and the three indexes", () => {
     const db = new DatabaseSync(":memory:");
     db.exec("pragma foreign_keys = on");
@@ -204,7 +234,7 @@ describe("database", () => {
     insert.run(13, "newsletter", "fe@x.test", "newsletter", "{}", "failed", 6, null, "send-failed", null);
     const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(58);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(62);
     expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before);
     expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
       .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);
