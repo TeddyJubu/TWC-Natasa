@@ -12,7 +12,7 @@ import type { Ctx } from "@/server/context.server";
 import { notifyAdmins, oneLine } from "@/server/notify";
 import { enqueueEmail } from "@/server/outbox";
 import { HttpError } from "@/server/request";
-import { createRefund, paymentsEnabled, retrieveRefund, retryable, stripeConfig, stripeRequest } from "@/server/stripe.server";
+import { createRefund, paymentsEnabled, retrieveRefund, retryable, stripeConfig, stripeRequest, type StripeList, type StripeRefund } from "@/server/stripe.server";
 import { POLICY } from "@/features/billing/plans";
 import { CalError, releaseTicketSeat, rsvpAnswer, seatTicket, ticketEvent, type RawEvent } from "@/features/cal/cal.server";
 import { eventAccess } from "@/features/cal/event-settings.server";
@@ -251,11 +251,12 @@ function refundSeen(db: DB, row: Row, refunded: number, now: number, early = fal
     return true;
   }
   const reason = row.status === "refund_failed" ? row.refund_reason : "dashboard";
-  // Its lease is kept: a seat being written right now is written first, and the release that follows undoes it.
-  db.prepare("update event_tickets set status = 'refunded', refund_reason = ?, refunded_at = ?, tries = 0, next_at = ?, last_error = null where id = ?")
-    .run(reason, now, now, row.id);
-  logAudit(db, { actor: null, kind: "ticket.refunded", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, reason } });
-  refundedMail(db, { ...row, refund_reason: reason }, now);
+  // Stripe counts a pending refund in this total too: the worker reads the refunds themselves (`confirmRefunded`)
+  // before the ticket is refunded, she is told and her seat is given back. Its lease is kept: a seat being written right
+  // now is written first, and the release that follows undoes it.
+  db.prepare("update event_tickets set status = 'refunding', refund_reason = ?, refund_id = null, refund_asked_at = null, tries = 0, next_at = ?, last_error = null where id = ?")
+    .run(reason, now, row.id);
+  logAudit(db, { actor: null, kind: "ticket.refund_queued", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, reason } });
   return true;
 }
 
@@ -271,7 +272,11 @@ function unmatched(db: DB, ticket: string, session: string, amount: unknown, eve
 
 // ---- The work: a paid ticket's seat, a refunding ticket's refund ----
 
-export type TicketDeps = { seat?: typeof seatTicket; refund?: typeof createRefund; retrieve?: typeof retrieveRefund; release?: typeof releaseTicketSeat; env?: Env };
+/** A payment's refunds as Stripe has them (read access to Refunds, which writing them already needs). */
+const listRefunds = (paymentIntent: string, o?: { env?: Env }) =>
+  stripeRequest<StripeList<StripeRefund>>("GET", "/v1/refunds", { payment_intent: paymentIntent, limit: 100 }, undefined, o);
+
+export type TicketDeps = { seat?: typeof seatTicket; refund?: typeof createRefund; retrieve?: typeof retrieveRefund; listRefunds?: typeof listRefunds; release?: typeof releaseTicketSeat; env?: Env };
 type Deps = Required<TicketDeps>;
 
 /** What a ticket can't outlast: a full, cancelled, ended or missing event (or details Cal refuses). Anything else is tried again. */
@@ -328,7 +333,7 @@ async function seat(db: DB, row: Row, deps: Deps, now: number) {
   tx(db, () => {
     const moved = db.prepare("update event_tickets set status = 'seated', seated_at = ?, lease_until = null, next_at = null, last_error = null where id = ? and status = 'paid'").run(now, row.id).changes;
     // Refunded in Stripe's dashboard while Cal was writing her seat: the seat is written, so its release may go now.
-    if (!moved) return void db.prepare("update event_tickets set lease_until = null where id = ? and status = 'refunded'").run(row.id);
+    if (!moved) return void db.prepare("update event_tickets set lease_until = null where id = ? and status in ('refunding', 'refunded')").run(row.id);
     logAudit(db, { actor: null, kind: "ticket.seated", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id } });
     // Read again: an erasure while Cal was answering took her address, and nothing is sent to it after.
     const to = (db.prepare("select email from event_tickets where id = ?").get(row.id) as { email: string | null } | undefined)?.email;
@@ -360,8 +365,8 @@ const REASON_WORDS: Record<string, string> = {
 
 async function refund(db: DB, row: Row, deps: Deps, now: number) {
   if (!row.payment_intent_id) return tx(db, () => giveUpRefund(db, row, "no-payment"));
-  // Refunded in Stripe's dashboard already, in full: nothing left to ask for.
-  if (!row.refund_id && row.refunded_cents >= row.cents) return tx(db, () => refundDone(db, row, null, now));
+  // Refunded in Stripe's dashboard already, in full: nothing left to ask for, only Stripe's word that it went through.
+  if (!row.refund_id && row.refunded_cents >= row.cents) return confirmRefunded(db, row, row.payment_intent_id, deps, now);
   // Asked once (keyed by the ticket); a refund Stripe left pending is read again by its id, never asked for twice.
   const answer = row.refund_id
     ? await deps.retrieve(row.refund_id, { env: deps.env })
@@ -383,10 +388,37 @@ async function refund(db: DB, row: Row, deps: Deps, now: number) {
   tx(db, () => refundDone(db, row, made.id, now));
 }
 
+/**
+ * A refund made outside the worker (Stripe's dashboard): done only once Stripe's refunds on the payment that succeeded
+ * cover the ticket. One still pending is read again every `REFUND_CHECK_MS` for `REFUND_CHECK_FOR_MS`; one that
+ * failed leaves the ticket to the admins, with what did go through recorded.
+ */
+async function confirmRefunded(db: DB, row: Row, intent: string, deps: Deps, now: number) {
+  const answer = await deps.listRefunds(intent, { env: deps.env });
+  if (!answer.ok) {
+    if (!retryable(answer.code)) return tx(db, () => giveUpRefund(db, row, answer.code));
+    return retryOrGiveUp(db, row, answer.code, now, () => giveUpRefund(db, row, answer.code));
+  }
+  const refunds = answer.data.data;
+  const succeeded = refunds.filter((r) => r.status === "succeeded").reduce((sum, r) => sum + r.amount, 0);
+  if (succeeded >= row.cents) return tx(db, () => refundDone(db, row, null, now));
+  const asked = row.refund_asked_at ?? now;
+  const pending = refunds.some((r) => r.status === "pending" || r.status === "requires_action");
+  return tx(db, () => {
+    if (pending && now - asked < REFUND_CHECK_FOR_MS) {
+      db.prepare("update event_tickets set refund_asked_at = ?, tries = 0, lease_until = null, next_at = ?, last_error = 'refund-pending' where id = ? and status = 'refunding'")
+        .run(asked, now + REFUND_CHECK_MS, row.id);
+      return;
+    }
+    db.prepare("update event_tickets set refunded_cents = ? where id = ?").run(succeeded, row.id);
+    giveUpRefund(db, row, pending ? "refund-pending" : "refund-failed");
+  });
+}
+
 function refundDone(db: DB, row: Row, refundId: string | null, now: number) {
-  // An admin's refund gives her seat back next (`release`); every other reason held no seat, or its event is gone.
+  // An admin's or Stripe dashboard's refund gives her seat back next (`release`); every other reason held no seat, or its event is gone.
   const moved = db.prepare("update event_tickets set status = 'refunded', refund_id = ?, refunded_at = ?, refunded_cents = cents, lease_until = null, tries = 0, next_at = ?, last_error = null where id = ? and status = 'refunding'")
-    .run(refundId, now, row.refund_reason === "admin" ? now : null, row.id).changes;
+    .run(refundId, now, row.refund_reason === "admin" || row.refund_reason === "dashboard" ? now : null, row.id).changes;
   if (!moved) return;
   logAudit(db, { actor: null, kind: "ticket.refunded", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, reason: row.refund_reason } });
   refundedMail(db, row, now);
@@ -440,9 +472,9 @@ function giveUpRefund(db: DB, row: Row, code: string) {
 }
 
 /** One pass: each due ticket is seated or refunded, under its lease. */
-export async function runTicketWork(db: DB, { seat: seatFn = seatTicket, refund: refundFn = createRefund, retrieve = retrieveRefund, release: releaseFn = releaseTicketSeat, env = process.env }: TicketDeps = {}, now = () => Date.now()): Promise<void> {
+export async function runTicketWork(db: DB, { seat: seatFn = seatTicket, refund: refundFn = createRefund, retrieve = retrieveRefund, listRefunds: list = listRefunds, release: releaseFn = releaseTicketSeat, env = process.env }: TicketDeps = {}, now = () => Date.now()): Promise<void> {
   if (!paymentsEnabled(env)) return;
-  const deps: Deps = { seat: seatFn, refund: refundFn, retrieve, release: releaseFn, env };
+  const deps: Deps = { seat: seatFn, refund: refundFn, retrieve, listRefunds: list, release: releaseFn, env };
   for (const row of claim(db, now())) {
     try {
       if (row.status === "paid") await seat(db, row, deps, now());
