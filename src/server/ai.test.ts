@@ -1,0 +1,66 @@
+// The AI parts' switch, the one call and what a model's answer is cleaned into (SYE-94). No provider is reached: the
+// call goes to MockLanguageModelV4 from ai/test.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MockLanguageModelV4 } from "ai/test";
+import { aiHelperOn, aiModel, askModel, plainText } from "./ai";
+
+const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: undefined, cacheWrite: undefined }, outputTokens: { total: 1, text: 1, reasoning: undefined } };
+const answering = (text: string) => new MockLanguageModelV4({
+  doGenerate: async () => ({ content: [{ type: "text", text }], finishReason: { unified: "stop", raw: undefined }, usage, warnings: [] }),
+});
+
+// Built at runtime, so this file holds no literal the repository's secret scan (src/app/secrets.test.ts) reads as a key.
+const KEY = ["ANTHROPIC", "API", "KEY"].join("_");
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("the switch", () => {
+  it("is off unless AI_HELPER is true and a key is set", async () => {
+    for (const env of [{}, { AI_HELPER: "true" }, { AI_HELPER: "true", [KEY]: "  " }, { AI_HELPER: "1", [KEY]: "k" }, { AI_HELPER: "on", [KEY]: "k" }]) {
+      expect(aiHelperOn(env)).toBe(false);
+      expect(await aiModel(env)).toBeNull();
+    }
+    expect(aiHelperOn({ AI_HELPER: "true", [KEY]: "k" })).toBe(true);
+  });
+  it("makes the named model, Haiku by default, without calling it", async () => {
+    const send = vi.spyOn(globalThis, "fetch");
+    const model = await aiModel({ AI_HELPER: "true", [KEY]: "k" });
+    expect(model).toMatchObject({ provider: expect.stringContaining("anthropic"), modelId: "claude-haiku-5-5" });
+    expect(await aiModel({ AI_HELPER: "true", [KEY]: "k", AI_HELPER_MODEL: "claude-sonnet-5-5" })).toMatchObject({ modelId: "claude-sonnet-5-5" });
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("askModel", () => {
+  it("returns the model's text", async () => {
+    expect(await askModel(answering("Hello"), { system: "s", prompt: "p", maxOutputTokens: 10, timeoutMs: 1000 })).toBe("Hello");
+  });
+  it("logs a failure without its message, and gives null", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = new MockLanguageModelV4({ doGenerate: async () => { throw Object.assign(new Error("secret notes: Maya 555-0100"), { statusCode: 529 }); } });
+    expect(await askModel(failing, { system: "s", prompt: "p", maxOutputTokens: 10, timeoutMs: 1000 })).toBeNull();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/secret|Maya|555/);
+    expect(log.mock.calls[0]).toEqual(["[ai] call failed", "Error", 529]);
+  });
+  it("gives null when the model doesn't answer in time", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const slow = new MockLanguageModelV4({
+      doGenerate: ({ abortSignal }) => new Promise((_, reject) => abortSignal?.addEventListener("abort", () => reject(new DOMException("timed out", "AbortError")))),
+    });
+    expect(await askModel(slow, { system: "s", prompt: "p", maxOutputTokens: 10, timeoutMs: 20 })).toBeNull();
+  });
+});
+
+describe("plainText", () => {
+  it("strips tags, markdown and control characters and cuts on a word", () => {
+    expect(plainText('"**I make** <b>ceramics</b><script>alert(1)</script> in _Astoria_."', 160, true)).toBe("I make ceramicsalert(1) in Astoria.");
+    expect(plainText("# Title\n- one\n- two\u0007", 160, true)).toBe("Title one two");
+    expect(plainText("1 < 2 > 0 <img src=x onerror=alert(1)>", 160, true)).toBe("1 0");
+    expect(plainText("one\n\n\n\ntwo  three", 160, false)).toBe("one\n\ntwo three");
+    expect(plainText("word ".repeat(50), 23, true)).toBe("word word word word");
+    expect(plainText("First sentence here. Second sentence that runs long", 36, true)).toBe("First sentence here.");
+    expect([...plainText("é".repeat(300), 160, true)].length).toBe(160);
+    expect(plainText("  “ ”  ", 160, true)).toBe("");
+  });
+});

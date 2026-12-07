@@ -18,6 +18,11 @@ vi.mock("@/features/guestbook/fns", async (orig) => ({
   ...(await orig<object>()),
   guestbookFn: async () => { side.read.guestbook++; await (await import("@/test/fake-fns")).serverAnswer(); if (side.guestbook instanceof Error) throw side.guestbook; return side.guestbook; },
 }));
+const ai = vi.hoisted(() => ({ summary: null as { summary: string } | null, asked: [] as unknown[] }));
+vi.mock("@/features/lexicon-ai/fns", () => ({
+  helperStateFn: async () => null,
+  youBothSummaryFn: async (opts: { data: unknown }) => { ai.asked.push(opts.data); await (await import("@/test/fake-fns")).serverAnswer(); return ai.summary; },
+}));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { fake } from "@/test/fake-fns";
@@ -160,6 +165,45 @@ describe("/members/:slug page", () => {
     fake.results = [[]];
     show(page({ own: true, youBoth: null }));
     expect(screen.queryByRole("button", { name: "Book a coffee" })).toBeNull();
+  });
+
+  // SYE-94: the AI parts' "You both" sentence, when the server has one; the facts' line otherwise.
+  describe("the You both sentence", () => {
+    afterEach(() => { ai.summary = null; ai.asked = []; });
+    const strip = () => screen.getByLabelText("What you share");
+
+    it("shows the facts' line and asks nothing while the profile offers no sentence (the AI parts off)", async () => {
+      fake.results = [[]];
+      show(page());
+      await settled("weekly");
+      expect(strip().textContent).toContain("You both grew up in Serbia and go to Café Grumpy.");
+      expect(ai.asked).toEqual([]);
+    });
+
+    it("shows a cached sentence from the profile without asking", async () => {
+      fake.results = [[]];
+      show(page({ youBothSummary: "You both grew up in Serbia and start the day at Café Grumpy." }));
+      expect(strip().textContent).toContain("You both grew up in Serbia and start the day at Café Grumpy.");
+      expect(strip().textContent).not.toContain("go to Café Grumpy");
+      await settled("weekly");
+      expect(ai.asked).toEqual([]);
+    });
+
+    it("asks for one when the profile says so, keeping the facts' line until it comes, and for good when none does", async () => {
+      ai.summary = { summary: "You both grew up in Serbia and love a table at Café Grumpy." };
+      fake.results = [[]];
+      show(page({ youBothAsk: true }));
+      expect(strip().textContent).toContain("go to Café Grumpy.");
+      expect(await within(strip()).findByText("You both grew up in Serbia and love a table at Café Grumpy.")).toBeTruthy();
+      expect(ai.asked).toEqual([{ slug: lexProfile.card.slug }]);
+      cleanup();
+      ai.summary = null;
+      fake.results = [[]];
+      show(page({ youBothAsk: true }));
+      await waitFor(() => expect(ai.asked).toHaveLength(2));
+      await act(async () => {});
+      expect(strip().textContent).toContain("You both grew up in Serbia and go to Café Grumpy.");
+    });
   });
 
   it("shows her answer to this week's question, and none from an earlier week", async () => {

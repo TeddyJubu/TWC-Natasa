@@ -40,6 +40,7 @@ import { adminFormCopy, publicFormCopy, saveFormCopy } from "@/features/form-cop
 import { TINY } from "@/test/images";
 import { introduce, introductionChoices } from "@/features/introductions/introductions.server";
 import { bookCoffee } from "@/features/coffee/coffee.server";
+import { draftFor, helperState, youBothSummary } from "@/features/lexicon-ai/lexicon-ai.server";
 import { adminHighlights, clearHighlight, pickHighlight } from "@/features/highlights/highlights.server";
 import { myEntitlements } from "@/features/membership/membership.server";
 import { marketTab, ownMarket, removeMarketItem, saveMarketItem } from "@/features/market/market.server";
@@ -1054,6 +1055,20 @@ describe("book a coffee", () => {
   });
 });
 
+// The Lexicon's AI parts (SYE-94): signed in for the helper's state, a member with the feature for a draft, a member for
+// "You both"; refused before any model is looked up (lexicon-ai.test.ts covers them switched on).
+describe("lexicon AI", () => {
+  it("refuses anon everywhere, and a pending account a draft or a summary", async () => {
+    await expect(helperState(anon())).rejects.toThrow(/sign in/i);
+    for (const who of [anon(), as(C)]) {
+      await expect(draftFor(who, { prompt: "what_i_do", notes: "x" })).rejects.toThrow(/sign in|only/i);
+      await expect(youBothSummary(who, "x-1")).rejects.toThrow(/sign in|only/i);
+    }
+    expect(await helperState(as(C))).toBeNull();
+    expect(get<{ n: number }>("select count(*) as n from audit_log where kind like 'ai.%'").n).toBe(0);
+  });
+});
+
 // Monday Highlights (SYE-84): admins only; nobody else reads the list, picks or takes a pick back.
 describe("monday highlights", () => {
   it("refuses anon, a pending and an approved member; an admin reads it", () => {
@@ -1162,7 +1177,7 @@ describe("entitlements by tier", () => {
     expect([g.standing, g.tier, g.benefits]).toEqual(["member", "guest", "guest"]);
     expect(Object.values(g.features).some((f) => f.allowed)).toBe(false);
     expect(g.features.guestbook.locked).toBe("Guestbook comes with Member. Become a Member.");
-    expect(g.limits).toEqual({ introductionsPerDay: 0, articlesPerMonth: 0, featuredArticlesPerQuarter: 0, freeWorkshopTicketsPerYear: 0, headshotRefreshesPerYear: 0, coffeeRequestsPerDay: 0 });
+    expect(g.limits).toEqual({ introductionsPerDay: 0, articlesPerMonth: 0, featuredArticlesPerQuarter: 0, freeWorkshopTicketsPerYear: 0, headshotRefreshesPerYear: 0, coffeeRequestsPerDay: 0, aiDraftsPerDay: 0, aiSummariesPerDay: 0 });
     const m = myEntitlements(as(Me));
     for (const f of ["guestbook", "meToo", "introductions", "bookCoffee", "share", "weeklyAnswer", "articles", "marketSell", "directory"] as const) expect(m.features[f].allowed).toBe(true);
     for (const f of ["citywideDirectory", "marketOffers", "leadForm", "profileStats", "goldRibbon", "featuredArticles"] as const) expect(m.features[f].allowed).toBe(false);
@@ -1172,7 +1187,7 @@ describe("entitlements by tier", () => {
       const b = myEntitlements(as(who));
       expect(b.benefits).toBe("business");
       expect(Object.values(b.features).every((f) => f.allowed)).toBe(true);
-      expect(b.limits).toEqual({ introductionsPerDay: 5, articlesPerMonth: 3, featuredArticlesPerQuarter: 1, freeWorkshopTicketsPerYear: 4, headshotRefreshesPerYear: 1, coffeeRequestsPerDay: 5 });
+      expect(b.limits).toEqual({ introductionsPerDay: 5, articlesPerMonth: 3, featuredArticlesPerQuarter: 1, freeWorkshopTicketsPerYear: 4, headshotRefreshesPerYear: 1, coffeeRequestsPerDay: 5, aiDraftsPerDay: 10, aiSummariesPerDay: 20 });
     }
     const a = myEntitlements(as(A));
     expect(a.standing).toBe("admin");

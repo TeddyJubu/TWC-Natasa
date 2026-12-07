@@ -36,6 +36,8 @@ export interface LexiconProfileProps {
   extraTabs?: { id: string; label: string; body: React.ReactNode }[];
   /** Her badges from `memberBadgesQuery`, for the cover's stickers (the card's own Founding and Ambassador until read). */
   badges?: readonly BadgeId[];
+  /** "You both" as one sentence (the AI parts, SYE-94), when the page has one; the facts' own line otherwise. */
+  bothSummary?: string;
 }
 
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -135,7 +137,7 @@ function Month({ state, tab, own, name }: { state?: MonthState; tab: ProfileTab;
   );
 }
 
-export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction, thisWeek, extraTabs = [], badges }: LexiconProfileProps) {
+export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction, thisWeek, extraTabs = [], badges, bothSummary }: LexiconProfileProps) {
   const { card, own, star, tabs, youBoth } = profile;
   const name = first(card.name);
   const work = [card.role, card.business].filter(Boolean).join(" · ");
@@ -191,7 +193,7 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction,
       {youBoth && (
         <section className="lex-both" aria-label="What you share">
           <span className="lex-both-k" aria-hidden>✦ In common</span>
-          {both ? <p>{both}.</p> : (
+          {both ? <p>{bothSummary ?? `${both}.`}</p> : (
             <>
               <p>Find out what you share. Book a coffee.</p>
               {bothAction ?? <Link to={SAY_HI_HREF} className="twc-btn twc-btn--sm twc-btn--outline">Say hi<span className="sr-only"> to {card.name}</span></Link>}

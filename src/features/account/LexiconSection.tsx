@@ -15,6 +15,9 @@ import {
   CHOICES, LIMITS, PROMPTS, PROMPT_ORDER, REQUIRED_PROMPTS, STAR_POINTS, TABS, VISIBILITIES, VISIBILITY_LABELS,
   type AnswerValue, type Choice, type OwnLexicon, type Place, type PromptId, type StarPoint, type TabId, type Visibility,
 } from "@/features/lexicon/prompts";
+import { HelpMeWrite } from "@/features/lexicon-ai/HelpMeWrite";
+import { isHelpPrompt } from "@/features/lexicon-ai/help";
+import { helperStateQuery } from "@/features/lexicon-ai/queries";
 import { errorMessage } from "./helpers";
 import { filled, lexiconChanges, rebaseDraft, type Draft } from "./lexicon-draft";
 
@@ -76,13 +79,25 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
     save.mutate(changes, { onSuccess: (next) => { setDraft(next); setDone(true); } });
   }
 
+  const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
   const cover = { headshot: !!avatar, name: !!profile.full_name.trim(), profession: !!profile.role_title.trim(), neighborhood: !!profile.neighborhood };
-  const prompt = (id: PromptId) => (
-    <PromptField
-      key={id} id={id} value={draft.answers[id]} onChange={(v) => setAnswer(id, v)}
-      picked={draft.cardPrompts.includes(id)} canPick={draft.cardPrompts.length < LIMITS.cardAnswers} onPick={() => togglePick(id)}
-    />
-  );
+  const prompt = (id: PromptId) => {
+    const field = (
+      <PromptField
+        key={id} id={id} value={draft.answers[id]} onChange={(v) => setAnswer(id, v)}
+        picked={draft.cardPrompts.includes(id)} canPick={draft.cardPrompts.length < LIMITS.cardAnswers} onPick={() => togglePick(id)}
+      />
+    );
+    if (!helper || !isHelpPrompt(id)) return field;
+    const kind = PROMPTS[id].kind as "line" | "story";
+    const now = draft.answers[id];
+    return (
+      <div key={id} className="grid gap-1.5">
+        {field}
+        <HelpMeWrite prompt={id} left={helper.left} current={now && "text" in now ? now.text : ""} onUse={(text) => setAnswer(id, { kind, text })} />
+      </div>
+    );
+  };
 
   return (
     <form id={FORM} noValidate onSubmit={submit} className="grid gap-8 pt-5">

@@ -303,6 +303,16 @@ describe("the built server", () => {
       expect(await reached.json()).toHaveProperty("error");
     });
 
+    // SYE-94: "Help me write it" is a body route like the others; with no AI_HELPER in this server's environment it isn't there.
+    it("refuses a cross-site post to /api/lexicon/help, and answers 404 same-origin while the AI parts are off", async () => {
+      const refused = await post(server, "/api/lexicon/help", CROSS_SITE, { prompt: "what_i_do", notes: "pots" });
+      expect(refused.status).toBe(403);
+      expectSecurityHeaders(refused);
+      const off = await post(server, "/api/lexicon/help", SAME_ORIGIN, { prompt: "what_i_do", notes: "pots" });
+      expect(off.status).toBe(404);
+      expect(await off.json()).toEqual({ error: "Not found.", code: "NOT_FOUND" });
+    });
+
     it("refuses a cross-site call to a server function", async () => {
       const response = await request(server, "/_serverFn/open-applicantFn", { headers: { ...SERVER_FN, ...CROSS_SITE } });
       expect(response.status).toBe(403);
