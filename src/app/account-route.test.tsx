@@ -9,6 +9,7 @@ import { demoMembers } from "@/showcase/demo-members";
 import type { Profile } from "@/features/members/queries";
 import { NEIGHBORHOOD_SEED } from "@/features/neighborhoods/queries";
 import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
+import { PassDialog } from "@/features/account/MemberPass";
 import { restoreTz, setTz } from "@/test/tz";
 import { fake } from "@/test/fake-fns";
 
@@ -568,6 +569,20 @@ describe("/account", () => {
       const own = await within(dialog).findByRole("article", { name: "Rosa M. Diaz" });
       expect(within(own).getByText("Head Baker · Diaz Bakery")).toBeTruthy();
       expect(fake.calls).toEqual([]);
+    });
+  });
+
+  describe("card preview of unsaved edits", () => {
+    const facts = { full_name: "", role_title: "Founder", business: "Diaz Bakery", neighborhood: "Astoria", catalogue_number: 27, approved: true };
+    it("a cleared name shows the card's \"Your name\", never the saved one", async () => {
+      renderWithQueries(<PassDialog open onClose={() => {}} facts={facts} />);
+      const own = await screen.findByRole("article", { name: "Your name" });
+      expect(own.textContent).not.toContain("Rosa Diaz");
+    });
+    it("her portrait's alt text follows the draft name", async () => {
+      renderWithQueries(<PassDialog open onClose={() => {}} facts={{ ...facts, full_name: "Rosa M. Diaz", avatar: "/media/avatars/u1.webp" }} />);
+      const own = await screen.findByRole("article", { name: "Rosa M. Diaz" });
+      expect(within(own).getAllByAltText("Rosa M. Diaz’s portrait").length).toBeGreaterThan(0);
     });
   });
 
