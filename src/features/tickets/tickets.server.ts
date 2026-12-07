@@ -182,7 +182,7 @@ export function applyTicketEvent(db: DB, event: StripeEvent, now = Date.now()): 
   recordPayment(db, id, intent, row, now);
   // A refund Stripe told of before this payment (its events can arrive in any order) is applied now.
   const early = db.prepare("delete from stripe_refunds_seen where payment_intent_id = ? returning amount_refunded").get(intent) as { amount_refunded: number } | undefined;
-  if (early) refundSeen(db, db.prepare("select * from event_tickets where id = ?").get(id) as Row, early.amount_refunded, now);
+  if (early) refundSeen(db, db.prepare("select * from event_tickets where id = ?").get(id) as Row, early.amount_refunded, now, true);
   return true;
 }
 
@@ -238,8 +238,12 @@ function refundedInStripe(db: DB, charge: Record<string, unknown>, now: number):
  * left. In full, a paid, seated or `refund_failed` ticket is `refunded` (`dashboard`), she is told, and the worker
  * gives her seat back; in part, the ticket stands, logged. A ticket already being refunded is the worker's to finish.
  */
-function refundSeen(db: DB, row: Row, refunded: number, now: number): boolean {
+function refundSeen(db: DB, row: Row, refunded: number, now: number, early = false): boolean {
   if (refunded <= row.refunded_cents) return false;
+  // A ticket being refunded has its own refund in flight, which this total may be (Stripe tells of a pending one too):
+  // it is the worker's to confirm by the refund's own status, never taken as done from the charge. Only a total seen
+  // before the payment was recorded (`early`) can't be the worker's.
+  if (row.status === "refunding" && !early) return false;
   db.prepare("update event_tickets set refunded_cents = ? where id = ?").run(refunded, row.id);
   if (!(row.status === "paid" || row.status === "seated" || row.status === "refund_failed")) return true;
   if (refunded < row.cents) {
@@ -323,7 +327,8 @@ async function seat(db: DB, row: Row, deps: Deps, now: number) {
   }
   tx(db, () => {
     const moved = db.prepare("update event_tickets set status = 'seated', seated_at = ?, lease_until = null, next_at = null, last_error = null where id = ? and status = 'paid'").run(now, row.id).changes;
-    if (!moved) return;
+    // Refunded in Stripe's dashboard while Cal was writing her seat: the seat is written, so its release may go now.
+    if (!moved) return void db.prepare("update event_tickets set lease_until = null where id = ? and status = 'refunded'").run(row.id);
     logAudit(db, { actor: null, kind: "ticket.seated", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id } });
     // Read again: an erasure while Cal was answering took her address, and nothing is sent to it after.
     const to = (db.prepare("select email from event_tickets where id = ?").get(row.id) as { email: string | null } | undefined)?.email;
@@ -409,6 +414,9 @@ function refundedMail(db: DB, row: Row, now: number) {
 async function release(db: DB, row: Row, deps: Deps, now: number) {
   const done = () => db.prepare("update event_tickets set next_at = null, lease_until = null, last_error = null where id = ? and status = 'refunded'").run(row.id);
   if (!row.email) return tx(db, done);
+  // Her answer now belongs to another ticket she paid for on the event (bought after this one was refunded): it stays.
+  const held = db.prepare("select 1 from event_tickets where event_uid = ? and email = ? and id <> ? and status in ('paid', 'seated')").get(row.event_uid, row.email, row.id);
+  if (held) return tx(db, done);
   try {
     await deps.release(db, row.event_uid, row.email);
   } catch (error) {

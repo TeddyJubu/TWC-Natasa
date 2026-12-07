@@ -7,7 +7,8 @@ import { openDb, type DB } from "@/server/db";
 import { CalError, type RawEvent } from "@/features/cal/cal.server";
 import { setAccess } from "@/features/cal/event-settings.server";
 import { stripeWebhook } from "@/features/billing/webhook.server";
-import { CHECKOUT_MS, TICKET_LEASE_MS, EXPIRY_MARGIN_MS, REFUND_CHECK_FOR_MS, REFUND_CHECK_MS, TICKET_MAX_TRIES, TICKET_RETRY_MS, adminRefundTicket, adminTickets, openTicketCheckout, runTicketWork, ticketPrice, ticketStatus } from "./tickets.server";
+import { createRefund } from "@/server/stripe.server";
+import { CHECKOUT_MS, EXPIRY_MARGIN_MS, REFUND_CHECK_FOR_MS, REFUND_CHECK_MS, TICKET_MAX_TRIES, TICKET_RETRY_MS, adminRefundTicket, adminTickets, openTicketCheckout, runTicketWork, ticketPrice, ticketStatus } from "./tickets.server";
 import { expireTicketCheckouts, refundEventTickets } from "./queue.server";
 import { HOLDS_PER_EVENT, checkoutRequest } from "./routes.server";
 
@@ -471,12 +472,46 @@ describe("refunds after the seat (slice T3)", () => {
       return fresh.event as RawEvent;
     });
     await run();
-    await run();
     expect(release).not.toHaveBeenCalled();
-    clock += TICKET_LEASE_MS;
+    // Her seat is written by then, so the lease is given up at once: no waiting it out.
     await run();
     expect(released()).toEqual([["panel", "rosa@x.test"]]);
     expect(tickets()[0]).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
+  });
+
+  it("never takes Stripe's word on a charge for the worker's own refund still pending, even with its answer lost", async () => {
+    admin();
+    const ticket = await seated();
+    adminRefundTicket(as("adm"), { ticket, why: "host" }, clock);
+    fake.refundsPending(true);
+    const lost: typeof createRefund = async (...args) => {
+      await createRefund(...args);
+      return { ok: false, code: "timeout", status: 0 };
+    };
+    await runTicketWork(db, { seat, release, refund: lost, env }, () => clock);
+    await deliver();
+    expect(tickets()[0]).toMatchObject({ status: "refunding" });
+    clock += TICKET_RETRY_MS[0];
+    await run();
+    // Asked again under the same key, Stripe gives back the same refund, still pending: the ticket waits on it.
+    expect(tickets()[0]).toMatchObject({ status: "refunding" });
+    expect(one<{ refund_id: string | null }>("select refund_id from event_tickets").refund_id).toBeTruthy();
+    expect(release).not.toHaveBeenCalled();
+    expect(outbox().some((m) => m.subject === "Your ticket was refunded")).toBe(false);
+  });
+
+  it("leaves her answer alone when a ticket she paid for after a refund holds it", async () => {
+    await seated();
+    dashboardRefund(3000);
+    await deliver();
+    const { ticket } = await buy(rosa);
+    fake.complete(sessionOf(ticket));
+    await deliver();
+    await run();
+    expect(release).not.toHaveBeenCalled();
+    expect(tickets().map((t) => t.status)).toEqual(["refunded", "seated"]);
+    await run();
+    expect(release).not.toHaveBeenCalled();
   });
 
   it("leaves a ticket partly refunded in the dashboard standing, logged, with her seat", async () => {
