@@ -82,7 +82,7 @@ export async function startFakeCal(now = Date.now()): Promise<FakeCal> {
     if (rest === "/rsvps" && method === "POST") {
       const body = await read(request);
       const rsvp = { id: found.rsvps.length + 1, status: "GOING", guests: 0, createdAt: new Date().toISOString(), ...body };
-      found.rsvps = [...found.rsvps.filter((r) => r.email !== rsvp.email), rsvp];
+      found.rsvps = [...found.rsvps.filter((r) => r.email !== body.email), rsvp];
       return response.end(ok(rsvp));
     }
     notFound();
