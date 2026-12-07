@@ -1213,17 +1213,22 @@ export async function ticketEvent(db: DB, eventId: unknown, actor: Actor): Promi
 
 /** The answer an address has on one of the club's events, as Cal holds it now (read fresh), or null. */
 export async function rsvpAnswer(eventId: string, email: string): Promise<RsvpStatus | null> {
-  const rsvps = await call<OwnerRsvp[]>(account(), "community-events", { path: `/${encodeURIComponent(uidOf(eventId))}/rsvps` }).catch((error: unknown) => {
+  return (await rsvpOf(uidOf(eventId), email))?.status ?? null;
+}
+
+async function rsvpOf(uid: string, email: string): Promise<OwnerRsvp | undefined> {
+  const rsvps = await call<OwnerRsvp[]>(account(), "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` }).catch((error: unknown) => {
     throw toCalError(error);
   });
-  return rsvps.find((r) => r.email.trim().toLowerCase() === email.trim().toLowerCase())?.status ?? null;
+  return rsvps.find((r) => r.email.trim().toLowerCase() === email.trim().toLowerCase());
 }
 
 /**
- * A paid ticket's seat: her Cal answer Going, written as an admin's is (Cal answers by email, so writing it again is
- * the same answer). A guest is sent her link to change it, as any guest is. An address that was only typed (`typed`, a
- * buyer with no account) never overwrites an answer already there: Going is her seat already written, anything else is 409 `RSVP_TAKEN`.
- * Throws Cal's refusal: a full, cancelled or ended event is a 4xx the ticket can't wait out.
+ * A paid ticket's seat: her Cal answer Going, written as an admin's is. Her answer is read first: Going already is her
+ * seat (nothing rewritten, so a note an organiser left on it stays), and any other answer of hers is turned to Going
+ * with its note kept, as the member RSVP keeps it. An address that was only typed (`typed`, a buyer with no account)
+ * never overwrites an answer already there: anything but Going is 409 `RSVP_TAKEN`. A guest is sent her link to change
+ * it, as any guest is. Throws Cal's refusal: a full, cancelled or ended event is a 4xx the ticket can't wait out.
  */
 export async function seatTicket(db: DB, eventId: string, who: { name: string; email: string }, guest: boolean, typed = guest): Promise<RawEvent> {
   const uid = uidOf(eventId);
@@ -1232,20 +1237,21 @@ export async function seatTicket(db: DB, eventId: string, who: { name: string; e
     throw toCalError(error);
   });
   if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
-  if (typed) {
-    const answer = await rsvpAnswer(uid, who.email);
-    if (answer && answer !== "GOING") throw new CalError("This address has already answered for this event.", 409, "RSVP_TAKEN");
-    if (answer === "GOING") return event;
-  }
-  await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING" } }).catch((error: unknown) => {
-    // Cal saying she has already answered is her seat only when that answer is Going (a retry after a lost answer).
-    const failure = toCalError(error);
-    if (failure.code !== "RSVP_EXISTS") throw failure;
-    return rsvpAnswer(uid, who.email).then((answer) => {
-      if (answer !== "GOING") throw new CalError("This address has already answered for this event.", 409, "RSVP_TAKEN");
+  const mine = await rsvpOf(uid, who.email);
+  if (mine && mine.status !== "GOING" && typed) throw new CalError("This address has already answered for this event.", 409, "RSVP_TAKEN");
+  if (mine?.status !== "GOING") {
+    await call(acc, "community-events", {
+      path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING", ...(mine?.note ? { note: mine.note } : {}) },
+    }).catch((error: unknown) => {
+      // Cal saying she has already answered is her seat only when that answer is Going (a retry after a lost answer).
+      const failure = toCalError(error);
+      if (failure.code !== "RSVP_EXISTS") throw failure;
+      return rsvpAnswer(uid, who.email).then((answer) => {
+        if (answer !== "GOING") throw new CalError("This address has already answered for this event.", 409, "RSVP_TAKEN");
+      });
     });
-  });
-  invalidate(acc);
+    invalidate(acc);
+  }
   tx(db, () => leaveWaitlist(db, uid, who.email));
   if (guest) await confirmGuest(db, acc, uid, undefined, { ...who, status: "GOING" });
   return event;

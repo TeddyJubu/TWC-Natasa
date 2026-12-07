@@ -1905,6 +1905,15 @@ describe("who an event is for (SYE-54)", () => {
     expect((await seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, false)).uid).toBe("open");
     answer = (c) => rsvpsOf("MAYBE")(c) ?? (c.method === "POST" ? new Response('{"message":"RSVP exists"}', { status: 409 }) : eventsApi(events)(c));
     await expect(seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, false)).rejects.toMatchObject({ status: 409, code: "RSVP_TAKEN" });
+    // A signed-in buyer's own answer: Going already is her seat, left as it is; Maybe turns Going with the organiser's note kept.
+    const noted = (status: string) => (c: { method: string; url: URL }) => c.method === "GET" && c.url.pathname.endsWith("/rsvps")
+      ? ok([{ uid: "r1", name: "Vera", email: "vera@x.test", status, plusOnes: 0, note: "needs step-free access", createdAt: now, updatedAt: now }]) : null;
+    for (const [status, writes] of [["GOING", []], ["MAYBE", [{ name: "Vera", email: "vera@x.test", status: "GOING", note: "needs step-free access" }]]] as const) {
+      answer = (c) => noted(status)(c) ?? (c.method === "POST" ? ok({ uid: "rsvp-1", status: "GOING" }) : eventsApi(events)(c));
+      calls = [];
+      expect((await seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, true, false)).uid).toBe("open");
+      expect(calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("/rsvps")).map((c) => c.body), status).toEqual(writes);
+    }
     answer = (c) => (c.method === "POST" ? new Response("{}", { status: 403 }) : eventsApi(events)(c));
     const quietly = vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, false)).rejects.toMatchObject({ code: "FORBIDDEN" });
