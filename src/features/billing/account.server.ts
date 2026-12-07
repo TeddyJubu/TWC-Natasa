@@ -9,9 +9,9 @@ import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { requireSession } from "@/server/guard";
-import { enqueueEmail } from "@/server/outbox";
+import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { HttpError, rateLimit } from "@/server/request";
-import { changePrice, createPortalSession, paymentsEnabled, pricesByLookupKey, retrieveSubscription, setCancelAt, type StripeSubscription } from "@/server/stripe.server";
+import { changePrice, createPortalSession, paymentsEnabled, pricesByLookupKey, retrieveSubscription, setCancelAt, voidInvoice, type StripeSubscription } from "@/server/stripe.server";
 import { payPath, payToken } from "./pay-link.server";
 import { PLANS, POLICY, isPlanKey, planFor, type Cohort, type PlanKey, type Tier } from "./plans";
 import { formatPrice } from "./price";
@@ -192,7 +192,9 @@ export async function billingPortal(c: Ctx, env: Env = process.env, now = Date.n
 /**
  * Member → Business: the same subscription moves to Business at the period she pays now (founder Business for the
  * founding cohorts, chosen here), prorated and charged now; a trial keeps its end, so 2027 stays free for the founding
- * cohorts. Her tier follows Stripe's answer.
+ * cohorts. Her tier follows Stripe's answer. Each try after one whose card failed is a new request to Stripe (its key
+ * counts the failures, so a retry isn't the failure replayed), and voids the failed try's open invoice first, so the
+ * move is never paid for twice; an invoice paid meanwhile has already moved her.
  */
 export async function upgradeToBusiness(c: Ctx, env: Env = process.env): Promise<{ upgraded: true }> {
   const { userId, sub } = actOn(c, env);
@@ -205,7 +207,14 @@ export async function upgradeToBusiness(c: Ctx, env: Env = process.env): Promise
   const prices = await pricesByLookupKey([plan], { env });
   const price = prices.ok ? prices.data.data.find((p) => p.lookup_key === plan) : undefined;
   if (!price) throw UNAVAILABLE();
-  const done = await changePrice(sub.stripe_subscription_id, { item: item.id, priceId: price.id }, `upgrade:${sub.id}:${plan}`, { env });
+  const tries = times(c.db, "billing.upgrade_pending", sub.id);
+  const open = current.data.latest_invoice;
+  if (current.data.pending_update && typeof open === "object" && open?.status === "open") {
+    const voided = await voidInvoice(open.id, `upgrade-void:${open.id}`, { env });
+    if (!voided.ok) throw UNAVAILABLE();
+    retireEmails(c.db, `payment:${open.id.slice(0, 100)}`);
+  }
+  const done = await changePrice(sub.stripe_subscription_id, { item: item.id, priceId: price.id }, `upgrade:${sub.id}:${plan}:${tries}`, { env });
   if (!done.ok) throw UNAVAILABLE();
   if (done.data.pending_update) {
     // Stripe couldn't take the prorated payment: the change waits on it, and she stays on Member.

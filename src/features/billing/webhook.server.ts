@@ -14,6 +14,7 @@ import { enqueueJob } from "./jobs.server";
 import { applyTicketEvent, isTicketEvent } from "@/features/tickets/tickets.server";
 import { POLICY } from "./plans";
 import { recordSetup } from "./setup.server";
+import { SYNCED_EVENTS } from "./stripe-account";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { appUrl } from "@/server/config";
 
@@ -23,11 +24,7 @@ type Env = Record<string, string | undefined>;
 export const WEBHOOK_MAX_BYTES = 1024 * 1024;
 
 /** The events whose subscription is synced from Stripe; every other type is stored and ignored. */
-export const SYNCED = new Set([
-  "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted",
-  "customer.subscription.paused", "customer.subscription.resumed",
-  "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required",
-]);
+export const SYNCED = new Set<string>(SYNCED_EVENTS);
 
 type Event = { id: string; type: string; created?: unknown; data: { object: Record<string, unknown> } };
 
@@ -76,7 +73,7 @@ function paymentNeeded(db: DB, event: string, type: string, subscription: string
   // kept (90 days), not only while the first email is in the outbox (30 days); none once it is paid, whatever order
   // the events arrive in.
   if (db.prepare(`select 1 from billing_events where object_id = ? and stripe_event_id <> ?
-    and type in ('invoice.paid', 'invoice.payment_failed', 'invoice.payment_action_required')`).get(invoice.id.slice(0, 255), event)) return;
+    and type in ('invoice.paid', 'invoice.payment_failed', 'invoice.payment_action_required', 'invoice.voided')`).get(invoice.id.slice(0, 255), event)) return;
   const stripePage = typeof invoice.hosted_invoice_url === "string" && HOSTED_INVOICE.test(invoice.hosted_invoice_url) ? invoice.hosted_invoice_url : null;
   const first = her.status === "incomplete" || her.status === "starting";
   const confirm = type === "invoice.payment_action_required";
@@ -130,8 +127,9 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
       }
       if (!subscription) return;
       if (event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") paymentNeeded(db, event.id, event.type, subscription, event.data.object, env, now);
-      // Paid after all: an email asking her to pay it that hasn't gone yet never does (slice B6).
-      if (event.type === "invoice.paid" && objectId) retireEmails(db, `payment:${objectId.slice(0, 100)}`);
+      // Paid after all, or voided (a failed upgrade tried again): an email asking her to pay it that hasn't gone yet never
+      // does (slice B6), and a failure that arrives later sends none (`paymentNeeded`).
+      if ((event.type === "invoice.paid" || event.type === "invoice.voided") && objectId) retireEmails(db, `payment:${objectId.slice(0, 100)}`);
       // One sync due now per subscription is enough: it reads Stripe's state when it runs, not the event's. One waiting
       // out a retry's pause doesn't count, so the new event is synced without that wait.
       const waiting = db.prepare("select 1 from billing_jobs where kind = 'sync_subscription' and status = 'queued' and next_at <= ? and json_extract(payload, '$.subscription') = ?").get(now, subscription);
