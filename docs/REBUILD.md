@@ -252,7 +252,7 @@ delete the server when done.
 
 ## Rehearsal log
 
-**2026-12-07** (audit P-11). Empty Ubuntu 24.04.5 server, 2 vCPU (Xeon 8259CL), 7.6 GiB; newest backup 20261207; app
+**2026-12-07** (audit P-11). Empty Ubuntu 24.04 server, 2 vCPU (Xeon 8259CL), 7.6 GiB; newest backup 20261207; app
 `12aa712`. From empty to `/healthz` 200: 2 h 52 min, almost all of it the defects below. The steps themselves took
 about 33 minutes, with the Cal image copy running beside the deploy.
 
