@@ -1129,22 +1129,30 @@ Cal's `cal-web` and `cal-api` images (about 17 GB together, the tag in `/opt/cal
 the fork's workflow, whose artifacts last 3 days, so the server itself was their only lasting copy (P-11 rehearsal).
 `twc-natasa-cal-images` (`deploy/twc-natasa/`) keeps one off it:
 
-- **When**: the nightly backup runs it after a good night (never after a failed one). It does work only when the tag
-  changed: R2 already holding `cal-<tag>.ids` for the current tag means there is nothing to do. Its failure never fails the
-  backup; the backup emails the admins ("Cal's images were not archived off-site") and the next night tries again.
+- **When**: the nightly backup runs it after a good night (never after a failed one). It makes an archive only when R2
+  has no whole one for the current tag (`cal-<tag>.ids.age` and its archive); retention pruning runs every time. Its
+  failure never fails the backup; the backup emails the admins ("Cal's images were not archived off-site") and the
+  next night tries again. One run at a time: a second waits for the first (`/run/lock/twc-natasa-cal-images.lock`).
 - **What**: `docker save` of both images, through `zstd -T1 -3` (or `gzip` where zstd is missing) and `age` to the backup
   key (README "Backup"), into a scratch folder under `/var/tmp` that is removed whatever happens, then `rclone copy` to
-  `twcr2:twc-natasa-backups/cal-images/cal-<tag>.tar.zst.age`, checked, and last `cal-<tag>.ids` (both images' ids,
-  which marks the archive whole; a half-made upload without it is replaced). Compression and encryption run at nice 19
-  and idle IO, under `/run/lock/vps-heavy.lock` (waiting up to an hour for a deploy); `docker save`'s reading is
-  dockerd's, at its own priority, as in the rehearsal's server-to-server copy, which kept the site at 2–5 ms.
-- **Kept**: the current tag and the newest other one; every older tag's files are deleted. `cal-images/` is outside the
-  bucket's two rules (the lock `keep-30-days` and the lifecycle `expire-31-days` both have the prefix `nightly/`, read
-  from the bucket on 2026-12-07), so nothing expires the archives and the script may delete them. No bucket change is
-  needed. Unlike `nightly/`, a compromised server could delete them; the fork can still build them again.
-- **Restore**: `twc-natasa-cal-images --restore [TAG]` downloads the tag's archive (the newest when no tag is given),
-  decrypts it with the backup key, `docker load`s it and checks both image ids against `cal-<tag>.ids`; it ends with
-  the `CAL_IMAGE_TAG` to set (docs/REBUILD.md step 6). It needs the archive's size free under `/var/tmp`.
+  `twcr2:twc-natasa-backups/cal-images/cal-<tag>.tar.zst.age` (or `.tar.gz.age`), checked, and last
+  `cal-<tag>.ids.age` (both images' ids, encrypted too, which makes the archive whole; whatever R2 has of a tag that
+  isn't whole is deleted and made again). Compression, encryption and upload run at nice 19 and idle IO; the save holds
+  `/run/lock/vps-heavy.lock` (waiting up to an hour for a deploy); `docker save`'s reading is dockerd's, at its own
+  priority, as in the rehearsal's server-to-server copy, which kept the site at 2–5 ms.
+- **Kept**: the current tag and the newest other whole one, by exact file name; every other file under `cal-images/` is
+  deleted (each tag's ids first, so an interrupted prune leaves an unwhole tag, never a stale one). These deletes are
+  the one exception to the off-site copy never deleting: `cal-images/` is outside the bucket's two rules (the lock
+  `keep-30-days` and the lifecycle `expire-31-days` both have the prefix `nightly/`, read from the bucket on
+  2026-12-07), so nothing expires the archives and the script may delete them. No bucket change is needed. Unlike
+  `nightly/`, a compromised server could delete them; the fork can still build them again.
+- **Check**: `twc-natasa-cal-images --check [TAG]` streams the tag's archive (the newest whole one when no tag is
+  given) from R2 through `age -d`, the decompressor and `tar -t`, and checks that both images' config blobs, named by
+  their ids, are in it. It loads nothing, starts nothing and writes only its list of names to a scratch folder it
+  removes, so it is safe on the live server; it ends with `PASS`.
+- **Restore**: `twc-natasa-cal-images --restore [TAG]` downloads the tag's archive, decrypts it, `docker load`s it and
+  checks both loaded image ids against the ones recorded; it ends with the `CAL_IMAGE_TAG` to set (docs/REBUILD.md
+  step 6). It needs `zstd` for a `.zst` archive and the archive's size free under `/var/tmp`.
 
 The backup unit's `TimeoutStartSec` is 3 hours, for a night that archives a new tag.
 
@@ -1170,11 +1178,14 @@ The backup unit's `TimeoutStartSec` is 3 hours, for a night that archives a new 
    `systemd-run --unit=twc-cal-images-first -p Nice=10 -p IOSchedulingClass=idle /usr/local/sbin/twc-natasa-cal-images`,
    then `journalctl -u twc-cal-images-first -f` until it ends with `Cal's images for <tag> are in
    twcr2:twc-natasa-backups/cal-images (<size>)`. `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsl
-   "twcr2:$TWC_OFFSITE_BUCKET/cal-images"'` lists `cal-<tag>.tar.zst.age` and `cal-<tag>.ids`. *Undo:* the same
-   `bash -c` with `rclone delete "twcr2:$TWC_OFFSITE_BUCKET/cal-images"` instead of `rclone lsl`.
-4. **The restore, once, on a server that isn't live** (a scratch server with the backup key and `offsite.env`, such as
-   the rehearsal's): install the script there, run `twc-natasa-cal-images --restore`; it prints `ok   cal-web:<tag> …`
-   and `ok   cal-api:<tag> …`. *Undo:* `docker image rm cal-web:<tag> cal-api:<tag>` there.
+   "twcr2:$TWC_OFFSITE_BUCKET/cal-images"'` lists `cal-<tag>.tar.zst.age` (or `.tar.gz.age`) and `cal-<tag>.ids.age`.
+   *Undo:* the same `bash -c` with `rclone delete "twcr2:$TWC_OFFSITE_BUCKET/cal-images"` instead of `rclone lsl`.
+4. **The check, on the live server** (it changes nothing there: no image is loaded or replaced):
+   `systemd-run --unit=twc-cal-images-check -p Nice=19 -p IOSchedulingClass=idle /usr/local/sbin/twc-natasa-cal-images --check`,
+   then `journalctl -u twc-cal-images-check -f` until it prints `ok   cal-web:<tag> sha256:… is in …`, the same for
+   `cal-api`, and `PASS cal-<tag>.tar.zst.age decrypts, unpacks and holds both images` (a few minutes of one core
+   for the decompression). `docker image inspect --format '{{.Id}}' cal-web:<tag> cal-api:<tag>` prints the same two
+   ids. *Undo:* nothing changes.
 
 ### Alerts
 

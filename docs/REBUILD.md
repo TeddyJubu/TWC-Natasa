@@ -37,7 +37,7 @@ as run artifacts for 3 days only, and the nightly backup doesn't hold them. Step
 Ubuntu 24.04. Then:
 
 ```sh
-apt-get update && apt-get install -y git sqlite3 curl jq rclone age unzip docker.io docker-compose-v2
+apt-get update && apt-get install -y git sqlite3 curl jq rclone age zstd unzip docker.io docker-compose-v2
 ```
 
 The owner's `/opt/nbwc` stack (Caddy and the Docker network whose gateway is `172.18.0.1`, the address the app and Cal
@@ -131,7 +131,7 @@ images come from one of four places, the first that works:
 1. **The R2 archive**, where the nightly backup keeps the current and the previous tag's (README "Cal's images"):
    `twc-natasa-cal-images --restore` (the newest tag; `--restore <tag>` for another). It downloads the archive to
    `/var/tmp` (its size free there), decrypts it with the backup key from step 4, `docker load`s both images, checks
-   each image id against the one recorded with the archive (`ok   cal-web:<tag> sha256:…`) and ends with the tag to set
+   each loaded image id against the one recorded with the archive (`ok   cal-web:<tag> sha256:…`) and ends with the tag to set
    as `CAL_IMAGE_TAG`. To list what R2 holds: `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsl
    "twcr2:$TWC_OFFSITE_BUCKET/cal-images"'`.
 2. **The workflow's artifacts**, when its last run (fork `TeddyJubu/cal-scheduling`, workflow "TWC VPS images", branch
