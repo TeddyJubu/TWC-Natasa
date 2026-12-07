@@ -49,4 +49,23 @@ describe("GuestbookTab", () => {
     expect(await screen.findByRole("button", { name: "Remove" })).toBeTruthy();
     expect(screen.queryByLabelText("Leave Olive a note")).toBeNull();
   });
+
+  it("shows the reader's own approved note once, as hers", async () => {
+    view = { notes: [note], mine: { id: note.id, body: note.body, shown: true }, canWrite: false, canRemove: false, own: false };
+    renderWithQueries(<GuestbookTab slug="olive-3" name="Olive" />);
+    expect(await screen.findByText(/Olive approved it/)).toBeTruthy();
+    expect(screen.getAllByText(note.body)).toHaveLength(1);
+    expect(screen.getByText("No other notes for Olive yet.")).toBeTruthy();
+  });
+
+  it("counts a note in characters, emoji included, and holds one over the limit", async () => {
+    view = { notes: [], canWrite: true, canRemove: false, own: false };
+    renderWithQueries(<GuestbookTab slug="olive-3" name="Olive" />);
+    const box = await screen.findByLabelText("Leave Olive a note");
+    fireEvent.change(box, { target: { value: "🌟".repeat(280) } });
+    expect(screen.getByText(/280 of 280 characters/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Send note" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(box, { target: { value: "🌟".repeat(281) } });
+    expect((screen.getByRole("button", { name: "Send note" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

@@ -842,7 +842,9 @@ describe("guestbook", () => {
   });
   it("anon and a pending member read no Guestbook, write nothing and have none of their own", () => {
     for (const who of [null, Q]) expect(guestbook(as(who), slugOf(O))).toBeNull();
-    throwsAccess(() => ownGuestbook(anon()));
+    for (const who of [anon(), as(Q)]) throwsAccess(() => ownGuestbook(who));
+    throwsAccess(() => decideGuestbookNote(as(Q), { id: 1, decision: "approve" }));
+    throwsAccess(() => setGuestbookVisibility(as(Q), { visibility: "hidden" }));
     for (const who of [anon(), as(Q)]) throwsAccess(() => writeGuestbookNote(who, { slug: slugOf(O), body: "Hi" }));
     for (const fn of [deleteOwnGuestbookNote, decideGuestbookNote, setGuestbookVisibility, adminRemoveGuestbookNote]) throwsAccess(() => fn(anon(), { id: 1, decision: "approve", visibility: "members" }));
   });
@@ -856,7 +858,8 @@ describe("guestbook", () => {
     expect(() => writeGuestbookNote(as(W), { slug: slugOf(O), body: "Again" })).toThrow(/already/);
   });
   it("only the page's owner decides on a note; declining an approved one takes it off her page", () => {
-    for (const who of [W, X, A]) notFound(() => decideGuestbookNote(as(who), { id: noteOf().id, decision: "approve" }));
+    for (const who of [W, X]) notFound(() => decideGuestbookNote(as(who), { id: noteOf().id, decision: "approve" }));
+    throwsAccess(() => decideGuestbookNote(as(A), { id: noteOf().id, decision: "approve" }));
     decideGuestbookNote(as(O), { id: noteOf().id, decision: "approve" });
     for (const who of [X, A]) expect(guestbook(as(who), slugOf(O))!.notes.map((n) => n.writer.name)).toEqual(["Wren"]);
     expect(guestbook(as(W), slugOf(O))!.mine!.shown).toBe(true);

@@ -21,10 +21,12 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
   const [body, setBody] = React.useState("");
   const id = React.useId();
   const view = state.data;
+  const length = [...body].length;
 
   if (state.isError) return <InlineError message="We couldn’t load the Guestbook." onRetry={() => void state.refetch()} />;
   if (!view) return null;
 
+  const others = view.notes.filter((n) => n.id !== view.mine?.id);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     write.mutate(body, { onSuccess: () => setBody("") });
@@ -34,13 +36,13 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
     <section aria-labelledby={`${id}-h`} className="grid gap-5">
       <h3 id={`${id}-h`} className="font-serif text-2xl">Guestbook</h3>
 
-      {view.notes.length === 0 ? (
+      {others.length === 0 ? (
         <EmptySlot icon="users">
-          <p>{view.own ? "No notes on your page yet. Notes other members leave wait for you on your account page." : `No notes for ${name} yet.`}</p>
+          <p>{view.own ? "No notes on your page yet. Notes other members leave wait for you on your account page." : view.mine ? `No other notes for ${name} yet.` : `No notes for ${name} yet.`}</p>
         </EmptySlot>
       ) : (
         <ul className="grid gap-4">
-          {view.notes.map((n) => <Note key={n.id} note={n} onRemove={view.canRemove ? () => void askConfirm(`Remove this note by ${n.writer.name}? It is logged, and it can’t be undone.`, "Remove note", true).then((yes) => { if (yes) adminRemove.mutate(n.id); }) : undefined} />)}
+          {others.map((n) => <Note key={n.id} note={n} onRemove={view.canRemove ? () => void askConfirm(`Remove this note by ${n.writer.name}? It is logged, and it can’t be undone.`, "Remove note", true).then((yes) => { if (yes) adminRemove.mutate(n.id); }) : undefined} />)}
         </ul>
       )}
       {adminRemove.isError && <p role="alert" className="text-sm text-danger">{errorMessage(adminRemove.error)}</p>}
@@ -63,11 +65,11 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
       {view.canWrite && (
         <form onSubmit={submit} className="grid gap-2">
           <label htmlFor={`${id}-note`} className="air-lbl">Leave {name} a note</label>
-          <textarea id={`${id}-note`} className={fieldClass} rows={3} maxLength={NOTE_MAX} value={body} onChange={(e) => setBody(e.target.value)} aria-describedby={`${id}-help`} />
-          <p id={`${id}-help`} className="text-sm text-app-muted">Up to {NOTE_MAX} characters, plain text. Only you and {name} see it until she approves it.</p>
+          <textarea id={`${id}-note`} className={fieldClass} rows={3} value={body} onChange={(e) => setBody(e.target.value)} aria-describedby={`${id}-help`} />
+          <p id={`${id}-help`} className="text-sm text-app-muted">{length} of {NOTE_MAX} characters, plain text. Only you and {name} see it until she approves it.</p>
           {write.isError && <p role="alert" className="text-sm text-danger">{errorMessage(write.error)}</p>}
           <div>
-            <button type="submit" className={primaryButton} disabled={write.isPending || !body.trim()}>Send note</button>
+            <button type="submit" className={primaryButton} disabled={write.isPending || !body.trim() || length > NOTE_MAX}>Send note</button>
           </div>
         </form>
       )}

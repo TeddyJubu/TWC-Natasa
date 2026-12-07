@@ -78,22 +78,30 @@ export function guestbook({ db, actor }: Ctx, slug: unknown): GuestbookView | nu
   };
 }
 
-/** Her own Guestbook: who may read it, and every note left for her, by state. Any signed-in account, her own only. */
-export function ownGuestbook({ db, actor }: Ctx): OwnGuestbook {
+/** The owner of a Guestbook: an approved member, her own only; anyone else is refused. */
+function ownerOf(db: DB, actor: Ctx["actor"]): { me: SignedIn; tier: Tier; visibility: Visibility } {
   const me = requireSession(actor);
+  if (!isMember(db, me.id)) throw new AccessError("Members only.");
   const row = db.prepare("select tier, guestbook_visibility from profiles where id = ?").get(me.id) as { tier: Tier; guestbook_visibility: Visibility } | undefined;
   if (!row) throw new AccessError("We couldn’t find your profile.", 404);
+  return { me, tier: row.tier, visibility: row.guestbook_visibility };
+}
+
+/** Her own Guestbook: who may read it, and every note left for her, by state. An approved member's own only; on the guest tier it is closed and lists nothing. */
+export function ownGuestbook({ db, actor }: Ctx): OwnGuestbook {
+  const { me, tier, visibility } = ownerOf(db, actor);
+  if (!PAID(tier)) return { visibility, open: false, pending: [], approved: [], declined: [] };
   const all = db.prepare(`${NOTES} where n.owner_id = ? order by n.created_at desc, n.id desc`).all(me.id) as NoteRow[];
   const by = (status: string) => all.filter((r) => r.status === status).map(note);
-  return { visibility: row.guestbook_visibility, open: PAID(row.tier), pending: by("pending"), approved: by("approved"), declined: by("declined") };
+  return { visibility, open: true, pending: by("pending"), approved: by("approved"), declined: by("declined") };
 }
 
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/;
+const CONTROL = /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
 /** Plain text: no control or bidi-override characters, at most three line breaks, trimmed, at most NOTE_MAX. */
 function noteText(v: unknown): string {
   if (typeof v !== "string" || CONTROL.test(v)) throw bad("note");
-  const t = v.replace(/\r\n?/g, "\n").trim();
+  const t = v.replace(/\r\n?|[\u2028\u2029]/g, "\n").trim();
   if (!t) throw new AccessError("Please write a note first.", 400);
   if ((t.match(/\n/g) ?? []).length > 3) throw new AccessError("Please keep your note to a few lines.", 400);
   if ([...t].length > NOTE_MAX) throw new AccessError(`Please keep your note to ${NOTE_MAX} characters.`, 400);
@@ -137,7 +145,8 @@ export function deleteOwnGuestbookNote({ db, actor }: Ctx, input: unknown): { ok
 
 /** The profile's owner approves or declines a note left for her; declining an approved one removes it from her page. */
 export function decideGuestbookNote({ db, actor }: Ctx, input: unknown): OwnGuestbook {
-  const me = requireSession(actor);
+  const { me, tier } = ownerOf(db, actor);
+  if (!PAID(tier)) throw new AccessError("The Guestbook comes with a paid membership.");
   const id = noteId(input);
   const decision = isObject(input) ? input.decision : undefined;
   if (decision !== "approve" && decision !== "decline") throw bad("decision");
@@ -149,7 +158,7 @@ export function decideGuestbookNote({ db, actor }: Ctx, input: unknown): OwnGues
 
 /** Who may read her Guestbook tab. */
 export function setGuestbookVisibility({ db, actor }: Ctx, input: unknown): OwnGuestbook {
-  const me = requireSession(actor);
+  const { me } = ownerOf(db, actor);
   const v = isObject(input) ? input.visibility : undefined;
   if (!(VISIBILITIES as readonly unknown[]).includes(v)) throw bad("visibility");
   const done = db.prepare("update profiles set guestbook_visibility = ? where id = ?").run(v as Visibility, me.id);

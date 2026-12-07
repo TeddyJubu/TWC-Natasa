@@ -609,7 +609,7 @@ describe("/account", () => {
       // Every card worth jumping to, in page order (the directory is members-only, so it is the Directory card).
       expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
         ["Profile", "#profile"], ["Visibility", "#visibility"], ["Directory card", "#directory-card"], ["Membership", "#membership"], ["Your lexicon", "#lexicon"],
-        ["Headshot session", "#headshot"], ["Events", "#events"], ["Account settings", "#settings"],
+        ["Headshot session", "#headshot"], ["Events", "#events"], ["Guestbook", "#guestbook"], ["Account settings", "#settings"],
       ]);
       const order = [...document.querySelectorAll("main section[id]")].map((el) => el.id);
       const anchors = within(nav).getAllByRole("link").map((a) => a.getAttribute("href")!.slice(1));

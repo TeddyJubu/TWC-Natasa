@@ -40,6 +40,7 @@ export function GuestbookSection({ userId, approved, no }: { userId: string; app
 
   return (
     <Letter id="guestbook" no={no} title="Guestbook" subtitle="Notes other members leave on your page show only after you approve them.">
+      {state.isPending && <p className="text-sm text-app-muted">Loading your Guestbook…</p>}
       {state.isError && <InlineError message="We couldn’t load your Guestbook." onRetry={() => void state.refetch()} />}
       {own && !own.open && <p className="text-sm text-app-muted">The Guestbook comes with a paid membership.</p>}
       {own && own.open && (

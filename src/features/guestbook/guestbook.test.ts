@@ -32,7 +32,7 @@ describe("guestbook", () => {
     writeGuestbookNote(as(w), { slug: slug(o), body: "  Thank you,\r\nOlive!  " });
     expect(ownGuestbook(as(o)).pending.map((n) => n.body)).toEqual(["Thank you,\nOlive!"]);
     const x = member(3, "Xena");
-    for (const body of ["a\n\n\n\nb", "tab\there", "flip\u202Eit", "   ", 42]) {
+    for (const body of ["a\n\n\n\nb", "a\u2028b\u2029c\u2028d\u2028e", "tab\there", "c1\u0085here", "flip\u202Eit", "   ", 42]) {
       expect(() => writeGuestbookNote(as(x), { slug: slug(o), body })).toThrow();
     }
   });
@@ -61,5 +61,14 @@ describe("guestbook", () => {
     db.prepare("update profiles set guestbook_visibility = 'constellation' where id = ?").run(o);
     expect(guestbook(as(near), slug(o))).not.toBeNull();
     expect(guestbook(as(far), slug(o))).toBeNull();
+  });
+
+  it("closes a Guestbook whose owner moves to the guest tier: she reads no notes and decides none", () => {
+    const [o, w] = [member(1, "Olive"), member(2, "Wren")];
+    writeGuestbookNote(as(w), { slug: slug(o), body: "Hello" });
+    const [n] = ownGuestbook(as(o)).pending;
+    db.prepare("update profiles set tier = 'guest' where id = ?").run(o);
+    expect(ownGuestbook(as(o))).toMatchObject({ open: false, pending: [], approved: [], declined: [] });
+    expect(() => decideGuestbookNote(as(o), { id: n.id, decision: "approve" })).toThrow(/paid membership/);
   });
 });
