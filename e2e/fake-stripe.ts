@@ -1,0 +1,311 @@
+// A stand-in for the club's Stripe account (membership payments, slice B1, SYE-57), for the unit tests, the built suite
+// and the browser pass, like fake-cal.ts for Cal. It answers the calls src/server/stripe.server.ts makes, in Stripe's
+// form encoding and shapes, with the prices of src/features/billing/plans.ts under their lookup keys: customers,
+// Checkout in setup mode (its page at `/checkout/<id>` saves a card in one click), subscriptions (a trial, an off-session
+// charge, a card that fails), invoices, refunds and portal sessions. Writes honour `Idempotency-Key` as Stripe does:
+// the same key and body answer the first answer again, the same key with another body is an idempotency_error. Every
+// change is an event, signed like Stripe's and posted to `webhookUrl` when one is set. `failNext` makes the next call
+// fail, for the retry paths. Nothing is kept on disk.
+import { createHmac, randomBytes } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "../src/features/billing/plans";
+
+type Obj = Record<string, unknown>;
+type Answer = { status: number; body: Obj };
+export type FakeEvent = { id: string; type: string; created: number; data: { object: Obj } };
+export type FakeStripeOptions = { key?: string; webhookSecret?: string; webhookUrl?: string; now?: () => number };
+export type FakeStripe = {
+  origin: string; key: string; webhookSecret: string;
+  /** Stripe's objects by id, to read in a test. */
+  objects: Map<string, Obj>;
+  events: FakeEvent[];
+  /** The next call answers `status` with Stripe's error shape (`type` defaults to api_error), and sends nothing. */
+  failNext: (status: number, type?: string) => void;
+  /** Saves a card on an open setup session, as her click on Stripe's page does; `declined` makes it a card that fails. */
+  complete: (sessionId: string, card?: { declined?: boolean }) => Obj;
+  /** Sets a subscription's status (a renewal that failed, a retry that ended), with its event. */
+  setStatus: (subscriptionId: string, status: string) => Obj;
+  /** Posts an event again (Stripe retries, and sends some twice). */
+  resend: (eventId: string) => Promise<number>;
+  /** Waits for every event posted so far to be answered; returns their statuses in order. */
+  settle: () => Promise<number[]>;
+  stop: () => Promise<void>;
+};
+
+const id = (prefix: string) => `${prefix}_${randomBytes(12).toString("hex")}`;
+const seconds = (ms: number) => Math.floor(ms / 1000);
+
+/** Stripe's `Stripe-Signature` for a payload: `t=<seconds>,v1=<HMAC-SHA256 of "t.payload">`. */
+export const stripeSignature = (secret: string, payload: string, t: number) =>
+  `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${payload}`).digest("hex")}`;
+
+/** Stripe's form encoding read back into objects and lists (`a[b][0][c]=x`). */
+export function formDecode(body: string): Obj {
+  const out: Obj = {};
+  for (const [name, value] of new URLSearchParams(body)) {
+    const path = name.replace(/\]/g, "").split("[");
+    let at: Obj = out;
+    path.forEach((part, i) => {
+      if (i === path.length - 1) at[part] = value;
+      else at = (at[part] ??= /^\d+$/.test(path[i + 1]) ? [] : {}) as Obj;
+    });
+  }
+  return out;
+}
+
+const addPeriod = (from: number, interval: "month" | "year") => {
+  const d = new Date(from);
+  if (interval === "month") d.setUTCMonth(d.getUTCMonth() + 1);
+  else d.setUTCFullYear(d.getUTCFullYear() + 1);
+  return d.getTime();
+};
+
+export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<FakeStripe> {
+  const key = options.key ?? `rk_test_${randomBytes(12).toString("hex")}`;
+  const webhookSecret = options.webhookSecret ?? `whsec_${randomBytes(16).toString("hex")}`;
+  const now = options.now ?? Date.now;
+  const objects = new Map<string, Obj>();
+  const events: FakeEvent[] = [];
+  const posted: Promise<number>[] = [];
+  const seen = new Map<string, { fingerprint: string; answer: Answer }>();
+  const failures: Answer[] = [];
+  let origin = "";
+
+  for (const plan of PLAN_KEYS) {
+    const { cents, period } = PLANS[plan];
+    objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", lookup_key: plan, metadata: { plan }, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period } });
+  }
+  objects.set(FIRST_YEAR_COUPON, { id: FIRST_YEAR_COUPON, object: "coupon", amount_off: FIRST_YEAR_COUPON_CENTS, duration: "once" });
+
+  const post = (event: FakeEvent) => {
+    if (!options.webhookUrl) return Promise.resolve(0);
+    const payload = JSON.stringify(event);
+    const sent = fetch(options.webhookUrl, {
+      method: "POST", body: payload,
+      headers: { "content-type": "application/json", "stripe-signature": stripeSignature(webhookSecret, payload, seconds(now())) },
+    }).then((r) => r.status, () => 0);
+    posted.push(sent);
+    return sent;
+  };
+  const emit = (type: string, object: Obj) => {
+    const event: FakeEvent = { id: id("evt"), type, created: seconds(now()), data: { object: structuredClone(object) } };
+    events.push(event);
+    void post(event);
+  };
+
+  const error = (status: number, type: string, message: string): Answer => ({ status, body: { error: { type, message } } });
+  const missing = (what: string) => error(404, "invalid_request_error", `No such ${what}`);
+  const expand = (object: Obj, fields: unknown) => {
+    const list = Array.isArray(fields) ? fields : [];
+    const copy = { ...object };
+    for (const field of list) if (typeof copy[field] === "string" && objects.has(copy[field] as string)) copy[field] = objects.get(copy[field] as string);
+    return copy;
+  };
+
+  function invoiceFor(sub: Obj, amount: number, paid: boolean): Obj {
+    const at = now();
+    const invoice: Obj = {
+      id: id("in"), object: "invoice", subscription: sub.id, customer: sub.customer, amount_due: amount,
+      amount_paid: paid ? amount : 0, status: paid ? "paid" : "open", payment_intent: amount > 0 ? id("pi") : null,
+      hosted_invoice_url: `${origin}/invoice/${String(sub.id)}`, status_transitions: { paid_at: paid ? seconds(at) : null },
+    };
+    objects.set(invoice.id as string, invoice);
+    sub.latest_invoice = invoice.id;
+    emit(paid ? "invoice.paid" : "invoice.payment_failed", invoice);
+    return invoice;
+  }
+
+  function createSubscription(p: Obj): Answer {
+    const customer = objects.get(String(p.customer));
+    if (!customer) return missing("customer");
+    const card = objects.get(String(p.default_payment_method));
+    if (!card || card.customer !== customer.id) return missing("payment_method");
+    const priceId = String((p.items as Obj[] | undefined)?.[0]?.price ?? "");
+    const price = objects.get(priceId);
+    if (!price || price.object !== "price") return missing("price");
+    const coupon = (p.discounts as Obj[] | undefined)?.[0]?.coupon;
+    if (coupon !== undefined && !objects.has(String(coupon))) return missing("coupon");
+    const start = now();
+    const trialEnd = p.trial_end === undefined ? null : Number(p.trial_end) * 1000;
+    if (trialEnd !== null && trialEnd <= start) return error(400, "invalid_request_error", "trial_end must be in the future");
+    const interval = (price.recurring as { interval: "month" | "year" }).interval;
+    const periodEnd = trialEnd ?? addPeriod(start, interval);
+    const sub: Obj = {
+      id: id("sub"), object: "subscription", customer: customer.id, status: "active", default_payment_method: card.id,
+      current_period_start: seconds(start), current_period_end: seconds(periodEnd), trial_end: trialEnd === null ? null : seconds(trialEnd),
+      cancel_at: null, canceled_at: null, items: { data: [{ price: { id: price.id, lookup_key: price.lookup_key } }] },
+      discount: coupon === undefined ? null : { coupon: objects.get(String(coupon)) }, latest_invoice: null, metadata: p.metadata ?? {},
+    };
+    objects.set(sub.id as string, sub);
+    if (trialEnd !== null) {
+      sub.status = "trialing";
+      invoiceFor(sub, 0, true);
+    } else {
+      const off = coupon === undefined ? 0 : Number(objects.get(String(coupon))?.amount_off ?? 0);
+      const paid = !card.declined;
+      sub.status = paid ? "active" : "incomplete";
+      invoiceFor(sub, Math.max(0, Number(price.unit_amount) - off), paid);
+    }
+    emit("customer.subscription.created", sub);
+    return { status: 200, body: expand(sub, p.expand) };
+  }
+
+  function route(method: string, path: string, p: Obj): Answer {
+    let m: RegExpMatchArray | null;
+    if (method === "POST" && path === "/v1/customers") {
+      const customer = { id: id("cus"), object: "customer", email: p.email ?? null, metadata: p.metadata ?? {} };
+      objects.set(customer.id, customer);
+      return { status: 200, body: customer };
+    }
+    if (method === "POST" && path === "/v1/checkout/sessions") {
+      if (p.mode !== "setup") return error(400, "invalid_request_error", "only setup mode is faked");
+      if (!objects.has(String(p.customer))) return missing("customer");
+      const session: Obj = {
+        id: id("cs_test"), object: "checkout.session", mode: "setup", status: "open", customer: p.customer,
+        setup_intent: null, success_url: p.success_url, cancel_url: p.cancel_url, metadata: p.metadata ?? {},
+      };
+      session.url = `${origin}/checkout/${String(session.id)}`;
+      objects.set(session.id as string, session);
+      return { status: 200, body: session };
+    }
+    if (method === "GET" && (m = path.match(/^\/v1\/checkout\/sessions\/([\w-]+)$/))) {
+      const session = objects.get(m[1]);
+      return session ? { status: 200, body: expand(session, p.expand) } : missing("checkout session");
+    }
+    if (method === "POST" && path === "/v1/subscriptions") return createSubscription(p);
+    if (method === "GET" && path === "/v1/subscriptions") {
+      const data = [...objects.values()].filter((o) => o.object === "subscription" && o.customer === p.customer).map((s) => expand(s, p.expand));
+      return { status: 200, body: { object: "list", data, has_more: false } };
+    }
+    if ((m = path.match(/^\/v1\/subscriptions\/(\w+)$/))) {
+      const sub = objects.get(m[1]);
+      if (!sub || sub.object !== "subscription") return missing("subscription");
+      if (method === "GET") return { status: 200, body: expand(sub, p.expand) };
+      if (method === "DELETE") {
+        if (sub.status !== "canceled") {
+          Object.assign(sub, { status: "canceled", canceled_at: seconds(now()) });
+          emit("customer.subscription.deleted", sub);
+        }
+        return { status: 200, body: sub };
+      }
+      if (method === "POST") {
+        if ("cancel_at" in p) sub.cancel_at = p.cancel_at === "" ? null : Number(p.cancel_at);
+        emit("customer.subscription.updated", sub);
+        return { status: 200, body: expand(sub, p.expand) };
+      }
+    }
+    if (method === "GET" && (m = path.match(/^\/v1\/invoices\/(\w+)$/))) {
+      const invoice = objects.get(m[1]);
+      return invoice?.object === "invoice" ? { status: 200, body: invoice } : missing("invoice");
+    }
+    if (method === "POST" && path === "/v1/refunds") {
+      const invoice = [...objects.values()].find((o) => o.object === "invoice" && o.payment_intent === p.payment_intent && o.payment_intent !== null);
+      if (!invoice) return missing("payment_intent");
+      const left = Number(invoice.amount_paid) - Number(invoice.amount_refunded ?? 0);
+      const amount = Number(p.amount ?? left);
+      if (!(amount > 0) || amount > left) return error(400, "invalid_request_error", "amount is more than is left to refund");
+      invoice.amount_refunded = Number(invoice.amount_refunded ?? 0) + amount;
+      const refund = { id: id("re"), object: "refund", status: "succeeded", amount, payment_intent: p.payment_intent };
+      objects.set(refund.id, refund);
+      emit("charge.refunded", { id: id("ch"), object: "charge", payment_intent: p.payment_intent, amount_refunded: invoice.amount_refunded });
+      return { status: 200, body: refund };
+    }
+    if (method === "POST" && path === "/v1/billing_portal/sessions") {
+      if (!objects.has(String(p.customer))) return missing("customer");
+      const session = { id: id("bps"), object: "billing_portal.session", customer: p.customer, return_url: p.return_url, url: "" };
+      session.url = `${origin}/portal/${session.id}`;
+      return { status: 200, body: session };
+    }
+    if (method === "GET" && path === "/v1/prices") {
+      const keys = Array.isArray(p.lookup_keys) ? p.lookup_keys : [];
+      const data = [...objects.values()].filter((o) => o.object === "price" && keys.includes(o.lookup_key));
+      return { status: 200, body: { object: "list", data, has_more: false } };
+    }
+    return error(404, "invalid_request_error", "Unrecognized request URL");
+  }
+
+  function complete(sessionId: string, card: { declined?: boolean } = {}): Obj {
+    const session = objects.get(sessionId);
+    if (!session || session.object !== "checkout.session") throw new Error(`fake-stripe: no session ${sessionId}`);
+    if (session.status !== "open") return session;
+    const pm = { id: id("pm"), object: "payment_method", customer: session.customer, declined: !!card.declined, card: { brand: "visa", last4: card.declined ? "0002" : "4242" } };
+    objects.set(pm.id, pm);
+    const intent = { id: id("seti"), object: "setup_intent", status: "succeeded", customer: session.customer, payment_method: pm.id, metadata: session.metadata };
+    objects.set(intent.id, intent);
+    Object.assign(session, { status: "complete", setup_intent: intent.id });
+    emit("checkout.session.completed", session);
+    return session;
+  }
+
+  function setStatus(subscriptionId: string, status: string): Obj {
+    const sub = objects.get(subscriptionId);
+    if (!sub || sub.object !== "subscription") throw new Error(`fake-stripe: no subscription ${subscriptionId}`);
+    sub.status = status;
+    emit(status === "canceled" ? "customer.subscription.deleted" : "customer.subscription.updated", sub);
+    return sub;
+  }
+
+  const read = (req: IncomingMessage) => new Promise<string>((resolve) => {
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk: string) => (body += chunk));
+    req.on("end", () => resolve(body));
+  });
+  const send = (res: ServerResponse, { status, body }: Answer) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    const url = new URL(req.url ?? "/", origin);
+    const body = await read(req);
+    // Stripe's own page, reduced to one button that saves a card and sends her back.
+    let m: RegExpMatchArray | null;
+    if ((m = url.pathname.match(/^\/checkout\/([\w-]+)$/))) {
+      const session = objects.get(m[1]);
+      if (!session) return send(res, missing("checkout session"));
+      if (req.method === "POST") {
+        complete(m[1], { declined: new URLSearchParams(body).get("card") === "declined" });
+        res.writeHead(303, { location: String(session.success_url).replace("{CHECKOUT_SESSION_ID}", m[1]) });
+        return res.end();
+      }
+      res.writeHead(200, { "content-type": "text/html" });
+      return res.end(`<!doctype html><title>Stripe Checkout (fake)</title><form method="post"><button>Save card</button></form><a href="${String(session.cancel_url)}">Back</a>`);
+    }
+    if (req.headers.authorization !== `Bearer ${key}`) return send(res, error(401, "invalid_request_error", "Invalid API Key provided"));
+    const failure = failures.shift();
+    if (failure) return send(res, failure);
+    const method = req.method ?? "GET";
+    const params = method === "GET" ? formDecode(url.searchParams.toString()) : formDecode(body);
+    const idem = req.headers["idempotency-key"];
+    if (method === "GET" || typeof idem !== "string") return send(res, route(method, url.pathname, params));
+    const fingerprint = `${method} ${url.pathname} ${body}`;
+    const before = seen.get(idem);
+    if (before) return send(res, before.fingerprint === fingerprint ? before.answer : error(400, "idempotency_error", "Keys for idempotent requests can only be used with the same parameters"));
+    const answer = route(method, url.pathname, params);
+    if (answer.status < 500) seen.set(idem, { fingerprint, answer });
+    return send(res, answer);
+  }
+  const server: Server = createServer((req, res) => {
+    handle(req, res).catch(() => {
+      if (!res.headersSent) send(res, error(500, "api_error", "fake-stripe failed"));
+      else res.end();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  return {
+    origin, key, webhookSecret, objects, events,
+    failNext: (status, type = "api_error") => void failures.push(error(status, type, "fake failure")),
+    complete, setStatus,
+    resend: (eventId) => {
+      const event = events.find((e) => e.id === eventId);
+      if (!event) throw new Error(`fake-stripe: no event ${eventId}`);
+      return post(event);
+    },
+    settle: () => Promise.all(posted),
+    stop: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}

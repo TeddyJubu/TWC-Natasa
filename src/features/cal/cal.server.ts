@@ -520,10 +520,10 @@ export async function sitemapEvents(db: DB): Promise<{ slug: string; updated: st
 
 // ---- The gatherings cards on /account, /feed and the neighborhood pages ----
 
-export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; mode: EventMode | null; neighborhood: string; starts_at: string; kind: string; rsvp?: OutsideRsvp | null; membersOnly?: boolean };
+export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; mode: EventMode | null; neighborhood: string; starts_at: string; kind: string; rsvp?: OutsideRsvp | null; membersOnly?: boolean; ticketed?: boolean };
 
 /** `inner` (the members-only uids) is passed only for members, to mark the members-only ones. A card shows where, never a call's link. */
-const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, places: ReadonlyMap<string, KeptPlace>, inner?: ReadonlySet<string>) => (e: RawEvent): GatheringRow => {
+const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, places: ReadonlyMap<string, KeptPlace>, inner?: ReadonlySet<string>, access?: ReadonlyMap<string, EventAccess>) => (e: RawEvent): GatheringRow => {
   const rsvp = outside.get(e.uid) ?? null;
   const place = eventPlace(e, places.get(e.uid));
   return {
@@ -532,6 +532,8 @@ const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, places: Readonly
     // ponytail: a Cal event's category doubles as its neighborhood; add a real field if the two ever need to differ.
     neighborhood: e.category ?? "", starts_at: e.startTime, kind: "gathering", rsvp,
     ...(inner?.has(e.uid) ? { membersOnly: true } : {}),
+    // Nobody answers a ticketed event until tickets exist (SYE-54): the card says so instead of offering a seat.
+    ...(access?.get(e.uid)?.kind === "ticketed" ? { ticketed: true } : {}),
   };
 };
 async function upcomingFor(db: DB, acc: Account, from: string, listed: Listed): Promise<RawEvent[]> {
@@ -542,12 +544,12 @@ async function upcomingFor(db: DB, acc: Account, from: string, listed: Listed): 
 
 export async function publicGatherings(db: DB, from: string): Promise<GatheringRow[]> {
   const events = await upcomingFor(db, account(), from, publicly);
-  return events.map(toGathering(outsideRsvps(db), eventPlaces(db)));
+  return events.map(toGathering(outsideRsvps(db), eventPlaces(db), undefined, eventAccess(db)));
 }
 export async function memberGatherings({ db, actor }: Ctx, from?: string): Promise<GatheringRow[]> {
   requireMember(db, actor);
   const events = await upcomingFor(db, account(), from ?? new Date().toISOString(), forMembers);
-  return events.map(toGathering(outsideRsvps(db), eventPlaces(db), membersOnlyUids(db)));
+  return events.map(toGathering(outsideRsvps(db), eventPlaces(db), membersOnlyUids(db), eventAccess(db)));
 }
 
 const rsvpsOf = (acc: Account, uid: string) =>

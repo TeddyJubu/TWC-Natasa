@@ -9,6 +9,7 @@ vi.mock("@/features/feed/fns", async (orig) => (await import("@/test/fake-fns"))
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/weekly/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
 const resize = vi.hoisted(() => ({ calls: [] as [string, number][], gate: null as Promise<void> | null }));
 vi.mock("@/app/resize-image", async (orig) => ({
@@ -49,6 +50,7 @@ const seed = (viewer = { signedIn: true, member: true, admin: false }): [unknown
   [["intros", "u1", "Astoria"], []],
   [["events"], []],
   [["rsvps", "u1"], []],
+  [["weekly", "question"], null],
 ];
 const post = (name: RegExp) => screen.getByRole("article", { name });
 
@@ -167,6 +169,69 @@ describe("/feed", () => {
     fireEvent.click(within(filters).getByRole("button", { name: "Astoria" }));
     await waitFor(() => expect(fake.calls).toContainEqual(["feedFn", { filter: "hood", cursor: null }]));
     expect(await screen.findByText("No posts here yet")).toBeTruthy();
+  });
+
+  describe("the weekly question", () => {
+    const question = {
+      week: "2026-12-07", question: "Coffee or tea?", tab: "fun", choices: ["Coffee", "Tea"], mine: null, revision: "r1", listed: true,
+      answers: [{ slug: "yuna-park-12", name: "Yuna Park", neighborhood: "Astoria", answer: "Tea", answeredAt: "2026-12-08T10:00:00.000Z", removable: false }],
+    };
+    const withQuestion = (q: unknown = question) => [...seed().filter(([k]) => k[0] !== "weekly"), [["weekly", "question"], q]] as [unknown[], unknown][];
+    const item = () => screen.getByRole("article", { name: "Coffee or tea?" });
+
+    it("is the first item of All posts, with the answers she may see, and keeps the headings in order", () => {
+      renderWithQueries(<Page />, withQuestion());
+      expect(screen.getAllByRole("article")[0]).toBe(item());
+      expect(within(item()).getByText("Week of December 7")).toBeTruthy();
+      expect(within(item()).getByRole("link", { name: "Yuna Park" })).toBeTruthy();
+      expect(within(item()).getByText("Tea", { selector: "p" })).toBeTruthy();
+      expect(within(item()).queryByRole("button", { name: /Remove/ })).toBeNull();
+      expect(headingSkips(document.body)).toEqual([]);
+    });
+    it("answers in one tap, and tapping her answer again takes it back", async () => {
+      renderWithQueries(<Page />, withQuestion());
+      fake.results = [{ ...question, mine: "Coffee" }, { ...question, mine: null }];
+      fireEvent.click(within(item()).getByRole("button", { name: "Coffee" }));
+      await waitFor(() => expect(within(item()).getByRole("button", { name: "Coffee" }).getAttribute("aria-pressed")).toBe("true"));
+      expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Coffee", revision: "r1" }]);
+      fireEvent.click(within(item()).getByRole("button", { name: "Coffee" }));
+      await waitFor(() => expect(within(item()).getByRole("button", { name: "Coffee" }).getAttribute("aria-pressed")).toBe("false"));
+      expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: null, revision: "r1" }]);
+    });
+    it("takes a short line when the question has no choices", async () => {
+      renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
+      fake.results = [{ ...question, choices: [], mine: "Matcha, always" }];
+      fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Matcha, always" } });
+      fireEvent.click(within(item()).getByRole("button", { name: "Answer" }));
+      expect(await within(item()).findByText("“Matcha, always”")).toBeTruthy();
+      expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Matcha, always", revision: "r1" }]);
+    });
+    it("says so, with Try again, when the question can't be read", async () => {
+      fake.results = [new Error("down"), new Error("down")]; // the read and its one retry
+      renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "weekly"));
+      expect(await screen.findByText("We couldn’t load this week’s question.")).toBeTruthy();
+      expect(fake.calls.filter(([name]) => name === "weeklyQuestionFn")).toHaveLength(2);
+      fake.results = [{ week: "2026-12-07", question: "Back again?", tab: "fun", choices: [], mine: null, answers: [], revision: "r2", listed: true }];
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByRole("article", { name: "Back again?" })).toBeTruthy();
+    });
+    it("names who sees her answer: the tab's readers once she is listed, only her before", () => {
+      renderWithQueries(<Page />, withQuestion());
+      expect(within(item()).getByText(/whoever may see the “Just for fun” tab/)).toBeTruthy();
+      cleanup();
+      renderWithQueries(<Page />, withQuestion({ ...question, listed: false }));
+      expect(within(item()).getByText("Only you see it: others do once your card is listed in the directory.")).toBeTruthy();
+      expect(within(item()).queryByRole("link", { name: "change who" })).toBeNull();
+    });
+    it("is not on the other filters, nor anywhere without a question", async () => {
+      renderWithQueries(<Page />, withQuestion());
+      fake.results = [page];
+      fireEvent.click(screen.getByRole("button", { name: "Asks & offers" }));
+      await waitFor(() => expect(screen.queryByRole("article", { name: "Coffee or tea?" })).toBeNull());
+      cleanup();
+      renderWithQueries(<Page />, seed());
+      expect(screen.queryByRole("article", { name: "Coffee or tea?" })).toBeNull();
+    });
   });
 
   it("asks before deleting her own post", async () => {

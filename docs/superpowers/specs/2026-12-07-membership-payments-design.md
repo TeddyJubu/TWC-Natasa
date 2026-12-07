@@ -39,7 +39,7 @@ Stripe is the default to beat, and nothing beats it here:
 
 **What the owner creates (owner step, before slice B1 ships):**
 1. A Stripe account in the club's legal name, with its bank account for payouts and the statement descriptor (for example `WOMENS COLLECTIVE`). This is the club's account, not Cal's.
-2. Products and prices in USD, each with a lookup key, so the code names prices and never ids:
+2. Products and prices in USD, each with a lookup key, so the code names prices and never ids, and the same key as the price's `plan` metadata, so a price whose lookup key later moves to a replacement price is still known:
    - `member_monthly` $25 and `member_yearly` $250
    - `business_monthly` $45 and `business_yearly` $450
    - `nonprofit_yearly` $220
@@ -51,7 +51,7 @@ Stripe is the default to beat, and nothing beats it here:
 6. Billing settings: Smart Retries on, and failed-payment emails from Stripe off (ours go through the outbox). Whether Stripe's own receipts are on is a decision (see "Decisions").
 7. A restricted API key with write access to Customers, Checkout Sessions, Subscriptions, Invoices, Refunds and Billing Portal Sessions, and read access to Prices and Events. The same again in test mode for the sandbox.
 
-**Where the keys go:** `STRIPE_SECRET_KEY` (the restricted key) and `STRIPE_WEBHOOK_SECRET` (`whsec_…`) go into `/etc/twc-natasa/app.env` on the server, read only by server modules (`src/server/stripe.server.ts`), never `VITE_`. Test-mode values go into `.env.local` and CI's secrets for the contract run. No publishable key is needed, because no Stripe.js runs. `PAYMENTS_ENABLED=true` turns the join flow's payment step and the billing page on. Without it, the site behaves as in phase 1.
+**Where the keys go:** `MEMBERSHIP_STRIPE_SECRET_KEY` (the restricted key) and `MEMBERSHIP_STRIPE_WEBHOOK_SECRET` (`whsec_…`), named apart from the `STRIPE_*` names Cal's own configuration uses, go into `/etc/twc-natasa/app.env` on the server, read only by server modules (`src/server/stripe.server.ts`), never `VITE_`. Test-mode values go into `.env.local` and CI's secrets for the contract run. No publishable key is needed, because no Stripe.js runs. `PAYMENTS_ENABLED=true` turns the join flow's payment step and the billing page on. Without it, the site behaves as in phase 1.
 
 ## Data model
 
@@ -128,7 +128,7 @@ sequenceDiagram
 `POST /api/stripe/webhook`, a server route (`src/routes/api/stripe.webhook.ts`) that follows the rules for every body-taking route, except for CSRF and the PIN, as the Captain decided on 2026-12-07:
 
 1. **Size first:** `Content-Length` above 1 MB is refused before the body is read, as for the other body-taking routes.
-2. **Signature before parse:** the raw body is read as text, and `Stripe-Signature` is checked with HMAC-SHA256 under `STRIPE_WEBHOOK_SECRET`. The check uses `timingSafeEqual`, rejects a timestamp outside 5 minutes, and accepts any of the `v1` signatures (secret rotation). Only then is the body parsed as JSON. A bad or missing signature gets 400 with the fixed error contract (`publicError`), and nothing is stored.
+2. **Signature before parse:** the raw body is read as text, and `Stripe-Signature` is checked with HMAC-SHA256 under `MEMBERSHIP_STRIPE_WEBHOOK_SECRET`. The check uses `timingSafeEqual`, rejects a timestamp outside 5 minutes, and accepts any of the `v1` signatures (secret rotation). Only then is the body parsed as JSON. A bad or missing signature gets 400 with the fixed error contract (`publicError`), and nothing is stored.
 3. **Idempotency and order:** in one `tx()`, `insert into billing_events … on conflict do nothing`. An event already stored answers 200 and does nothing. No event's own copy of an object is trusted for state, because Stripe does not deliver events in order and a newer invoice event says nothing about the subscription's status. Each subscription or invoice event instead queues a `sync_subscription` job for the subscription it names (keyed `sync:<subscription id>:<event id>`). The job retrieves the subscription from Stripe as it is now and writes that whole state with `synced_at`, so any number of events in any order end in Stripe's current state. Only `checkout.session.completed` (the card saved) and the payment-failure emails act on the event itself.
 4. **Answer fast:** 200 once the row and its state change have committed. A failure inside answers 500, so Stripe retries.
 5. **CSRF (decided by the Captain, 2026-12-07):** the route goes in **`CSRF_EXEMPT`**, not `API_ROUTES`, with the signature as its authentication: checked on the raw body, before it is parsed, within the timestamp tolerance, and idempotent by event id. Stripe sends no `Origin` and no `Sec-Fetch-Site`, so the CSRF check would refuse every event. Like `/api/eve-tools` it is a machine caller with no cookie: a cross-site request has no session to ride on, and the signature is its authentication. AGENTS.md calls a third name a decision; this is it, and it comes with a test that the route refuses an unsigned post and that the route walk still checks every other writing route.
