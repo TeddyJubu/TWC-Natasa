@@ -9,7 +9,7 @@ alter table profiles add column market_visibility text not null default 'members
 
 -- One listing. A price only on something for sale, an end date only on an offer; text only, no photos and no payments.
 create table market_items (
-  id integer primary key,
+  id integer primary key autoincrement, -- never reused, so a stale edit from another tab can't land on a newer listing
   user_id text not null references "user"(id) on delete cascade,
   kind text not null check (kind in ('sell', 'swap', 'give', 'offer')),
   title text not null check (length(title) between 1 and 80),

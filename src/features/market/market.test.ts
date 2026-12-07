@@ -129,6 +129,13 @@ describe("a listing", () => {
     const own = add(ANA, { kind: "sell", title: "Linen tablecloth", price: "$40", details: "Barely used.\nPick up in Astoria." });
     expect(own.items).toEqual([{ id: own.items[0]!.id, kind: "sell", title: "Linen tablecloth", price: "$40", details: "Barely used.\nPick up in Astoria." }]);
   });
+  it("never reuses a removed listing's id, so a stale edit can't land on a newer one", () => {
+    const old = add(ANA, { title: "Old" }).items[0]!;
+    deleteMarketItem(as(ANA), { id: old.id });
+    const fresh = add(ANA, { title: "New" }).items[0]!;
+    expect(fresh.id).not.toBe(old.id);
+    expect(() => saveMarketItem(as(ANA), { id: old.id, kind: "give", title: "Old, edited" })).toThrow(/couldn’t find/);
+  });
   it("is changed or removed only by her", () => {
     const item = add(ANA, {}).items[0]!;
     expect(() => saveMarketItem(as(BEA), { id: item.id, kind: "swap", title: "Mine now" })).toThrow(/couldn’t find/);
