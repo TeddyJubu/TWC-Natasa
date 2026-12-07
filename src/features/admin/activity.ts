@@ -53,6 +53,9 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "member.cohort":
       return d.to ? `put ${person(subject)} in the ${cohort(d.to)} cohort${d.from ? ` (was ${cohort(d.from)})` : ""}` : `took ${person(subject)} out of the ${cohort(d.from)} cohort`;
     case "member.signed-out": return `signed ${person(subject)} out${d.for === "removal" ? " to remove her" : ""}`;
+    case "member.star_of_the_month": return d.to
+      ? `named ${person(d.to)} Star of the Month for ${String(d.month)}${d.from ? `, instead of ${person(d.from)}` : ""}`
+      : `cleared the Star of the Month for ${String(d.month)} (was ${person(d.from)})`;
     case "member.removed": return `removed ${names(subject) ?? "a member"} for good`;
     case "application.removed": return `removed ${d.status === "approved" || d.status === "declined" ? `${d.status === "approved" ? "an" : "a"} ${d.status}` : "a pending"} application for good`;
     case "import.removed": return "removed an imported member’s record for good";

@@ -1,4 +1,4 @@
--- (Numbered 0050 while it sits on its pull request, the next free number; the Captain confirms the number before it merges.)
+-- (Numbered 0051 while it sits on its pull request, the next free number on main; it becomes 0052, the number the Captain reserved for it, once 0051 is on main.)
 -- The Business trial month (Tiers spec §4: "one free month of Business in spring 2027"; payments design B7, SYE-75):
 -- an admin gives a member Business for a month, with no charge and no Stripe call. While it runs her tier is Business,
 -- set by an admin; `business_trial_until` (ISO text, like the other dates on profiles) is when it ends, and

@@ -46,6 +46,6 @@ export function useSetMemberTier() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: { id: string; tier?: Tier; founding?: boolean; ambassador?: boolean }) => setMemberTierFn({ data: input }),
-    onSuccess: () => Promise.all([["lexicon"], ["admin"], ["profile"], ["directory"], ["intros"], ["public-profiles"]].map((queryKey) => qc.invalidateQueries({ queryKey }))),
+    onSuccess: () => Promise.all([["lexicon"], ["admin"], ["profile"], ["directory"], ["intros"], ["public-profiles"], ["badges"]].map((queryKey) => qc.invalidateQueries({ queryKey }))),
   });
 }
