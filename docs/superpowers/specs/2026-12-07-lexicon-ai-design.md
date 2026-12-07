@@ -38,7 +38,7 @@ and only when a call is made; no page's JavaScript carries them, and the browser
   lexicon.server.ts, e.g. "grew up in Serbia", "love Café Grumpy"), shown in place of the deterministic line.
 - **When:** only when the switch is on, the reader may read the directory, and there are at least two shared facts. One
   fact reads fine as the deterministic line, and isn't worth a call.
-- **Cache:** `you_both_summaries` (migration 0901 until the Captain numbers it) keeps one row per (reader, owner): the
+- **Cache:** `you_both_summaries` (migration 0063) keeps one row per (reader, owner): the
   sentence and a SHA-256 of the facts it was written from. The profile read returns the cached sentence when the hash
   still matches, so a cached pair costs no call and no wait. Any change to either profile that changes the facts changes
   the hash, so a stale sentence is never shown. A change that leaves the facts as they were keeps the sentence, which is
