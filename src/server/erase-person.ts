@@ -2,7 +2,9 @@
 // keyed by her address). One transaction over the app's own tables, so she is either wholly gone or not touched.
 // Her account row goes inside it; with the account go her profile, roles, sessions, sign-in methods, second factor,
 // RSVPs, headshot bookings, calendar link, member links, reviews, Spotlight answers, newsfeed posts, loves and replies
-// (`on delete cascade`). Notes and logged actions on her applications go with the applications. Her upload folders
+// (`on delete cascade`). Notes and logged actions on her applications go with the applications, and so do the cards
+// saved on them (`billing_setups`). Her Stripe customer, subscriptions and billing jobs stay as rows that name no one
+// (`on delete set null`): only Stripe's ids, so a cancellation still finds her subscription. Her upload folders
 // are files, removed after the commit (`eraseUploads`).
 //
 // Kept, each for its reason (`KEPT` in erase-person.test.ts scans the schema against this list):

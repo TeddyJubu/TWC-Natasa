@@ -25,6 +25,31 @@ describe("checkProductionEnv", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  describe("with PAYMENTS_ENABLED", () => {
+    // Built at runtime, like TOKEN, so the tracked-secret scan never sees a value assigned to them.
+    const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
+    const base = { NODE_ENV: "production", APP_URL: "https://thewomenscollective.club", ...email, PAYMENTS_ENABLED: "true" };
+    const live = { [KEY]: "rk_live_abc", [HOOK]: "whsec_abc" };
+
+    it("starts with the restricted live key and the webhook secret", () => {
+      expect(() => checkProductionEnv({ ...base, ...live }, vi.fn())).not.toThrow();
+    });
+
+    it.each([
+      ["no key", { [KEY]: undefined }, /rk_live_/],
+      ["a test key", { [KEY]: "rk_test_abc" }, /rk_live_/],
+      ["an unrestricted secret key", { [KEY]: "sk_live_abc" }, /rk_live_/],
+      ["no webhook secret", { [HOOK]: "" }, /whsec_/],
+      ["the stand-in's address", { MEMBERSHIP_STRIPE_API_URL: "http://127.0.0.1:9" }, /MEMBERSHIP_STRIPE_API_URL/],
+    ])("refuses to start with %s", (_, change, message) => {
+      expect(() => checkProductionEnv({ ...base, ...live, ...change }, vi.fn())).toThrow(message);
+    });
+
+    it("asks nothing of Stripe while payments are off", () => {
+      expect(() => checkProductionEnv({ ...base, PAYMENTS_ENABLED: "false" }, vi.fn())).not.toThrow();
+    });
+  });
+
   it.each([{}, { CF_EMAIL_ACCOUNT_ID: "acct" }, { [TOKEN]: "x" }])(
     "warns once, without failing, when Cloudflare email isn't set up (%o)",
     (partial) => {

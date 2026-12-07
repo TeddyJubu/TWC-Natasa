@@ -13,7 +13,8 @@ type Env = Record<string, string | undefined>;
  * In production (NODE_ENV=production): a startup error unless APP_URL is an https:// origin, since Better Auth
  * trusts only that origin and every email link uses it (the localhost fallback would fail every sign-in), and one
  * warning when Cloudflare email isn't set up, since then no verification email goes out and nobody can finish
- * signing up. Outside production it does nothing.
+ * signing up. With PAYMENTS_ENABLED, a startup error unless the Stripe key is a restricted live one, the webhook secret
+ * is set and no test API address is. Outside production it does nothing.
  */
 export function checkProductionEnv(env: Env = process.env, warn: (message: string) => void = console.warn): void {
   if (env.NODE_ENV !== "production") return;
@@ -25,6 +26,16 @@ export function checkProductionEnv(env: Env = process.env, warn: (message: strin
   }
   if (url?.protocol !== "https:") {
     throw new Error("APP_URL must be the site's https:// origin in production (e.g. https://thewomenscollective.club).");
+  }
+  // Membership payments take live money: on, they need the club's restricted live key and its webhook's secret.
+  if (env.PAYMENTS_ENABLED === "true") {
+    if (!env.MEMBERSHIP_STRIPE_SECRET_KEY?.trim().startsWith("rk_live_")) {
+      throw new Error("PAYMENTS_ENABLED needs MEMBERSHIP_STRIPE_SECRET_KEY to be the club's restricted live key (rk_live_…) in production.");
+    }
+    if (!env.MEMBERSHIP_STRIPE_WEBHOOK_SECRET?.trim().startsWith("whsec_")) {
+      throw new Error("PAYMENTS_ENABLED needs MEMBERSHIP_STRIPE_WEBHOOK_SECRET (whsec_…) in production.");
+    }
+    if (env.MEMBERSHIP_STRIPE_API_URL) throw new Error("MEMBERSHIP_STRIPE_API_URL is for tests only: unset it in production.");
   }
   if (!env.CF_EMAIL_ACCOUNT_ID || !env.CF_EMAIL_API_TOKEN) {
     warn("[email] CF_EMAIL_ACCOUNT_ID / CF_EMAIL_API_TOKEN aren't set: no email is sent, so nobody can confirm a new account.");
