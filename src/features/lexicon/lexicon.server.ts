@@ -9,7 +9,7 @@ import { bad, isObject } from "@/server/validate";
 import { mediaUrl } from "@/server/media";
 import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
-import { may } from "@/server/entitlements";
+import { may, readsDirectory } from "@/server/entitlements";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { conOf } from "@/features/directory/people";
 import { matchKeys, type MatchKey } from "./normalise";
@@ -152,7 +152,7 @@ function cardOf(p: Person, reader: Reader | null): LexiconCard {
 export function lexiconDirectory(c: Ctx): LexiconCard[] {
   requireSession(c.actor);
   const reader = readerOf(c);
-  if (!reader) return [];
+  if (!reader || !readsDirectory(c.db, c.actor)) return [];
   const people = load(c.db, listedRows(c.db));
   return [...people.values()].map((p) => cardOf(p, reader));
 }
@@ -207,6 +207,7 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
   const people = world(c.db, [row, ...(meRow ? [meRow] : [])]);
   const owner = people.get(row.id)!;
   const own = row.id === reader.id;
+  if (!own && !readsDirectory(c.db, c.actor)) return null;
   const meTooOn = may(c.db, c.actor, "meToo");
   const tabs: ProfileTab[] = TABS.filter((t) => sees(reader, owner, t.id)).map((t) => ({
     id: t.id, label: t.label,
@@ -255,7 +256,7 @@ export function meToo(c: Ctx, input: { slug: string; prompt: unknown }): Lexicon
  */
 export function tabVisibleTo(db: DB, actor: Ctx["actor"], ownerId: string, tab: TabId): boolean {
   const reader = readerOf({ db, actor });
-  if (!reader) return false;
+  if (!reader || (reader.id !== ownerId && !readsDirectory(db, actor))) return false;
   const row = db.prepare(`select * from profiles where id = ? and status = 'approved' and (directory_visible = 1 or id = ?)`).get(ownerId, reader.id) as Row | undefined;
   if (!row) return false;
   return sees(reader, load(db, [row]).get(row.id)!, tab);

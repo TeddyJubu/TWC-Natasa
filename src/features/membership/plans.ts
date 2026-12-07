@@ -58,18 +58,18 @@ export const FEATURE_IDS = [
 export type Feature = (typeof FEATURE_IDS)[number];
 
 /** Each gated feature: the smallest benefits that have it, its name as the spec words it, and the spec line. */
-export const FEATURES: Readonly<Record<Feature, { from: Exclude<Benefits, "guest">; label: string; spec: string }>> = {
+export const FEATURES: Readonly<Record<Feature, { from: Exclude<Benefits, "guest">; label: string; spec: string; plural?: true }>> = {
   guestbook: { from: "member", label: "Guestbook", spec: "Lexicon §8 Extras (Member: “Me too, Guestbook, Introduce me, QR code”); ruling 4" },
   meToo: { from: "member", label: "Me too", spec: "Lexicon §8 Extras" },
   introductions: { from: "member", label: "Introduce me", spec: "Lexicon §8 Extras" },
   share: { from: "member", label: "Share (link and QR code)", spec: "Lexicon §8 Extras (QR code); §3 “Share (link and QR code)”" },
   weeklyAnswer: { from: "member", label: "This week’s question", spec: "Lexicon §8 Profile tabs (Guest: “Cover only”); §5.3" },
-  articles: { from: "member", label: "Articles with a shareable link", spec: "Tiers §2 Articles (Guest: No); Lexicon §8 Articles" },
+  articles: { from: "member", label: "Articles with a shareable link", spec: "Tiers §2 Articles (Guest: No); Lexicon §8 Articles", plural: true },
   featuredArticles: { from: "business", label: "An article featured in the newsletter each quarter", spec: "Tiers §2 Articles (Business)" },
-  feedPosts: { from: "member", label: "News feed posts", spec: "Tiers §2 News feed posts (Guest: No)" },
+  feedPosts: { from: "member", label: "News feed posts", spec: "Tiers §2 News feed posts (Guest: No)", plural: true },
   marketSell: { from: "member", label: "Sell in the Market", spec: "Tiers §2 Perks and Market (Member: “can sell in the Market”)" },
   marketOffers: { from: "business", label: "Post your own offers", spec: "Tiers §2 Perks and Market (Business: “Can post her own offers”)" },
-  directory: { from: "member", label: "Directory and chat rooms", spec: "Tiers §2 Directory and chat rooms (Guest: No; Member: her constellation)" },
+  directory: { from: "member", label: "Directory and chat rooms", spec: "Tiers §2 Directory and chat rooms (Guest: No; Member: her constellation)", plural: true },
   citywideDirectory: { from: "business", label: "See all constellations", spec: "Tiers §2 Directory (Business: “All constellations, citywide search”); §6 Upgrade to Business" },
   fullProfile: { from: "member", label: "Full profile and card", spec: "Tiers §2 Profile; Lexicon §8 Card and Profile tabs (Guest: basic card, cover only)" },
   goldRibbon: { from: "business", label: "Gold ribbon", spec: "Tiers §2 Profile (Business); Lexicon §8 Card" },
@@ -112,7 +112,9 @@ export type Entitlements = {
 };
 
 /** How the UI words a locked feature: the plan that has it and the spec's button for it (Tiers §6). */
-export function lockedWording(standing: Entitlements["standing"], needs: Exclude<Benefits, "guest">, label: string): string {
-  if (standing === "none") return `${label} unlocks once you’re welcomed in.`;
-  return needs === "business" ? `${label} comes with Business. Upgrade to Business.` : `${label} comes with Member. Become a Member.`;
+export function lockedWording(standing: Entitlements["standing"], feature: Feature): string {
+  const { from: needs, label, plural } = FEATURES[feature];
+  if (standing === "none") return `${label} ${plural ? "unlock" : "unlocks"} once you’re welcomed in.`;
+  const come = plural ? "come" : "comes";
+  return needs === "business" ? `${label} ${come} with Business. Upgrade to Business.` : `${label} ${come} with Member. Become a Member.`;
 }

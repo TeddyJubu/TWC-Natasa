@@ -9,7 +9,7 @@ import { AccessError, isAdmin, isMember, requireAdmin, requireSession, type Sign
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
-import { may } from "@/server/entitlements";
+import { may, readsDirectory } from "@/server/entitlements";
 import { tierHas } from "@/features/membership/plans";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { conOf } from "@/features/directory/people";
@@ -66,6 +66,7 @@ export function guestbook({ db, actor }: Ctx, slug: unknown): GuestbookView | nu
   const owner = ownerBySlug(db, reader, slug);
   if (!owner || !readable(reader, owner)) return null;
   const own = owner.id === reader.id;
+  if (!own && !readsDirectory(db, actor)) return null;
   const notes = (db.prepare(`${NOTES} where n.owner_id = ? and n.status = 'approved' and p.status = 'approved' order by n.created_at desc, n.id desc`)
     .all(owner.id) as NoteRow[]).filter((r) => r.listed || own || reader.admin).map(note);
   const mineRow = own ? undefined : db.prepare("select id, body, status from guestbook_notes where owner_id = ? and writer_id = ?")

@@ -12,6 +12,7 @@ import { mediaFile, serveMedia, writeMedia } from "./media";
 import { directory, intros, memberPage, ownProfile, removeLogo, saveProfile, uploadImage } from "@/features/members/members.server";
 import { NAME_MAX } from "@/features/members/profile-name";
 import { viewer } from "@/features/auth/viewer.server";
+import { createPost, feed, reply } from "@/features/feed/feed.server";
 import { bookHeadshot } from "@/features/events/events.server";
 import {
   addAdminRsvp, adminBookings, adminBusinesses, adminEvent, adminEvents, adminEventTypes, adminRsvps, adminWaitlist, cancelAdminEvent, clearCalCache,
@@ -888,7 +889,8 @@ describe("guestbook", () => {
     run("update profiles set tier = 'member' where id = ?", O);
     run("update profiles set tier = 'guest' where id = ?", X);
     expect(() => writeGuestbookNote(as(X), { slug: slugOf(O), body: "Hello" })).toThrow(/paid membership/);
-    expect(guestbook(as(X), slugOf(O))!.canWrite).toBe(false);
+    // Nor does she read another member's Guestbook: the guest tier reads no other member (Tiers §2, SYE-67).
+    expect(guestbook(as(X), slugOf(O))).toBeNull();
     run("update profiles set tier = 'member' where id = ?", X);
   });
   it("nobody writes on her own page, and a note is plain text of at most 280 characters", () => {
@@ -1029,6 +1031,35 @@ describe("entitlements by tier", () => {
     for (const b of extra.slice(1)) introduce(as(A), { a: cat(extra[0]), b: cat(b) });
     expect(get<{ n: number }>("select count(*) as n from referrals where introducer_id = ?", A).n).toBe(6);
   });
+  // SYE-67, the Captain's ruling: Tiers §2 "Directory and chat rooms: No" and "News feed posts: No" for the guest tier.
+  it("the guest tier reads no other member (directory, cards, profiles and their tabs) and keeps her own page", () => {
+    saveLexicon(as(Me), { answers: { book: { kind: "title", title: "Guest-check book" } } });
+    setGuestbookVisibility(as(Me), { visibility: "members" });
+    expect(directory(as(Gu))).toEqual([]);
+    expect(lexiconDirectory(as(Gu))).toEqual([]);
+    expect(intros(as(Gu), null)).toEqual([]);
+    expect(memberPage(as(Gu), cat(Me))).toBeNull();
+    expect(lexiconProfile(as(Gu), slugOf(Me))).toBeNull();
+    expect(tabVisibleTo(db, as(Gu).actor, Me, "favorites")).toBe(false);
+    expect(guestbook(as(Gu), slugOf(Me))).toBeNull();
+    expect(profileWeekly(as(Gu), slugOf(Me))).toEqual([]);
+    expect(lexiconProfile(as(Gu), slugOf(Gu))!.card.name).toBe("Tier guest");
+    expect(tabVisibleTo(db, as(Gu).actor, Gu, "favorites")).toBe(true);
+    for (const who of [Me, Bu, Np, A]) {
+      expect(directory(as(who)).length).toBeGreaterThan(0);
+      expect(lexiconProfile(as(who), slugOf(Me))).not.toBeNull();
+    }
+    expect(viewer(as(Gu)).locked).toEqual({ directory: "Directory and chat rooms come with Member. Become a Member.", feedPosts: "News feed posts come with Member. Become a Member." });
+    for (const who of [Me, Bu, A, Pe]) expect(viewer(as(who)).locked).toBeUndefined();
+  });
+  it("the guest tier reads the feed but neither posts nor replies", () => {
+    const p = createPost(as(Me), { kind: "update", body: "Hello from a member", photos: [] }).id;
+    expect(feed(as(Gu), {}).posts.map((x) => x.id)).toContain(p);
+    expect(() => createPost(as(Gu), { kind: "update", body: "Guest post", photos: [] })).toThrow(/come with Member/);
+    expect(() => reply(as(Gu), { postId: p, body: "Guest reply" })).toThrow(/come with Member/);
+    throwsAccess(() => createPost(as(Pe), { kind: "update", body: "Pending post", photos: [] }));
+    expect(reply(as(Bu), { postId: p, body: "Business reply" }).map((r) => r.body)).toContain("Business reply");
+  });
   it("Me too: the guest tier gets no sharers and no counts", () => {
     saveLexicon(as(Me), { answers: { book: { kind: "title", title: "Tier Book" } } });
     saveLexicon(as(Bu), { answers: { book: { kind: "title", title: "Tier Book" } } });
@@ -1036,7 +1067,7 @@ describe("entitlements by tier", () => {
     expect(meToo(as(Gu), { slug: slugOf(Me), prompt: "book" })).toEqual([]);
     const counts = (who: string) => lexiconProfile(as(who), slugOf(Me))!.tabs.flatMap((t) => t.answers).filter((x) => "meToo" in x && x.meToo);
     expect(counts(Np).length).toBeGreaterThan(0);
-    expect(counts(Gu)).toEqual([]);
+    expect(lexiconProfile(as(Gu), slugOf(Me))).toBeNull();
   });
   describe("this week's question", () => {
     beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-16T15:00:00Z")); });

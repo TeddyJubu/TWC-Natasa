@@ -88,7 +88,7 @@ function FeedPage() {
               )
             ) : (
               <>
-                <Composer name={name} />
+                {viewer.data.locked?.feedPosts ? <p className="twc-notice text-sm">{viewer.data.locked.feedPosts}</p> : <Composer name={name} />}
                 <div role="group" aria-label="Filter the feed" className="air-feed-filters">
                   {filters.map(([key, label]) => (
                     <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("air-filter", ring)}>{label}</button>
@@ -105,7 +105,7 @@ function FeedPage() {
                     <p>{filter === "all" ? "Be the first: share a win, an ask or an offer." : "Try another filter, or post the first one."}</p>
                   </EmptySlot>
                 ) : (
-                  <div className="air-feed-list">{posts.map((p) => <FeedPost key={p.id} post={p} />)}</div>
+                  <div className="air-feed-list">{posts.map((p) => <FeedPost key={p.id} post={p} canReply={!viewer.data.locked?.feedPosts} />)}</div>
                 )}
                 {feed.isFetchNextPageError && <p role="alert" className="air-entry-err mt-4">We couldn’t load older posts. Please try again.</p>}
                 {posts.length > 0 && (feed.hasNextPage ? (

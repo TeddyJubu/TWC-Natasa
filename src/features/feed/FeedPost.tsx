@@ -33,7 +33,8 @@ function Name({ author }: { author: FeedAuthor }) {
 
 const When = ({ iso }: { iso: string }) => <time dateTime={iso} title={postedAt(iso)}>{postedAgo(iso)}</time>;
 
-export function FeedPost({ post }: { post: Post }) {
+/** `canReply`: false on a tier without feed posts (Tiers §2), which reads the thread but adds nothing to it. */
+export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boolean }) {
   const kind = KINDS[post.kind];
   const love = useLove(post.id);
   const remove = useDeletePost(post.id);
@@ -92,9 +93,11 @@ export function FeedPost({ post }: { post: Post }) {
           <Icon name="heart" />Like · {loves}
           {pop > 0 && <span aria-hidden key={pop} className="air-like-dots">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} />)}</span>}
         </button>
-        <button type="button" onClick={startReply} aria-label={`Comment (${post.replies.length})`} className={cn("air-act", ring)}>
-          Comment{post.replies.length > 0 && ` · ${post.replies.length}`}
-        </button>
+        {canReply && (
+          <button type="button" onClick={startReply} aria-label={`Comment (${post.replies.length})`} className={cn("air-act", ring)}>
+            Comment{post.replies.length > 0 && ` · ${post.replies.length}`}
+          </button>
+        )}
         {love.isError && <p role="alert" className="air-entry-err ml-auto">{errorMessage(love.error)}</p>}
       </footer>
       {(post.replies.length > 0 || replying) && <Thread post={post} replying={replying} field={replyField} />}

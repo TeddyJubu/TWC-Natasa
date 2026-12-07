@@ -96,6 +96,14 @@ describe("/feed", () => {
     expect(fake.calls).toContainEqual(["loveFn", { postId: "p1", on: true }]);
   });
 
+  it("on the guest tier: the feed to read, the locked line instead of the composer, and no Comment button", () => {
+    const locked = "News feed posts come with Member. Become a Member.";
+    renderWithQueries(<Page />, seed({ signedIn: true, member: true, admin: false, locked: { feedPosts: locked } } as never));
+    expect(screen.getByText(locked)).toBeTruthy();
+    expect(screen.getAllByRole("article").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /^Comment/ })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /share|post/i })).toBeNull();
+  });
   it("opens a reply box under a post and sends the reply", async () => {
     renderWithQueries(<Page />, seed());
     const ask = post(/^Ask from Rosa/);
