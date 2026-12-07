@@ -74,7 +74,7 @@ function AccountMenu({ page, admin, declined, active, name, avatar, flag, onSign
   return (
     <Popover open={open} onOpenChange={setOpen} openOnHover delay={0} closeDelay={120}>
     <div className="air-me" data-open={open || undefined}>
-      <PopoverTrigger aria-label={`${name || "Your account"}, account menu`} className={cn("air-me-btn", ring)}>
+      <PopoverTrigger aria-label={`${name || "Your account"}${flag ? `, ${flag}` : ""}, account menu`} className={cn("air-me-btn", ring)}>
         <span className="air-avatar" aria-hidden>{avatar ? <img src={avatar} alt="" /> : initials(name)}</span>
         {flag && <span aria-hidden className="twc-flag">{flag}</span>}
       </PopoverTrigger>
