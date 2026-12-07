@@ -21,6 +21,12 @@ export const PRICE = {
 
 export const usd = (n: number) => `$${n}`;
 
+/**
+ * My market (the Lexicon spec's §3 tab, task SYE-65): how many listings each tier keeps. §8 gives a Guest the cover only
+ * and every paid tier all tabs, and sets no count, so every paid tier gets the same small cap (the smallest reading).
+ */
+export const MARKET_ITEMS = { guest: 0, member: 6, business: 6, nonprofit: 6 } as const;
+
 /** The plans an applicant chooses on /join (§7 step 2). Nonprofit applies as Business and is a note, not a plan. */
 export type PlanId = "guest" | "member" | "business";
 /** The plans that take an application; Guest is the newsletter sign-up instead. */
