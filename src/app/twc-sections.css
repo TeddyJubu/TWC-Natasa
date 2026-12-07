@@ -174,7 +174,7 @@
 .twc-arches__head { margin-bottom: var(--twc-space-60); grid-template-columns: 1fr auto; } /* the canvas's .shead.wide stacks only on phones */
 @media (max-width: 720px) { .twc-arches__head { grid-template-columns: 1fr; } }
 .twc-bill { display: inline-flex; align-items: center; gap: 14px; font-size: 14px; }
-.twc-bill button { padding: 0; border: 0; background: none; color: var(--color-sb-muted); cursor: pointer; font: inherit; }
+.twc-bill button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-sb-muted); cursor: pointer; font: inherit; }
 .twc-bill button[aria-pressed="true"] { color: var(--color-sb-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 .twc-arch-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 46px; padding: 0 20px; border-bottom: var(--twc-border-shelf) solid var(--color-sb-stone-shelf); }
 .twc-arch { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; min-height: 640px; padding: 190px 30px 40px; border-radius: var(--twc-radius-pill) var(--twc-radius-pill) 0 0; text-align: center; color: var(--color-sb-ink); box-shadow: inset 0 0 0 10px rgb(255 255 255 / 0.35), 0 0 0 1px #c2cbd6; }
@@ -201,7 +201,7 @@
 .twc-cband__head { margin: 0 0 8px; font: 700 13px/1.3 var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; }
 .twc-cband__more > .twc-pf { grid-column: 1 / -1; min-width: 0; }
 .twc-pf__head { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 14px; }
-.twc-pf__btn { width: 38px; height: 38px; border: 1.5px solid var(--color-sb-ink); border-radius: 50%; background: transparent; color: var(--color-sb-ink); font: 500 16px var(--font-sans); cursor: pointer; transition: background-color 0.2s, color 0.2s, scale 0.15s; }
+.twc-pf__btn { width: 44px; height: 44px; border: 1.5px solid var(--color-sb-ink); border-radius: 50%; background: transparent; color: var(--color-sb-ink); font: 500 16px var(--font-sans); cursor: pointer; transition: background-color 0.2s, color 0.2s, scale 0.15s; }
 .twc-pf__btn:hover { background: var(--color-sb-ink); color: var(--color-sb-paper); }
 .twc-pf__btn:active { scale: 0.94; }
 .twc-pf__slide { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; overscroll-behavior-x: contain; padding: 8px 2px 14px; scrollbar-width: none; outline: none; }

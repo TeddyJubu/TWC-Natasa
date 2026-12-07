@@ -35,23 +35,25 @@ function appliedPlan(db: DB, userId: string) {
 }
 
 /**
- * Her card to charge: the newest saved, not superseded, among her account's customer and her applications', saved for
- * the plan of the application she is approved on, and never one that already started a subscription: a subscription
- * that ended (cancelled, unpaid, its first payment expired) starts again only from a card she saves again.
+ * Her card to charge: of the applications she may be charged for (the plan of the one she is approved on, not declined,
+ * not closed as a duplicate), each one's newest saved card, the newest of those, across her account's customer and her
+ * applications'. Never one saved before her last subscription was claimed (the history lives on her subscriptions,
+ * which no removal deletes): a subscription that ended (cancelled, unpaid, its first payment expired) starts again only
+ * from a card she saves again. Superseding (`recordSetup`,
+ * `claimBilling`) decides what the admin's list shows; this reads the cards themselves, so closing or declining the
+ * application that held her newest card leaves the card of the one she is approved on.
  */
 type Setup = { id: number; created_at: number; plan: PlanKey; payment_method_id: string; stripe_customer_id: string };
-function usableSetup(db: DB, userId: string, only?: { id: number; at: number }): Setup | undefined {
+function usableSetup(db: DB, userId: string): Setup | undefined {
   const plan = appliedPlan(db, userId);
   if (!plan) return undefined;
   return db.prepare(`select s.id, s.created_at, s.plan, s.payment_method_id, c.stripe_customer_id from billing_setups s
     join billing_customers c on c.id = s.billing_customer_id join applications a on a.id = s.application_id
-    where s.saved_at is not null and (s.superseded_at is null or ? is not null) and c.stripe_customer_id is not null
-      and (c.user_id = ? or a.user_id = ?) and json_extract(a.answers, '$.plan') = ?
-      and not exists (select 1 from subscriptions sub join billing_jobs j on j.id = sub.job_id
-        where sub.stripe_subscription_id is not null and json_extract(j.payload, '$.setup') = s.id and json_extract(j.payload, '$.setup_at') = s.created_at)
-      and (? is null or (s.id = ? and s.created_at = ?))
-    order by s.saved_at desc, s.id desc limit 1`)
-    .get(only?.id ?? null, userId, userId, plan, only?.id ?? null, only?.id ?? null, only?.at ?? null) as Setup | undefined;
+    where s.saved_at is not null and c.stripe_customer_id is not null
+      and (c.user_id = ? or a.user_id = ?) and json_extract(a.answers, '$.plan') = ? and a.status <> 'declined' and a.closed_as is null
+      and s.id = (select s2.id from billing_setups s2 where s2.application_id = s.application_id and s2.saved_at is not null order by s2.saved_at desc, s2.id desc limit 1)
+      and s.saved_at > coalesce((select max(sub.created_at) from subscriptions sub where sub.user_id = ? and sub.stripe_subscription_id is not null), -1)
+    order by s.saved_at desc, s.id desc limit 1`).get(userId, userId, plan, userId) as Setup | undefined;
 }
 
 const hasLive = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${LIVE_SQL}`).get(userId);
@@ -68,7 +70,9 @@ export function startIfOwed(db: DB, userId: string, reason: string, env: Env = p
     if (!approved(db, userId)) return false;
     claimBilling(db, userId, now);
     if (hasLive(db, userId) || !usableSetup(db, userId)) return false;
-    if (db.prepare("select 1 from billing_jobs where user_id = ? and kind = 'start_subscription' and status in ('queued', 'running')").get(userId)) return false;
+    // A start waiting, or one running that still holds its claim (one that released it finishes without starting).
+    if (db.prepare(`select 1 from billing_jobs j where user_id = ? and kind = 'start_subscription' and (status = 'queued'
+      or (status = 'running' and not exists (select 1 from subscriptions s where s.job_id = j.id and s.status = 'start_failed')))`).get(userId)) return false;
     const audit = logAudit(db, { actor: null, kind: "billing.start_queued", subject: { type: "member", id: userId }, detail: { reason } });
     return enqueueJob(db, { kind: "start_subscription", userId, payload: {}, key: `start:${userId}:${audit}` }, now);
   });
@@ -219,7 +223,10 @@ export async function startSubscription(db: DB, job: Job, now = Date.now()): Pro
     return found;
   });
   if (!setup) return { done: true };
-  if (!claimed.setup) claimed = { ...claimed, setup, coupon: couponFor(db, claimed.userId, setup.plan) };
+  if (!claimed.setup) {
+    const { founding_cohort: cohort } = db.prepare("select founding_cohort from profiles where id = ?").get(claimed.userId) as { founding_cohort: Cohort | null };
+    claimed = { ...claimed, setup, cohort, coupon: couponFor(db, claimed.userId, setup.plan) };
+  }
   const prices = await pricesByLookupKey([setup.plan]);
   if (!prices.ok) return last(prices.code, retryable(prices.code));
   const price = prices.data.data.find((p) => p.lookup_key === setup.plan);

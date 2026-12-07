@@ -1,7 +1,6 @@
 import { Link, createFileRoute, notFound, redirect, useLocation } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
-import { ConfirmHost } from "@/app/layout/ConfirmHost";
+import { AppPage } from "@/app/layout/AppLayout";
 import { LoadFailedPage, NotFoundPage } from "@/app/layout/StatusPages";
 import { ProfileShare } from "@/app/share/ProfileShare";
 import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
@@ -9,6 +8,9 @@ import { CardDeck, LexiconCard } from "@/features/directory/LexiconCard";
 import { LexiconProfile, type MonthState } from "@/features/directory/LexiconProfile";
 import { profileMonthQuery } from "@/features/directory/queries";
 import { lexiconProfileFn, meTooFn } from "@/features/lexicon/fns";
+import { AirShell } from "@/features/account/AirShell";
+import { sessionFn } from "@/features/auth/fns";
+import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { GuestbookTab } from "@/features/guestbook/GuestbookTab";
 import { guestbookQuery } from "@/features/guestbook/queries";
 import { IntroduceButton } from "@/features/introductions/IntroduceButton";
@@ -65,6 +67,11 @@ function MemberPage() {
   const hasMonth = profile.tabs.some((t) => t.id === "month");
   const monthQuery = useQuery({ ...profileMonthQuery(card.slug), enabled: hasMonth });
   const month: MonthState = monthQuery.isError ? { status: "error" } : monthQuery.isSuccess ? { status: "ok", events: monthQuery.data ?? [] } : { status: "pending" };
+  // Only members and admins reach this page, so it wears the member header (AirShell, with its ConfirmHost for the
+  // Guestbook's Delete and Remove), filled in from the reader's own session and profile, as /directory does.
+  const me = useQuery({ queryKey: ["session"], queryFn: () => sessionFn(), retry: false }).data;
+  const own = useQuery({ ...profileQuery(me?.id ?? ""), enabled: Boolean(me?.id) }).data;
+  const viewer = useQuery(viewerQuery).data;
   // Her answer to this week's question, as the weekly read model lets this reader see it; none, no line.
   const thisWeek = useQuery(profileWeeklyQuery(card.slug)).data?.find((a) => a.week === mondayOf());
   // The Guestbook tab shows only when the server says this reader may see it. Once a read has failed it stays, so its
@@ -74,12 +81,12 @@ function MemberPage() {
   const firstName = card.name.trim().split(/\s+/)[0] || card.name;
 
   return (
-    <AppPage>
-      <AppNav />
+    <AppPage trail={false}>
+      <AirShell page="/members" admin={viewer?.admin === true} name={own?.profile.full_name || me?.name || me?.email || ""} avatar={own?.avatarUrl} catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}>
       <main id="main" tabIndex={-1} className="outline-none">
-        <nav aria-label="Breadcrumb" className="px-(--twc-gut) py-5 font-plex text-xs uppercase leading-4 tracking-[0.08em] text-sb-muted">
-          <ol className="flex flex-wrap gap-1.5">
-            <li><Link to="/directory" className="twc-link text-sb-blue-ink">Directory</Link></li>
+        <nav aria-label="Breadcrumb" className="px-(--twc-gut) py-2 font-plex text-xs uppercase leading-4 tracking-[0.08em] text-sb-muted">
+          <ol className="flex flex-wrap items-center gap-1.5">
+            <li><Link to="/directory" className="twc-link inline-flex min-h-11 items-center text-sb-blue-ink">Directory</Link></li>
             <li aria-current="page"><span aria-hidden>/ </span>{card.name}</li>
           </ol>
         </nav>
@@ -106,7 +113,7 @@ function MemberPage() {
           <section className="twc-sec" aria-labelledby="neighbors">
             <div className="twc-shead">
               <h2 id="neighbors" className="twc-h2 min-w-0">More neighbors from {card.neighborhood}</h2>
-              <Link to="/directory" className="twc-link font-plex text-xs uppercase leading-5 tracking-[0.08em]">
+              <Link to="/directory" className="twc-link inline-flex min-h-11 items-center font-plex text-xs uppercase leading-5 tracking-[0.08em]">
                 See the directory <span aria-hidden>→</span>
               </Link>
             </div>
@@ -116,9 +123,7 @@ function MemberPage() {
           </section>
         )}
       </main>
-      <AppFooter />
-      {/* The Guestbook's Delete and Remove ask first (askConfirm): this page is outside the signed-in shell's host. */}
-      <ConfirmHost />
+      </AirShell>
     </AppPage>
   );
 }

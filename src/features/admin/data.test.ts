@@ -61,7 +61,7 @@ describe("admin mutations", () => {
     expect(fake.calls).toEqual([["approveAndWelcomeFn", { kind: "application", id: "a1" }]]);
     expect(emailApproval).not.toHaveBeenCalled();
     expect(decision).toEqual({ did: "approved", applicationId: "a1", welcome: { queued: true } });
-    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["admin", "counts"]]);
+    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"], ["admin", "counts"]]);
   });
 
   it("a decline sends no email", async () => {
@@ -101,7 +101,7 @@ describe("admin mutations", () => {
     fake.results = [null];
     await new MutationObserver(qc, setMemberStatusMutation(qc)).mutate({ id: "u1", status: "declined" });
     expect(fake.calls).toEqual([["setMemberStatusFn", { id: "u1", status: "declined" }]]);
-    expect(keys(spy)).toEqual([["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["admin", "counts"]]);
+    expect(keys(spy)).toEqual([["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"], ["admin", "counts"]]);
   });
 
   it("approving a member is the same one call, and carries back what the server did", async () => {
@@ -134,7 +134,7 @@ describe("admin mutations", () => {
   });
 
   it("removing a member sends confirm: true and refreshes every list she was on, after a refusal too", async () => {
-    const lists = [["admin"], ["directory"], ["public-profiles"], ["intros"], ["feed"], ["events"], ["rsvps"]];
+    const lists = [["admin"], ["directory"], ["public-profiles"], ["intros"], ["badges"], ["feed"], ["events"], ["rsvps"]];
     const { qc, spy } = setup();
     fake.results = [undefined, denied];
     await new MutationObserver(qc, removeMemberMutation(qc)).mutate("m1");

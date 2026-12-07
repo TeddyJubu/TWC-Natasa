@@ -1,6 +1,8 @@
 // Server-only: who is looking. Self-only, like the old is_member() / is_admin(): nobody can ask about another account.
 import type { Ctx } from "@/server/context.server";
 import { hasAdminRole, isAdmin, isDeclined, isMember } from "@/server/guard";
+import { may } from "@/server/entitlements";
+import { lockedWording } from "@/features/membership/plans";
 
 export type SessionUser = { id: string; email: string; name: string };
 /**
@@ -8,7 +10,11 @@ export type SessionUser = { id: string; email: string; name: string };
  * with the admin role only: "on" when this session is an admin's, "set-up" when she has no second factor yet, and
  * "sign-in-again" when this session didn't pass it or is past the admin limit (guard.ts `sessionActor`, audit A-23).
  */
-export type Viewer = { signedIn: boolean; member: boolean; admin: boolean; declined: boolean; secondFactor?: "on" | "set-up" | "sign-in-again" };
+export type Viewer = {
+  signedIn: boolean; member: boolean; admin: boolean; declined: boolean; secondFactor?: "on" | "set-up" | "sign-in-again";
+  /** What her tier doesn't have, worded as the page shows it (Tiers §2; src/server/entitlements.ts): only when something is. */
+  locked?: Partial<Record<"directory" | "feedPosts", string>>;
+};
 
 export function sessionUser({ db, actor }: Ctx): SessionUser | null {
   if (!actor) return null;
@@ -20,7 +26,11 @@ export function viewer({ db, actor }: Ctx): Viewer {
   if (!actor) return { signedIn: false, member: false, admin: false, declined: false };
   const member = isMember(db, actor.id);
   const admin = isAdmin(db, actor);
-  const seen = { signedIn: true, member, admin, declined: !member && !hasAdminRole(db, actor.id) && isDeclined(db, actor.id) };
+  const locks = member && !admin ? (["directory", "feedPosts"] as const).filter((f) => !may(db, actor, f)) : [];
+  const seen: Viewer = {
+    signedIn: true, member, admin, declined: !member && !hasAdminRole(db, actor.id) && isDeclined(db, actor.id),
+    ...(locks.length && { locked: Object.fromEntries(locks.map((f) => [f, lockedWording("member", f)])) }),
+  };
   if (!hasAdminRole(db, actor.id)) return seen;
   if (!actor.unprovenAdmin) return { ...seen, secondFactor: "on" };
   const enrolled = !!db.prepare(`select 1 from "user" where id = ? and twoFactorEnabled = 1`).get(actor.id);

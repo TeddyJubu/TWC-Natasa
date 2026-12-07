@@ -11,6 +11,7 @@ import { tx, type DB } from "@/server/db";
 import { HttpError, checkSize, refusal } from "@/server/request";
 import { paymentsEnabled, stripeConfig, verifySignature } from "@/server/stripe.server";
 import { enqueueJob } from "./jobs.server";
+import { POLICY } from "./plans";
 import { recordSetup } from "./setup.server";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { appUrl } from "@/server/config";
@@ -89,7 +90,7 @@ function paymentNeeded(db: DB, event: string, type: string, subscription: string
           : "We couldn’t take your membership payment. Stripe will try again over the next days; you keep your membership meanwhile."),
       "", ...(stripePage ? ["Confirm or pay it, or update your card, on Stripe's secure page:", stripePage]
         : ["Sign in to see your membership and update your card:", `${appUrl(env)}/account`]), "",
-      "Questions? Write to info@thewomenscollective.club.",
+      `Questions? Write to ${POLICY.cancelAddress}.`,
     ].join("\n"),
   }, now);
 }

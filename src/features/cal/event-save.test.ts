@@ -330,3 +330,54 @@ describe("a change names the version it was loaded at", () => {
     expect((await adminEvent(ctx(), { uid: "e1" })).version).toBe(1);
   });
 });
+
+// SYE-71: every admin save of an event is one audit_log row, written with what is kept here after Cal's answer:
+// the event's id and the names of the fields it changed, never the text.
+describe("the admins' log", () => {
+  const log = () => db.prepare("select actor_id, kind, subject_type, subject_id, detail from audit_log where kind like 'event.%' order by id").all() as
+    { actor_id: string; kind: string; subject_type: string; subject_id: string; detail: string }[];
+  const kinds = () => log().map((r) => [r.kind, JSON.parse(r.detail).fields]);
+
+  it("names each save's kind and the fields it changed, by name only", async () => {
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Supper club, renamed", capacity: 12 } });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { visibility: "draft" } });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 2, event: { visibility: "members" } });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 3, event: { visibility: "link" } });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 4, event: { visibility: "public" } });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 5, event: { access: { kind: "ticketed", memberPrice: "$10", guestPrice: "$20" } } });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 6, event: { access: { kind: "ticketed", memberPrice: "$12", guestPrice: "$20" }, title: "Supper" } });
+    expect(kinds()).toEqual([
+      ["event.updated", "capacity,title"],
+      ["event.drafted", "visibility"],
+      ["event.members_only", "visibility"],
+      ["event.link_only", "visibility"],
+      ["event.published", "visibility"],
+      ["event.access_changed", "access"],
+      ["event.updated", "access,title"],
+    ]);
+    for (const r of log()) {
+      expect(r).toMatchObject({ actor_id: ADMIN, subject_type: "event", subject_id: "e1" });
+      expect(r.detail).not.toMatch(/Supper|\$1|\$2/);
+    }
+  });
+
+  it("an older event's place, read from Cal's text, is no change when the save leaves it as it was", async () => {
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { mode: "in_person", location: "The loft", title: "Supper" } });
+    expect(kinds()).toEqual([["event.updated", "title"]]);
+  });
+
+  it("a new event is event.created under its new id, naming the fields it was given", async () => {
+    await saveAdminEvent(ctx(), { event: { title: "Picnic", startTime: future(5), endTime: future(5.1), timeZone: "America/New_York", visibility: "draft", location: null, description: null, category: null, coverImageUrl: null, capacity: null, showAttendees: false } });
+    expect(log()).toHaveLength(1);
+    expect(log()[0]).toMatchObject({ kind: "event.created", subject_id: "fresh" });
+    expect(JSON.parse(log()[0].detail).fields).toBe("endTime,showAttendees,startTime,timeZone,title,visibility");
+  });
+
+  it("a save Cal refused writes no row, and neither does one refused before Cal", async () => {
+    patchStatus = 502;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Nope" } })).rejects.toMatchObject({ status: 503 });
+    await expect(saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "" } })).rejects.toThrow(/title/i);
+    expect(log()).toEqual([]);
+  });
+});
