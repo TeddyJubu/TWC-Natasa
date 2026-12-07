@@ -20,7 +20,7 @@ const openState = { kind: "application" as const, open: true, closed: null as st
 beforeEach(() => {
   localStorage.clear();
   vi.spyOn(Route, "useLoaderData").mockReturnValue(openState as never);
-  vi.spyOn(Route, "useSearch").mockReturnValue({ area: "north-brooklyn" } as never);
+  vi.spyOn(Route, "useSearch").mockReturnValue({ area: "north-brooklyn", plan: "member" } as never);
 });
 afterEach(() => {
   cleanup();
@@ -427,7 +427,7 @@ describe("/join draft", () => {
     renderSignedOut();
     type(/^full name$/i, "Rosa Diaz");
     cleanup();
-    vi.spyOn(Route, "useSearch").mockReturnValue({ area: "queens" } as never);
+    vi.spyOn(Route, "useSearch").mockReturnValue({ area: "queens", plan: "member" } as never);
     renderSignedOut();
     await waitFor(() => expect(field(/^full name$/i).value).toBe("Rosa Diaz"));
     expect((document.querySelector("input[name=area]") as HTMLInputElement).value).toBe("queens");
@@ -532,7 +532,7 @@ describe("plain /join", () => {
 
 describe("/join?area=queens", () => {
   it("takes a typed neighborhood, asks about Queens and sends its area", () => {
-    vi.spyOn(Route, "useSearch").mockReturnValue({ area: "queens" } as never);
+    vi.spyOn(Route, "useSearch").mockReturnValue({ area: "queens", plan: "member" } as never);
     renderSignedOut();
     expect(byLabel(/where are you based/i).tagName).toBe("INPUT");
     expect(screen.getByRole("group", { name: /connection to Queens/i })).toBeTruthy();
@@ -542,7 +542,7 @@ describe("/join?area=queens", () => {
   it.each([["brownstone-brooklyn", "Brownstone Brooklyn"], ["uptown-manhattan", "Uptown Manhattan"], ["downtown-manhattan", "Downtown Manhattan"]])(
     "/join?area=%s asks about %s and carries its area in the form (stored: application-alert.test.ts)",
     (id, name) => {
-      vi.spyOn(Route, "useSearch").mockReturnValue({ area: id } as never);
+      vi.spyOn(Route, "useSearch").mockReturnValue({ area: id, plan: "member" } as never);
       renderSignedOut();
       expect(screen.getByRole("group", { name: new RegExp(`connection to ${name}`, "i") })).toBeTruthy();
       expect((document.querySelector("input[name=area]") as HTMLInputElement).value).toBe(id);
@@ -554,6 +554,62 @@ describe("/join?area=queens", () => {
     const validate = Route.options.validateSearch as (raw: Record<string, unknown>) => unknown;
     expect(validate({ area: "queens" })).toEqual({ area: "queens" });
     expect(validate({ area: "mars" })).toEqual({});
+  });
+});
+
+describe("/join's plan step (Tiers spec §7 step 2)", () => {
+  const validate = Route.options.validateSearch as (raw: Record<string, unknown>) => unknown;
+
+  it("comes after the constellation: Guest, Member and Business with price and terms, Nonprofit as a note, and no form yet", () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({ area: "uptown-manhattan" } as never);
+    renderSignedOut();
+    expect(screen.getByRole("heading", { name: "Choose your plan", level: 2 })).toBeTruthy();
+    expect(screen.getByText(/paid membership starts 1 January 2027; nothing is charged before then/i)).toBeTruthy();
+    expect(screen.getByText(/an application is a request, not a confirmed place/i)).toBeTruthy();
+    const plans = within(screen.getByRole("region", { name: "Choose your plan" }));
+    for (const plan of ["guest", "member", "business"]) {
+      expect(plans.getByRole("link", { name: new RegExp(`^${plan}`, "i") }).getAttribute("href")).toContain(`plan=${plan}`);
+    }
+    expect(plans.getByRole("link", { name: /^member/i }).textContent).toMatch(/\$25 a month or \$250 a year.*3-month minimum/);
+    expect(plans.getByRole("link", { name: /^business/i }).textContent).toMatch(/\$45 a month or \$450 a year/);
+    expect(screen.getByText(/nonprofit\? choose business/i).textContent).toMatch(/\$220 a year/);
+    expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
+    expectNoSkippedHeadings();
+  });
+
+  it("a plan chosen first (a pricing column's button) is kept while she picks her constellation", () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({ plan: "business" } as never);
+    renderSignedOut();
+    expect(screen.getByRole("heading", { name: "Which area is yours?" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Queens/ }).getAttribute("href")).toMatch(/area=queens.*plan=business|plan=business.*area=queens/);
+  });
+
+  it("Guest is no application: the newsletter sign-up instead", () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({ area: "queens", plan: "guest" } as never);
+    renderSignedOut();
+    expect(screen.getByRole("heading", { name: "Join as a guest", level: 2 })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /sign me up/i })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
+    expect(document.querySelector("input[name=plan]")).toBeNull();
+  });
+
+  it("Business: names the plan above the form, offers Member, and sends the plan with her answers", async () => {
+    fake.results = [ok];
+    vi.spyOn(Route, "useSearch").mockReturnValue({ area: "north-brooklyn", plan: "business" } as never);
+    renderSignedOut();
+    expect(screen.getByText("Business").tagName).toBe("B");
+    expect(screen.getByRole("link", { name: "Switch to Member" })).toBeTruthy();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await sentToThanks();
+    const [[, body]] = inserts() as [string, { answers: { plan?: string; area?: string } }][];
+    expect(body.answers).toMatchObject({ plan: "business", area: "North Brooklyn" });
+  });
+
+  it("keeps a known plan in the address and drops anything else", () => {
+    expect(validate({ area: "queens", plan: "business" })).toEqual({ area: "queens", plan: "business" });
+    expect(validate({ plan: "guest" })).toEqual({ plan: "guest" });
+    expect(validate({ plan: "nonprofit" })).toEqual({});
   });
 });
 

@@ -31,6 +31,7 @@ import { useWaiting } from "./waiting";
 import { AREAS } from "@/features/applications/schema";
 import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
 import { conOf, conOfApplication } from "@/features/directory/people";
+import { PLANS, isAppliedPlan, planName } from "@/features/membership/plans";
 import {
   applicationOrigin, checkLogo, describeAction, DUPLICATE_TEXT, formatAnswers, formatDate, formatDay, humanizeKey,
   LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, matchesSearch, newestByUser, newsletterLabel, subscriberConsentLabel,
@@ -281,6 +282,16 @@ function constellationOptions(cons: (ConId | undefined)[]): Option[] {
     { value: NO_CON, label: `No constellation (${count(undefined)})` }];
 }
 const conMatches = (con: ConId | undefined, filter: string) => !filter || (filter === NO_CON ? !con : con === filter);
+
+const NO_PLAN = "none";
+/** The plan filter (Tiers spec §7 step 2): Member and Business with how many applied for each, then those from before plans. */
+function planOptions(apps: AdminApplication[]): Option[] {
+  const count = (id?: string) => apps.filter((a) => (isAppliedPlan(a.answers.plan) ? a.answers.plan : undefined) === id).length;
+  return [{ value: "", label: "Any plan" }, ...PLANS.filter((p) => isAppliedPlan(p.id)).map((p) => ({ value: p.id, label: `${p.name} (${count(p.id)})` })),
+    { value: NO_PLAN, label: `No plan given (${count(undefined)})` }];
+}
+const planMatches = (a: AdminApplication, filter: string) =>
+  !filter || (filter === NO_PLAN ? !isAppliedPlan(a.answers.plan) : a.answers.plan === filter);
 
 /** A card's filter (CRM-062): narrows its rows together with the page's search box. */
 function FilterSelect({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: Option[]; onChange: (value: string) => void }) {
@@ -570,9 +581,10 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const logged = useQuery(adminLoggedActionsQuery);
   const [status, setStatus] = React.useState("");
   const [con, setCon] = React.useState("");
+  const [plan, setPlan] = React.useState("");
   const all = apps.data ?? [];
   const conFor = (a: AdminApplication) => conOfApplication(a.answers.area, a.neighborhood);
-  const list = all.filter((a) => applicationMatches(a, status) && conMatches(conFor(a), con)
+  const list = all.filter((a) => applicationMatches(a, status) && conMatches(conFor(a), con) && planMatches(a, plan)
     && matchesSearch(query, [a.full_name, a.email, typeof a.answers.business === "string" ? a.answers.business : null]));
   const pending = all.filter(isWaiting).length;
   const duplicates = all.filter((a) => a.duplicate).length;
@@ -586,6 +598,7 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
         <div className={cn(pad, "flex flex-wrap gap-4 py-4")}>
           <FilterSelect id="applications-status" label="Status" value={status} options={APPLICATION_FILTER} onChange={setStatus} />
           <FilterSelect id="applications-constellation" label="Constellation" value={con} options={constellationOptions(all.map(conFor))} onChange={setCon} />
+          <FilterSelect id="applications-plan" label="Plan" value={plan} options={planOptions(all)} onChange={setPlan} />
         </div>
         <NamesError members={members} />
         {notes.isError && <InlineError message="We couldn’t load notes right now." onRetry={() => void notes.refetch()} />}
@@ -614,7 +627,7 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
       headingId={`application-${app.id}`} title={app.full_name} status={app.closed_as ? CLOSED_AS_DUPLICATE : app.status}
       details={<>
         <p className={cn(meta, "break-words")}>{app.email} · {app.neighborhood || "No neighborhood given"} · Submitted {formatDate(app.created_at)}</p>
-        <p className={meta}>{applicationOrigin(app.answers)} · {app.user_id ? "Linked to an account" : "No account yet"}</p>
+        <p className={meta}>{applicationOrigin(app.answers)} · {planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given"} · {app.user_id ? "Linked to an account" : "No account yet"}</p>
       </>}
     >
       {app.duplicate && (

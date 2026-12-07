@@ -7,6 +7,8 @@ import { ApplicationForm } from "@/features/applications/ApplicationForm";
 import { AreaChoice, AreaSwitch } from "@/features/applications/AreaChoice";
 import { useSubmitApplication } from "@/features/applications/mutations";
 import { AREAS, areaById } from "@/features/applications/schema";
+import { GuestSignup, PlanChoice, PlanSwitch } from "@/features/applications/PlanChoice";
+import { isPlan, type PlanId } from "@/features/membership/plans";
 import { applicantQuery } from "@/features/applications/queries";
 import { CLOSED_TITLE } from "@/features/forms-state/constants";
 import { publicFormStateFn } from "@/features/forms-state/fns";
@@ -17,8 +19,11 @@ import { paragraphs } from "@/features/forms/schema";
 export const Route = createFileRoute("/join")({
   // ?area= skips the area question; an unknown one is dropped, and no area asks it. Not a loader dep: changing area
   // mustn't reload the page, so the form keeps what she has typed.
-  validateSearch: (raw: Record<string, unknown>): { area?: string } =>
-    ({ area: AREAS.some((a) => a.id === raw.area) ? (raw.area as string) : undefined }), // undefined, not left out (A-43)
+  // ?plan= (guest, member or business) skips the plan step the same way.
+  validateSearch: (raw: Record<string, unknown>): { area?: string; plan?: PlanId } => ({
+    area: AREAS.some((a) => a.id === raw.area) ? (raw.area as string) : undefined, // undefined, not left out (A-43)
+    plan: isPlan(raw.plan) ? raw.plan : undefined,
+  }),
   loader: () => loaded(async () => {
     const [state, copy] = await Promise.all([publicFormStateFn({ data: { kind: "application" } }), loadFormCopy("application")]);
     return { ...state, copy };
@@ -45,7 +50,9 @@ function JoinRoute() {
 function JoinPage() {
   const state = loadedData(Route.useLoaderData());
   const t = (text: string) => state.copy?.[text] ?? text;
-  const area = areaById(Route.useSearch().area);
+  const search = Route.useSearch();
+  const area = areaById(search.area);
+  const plan = search.plan;
   const { mutateAsync: submit } = useSubmitApplication();
   const navigate = useNavigate();
   // Prefill is a convenience: while it loads, or if it fails, the form simply starts empty.
@@ -73,11 +80,13 @@ function JoinPage() {
           <p className="twc-fmono twc-fhead__side">{t("psst — there’s a seat for you")}</p>
         </div>
         <div className="twc-fbody">
-          {area ? (
+          {!area ? <AreaChoice plan={plan} /> : !plan ? <><AreaSwitch area={area} /><PlanChoice area={area.id} /></> : plan === "guest" ? <GuestSignup area={area.id} /> : (
             <>
-              <AreaSwitch area={area} />
+              <AreaSwitch area={area} plan={plan} />
+              <PlanSwitch area={area.id} plan={plan} />
               <ApplicationForm
                 area={area}
+                plan={plan}
                 submit={(application, key) => submit({ application, key })}
                 initial={applicant ?? undefined}
                 // ponytail: pre-launch an applicant only needs to apply, so no login step; the thank-you is its own page.
@@ -85,7 +94,7 @@ function JoinPage() {
                 onSent={(email) => void navigate({ to: "/join/thanks", ...(email ? { state: { applicantEmail: email } } : {}) })}
               />
             </>
-          ) : <AreaChoice />}
+          )}
         </div>
       </main>
       </FormCopyProvider>

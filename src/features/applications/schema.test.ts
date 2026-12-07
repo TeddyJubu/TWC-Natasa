@@ -63,6 +63,15 @@ describe("parseApplication", () => {
   it("records the area of the link, and names that area when its question is left empty", () => {
     expect(parseApplication(formData({ area: "queens", neighborhood: "Astoria" })).answers.area).toBe("Queens");
     expect(() => parseApplication(formData({ area: "nope" }))).toThrow(/choose your area/i);
+    // The plan (Tiers spec §7 step 2): member or business is kept, a page from before plans sends none, anything else is refused.
+    for (const plan of ["member", "business"]) {
+      const parsed = parseApplication(formData({ plan }));
+      expect(parsed.answers.plan).toBe(plan);
+      expect(checkApplication(JSON.parse(JSON.stringify(parsed))).answers.plan).toBe(plan);
+    }
+    expect(parseApplication(formData()).answers.plan).toBeUndefined();
+    expect(() => parseApplication(formData({ plan: "guest" }))).toThrow(/choose your plan/i);
+    expect(() => parseApplication(formData({ plan: "nonprofit" }))).toThrow(/choose your plan/i);
     for (const [id, name] of [["brownstone-brooklyn", "Brownstone Brooklyn"], ["uptown-manhattan", "Uptown Manhattan"], ["downtown-manhattan", "Downtown Manhattan"]]) {
       const parsed = parseApplication(formData({ area: id }));
       expect(parsed.answers.area).toBe(name);
