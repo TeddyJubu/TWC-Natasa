@@ -2,6 +2,7 @@
 // a confirmation replaces the form. Same shape as ContactForm.
 import { useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/app/layout/twc";
+import { LEGAL_LIVE } from "@/features/legal/facts";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { sendPartnership } from "./partnership-mutation";
 import { checkPartnership, COLLABORATIONS, PARTNERSHIP_LIMITS as L, type PartnershipErrors, type PartnershipField, type PartnershipInput } from "./partnership";
@@ -104,7 +105,10 @@ export function PartnershipForm({ send = sendPartnership }: { send?: (input: Par
       <div className="flex min-w-0 flex-col gap-2">
         <label className="twc-check" htmlFor="p-consent">
           <input id="p-consent" name="consent" type="checkbox" required aria-invalid={invalid("consent")} aria-describedby={describe("consent")} />
-          <span>I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list.</span>
+          <span>
+            I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list.
+            {LEGAL_LIVE && <> See the <a href="/privacy" className="twc-inlink">privacy policy</a>.</>}
+          </span>
         </label>
         {error("consent")}
       </div>

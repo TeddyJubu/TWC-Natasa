@@ -1,8 +1,9 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon, JoinButton } from "@/app/layout/twc";
+import { LEGAL_LIVE } from "@/features/legal/facts";
 
-type Answer = { q: string; a: string; link?: { text: string; to: "/contact"; after: string } };
+type Answer = { q: string; a: string; link?: { text: string; to: "/contact" | "/privacy"; after: string }; policy?: true };
 type Group = { id: string; title: string; items: Answer[] };
 
 // Answers reuse copy already on the site (home FAQ, sign-up, account and application). Questions with
@@ -47,17 +48,21 @@ const FAQ_GROUPS: Group[] = [
     id: "privacy",
     title: "Privacy",
     items: [
-      { q: "What do you do with my information?", a: "We use it to review applications, keep in touch, run programs and events, schedule headshots, and — only with your permission — create directory listings and spotlights. Private information is not intentionally published." },
+      { q: "What do you do with my information?", a: "We use it to review applications, keep in touch, run programs and events, schedule headshots, and — only with your permission — create directory listings and spotlights. Private information is not intentionally published.", policy: true },
     ],
   },
 ];
+
+// An answer marked `policy` ends by pointing at the privacy policy once the legal pages are live (LEGAL_LIVE).
+const POLICY: Pick<Answer, "a" | "link"> = { a: " The full story is in our ", link: { text: "privacy policy", to: "/privacy", after: "." } };
+const shown = (item: Answer): Answer => (item.policy && LEGAL_LIVE ? { ...item, a: item.a + POLICY.a, link: POLICY.link } : item);
 
 const plain = (item: Answer) => item.a + (item.link ? item.link.text + item.link.after : "");
 
 const FAQ_LD = {
   "@context": "https://schema.org",
   "@type": "FAQPage",
-  mainEntity: FAQ_GROUPS.flatMap((g) => g.items).map((item) => ({
+  mainEntity: FAQ_GROUPS.flatMap((g) => g.items).map(shown).map((item) => ({
     "@type": "Question",
     name: item.q,
     acceptedAnswer: { "@type": "Answer", text: plain(item) },
@@ -118,7 +123,7 @@ function FaqPage() {
                 <section key={g.id} id={g.id} aria-labelledby={`${g.id}-h`} className="flex scroll-mt-6 flex-col">
                   <h2 id={`${g.id}-h`} className="twc-eyebrow text-sb-ink">{g.title}</h2>
                   <div>
-                    {g.items.map((item, i) => (
+                    {g.items.map(shown).map((item, i) => (
                       <details key={item.q} name="faq" open={gi === 0 && i === 0} className="twc-faq">
                         <summary>
                           <span className="twc-index">{no(starts[gi] + i)}</span>

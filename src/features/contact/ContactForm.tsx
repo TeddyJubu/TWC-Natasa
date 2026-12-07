@@ -2,6 +2,7 @@
 // replaces the form. A hidden honeypot field travels with the message; the server ignores anything it fills.
 import { useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/app/layout/twc";
+import { LEGAL_LIVE } from "@/features/legal/facts";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { sendContact, type ContactMessage } from "./mutations";
 import { checkContact, LIMITS, TOPICS, type ContactErrors, type ContactField } from "./schema";
@@ -99,6 +100,7 @@ export function ContactForm({ send = sendContact }: { send?: (input: ContactMess
           <input type="checkbox" name="consent" required aria-invalid={errors.consent ? true : undefined} aria-describedby={describe("consent")} />
           <span>
             I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list.
+            {LEGAL_LIVE && <> See the <a href="/privacy" className="twc-inlink">privacy policy</a>.</>}
           </span>
         </label>
         {error("consent")}

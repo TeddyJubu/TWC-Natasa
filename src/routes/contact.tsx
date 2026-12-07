@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { ContactForm } from "@/features/contact/ContactForm";
+import { LEGAL_LIVE } from "@/features/legal/facts";
 import { FormCopyProvider } from "@/features/form-copy/FormCopy";
 import { loadFormCopy } from "@/features/form-copy/queries";
 
@@ -43,6 +44,7 @@ function ContactPage() {
               <h2 id="conduct-title">Something happened that shouldn’t have?</h2>
               <p>
                 Reports about a member or an event go straight to the people who handle them, confidentially. Choose “Reporting conduct” as the topic of your message.
+                {LEGAL_LIVE && <> See <a href="/code-of-conduct#report" className="twc-inlink">Reporting something</a> in our code of conduct.</>}
               </p>
             </aside>
           </div>

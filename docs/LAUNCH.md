@@ -31,7 +31,7 @@ already the public texts), `sitemap.xml`, custom forms' `noindex` (`/f/<slug>`, 
 - [ ] **The launch-prep pull request (TeddyJubu/TWC-Natasa#144, which brought this file) is merged and deployed** while the
       PIN is still on, ahead of launch for soak time once the owner agrees (with `SITE_PIN` set it changes nothing on the
       server): `readlink /opt/twc-natasa-releases/current` is its merge commit or later, and `curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/healthz` gives `200`.
-- [ ] **Legal pages live**: `/privacy`, `/terms`, `/code-of-conduct` written, reviewed, re-linked (`docs/LEGAL-PAGES-REQUIRED.md`).
+- [ ] **Legal pages live**: `/privacy`, `/terms`, `/code-of-conduct` are drafted and gated; every fact in `src/features/legal/facts.ts` answered by the owner and an attorney, which re-links them (`docs/LEGAL-PAGES-REQUIRED.md`).
       Check, with the PIN cookie: each gives `200` and the footer links all three.
 - [ ] **Edge injection closed** (README "Hosting and deploy", GAP-1): Cloudflare password, 2FA and API tokens rotated,
       members and audit log reviewed, the `cf-w-416feb67` script deleted, no Snippets, Zaraz, Apps or rules rewriting

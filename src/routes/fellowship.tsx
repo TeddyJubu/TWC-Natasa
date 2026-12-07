@@ -3,6 +3,7 @@ import membersGathering from "@/assets/photography/site/members-gathering.webp";
 import { membersGatheringSizes, membersGatheringSrcSet } from "@/app/responsive-images";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon, JoinButton } from "@/app/layout/twc";
+import { LEGAL_LIVE } from "@/features/legal/facts";
 
 const TITLE = "The Fellowship — The Women’s Collective";
 const DESCRIPTION = "Membership in The Women’s Collective: a directory of women across Brooklyn, Queens and Manhattan, the events that bring them together, and a real person who reads every application.";
@@ -94,6 +95,7 @@ function FellowshipPage() {
             <div className="flex min-w-0 flex-col gap-4 text-[17px] leading-[1.6]">
               <p>Show up. Give first. Say the real thing rather than the polished thing. Keep what’s said in a room in that room unless you’re told otherwise.</p>
               <p>And the one that matters most: the directory is not a mailing list. Members’ details are there so people can connect, never so anyone can broadcast. No bulk outreach, no cold pitching, no adding people to lists they didn’t join.</p>
+              {LEGAL_LIVE && <Link to="/code-of-conduct" className="twc-btn twc-btn--paper mt-1.5 w-fit">Read the code of conduct <Icon name="arrow" className="twc-arrow" /></Link>}
             </div>
           </div>
         </section>
