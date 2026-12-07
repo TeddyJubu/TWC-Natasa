@@ -14,7 +14,7 @@ import {
   eventOf, forgetCount, forgetEndedRsvps, forgetRsvp, invalidateCal, noteForgotten, joinWaitlist, keepUntil, lastRsvp, memberEventRsvpQuery, refreshKeep,
   askForLink, rememberWaitlist, sendRsvp, storedRsvp, storeRsvp, waitlistedHere, type LastRsvp,
 } from "./queries";
-import { checkRsvp, guestsWelcome, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
+import { checkRsvp, guestsWelcome, ticketsSoon, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
 import { AddToCalendar, FormField, OutsideRsvpLink } from "./ui";
 
 const STATUS_LABEL: Record<RsvpStatus, string> = { GOING: "Going", MAYBE: "Maybe", NOT_GOING: "Can’t go" };
@@ -308,7 +308,7 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
       {/* Members answer through her account on the club's own calendar; another business's event takes the form. */}
       {closed ? <p>{closed}</p>
         // Ticketed (SYE-54): nobody answers until tickets exist; the facts above say so.
-        : event.access?.kind === "ticketed" ? (!checking && !insider && signedIn === false && !business ? <MembersLogIn slug={event.slug} /> : null)
+        : ticketsSoon(event.access) ? (!checking && !insider && signedIn === false && !business ? <MembersLogIn slug={event.slug} /> : null)
         : event.rsvp && (insider || guestsWelcome(event.access)) ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />
         : checking ? <p role="status" className="text-sm">Loading…</p>
         // A members' event has no way in for a visitor but joining: no guest form, and no outside RSVP link either.
