@@ -28,7 +28,7 @@ describe("Activity's sentences", () => {
     const kinds = loggedKinds();
     expect(kinds).toEqual(expect.arrayContaining(["member.tier", "member.cohort", "member.tier-source", "guestbook.remove", "billing.tier"]));
     for (const kind of kinds) expect(say(kind), kind).not.toMatch(/^recorded “/);
-    expect(say("market.item-removed")).toBe("recorded “market.item-removed” on a member");
+    expect(say("something.new")).toBe("recorded “something.new” on a member");
   });
 
   it("says what changed on a member's tier, founding and ambassador marks", () => {
@@ -84,5 +84,8 @@ describe("Activity's sentences", () => {
       .toBe("handed Rosa Diaz’s tier back to her payment and queued a sync from Stripe");
     expect(say("account.second_factor_reset", { sessions_ended: 2 }, ["user", "u2"])).toBe("reset Ana Ruiz’s two-step sign-in and ended 2 sessions");
     expect(say("member.signed-out", { for: "removal" })).toBe("signed Rosa Diaz out to remove her");
+    expect(say("market.item-removed", { member: "u1", kind: "swap" }, ["market_item", "4"])).toBe("took down Rosa Diaz’s market listing (to swap)");
+    expect(say("article.removed", { author: "gone", status: "published" }, ["article", "a1"])).toBe(`removed an article by ${REMOVED_ACCOUNT}`);
+    expect(say("article.limit-lifted", { month: "2026-12" })).toBe("lifted Rosa Diaz’s article limit for 2026-12");
   });
 });

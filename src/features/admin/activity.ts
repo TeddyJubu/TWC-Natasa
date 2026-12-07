@@ -15,6 +15,7 @@ const TIERS: Record<string, string> = { guest: "Guest", member: "Member", busine
 const COHORTS: Record<string, string> = {
   nb50: "North Brooklyn Founding 50", wq12: "first 12 Western Queens", registered_2026: "registered-by-2026",
 };
+const MARKET: Record<string, string> = { sell: "for sale", swap: "to swap", give: "to give away", offer: "a member offer" };
 export const REMOVED_ACCOUNT = "a removed account";
 const tier = (t: unknown) => (typeof t === "string" ? TIERS[t] ?? t : "an unknown tier");
 const cohort = (c: unknown) => (typeof c === "string" ? COHORTS[c] ?? c : "no");
@@ -54,6 +55,9 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "application.removed": return `removed ${d.status === "approved" || d.status === "declined" ? `${d.status === "approved" ? "an" : "a"} ${d.status}` : "a pending"} application for good`;
     case "import.removed": return "removed an imported member’s record for good";
     case "inbox.message-removed": return `removed ${d.kind === "partnership" ? "a partnership inquiry" : "a contact message"} for good`;
+    case "market.item-removed": return `took down ${whose(d.member)} market listing${typeof d.kind === "string" && MARKET[d.kind] ? ` (${MARKET[d.kind]})` : ""}`;
+    case "article.removed": return `removed an article by ${person(d.author)}`;
+    case "article.limit-lifted": return `lifted ${whose(subject)} article limit for ${String(d.month)}`;
     case "review.handled": return `marked ${whose(d.member)} review handled`;
     case "guestbook.remove": return `removed a guestbook note from ${person(d.writer)} to ${person(d.owner)}`;
     case "weekly.question.set": return `${d.changed ? "changed" : "set"} the weekly question for the week of ${row.subject_id}`;
