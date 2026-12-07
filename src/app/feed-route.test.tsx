@@ -90,9 +90,9 @@ describe("/feed", () => {
   it("loves a post at once and sends it", async () => {
     renderWithQueries(<Page />, seed());
     fake.results = [new Promise(() => {})];
-    const love = within(post(/^Offer from Yuna Park/)).getByRole("button", { name: "Like (23)" });
+    const love = within(post(/^Offer from Yuna Park/)).getByRole("button", { name: "Like, 23" });
     fireEvent.click(love);
-    await waitFor(() => expect(within(post(/^Offer from Yuna Park/)).getByRole("button", { name: "Like (24)" }).getAttribute("aria-pressed")).toBe("true"));
+    await waitFor(() => expect(within(post(/^Offer from Yuna Park/)).getByRole("button", { name: "Like, 24" }).getAttribute("aria-pressed")).toBe("true"));
     expect(fake.calls).toContainEqual(["loveFn", { postId: "p1", on: true }]);
   });
 
@@ -104,12 +104,40 @@ describe("/feed", () => {
     expect(screen.queryAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("/members/"))).toEqual([]);
     expect(screen.queryByRole("button", { name: /^Comment/ })).toBeNull();
     expect(screen.queryByRole("textbox", { name: /share|post/i })).toBeNull();
+    // Its links onward are 44px tap targets on a phone (SYE-76).
+    expect(screen.getByRole("link", { name: /Who’s in the directory/ }).className).toMatch(/\bmin-h-11\b/);
+  });
+
+  it("names each neighbor to meet by what her row shows, as a 44px button that opens her card (WCAG 2.5.3)", () => {
+    const lena = { id: "m9", name: "Lena Ortiz", role: "Florist", neighborhood: "Astoria" };
+    renderWithQueries(<Page />, seed().map(([k, v]) => (k[0] === "intros" ? [k, [lena]] : [k, v])) as [unknown[], unknown][]);
+    const row = within(screen.getByRole("complementary")).getByRole("button", { name: /^Lena Ortiz/ });
+    expect(row.textContent).toContain("Florist · Astoria");
+    expect(row.getAttribute("aria-label")).toBeNull();
+    expect(row.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(row.className).toMatch(/\bmin-h-11\b/);
+  });
+
+  it("links Coming up to the calendar through a 44px target", () => {
+    const soon = { id: "e1", title: "Supper", starts_at: new Date(Date.now() + 86_400_000).toISOString(), location: "The Library", neighborhood: "Astoria" };
+    renderWithQueries(<Page />, seed().map(([k, v]) => (k[0] === "events" ? [k, [soon]] : [k, v])) as [unknown[], unknown][]);
+    expect(screen.getByRole("link", { name: /The calendar/ }).className).toMatch(/\bmin-h-11\b/);
+  });
+
+  it("names Like and Comment with the words they show (WCAG 2.5.3)", () => {
+    renderWithQueries(<Page />, seed());
+    const like = within(post(/^Offer from Yuna Park/)).getByRole("button", { name: /^Like/ });
+    expect(like.textContent).toContain("Like · 23");
+    expect(like.getAttribute("aria-label")).toBe("Like, 23");
+    const comment = within(post(/^Ask from Rosa/)).getByRole("button", { name: /^Comment/ });
+    expect(comment.textContent).toBe("Comment · 1");
+    expect(comment.getAttribute("aria-label")).toBe("Comment, 1");
   });
   it("opens a reply box under a post and sends the reply", async () => {
     renderWithQueries(<Page />, seed());
     const ask = post(/^Ask from Rosa/);
     expect(within(ask).getByText("Tagging Rosa")).toBeTruthy();
-    fireEvent.click(within(ask).getByRole("button", { name: "Comment (1)" }));
+    fireEvent.click(within(ask).getByRole("button", { name: "Comment, 1" }));
     const box = within(ask).getByRole("textbox", { name: "Reply to Rosa" });
     fireEvent.change(box, { target: { value: "Yes please" } });
     fake.results = [[]];

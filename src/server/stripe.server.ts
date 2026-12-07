@@ -143,7 +143,7 @@ export type StripeInvoice = {
 export type StripeSubscription = {
   id: string; customer: string; status: "trialing" | "active" | "past_due" | "paused" | "incomplete" | "incomplete_expired" | "canceled" | "unpaid";
   current_period_start: number; current_period_end: number; trial_end: number | null; cancel_at: number | null; canceled_at: number | null;
-  items: { data: { price: { id: string; lookup_key: string | null; metadata?: Record<string, string> } }[] };
+  items: { data: { quantity?: number; price: { id: string; lookup_key: string | null; metadata?: Record<string, string>; unit_amount?: number | null; currency?: string } }[] };
   latest_invoice: string | StripeInvoice | null; metadata: Record<string, string>;
 };
 export type StripeList<T> = { data: T[]; has_more: boolean };
@@ -199,6 +199,9 @@ export const retrieveInvoice = (id: string, o?: Options) =>
 
 export const createRefund = (input: { paymentIntent: string; amount: number }, key: string, o?: Options) =>
   stripeRequest<StripeRefund>("POST", "/v1/refunds", { payment_intent: input.paymentIntent, amount: input.amount }, key, o);
+
+export const retrieveRefund = (id: string, o?: Options) =>
+  stripeRequest<StripeRefund>("GET", `/v1/refunds/${encodeURIComponent(id)}`, {}, undefined, o);
 
 /** The customer portal (card and invoices; cancellation is off in its configuration), returning to `returnUrl`. */
 export const createPortalSession = (input: { customer: string; returnUrl: string }, key: string, o?: Options) =>

@@ -24,9 +24,11 @@ import {
   useDownloadCsv, useEditLoggedAction, useRemoveApplication, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
-import { useRemoveImportedMember, useSetStanding, type StandingChange } from "./mutations";
+import { usePaymentAction, useRemoveImportedMember, useSetStanding, type StandingChange } from "./mutations";
+import type { PaymentAction } from "./fns";
 import { adminRegistered2026Query, adminStandingsQuery, type BillingStanding } from "./queries";
-import { COHORTS, type Cohort } from "@/features/billing/plans";
+import { COHORTS, PLANS as BILLING_PLANS, type Cohort, type PlanKey } from "@/features/billing/plans";
+import { formatPrice } from "@/features/billing/price";
 import { useSetMemberTier } from "@/features/lexicon/queries";
 import { ArticleLimitLift } from "@/features/articles/ArticleLimitLift";
 import { TIERS, type Tier } from "@/features/lexicon/prompts";
@@ -1002,6 +1004,7 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
     <section aria-label={`Billing standing for ${name}`} className="flex flex-col gap-3 border-t border-app-rule px-3.5 py-3.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <p>Tier set by: <b>{s.tierSource === "admin" ? "an admin" : "her payment"}</b>{s.syncPending && " · a sync from Stripe is queued; her tier changes when it lands"}</p>
+        {s.price && <p>Subscription: <b>{formatPrice(s.price)}</b> · {s.price.status.replace("_", " ")}</p>}
         <button type="button" className={secondaryButton} disabled={save.isPending}
           onClick={() => {
             if (s.tierSource === "payment") return change({ id, source: "admin" });
@@ -1031,6 +1034,91 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
       </form>
       {save.isSuccess && <p role="status" className={meta}>Saved</p>}
       <MutationError mutation={save} />
+      {s.payments && <MemberPayments id={id} name={name} s={s} />}
+    </section>
+  );
+}
+
+const TIER_NAMES: Record<string, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
+const SUB_STATUS: Record<string, string> = {
+  starting: "starting", trialing: "in its free period", active: "active", past_due: "payment overdue", paused: "paused", incomplete: "first payment pending",
+};
+const planLabel = (key: PlanKey) => {
+  const p = BILLING_PLANS[key];
+  return `${key.startsWith("founder_") ? "Founder " : ""}${TIER_NAMES[p.tier]} ${p.period === "year" ? "yearly" : "monthly"}`;
+};
+const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+const onDay = (ms: number) => formatDate(new Date(ms).toISOString());
+
+/**
+ * Her subscription and the admin's payment actions (payments design B7, SYE-75), shown only while payments are on: a
+ * refund of a yearly payment inside its 14 days, cancelling it now for the Code of Conduct (no refund), and the Business
+ * trial month. Each asks first; the server checks every rule again and logs it.
+ */
+function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingStanding }) {
+  const act = usePaymentAction();
+  const [attended, setAttended] = React.useState(false);
+  const sub = s.subscription;
+  const run = (action: PaymentAction, question: string, label: string, danger = false) => {
+    void askConfirm(question, label, danger).then((yes) => {
+      if (!yes) return;
+      act.reset();
+      act.mutate(action, { onSuccess: () => setAttended(false) });
+    });
+  };
+  const back = (to: string) => (to === "payment" ? "her tier follows her payment again" : `she goes back to ${TIER_NAMES[to] ?? to}`);
+  return (
+    <section aria-label={`Payments for ${name}`} className="flex flex-col gap-3 border-t border-app-rule pt-3 text-sm">
+      <p>
+        Subscription: <b>{sub ? `${planLabel(sub.plan)}, ${SUB_STATUS[sub.status] ?? sub.status}` : "none live"}</b>
+        {sub?.paidAt != null && sub.paidCents != null && ` · paid ${dollars(sub.paidCents)} on ${onDay(sub.paidAt)}`}
+        {sub?.cancelAt != null ? ` · ends ${onDay(sub.cancelAt)}` : sub?.periodEnd != null && ` · renews ${onDay(sub.periodEnd)}`}
+      </p>
+      {sub?.refundPending && <p className={meta}>A refund is under way; her subscription ends once it has gone through.</p>}
+      {sub?.cancelPending && <p className={meta}>Her subscription is being cancelled now.</p>}
+      {sub?.refundableUntil != null && sub.paidCents != null && (
+        <div className="flex flex-col gap-2">
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={attended} disabled={act.isPending} onChange={(e) => setAttended(e.currentTarget.checked)} className="mt-1" />
+            <span>She has attended an included event since paying: refund her anyway, as an exception (it is logged)</span>
+          </label>
+          <div>
+            <button type="button" className={secondaryButton} disabled={act.isPending}
+              onClick={() => run({ action: "refund", id, confirm: true, attended },
+                `Refund ${name}’s ${dollars(sub.paidCents!)} and end her subscription now? Her yearly payment is refunded in full and she becomes a Guest unless an admin sets her tier.`, "Refund")}>
+              Refund {dollars(sub.paidCents)} · until {onDay(sub.refundableUntil)}
+            </button>
+          </div>
+        </div>
+      )}
+      {sub && !sub.cancelPending && !sub.refundPending && (
+        <div>
+          <button type="button" className={dangerButton} disabled={act.isPending}
+            onClick={() => run({ action: "cancel-now", id, confirm: true },
+              `Cancel ${name}’s subscription now for breaking the Code of Conduct? It ends today with no refund. Her membership stays as it is until you decide on it.`, "Cancel now", true)}>
+            Cancel now (Code of Conduct)
+          </button>
+        </div>
+      )}
+      {s.trial ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p>Business trial month until <b>{formatDate(s.trial.until)}</b>; then {back(s.trial.returnTo)}.</p>
+          <button type="button" className={secondaryButton} disabled={act.isPending}
+            onClick={() => run({ action: "end-trial", id }, `End ${name}’s Business trial month now? Then ${back(s.trial!.returnTo)}.`, "End trial")}>
+            End trial now
+          </button>
+        </div>
+      ) : s.tier !== "business" && (
+        <div>
+          <button type="button" className={secondaryButton} disabled={act.isPending}
+            onClick={() => run({ action: "trial", id, confirm: true },
+              `Give ${name} a free month of Business? She has Business from today for one month, with no charge; then ${back(s.tierSource === "payment" ? "payment" : s.tier)}.`, "Give the month")}>
+            Give a free month of Business
+          </button>
+        </div>
+      )}
+      {act.isSuccess && <p role="status" className={meta}>Done</p>}
+      <MutationError mutation={act} />
     </section>
   );
 }

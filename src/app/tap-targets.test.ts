@@ -47,6 +47,7 @@ describe("tap targets on phones (390px)", () => {
     ["twc-sections.css", ".twc-bill button", "min-height"], // /membership's Monthly · Yearly (20px)
     ["twc-app.css", ".air-btn--sm", "min-height"], // /account's small pills (36px)
     ["twc-app.css", ".dir-filters .air-filter", "min-height"], // /directory's neighborhood filters (32px)
+    ["twc-app.css", ".air-feed-filters .air-filter", "min-height"], // /feed's filters (32px, SYE-76)
     ["twc-app.css", ".air .dir-search .twc-input", "min-height"], // /directory's search (40px)
     ["twc-app.css", ".dir-select", "min-height"], // /directory's constellation select (40px)
     ["twc-app.css", "button.air-link", "min-height"], // "Add another", "Discard changes" (20px)
@@ -70,5 +71,13 @@ describe("the Lexicon cover's actions", () => {
     const cover = rules(read("twc-lexicon.css")).flatMap((r) => r.selectors).filter((s) => s.includes(".lex-cover-acts") && s.includes(".air-btn"));
     expect(cover.length).toBeGreaterThan(0);
     for (const s of cover) expect(s).toMatch(/^\.lex-cover-acts > \.air-btn/);
+  });
+});
+
+describe("the sign-in pages' text links (SYE-76)", () => {
+  it("are 44px tall: Forgot password?, Back to sign in, Not a member yet? Apply", async () => {
+    const { slink } = await import("./auth-ui");
+    expect(slink).toMatch(/\bmin-h-11\b/);
+    expect(slink).toMatch(/\binline-flex\b/);
   });
 });
