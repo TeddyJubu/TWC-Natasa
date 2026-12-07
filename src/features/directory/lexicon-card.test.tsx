@@ -222,7 +222,7 @@ describe("LexiconProfile", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Favorites" }));
     const panel = screen.getByRole("tabpanel");
     expect(within(panel).getByRole("button", { name: /You too, and 3 more/ })).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: /6 members have it on repeat/ })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: /4 members have it on repeat/ })).toBeTruthy();
     expect(load).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole("button", { name: /1 member loves this book/ }));
     expect(await screen.findByRole("link", { name: lexMember.name })).toBeTruthy();

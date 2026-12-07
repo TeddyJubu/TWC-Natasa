@@ -69,7 +69,7 @@ export const lexUptown: LexiconCard = {
   back: { answers: [line("best_advice", "Read it out loud before you send it")], lookingFor: "Illustrators who love the city" },
 };
 
-/** Another member's full page, seen by a member who shares three things with her. */
+/** Another member's full page, seen by a member who shares two things with her. */
 export const lexProfile: LexiconProfile = {
   card: lexBusiness, own: false, memberSince: "2026-03-14T00:00:00Z",
   bio: "Simone designs homes and neighborhood spaces with an eye for daylight, reuse and materials that last.",
@@ -94,7 +94,7 @@ export const lexProfile: LexiconProfile = {
       name("spot", "Café Grumpy", { count: 3, you: true }),
       title("book", "The Power Broker", "Robert Caro", { count: 1, you: false }),
       title("screen", "Columbo", undefined, { count: 0, you: false }),
-      title("song", "Dreams", "Fleetwood Mac", { count: 6, you: false }),
+      title("song", "Dreams", "Fleetwood Mac", { count: 4, you: false }),
       line("motto", "Measure twice"),
     ] },
     { id: "month", label: "This month", answers: [] },
