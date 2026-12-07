@@ -239,17 +239,17 @@ function editorFields(event?: AdminCalEvent, template?: AdminCalEvent) {
 }
 /** Who it's for, as the editor holds it: "" says nothing. */
 const accessFields = (access: EventAccess | null | undefined) => ({
-  access: (access?.kind ?? "") as EventAccessKind | "", memberPrice: access?.memberPrice ?? "", guestPrice: access?.guestPrice ?? "", atDoor: !!access?.atDoor,
+  access: (access?.kind ?? "") as EventAccessKind | "", memberPrice: access?.memberPrice ?? "", guestPrice: access?.guestPrice ?? "", atDoor: !!access?.atDoor, online: !!access?.online,
 });
 const accessUnchanged = (d: ReturnType<typeof accessFields>, stored: EventAccess | null | undefined) => {
   const was = accessFields(stored);
-  return d.access === was.access && (d.access !== "ticketed" || (d.memberPrice.trim() === was.memberPrice && d.guestPrice.trim() === was.guestPrice && d.atDoor === was.atDoor));
+  return d.access === was.access && (d.access !== "ticketed" || (d.memberPrice.trim() === was.memberPrice && d.guestPrice.trim() === was.guestPrice && d.atDoor === was.atDoor && d.online === was.online));
 };
 const ACCESS_HINT: Record<EventAccessKind | "", string> = {
   "": "Not said: visitors RSVP as guests.",
   members: "Visitors see “Join to attend”, and can’t RSVP as guests.",
   guests: "Visitors RSVP as guests on the event’s page.",
-  ticketed: "Visitors see the prices and “Tickets open soon”, and nobody RSVPs, unless it is paid at the door. Type each price as it should read.",
+  ticketed: "Visitors see the prices and “Tickets open soon”, and nobody RSVPs, unless it is paid at the door or sold online.",
 };
 /** Whether two copies of an event agree on everything the editor holds as typed. Who can see it and where people RSVP aren't here: the form follows those by itself. */
 const DETAILS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "showAttendees"] as const;
@@ -347,7 +347,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       mode: d.mode, location: d.mode === "online" ? "" : d.address, joinDetails: d.mode === "in_person" ? "" : d.joinDetails,
       timeZone: d.timeZone, capacity: d.capacity, visibility: d.visibility, showAttendees: d.showAttendees,
       ...(editing && accessUnchanged(d, event?.access) ? {}
-        : { access: d.access ? { kind: d.access, memberPrice: d.memberPrice, guestPrice: d.guestPrice, ...(d.access === "ticketed" && d.atDoor ? { atDoor: true as const } : {}) } : null }),
+        : { access: d.access ? { kind: d.access, memberPrice: d.memberPrice, guestPrice: d.guestPrice, ...(d.access === "ticketed" && d.atDoor ? { atDoor: true as const } : {}), ...(d.access === "ticketed" && d.online ? { online: true as const } : {}) } : null }),
       // Left out when untouched, so an old tab can't undo a choice made since.
       ...(editing && d.rsvpPlace === kept.rsvpPlace && d.rsvpUrl === kept.rsvpUrl && d.lumaId === kept.lumaId ? {}
         : { rsvp: d.rsvpPlace === "site" ? null : { place: d.rsvpPlace, url: d.rsvpUrl, lumaId: d.lumaId } }),
@@ -431,9 +431,10 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
       </FormField>
       {d.access === "ticketed" && (
         <>
-          {text("memberPrice", "Member price", "As it should read, such as $30. Leave it blank and no member price is shown.")}
-          {text("guestPrice", "Guest price", "As it should read, such as $45. Leave it blank and no guest price is shown.")}
-          <Toggle label="Paid at the door" description="Members and guests RSVP here as usual, and the page says “Pay at the door” instead of “Tickets open soon”. Nothing is charged here." checked={d.atDoor} onCheckedChange={(on) => set("atDoor", on)} />
+          {text("memberPrice", "Member price", "Such as 30 or $12.50, or as it should read. Leave it blank and no member price is shown.")}
+          {text("guestPrice", "Guest price", "Such as 45 or $12.50, or as it should read. Leave it blank and no guest ticket is offered.")}
+          <Toggle label="Paid at the door" description="Members and guests RSVP here as usual, and the page says “Pay at the door” instead of “Tickets open soon”. Nothing is charged here." checked={d.atDoor} onCheckedChange={(on) => { set("atDoor", on); if (on) set("online", false); }} />
+          <Toggle label="Sell tickets online" description="Members and guests buy a ticket here with a card, and buying it is their RSVP. Each price must be an amount. Until card payments are switched on, the page still says “Tickets open soon”." checked={d.online} onCheckedChange={(on) => { set("online", on); if (on) set("atDoor", false); }} />
         </>
       )}
       <FormField label="Where people RSVP" hint={d.rsvpPlace === "site" ? "On the event’s page here." : `The event’s page links there. If the time or place changes, change it on ${RSVP_PLACE_NAME[d.rsvpPlace]} too.`}>

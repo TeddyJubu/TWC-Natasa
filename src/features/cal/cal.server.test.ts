@@ -9,8 +9,8 @@ import {
   addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, guestLinkAgainRequest, guestRsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   businesses, manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
 } from "./cal.server";
-import { setAccess, setDraft, setMembersOnly, setOutsideRsvp, setPlace } from "./event-settings.server";
-import { checkEvent, outsideLink, type OutsideRsvp } from "./types";
+import { eventAccess, setAccess, setDraft, setMembersOnly, setOutsideRsvp, setPlace } from "./event-settings.server";
+import { checkEvent, formatCents, outsideLink, priceCents, type OutsideRsvp } from "./types";
 
 /** A visitor, on an empty database. */
 const plain: Ctx = { db: openDb(":memory:"), actor: null };
@@ -1831,6 +1831,38 @@ describe("who an event is for (SYE-54)", () => {
     expect(calls.filter((c) => c.method !== "GET").map((c) => [c.url.pathname.split("/")[3], (c.body as { status?: string })?.status])).toEqual([["nb", "GOING"], ["panel", "NOT_GOING"]]);
   });
 
+  it("ticket amounts (SYE-79): an amount typed in either form is stored in cents with its label, other text stays a label", () => {
+    expect(["30", "30.00", "$30", "$ 30", " $12.50 ", "0", "1000", "$1000.00"].map(priceCents)).toEqual([3000, 3000, 3000, 3000, 1250, 0, 100000, 100000]);
+    expect(["", "$", "30.5", "$1,000", "1000.01", "10000", "$15, Zelle", "-5", "30 dollars"].map(priceCents)).toEqual(Array(9).fill(null));
+    expect([3000, 1250, 5, 0].map(formatCents)).toEqual(["$30", "$12.50", "$0.05", "$0"]);
+    const base = { title: "Workshop", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "public", showAttendees: true };
+    const accessOf = (access: object) => (checkEvent({ ...base, access }) as { ok: true; value: { access: object } }).value.access;
+    // An amount is normalised to how it reads; a label that isn't one is kept as typed, with no cents.
+    expect(accessOf({ kind: "ticketed", memberPrice: "30", guestPrice: "$15, Zelle" })).toEqual({ kind: "ticketed", memberPrice: "$30", guestPrice: "$15, Zelle", memberCents: 3000 });
+    // Sold online: every price must be an amount, a missing one means that ticket isn't sold, and it excludes the door.
+    expect(checkEvent({ ...base, access: { kind: "ticketed", memberPrice: "12.5", online: true } }))
+      .toEqual({ ok: false, errors: { memberPrice: "For tickets sold online, write an amount, such as 30 or 12.50." } });
+    expect(checkEvent({ ...base, access: { kind: "ticketed", memberPrice: "$30", guestPrice: "$15, Zelle", online: true } }))
+      .toEqual({ ok: false, errors: { guestPrice: "For tickets sold online, write an amount, such as 30 or 12.50." } });
+    expect(checkEvent({ ...base, access: { kind: "ticketed", memberPrice: "$30", online: true, atDoor: true } }))
+      .toEqual({ ok: false, errors: { online: "Choose one: tickets sold online, or paid at the door." } });
+    expect(accessOf({ kind: "ticketed", memberPrice: "$30", online: true })).toEqual({ kind: "ticketed", memberPrice: "$30", guestPrice: null, memberCents: 3000, online: true });
+    expect(accessOf({ kind: "guests", memberPrice: "$30", online: true })).toEqual({ kind: "guests", memberPrice: null, guestPrice: null });
+    // Stored and read back; the database refuses online beside the door, online with no amount, and cents off a ticketed event.
+    setAccess(db, "work", { kind: "ticketed", memberPrice: "$30", guestPrice: "$45", memberCents: 3000, guestCents: 4500, online: true });
+    expect(eventAccess(db).get("work")).toEqual({ kind: "ticketed", memberPrice: "$30", guestPrice: "$45", memberCents: 3000, guestCents: 4500, online: true });
+    expect(db.prepare("select member_cents, guest_cents, sell_online, pay_at_door from event_settings where event_uid = 'work'").get())
+      .toEqual({ member_cents: 3000, guest_cents: 4500, sell_online: 1, pay_at_door: 0 });
+    for (const bad of [
+      "insert into event_settings (event_uid, access, member_cents, sell_online, pay_at_door) values ('b1', 'ticketed', 3000, 1, 1)",
+      "insert into event_settings (event_uid, access, member_price, sell_online) values ('b2', 'ticketed', '$15, Zelle', 1)",
+      "insert into event_settings (event_uid, access, member_cents) values ('b3', 'guests', 3000)",
+      "insert into event_settings (event_uid, access, member_cents) values ('b4', 'ticketed', 100001)",
+    ]) expect(() => db.prepare(bad).run(), bad).toThrow(/CHECK/);
+    setAccess(db, "work", { kind: "members", memberPrice: null, guestPrice: null });
+    expect(db.prepare("select member_cents, guest_cents, sell_online from event_settings where event_uid = 'work'").get()).toEqual({ member_cents: null, guest_cents: null, sell_online: 0 });
+  });
+
   it("paid at the door (SYE-69): ticketed, but members and guests answer, and the cards offer a seat", async () => {
     // The admin's check keeps it only on a ticketed event, as a plain flag.
     const base = { title: "Christmas", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "public", showAttendees: true };
@@ -1866,7 +1898,7 @@ describe("who an event is for (SYE-54)", () => {
     const body = (over: object = {}) => ({ title: "Christmas", ...at, timeZone: "America/New_York", visibility: "public", showAttendees: true, ...over });
     const door = () => db.prepare("select pay_at_door from event_settings where event_uid = 'door'").get();
     const saved = await saveAdminEvent(as(ADMIN), { event: body({ access: { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true } }) });
-    expect(saved.access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true });
+    expect(saved.access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30", memberCents: 1500, guestCents: 3000, atDoor: true });
     expect(door()).toEqual({ pay_at_door: 1 });
     await saveAdminEvent(as(ADMIN), { uid: "door", version: 0, event: { title: "Christmas, again" } });
     expect(door()).toEqual({ pay_at_door: 1 });
@@ -1881,7 +1913,7 @@ describe("who an event is for (SYE-54)", () => {
     answer = (c) => ok(event(/community-events\/([\w-]+)/.exec(c.url.pathname)?.[1] ?? "fresh", { ...at, hidden: false }));
     const body = (over: object = {}) => ({ title: "Expert panel", ...at, timeZone: "America/New_York", visibility: "public", showAttendees: true, ...over });
     const saved = await saveAdminEvent(as(ADMIN), { event: body({ access: { kind: "ticketed", memberPrice: "$30", guestPrice: "$45" } }) });
-    expect(saved.access).toEqual({ kind: "ticketed", memberPrice: "$30", guestPrice: "$45" });
+    expect(saved.access).toEqual({ kind: "ticketed", memberPrice: "$30", guestPrice: "$45", memberCents: 3000, guestCents: 4500 });
     expect(access("fresh")).toEqual({ access: "ticketed", member_price: "$30", guest_price: "$45" });
     // Nothing Cal is sent carries it: it is kept here.
     expect(calls.every((c) => !c.body || !("access" in (c.body as object)))).toBe(true);
