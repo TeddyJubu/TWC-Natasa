@@ -34,7 +34,7 @@ Stripe is the default to beat, and nothing beats it here:
 - **Card saved, charged later** is a Stripe primitive. Checkout in `setup` mode saves a card to a Customer with no charge, with 3-D Secure handled on Stripe's page. On approval the server creates a Subscription with that card as its default payment method, charged off-session.
 - **Nothing card-related runs on our pages.** Checkout and the portal are Stripe-hosted pages the browser is sent to, so no card data, no Stripe.js, no frames and no CSP change (see "CSP"). PCI scope stays at SAQ A.
 - **Billing** handles monthly and yearly prices, coupons (founder and first-year rates), trials, `cancel_at`, proration on upgrades, dunning retries, and invoices with receipts.
-- **The customer portal** gives her card updates and invoice history with no code of ours. Cancellation is switched off there and stays ours, because the portal cannot enforce the 3-month minimum.
+- **The customer portal** gives her card updates and invoice history with no code of ours. Cancellation is switched off there and stays ours, because the portal cannot enforce the 3-month minimum (decided by the Captain, 2026-12-07).
 - **Alternatives:** Square or PayPal subscriptions have weaker saved-card-then-subscribe flows and portals. Lemon Squeezy and Paddle are merchants of record, which would settle sales tax but take 5% or more and own the customer relationship. They're worth asking about only if the accountant says sales tax applies and the owner doesn't want to file it (see "Sales tax").
 
 **What the owner creates (owner step, before slice B1 ships):**
@@ -122,13 +122,13 @@ sequenceDiagram
 
 ## Webhooks
 
-`POST /api/stripe/webhook`, a server route (`src/routes/api/stripe.webhook.ts`) that follows the rules for every body-taking route, with two differences that are decisions for the Captain:
+`POST /api/stripe/webhook`, a server route (`src/routes/api/stripe.webhook.ts`) that follows the rules for every body-taking route, except for CSRF and the PIN, as the Captain decided on 2026-12-07:
 
 1. **Size first:** `Content-Length` above 1 MB is refused before the body is read, as for the other body-taking routes.
 2. **Signature before parse:** the raw body is read as text, and `Stripe-Signature` is checked with HMAC-SHA256 under `STRIPE_WEBHOOK_SECRET`. The check uses `timingSafeEqual`, rejects a timestamp outside 5 minutes, and accepts any of the `v1` signatures (secret rotation). Only then is the body parsed as JSON. A bad or missing signature gets 400 with the fixed error contract (`publicError`), and nothing is stored.
 3. **Idempotency:** in one `tx()`, `insert into billing_events … on conflict do nothing`. An event already applied answers 200 and does nothing. Applying it compares `event.created` with `subscriptions.last_event_at`, so an older event never overwrites a newer state. If in doubt, it re-reads the subscription from Stripe (a `billing_jobs` row, not inline).
 4. **Answer fast:** 200 once the row and its state change have committed. A failure inside answers 500, so Stripe retries.
-5. **CSRF:** the route must be in **`CSRF_EXEMPT`**, not `API_ROUTES`. Stripe sends no `Origin` and no `Sec-Fetch-Site`, so the CSRF check would refuse every event. Like `/api/eve-tools` it is a machine caller with no cookie: a cross-site request has no session to ride on, and the signature is its authentication. That makes it the third name AGENTS.md calls a decision, with a test that the route refuses an unsigned post and that the route walk still checks every other writing route.
+5. **CSRF (decided by the Captain, 2026-12-07):** the route goes in **`CSRF_EXEMPT`**, not `API_ROUTES`, with the signature as its authentication: checked on the raw body, before it is parsed, within the timestamp tolerance, and idempotent by event id. Stripe sends no `Origin` and no `Sec-Fetch-Site`, so the CSRF check would refuse every event. Like `/api/eve-tools` it is a machine caller with no cookie: a cross-site request has no session to ride on, and the signature is its authentication. AGENTS.md calls a third name a decision; this is it, and it comes with a test that the route refuses an unsigned post and that the route walk still checks every other writing route.
 6. **PIN gate:** `/api/stripe/webhook` joins `OPEN` in `site-pin.ts`, like `/status/mail`, so the sandbox and the live site both receive events while behind the PIN.
 7. **Cloudflare and Caddy:** the app's Caddy block admits only Cloudflare's ranges, and Stripe reaches the public hostname through Cloudflare, so nothing changes there. If Cloudflare's bot protection challenges Stripe, the fix is a WAF skip rule for this one path, an owner step on Cloudflare.
 
