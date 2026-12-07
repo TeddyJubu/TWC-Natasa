@@ -17,7 +17,7 @@ const ERASED = [
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
   "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "monday_highlights", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off",
   "event_tickets",
-  "guest_invitations",
+  "guest_invitations", "profile_leads", "profile_stats_daily",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -107,6 +107,11 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'P', ?, 1, ?, ?)`, pen, `${pen}@x.test`, AT, AT);
   run(`insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, 'Lovely to meet you')`, id, pen);
   run(`insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, 'Thank you for the intro')`, pen, id);
+  for (const [owner, sender] of [[id, pen], [pen, id]]) {
+    const lead = one<{ id: number }>("insert into profile_leads (owner_id, sender_id, sender_name, message, created_at) values (?, ?, 'P', 'Can we work together?', 0) returning id", owner, sender).id;
+    run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 0, 0, 0)`, `${pen}@x.test`, `lead:${lead}`);
+  }
+  run("insert into profile_stats_daily (owner_id, day, views, leads) values (?, '2026-12-01', 3, 1)", id);
   for (const friend of [`friend-1-${id}`, `friend-2-${id}`]) {
     run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'F', ?, 1, ?, ?)`, friend, `${friend}@friends.test`, AT, AT);
   }
