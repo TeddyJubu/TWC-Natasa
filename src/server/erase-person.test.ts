@@ -17,7 +17,7 @@ const ERASED = [
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
   "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off",
   "event_tickets",
-  "guest_invitations", "profile_leads", "profile_stats_daily",
+  "guest_invitations", "profile_leads", "profile_stats_daily", "member_badges",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -143,6 +143,7 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into feed_posts (id, author_id, kind, body, article_id) values (?, ?, 'update', 'Hers', ?)`, `apost-${id}`, id, article);
   run(`insert into article_lifts (member_id, month) values (?, '2026-12')`, id);
   run(`insert into star_of_the_month (month, user_id) values (?, ?)`, `2026-${String(++starMonths).padStart(2, "0")}`, id);
+  run(`insert into member_badges (user_id, badge) values (?, 'host')`, id);
   return marks;
 }
 
