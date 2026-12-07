@@ -51,7 +51,7 @@ export type Purpose = {
   refundFailed(db: DB, row: OneOffRow, code: string): void;
   /** A paid Checkout that names a row it doesn't match. */
   unmatched(db: DB, info: { id: string; session: string; cents: number | null; subject: string | null }): void;
-  /** Refunded in Stripe's dashboard (`charge.refunded`) while fulfilled; without it, such an event changes nothing. */
+  /** Refunded in Stripe's dashboard (`charge.refunded`) while paid, fulfilled or after a failed refund; without it, such an event changes nothing. */
   refundedElsewhere?(db: DB, row: OneOffRow, now: number): void;
 };
 export type Purposes = Partial<Record<PurposeId, Purpose>>;
@@ -118,10 +118,11 @@ const rowById = (db: DB, id: string) => db.prepare("select * from event_tickets 
 export function applyOneOffEvent(db: DB, purposes: Purposes, event: StripeEvent, now = Date.now()): boolean {
   const object = event.data.object;
   if (event.type === "charge.refunded") {
-    const row = db.prepare("select * from event_tickets where payment_intent_id = ? and status = 'seated'").get(String(object.payment_intent)) as OneOffRow | undefined;
+    // Paid, fulfilled, or a refund of ours that failed: Stripe's word that the money went back is the row's end.
+    const row = db.prepare("select * from event_tickets where payment_intent_id = ? and status in ('paid', 'seated', 'refund_failed')").get(String(object.payment_intent)) as OneOffRow | undefined;
     const purpose = row && purposes[row.purpose];
     if (!row || !purpose?.refundedElsewhere || typeof object.amount_refunded !== "number" || object.amount_refunded < row.cents) return false;
-    db.prepare("update event_tickets set status = 'refunded', refund_reason = 'dashboard', refunded_at = ?, next_at = null, lease_until = null where id = ? and status = 'seated'").run(now, row.id);
+    db.prepare("update event_tickets set status = 'refunded', refund_reason = 'dashboard', refunded_at = ?, next_at = null, lease_until = null where id = ? and status = ?").run(now, row.id, row.status);
     purpose.refundedElsewhere(db, { ...row, status: "refunded", refund_reason: "dashboard" }, now);
     return true;
   }

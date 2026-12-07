@@ -47,15 +47,20 @@ const paymentStatus = (db: DB, id: string) => (db.prepare("select status from ev
 
 /**
  * Whether her current booking already covers a change: a session paid (and not refunded), included, or asked for
- * before payments, until it was confirmed and its day has passed.
+ * before payments, until it was confirmed and its day has passed. A free one (included, or from before payments) that
+ * an admin declined covers nothing: asking again is a new request.
  */
 function covered(db: DB, b: BookingRow | undefined, now: number): boolean {
   if (!b) return false;
   if (b.status === "confirmed" && b.preferred_date < nyDay(now)) return false;
+  if (b.payment_id === null && b.status === "declined") return false;
   return b.payment_id === null || paymentStatus(db, b.payment_id) === "seated";
 }
 
-/** A Business member's included session (Tiers §2, `LIMITS.headshotRefreshesPerYear`): free while none this New York year. */
+/**
+ * A Business member's included session (Tiers §2, `LIMITS.headshotRefreshesPerYear`): free while none this New York
+ * year. An included request an admin declined was never held, so it doesn't count.
+ */
 function includedLeft(db: DB, userId: string, b: BookingRow | undefined, now: number): boolean {
   const tier = (db.prepare("select tier from profiles where id = ?").get(userId) as { tier: string } | undefined)?.tier;
   const allowed = LIMITS.headshotRefreshesPerYear[benefitsOf(tier)];
@@ -63,7 +68,8 @@ function includedLeft(db: DB, userId: string, b: BookingRow | undefined, now: nu
   const year = nyDay(now).slice(0, 4);
   const paid = (db.prepare("select paid_at from event_tickets where purpose = 'headshot' and subject = ? and status = 'seated' and paid_at is not null").all(userId) as { paid_at: number }[])
     .filter((r) => nyDay(r.paid_at).slice(0, 4) === year).length;
-  return paid + (b?.included_year === year ? 1 : 0) < allowed;
+  const included = b?.included_year === year && !(b.payment_id === null && b.status === "declined");
+  return paid + (included ? 1 : 0) < allowed;
 }
 
 /** What her next request costs: `cents` to pay, or null when it needs no payment (payments off, covered or included). */

@@ -152,6 +152,18 @@ describe("the headshot payment", () => {
     expect(booking(BEA)?.included_year).toBe("2027");
   });
 
+  it("gives no free session back for a free request an admin declined: an included one is included again, an older one is paid", () => {
+    expect(bookHeadshot(as(BEA), ASK).status).toBe("requested");
+    db.prepare("update headshot_bookings set status = 'declined' where user_id = ?").run(BEA);
+    expect(bookHeadshot(as(BEA), { ...ASK, preferred_date: "2026-12-23" })).toMatchObject({ status: "requested", payment_id: null, included_year: "2026" });
+    expect(audit()).toEqual(["headshot.included", "headshot.included"]);
+    // A request from before payments, declined: asking again is paid, however often she tries.
+    db.prepare("insert into headshot_bookings (user_id, preferred_date, preferred_time, status) values (?, '2026-12-28', 'Evening', 'declined')").run(ROSA);
+    expect(headshotPayment(as(ROSA)).cents).toBe(2000);
+    expect(() => bookHeadshot(as(ROSA), ASK)).toThrow(expect.objectContaining({ status: 402 }));
+    expect(booking()?.status).toBe("declined");
+  });
+
   it("keeps a paid request's payment when she changes it, and charges again after a confirmed session has passed", async () => {
     const first = await paid();
     db.prepare("update headshot_bookings set status = 'declined'").run();
@@ -230,6 +242,19 @@ describe("the headshot payment", () => {
     expect(lastPayment()).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
     expect(mail().filter((m) => m.subject === "Your headshot payment is refunded")).toHaveLength(1);
     expect(audit()).toEqual(["headshot.paid", "headshot.refunded"]);
+  });
+
+  it("ends a refund that failed here when Stripe's dashboard refunds it", async () => {
+    const a = admin();
+    await paid();
+    refundHeadshot(a, { id: bookingId(), reason: "Studio closed", confirm: true }, env, clock);
+    fake.failNext(400, "invalid_request_error");
+    await work();
+    expect(lastPayment().status).toBe("refund_failed");
+    const intent = (db.prepare("select payment_intent_id from event_tickets").get() as { payment_intent_id: string }).payment_intent_id;
+    await post({ id: "evt_dash3", type: "charge.refunded", created: Math.floor(clock / 1000), data: { object: { id: "ch_3", object: "charge", payment_intent: intent, amount_refunded: 2000 } } });
+    expect(lastPayment()).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
+    expect(booking()?.status).toBe("declined");
   });
 
   it("leaves no address or request details on her payment rows after erasure", async () => {
