@@ -121,7 +121,7 @@ const addMonths = (ms: number, months: number) => {
   return d.getTime();
 };
 
-type Claimed = { row: number; resumed: boolean; userId: string; setup: NonNullable<ReturnType<typeof usableSetup>>; cohort: Cohort | null; coupon: boolean };
+type Claimed = { row: number; resumed: false | { customer: string }; userId: string; setup: Setup; cohort: Cohort | null; coupon: boolean };
 
 /** The claim before Stripe is called: one `starting` row per member, or this job's own from an earlier try. */
 function claimStart(db: DB, job: Job, now: number): Claimed | "nothing" {
@@ -129,19 +129,14 @@ function claimStart(db: DB, job: Job, now: number): Claimed | "nothing" {
     const userId = job.userId;
     if (!userId || !approved(db, userId)) return "nothing";
     claimBilling(db, userId, now);
-    // A retry keeps the card its first try chose, even after a newer one (Stripe may already hold its request).
-    const chose = job.payload as { setup?: unknown; setup_at?: unknown };
-    const earlier = typeof chose.setup === "number" && typeof chose.setup_at === "number" ? usableSetup(db, userId, { id: chose.setup, at: chose.setup_at }) : undefined;
-    const setup = earlier ?? usableSetup(db, userId);
+    const setup = usableSetup(db, userId);
     if (!setup) return "nothing";
     const profile = db.prepare("select founding_cohort, first_year_used_at from profiles where id = ?").get(userId) as { founding_cohort: Cohort | null; first_year_used_at: string | null };
     const coupon = setup.plan === "member_yearly" && profile.founding_cohort === "registered_2026" && !profile.first_year_used_at;
-    const mine = db.prepare("select id from subscriptions where job_id = ? and status = 'starting'").get(job.id) as { id: number } | undefined;
-    // The card this start uses, so it never starts a second subscription on its own (`usableSetup`).
-    db.prepare("update billing_jobs set payload = json_set(payload, '$.setup', ?, '$.setup_at', ?) where id = ?").run(setup.id, setup.created_at, job.id);
+    const mine = db.prepare("select id, stripe_customer_id from subscriptions where job_id = ? and status = 'starting'").get(job.id) as { id: number; stripe_customer_id: string } | undefined;
     if (mine) {
       db.prepare("update subscriptions set claimed_at = ?, updated_at = ? where id = ?").run(now, now, mine.id);
-      return { row: mine.id, resumed: true, userId, setup, cohort: profile.founding_cohort, coupon };
+      return { row: mine.id, resumed: { customer: mine.stripe_customer_id }, userId, setup, cohort: profile.founding_cohort, coupon };
     }
     if (hasLive(db, userId)) return "nothing";
     const row = Number(db.prepare(`insert into subscriptions (user_id, job_id, stripe_customer_id, plan, status, claimed_at, created_at, updated_at)
@@ -155,7 +150,8 @@ function recordStart(db: DB, claimed: Claimed, sub: StripeSubscription, now: num
   tx(db, () => {
     applySubscription(db, sub, now);
     const startAt = (sub.trial_end ?? sub.current_period_start) * 1000;
-    const months = PLANS[claimed.setup.plan].minimumMonths;
+    const { plan } = db.prepare("select plan from subscriptions where id = ?").get(claimed.row) as { plan: PlanKey };
+    const months = PLANS[plan].minimumMonths;
     if (months) db.prepare("update subscriptions set minimum_until = ? where id = ? and minimum_until is null").run(addMonths(startAt, months), claimed.row);
     if (claimed.coupon) db.prepare("update profiles set first_year_used_at = coalesce(first_year_used_at, ?) where id = ?").run(new Date(now).toISOString(), claimed.userId);
     const gone = db.prepare("select 1 from subscriptions where id = ? and user_id is null").get(claimed.row);
@@ -187,9 +183,10 @@ export async function startSubscription(db: DB, job: Job, now = Date.now()): Pro
     if (!retry || job.tries >= MAX_TRIES) giveUp(db, claimed, code, Date.now());
     return fail(code, retry);
   };
-  // A resumed start may have reached Stripe before its worker stopped: find what it made before making anything.
+  // A resumed start may have reached Stripe before its worker stopped: find what it made before making anything. Its card
+  // is the one the job recorded just before that call; nothing made means the newest card goes now, under its own key.
   if (claimed.resumed) {
-    const listed = await listSubscriptions(claimed.setup.stripe_customer_id);
+    const listed = await listSubscriptions(claimed.resumed.customer);
     if (!listed.ok) return last(listed.code, retryable(listed.code));
     const made = listed.data.data.find((s) => s.metadata?.claim === String(claimed.row));
     if (made) {
@@ -201,11 +198,17 @@ export async function startSubscription(db: DB, job: Job, now = Date.now()): Pro
   if (!prices.ok) return last(prices.code, retryable(prices.code));
   const price = prices.data.data.find((p) => p.lookup_key === claimed.setup.plan);
   if (!price) return last("no-price", false);
+  tx(db, () => {
+    // The card this start uses, written only as Stripe is called, so it never starts a second subscription on its own.
+    db.prepare("update billing_jobs set payload = json_set(payload, '$.setup', ?, '$.setup_at', ?) where id = ?").run(claimed.setup.id, claimed.setup.created_at, job.id);
+    db.prepare("update subscriptions set stripe_customer_id = ?, plan = ?, updated_at = ? where id = ? and status = 'starting' and stripe_subscription_id is null")
+      .run(claimed.setup.stripe_customer_id, claimed.setup.plan, Date.now(), claimed.row);
+  });
   const made = await createSubscription({
     customer: claimed.setup.stripe_customer_id, paymentMethod: claimed.setup.payment_method_id, priceId: price.id,
     coupon: claimed.coupon ? FIRST_YEAR_COUPON : undefined, trialEnd: firstChargeAt(claimed.cohort, now),
     metadata: { claim: String(claimed.row) },
-  }, `start:${claimed.row}`);
+  }, `start:${claimed.row}:${claimed.setup.id}`);
   if (!made.ok) return last(made.code, retryable(made.code));
   recordStart(db, claimed, made.data, Date.now());
   return { done: true };

@@ -229,17 +229,18 @@ describe("which card, and when not", () => {
     expect(tier().tier).toBe("member");
   });
 
-  it("records on the start the card a retry used, so that card never starts another", async () => {
+  it("takes her newest card on a retry when the first try made nothing, and marks only that card used", async () => {
     await saveCard("year");
     approve();
     fake.failNext(503);
     await runBillingJobs(db);
-    const first = one<{ id: number; created_at: number }>("select id, created_at from billing_setups");
-    expect(JSON.parse(one<{ payload: string }>("select payload from billing_jobs").payload)).toEqual({ setup: first.id, setup_at: first.created_at });
     await saveCard("month");
     vi.setSystemTime(Date.now() + 60_000);
     await settle();
-    expect(one("select plan from subscriptions")).toEqual({ plan: "member_yearly" });
+    expect(stripeSubs()).toHaveLength(1);
+    expect(one("select plan from subscriptions")).toEqual({ plan: "member_monthly" });
+    const used = one<{ id: number; created_at: number }>("select id, created_at from billing_setups where superseded_at is null");
+    expect(JSON.parse(one<{ payload: string }>("select payload from billing_jobs where kind = 'start_subscription'").payload)).toEqual({ setup: used.id, setup_at: used.created_at });
   });
 
   it("never starts again from a card that already started a subscription, at sign-in or on approval", async () => {
