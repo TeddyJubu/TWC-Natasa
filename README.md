@@ -316,8 +316,8 @@ read on 2026-12-05; when Cloudflare adds one, add it to that file and to the blo
 reach the app on the bridge address and never pass Caddy.
 
 The proxy rules in `deploy/caddy/` are copies of what is pasted into `/opt/nbwc/Caddyfile` (a file shared with other
-projects, so only inside the TWC blocks, inline, no import): the two whole site blocks as the server has them
-(`new.thewomenscollective.club.caddy`, `cal.thewomenscollective.club.caddy`) and each rule on its own with why it is
+projects, so only inside the TWC blocks, inline, no import): the three whole site blocks as the server has them
+(`new.thewomenscollective.club.caddy`, `cal.thewomenscollective.club.caddy` and the apex's `thewomenscollective.club.caddy`) and each rule on its own with why it is
 there (`app-cloudflare-only.caddy`, `cal-host-closed-paths.caddy`). To change one: change the block file (and the rule's
 file) here, then on the server back the Caddyfile up with a timestamp, paste the block over the server's,
 `caddy validate --config /opt/nbwc/Caddyfile`, and reload Caddy. `src/app/caddy-rules.test.ts` checks the files
@@ -490,7 +490,7 @@ in. Then merge, install, and resume. As root:
 
 Every file the server runs from this repository is listed in `deploy/installed-files`, with where it is installed: the
 units and their drop-ins (the memory budgets `90-vps-budget.conf` included), the scripts in `/usr/local/sbin`, Cal's
-`/opt/cal/compose.yaml` and the two TWC site blocks of `/opt/nbwc/Caddyfile`. Every night at 05:15 UTC
+`/opt/cal/compose.yaml` and the three TWC site blocks of `/opt/nbwc/Caddyfile` (the app's, Cal's and the apex's). Every night at 05:15 UTC
 `twc-natasa-drift.timer` runs `/usr/local/sbin/twc-natasa-drift`, which compares each installed file with the copy in
 the checkout `/opt/twc-natasa` (which the deploy keeps at `main`) byte for byte, and each site block (from its first
 line to the first line that is only `}`) with its file. It also reports any unit, drop-in or script installed under

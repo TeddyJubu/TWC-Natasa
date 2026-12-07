@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filled, lexiconChanges } from "./lexicon-draft";
+import { filled, lexiconChanges, rebaseDraft } from "./lexicon-draft";
 import type { OwnLexicon } from "@/features/lexicon/prompts";
 
 const saved: Pick<OwnLexicon, "answers" | "visibility" | "cardPrompts" | "currently"> = {
@@ -30,5 +30,21 @@ describe("lexiconChanges: exactly what Save sends", () => {
     expect(filled({ kind: "places", places: [{ place: " " }] })).toBe(false);
     expect(filled({ kind: "list", items: ["", "Branding"] })).toBe(true);
     expect(filled(undefined)).toBe(false);
+  });
+});
+
+describe("rebaseDraft: newer saved data under the draft", () => {
+  it("takes the new value where she changed nothing, and keeps her edits", () => {
+    const draft = structuredClone(saved);
+    draft.answers.spot = { kind: "name", name: "Ovenly" };
+    const fresh = structuredClone(saved);
+    fresh.answers.looking_for = { kind: "line", text: "A venue" };
+    fresh.answers.spot = { kind: "name", name: "Somewhere else" };
+    fresh.currently = "on holiday";
+    const next = rebaseDraft(saved, fresh, draft);
+    expect(next.answers.looking_for).toEqual({ kind: "line", text: "A venue" });
+    expect(next.answers.spot).toEqual({ kind: "name", name: "Ovenly" });
+    expect(next.currently).toBe("on holiday");
+    expect(lexiconChanges(fresh, next)).toEqual({ answers: { spot: { kind: "name", name: "Ovenly" } } });
   });
 });

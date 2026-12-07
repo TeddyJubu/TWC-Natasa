@@ -222,3 +222,16 @@
 .twc-pf__card--open .twc-pf__ph { border: 1px dashed var(--color-sb-ink); background: transparent; font-size: 40px; }
 @media (prefers-reduced-motion: reduce) { .twc-pf__card, .twc-pf__ph img, .twc-pf__btn { transition: none; } .twc-pf__slide { scroll-behavior: auto; } }
 }
+
+
+/* "Find your constellation" (FindConstellation.tsx): the zip field and its button on one line, the answer under them. */
+@layer components {
+.twc-find { display: flex; flex-direction: column; gap: var(--twc-space-24); padding: var(--twc-space-40) var(--twc-gut); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
+.twc-find__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.twc-find__form .twc-field { flex: 1 1 200px; max-width: 260px; }
+.twc-find__answer { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 60ch; color: var(--color-sb-ink); }
+.twc-find__answer:empty { display: none; }
+.twc-find__answer p { margin: 0; }
+.twc-find__answer p:not(.twc-meta) { font-size: 17px; }
+.twc-find__letter { width: min(100%, 420px); }
+}

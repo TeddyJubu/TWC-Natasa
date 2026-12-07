@@ -9,12 +9,12 @@ const headings = new Set([...readme.matchAll(/^#{2,4} (.+)$/gm)].map((m) => m[1]
 const steps = [...runbook.matchAll(/^## (\d+)\. /gm)].map((m) => Number(m[1]));
 
 describe("the rebuild runbook", () => {
-  it("installs every tracked file from deploy/installed-files, and pastes both site blocks", () => {
+  it("installs every tracked file from deploy/installed-files, and pastes every site block", () => {
     expect(runbook).toContain("grep -v '^#' deploy/installed-files | while read -r kind src dst; do");
     expect(runbook).toContain('  [ "$kind" = file ] || continue');
     expect(runbook).toContain('  install -D -m "$mode" "$src" "$dst"');
     const blocks = readFileSync("deploy/installed-files", "utf8").split("\n").filter((l) => l.startsWith("caddy ")).map((l) => l.split(/\s+/)[1]);
-    expect(blocks).toHaveLength(2);
+    expect(blocks).toHaveLength(3);
     for (const b of blocks) expect(runbook, b).toContain(b);
   });
 

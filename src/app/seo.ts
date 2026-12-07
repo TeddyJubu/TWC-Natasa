@@ -28,10 +28,10 @@ export function currentPathname(matches: readonly HeadMatch[]): string | undefin
 }
 
 // ponytail: allow-list, so a new public page only lacks a canonical until it's added here — never gets a
-// wrong one. noindex (showcase, /admin), members-only (/account, /directory, /members/*), one-off and preview pages
-// stay out. /sitemap.xml (src/server/sitemap.ts) lists these plus active neighborhoods and public event pages.
+// wrong one. noindex (showcase, /admin), members-only (/account, /directory, /members/*), sign-in (/auth), one-off and
+// preview pages stay out. /sitemap.xml (src/server/sitemap.ts) lists these plus active neighborhoods and public event pages.
 export const INDEXED = new Set([
-  "/", "/constellations", "/events", "/leadership", "/membership", "/partnerships", "/about", "/faq", "/fellowship", "/contact", "/join", "/auth",
+  "/", "/constellations", "/events", "/leadership", "/membership", "/partnerships", "/about", "/faq", "/fellowship", "/contact", "/join",
 ]);
 
 const absolute = (site: string, path: string) => site + (path.startsWith("/") ? path : `/${path}`);
