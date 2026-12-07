@@ -15,6 +15,8 @@
  * fails on any `X-Robots-Tag` on the apex and new.* home pages.
  *   SMOKE_PIN=<the preview PIN>  while SITE_PIN is set: send the PIN cookie to new.*, so the nonce, 404 and HTML rows
  *                                see the app's pages instead of the PIN page.
+ * Also checks what a visitor gets on new.* for the pages search engines must skip and the files they read
+ * (`visitorChecks`): /guest, /account/billing and /my-articles noindex, robots.txt and the sitemap.
  * Read-only: GETs only, never posts a form. Exit 1 on any mismatch.
  */
 import { createHash } from "node:crypto";
@@ -200,6 +202,61 @@ export const HTML_PAGES: { host: string; path: string; static?: boolean }[] = [
   { host: APEX, path: "/404.html", static: true },
 ];
 
+/** An answer as `visitorChecks` read it. */
+export type Answer = { status: number; headers: Headers; body: string };
+
+/** Pages a crawler may fetch only to be told not to index them: never in the sitemap, never disallowed in robots.txt
+ * (a Disallow would keep it from ever reading their noindex). Matched with their sub-pages. */
+export const NOINDEX_PATHS = ["/account", "/my-articles", "/directory", "/feed", "/calendar", "/admin", "/guest", "/booking", "/members", "/review", "/spotlight"];
+
+const covers = (path: string) => NOINDEX_PATHS.find((p) => path.toLowerCase() === p || path.toLowerCase().startsWith(`${p}/`));
+const statusIs = (a: Answer, want: number) => (a.status === want ? [] : [`status ${a.status}, want ${want}`]);
+const typeIs = (a: Answer, want: string) => ((a.headers.get("content-type") ?? "").startsWith(want) ? [] : [`content-type ${a.headers.get("content-type") ?? "none"}, want ${want}`]);
+const noindexHeader = (a: Answer) => (/\bnoindex\b/i.test(a.headers.get("x-robots-tag") ?? "") ? [] : [`X-Robots-Tag ${a.headers.get("x-robots-tag") ?? "missing"}, want noindex`]);
+/** The page's own `<meta name="robots">`, for a page rendered on the server. */
+const noindexMeta = (a: Answer) => {
+  const metas = [...a.body.matchAll(/<meta\b[^>]*>/gi)].map(([tag]) => tag).filter((tag) => /\bname=["']?robots\b/i.test(tag));
+  return metas.some((tag) => /\bcontent=["']?[^"'>]*\bnoindex\b/i.test(tag)) ? [] : ['no <meta name="robots" content="noindex">'];
+};
+
+/** robots.txt as a visitor reads it: its sitemap on new.*, the API closed, and none of `NOINDEX_PATHS` disallowed. */
+export function robotsProblems(a: Answer, origin = NEW): string[] {
+  const lines = a.body.split(/\r?\n/).map((line) => line.trim());
+  const problems = [...statusIs(a, 200), ...typeIs(a, "text/plain")];
+  if (!lines.includes(`Sitemap: ${origin}/sitemap.xml`)) problems.push(`no "Sitemap: ${origin}/sitemap.xml" line`);
+  if (!lines.includes("Disallow: /api/")) problems.push('no "Disallow: /api/" line');
+  if (lines.includes("Disallow: /")) problems.push('"Disallow: /" closes the whole site');
+  for (const line of lines) {
+    const path = /^Disallow:\s*(\S+)/i.exec(line)?.[1];
+    if (path && covers(path.replace(/\/$/, ""))) problems.push(`"${line}" hides a noindex page's header from crawlers`);
+  }
+  return problems;
+}
+
+/** The sitemap as a visitor reads it: XML, the home page and /about, every address on new.*, no noindex page. */
+export function sitemapProblems(a: Answer, origin = NEW): string[] {
+  const problems = [...statusIs(a, 200), ...typeIs(a, "application/xml")];
+  if (!/<urlset\b/.test(a.body)) return [...problems, "no <urlset>"];
+  const locs = [...a.body.matchAll(/<loc>([^<]*)<\/loc>/g)].map(([, loc]) => loc.replace(/&amp;/g, "&"));
+  for (const want of [`${origin}/`, `${origin}/about`]) if (!locs.includes(want)) problems.push(`no <loc>${want}</loc>`);
+  for (const loc of locs) {
+    if (!loc.startsWith(`${origin}/`)) problems.push(`<loc>${loc}</loc> is not on ${origin}`);
+    else if (covers(loc.slice(origin.length))) problems.push(`<loc>${loc}</loc> is a noindex page`);
+  }
+  return problems;
+}
+
+/** What a visitor (no session; with SMOKE_PIN while the PIN is on) must get on the site at `origin` for these. */
+export const visitorChecks = (origin = NEW): { path: string; want: string; problems: (a: Answer) => string[] }[] => [
+  // Rendered on the server (SYE-70's invitation, open through the PIN), so its own meta says noindex.
+  { path: "/guest", want: "200 with its robots noindex meta", problems: (a) => [...statusIs(a, 200), ...noindexMeta(a)] },
+  // Signed-in pages render in the browser only, so the header is all a crawler ever sees.
+  { path: "/account/billing", want: "200 with X-Robots-Tag: noindex", problems: (a) => [...statusIs(a, 200), ...noindexHeader(a)] },
+  { path: "/my-articles", want: "200 with X-Robots-Tag: noindex", problems: (a) => [...statusIs(a, 200), ...noindexHeader(a)] },
+  { path: "/robots.txt", want: "the sitemap line, /api/ closed, no noindex page hidden", problems: (a) => robotsProblems(a, origin) },
+  { path: "/sitemap.xml", want: "XML of new.* addresses with no noindex page", problems: (a) => sitemapProblems(a, origin) },
+];
+
 async function main(): Promise<number> {
   const md = readFileSync(join(import.meta.dirname, "../migration/redirects.md"), "utf8");
   const at = process.argv.indexOf("--form");
@@ -240,6 +297,13 @@ async function main(): Promise<number> {
     bad += found.length;
     for (const p of found) console.log(`FAIL ${page.host}${page.path} ${p}`);
     if (!found.length) console.log(`ok   ${page.host}${page.path} no injected scripts or unknown hosts`);
+  }
+  for (const c of visitorChecks()) {
+    const r = await fetch(connect ? connect + c.path : NEW + c.path, { redirect: "manual", headers: headersFor(newHost) });
+    const found = c.problems({ status: r.status, headers: r.headers, body: await r.text() });
+    bad += found.length;
+    for (const p of found) console.log(`FAIL ${newHost}${c.path} ${p}  (want ${c.want})`);
+    if (!found.length) console.log(`ok   ${newHost}${c.path} ${c.want}`);
   }
   console.log(bad ? `smoke-cutover: ${bad} failed` : "smoke-cutover: ok");
   return bad ? 1 : 0;

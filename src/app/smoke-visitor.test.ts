@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { NEW, robotsProblems, sitemapProblems, visitorChecks, type Answer } from "../../scripts/smoke-cutover";
+import { siteText } from "../server/site-text";
+
+const answer = (body: string, headers: Record<string, string> = {}, status = 200): Answer => ({ status, headers: new Headers(headers), body });
+const check = (path: string) => visitorChecks().find((c) => c.path === path)!;
+const TEXT = { "content-type": "text/plain; charset=utf-8" };
+const XML = { "content-type": "application/xml; charset=utf-8" };
+const sitemap = (...paths: string[]) => `<?xml version="1.0"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths.map((p) => `  <url><loc>${NEW}${p}</loc></url>`).join("\n")}\n</urlset>\n`;
+
+describe("smoke-cutover visitorChecks", () => {
+  it("covers /guest, /account/billing, /my-articles, robots.txt and the sitemap", () => {
+    expect(visitorChecks().map((c) => c.path)).toEqual(["/guest", "/account/billing", "/my-articles", "/robots.txt", "/sitemap.xml"]);
+  });
+
+  it("wants /guest's own robots meta, whatever the attribute order", () => {
+    expect(check("/guest").problems(answer('<meta name="robots" content="noindex"/>'))).toEqual([]);
+    expect(check("/guest").problems(answer("<meta content='noindex, nofollow' name=robots>"))).toEqual([]);
+    expect(check("/guest").problems(answer('<meta name="description" content="noindex"><meta name="robots" content="index">'))).toEqual(['no <meta name="robots" content="noindex">']);
+    expect(check("/guest").problems(answer("Private preview", {}, 401))).toContain("status 401, want 200");
+  });
+
+  it("wants the noindex header on the signed-in pages, never a PIN page or a redirect", () => {
+    for (const path of ["/account/billing", "/my-articles"]) {
+      expect(check(path).problems(answer("<div id=app>", { "x-robots-tag": "noindex" }))).toEqual([]);
+      expect(check(path).problems(answer("<div id=app>"))).toEqual(["X-Robots-Tag missing, want noindex"]);
+      expect(check(path).problems(answer("", { "x-robots-tag": "noindex" }, 401))).toEqual(["status 401, want 200"]);
+    }
+  });
+
+  it("passes the robots.txt the server sends, and fails one that hides a noindex page or loses its sitemap", () => {
+    const robots = siteText("robots.txt", NEW);
+    expect(robotsProblems(answer(robots, TEXT))).toEqual([]);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /my-articles\n`, TEXT))).toEqual(['"Disallow: /my-articles" hides a noindex page\'s header from crawlers']);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /account/\n`, TEXT))).toHaveLength(1);
+    expect(robotsProblems(answer(robots.replace("Disallow: /api/", ""), TEXT))).toEqual(['no "Disallow: /api/" line']);
+    expect(robotsProblems(answer(siteText("robots.txt", "https://other.test"), TEXT))).toEqual([`no "Sitemap: ${NEW}/sitemap.xml" line`]);
+    expect(robotsProblems(answer("User-agent: *\nDisallow: /\n", TEXT))).toContain('"Disallow: /" closes the whole site');
+    expect(robotsProblems(answer(robots, { "content-type": "text/html" }))).toEqual(["content-type text/html, want text/plain"]);
+  });
+
+  it("passes a sitemap of public pages on new.*, and fails a noindex page, another host or HTML", () => {
+    expect(sitemapProblems(answer(sitemap("/", "/about", "/events/a%20b"), XML))).toEqual([]);
+    expect(sitemapProblems(answer(sitemap("/", "/about", "/my-articles", "/Account/billing"), XML))).toEqual([
+      `<loc>${NEW}/my-articles</loc> is a noindex page`, `<loc>${NEW}/Account/billing</loc> is a noindex page`,
+    ]);
+    expect(sitemapProblems(answer(sitemap("/", "/about").replace("<loc>https://new.", "<loc>https://old."), XML))).toEqual([
+      `no <loc>${NEW}/</loc>`, "<loc>https://old.thewomenscollective.club/</loc> is not on https://new.thewomenscollective.club",
+    ]);
+    expect(sitemapProblems(answer(sitemap("/", "/about", "/feeds"), XML))).toEqual([]);
+    expect(sitemapProblems(answer("<html>PIN</html>", { "content-type": "text/html" }, 401))).toEqual(["status 401, want 200", "content-type text/html, want application/xml", "no <urlset>"]);
+  });
+});
