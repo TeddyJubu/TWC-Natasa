@@ -15,7 +15,7 @@ import {
   type AnswerValue, type Choice, type OwnLexicon, type Place, type PromptId, type StarPoint, type TabId, type Visibility,
 } from "@/features/lexicon/prompts";
 import { errorMessage } from "./helpers";
-import { filled, lexiconChanges, type Draft } from "./lexicon-draft";
+import { filled, lexiconChanges, rebaseDraft, type Draft } from "./lexicon-draft";
 
 const FORM = "account-lexicon";
 const fid = (key: string) => `lexicon-${key}`;
@@ -45,6 +45,13 @@ export function LexiconSection({ userId, profile, avatar, no }: { userId: string
 
 function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved: OwnLexicon; profile: Profile; avatar?: string }) {
   const [draft, setDraft] = React.useState<Draft>(saved);
+  // The saved answers can change under the draft (her Looking to meet, saved from the profile, is the Lexicon's
+  // Looking for): what she hasn't touched follows the new value, so Save never sends the old one back.
+  const [base, setBase] = React.useState(saved);
+  if (base !== saved) {
+    setBase(saved);
+    setDraft((d) => rebaseDraft(base, saved, d));
+  }
   const [done, setDone] = React.useState(false);
   const save = useSaveLexicon(userId);
   const changes = lexiconChanges(saved, draft);
@@ -74,7 +81,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
   );
 
   return (
-    <form id={FORM} noValidate onSubmit={submit}>
+    <form id={FORM} noValidate onSubmit={submit} className="grid gap-8">
       {/* Nothing is typed while a save is out, so the answer it brings back never drops an edit. */}
       <fieldset disabled={save.isPending} className="grid gap-8">
       <Star star={saved.star} />

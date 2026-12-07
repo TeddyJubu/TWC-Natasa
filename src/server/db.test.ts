@@ -89,7 +89,7 @@ describe("database", () => {
     db.exec(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('u1', 'Ana', 'ana@x.test', 1, '2026-01-01', '2026-01-01')`);
     migrate(db);
     expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(42);
-    expect({ ...one(db, "select tier, founding, ambassador, currently, card_prompts from profiles where id = 'u1'") })
+    expect({ ...one<Record<string, unknown>>(db, "select tier, founding, ambassador, currently, card_prompts from profiles where id = 'u1'") })
       .toEqual({ tier: "member", founding: 0, ambassador: 0, currently: "", card_prompts: "[]" });
     expect(() => db.exec("update profiles set tier = 'gold' where id = 'u1'")).toThrow(/CHECK/);
     expect(() => db.exec(`update profiles set card_prompts = '["a","b","c","d"]' where id = 'u1'`)).toThrow(/CHECK/);
