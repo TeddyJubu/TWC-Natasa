@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { isNotFound, isRedirect } from "@tanstack/react-router";
 import type { LexiconProfile } from "@/features/lexicon/queries";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
 import { lexMember, lexProfile } from "@/showcase/lexicon-fixtures";
@@ -17,6 +18,11 @@ vi.mock("@/features/weekly/fns", async (orig) => ({ ...(await orig<object>()), p
 vi.mock("@/features/guestbook/fns", async (orig) => ({
   ...(await orig<object>()),
   guestbookFn: async () => { side.read.guestbook++; await (await import("@/test/fake-fns")).serverAnswer(); if (side.guestbook instanceof Error) throw side.guestbook; return side.guestbook; },
+}));
+const ai = vi.hoisted(() => ({ summary: null as { summary: string } | null, asked: [] as unknown[] }));
+vi.mock("@/features/lexicon-ai/fns", () => ({
+  helperStateFn: async () => null,
+  youBothSummaryFn: async (opts: { data: unknown }) => { ai.asked.push(opts.data); await (await import("@/test/fake-fns")).serverAnswer(); return ai.summary; },
 }));
 const leads = vi.hoisted(() => ({ form: 0, views: 0 }));
 vi.mock("@/features/leads/fns", async (orig) => ({
@@ -184,6 +190,67 @@ describe("/members/:slug page", () => {
     fake.results = [[]];
     show(page({ own: true, youBoth: null }));
     expect(screen.queryByRole("button", { name: "Book a coffee" })).toBeNull();
+  });
+
+  // SYE-94: the AI parts' "You both" sentence, when the server has one; the facts' line otherwise.
+  describe("the You both sentence", () => {
+    afterEach(() => { ai.summary = null; ai.asked = []; });
+    const strip = () => screen.getByLabelText("What you share");
+
+    it("shows the facts' line and asks nothing while the profile offers no sentence (the AI parts off)", async () => {
+      fake.results = [[]];
+      show(page());
+      await settled("weekly");
+      expect(strip().textContent).toContain("You both grew up in Serbia and go to Café Grumpy.");
+      expect(ai.asked).toEqual([]);
+    });
+
+    it("shows a cached sentence from the profile without asking", async () => {
+      fake.results = [[]];
+      show(page({ youBothSummary: "You both grew up in Serbia and start the day at Café Grumpy." }));
+      expect(strip().textContent).toContain("You both grew up in Serbia and start the day at Café Grumpy.");
+      expect(strip().textContent).not.toContain("go to Café Grumpy");
+      await settled("weekly");
+      expect(ai.asked).toEqual([]);
+    });
+
+    it("asks for one when the profile says so, keeping the facts' line until it comes, and for good when none does", async () => {
+      ai.summary = { summary: "You both grew up in Serbia and love a table at Café Grumpy." };
+      fake.results = [[]];
+      show(page({ youBothAsk: true }));
+      expect(strip().textContent).toContain("go to Café Grumpy.");
+      expect(await within(strip()).findByText("You both grew up in Serbia and love a table at Café Grumpy.")).toBeTruthy();
+      expect(ai.asked).toEqual([{ slug: lexProfile.card.slug }]);
+      cleanup();
+      ai.summary = null;
+      fake.results = [[]];
+      show(page({ youBothAsk: true }));
+      await waitFor(() => expect(ai.asked).toHaveLength(2));
+      await act(async () => {});
+      expect(strip().textContent).toContain("You both grew up in Serbia and go to Café Grumpy.");
+    });
+
+    it("never shows a sentence asked for earlier once the profile offers none, or for other facts", async () => {
+      ai.summary = { summary: "You both grew up in Serbia and love a table at Café Grumpy." };
+      fake.results = [[]];
+      const view = show(page({ youBothAsk: true }));
+      expect(await within(strip()).findByText("You both grew up in Serbia and love a table at Café Grumpy.")).toBeTruthy();
+      // Her Favorites hidden since: one fact left, no sentence offered; the earlier one is not reused.
+      const fewer = page({ youBoth: [{ prompt: "grew_up", text: "grew up in Serbia" }] });
+      vi.spyOn(Route, "useLoaderData").mockReturnValue(fewer as never);
+      view.rerender(<QueryClientProvider client={view.queryClient}><Page /></QueryClientProvider>);
+      expect(strip().textContent).toContain("You both grew up in Serbia.");
+      expect(strip().textContent).not.toContain("Café Grumpy");
+      // Other facts, a sentence offered again: asked anew, never the old one meanwhile.
+      ai.summary = null;
+      const other = page({ youBoth: [{ prompt: "grew_up", text: "grew up in Serbia" }, { prompt: "school", text: "studied at Hunter College" }], youBothAsk: true });
+      vi.spyOn(Route, "useLoaderData").mockReturnValue(other as never);
+      view.rerender(<QueryClientProvider client={view.queryClient}><Page /></QueryClientProvider>);
+      expect(strip().textContent).not.toContain("Café Grumpy");
+      await waitFor(() => expect(ai.asked).toHaveLength(2));
+      await act(async () => {});
+      expect(strip().textContent).toContain("You both grew up in Serbia and studied at Hunter College.");
+    });
   });
 
   it("shows her answer to this week's question, and none from an earlier week", async () => {

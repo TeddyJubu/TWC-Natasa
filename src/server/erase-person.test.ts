@@ -15,7 +15,7 @@ const ERASED = [
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
-  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "monday_highlights", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off",
+  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off",
   "event_tickets",
   "guest_invitations", "profile_leads", "profile_stats_daily", "member_badges",
 ];
@@ -29,7 +29,7 @@ const KEPT: Record<string, string> = {
 const NO_PERSON = [
   "catalogue_seq", "custom_form_old_slugs", "custom_forms", "event_settings", "event_spot_alerts", "events",
   "neighborhoods", "schema_migrations", "form_copy", "forms_state", "eve_proposals", "eve_sessions", "eve_usage",
-  "billing_events", "billing_reminders", "weekly_questions", "guest_waiver",
+  "billing_events", "billing_reminders", "weekly_questions", "guest_waiver", "stripe_refunds_seen",
 ];
 
 const ROSA = "00000000-0000-4000-8000-000000000001";
@@ -119,6 +119,8 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, `friend-1-${id}`, id, `friend-2-${id}`);
   run(`insert into coffee_requests (requester_id, member_id) values (?, ?)`, id, `friend-1-${id}`);
   run(`insert into coffee_requests (requester_id, member_id) values (?, ?)`, `friend-2-${id}`, id);
+  run(`insert into you_both_summaries (reader_id, owner_id, facts_hash, summary) values (?, ?, ?, 'You both love tea.')`, id, `friend-1-${id}`, "a".repeat(64));
+  run(`insert into you_both_summaries (reader_id, owner_id, facts_hash, summary) values (?, ?, ?, 'You both love tea.')`, `friend-2-${id}`, id, "b".repeat(64));
   run(`insert into monday_highlights (week, member_id) select printf('2026-12-%02d', count(*) + 1), ? from monday_highlights`, id);
   run(`insert into market_items (user_id, kind, title) values (?, 'give', 'Monstera cutting')`, id);
   // A guest she invited, and the invitation's email to the friend's address, which names her (SYE-70).

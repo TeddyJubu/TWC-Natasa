@@ -179,6 +179,10 @@ export type LexiconProfile = {
   star: ProfileStar;
   tabs: ProfileTab[];
   youBoth: YouBoth[] | null;
+  /** "You both" in one sentence a model wrote from those facts, when the AI parts are on and it is cached (SYE-94). */
+  youBothSummary?: string;
+  /** No cached sentence yet: the page may ask for one (`youBothSummaryFn`), showing the facts' line meanwhile. */
+  youBothAsk?: true;
   neighbors: LexiconCard[];
 };
 
