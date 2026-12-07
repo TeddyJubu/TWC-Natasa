@@ -293,6 +293,7 @@ describe("the seat", () => {
     const ticket = await paid(rosa);
     await work();
     expect(tickets()[0]).toMatchObject({ status: "refunding", refund_reason: "event_full" });
+    expect(ticketStatus(db, ticket)).toBe("refunding");
     await work();
     expect(tickets()[0]).toMatchObject({ status: "refunded" });
     expect(ticketStatus(db, ticket)).toBe("refunded");
@@ -395,6 +396,7 @@ describe("the seat", () => {
     clock += REFUND_CHECK_FOR_MS;
     await work();
     expect(tickets().map((x) => x.status)).toEqual(["refund_failed", "refund_failed"]);
+    expect(tickets().map((x) => ticketStatus(db, x.id as string))).toEqual(["refunding", "refunding"]);
     expect(b!.refund_id).toBeTruthy();
     expect(outbox().filter((m) => m.recipient === "ada@x.test").map((m) => m.subject)).toEqual(["A ticket refund didn't go through", "A ticket refund didn't go through"]);
     expect(outbox().some((m) => m.subject === "Your ticket was refunded")).toBe(false);
