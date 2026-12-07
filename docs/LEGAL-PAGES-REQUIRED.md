@@ -5,7 +5,7 @@ real. The routes are gone (all three 404), and nothing on the site links them: n
 contact and partnership consent sentences, `/fellowship`, `/contact`, `llms.txt`, `llms-full.txt`, `INDEXED` or the
 sitemap.
 
-**They are required before the public launch** (README "Launch checklist", step 4). The PIN does not come off
+**They are required before the public launch** (`docs/LAUNCH.md`, "Before step 1"). The PIN does not come off
 without them.
 
 ## Why they are required

@@ -43,8 +43,8 @@ describe("merged head tags", () => {
     expect(one("og:title")).toBe("Member Sign In — The Women’s Collective");
     expect(one("og:type")).toBe("website");
     expect(one("twitter:card")).toBe("summary_large_image");
-    expect(canonical()).toEqual(["https://example.com/auth"]);
-    expect(one("og:url")).toBe("https://example.com/auth");
+    expect(canonical()).toEqual([]); // sign-in isn't indexed (INDEXED): no canonical, no og:url
+    expect(meta("og:url")).toEqual([]);
     expect(meta("charset")).toHaveLength(0);
     expect(all("meta[charset]")).toHaveLength(1);
   });

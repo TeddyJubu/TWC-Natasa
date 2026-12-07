@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
+import { rememberPreview } from "@/app/site-preview";
 
 const auth = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -135,6 +136,21 @@ describe("/auth", () => {
     submit(/^log in$/i);
     // From the server, so the PIN gate sees it, and in place of /auth, so Back never reopens it.
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ href: "/events/supper?business=x", replace: true, reloadDocument: true }));
+  });
+
+  it("once the PIN is off (SITE_PIN unset), goes on to ?next= in the browser, with no full page load", async () => {
+    rememberPreview(false);
+    try {
+      search.mockReturnValue({ next: "/events/supper" });
+      auth.signIn.email.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+      renderWithQueries(<Page />);
+      fill(/email/i, "a@x.test");
+      fill(/password/i, "rightpass");
+      submit(/^log in$/i);
+      await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ href: "/events/supper", replace: true, reloadDocument: false }));
+    } finally {
+      rememberPreview(undefined);
+    }
   });
 
   it.each([

@@ -9,6 +9,7 @@ import { AuthFrame, authAlert, authCard, authEyebrow, authH, slink } from "@/app
 import { prefillEmail, readHandoffEmail } from "@/features/applications/handoff";
 import { SecondFactorStep } from "@/features/auth/SecondFactor";
 import { signInNext } from "@/app/same-site-path";
+import { previewOn } from "@/app/site-preview";
 
 type Mode = "signin" | "signup" | "forgot";
 const MODES: readonly string[] = ["signin", "signup", "forgot"];
@@ -73,10 +74,11 @@ function AuthPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
   const onward = search.next ?? "/account";
-  // In place of /auth, so Back never reopens it (whose check would send her on again). A `next` loads from the server:
-  // /auth needs no PIN, and the gate must see the page she goes on to (a page drawn in the browser would skip it).
+  // In place of /auth, so Back never reopens it (whose check would send her on again). While the PIN is on, a `next`
+  // loads from the server: /auth needs no PIN, and the gate must see the page she goes on to (a page drawn in the browser
+  // would skip it). Once SITE_PIN is unset it is drawn in the browser like any link.
   const goOn = React.useCallback(
-    () => (search.next ? navigate({ href: search.next, replace: true, reloadDocument: true }) : navigate({ to: "/account", replace: true })),
+    () => (search.next ? navigate({ href: search.next, replace: true, reloadDocument: previewOn() }) : navigate({ to: "/account", replace: true })),
     [navigate, search.next],
   );
   const [mode, setModeState] = React.useState<Mode>(search.mode ?? "signin");

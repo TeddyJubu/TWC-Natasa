@@ -20,6 +20,9 @@ export const clientIpHeader = (env: Env = process.env) => env.CLIENT_IP_HEADER?.
 /** Outside production, APP_URL's default: the dev server. */
 const DEV_URL = "http://localhost:8080";
 
+/** True while the private-preview PIN is on (`SITE_PIN` set, src/server/site-pin.ts): what pages show changes with it at run time, never at build. */
+export const sitePinOn = (env: Env = process.env) => !!env.SITE_PIN;
+
 /** APP_URL without a trailing slash, or the dev server's address when it is unset. */
 export const appUrl = (env: Env = process.env) => (env.APP_URL || DEV_URL).replace(/\/+$/, "");
 

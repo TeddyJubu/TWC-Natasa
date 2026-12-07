@@ -172,7 +172,7 @@ function EmptyWords({ field, onAdd, children }: { field: string; onAdd: () => vo
 }
 
 /** Status, catalogue number and member since: read-only, set by admins. */
-export function MembershipCard({ profile }: { profile: Profile }) {
+export function MembershipCard({ profile, applied }: { profile: Profile; applied: boolean }) {
   const approved = profile.status === "approved";
   const declined = profile.status === "declined";
   const since = approved ? monthYear(profile.member_since) : null;
@@ -190,7 +190,7 @@ export function MembershipCard({ profile }: { profile: Profile }) {
           <dd>
             {approved
               ? <>Approved <span className="air-chip">Verified</span></>
-              : declined ? "Your application wasn’t approved" : "Your application is being reviewed"}
+              : declined ? "Your application wasn’t approved" : applied ? "Your application is being reviewed" : "You haven’t applied yet"}
           </dd>
         </div>
         <div className="air-mrow">

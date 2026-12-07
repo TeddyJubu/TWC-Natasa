@@ -469,6 +469,8 @@ describe("/admin", () => {
   });
 
   describe("filters, member detail and neighborhood (CRM-062, CRM-060, CRM-059)", () => {
+    // These draw the long cards whole, CPU-bound: 0.2–0.6 s on a laptop, 2–13 s on a 2 vCPU server running the deploy gate.
+    const LONG_LISTS = 30_000;
     it("long cards show 20 rows, then Show more", () => {
       renderAdmin({ members: Array.from({ length: 25 }, (_, i) => member(`m${i}`, `Member ${i}`)) });
       // Rows are counted with a selector: role queries over the whole admin page take seconds on the VPS's CPU.
@@ -478,7 +480,7 @@ describe("/admin", () => {
       fireEvent.click(within(all).getByText("Show 5 more · 5 not shown"));
       expect(rows()).toBe(25);
       expect(within(all).queryByText(/Show \d+ more/)).toBeNull();
-    });
+    }, LONG_LISTS);
 
     it("status filters compose with the search box", () => {
       renderAdmin({
@@ -497,7 +499,7 @@ describe("/admin", () => {
       chooseValue(within(all).getByLabelText("Neighborhood"), "");
       chooseValue(within(all).getByLabelText("Status"), "approved");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Natasa Admin", "Rosa Diaz"]);
-    });
+    }, LONG_LISTS);
 
     it("a constellation filter counts each one's applications and members, by the area applied for, else the neighborhood", () => {
       renderAdmin({
@@ -523,7 +525,7 @@ describe("/admin", () => {
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Ida Moss"]);
       chooseValue(within(all).getByLabelText("Constellation"), "downtown");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Di Vane"]);
-    });
+    }, LONG_LISTS);
 
     it("show the account's address, the application's beside it when it differs, and find her by either (A-27)", () => {
       renderAdmin({ members: [...members, member("u3", "June Park", { email: "june@x.test", applicationEmail: "june.old@x.test" })] });
@@ -1015,9 +1017,8 @@ describe("/admin", () => {
   it("bookings: when member names fail, shows an inline error with Retry instead of Unknown member", async () => {
     fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
     renderAdmin({ bookings: [booking], members: FETCH });
-    await settle();
-    const bookings = card("Headshot bookings");
-    const alert = within(bookings).getByRole("alert");
+    // The read and its retry both fail before the alert shows: wait for it, not a fixed pause (a slower host misses 20 ms).
+    const alert = await within(card("Headshot bookings")).findByRole("alert", {}, { timeout: 4000 });
     expect(alert.textContent).toMatch(/member names/i);
     expect(screen.queryByText(/unknown member/i)).toBeNull();
     fake.results = [members];
