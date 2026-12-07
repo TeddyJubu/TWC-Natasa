@@ -51,12 +51,14 @@ export function readOptions(argv: string[]): Options {
     if (!WRITES.includes(k as WriteKind) || !Number.isFinite(Number(v))) throw new Error("--rates takes kind=perMinute pairs of " + WRITES.join(", "));
     rates[k as WriteKind] = Number(v);
   }
+  const members = num("members", 12);
+  if (members < 3) throw new Error("--members takes 3 or more: the first is the Business member, and the guestbook and coffee writes need two others");
   return {
     levels: (arg("levels") ?? "1,2,4,8,16,32,64").split(",").map(Number),
     seconds: num("seconds", 15),
     giveUpMs: num("give-up-ms", 10_000),
     timeoutMs: num("timeout-ms", 15_000),
-    members: num("members", 12),
+    members,
     background: num("background", 8),
     writeMinutes: num("write-minutes", 3),
     rates,
@@ -113,21 +115,28 @@ function serverFnIds(): Map<string, string> {
   return ids;
 }
 
-/** Counts one answer: a limit (429, or a refusal coded RATE_LIMITED), a success, or a failure, keeping a few failures' words. */
+/**
+ * Counts one answer: a limit, a success, or a failure, keeping a few failures' words. A server function's refusal comes
+ * back as a 200 carrying the refusal adapter's "twc-refusal" and its own status (src/app/refusal.ts). A limit is a 429, a
+ * refusal coded RATE_LIMITED, or a refused 409 (the app's one-per-pair rules: one guestbook note, one coffee ask at a time).
+ */
 async function count(t: Tally, r: Response, where = "") {
   const text = await r.text();
-  t.statuses[r.status] = (t.statuses[r.status] ?? 0) + 1;
-  if (r.status === 429 || (!r.ok && text.includes("RATE_LIMITED"))) {
+  const refused = r.headers.get("x-tss-serialized") === "true" && text.includes("twc-refusal");
+  const refusedWith = refused ? Number(text.match(/"s":([45]\d\d)\b/)?.[1] ?? 0) : 0;
+  const key = refused ? r.status + " refused " + (refusedWith || "?") : String(r.status);
+  t.statuses[key] = (t.statuses[key] ?? 0) + 1;
+  if (r.status === 429 || refusedWith === 429 || refusedWith === 409 || ((!r.ok || refused) && text.includes("RATE_LIMITED"))) {
     t.limited++;
     if (where) t.limitedAt[where] = (t.limitedAt[where] ?? 0) + 1;
     return "limited" as const;
   }
-  else if (r.ok) t.ok++;
+  else if (r.ok && !refused) t.ok++;
   else {
     t.failed++;
     if (t.samples.length < 5) t.samples.push(r.status + " " + where + " " + text.slice(0, 200));
   }
-  return r.ok;
+  return r.ok && !refused;
 }
 function lost(t: Tally, error: unknown) {
   const key = (error as Error).name === "TimeoutError" ? "timeout" : (error as { cause?: { code?: string } }).cause?.code ?? "network";
@@ -198,8 +207,9 @@ async function main() {
         // A session of her own for the recording; what is replayed carries the session signed in above.
         const signedIn = await context.request.post("/api/auth/sign-in/email", { headers: { origin: APP_ORIGIN }, data: { email: m.email, password: PASSWORD } });
         if (!signedIn.ok()) throw new Error("Signing in " + m.email + " in the browser: " + signedIn.status());
-        await context.route((u) => u.origin === server.origin, async (route) => {
+        await context.route("**/*", async (route) => {
           const req = route.request();
+          if (new URL(req.url()).origin !== server.origin) return route.abort();
           if (req.isNavigationRequest() || (req.method() === "GET" && !/_serverFn|\/api\//.test(req.url()))) return route.continue();
           await route.fulfill({ response: await route.fetch({ headers: { ...req.headers(), origin: APP_ORIGIN } }) });
         });

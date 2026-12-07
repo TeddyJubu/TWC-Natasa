@@ -290,10 +290,14 @@ taskset -c 4-9 node --experimental-strip-types scripts/load-check.ts --cpus 0-3 
 Options: `--levels 1,2,4,8,16,32,64` (concurrent viewers), `--seconds 15` per level, `--members 12`,
 `--background 8`, `--write-minutes 3`, `--rates rsvp=30,feedPost=10,application=6,contact=6,guestbookNote=10,bookCoffee=10,leadForm=6`
 (per minute), `--cal-ms 150` (how slowly the stand-in Cal answers an RSVP), `--give-up-ms 10000`, `--timeout-ms 15000`.
+`--members` is 3 or more: the first is the Business member who receives the leads. While it records, requests to
+anything but the app (the account page's map tiles) are aborted.
 Playwright's Chromium, or `CHROMIUM_PATH`.
 
 **Reading it:** one line per page and level gives views a second, p50 and p95 per view, how many failed (an error or a
-timeout), and how many "met a limit" (a 429, which counts apart from failures). After those comes one line per write
+timeout), and how many "met a limit", which counts apart from failures. A limit is a 429 or a server function's
+refusal with 429 or 409: a refusal comes back as a 200 carrying `twc-refusal`, and is counted by the status inside it.
+The 409s are the one-per-pair rules: one guestbook note to a member, and one coffee ask or two leads to her at a time. After those comes one line per write
 route (ok, limited, failed), then memory at the start, the peak and the end, and the `SQLITE_BUSY` count.
 `load-check-out/` holds `load-check.json` (every number, plus the RSS samples by phase) and `server.log`.
 
@@ -319,3 +323,7 @@ grows with the queue. The writes at the default rates, beside 8 viewers, were al
 192 ms (150 of it the stand-in Cal), feed post 11 / 40, application 7 / 15, contact 6 / 14, guestbook note 11 / 39,
 Book a coffee 12 / 39, lead form 17 / 39. RSS went from 168 MB to 890 MB and stayed flat through the writes.
 `SQLITE_BUSY` appeared 0 times, and the log had no error lines.
+
+At five times those rates, with 4 members and 16 viewers, nothing failed and RSVP, application and contact stayed
+unlimited. Feed posts met the per-member limit (21 of 51), and guestbook notes, coffee asks and leads met their
+per-pair and per-sender rules (409s and 429s): the limits working, with 3 senders. There was still no `SQLITE_BUSY`.
