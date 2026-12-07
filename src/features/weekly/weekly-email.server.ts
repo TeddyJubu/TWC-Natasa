@@ -1,6 +1,7 @@
-// Server-only: the Monday email for the weekly Lexicon question (Nataša's spec §11, PLAN.md phase 2; migration 0048).
+// Server-only: the Monday email for the weekly Lexicon question (Nataša's spec §11, PLAN.md phase 2; migration 0051).
 // Off unless the server setting WEEKLY_EMAIL is "on" (weeklyEmailOn). While it is on, the sweep (startWeeklyEmail, from
-// src/server.ts, hourly) queues one outbox mail per week, from 09:00 on Monday in New York until that day ends, to each
+// src/server.ts, hourly) queues one outbox mail per week, from 09:00 on Monday in New York (a member not reached that day is reached at a later
+// sweep before the week ends), to each
 // approved member with a confirmed address who has not answered this week's question, has not switched the email off
 // (weekly_email_off, the checkbox on /account) and has not said no to collective email (a newsletter_subscribers row
 // with consent 0). The outbox sends it within its caps, and a sweep keeps at most half the hourly cap waiting, so the
@@ -27,11 +28,11 @@ export const SWEEP_MS = 60 * 60_000;
 export const SUBJECT = "This week’s Lexicon question";
 export const topicOf = (week: string) => `weekly:${week}`;
 
-/** Whether `now` is Monday, from SEND_HOUR until midnight, in New York. */
+/** Whether this week's mail may go: from Monday at SEND_HOUR in New York until the week ends (Sunday midnight there). */
 export function inSendWindow(now: Date): boolean {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", hourCycle: "h23" }).formatToParts(now);
   const part = (type: string) => parts.find((p) => p.type === type)?.value;
-  return part("weekday") === "Mon" && Number(part("hour")) >= SEND_HOUR;
+  return part("weekday") !== "Mon" || Number(part("hour")) >= SEND_HOUR;
 }
 
 /** The mail's plain text: the question, its choices when it has them, where to answer and where to stop these. */
@@ -63,12 +64,13 @@ const ELIGIBLE = `p.status = 'approved' and u.emailVerified = 1
   and not exists (select 1 from newsletter_subscribers n where lower(n.email) = lower(u.email) and n.consent = 0)`;
 
 /**
- * Deletes the weekly mails not yet sent, of one week or all, to one address or all, inside the caller's transaction,
- * so a mail that no longer holds is never sent. Returns how many went.
+ * Deletes the weekly mails still waiting, of one week or all, to one address or all, inside the caller's transaction,
+ * so a mail that no longer holds is never sent. One being sent right now is left to settle: the provider call can't be
+ * taken back, and its row stays the week's record, so the next sweep never sends her a second. Returns how many went.
  */
 export function retireWeeklyEmail(db: DB, { week, recipient }: { week?: string; recipient?: string } = {}): number {
   return Number(db.prepare(
-    `delete from outbox where kind = 'email' and status in ('pending', 'sending')
+    `delete from outbox where kind = 'email' and status = 'pending'
        and ${week ? "topic = ?" : "topic glob 'weekly:*'"} and (? is null or recipient = lower(trim(?)))`,
   ).run(...(week ? [topicOf(week)] : []), recipient ?? null, recipient ?? null).changes);
 }
@@ -82,7 +84,7 @@ export const retireHerWeeklyEmail = (db: DB, id: string, week?: string) => {
 
 /**
  * Queues this week's mail to every member owed it and returns how many were queued: 0 when the setting is off, outside
- * Monday's window, or with no question set. One audit_log row (the week and the count) records a sweep that queued any.
+ * the week's window (before Monday 09:00), or with no question set. One audit_log row (the week and the count) records a sweep that queued any.
  */
 export function sweepWeeklyEmail(db: DB, now = new Date(), env: Env = process.env): number {
   if (!weeklyEmailOn(env)) {
@@ -101,7 +103,7 @@ export function sweepWeeklyEmail(db: DB, now = new Date(), env: Env = process.en
   const topic = topicOf(week);
   return tx(db, () => {
     const waiting = (db.prepare("select count(*) as n from outbox where topic glob 'weekly:*' and status in ('pending', 'sending')").get() as { n: number }).n;
-    const room = Math.max(0, Math.floor(outboxCaps(env).perHour / 2) - waiting);
+    const room = Math.max(0, Math.ceil(outboxCaps(env).perHour / 2) - waiting);
     if (!room) return 0;
     const owed = db.prepare(
       `select lower(u.email) as email, p.full_name

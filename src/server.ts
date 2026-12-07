@@ -29,7 +29,7 @@ startBillingJobs(getDb());
 startUnverifiedPurge(getDb());
 // Waitlists go 30 days after their event (audit A-22, task E-18, question 36).
 startWaitlistPurge(getDb());
-// The weekly question's Monday email, only while WEEKLY_EMAIL is "on" (migration 0048): the sweep looks hourly.
+// The weekly question's Monday email, only while WEEKLY_EMAIL is "on" (migration 0051): the sweep looks hourly.
 startWeeklyEmail(getDb());
 
 export default createServerEntry({ fetch: (request) => handler.fetch(request) });

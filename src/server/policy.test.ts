@@ -946,7 +946,7 @@ describe("weekly question", () => {
     expect(weeklyQuestion(as(A))!.answers.map((a) => a.answer)).toEqual(["Sesame"]);
     removeWeeklyQuestion(as(A), { week, confirm: true });
   });
-  // The Monday email (0048): each member reads and switches only her own; a pending account and anon neither.
+  // The Monday email (0051): each member reads and switches only her own; a pending account and anon neither.
   it("a member reads and switches her own Monday email; a pending account and anon neither", () => {
     for (const who of [anon(), as(P)]) {
       throwsAccess(() => weeklyEmailSetting(who));

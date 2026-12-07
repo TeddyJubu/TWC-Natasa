@@ -1,5 +1,5 @@
-// The weekly question's Monday email (migration 0048) on a real database: off unless WEEKLY_EMAIL is "on", sent only
-// on Monday from 09:00 in New York, once a week, to approved members with a confirmed address who haven't answered,
+// The weekly question's Monday email (migration 0051) on a real database: off unless WEEKLY_EMAIL is "on", sent only
+// from Monday 09:00 in New York, once a week, to approved members with a confirmed address who haven't answered,
 // haven't switched it off and haven't said no to collective email.
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,14 +71,14 @@ describe("the Monday email", () => {
     expect(mailed("2026-12-14")).toHaveLength(4);
   });
 
-  it("goes only on Monday from 09:00 in New York, and only for a week with a question", () => {
+  it("goes from Monday 09:00 in New York until the week ends, and only for a week with a question", () => {
     expect(inSendWindow(new Date("2026-12-07T13:59:00Z"))).toBe(false);
     expect(inSendWindow(MONDAY_9)).toBe(true);
     expect(inSendWindow(new Date("2026-12-08T04:59:00Z"))).toBe(true); // 23:59 Monday in New York
-    expect(inSendWindow(new Date("2026-12-08T05:00:00Z"))).toBe(false);
+    expect(inSendWindow(new Date("2026-12-14T04:59:00Z"))).toBe(true); // 23:59 Sunday
+    expect(inSendWindow(new Date("2026-12-14T05:00:00Z"))).toBe(false); // the next Monday, 00:00
     expect(inSendWindow(new Date("2026-07-06T13:00:00Z"))).toBe(true); // 09:00 EDT
     expect(sweepWeeklyEmail(db, new Date("2026-12-07T13:59:00Z"), ON)).toBe(0);
-    expect(sweepWeeklyEmail(db, new Date("2026-12-09T15:00:00Z"), ON)).toBe(0);
     run("delete from weekly_questions");
     expect(sweepWeeklyEmail(db, MONDAY_9, ON)).toBe(0);
   });
@@ -116,6 +116,33 @@ describe("the Monday email", () => {
     run("update outbox set status = 'sent' where id = (select min(id) from outbox)");
     expect(sweepWeeklyEmail(db, MONDAY_9, env)).toBe(1);
     expect(mailed()).toHaveLength(3);
+  });
+
+  it("a cap of 1 still makes progress, and members not reached on Monday are reached later in the week", () => {
+    const env = { ...ON, OUTBOX_PER_HOUR: "1" };
+    expect(sweepWeeklyEmail(db, MONDAY_9, env)).toBe(1);
+    run("update outbox set status = 'sent'");
+    expect(sweepWeeklyEmail(db, new Date("2026-12-09T15:00:00Z"), env)).toBe(1); // Wednesday
+    run("update outbox set status = 'sent'");
+    expect(sweepWeeklyEmail(db, new Date("2026-12-14T04:00:00Z"), env)).toBe(1); // 23:00 Sunday
+    expect(mailed()).toHaveLength(3);
+  });
+
+  it("leaves a mail being sent to settle, and it stays the week's record", () => {
+    expect(sweepWeeklyEmail(db, MONDAY_9, ON)).toBe(3);
+    run("update outbox set status = 'sending', claimed_at = 1 where recipient = ?", `${ANA}@x.test`);
+    expect(sweepWeeklyEmail(db, MONDAY_9, {})).toBe(0);
+    expect(mailed()).toEqual([`${ANA}@x.test`]);
+    expect(sweepWeeklyEmail(db, MONDAY_9, ON)).toBe(2);
+    expect(mailed()).toHaveLength(3);
+  });
+
+  it("drops her waiting mail when her profile leaves approved, by any path", () => {
+    expect(sweepWeeklyEmail(db, MONDAY_9, ON)).toBe(3);
+    run("update profiles set status = 'declined' where id = ?", ANA);
+    expect(mailed()).toEqual([EVE, FAY].map((w) => `${w}@x.test`));
+    run("update profiles set full_name = 'Eve E' where id = ?", EVE);
+    expect(mailed()).toHaveLength(2);
   });
 
   it("drops a mail not yet sent once the setting is off, she switches it off or answers, or the question changes", () => {

@@ -7,3 +7,12 @@ create table weekly_email_off (
   user_id text not null primary key references "user"(id) on delete cascade,
   at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
+
+-- Whatever moves her out of approved (an admin's decision, any path) drops her weekly mail still waiting: the outbox
+-- worker sends a row without asking who she is now.
+create trigger weekly_email_unapproved after update of status on profiles
+when old.status = 'approved' and new.status is not 'approved'
+begin
+  delete from outbox where kind = 'email' and status = 'pending' and topic glob 'weekly:*'
+    and recipient = (select lower(trim(email)) from "user" where id = new.id);
+end;
