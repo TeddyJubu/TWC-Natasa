@@ -7,6 +7,7 @@ import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, requireAdmin, requireMember } from "@/server/guard";
 import { may } from "@/server/entitlements";
+import { FEATURES, lockedWording } from "@/features/membership/plans";
 import { bad, isObject, oneOf } from "@/server/validate";
 import { mediaUrl } from "@/server/media";
 import { logAudit } from "@/server/audit-log";
@@ -108,7 +109,7 @@ export function answerWeekly(c: Ctx, input: unknown): WeeklyQuestion | null {
   const me = requireMember(c.db, c.actor);
   // Answering is a Lexicon answer on her profile, which the guest tier doesn't have (Lexicon §8); taking one back isn't.
   const answering = isObject(input) && typeof input.answer === "string" && input.answer.trim() !== "";
-  if (answering && !may(c.db, me, "weeklyAnswer")) throw new AccessError("Answering this week’s question comes with Member. Become a Member.", 403, "TIER_LOCKED");
+  if (answering && !may(c.db, me, "weeklyAnswer")) throw new AccessError(lockedWording("member", FEATURES.weeklyAnswer.from, FEATURES.weeklyAnswer.label), 403, "TIER_LOCKED");
   if (!isObject(input) || (input.answer !== null && typeof input.answer !== "string")) throw bad("answer");
   const week = isObject(input) && typeof input.week === "string" ? input.week : undefined;
   const q = questionOf(c.db, mondayOf());

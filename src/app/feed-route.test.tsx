@@ -198,6 +198,19 @@ describe("/feed", () => {
       await waitFor(() => expect(within(item()).getByRole("button", { name: "Coffee" }).getAttribute("aria-pressed")).toBe("false"));
       expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: null, revision: "r1" }]);
     });
+    it("on the guest tier: the locked line instead of an answer, and only her own answer to take back", () => {
+      renderWithQueries(<Page />, withQuestion({ ...question, canAnswer: false }));
+      expect(within(item()).getByText("This week’s question comes with Member. Become a Member.")).toBeTruthy();
+      expect(within(item()).queryByRole("button", { name: "Coffee" })).toBeNull();
+      cleanup();
+      renderWithQueries(<Page />, withQuestion({ ...question, canAnswer: false, mine: "Coffee" }));
+      expect((within(item()).getByRole("button", { name: "Coffee" }) as HTMLButtonElement).disabled).toBe(false);
+      expect((within(item()).getByRole("button", { name: "Tea" }) as HTMLButtonElement).disabled).toBe(true);
+      cleanup();
+      renderWithQueries(<Page />, withQuestion({ ...question, choices: [], canAnswer: false, mine: "Matcha" }));
+      expect(within(item()).queryByRole("button", { name: "Change" })).toBeNull();
+      expect(within(item()).getByRole("button", { name: "Take it back" })).toBeTruthy();
+    });
     it("takes a short line when the question has no choices", async () => {
       renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
       fake.results = [{ ...question, choices: [], mine: "Matcha, always" }];

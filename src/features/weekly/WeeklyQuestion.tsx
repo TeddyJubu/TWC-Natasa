@@ -75,7 +75,7 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
       ) : q.choices.length > 0 ? (
         <div role="group" aria-labelledby={headingId} className="flex flex-wrap gap-2">
           {q.choices.map((c) => (
-            <button key={c} type="button" aria-pressed={q.mine === c} disabled={answer.isPending}
+            <button key={c} type="button" aria-pressed={q.mine === c} disabled={answer.isPending || (!q.canAnswer && q.mine !== c)}
               onClick={() => send(q.mine === c ? null : c)} className={cn("air-filter", ring)}>{c}</button>
           ))}
         </div>
@@ -90,7 +90,7 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
       ) : (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="text-lg">“{q.mine}”</span>
-          <button type="button" onClick={() => { setEditing(true); setFocusField(true); }} className={linkClass}>Change</button>
+          {q.canAnswer && <button type="button" onClick={() => { setEditing(true); setFocusField(true); }} className={linkClass}>Change</button>}
           <button type="button" onClick={() => send(null)} disabled={answer.isPending} className={linkClass}>Take it back</button>
         </p>
       )}

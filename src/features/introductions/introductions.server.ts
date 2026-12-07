@@ -58,7 +58,8 @@ export function introductionEmail(by: string, a: Member, b: Member, note: string
 /**
  * Introduces member `a` (the profile she is on) to member `b`, both by catalogue number, with an optional line.
  * Refused: a caller who is not an approved member or admin, a member who is not listed, herself, the same member twice,
- * more than PER_DAY in a day, and two members introduced to each other within PAIR_DAYS.
+ * a caller whose tier lacks "Introduce me", more than her tier's daily allowance (LIMITS.introductionsPerDay; unlimited for an
+ * admin), and two members introduced to each other within PAIR_DAYS.
  */
 export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: true } {
   const me = requireFeature(c.db, c.actor, "introductions");
