@@ -5,11 +5,14 @@ import type { Profile } from "@/features/members/queries";
 import { PROMPTS, REQUIRED_PROMPTS, type AnswerValue, type OwnLexicon, type PromptId } from "@/features/lexicon/prompts";
 import { renderWithQueries } from "@/test/dom";
 
-const lex = vi.hoisted(() => ({ saved: [] as unknown[], own: undefined as unknown }));
+const lex = vi.hoisted(() => ({ saved: [] as unknown[], own: undefined as unknown, fail: false }));
+const confirm = vi.hoisted(() => ({ askConfirm: vi.fn(async () => false) }));
+vi.mock("@/app/layout/confirm", () => confirm);
 // The welcome saves through the Lexicon's own save function, never a store of its own.
 vi.mock("@/features/lexicon/fns", () => ({
   ownLexiconFn: async () => lex.own,
   saveLexiconFn: async ({ data }: { data: { answers: Record<string, unknown> } }) => {
+    if (lex.fail) throw new Error("Couldn’t save just now.");
     lex.saved.push(data);
     const own = lex.own as OwnLexicon;
     lex.own = { ...own, answers: { ...own.answers, ...data.answers } };
@@ -31,25 +34,26 @@ const profile: Profile = {
 const ownWith = (answers: Partial<Record<PromptId, AnswerValue>> = {}, lit = 0): OwnLexicon => ({
   answers, visibility: { story: "members", business: "everyone", looking: "members", favorites: "members", fun: "members", month: "members" },
   cardPrompts: [], currently: "", tier: "member", founding: false, ambassador: false,
-  star: { points: { cover: lit > 0, story: false, business: false, favorites: false, looking: false }, lit, full: false },
+  star: { points: { cover: lit >= 1, story: lit >= 2, business: lit >= 3, favorites: lit >= 4, looking: lit >= 5 }, lit, full: lit === 5 },
 });
 const ev = (n: number, status = "SCHEDULED") => ({
   uid: `e${n}`, slug: `event-${n}`, title: `Event ${n}`, description: null, category: null, coverImageUrl: null,
   startTime: `2026-12-1${n}T23:00:00Z`, endTime: `2026-12-1${n}T23:59:00Z`, timeZone: "America/New_York", location: null, capacity: null,
   status, host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [],
 });
-const NEXT = ["cal", "events", { tab: "upcoming", take: 2 }] as const;
+const NEXT = ["cal", "events", { tab: "upcoming", take: 6 }] as const;
 
 function renderWelcome(own: OwnLexicon, { avatar, events = [] }: { avatar?: string; events?: unknown[] } = {}) {
   lex.own = own;
   lex.saved = [];
+  lex.fail = false;
   localStorage.removeItem("twc-youre-in:v1:u1");
   return renderWithQueries(<YoureIn userId="u1" profile={profile} avatar={avatar} />, [[NEXT, { events, total: events.length, categories: [], host: null }]]);
 }
 const panel = () => screen.getByRole("region", { name: "You’re in" });
 const field = (id: PromptId) => screen.getByLabelText(`★ ${PROMPTS[id].label}`);
 
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); confirm.askConfirm.mockClear(); });
 
 describe("the welcome on /account (Tiers §7 step 8, Lexicon §4 and §10)", () => {
   it("leads through the cover and the four ★ prompts, saving each through the Lexicon's save, and its star shows", async () => {
@@ -100,5 +104,33 @@ describe("the welcome on /account (Tiers §7 step 8, Lexicon §4 and §10)", () 
     await within(panel()).findByText("Prompt 1 of 5");
     expect(within(panel()).queryByRole("heading", { name: /next two events/i })).toBeNull();
     expect(within(panel()).getByRole("link", { name: /open visibility/i }).getAttribute("href")).toBe("#visibility");
+  });
+
+  it("Got it hides it for this account for good, and asks first when an answer isn't saved", async () => {
+    renderWelcome(ownWith({}, 0), { avatar: "me.jpg" });
+    expect(await within(panel()).findByText("Prompt 2 of 5")).toBeTruthy();
+    fireEvent.change(field("live_now"), { target: { value: "Astoria" } });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Got it" }));
+    await waitFor(() => expect(confirm.askConfirm).toHaveBeenCalledTimes(1));
+    expect(panel()).toBeTruthy();
+    confirm.askConfirm.mockResolvedValueOnce(true);
+    fireEvent.click(within(panel()).getByRole("button", { name: "Got it" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "You’re in" })).toBeNull());
+    expect(localStorage.getItem("twc-youre-in:v1:u1")).toBe("1");
+    cleanup();
+    lex.own = ownWith();
+    renderWithQueries(<YoureIn userId="u1" profile={profile} />);
+    expect(screen.queryByRole("region", { name: "You’re in" })).toBeNull();
+  });
+
+  it("a failed save says so and keeps her answer on the same prompt", async () => {
+    renderWelcome(ownWith(), { avatar: "me.jpg" });
+    expect(await within(panel()).findByText("Prompt 2 of 5")).toBeTruthy();
+    lex.fail = true;
+    fireEvent.change(field("live_now"), { target: { value: "Astoria" } });
+    fireEvent.click(within(panel()).getByRole("button", { name: "Save and continue" }));
+    expect(await within(panel()).findByRole("alert")).toBeTruthy();
+    expect(within(panel()).getByText("Prompt 2 of 5")).toBeTruthy();
+    expect((field("live_now") as HTMLInputElement).value).toBe("Astoria");
   });
 });

@@ -5,6 +5,7 @@ import { cn } from "@/index";
 import { mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
+import { askConfirm } from "@/app/layout/confirm";
 import { calEventsQuery } from "@/features/cal/queries";
 import { formatRange } from "@/features/cal/time";
 import { ownLexiconQuery, useSaveLexicon } from "@/features/lexicon/queries";
@@ -40,9 +41,11 @@ export function YoureIn({ userId, profile, avatar }: { userId: string; profile: 
     }
   });
 
+  const [unsaved, setUnsaved] = React.useState(false);
   if (!open) return null;
 
-  function dismiss() {
+  async function dismiss() {
+    if (unsaved && !(await askConfirm("Close the welcome? Your answer to this prompt isn’t saved yet.", "Close it"))) return;
     try {
       localStorage.setItem(key, "1");
     } catch {
@@ -64,11 +67,11 @@ export function YoureIn({ userId, profile, avatar }: { userId: string; profile: 
           <h2 id={headingId}>You’re in</h2>
           <p className="air-sub">Welcome to The Women’s Collective. Your card is a private draft until you choose to show it.</p>
         </div>
-        <button type="button" onClick={dismiss} className={cn(secondaryButton, "shrink-0")}>
+        <button type="button" onClick={() => void dismiss()} className={cn(secondaryButton, "shrink-0")}>
           Got it
         </button>
       </header>
-      <Prompts userId={userId} cover={cover} />
+      <Prompts userId={userId} cover={cover} onDirty={setUnsaved} />
       <NextEvents />
       <h3 className="air-lbl pt-6 pb-2">Then</h3>
       <ol className="air-rows air-rule border-ink text-[14.5px] font-medium text-ink">
@@ -103,14 +106,16 @@ export function YoureIn({ userId, profile, avatar }: { userId: string; profile: 
 
 const done = (step: Step, saved: OwnLexicon, cover: Cover) => (step === "cover" ? COVER.every((k) => cover[k]) : filled(saved.answers[step]));
 
-function Prompts({ userId, cover }: { userId: string; cover: Cover }) {
+type DirtyFn = (dirty: boolean) => void;
+
+function Prompts({ userId, cover, onDirty }: { userId: string; cover: Cover; onDirty: DirtyFn }) {
   const state = useQuery(ownLexiconQuery(userId));
   if (!state.data) return null;
-  return <Guide userId={userId} saved={state.data} cover={cover} />;
+  return <Guide userId={userId} saved={state.data} cover={cover} onDirty={onDirty} />;
 }
 
 /** One ★ step at a time; Save keeps the answer and moves on to the next one not yet done, Skip just moves on. */
-function Guide({ userId, saved, cover }: { userId: string; saved: OwnLexicon; cover: Cover }) {
+function Guide({ userId, saved, cover, onDirty }: { userId: string; saved: OwnLexicon; cover: Cover; onDirty: DirtyFn }) {
   const firstOpen = () => STEPS.findIndex((s) => !done(s, saved, cover));
   const [at, setAt] = React.useState(() => Math.max(firstOpen(), 0));
   const [value, setValue] = React.useState<AnswerValue | undefined>(undefined);
@@ -119,6 +124,7 @@ function Guide({ userId, saved, cover }: { userId: string; saved: OwnLexicon; co
   const current = step === "cover" ? undefined : value ?? saved.answers[step];
   const dirty = step !== "cover" && value !== undefined && JSON.stringify(value) !== JSON.stringify(saved.answers[step]);
   useUnsavedGuard(dirty, "your welcome answer");
+  React.useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const left = STEPS.filter((s) => !done(s, saved, cover)).length;
 
   const go = (next: number) => { save.reset(); setValue(undefined); setAt(next % STEPS.length); };
@@ -196,9 +202,12 @@ function CoverStep({ cover }: { cover: Cover }) {
   );
 }
 
+/** Upcoming events read, so two remain after cancelled ones (which the list keeps, marked) are left out. */
+const NEXT_READ = 6;
+
 /** Her next two events from the public calendar; with none (or the calendar not answering) the line is dropped. */
 function NextEvents() {
-  const { data } = useQuery(calEventsQuery({ tab: "upcoming", take: 2 }));
+  const { data } = useQuery(calEventsQuery({ tab: "upcoming", take: NEXT_READ }));
   const events = (data?.events ?? []).filter((e) => e.status !== "CANCELLED").slice(0, 2);
   if (!events.length) return null;
   return (

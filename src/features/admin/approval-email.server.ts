@@ -37,7 +37,7 @@ Your application to The Women’s Collective has been approved. Welcome!
 Sign in (or create your account with this email address) to set up your member card, see upcoming events and meet other members:
 ${signIn}
 
-Your account page opens with your welcome: five short prompts for your member card (under five minutes in total), your next two events, and how to show your card to other members when you’re ready.
+Your account page opens with your welcome: five short prompts for your member card (under five minutes in total), up to two upcoming public events, if any, and how to show your card to other members when you’re ready.
 
 We’re so glad you’re here.
 

@@ -115,6 +115,8 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   React.useEffect(() => () => { if (savedFlash.current) clearTimeout(savedFlash.current); }, []);
   const card = { ...profile, ...draft };
   const approved = profile.status === "approved";
+  // The welcome is decided when the page opens, so turning the directory on from it never pulls it out from under her.
+  const [welcome] = React.useState(() => !profile.directory_visible);
   const changes = changedFields(profile, draft);
   const dirty = Object.keys(changes).length > 0;
 
@@ -178,7 +180,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
     <main id="main" tabIndex={-1} className="air-sec outline-none">
       {children}
       <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} applied={applied} />
-      {approved && !profile.directory_visible && <YoureIn userId={userId} profile={profile} avatar={avatar} />}
+      {approved && welcome && <YoureIn userId={userId} profile={profile} avatar={avatar} />}
       <div className="air-grid">
         {/* Visibility first: turning it on is the step that makes her findable. */}
         <VisibilityCard editor={editor} profile={profile} />
