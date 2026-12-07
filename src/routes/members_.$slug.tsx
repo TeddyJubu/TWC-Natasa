@@ -21,6 +21,8 @@ import { MarketTab } from "@/features/market/MarketTab";
 import { marketTabQuery } from "@/features/market/queries";
 import { IntroduceButton } from "@/features/introductions/IntroduceButton";
 import { BookCoffeeButton } from "@/features/coffee/BookCoffeeButton";
+import { LeadForm } from "@/features/leads/LeadForm";
+import { tierHas } from "@/features/membership/plans";
 import { profileWeeklyQuery } from "@/features/weekly/queries";
 import { mondayOf } from "@/features/weekly/weekly";
 
@@ -126,6 +128,9 @@ function MemberPage() {
               )}
               bothAction={profile.own ? undefined : <BookCoffeeButton member={{ name: card.name, catalogueNumber: card.catalogueNumber }} />}
             />
+            {/* The lead form (§8 Business extras) on another member's page when her tier carries it, and nothing on anyone
+                else's: mounted, it also counts this view for her profile stats. The server still decides who may send. */}
+            {!profile.own && tierHas(card.tier, "leadForm") && <div className="mt-8 max-w-[680px]"><LeadForm slug={card.slug} /></div>}
           </div>
         </div>
 
