@@ -26,6 +26,9 @@ const REFUND: Record<string, string> = {
   event_cancelled: "the event was cancelled", event_full: "the event was full", seat_failed: "her RSVP couldn’t be written",
   duplicate: "she had already paid on another page", admin: "an admin refunded it", dashboard: "refunded in Stripe",
 };
+const HEADSHOT_REFUND: Record<string, string> = {
+  seat_failed: "her account was gone when it was paid", duplicate: "her session was already paid for", admin: "an admin refunded it", dashboard: "refunded in Stripe",
+};
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** `op` is the outbox row's kind (email, newsletter, unsubscribe), read now for an outbox row; null once it is gone. */
@@ -113,6 +116,13 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "ticket.seat_failed": return `couldn’t put a paid ticket’s RSVP on the event (${String(d.code)}), and queued its refund`;
     case "ticket.refunded": return `refunded a ${money(num(d.cents))} event ticket (${REFUND[String(d.reason)] ?? String(d.reason)})`;
     case "ticket.refund_failed": return `couldn’t refund a ${money(num(d.cents))} event ticket (${String(d.code)})`;
+    case "headshot.paid": return `saw ${whose(subject)} ${money(num(d.cents))} headshot session paid at Stripe, and put her request in`;
+    case "headshot.included": return `put ${whose(subject)} headshot request in as her included Business session`;
+    case "headshot.duplicate": return `saw a ${money(num(d.cents))} headshot session paid that ${subject ? `${whose(subject)} request` : "no account"} doesn’t need, and queued its refund`;
+    case "headshot.unmatched": return `saw a paid headshot Checkout that matches no payment${typeof d.cents === "number" ? ` (${money(d.cents)})` : ""}, and told the admins`;
+    case "headshot.refund_asked": return `refunded ${whose(subject)} ${money(num(d.cents))} headshot session and declined her request`;
+    case "headshot.refunded": return `refunded a ${money(num(d.cents))} headshot session (${HEADSHOT_REFUND[String(d.reason)] ?? String(d.reason)})`;
+    case "headshot.refund_failed": return `couldn’t refund a ${money(num(d.cents))} headshot session (${String(d.code)})`;
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;

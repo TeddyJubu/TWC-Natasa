@@ -11,7 +11,7 @@ import { tx, type DB } from "@/server/db";
 import { HttpError, checkSize, refusal } from "@/server/request";
 import { paymentsEnabled, stripeConfig, verifySignature } from "@/server/stripe.server";
 import { enqueueJob } from "./jobs.server";
-import { applyTicketEvent, isTicketEvent } from "@/features/tickets/tickets.server";
+import { applyOneOff, isOneOff } from "@/features/one-off/purposes.server";
 import { POLICY } from "./plans";
 import { recordSetup } from "./setup.server";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
@@ -118,9 +118,9 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
       const stored = db.prepare("insert into billing_events (stripe_event_id, type, object_id, received_at) values (?, ?, ?, ?) on conflict do nothing")
         .run(event.id, event.type, objectId, now).changes > 0;
       if (!stored) return;
-      // A ticket's Checkout (event tickets, SYE-79): paid or expired, applied by the tickets module.
-      if (isTicketEvent(event)) {
-        if (applyTicketEvent(db, event, now)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
+      // A one-off payment's Checkout (a ticket, SYE-79, or a headshot, SYE-86): paid or expired, or its charge refunded.
+      if (isOneOff(db, event)) {
+        if (applyOneOff(db, event, now)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
         return;
       }
       // A saved card (step 5): the signed intent names the card and the setup, so it is recorded here, with no call.

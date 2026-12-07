@@ -1,17 +1,241 @@
-// The headshot payment (SYE-86, docs/superpowers/specs/2026-12-07-headshot-payment-design.md), built on event tickets
-// T2's one-off Checkout once that is on main. Each case below becomes a test with the build; until then they are listed.
-import { describe, it } from "vitest";
+// The headshot payment (SYE-86, docs/superpowers/specs/2026-12-07-headshot-payment-design.md), on the one-off payments
+// of src/features/one-off/ against the fake Stripe: paid first, written once the signed webhook says so, refunded by an admin.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startFakeStripe, stripeSignature, type FakeStripe } from "../../../e2e/fake-stripe";
+import { openDb, type DB } from "@/server/db";
+import type { Ctx } from "@/server/context.server";
+import { stripeWebhook } from "@/features/billing/webhook.server";
+import { bookHeadshot, headshotCheckout, headshotPayment } from "@/features/events/events.server";
+import { setBookingStatus } from "@/features/admin/admin.server";
+import { erasePerson } from "@/server/erase-person";
+import { runOneOffWork } from "@/features/one-off/purposes.server";
+import { HEADSHOT_CENTS, bookIfCovered, openHeadshotCheckout, refundHeadshot } from "./headshot.server";
+
+const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
+const ROSA = "00000000-0000-4000-8000-000000000001";
+const BEA = "00000000-0000-4000-8000-000000000002";
+const AT = "2026-01-01T00:00:00.000Z";
+const NOW = Date.parse("2026-12-10T17:00:00Z");
+const ASK = { preferred_date: "2026-12-20", preferred_time: "Morning", notes: "Bringing a blazer" };
+
+let db: DB;
+let fake: FakeStripe;
+let env: Record<string, string>;
+let clock: number;
+
+const as = (id: string): Ctx => ({ db, actor: { id, email: id === ROSA ? "rosa@x.test" : "bea@x.test" } } as unknown as Ctx);
+const booking = (id = ROSA) => db.prepare("select status, preferred_date, notes, payment_id, included_year from headshot_bookings where user_id = ?").get(id) as
+  { status: string; preferred_date: string; notes: string; payment_id: string | null; included_year: string | null } | undefined;
+const payments = () => db.prepare("select id, purpose, subject, context, email, name, cents, status, refund_reason from event_tickets order by rowid").all().map((r) => ({ ...r })) as
+  { id: string; purpose: string; subject: string | null; context: string | null; email: string | null; name: string | null; cents: number; status: string; refund_reason: string | null }[];
+const mail = () => db.prepare("select recipient, subject, body from outbox where kind = 'email' order by id").all() as { recipient: string; subject: string; body: string }[];
+const audit = () => (db.prepare("select kind from audit_log where kind like 'headshot.%' order by id").all() as { kind: string }[]).map((r) => r.kind);
+const sessionOf = (id: string) => (db.prepare("select checkout_session_id from event_tickets where id = ?").get(id) as { checkout_session_id: string }).checkout_session_id;
+const work = () => runOneOffWork(db, { env }, () => clock);
+const pay = (id = ROSA, f = ASK) => openHeadshotCheckout(db, id, f, env, clock);
+const lastPayment = () => payments().at(-1)!;
+const sessions = () => [...fake.objects.values()].filter((o) => o.object === "checkout.session");
+
+async function post(e: object) {
+  const body = JSON.stringify(e);
+  const res = await stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", {
+    method: "POST", body, headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), "stripe-signature": stripeSignature(fake.webhookSecret, body, Math.floor(clock / 1000)) },
+  }), env, clock);
+  expect(res.status).toBe(200);
+}
+async function deliver() {
+  for (const e of fake.events.splice(0)) await post(e);
+}
+/** Opens her page and pays it, with Stripe's events delivered. */
+async function paid(id = ROSA, f = ASK) {
+  await pay(id, f);
+  fake.complete(sessionOf(lastPayment().id));
+  await deliver();
+  return lastPayment().id;
+}
+function admin() {
+  db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`).run(AT, AT);
+  db.prepare("insert into user_roles (user_id, role) values ('adm', 'admin')").run();
+  return { db, actor: { id: "adm", email: "ada@x.test", secondFactor: true } } as unknown as Ctx;
+}
+const bookingId = (id = ROSA) => (db.prepare("select id from headshot_bookings where user_id = ?").get(id) as { id: string }).id;
+
+beforeEach(async () => {
+  clock = NOW;
+  fake = await startFakeStripe({ now: () => clock });
+  env = { PAYMENTS_ENABLED: "true", [KEY]: fake.key, [HOOK]: fake.webhookSecret, MEMBERSHIP_STRIPE_API_URL: fake.origin, APP_URL: "https://club.test" };
+  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+  db = openDb(":memory:");
+  for (const [id, email, tier, name] of [[ROSA, "rosa@x.test", "member", "Rosa Diaz"], [BEA, "bea@x.test", "business", "Bea Biz"]]) {
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, 1, ?, ?)`).run(id, name, email, AT, AT);
+    db.prepare("update profiles set status = 'approved', tier = ? where id = ?").run(tier, id);
+  }
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  await fake.stop();
+});
 
 describe("the headshot payment", () => {
-  it.todo("with payments off, a request is requested at once and nothing is asked of Stripe");
-  it.todo("with payments on, a request opens a payment-mode Checkout for PRICE.headshot in cents, the price the server's, never the browser's");
-  it.todo("writes no booking until the signed checkout.session.completed, and one booking and one email however often it is replayed");
-  it.todo("writes no booking when the session expires, and leaves an earlier paid booking as it was");
-  it.todo("gives a Business member her first session of the New York year with no Checkout (headshot.included), and charges the second");
-  it.todo("keeps a paid request's payment when she changes it, and charges again after a confirmed session has passed");
-  it.todo("refuses the admin's Confirm on an unpaid request while payments are on");
-  it.todo("refunds only for an admin with a reason, once for two clicks, declining the request, logging and emailing her");
-  it.todo("marks a failed refund refund_failed with an admin alert, and Refund tries again");
-  it.todo("declines the request when the payment is refunded in Stripe's dashboard (charge.refunded)");
-  it.todo("leaves no address or request details on her payment rows after erasure");
+  it("with payments off, a request is requested at once and nothing is asked of Stripe", async () => {
+    vi.stubEnv("PAYMENTS_ENABLED", "");
+    expect(bookHeadshot(as(ROSA), ASK).status).toBe("requested");
+    expect(headshotPayment(as(ROSA))).toEqual({ cents: null, confirming: false });
+    await expect(headshotCheckout(as(ROSA), ASK)).rejects.toMatchObject({ status: 404 });
+    expect(payments()).toEqual([]);
+    expect(sessions()).toEqual([]);
+  });
+
+  it("with payments on, a request opens a payment-mode Checkout for PRICE.headshot in cents, the price the server's, never the browser's", async () => {
+    expect(HEADSHOT_CENTS).toBe(2000);
+    expect(headshotPayment(as(ROSA)).cents).toBe(2000);
+    expect(() => bookHeadshot(as(ROSA), ASK)).toThrow(expect.objectContaining({ status: 402 }));
+    const { url } = await headshotCheckout(as(ROSA), { ...ASK, cents: 1, unit_amount: 50 });
+    const session = fake.objects.get(sessionOf(lastPayment().id))!;
+    expect(session).toMatchObject({ mode: "payment", amount_total: 2000, customer_email: "rosa@x.test", url, success_url: "https://club.test/account#headshot" });
+    expect(session.metadata).toEqual({ ticket: lastPayment().id, purpose: "headshot" });
+    expect(lastPayment()).toMatchObject({ purpose: "headshot", subject: ROSA, cents: 2000, status: "open" });
+    expect(JSON.parse(lastPayment().context!)).toEqual(ASK);
+    // Her open page is given back, with what she sends now.
+    expect(await pay(ROSA, { ...ASK, notes: "Two looks" })).toEqual({ url });
+    expect(payments()).toHaveLength(1);
+    expect(JSON.parse(lastPayment().context!).notes).toBe("Two looks");
+  });
+
+  it("writes no booking until the signed checkout.session.completed, and one booking and one email however often it is replayed", async () => {
+    await pay();
+    expect(booking()).toBeUndefined();
+    expect(headshotPayment(as(ROSA)).confirming).toBe(true);
+    fake.complete(sessionOf(lastPayment().id));
+    const events = [...fake.events];
+    await deliver();
+    for (const e of events) await post(e);
+    expect(booking()).toMatchObject({ status: "requested", preferred_date: "2026-12-20", payment_id: lastPayment().id });
+    expect(lastPayment().status).toBe("seated");
+    expect(mail().filter((m) => m.subject === "Your headshot request is in")).toHaveLength(1);
+    expect(mail()[0]!.body).toContain("$20");
+    expect(audit()).toEqual(["headshot.paid"]);
+    expect(headshotPayment(as(ROSA))).toEqual({ cents: null, confirming: false });
+  });
+
+  it("writes no booking when the session expires, and leaves an earlier paid booking as it was", async () => {
+    await pay();
+    fake.expire(sessionOf(lastPayment().id));
+    await deliver();
+    expect(booking()).toBeUndefined();
+    expect(lastPayment().status).toBe("expired");
+    const first = await paid();
+    db.prepare("update headshot_bookings set status = 'confirmed', preferred_date = '2026-12-01'").run();
+    await pay(ROSA, { ...ASK, preferred_date: "2027-01-05" });
+    fake.expire(sessionOf(lastPayment().id));
+    await deliver();
+    expect(booking()).toMatchObject({ status: "confirmed", preferred_date: "2026-12-01", payment_id: first });
+  });
+
+  it("gives a Business member her first session of the New York year with no Checkout (headshot.included), and charges the second", async () => {
+    expect(headshotPayment(as(BEA)).cents).toBeNull();
+    expect(bookHeadshot(as(BEA), ASK).status).toBe("requested");
+    expect(booking(BEA)).toMatchObject({ payment_id: null, included_year: "2026" });
+    expect(audit()).toEqual(["headshot.included"]);
+    expect(sessions()).toEqual([]);
+    // Shot and past: the next session this year is paid.
+    db.prepare("update headshot_bookings set status = 'confirmed', preferred_date = '2026-12-01' where user_id = ?").run(BEA);
+    expect(headshotPayment(as(BEA)).cents).toBe(2000);
+    expect(bookIfCovered(db, BEA, ASK, clock)).toBe(false);
+    // A new New York year brings it back (midnight there, not in UTC).
+    clock = Date.parse("2027-01-01T04:59:00Z");
+    expect(bookIfCovered(db, BEA, ASK, clock)).toBe(false);
+    clock = Date.parse("2027-01-01T05:00:00Z");
+    expect(bookIfCovered(db, BEA, ASK, clock)).toBe(true);
+    expect(booking(BEA)?.included_year).toBe("2027");
+  });
+
+  it("keeps a paid request's payment when she changes it, and charges again after a confirmed session has passed", async () => {
+    const first = await paid();
+    db.prepare("update headshot_bookings set status = 'declined'").run();
+    expect(bookHeadshot(as(ROSA), { ...ASK, preferred_date: "2026-12-22" })).toMatchObject({ status: "requested", preferred_date: "2026-12-22", payment_id: first });
+    db.prepare("update headshot_bookings set status = 'confirmed'").run();
+    expect(bookIfCovered(db, ROSA, ASK, clock)).toBe(true);
+    db.prepare("update headshot_bookings set status = 'confirmed', preferred_date = '2026-12-09'").run();
+    expect(headshotPayment(as(ROSA)).cents).toBe(2000);
+    expect(() => bookHeadshot(as(ROSA), ASK)).toThrow(expect.objectContaining({ status: 402 }));
+    const second = await paid(ROSA, { ...ASK, preferred_date: "2027-02-02" });
+    expect(second).not.toBe(first);
+    expect(booking()).toMatchObject({ status: "requested", preferred_date: "2027-02-02", payment_id: second });
+    expect(payments().map((p) => p.status)).toEqual(["seated", "seated"]);
+  });
+
+  it("refuses the admin's Confirm on an unpaid request while payments are on", async () => {
+    const a = admin();
+    await paid();
+    db.prepare("update event_tickets set status = 'refunded'").run();
+    expect(() => setBookingStatus(a, { id: bookingId(), status: "confirmed" })).toThrow(expect.objectContaining({ status: 409 }));
+    db.prepare("update event_tickets set status = 'seated'").run();
+    setBookingStatus(a, { id: bookingId(), status: "confirmed" });
+    expect(booking()?.status).toBe("confirmed");
+    // A request from before payments has no payment, and stays valid.
+    db.prepare("insert into headshot_bookings (user_id, preferred_date, preferred_time) values (?, '2026-12-28', 'Evening')").run(BEA);
+    setBookingStatus(a, { id: bookingId(BEA), status: "confirmed" });
+    expect(booking(BEA)?.status).toBe("confirmed");
+  });
+
+  it("refunds only for an admin with a reason, once for two clicks, declining the request, logging and emailing her", async () => {
+    const a = admin();
+    await paid();
+    const id = bookingId();
+    expect(() => refundHeadshot(as(ROSA), { id, reason: "x", confirm: true }, env, clock)).toThrow(expect.objectContaining({ status: 403 }));
+    expect(() => refundHeadshot(a, { id, reason: "  ", confirm: true }, env, clock)).toThrow(expect.objectContaining({ status: 400 }));
+    expect(() => refundHeadshot(a, { id, reason: "Snowed in" }, env, clock)).toThrow(expect.objectContaining({ status: 400 }));
+    refundHeadshot(a, { id, reason: "The studio is closed that week.", confirm: true }, env, clock);
+    refundHeadshot(a, { id, reason: "The studio is closed that week.", confirm: true }, env, clock);
+    expect(booking()?.status).toBe("declined");
+    expect(lastPayment()).toMatchObject({ status: "refunding", refund_reason: "admin" });
+    await work();
+    await deliver();
+    expect(lastPayment().status).toBe("refunded");
+    expect([...fake.objects.values()].filter((o) => o.object === "refund")).toHaveLength(1);
+    const sent = mail().filter((m) => m.subject === "Your headshot payment is refunded");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.body).toContain("$20 headshot payment in full: The studio is closed that week.");
+    expect(audit()).toEqual(["headshot.paid", "headshot.refund_asked", "headshot.refunded"]);
+    // A new request after it is paid again.
+    expect(headshotPayment(as(ROSA)).cents).toBe(2000);
+    expect(() => refundHeadshot(a, { id, reason: "again", confirm: true }, env, clock)).toThrow(expect.objectContaining({ status: 409 }));
+  });
+
+  it("marks a failed refund refund_failed with an admin alert, and Refund tries again", async () => {
+    const a = admin();
+    await paid();
+    refundHeadshot(a, { id: bookingId(), reason: "Studio closed", confirm: true }, env, clock);
+    fake.failNext(400, "invalid_request_error");
+    await work();
+    expect(lastPayment().status).toBe("refund_failed");
+    expect(audit()).toContain("headshot.refund_failed");
+    expect(mail().some((m) => m.recipient === "ada@x.test" && m.subject === "A headshot refund didn't go through")).toBe(true);
+    refundHeadshot(a, { id: bookingId(), reason: "Studio closed", confirm: true }, env, clock);
+    expect(lastPayment().status).toBe("refunding");
+    await work();
+    expect(lastPayment().status).toBe("refunded");
+  });
+
+  it("declines the request when the payment is refunded in Stripe's dashboard (charge.refunded)", async () => {
+    await paid();
+    const intent = (db.prepare("select payment_intent_id from event_tickets").get() as { payment_intent_id: string }).payment_intent_id;
+    const refundedAt = { id: "evt_dash", type: "charge.refunded", created: Math.floor(clock / 1000), data: { object: { id: "ch_dash", object: "charge", payment_intent: intent, amount_refunded: 2000 } } };
+    await post(refundedAt);
+    await post({ ...refundedAt, id: "evt_dash2" });
+    expect(booking()?.status).toBe("declined");
+    expect(lastPayment()).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
+    expect(mail().filter((m) => m.subject === "Your headshot payment is refunded")).toHaveLength(1);
+    expect(audit()).toEqual(["headshot.paid", "headshot.refunded"]);
+  });
+
+  it("leaves no address or request details on her payment rows after erasure", async () => {
+    await paid();
+    erasePerson(db, { userId: ROSA, email: "rosa@x.test" });
+    expect(payments()).toEqual([expect.objectContaining({ purpose: "headshot", subject: null, context: null, email: null, name: null, cents: 2000, status: "seated" })]);
+    expect(booking()).toBeUndefined();
+  });
 });

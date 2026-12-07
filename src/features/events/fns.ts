@@ -44,6 +44,18 @@ export const bookingFn = createServerFn().handler(async () => {
   return serve(m.booking);
 });
 
+export const headshotPaymentFn = createServerFn().handler(async () => {
+  const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./events.server")]);
+  return serve(m.headshotPayment);
+});
+
+export const headshotCheckoutFn = createServerFn({ method: "POST" })
+  .validator(pass<{ preferred_date: string; preferred_time: string; notes: string }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./events.server")]);
+    return serve((c) => m.headshotCheckout(c, data));
+  });
+
 export const bookHeadshotFn = createServerFn({ method: "POST" })
   .validator(pass<{ preferred_date: string; preferred_time: string; notes: string }>)
   .handler(async ({ data }) => {

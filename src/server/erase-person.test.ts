@@ -8,6 +8,7 @@ import { erasePerson } from "./erase-person";
 import { runOutbox } from "./outbox";
 
 let starMonths = 0;
+let headshots = 0;
 /** Tables erasePerson empties of her: each is seeded with a row of hers below, and none is left after. */
 const ERASED = [
   "user", "account", "session", "verification", "twoFactor", "user_roles", "profiles", "calendar_feeds",
@@ -131,6 +132,8 @@ function seed(id: string, email: string, legacy: string): Marks {
   // Tickets (SYE-79): one bought signed in, one bought as a visitor with her address; both stay as amounts, naming no one.
   run(`insert into event_tickets (id, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at) values (?, 'ev', ?, ?, ?, 'member', 3000, 'seated', 0, 0)`, `ticket-a-${id}`, id, email, `Ticket holder ${id}`);
   run(`insert into event_tickets (id, event_uid, email, name, kind, cents, status, created_at, expires_at) values (?, 'ev2', ?, ?, 'guest', 4500, 'seated', 0, 0)`, `ticket-b-${id}`, email, `Ticket holder ${id}`);
+  // A headshot payment (SYE-86): her request's details sit in `context`, here with her address in the notes.
+  run(`insert into event_tickets (id, purpose, subject, context, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at) values (?, 'headshot', ?, json_object('preferred_date', '2026-12-01', 'preferred_time', 'Morning', 'notes', ?), ?, ?, ?, ?, 'member', 2000, 'seated', 0, 0)`, `headshot-payment-${headshots}`, id, `Call ${email}`, `headshot:headshot-payment-${headshots++}`, id, email, `Headshot sitter ${id}`);
   marks.add(`Ticket holder ${id}`);
   const article = mark(one(`insert into articles (id, author_id, slug, title, body) values (?, ?, ?, 'Hers', 'Words') returning id`, `article-${id}`, id, `hers-${id}`));
   run(`insert into feed_posts (id, author_id, kind, body, article_id) values (?, ?, 'update', 'Hers', ?)`, `apost-${id}`, id, article);

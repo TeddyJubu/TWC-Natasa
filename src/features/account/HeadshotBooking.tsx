@@ -1,8 +1,10 @@
 import * as React from "react";
 import { cn, SelectControl } from "@/index";
 import { useQuery } from "@tanstack/react-query";
-import { bookingQuery } from "@/features/events/queries";
-import { useBookHeadshot } from "@/features/events/mutations";
+import { bookingQuery, headshotPaymentQuery } from "@/features/events/queries";
+import { useBookHeadshot, useHeadshotCheckout } from "@/features/events/mutations";
+import { formatCents } from "@/features/cal/types";
+import { POLICY } from "@/features/billing/plans";
 import { localDateISO } from "@/features/events/format";
 import { fieldClass, primaryButton, ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
@@ -33,8 +35,16 @@ export function HeadshotBooking({ userId, approved, applied, declined }: { userI
 }
 
 function Booking({ userId }: { userId: string }) {
-  const bookingState = useQuery(bookingQuery(userId));
+  const terms = useQuery(headshotPaymentQuery(userId));
+  // A payment being confirmed (back from Stripe's page): both are read again until the webhook has written her request.
+  const confirming = terms.data?.confirming ?? false;
+  const bookingState = useQuery({ ...bookingQuery(userId), refetchInterval: confirming ? 3000 : false });
+  useQuery({ ...headshotPaymentQuery(userId), refetchInterval: confirming ? 3000 : false });
+  const cents = terms.data?.cents ?? null;
   const book = useBookHeadshot(userId);
+  const checkout = useHeadshotCheckout();
+  const sending = book.isPending || checkout.isPending || checkout.isSuccess;
+  const failed = book.isError ? book.error : checkout.isError ? checkout.error : null;
   const [changing, setChanging] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   const [focus, setFocus] = React.useState<string | null>(null);
@@ -51,6 +61,7 @@ function Booking({ userId }: { userId: string }) {
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!request.preferred_date) return open(DATE_ID);
+    if (cents !== null) return checkout.mutate(request, { onSuccess: ({ url }) => window.location.assign(url) });
     book.mutate(request, { onSuccess: () => { setChanging(false); setEditing(false); } });
   }
 
@@ -68,6 +79,7 @@ function Booking({ userId }: { userId: string }) {
           type="button" className={cn("air-link mt-2.5", ring)}
           onClick={() => {
             book.reset();
+            checkout.reset();
             setRequest({ preferred_date: booking.preferred_date, preferred_time: booking.preferred_time, notes: booking.notes ?? "" });
             setChanging(true);
             open(DATE_ID);
@@ -82,6 +94,7 @@ function Booking({ userId }: { userId: string }) {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
+      {confirming && <p role="status" className="text-sm text-ink">Your payment is being confirmed. Your request appears here in a moment.</p>}
       <dl className="air-form">
       <Field
         label="Preferred date" htmlFor={editing ? DATE_ID : undefined} icon="calendar" empty={!editing && !request.preferred_date}
@@ -108,9 +121,16 @@ function Booking({ userId }: { userId: string }) {
       </Field>
       </dl>
       <div className="flex flex-wrap items-center justify-end gap-4">
-        {book.isError && <p role="alert" className="mr-auto text-sm text-danger">{errorMessage(book.error)}</p>}
-        <button type="submit" disabled={book.isPending} className={primaryButton}>{book.isPending ? "Sending…" : <>Request my session <Icon name="arrow-right" /></>}</button>
+        {failed && <p role="alert" className="mr-auto text-sm text-danger">{errorMessage(failed)}</p>}
+        <button type="submit" disabled={sending || confirming} className={primaryButton}>
+          {sending ? "Sending…" : cents !== null ? <>Pay {formatCents(cents)} and request <Icon name="arrow-right" /></> : <>Request my session <Icon name="arrow-right" /></>}
+        </button>
       </div>
+      {cents !== null && (
+        <p className="text-sm text-app-muted">
+          You pay on Stripe’s page, and your request reaches us once it’s paid. Changing the date later keeps your payment. To withdraw it, write to {POLICY.cancelAddress}.
+        </p>
+      )}
     </form>
   );
 }
