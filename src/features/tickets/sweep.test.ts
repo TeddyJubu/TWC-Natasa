@@ -9,10 +9,10 @@ const DAY = 24 * 60 * 60_000;
 let db: DB;
 let n = 0;
 
-function ticket(event: string, status: string, createdDaysAgo: number) {
+function ticket(event: string, status: string, createdDaysAgo: number, expiresAt = 0) {
   const id = `ticket-${String(++n).padStart(10, "0")}`;
-  db.prepare("insert into event_tickets (id, event_uid, email, name, kind, cents, status, created_at, expires_at, payment_intent_id) values (?, ?, ?, 'Vera V', 'guest', 3000, ?, ?, 0, ?)")
-    .run(id, event, `v${n}@x.test`, status, NOW - createdDaysAgo * DAY, status === "open" || status === "expired" ? null : `pi_${n}`);
+  db.prepare("insert into event_tickets (id, event_uid, email, name, kind, cents, status, created_at, expires_at, payment_intent_id) values (?, ?, ?, 'Vera V', 'guest', 3000, ?, ?, ?, ?)")
+    .run(id, event, `v${n}@x.test`, status, NOW - createdDaysAgo * DAY, expiresAt, status === "open" || status === "expired" ? null : `pi_${n}`);
   return id;
 }
 const details = () => (db.prepare("select event_uid, status, email is not null as email, name is not null as name, cents, payment_intent_id is not null as intent from event_tickets order by id").all())
@@ -26,7 +26,8 @@ beforeEach(() => {
 
 describe("the 30-day sweep", () => {
   it("clears who bought a settled ticket once its event ended over 30 days ago, and keeps what the accounts need", async () => {
-    for (const status of ["seated", "refunded", "refund_failed", "expired", "paid", "refunding", "open"]) ticket("old", status, 60);
+    for (const status of ["seated", "refunded", "refund_failed", "expired", "paid", "refunding"]) ticket("old", status, 60);
+    ticket("old", "open", 60, NOW + 10 * 60_000);
     ticket("recent", "seated", 60);
     ticket("new", "seated", 10);
     const ended = vi.fn(async (uids: string[], cutoff: number) => {
@@ -48,6 +49,15 @@ describe("the 30-day sweep", () => {
     ]);
     expect(swept()).toEqual([{ actor_id: null, detail: JSON.stringify({ tickets: 4, events: 1 }) }]);
     expect(JSON.stringify(swept())).not.toMatch(/@|Vera/);
+  });
+
+  it("expires an abandoned page whose expiry Stripe never delivered (payments off), and clears it, keeping its Stripe ids", async () => {
+    ticket("old", "open", 60, NOW - 59 * DAY);
+    db.prepare("update event_tickets set checkout_session_id = 'cs_1'").run();
+    ticket("old", "open", 60, NOW + 10 * 60_000);
+    expect(await sweepTicketDetails(db, NOW, async (uids) => uids)).toBe(1);
+    expect(db.prepare("select status, email is null as gone, checkout_session_id from event_tickets order by id").all().map((r) => ({ ...r })))
+      .toEqual([{ status: "expired", gone: 1, checkout_session_id: "cs_1" }, { status: "open", gone: 0, checkout_session_id: null }]);
   });
 
   it("asks Cal nothing and logs nothing when there is nothing to clear, and leaves an event Cal can't answer for", async () => {

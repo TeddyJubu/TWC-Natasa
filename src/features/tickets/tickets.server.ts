@@ -88,6 +88,10 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
     const held = db.prepare("select id, status, checkout_url, user_id, kind from event_tickets where event_uid = ? and email = ? and status in ('open', 'paid', 'seated')")
       .get(event.uid, email) as Pick<Row, "id" | "status" | "checkout_url" | "user_id" | "kind"> | undefined;
     if (held && held.status !== "open") throw refused("You already have a ticket to this event.", 409, "TICKET_EXISTS");
+    // A signed-in buyer's ticket whose address the 30-day sweep has cleared (an event moved after it) is still hers.
+    if (actor && db.prepare("select 1 from event_tickets where event_uid = ? and user_id = ? and status in ('paid', 'seated')").get(event.uid, actor.id)) {
+      throw refused("You already have a ticket to this event.", 409, "TICKET_EXISTS");
+    }
     // Her open page is given back only to her: the same account (or none) at the same price, never to whoever types the address.
     if (held && (held.user_id !== (actor?.id ?? null) || held.kind !== price.kind)) {
       throw refused("A payment page for this address is already open. Please try again in half an hour.", 409, "IN_CHECKOUT");
