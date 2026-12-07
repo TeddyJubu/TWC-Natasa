@@ -358,7 +358,9 @@
 .air-entry:focus-visible { outline-offset: 4px; }
 .air-entry-h { display: flex; align-items: center; gap: 12px; }
 .air-entry-name { font: 400 22px/1 var(--font-serif); letter-spacing: -0.01em; }
-a.air-entry-name { border-radius: 2px; text-underline-offset: 3px; }
+a.air-entry-name { position: relative; border-radius: 2px; text-underline-offset: 3px; }
+/* Her name on /feed and the weekly question: a 44px tap target, as .twc-hit draws it, on its own line (SYE-95) */
+a.air-entry-name::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)) 0; }
 a.air-entry-name:hover { text-decoration: underline; }
 .air-entry-meta { margin-top: 4px; font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.04em; text-transform: uppercase; color: var(--bl-air-muted); }
 .air-entry-b { padding-top: 12px; font-size: 15px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }

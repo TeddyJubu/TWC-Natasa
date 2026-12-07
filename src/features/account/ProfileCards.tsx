@@ -207,7 +207,7 @@ export function MembershipCard({ profile, applied }: { profile: Profile; applied
             <dt className="air-lbl">Billing</dt>
             <dd className="flex flex-wrap gap-x-4 gap-y-1">
               {billing.payLink && <a className="twc-link" href={billing.payLink}>Finish your payment details</a>}
-              <Link to="/account/billing" className="twc-link">Payments and membership</Link>
+              <Link to="/account/billing" className="twc-link twc-hit">Payments and membership</Link>
             </dd>
           </div>
         )}

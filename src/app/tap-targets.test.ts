@@ -90,3 +90,28 @@ describe("the event editor's way back (SYE-80)", () => {
     }
   });
 });
+
+describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
+  const src = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
+  it("a standalone text link's hit area grows to 44px above and below its line, on /feed's names too", () => {
+    expect(value("twc.css", ".twc-hit", "position", false)).toBe("relative");
+    expect(value("twc.css", ".twc-hit::after", "inset", false)).toBe("min(0px, calc(50% - 22px)) 0");
+    expect(value("twc-app.css", "a.air-entry-name", "position", false)).toBe("relative");
+    expect(value("twc-app.css", "a.air-entry-name::after", "inset", false)).toBe("min(0px, calc(50% - 22px)) 0");
+  });
+  it.each([
+    ["features/cal/events-ui.tsx", /className="twc-link twc-hit min-w-0 break-words"/], // the event's map link (69×20)
+    ["features/account/AccountSettings.tsx", /"air-link twc-hit"[^>]*>Need to change it\? Contact us/], // 185×20
+    ["features/account/ProfileCards.tsx", /"twc-link twc-hit">Payments and membership/], // 181×21
+    ["routes/_authenticated/account_.billing.tsx", /"twc-link twc-hit self-start">Back to your account/], // 139×22
+  ])("%s carries .twc-hit", (file, pattern) => {
+    expect(src(file)).toMatch(pattern);
+  });
+  it("the Lexicon editor's Show on my card and its choices are 44px tall on phones, Clear and Add 44px wide", () => {
+    const lexicon = src("features/account/LexiconSection.tsx");
+    expect(lexicon).toMatch(/<label className="[^"]*\bmax-sm:min-h-11\b[^"]*">\s*<input type="checkbox"/);
+    expect(lexicon).toMatch(/<label key=\{c\} className="[^"]*\bmax-sm:min-h-11\b/);
+    expect(lexicon).toMatch(/"air-link min-w-11 justify-center", ring\)\} onClick=\{\(\) => onChange\(undefined\)\}>Clear</);
+    expect(src("app/layout/app-ui.tsx")).toMatch(/onClick=\{add\.onClick\} className=\{cn\(className, "min-w-11 /);
+  });
+});
