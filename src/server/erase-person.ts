@@ -3,7 +3,7 @@
 // Her account row goes inside it; with the account go her profile, roles, sessions, sign-in methods, second factor,
 // RSVPs, headshot bookings, calendar link, member links, reviews, Spotlight answers, newsfeed posts, loves and replies
 // (`on delete cascade`). Notes and logged actions on her applications go with the applications, and so do the cards
-// saved on them (`billing_setups`). Her Stripe customer, subscriptions and billing jobs stay as rows that name no one
+// saved on them (`billing_setups`). Her Stripe customer, subscriptions, billing jobs and tickets stay as rows that name no one
 // (`on delete set null`): only Stripe's ids, so a cancellation still finds her subscription. Her upload folders
 // are files, removed after the commit (`eraseUploads`).
 //
@@ -60,6 +60,9 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     mine("delete from applications where user_id = :id or lower(trim(email)) = :address");
     mine("delete from legacy_members where user_id = :id or lower(trim(email)) = :address");
     mine("delete from event_waitlist where user_id = :id or lower(trim(email)) = :address");
+    // Tickets sold online (SYE-79) stay for the accounts as amounts and Stripe's ids, naming no one. Paying for one
+    // isn't refunded by this (the tickets design's decision 8); her Cal seat goes with the rest (eraseFromCal).
+    mine("update event_tickets set email = null, name = null, user_id = null where user_id = :id or lower(trim(email)) = :address");
     mine("delete from guest_rsvp_links where lower(trim(email)) = :address");
     mine("delete from inbox_messages where lower(trim(email)) = :address");
     // A form's lookup email is its first email question. A response with none is hers when an answer is her address; one
