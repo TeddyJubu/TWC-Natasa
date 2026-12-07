@@ -272,7 +272,7 @@ describe("the headshot payment", () => {
   });
 
   it("keeps her request while a dashboard refund is pending, and leaves it to the admins when that refund fails", async () => {
-    admin();
+    const a = admin();
     await paid();
     fake.refundsPending(true);
     const made = await dashboardRefund(2000);
@@ -287,6 +287,10 @@ describe("the headshot payment", () => {
     expect(mail().some((m) => m.subject === "Your headshot payment is refunded")).toBe(false);
     expect(mail().some((m) => m.subject === "A headshot refund didn't go through")).toBe(true);
     expect(audit()).toEqual(["headshot.paid", "headshot.refund_queued", "headshot.refund_failed"]);
+    // The money is still the club's: her payment covers a change, and an admin may confirm it or refund it.
+    expect(bookIfCovered(db, ROSA, { ...ASK, notes: "A grey blazer" }, clock)).toBe(true);
+    setBookingStatus(a, { id: bookingId(), status: "confirmed" });
+    expect(booking()?.status).toBe("confirmed");
   });
 
   it("applies a dashboard refund that arrived before its Checkout's completion", async () => {

@@ -43,7 +43,12 @@ export function headshotFields(input: unknown): HeadshotFields {
 }
 
 const bookingOf = (db: DB, userId: string) => db.prepare("select * from headshot_bookings where user_id = ?").get(userId) as BookingRow | undefined;
-const paymentStatus = (db: DB, id: string) => (db.prepare("select status from event_tickets where id = ?").get(id) as { status: string } | undefined)?.status;
+/**
+ * A payment that stands: fulfilled, or one Stripe's dashboard tried to refund and Stripe failed, whose money is still the
+ * club's (its request was never declined; the admins were told). A refund of ours that failed was declined when it was asked.
+ */
+const STANDING = "(status = 'seated' or (status = 'refund_failed' and refund_reason = 'dashboard'))";
+const paymentStands = (db: DB, id: string) => db.prepare(`select 1 from event_tickets where id = ? and ${STANDING}`).get(id) !== undefined;
 
 /**
  * Whether her current booking already covers a change: a session paid (and not refunded), included, or asked for
@@ -54,7 +59,7 @@ function covered(db: DB, b: BookingRow | undefined, now: number): boolean {
   if (!b) return false;
   if (b.status === "confirmed" && b.preferred_date < nyDay(now)) return false;
   if (b.payment_id === null && b.status === "declined") return false;
-  return b.payment_id === null || paymentStatus(db, b.payment_id) === "seated";
+  return b.payment_id === null || paymentStands(db, b.payment_id);
 }
 
 /**
@@ -66,7 +71,7 @@ function includedLeft(db: DB, userId: string, b: BookingRow | undefined, now: nu
   const allowed = LIMITS.headshotRefreshesPerYear[benefitsOf(tier)];
   if (allowed <= 0) return false;
   const year = nyDay(now).slice(0, 4);
-  const paid = (db.prepare("select paid_at from event_tickets where purpose = 'headshot' and subject = ? and status = 'seated' and paid_at is not null").all(userId) as { paid_at: number }[])
+  const paid = (db.prepare(`select paid_at from event_tickets where purpose = 'headshot' and subject = ? and ${STANDING} and paid_at is not null`).all(userId) as { paid_at: number }[])
     .filter((r) => nyDay(r.paid_at).slice(0, 4) === year).length;
   const included = b?.included_year === year && !(b.payment_id === null && b.status === "declined");
   return paid + (included ? 1 : 0) < allowed;
@@ -248,7 +253,7 @@ export const headshotPurpose: Purpose = { paid, unmatched, refunded, refundFaile
 export function confirmable(db: DB, bookingId: string, env: Env = process.env): boolean {
   if (!paymentsEnabled(env)) return true;
   const b = db.prepare("select payment_id from headshot_bookings where id = ?").get(bookingId) as { payment_id: string | null } | undefined;
-  return !b?.payment_id || paymentStatus(db, b.payment_id) === "seated";
+  return !b?.payment_id || paymentStands(db, b.payment_id);
 }
 
 /**
