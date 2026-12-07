@@ -42,3 +42,4 @@ file deploy/apex-coming-soon/favicon.png /opt/nbwc/site/favicon.png
 file deploy/apex-coming-soon/apple-touch-icon.png /opt/nbwc/site/apple-touch-icon.png
 caddy deploy/caddy/new.thewomenscollective.club.caddy /opt/nbwc/Caddyfile
 caddy deploy/caddy/cal.thewomenscollective.club.caddy /opt/nbwc/Caddyfile
+caddy deploy/caddy/thewomenscollective.club.caddy /opt/nbwc/Caddyfile

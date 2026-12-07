@@ -85,6 +85,16 @@ describe("the site blocks as the server has them (README \"Drift check\" compare
     });
   }
 
+  it("thewomenscollective.club: the apex's whole block as the server has it, coming-soon only", () => {
+    const text = read("thewomenscollective.club.caddy");
+    expect(text.startsWith("thewomenscollective.club {\n")).toBe(true);
+    expect(text.endsWith("\n}\n")).toBe(true);
+    expect(text.split("\n").filter((line) => line === "}")).toHaveLength(1);
+    const apex = block("thewomenscollective.club");
+    expect(apex).toEqual(expect.arrayContaining(["\troot * /srv", "\tfile_server", "\tredir @elsewhere / 302"]));
+    expect(apex.filter((line) => /^\s*(reverse_proxy|php_fastcgi|import)\b/.test(line)), "static files only").toEqual([]);
+  });
+
   it("lets the app's own body limits apply: the app block's max_size is at least the largest, and not far over it", () => {
     // Caddy reads a size as go-humanize does: kB/MB are powers of 1000, KiB/MiB powers of 1024.
     const UNITS: Record<string, number> = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, KIB: 1024, MIB: 1024 ** 2, GIB: 1024 ** 3 };
