@@ -1,0 +1,180 @@
+// Server-only: the Guestbook (Nataša's spec §3, §5.5, §11). A member leaves a short plain-text note on another member's
+// profile; nobody but the two of them sees it until the profile's owner approves it, and she can decline it or remove
+// it later. The writer can delete her own; an admin can remove any (audit_log, `guestbook.remove`). Only approved
+// members and admins read anything, only listed members' Guestbooks are read, and her Guestbook tab's visibility
+// (the Lexicon's values and canSee(), "everyone" read as "members" until the switch) applies to every read.
+import type { Ctx } from "@/server/context.server";
+import { tx, type DB } from "@/server/db";
+import { AccessError, isAdmin, isMember, requireAdmin, requireSession, type SignedIn } from "@/server/guard";
+import { HttpError, rateLimit } from "@/server/request";
+import { bad, isObject } from "@/server/validate";
+import { logAudit } from "@/server/audit-log";
+import { catalogueFromSlug, memberSlug } from "@/features/members/map";
+import { conOf } from "@/features/directory/people";
+import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
+import { VISIBILITIES, type Tier, type Visibility } from "@/features/lexicon/prompts";
+import { NOTE_MAX, type GuestbookDecision, type GuestbookNote, type GuestbookView, type OwnGuestbook } from "./types";
+
+type Owner = { id: string; neighborhood: string | null; tier: Tier; guestbook_visibility: Visibility };
+type NoteRow = { id: number; body: string; created_at: string; status: string; writer_id: string; full_name: string | null; catalogue_number: number | null; listed: number };
+
+/** Guestbook is for every paid tier (Captain's ruling 4): never on the guest tier. */
+const PAID = (tier: Tier) => tier !== "guest";
+
+/** 10 notes per writer per 10 minutes. */
+const writes = rateLimit(10, 10 * 60 * 1000);
+
+/** The reader, when she may read members at all (an approved member or an admin); null otherwise. */
+function readerOf(db: DB, actor: Ctx["actor"]): Reader | null {
+  if (!actor) return null;
+  const admin = isAdmin(db, actor);
+  if (!admin && !isMember(db, actor.id)) return null;
+  const row = db.prepare("select neighborhood from profiles where id = ?").get(actor.id) as { neighborhood: string | null } | undefined;
+  return { id: actor.id, admin, con: row?.neighborhood ? conOf(row.neighborhood) : undefined };
+}
+
+/** The profile behind a slug: a listed member, or the reader herself (her own page). */
+function ownerBySlug(db: DB, reader: Reader, slug: unknown): Owner | undefined {
+  const n = typeof slug === "string" ? catalogueFromSlug(slug) : null;
+  if (n === null) return undefined;
+  return db.prepare(`select id, neighborhood, tier, guestbook_visibility from profiles where catalogue_number = ? and status = 'approved' and (directory_visible = 1 or id = ?)`)
+    .get(n, reader.id) as Owner | undefined;
+}
+
+const readable = (reader: Reader, owner: Owner) =>
+  PAID(owner.tier) && canSee(reader, { id: owner.id, con: owner.neighborhood ? conOf(owner.neighborhood) : undefined }, owner.guestbook_visibility);
+
+const NOTES = `select n.id, n.body, n.created_at, n.status, n.writer_id, p.full_name, p.catalogue_number,
+  (p.status = 'approved' and p.directory_visible = 1 and p.catalogue_number is not null) as listed
+  from guestbook_notes n left join profiles p on p.id = n.writer_id`;
+
+function note(r: NoteRow): GuestbookNote {
+  const name = (r.full_name ?? "").trim() || "A member";
+  const slug = r.listed ? memberSlug({ name, catalogueNumber: r.catalogue_number ?? undefined }) : undefined;
+  return { id: r.id, body: r.body, at: r.created_at, writer: { name, ...(slug && { slug }) } };
+}
+
+/**
+ * A profile's Guestbook tab, or null when the reader may not see it (not a member or admin, not a listed member's
+ * page, a guest-tier profile, or the tab's visibility). Shown: approved notes whose writer is still an approved member.
+ */
+export function guestbook({ db, actor }: Ctx, slug: unknown): GuestbookView | null {
+  const reader = readerOf(db, actor);
+  if (!reader) return null;
+  const owner = ownerBySlug(db, reader, slug);
+  if (!owner || !readable(reader, owner)) return null;
+  const notes = (db.prepare(`${NOTES} where n.owner_id = ? and n.status = 'approved' and p.status = 'approved' order by n.created_at desc, n.id desc`)
+    .all(owner.id) as NoteRow[]).map(note);
+  const own = owner.id === reader.id;
+  const mineRow = own ? undefined : db.prepare("select id, body, status from guestbook_notes where owner_id = ? and writer_id = ?")
+    .get(owner.id, reader.id) as { id: number; body: string; status: string } | undefined;
+  const writer = !own && isMember(db, reader.id) && PAID((db.prepare("select tier from profiles where id = ?").get(reader.id) as { tier: Tier }).tier);
+  return {
+    notes,
+    ...(mineRow && { mine: { id: mineRow.id, body: mineRow.body, shown: mineRow.status === "approved" } }),
+    canWrite: writer && !mineRow,
+    canRemove: reader.admin,
+    own,
+  };
+}
+
+/** The owner of a Guestbook: an approved member, her own only; anyone else is refused. */
+function ownerOf(db: DB, actor: Ctx["actor"]): { me: SignedIn; tier: Tier; visibility: Visibility } {
+  const me = requireSession(actor);
+  if (!isMember(db, me.id)) throw new AccessError("Members only.");
+  const row = db.prepare("select tier, guestbook_visibility from profiles where id = ?").get(me.id) as { tier: Tier; guestbook_visibility: Visibility } | undefined;
+  if (!row) throw new AccessError("We couldn’t find your profile.", 404);
+  return { me, tier: row.tier, visibility: row.guestbook_visibility };
+}
+
+/** Her own Guestbook: who may read it, and every note left for her, by state. An approved member's own only; on the guest tier it is closed and lists nothing. */
+export function ownGuestbook({ db, actor }: Ctx): OwnGuestbook {
+  const { me, tier, visibility } = ownerOf(db, actor);
+  if (!PAID(tier)) return { visibility, open: false, pending: [], approved: [], declined: [] };
+  const all = db.prepare(`${NOTES} where n.owner_id = ? order by n.created_at desc, n.id desc`).all(me.id) as NoteRow[];
+  const by = (status: string) => all.filter((r) => r.status === status).map(note);
+  return { visibility, open: true, pending: by("pending"), approved: by("approved"), declined: by("declined") };
+}
+
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+/** Plain text: no control or bidi-override characters, at most three line breaks, trimmed, at most NOTE_MAX. */
+function noteText(v: unknown): string {
+  if (typeof v !== "string" || CONTROL.test(v)) throw bad("note");
+  const t = v.replace(/\r\n?|[\u2028\u2029]/g, "\n").trim();
+  if (!t) throw new AccessError("Please write a note first.", 400);
+  if ((t.match(/\n/g) ?? []).length > 3) throw new AccessError("Please keep your note to a few lines.", 400);
+  if ([...t].length > NOTE_MAX) throw new AccessError(`Please keep your note to ${NOTE_MAX} characters.`, 400);
+  return t;
+}
+
+/** A member (approved, on a paid tier) leaves a note on another listed member's profile whose Guestbook she may read. */
+export function writeGuestbookNote({ db, actor }: Ctx, input: unknown): GuestbookView {
+  const me = requireSession(actor);
+  if (!isMember(db, me.id)) throw new AccessError("Members only.");
+  if (!isObject(input) || Object.keys(input).some((k) => k !== "slug" && k !== "body")) throw bad("note");
+  const reader = readerOf(db, actor)!;
+  const owner = ownerBySlug(db, reader, input.slug);
+  if (!owner || !readable(reader, owner)) throw new AccessError("We couldn’t find that member.", 404);
+  if (owner.id === me.id) throw new AccessError("You can’t leave a note on your own page.", 400);
+  const mine = db.prepare("select tier from profiles where id = ?").get(me.id) as { tier: Tier };
+  if (!PAID(mine.tier)) throw new AccessError("Guestbook notes come with a paid membership.");
+  const body = noteText(input.body);
+  if (!writes(me.id)) throw new HttpError("You’ve left a lot of notes just now. Please try again later.", 429);
+  if (db.prepare("select 1 from guestbook_notes where owner_id = ? and writer_id = ?").get(owner.id, me.id)) {
+    throw new AccessError("You’ve already left her a note. Delete it to write a new one.", 409);
+  }
+  db.prepare("insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, ?)").run(owner.id, me.id, body);
+  return guestbook({ db, actor }, input.slug)!;
+}
+
+const noteId = (input: unknown): number => {
+  const id = isObject(input) ? input.id : undefined;
+  if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) throw bad("note");
+  return id;
+};
+
+/** The writer deletes her own note, whatever its state. */
+export function deleteOwnGuestbookNote({ db, actor }: Ctx, input: unknown): { ok: true } {
+  const me = requireSession(actor);
+  const id = noteId(input);
+  const done = db.prepare("delete from guestbook_notes where id = ? and writer_id = ?").run(id, me.id);
+  if (!done.changes) throw new AccessError("We couldn’t find that note.", 404);
+  return { ok: true };
+}
+
+/** The profile's owner approves or declines a note left for her; declining an approved one removes it from her page. */
+export function decideGuestbookNote({ db, actor }: Ctx, input: unknown): OwnGuestbook {
+  const { me, tier } = ownerOf(db, actor);
+  if (!PAID(tier)) throw new AccessError("The Guestbook comes with a paid membership.");
+  const id = noteId(input);
+  const decision = isObject(input) ? input.decision : undefined;
+  if (decision !== "approve" && decision !== "decline") throw bad("decision");
+  const status = (decision as GuestbookDecision) === "approve" ? "approved" : "declined";
+  const done = db.prepare("update guestbook_notes set status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ? and owner_id = ?").run(status, id, me.id);
+  if (!done.changes) throw new AccessError("We couldn’t find that note.", 404);
+  return ownGuestbook({ db, actor });
+}
+
+/** Who may read her Guestbook tab. */
+export function setGuestbookVisibility({ db, actor }: Ctx, input: unknown): OwnGuestbook {
+  const { me } = ownerOf(db, actor);
+  const v = isObject(input) ? input.visibility : undefined;
+  if (!(VISIBILITIES as readonly unknown[]).includes(v)) throw bad("visibility");
+  const done = db.prepare("update profiles set guestbook_visibility = ? where id = ?").run(v as Visibility, me.id);
+  if (!done.changes) throw new AccessError("We couldn’t find your profile.", 404);
+  return ownGuestbook({ db, actor });
+}
+
+/** Admins only: removes any note, with one audit_log row (ids only) in the same transaction. */
+export function adminRemoveGuestbookNote({ db, actor }: Ctx, input: unknown): { ok: true } {
+  const admin: SignedIn = requireAdmin(db, actor);
+  const id = noteId(input);
+  return tx(db, () => {
+    const row = db.prepare("select owner_id, writer_id, status from guestbook_notes where id = ?").get(id) as { owner_id: string; writer_id: string; status: string } | undefined;
+    if (!row) throw new AccessError("We couldn’t find that note.", 404);
+    db.prepare("delete from guestbook_notes where id = ?").run(id);
+    logAudit(db, { actor: admin.id, kind: "guestbook.remove", subject: { type: "guestbook_note", id: String(id) }, detail: { owner: row.owner_id, writer: row.writer_id, status: row.status } });
+    return { ok: true as const };
+  });
+}

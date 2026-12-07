@@ -74,7 +74,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
 
   for (const plan of PLAN_KEYS) {
     const { cents, period } = PLANS[plan];
-    objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", lookup_key: plan, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period } });
+    objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", lookup_key: plan, metadata: { plan }, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period } });
   }
   objects.set(FIRST_YEAR_COUPON, { id: FIRST_YEAR_COUPON, object: "coupon", amount_off: FIRST_YEAR_COUPON_CENTS, duration: "once" });
 

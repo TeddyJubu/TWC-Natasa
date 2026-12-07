@@ -47,19 +47,21 @@ describe("the route tree", () => {
         if (!checked(spelling, method)) unchecked.add(route.id);
       }
     }
-    // The whole exemption list: Better Auth checks origins itself, and the Eve service is no browser. A third name
-    // here is a decision, not an oversight; a route on this list must be exempt in every spelling, never in one.
-    expect([...unchecked].sort()).toEqual(["/api/auth/$", "/api/eve-tools"]);
+    // The whole exemption list: Better Auth checks origins itself, the Eve service is no browser, and Stripe's webhook
+    // is signed (the Captain's decision, 2026-12-07, membership payments). A new name here is a decision, not an
+    // oversight; a route on this list must be exempt in every spelling, never in one.
+    expect([...unchecked].sort()).toEqual(["/api/auth/$", "/api/eve-tools", "/api/stripe/webhook"]);
     for (const { route, method, path } of writing) {
       if (unchecked.has(route.id)) for (const spelling of spellings(path)) expect(checked(spelling, method), spelling).toBe(false);
     }
   });
 
-  it("exempts only those two routes, not their neighbours", () => {
-    for (const path of ["/api/authx", "/api/auth-callback", "/api/eve-tools/extra", "/api/eve-toolsx", "/api/eve-proposals", "/api/eve/v1/session", "/x/api/auth/sign-in"]) {
+  it("exempts only those three routes, not their neighbours", () => {
+    for (const path of ["/api/authx", "/api/auth-callback", "/api/eve-tools/extra", "/api/eve-toolsx", "/api/eve-proposals", "/api/eve/v1/session", "/x/api/auth/sign-in",
+      "/api/stripe", "/api/stripe/webhooks", "/api/stripe/webhook/extra", "/api/stripe-webhook", "/x/api/stripe/webhook"]) {
       expect(checked(path, "POST"), path).toBe(true);
     }
-    for (const path of ["/api/auth", "/api/auth/", "/api/auth/sign-in/email", "/API/Auth/sign-up/email", "/api/eve-tools", "/api/eve-tools/"]) {
+    for (const path of ["/api/auth", "/api/auth/", "/api/auth/sign-in/email", "/API/Auth/sign-up/email", "/api/eve-tools", "/api/eve-tools/", "/api/stripe/webhook", "/API/Stripe/Webhook/"]) {
       expect(checked(path, "POST"), path).toBe(false);
     }
   });

@@ -1,4 +1,4 @@
-// Server-only: the Monday email for the weekly Lexicon question (Nataša's spec §11, PLAN.md phase 2; migration 0046).
+// Server-only: the Monday email for the weekly Lexicon question (Nataša's spec §11, PLAN.md phase 2; migration 0048).
 // Off unless the server setting WEEKLY_EMAIL is "on" (weeklyEmailOn). While it is on, the sweep (startWeeklyEmail, from
 // src/server.ts, hourly) queues one outbox mail per week, from 09:00 on Monday in New York until that day ends, to each
 // approved member with a confirmed address who has not answered this week's question, has not switched the email off

@@ -1,0 +1,104 @@
+// Server-only: "Introduce me" (Nataša's Lexicon spec §5.6, §11; task SYE-59). From another member's profile, a member
+// introduces her to a third member: one email, the same words to each of the two (each addressed to her alone, so
+// neither address reaches the other), through the outbox, and one referral row for the Connector badge to count.
+// Only approved members (and admins) introduce, only listed members are introduced, and each introducer has a daily
+// limit, counted in the database.
+import type { Ctx } from "@/server/context.server";
+import { tx } from "@/server/db";
+import { AccessError, requireMember } from "@/server/guard";
+import { appUrl } from "@/server/email";
+import { enqueueEmail } from "@/server/outbox";
+import { firstName, oneLine } from "@/server/notify";
+import { bad, isObject } from "@/server/validate";
+import { memberSlug } from "@/features/members/map";
+
+export const NOTE_MAX = 280;
+/** The outbox's limit on a subject (migration 0035). */
+const SUBJECT_MAX = 300;
+/** Introductions one member may send in a day. */
+export const PER_DAY = 5;
+/** Days before the same two members can be introduced again, by anyone. */
+export const PAIR_DAYS = 30;
+
+const DAY_MS = 86_400_000;
+type Member = { id: string; full_name: string; catalogue_number: number; email: string };
+
+const listed = (c: Ctx, n: number) => c.db.prepare(
+  `select p.id, p.full_name, p.catalogue_number, u.email from profiles p join "user" u on u.id = p.id
+   where p.catalogue_number = ? and p.status = 'approved' and p.directory_visible = 1`,
+).get(n) as Member | undefined;
+
+const number = (v: unknown, what: string) => {
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 1) throw bad(what);
+  return v;
+};
+
+const clip = (s: string, max: number) => [...s].length <= max ? s : `${[...s].slice(0, max - 1).join("")}…`;
+
+/** The email both get: names, the introducer's line, both profile links; never an address. */
+export function introductionEmail(by: string, a: Member, b: Member, note: string) {
+  const [na, nb] = [firstName(a.full_name), firstName(b.full_name)];
+  const link = (m: Member) => `${appUrl()}/members/${memberSlug({ name: m.full_name, catalogueNumber: m.catalogue_number })}`;
+  const who = oneLine(by) || "A member";
+  return {
+    subject: clip(oneLine(`${who} would like you to meet: ${oneLine(a.full_name)} and ${oneLine(b.full_name)}`), SUBJECT_MAX),
+    text: [
+      `Hi ${na} and ${nb},`,
+      `${who}, a member of The Women's Collective, thinks you two should meet.`,
+      ...(note ? [`“${note}”`] : []),
+      `${oneLine(a.full_name)}: ${link(a)}\n${oneLine(b.full_name)}: ${link(b)}`,
+      "We haven't shared your email addresses with each other. Say hi on each other's profile, or find each other at the next gathering.",
+      "The Women's Collective\n",
+    ].join("\n\n"),
+  };
+}
+
+/**
+ * Introduces member `a` (the profile she is on) to member `b`, both by catalogue number, with an optional line.
+ * Refused: a caller who is not an approved member or admin, a member who is not listed, herself, the same member twice,
+ * more than PER_DAY in a day, and two members introduced to each other within PAIR_DAYS.
+ */
+export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: true } {
+  const me = requireMember(c.db, c.actor);
+  if (!isObject(input)) throw bad("introduction");
+  const [na, nb] = [number(input.a, "member"), number(input.b, "member")];
+  const raw = input.note ?? "";
+  if (typeof raw !== "string") throw bad("note");
+  const note = oneLine(raw);
+  if ([...note].length > NOTE_MAX) throw new AccessError(`Please keep your note to ${NOTE_MAX} characters.`, 400);
+  if (na === nb) throw new AccessError("Pick two different members to introduce.", 400);
+  const [a, b] = [listed(c, na), listed(c, nb)];
+  if (!a || !b) throw new AccessError("We couldn’t find that member in the directory.", 404);
+  if (a.id === me.id || b.id === me.id) throw new AccessError("You can’t introduce yourself. Say hi on her profile instead.", 400);
+  const by = (c.db.prepare("select full_name from profiles where id = ?").get(me.id) as { full_name: string } | undefined)?.full_name ?? "";
+  tx(c.db, () => {
+    const since = new Date(now - DAY_MS).toISOString();
+    const today = (c.db.prepare("select count(*) as n from referrals where introducer_id = ? and created_at > ?").get(me.id, since) as { n: number }).n;
+    if (today >= PER_DAY) throw new AccessError(`You can introduce ${PER_DAY} pairs a day. Try again tomorrow.`, 409, "RATE_LIMITED");
+    const pairSince = new Date(now - PAIR_DAYS * DAY_MS).toISOString();
+    const pair = c.db.prepare(
+      `select 1 from referrals where created_at > ? and ((member_a_id = ? and member_b_id = ?) or (member_a_id = ? and member_b_id = ?))`,
+    ).get(pairSince, a.id, b.id, b.id, a.id);
+    if (pair) throw new AccessError("They were introduced to each other recently.", 409);
+    const row = c.db.prepare("insert into referrals (introducer_id, member_a_id, member_b_id, created_at) values (?, ?, ?, ?) returning id")
+      .get(me.id, a.id, b.id, new Date(now).toISOString()) as { id: number };
+    const mail = introductionEmail(by, a, b, note);
+    for (const to of [a, b]) enqueueEmail(c.db, { to: to.email, ...mail, topic: `introduction:${row.id}` }, now);
+  });
+  return { sent: true };
+}
+
+/** The listed members she can introduce member `a` to: neither herself nor `a`, by name. */
+export function introductionChoices(c: Ctx, input: unknown): { catalogueNumber: number; name: string; business: string }[] {
+  const me = requireMember(c.db, c.actor);
+  const a = number(isObject(input) ? input.a : undefined, "member");
+  return (c.db.prepare(
+    `select catalogue_number, full_name, business from profiles
+     where status = 'approved' and directory_visible = 1 and id <> ? and catalogue_number <> ? order by full_name, catalogue_number`,
+  ).all(me.id, a) as { catalogue_number: number; full_name: string; business: string }[])
+    .map((r) => ({ catalogueNumber: r.catalogue_number, name: r.full_name, business: r.business }));
+}
+
+/** Referrals she has logged (introductions she made), for the Connector badge. */
+export const referralCount = (c: Ctx, memberId: string) =>
+  (c.db.prepare("select count(*) as n from referrals where introducer_id = ?").get(memberId) as { n: number }).n;

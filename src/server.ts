@@ -5,6 +5,7 @@ import { authSecret, checkProductionEnv } from "@/server/secret";
 import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 import { startOutbox } from "@/server/outbox";
+import { startBillingJobs } from "@/features/billing/jobs.server";
 import { startUnverifiedPurge } from "@/server/purge-unverified";
 import { startWaitlistPurge } from "@/features/cal/cal.server";
 import { startWeeklyEmail } from "@/features/weekly/weekly-email.server";
@@ -22,11 +23,13 @@ checkProductionEnv();
 checkDemoBeforeLaunch(getDb());
 // The one outbox worker of this process (audit section 4.4): what is due goes out, a restart's unfinished send is taken back.
 startOutbox(getDb());
+// Membership payments' calls to Stripe, queued by decisions and webhooks; only while PAYMENTS_ENABLED.
+startBillingJobs(getDb());
 // Accounts never confirmed are removed after 30 days, at start and daily (audit A-09, question 36).
 startUnverifiedPurge(getDb());
 // Waitlists go 30 days after their event (audit A-22, task E-18, question 36).
 startWaitlistPurge(getDb());
-// The weekly question's Monday email, only while WEEKLY_EMAIL is "on" (migration 0046): the sweep looks hourly.
+// The weekly question's Monday email, only while WEEKLY_EMAIL is "on" (migration 0048): the sweep looks hourly.
 startWeeklyEmail(getDb());
 
 export default createServerEntry({ fetch: (request) => handler.fetch(request) });

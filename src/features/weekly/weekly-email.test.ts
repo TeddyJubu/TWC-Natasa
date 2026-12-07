@@ -1,4 +1,4 @@
-// The weekly question's Monday email (migration 0046) on a real database: off unless WEEKLY_EMAIL is "on", sent only
+// The weekly question's Monday email (migration 0048) on a real database: off unless WEEKLY_EMAIL is "on", sent only
 // on Monday from 09:00 in New York, once a week, to approved members with a confirmed address who haven't answered,
 // haven't switched it off and haven't said no to collective email.
 import { mkdtempSync } from "node:fs";

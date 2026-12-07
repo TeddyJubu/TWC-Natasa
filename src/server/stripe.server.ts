@@ -4,6 +4,8 @@
 // caller's idempotency key as Stripe's `Idempotency-Key`, so a retry never charges twice. A failure is a fixed code,
 // never Stripe's text, and is logged as one line of the status and that code: no key, id or amount reaches a log.
 // Nothing here runs unless PAYMENTS_ENABLED (`paymentsEnabled`) is on.
+import { createHmac, timingSafeEqual } from "node:crypto";
+
 type Env = Record<string, string | undefined>;
 
 export const STRIPE_API = "https://api.stripe.com";
@@ -108,6 +110,26 @@ export async function stripeRequest<T>(method: "GET" | "POST" | "DELETE", path: 
   return { ok: true, data: data as T };
 }
 
+/** How far a webhook's signed time may be from ours, in seconds: Stripe's own default. */
+export const SIGNATURE_TOLERANCE_S = 300;
+
+/**
+ * Stripe's webhook signature (`Stripe-Signature: t=<seconds>,v1=<hex>[,v1=…]`): an HMAC-SHA256 of `<t>.<raw body>` under
+ * the endpoint's secret, compared in constant time with each `v1`, and refused outside the tolerance, so an old event
+ * replayed is refused too. Checked on the raw bytes, before anything parses them.
+ */
+export function verifySignature(raw: Uint8Array, header: string | null, secret: string, now = Date.now(), tolerance = SIGNATURE_TOLERANCE_S): boolean {
+  if (!header || !secret) return false;
+  const parts = header.split(",").map((part) => {
+    const at = part.indexOf("=");
+    return [part.slice(0, at).trim(), part.slice(at + 1).trim()] as const;
+  });
+  const t = parts.find(([name]) => name === "t")?.[1] ?? "";
+  if (!/^\d{1,12}$/.test(t) || Math.abs(Math.floor(now / 1000) - Number(t)) > tolerance) return false;
+  const expected = createHmac("sha256", secret).update(`${t}.`).update(raw).digest();
+  return parts.some(([name, value]) => name === "v1" && /^[0-9a-f]{64}$/.test(value) && timingSafeEqual(Buffer.from(value, "hex"), expected));
+}
+
 /** Stripe's seconds, as the app's milliseconds. */
 export const fromStripeTime = (seconds: number | null | undefined) => (typeof seconds === "number" ? seconds * 1000 : null);
 const toStripeTime = (ms: number) => Math.floor(ms / 1000);
@@ -121,7 +143,7 @@ export type StripeInvoice = {
 export type StripeSubscription = {
   id: string; customer: string; status: "trialing" | "active" | "past_due" | "paused" | "incomplete" | "incomplete_expired" | "canceled" | "unpaid";
   current_period_start: number; current_period_end: number; trial_end: number | null; cancel_at: number | null; canceled_at: number | null;
-  items: { data: { price: { id: string; lookup_key: string | null } }[] };
+  items: { data: { price: { id: string; lookup_key: string | null; metadata?: Record<string, string> } }[] };
   latest_invoice: string | StripeInvoice | null; metadata: Record<string, string>;
 };
 export type StripeList<T> = { data: T[]; has_more: boolean };
