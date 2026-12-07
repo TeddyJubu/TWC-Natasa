@@ -14,7 +14,7 @@ const ERASED = [
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
-  "subscriptions", "billing_jobs", "weekly_answers", "guestbook_notes",
+  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "guestbook_notes",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -98,6 +98,11 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'P', ?, 1, ?, ?)`, pen, `${pen}@x.test`, AT, AT);
   run(`insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, 'Lovely to meet you')`, id, pen);
   run(`insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, 'Thank you for the intro')`, pen, id);
+  for (const friend of [`friend-1-${id}`, `friend-2-${id}`]) {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'F', ?, 1, ?, ?)`, friend, `${friend}@friends.test`, AT, AT);
+  }
+  run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, id, `friend-1-${id}`, `friend-2-${id}`);
+  run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, `friend-1-${id}`, id, `friend-2-${id}`);
   // Billing (membership payments): her account and application leave these rows; what stays is Stripe's ids alone.
   const customer = one<{ id: number }>(`insert into billing_customers (application_id, user_id, stripe_customer_id, created_at) values (?, ?, ?, 0) returning id`, applied, id, `cus_${id}`).id;
   run(`insert into billing_setups (application_id, billing_customer_id, plan, created_at) values (?, ?, 'member_yearly', 0)`, applied, customer);
@@ -207,6 +212,26 @@ describe("erasePerson", () => {
     erasePerson(db, { userId: ROSA, email: "rosa@x.test" });
     expect(db.prepare("select topic from outbox order by topic").all().map((r) => ({ ...r })))
       .toEqual([{ topic: `decline:member:${LENA}` }, { topic: `welcome:${lenas}` }]);
+  });
+
+  it("drops the introduction mail of every introduction she is in, and no other (SYE-59)", () => {
+    const people = [ROSA, LENA, "mia-id", "zoe-id"];
+    for (const id of people) {
+      run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, `${id}@x.test`, AT, AT);
+    }
+    const intro = (by: string, a: string, b: string) => {
+      const r = one<{ id: number }>(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?) returning id`, by, a, b).id;
+      for (const to of [a, b]) {
+        run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 0, 0, 0)`, `${to}@x.test`, `introduction:${r}`);
+      }
+      return r;
+    };
+    intro(ROSA, LENA, "mia-id");
+    intro("mia-id", ROSA, "zoe-id");
+    const kept = intro(LENA, "mia-id", "zoe-id");
+    erasePerson(db, { userId: ROSA, email: `${ROSA}@x.test` });
+    expect(db.prepare("select topic from outbox order by recipient").all().map((r) => ({ ...r })))
+      .toEqual([{ topic: `introduction:${kept}` }, { topic: `introduction:${kept}` }]);
   });
 
   it("leaves another respondent's form answer that mentions her address", () => {

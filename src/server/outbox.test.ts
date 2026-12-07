@@ -189,6 +189,16 @@ describe("the worker", () => {
     expect(row(db, event)!.status).toBe("sent");
   });
 
+  it("introductions to an address never use up her day's cap for other mail, and are capped themselves (SYE-59)", async () => {
+    const db = openDb(":memory:");
+    const caps = { ...CAPS, perRecipientDay: 2 };
+    const intros = [1, 2, 3].map((n) => enqueueEmail(db, { ...mail("ana@x.test"), topic: `introduction:${n}` }, T0));
+    const event = enqueueEmail(db, { ...mail("ana@x.test", "Moved"), topic: "event:e1" }, T0);
+    await run(db, provider().send, T0, caps);
+    expect(intros.map((id) => row(db, id)!.status)).toEqual(["sent", "sent", "capped"]);
+    expect(row(db, event)!.status).toBe("sent");
+  });
+
   it("two runs at once never send one row twice", async () => {
     const db = openDb(":memory:");
     const ids = ["a", "b", "c"].map((n) => enqueueEmail(db, mail(`${n}@x.test`), T0));
