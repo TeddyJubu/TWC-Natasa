@@ -149,12 +149,14 @@ describe("/neighborhoods/:slug", () => {
 
   it("puts her ambassador first, on the bigger card, and each card leads to her page", () => {
     withLoaderData(SlugRoute, { hood: astoria });
-    renderWithQueries(<SlugPage />, [member, [DIR, [card("Rosa Diaz", "Astoria"), card("Ada Lead", "Astoria", undefined, { ambassador: true })]], [["events"], []]]);
+    const rosa = card("Rosa Diaz", "Astoria");
+    const ada = card("Ada Lead", "Astoria", undefined, { ambassador: true });
+    renderWithQueries(<SlugPage />, [member, [DIR, [rosa, ada]], [["events"], []]]);
     const cards = within(screen.getByRole("list", { name: "Members in Astoria" })).getAllByRole("article");
     expect(cards.map((c) => c.getAttribute("aria-label"))).toEqual(["Ada Lead", "Rosa Diaz"]);
     expect(cards[0]!.classList.contains("lex-card--lead")).toBe(true);
     expect(cards[1]!.classList.contains("lex-card--lead")).toBe(false);
-    expect(within(cards[1]!).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toMatch(/^\/members\/rosa-diaz-\d+$/);
+    [ada, rosa].forEach((c, i) => expect(within(cards[i]!).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe(`/members/${c.slug}`));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

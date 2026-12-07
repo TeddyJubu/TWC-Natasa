@@ -1,4 +1,5 @@
-// The constellation a neighborhood or an application belongs to, for the admin panels' filters.
+// Shared constellation lookups: a neighborhood's or an application's constellation, for the neighborhood pages, the
+// Lexicon's visibility rules, ambassadors and the admin panels' filters.
 import { AREAS, areaOfPlace } from "@/features/applications/schema";
 import { conOfHood, type ConId } from "./constellations";
 

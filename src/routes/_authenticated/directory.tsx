@@ -61,7 +61,7 @@ function DirectoryPage() {
   const count = (name: string) => inCon.filter((p) => p.neighborhood === name).length;
   const hoods = [...new Set(inCon.map((p) => p.neighborhood).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const shown = inCon.filter((p) => (hood === "All" || p.neighborhood === hood)
-    && matchesSearch(query, [p.name, p.role, p.business, p.neighborhood, p.constellation && conName(p.constellation), p.currently, p.back.lookingFor]));
+    && matchesSearch(query, [p.name, p.role, p.business, p.neighborhood, p.constellation && conName(p.constellation), p.currently, p.back.lookingFor, p.back.promotion, ...p.back.answers.map((a) => a.text)]));
   const pages = Math.max(1, Math.ceil(shown.length / SHEET_SIZE));
   const sheet = shown.slice(page * SHEET_SIZE, page * SHEET_SIZE + SHEET_SIZE);
   const open = all.find((p) => p.key === openKey) ?? null;
@@ -133,13 +133,13 @@ function DirectoryPage() {
                   {sheet.length === 0 ? (
                     <EmptySlot>
                       <p className="air-empty-title">{all.length === 0 ? "No one is listed yet." : "No members match yet."}</p>
-                      <p>{all.length === 0 ? "Members choose whether they appear here. Check back soon." : "Try another name, specialty or neighborhood."}</p>
+                      <p>{all.length === 0 ? "Members choose whether they appear here. Check back soon." : "Try another name, business or neighborhood."}</p>
                       {all.length > 0 && (
                         <button type="button" onClick={() => filter(() => { setCon("all"); setHood("All"); setQuery(""); })} className={cn(secondaryButton, "mt-3")}>Show everyone</button>
                       )}
                     </EmptySlot>
                   ) : (
-                    <CardDeck label={`Members, page ${page + 1}`}>
+                    <CardDeck key={page} label={`Members, page ${page + 1}`}>
                       {sheet.map((p) => <LexiconCard key={p.key} card={p} />)}
                     </CardDeck>
                   )}

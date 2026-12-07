@@ -37,7 +37,7 @@ describe("LexiconCard front", () => {
     expect(front.querySelector(".lex-tab")!.textContent).toBe("Western QueensStar #12");
     expect(within(front).getByRole("heading", { level: 3 }).textContent).toBe(lexMember.name);
     expect(within(front).getByText("Ceramic artist · Soft Earth Studio")).toBeTruthy();
-    expect(front.querySelector(".lex-pill")!.textContent).toBe("Long Island City");
+    expect(front.querySelector(".lex-pill")!.textContent).toBe("Astoria");
     expect(front.querySelector(".lex-currently")!.textContent).toBe("Currently: glazing 40 mugs for the spring market");
     expect(within(front).getByRole("list", { name: "Badges" }).textContent).toBe("Founding");
     expect(front.querySelector(".lex-polaroid img")!.getAttribute("alt")).toBe(lexMember.imageAlt);
@@ -96,7 +96,7 @@ describe("LexiconCard back and turning over", () => {
     expect(within(back).getByRole("link", { name: /Say hi/ }).getAttribute("href")).toBe("/contact");
   });
 
-  it("starts on the front with the back inert; Enter on the turn button shows the back, inerts the front and moves focus", () => {
+  it("starts on the front with the back inert; activating the turn button (click or the browser's Enter) shows the back, inerts the front and moves focus", () => {
     const card = cardOf(lexMember);
     const { front, back } = faces(card);
     expect(back.hasAttribute("inert")).toBe(true);
@@ -126,6 +126,26 @@ describe("LexiconCard back and turning over", () => {
     act(() => { vi.advanceTimersByTime(500); });
     expect(card.hasAttribute("data-flipped")).toBe(false);
     vi.unstubAllGlobals();
+  });
+
+  it("a hover that turns the card while one of its controls has keyboard focus takes the focus across", () => {
+    vi.useFakeTimers();
+    const card = cardOf(lexMember);
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
+    const { front, back } = faces(card);
+    within(front).getByRole("button", { name: "Read Amara’s lexicon" }).focus();
+    fireEvent.pointerEnter(card, { pointerType: "mouse" });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(document.activeElement).toBe(within(back).getByRole("button", { name: "Turn Amara’s card back" }));
+    fireEvent.pointerLeave(card, { pointerType: "mouse" });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(document.activeElement).toBe(within(front).getByRole("button", { name: "Read Amara’s lexicon" }));
+    vi.unstubAllGlobals();
+  });
+
+  it("shows her uploaded business logo beside her work line", () => {
+    const card = cardOf({ ...lexBusiness, logo: "/media/avatars/logo.webp" });
+    expect(within(faces(card).front).getByAltText("Common Ground Architecture logo").getAttribute("src")).toBe("/media/avatars/logo.webp");
   });
 
   it("Visitor view: front only; the back invites her to join and names no answer", () => {
@@ -178,7 +198,7 @@ describe("LexiconProfile", () => {
   it("You both reads as one sentence, only when the payload has it", () => {
     expect(youBothLine([{ prompt: "grew_up", text: "grew up in Serbia" }, { prompt: "spot", text: "go to Café Grumpy" }])).toBe("You both grew up in Serbia and go to Café Grumpy");
     page();
-    expect(screen.getByText("You both grew up in Serbia, recharge at Pilates and go to Café Grumpy.")).toBeTruthy();
+    expect(screen.getByText("You both grew up in Serbia and go to Café Grumpy.")).toBeTruthy();
     cleanup();
     page(lexEmptyProfile);
     expect(screen.getByText("Find out what you share.")).toBeTruthy();

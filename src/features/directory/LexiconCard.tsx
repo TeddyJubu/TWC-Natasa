@@ -102,7 +102,12 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
   const hover = (to: boolean) => (e: React.PointerEvent) => {
     if (e.pointerType !== "mouse" || !window.matchMedia?.(hoverQuery).matches) return;
     window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(() => setFlipped(to), to ? 140 : 60);
+    hoverTimer.current = window.setTimeout(() => {
+      // Keyboard focus on the face being left goes across with the turn instead of being dropped by inert.
+      const leaving = (to ? frontTurn : backTurn).current?.closest(".lex-face");
+      if (leaving?.contains(document.activeElement)) turn(to);
+      else setFlipped(to);
+    }, to ? 140 : 60);
   };
 
   return (
@@ -121,7 +126,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           <Stickers items={stickers} />
           <Polaroid card={card} sizes={lead ? "300px" : "240px"} />
           <H className="lex-name">{card.name}</H>
-          {work && <p className="lex-work">{work}</p>}
+          {(work || card.logo) && <p className="lex-work"><BusinessLogo card={card} />{work}</p>}
           {(card.neighborhood || card.starFull) && (
             <p className="lex-meta">
               {card.neighborhood && <span className="lex-pill">{card.neighborhood}</span>}
@@ -189,6 +194,12 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
       </div>
     </article>
   );
+}
+
+/** Her uploaded business logo, small beside her work line, when she has one. */
+export function BusinessLogo({ card }: { card: Pick<Card, "logo" | "business" | "name"> }) {
+  if (!card.logo) return null;
+  return <img className="lex-logo" src={card.logo} alt={`${card.business || card.name} logo`} loading="lazy" decoding="async" />;
 }
 
 /** The empty seat (§2): a dashed card that asks for her constellation's ambassador. */

@@ -567,13 +567,14 @@ export type MemberPlan = { eventId: string; status: "GOING" | "MAYBE" | null; wa
  * her account's email, and her waitlist places in one read. Only her own rows leave the server; an event she hasn't
  * answered (or can't make) is left out.
  */
-async function plansOf(db: DB, email: string): Promise<MemberPlan[]> {
+// The account card shows her next 20; the profile's "This month" passes no cap, so a 21st event she is going to still shows.
+async function plansOf(db: DB, email: string, cap = 20): Promise<MemberPlan[]> {
   const acc = account();
   // ponytail: one read per event that has any answer, cached a minute.
   const upcoming = await upcomingFor(db, acc, new Date().toISOString(), forMembers);
   // An answer given here before the event moved its RSVPs says nothing now.
   const outside = outsideRsvps(db);
-  const events = upcoming.filter((e) => !outside.has(e.uid)).slice(0, 20);
+  const events = upcoming.filter((e) => !outside.has(e.uid)).slice(0, cap);
   const waiting = new Set(
     (db.prepare("select event_uid from event_waitlist where email = ?").all(email.trim().toLowerCase()) as { event_uid: string }[]).map((r) => r.event_uid),
   );
@@ -604,7 +605,7 @@ export async function memberRsvps({ db, actor }: Ctx): Promise<string[]> {
  * already decided the reader may see that tab (`profileMonth`); only the cards' facts leave here, never a guest list.
  */
 export async function goingSoon(db: DB, email: string, now = Date.now()): Promise<GatheringRow[]> {
-  const going = new Set((await plansOf(db, email)).filter((p) => p.status === "GOING").map((p) => p.eventId));
+  const going = new Set((await plansOf(db, email, Infinity)).filter((p) => p.status === "GOING").map((p) => p.eventId));
   if (going.size === 0) return [];
   const until = now + FEED_DAYS * 86_400_000;
   const events = await upcomingFor(db, account(), new Date(now).toISOString(), forMembers);

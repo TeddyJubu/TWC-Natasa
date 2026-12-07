@@ -312,7 +312,9 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
       expect(contrast(sb.ink, blend(sb[field]!, sb.paper, 0.55))).toBeGreaterThanOrEqual(AA);
     }
     // A text-less ::after bar is the one fill with no words on it.
-    for (const rule of (lex.match(/[^{}]+\{[^}]*background: var\(--con\)[^}]*\}/g) ?? []).filter((r) => !r.includes("::after"))) {
+    const fills = lex.match(/[^{}]+\{[^}]*background: (?:var\(--con\)|color-mix\(in srgb, var\(--con\)[^)]*\))[^}]*\}/g) ?? [];
+    expect(fills.some((r) => r.includes(".lex-mat"))).toBe(true);
+    for (const rule of fills.filter((r) => !r.includes("::after"))) {
       expect(rule, rule).toMatch(/color: var\(--color-sb-ink\)/);
     }
     expect(lex).toMatch(/\.lex-tab \{[^}]*background: var\(--con\); color: var\(--color-sb-ink\);/);

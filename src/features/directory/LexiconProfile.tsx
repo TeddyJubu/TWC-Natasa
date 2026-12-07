@@ -9,7 +9,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { safeHref } from "@/index";
 import { conName } from "./constellations";
-import { FullStar, Polaroid, Stickers } from "./LexiconCard";
+import { BusinessLogo, FullStar, Polaroid, Stickers } from "./LexiconCard";
 import { meTooLine, SAY_HI_HREF, stickersOf, youBothLine } from "./lexicon-text";
 import { ProfileStar } from "./ProfileStar";
 import type { AnswerView, LexiconCard, LexiconProfile as Profile, MonthEvent, ProfileTab, PromptId, TabId } from "./lexicon-shape";
@@ -48,7 +48,7 @@ function Answer({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo
     <div className={long || v.kind === "list" ? "lex-wide" : undefined}>
       <dt>{a.label}</dt>
       {v.kind === "list" ? (
-        <dd><ul>{v.items.map((item) => <li key={item}>{item}</li>)}</ul></dd>
+        <dd><ul>{v.items.map((item, i) => <li key={`${i}-${item}`}>{item}</li>)}</ul></dd>
       ) : (
         <dd className={long ? "lex-long" : undefined}>{a.text}</dd>
       )}
@@ -144,7 +144,7 @@ export function LexiconProfile({ profile, month, loadMeToo }: LexiconProfileProp
         <div className="lex-cover-txt">
           {eyebrow && <p className="lex-eyebrow">{eyebrow}</p>}
           <h1 id={nameId} className="lex-title">{card.name}</h1>
-          {work && <p className="lex-work">{work}</p>}
+          {(work || card.logo) && <p className="lex-work"><BusinessLogo card={card} />{work}</p>}
           {(card.neighborhood || card.starFull) && (
             <p className="lex-meta">{card.neighborhood && <span className="lex-pill">{card.neighborhood}</span>}{card.starFull && <FullStar />}</p>
           )}

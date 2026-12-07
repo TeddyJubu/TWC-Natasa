@@ -13,5 +13,7 @@ export async function profileMonth({ db, actor }: Ctx, slug: string, now = Date.
   const owner = db.prepare(`select p.id, u.email from profiles p join "user" u on u.id = p.id where p.catalogue_number = ?`).get(n) as { id: string; email: string } | undefined;
   if (!owner || !tabVisibleTo(db, actor, owner.id, "month")) return null;
   const events = await goingSoon(db, owner.email, now);
+  // She may have hidden the tab while Cal answered: asked again before anything leaves.
+  if (!tabVisibleTo(db, actor, owner.id, "month")) return null;
   return events.map((e) => ({ id: e.id, slug: e.slug, title: e.title, starts_at: e.starts_at, location: e.location, neighborhood: e.neighborhood }));
 }
