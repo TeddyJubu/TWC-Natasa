@@ -7,6 +7,7 @@
 @import "./app/twc-public.css";
 @import "./app/twc-forms.css";
 @import "./app/twc-app.css";
+@import "./app/twc-lexicon.css";
 @import "./features/eve/eve-dock.css";
 /* Eve's chat components have their own Tailwind pass (features/eve/eve.css), loaded with the chat. */
 @source not "./features/eve/genui";
@@ -37,9 +38,13 @@
 @font-face { font-family: "IBM Plex Mono"; src: url("./assets/fonts/airmail/ibm-plex-mono-latin-ext-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: "IBM Plex Mono"; src: url("./assets/fonts/airmail/ibm-plex-mono-latin-ext-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: "IBM Plex Mono"; src: url("./assets/fonts/airmail/ibm-plex-mono-latin-ext-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+/* Caveat, the Lexicon's handwriting (owner's ruling via the Captain, 2026-12-07): lexicon answers and the "Currently" line only. SIL OFL. */
+@font-face { font-family: "Caveat"; src: url("./assets/fonts/caveat/caveat-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Caveat"; src: url("./assets/fonts/caveat/caveat-latin-ext-400-normal.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @theme {
   --font-plex: "IBM Plex Mono", ui-monospace, monospace;
   --font-serif: "Instrument Serif", Georgia, serif;
+  --font-hand: "Caveat", "Bradley Hand", cursive;
   /* Roles */
   --color-sb-ink: #151414;
   --color-sb-ground: #f1f4f8; /* the Programme ground: the page behind every section (canvas --paper) */
@@ -50,6 +55,7 @@
   --color-sb-danger: #93313a; /* wine */
   /* Accents */
   --color-sb-tomato: #ea5a2c;
+  --color-sb-gold: #e3b341; /* the Lexicon's Business ribbon and a full star */
   --color-sb-sky: #4fa6de;
   --color-sb-blush: #f6cad5;
   --color-sb-butter: #faf3bf;

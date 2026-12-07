@@ -120,17 +120,23 @@ export function recordSetup(db: DB, intent: Intent, savedAt = Date.now(), now = 
 }
 
 /**
- * Before an application is removed (its setups go with it): a customer whose current card was on it gets back its
- * newest other saved card, so the applications that stay keep the card she chose last for them.
+ * Before an application is removed (its setups go with it): when it held a current card, the newest other saved card
+ * comes back, on that customer or, for her account, on any of her customers, and her account takes its customer; so
+ * the applications that stay keep the card she chose last for them.
  */
-export function releaseSetups(db: DB, applicationId: string): void {
-  const customers = db.prepare(`select distinct billing_customer_id as id from billing_setups
+export function releaseSetups(db: DB, applicationId: string, now = Date.now()): void {
+  const held = db.prepare(`select distinct billing_customer_id as id from billing_setups
     where application_id = ? and saved_at is not null and superseded_at is null`).all(applicationId) as { id: number }[];
+  const owner = (db.prepare("select user_id from applications where id = ?").get(applicationId) as { user_id: string | null } | undefined)?.user_id ?? null;
   db.prepare("delete from billing_setups where application_id = ?").run(applicationId);
-  for (const { id } of customers) {
-    db.prepare(`update billing_setups set superseded_at = null where id = (select id from billing_setups
-      where billing_customer_id = ? and saved_at is not null order by saved_at desc, id desc limit 1)`).run(id);
-  }
+  if (!held.length) return;
+  const restore = (where: string, ...args: (string | number)[]) => db.prepare(`update billing_setups set superseded_at = null where id = (select s.id
+    from billing_setups s join billing_customers c on c.id = s.billing_customer_id where s.saved_at is not null and (${where})
+    order by s.saved_at desc, s.id desc limit 1)`).run(...args);
+  if (owner) {
+    restore("c.user_id = ? or s.application_id in (select id from applications where user_id = ?)", owner, owner);
+    claimBilling(db, owner, now);
+  } else for (const { id } of held) restore("s.billing_customer_id = ?", id);
 }
 
 /** What the return page may say about a Checkout session: saved once the webhook has recorded it. */

@@ -173,7 +173,7 @@ describe("/feed", () => {
 
   describe("the weekly question", () => {
     const question = {
-      week: "2026-12-07", question: "Coffee or tea?", tab: "fun", choices: ["Coffee", "Tea"], mine: null, revision: "r1", listed: true,
+      week: "2026-12-07", question: "Coffee or tea?", tab: "fun", choices: ["Coffee", "Tea"], mine: null, revision: "r1", listed: true, canAnswer: true,
       answers: [{ slug: "yuna-park-12", name: "Yuna Park", neighborhood: "Astoria", answer: "Tea", answeredAt: "2026-12-08T10:00:00.000Z", removable: false }],
     };
     const withQuestion = (q: unknown = question) => [...seed().filter(([k]) => k[0] !== "weekly"), [["weekly", "question"], q]] as [unknown[], unknown][];
@@ -197,6 +197,19 @@ describe("/feed", () => {
       fireEvent.click(within(item()).getByRole("button", { name: "Coffee" }));
       await waitFor(() => expect(within(item()).getByRole("button", { name: "Coffee" }).getAttribute("aria-pressed")).toBe("false"));
       expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: null, revision: "r1" }]);
+    });
+    it("on the guest tier: the locked line instead of an answer, and only her own answer to take back", () => {
+      renderWithQueries(<Page />, withQuestion({ ...question, canAnswer: false }));
+      expect(within(item()).getByText("This week’s question comes with Member. Become a Member.")).toBeTruthy();
+      expect(within(item()).queryByRole("button", { name: "Coffee" })).toBeNull();
+      cleanup();
+      renderWithQueries(<Page />, withQuestion({ ...question, canAnswer: false, mine: "Coffee" }));
+      expect((within(item()).getByRole("button", { name: "Coffee" }) as HTMLButtonElement).disabled).toBe(false);
+      expect((within(item()).getByRole("button", { name: "Tea" }) as HTMLButtonElement).disabled).toBe(true);
+      cleanup();
+      renderWithQueries(<Page />, withQuestion({ ...question, choices: [], canAnswer: false, mine: "Matcha" }));
+      expect(within(item()).queryByRole("button", { name: "Change" })).toBeNull();
+      expect(within(item()).getByRole("button", { name: "Take it back" })).toBeTruthy();
     });
     it("takes a short line when the question has no choices", async () => {
       renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
