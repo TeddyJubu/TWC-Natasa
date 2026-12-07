@@ -18,6 +18,15 @@ import { CardDeck, EmptySeatCard, LexiconCard } from "@/features/directory/Lexic
 import { LexiconProfile } from "@/features/directory/LexiconProfile";
 import { lexAmbassador, lexBusiness, lexEmptyProfile, lexMember, lexMonth, lexNoPhoto, lexOwnProfile, lexProfile, lexUptown, lexVisitor } from "@/showcase/lexicon-fixtures";
 import type { PromptId } from "@/features/directory/lexicon-shape";
+import { YoureIn } from "@/features/account/YoureIn";
+import { ArticlesTab } from "@/features/articles/ArticlesTab";
+import { EventAccessFacts } from "@/features/cal/events-ui";
+import { GuestbookTab } from "@/features/guestbook/GuestbookTab";
+import { IntroduceButton } from "@/features/introductions/IntroduceButton";
+import { MarketTab } from "@/features/market/MarketTab";
+import { ConfirmHost } from "@/app/layout/ConfirmHost";
+import { Seeded } from "@/showcase/Seeded";
+import { accessKinds, featureSeeds, welcomeProfile } from "@/showcase/feature-fixtures";
 
 export const Route = createFileRoute("/components")({
   beforeLoad: () => previewOnly(),
@@ -102,8 +111,34 @@ const sections: { name: string; render: () => React.ReactNode }[] = [
     <div className="relative h-44 w-40 bg-white shadow-[0_1px_3px_rgb(21_20_20/0.18)]"><BadgeStickers badges={["ambassador", "star_of_the_month"]} max={1} className="absolute top-2.5 -right-2" /></div>
     <BadgeStickers badges={["founding", "ambassador", "star_of_the_month"]} className="items-start" />
   </Specimen> },
+  { name: "Introduce me", render: () => <Member label="IntroduceButton · opens the dialog with the members she may be introduced to"><IntroduceButton member={{ name: "Ines Moreau", catalogueNumber: 31 }} /></Member> },
+  { name: "Guestbook tab", render: () => <>{([["reader", "a member who may write"], ["pending", "her own note, waiting for Ines"], ["admin", "an admin, who may remove a note"], ["empty", "no notes yet"]] as const).map(([k, label]) => (
+    <Member key={k} label={`GuestbookTab · ${label}`}><GuestbookTab slug={`${SLUG}-${k}`} name="Ines" /></Member>))}</> },
+  { name: "My market tab", render: () => <>{([["full", "one listing of each kind, and an ended offer"], ["admin", "as an admin sees it, with Take down"], ["empty", "her own, with nothing listed"]] as const).map(([k, label]) => (
+    <Member key={k} label={`MarketTab · ${label}`}><MarketTab slug={`${SLUG}-${k}`} /></Member>))}</> },
+  { name: "Articles tab", render: () => <>
+    <Member label="ArticlesTab · published articles"><ArticlesTab slug={`${SLUG}-full`} name="Ines" /></Member>
+    <Member label="ArticlesTab · none yet, to another member"><ArticlesTab slug={`${SLUG}-empty`} name="Ines" /></Member>
+    <Member label="ArticlesTab · none yet, on her own page (own)"><ArticlesTab slug={`${SLUG}-empty`} name="Ines" own /></Member>
+  </> },
+  { name: "Welcome prompts", render: () => <Member label="YoureIn · the cover, then the four ★ prompts one at a time (saving is off here)"><YoureIn userId="showcase" profile={welcomeProfile} /></Member> },
+  { name: "Who it’s for", render: () => <>{accessKinds.map(({ label, access, visitor }) => (
+    <Specimen key={label} label={`EventAccessFacts · ${label}`}><div className="w-full max-w-md bg-sb-cream p-5"><EventAccessFacts event={{ access, title: "Supper club", location: "Astoria", mode: null }} visitor={visitor} /></div></Specimen>))}</> },
   { name: "Footer", render: () => <Specimen label="brand · statement · contacts · links"><K.Footer className="w-full rounded-card" brand={<K.BrandLockup logoVariant="white" />} statement="Help someone else shine." links={[{ label: "Our mission", href: "#" }]} note="The Women’s Collective" /></Specimen> },
 ];
+
+const SLUG = "ines-moreau-31";
+/** A member feature on its own ground (the signed-in shells' `air` styles), reading seeded demo data and sending nothing:
+ *  its forms and buttons work, and every change stops at `Seeded`. Its confirm steps open in the page's `ConfirmHost`. */
+function Member({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <Specimen label={label} className="w-full">
+      <Seeded data={featureSeeds(SLUG)}>
+        <div className="app-ground air w-full p-5 text-ink sm:p-8">{children}</div>
+      </Seeded>
+    </Specimen>
+  );
+}
 
 /** The Lexicon card in every version (app code; fixtures in src/showcase/lexicon-fixtures.ts). Hover, tap or Enter turns one over. */
 function SpecimenLexiconCards() {
@@ -170,6 +205,7 @@ function Components() {
   const shown = sections.filter((s) => s.name.toLowerCase().includes(q.toLowerCase()));
   return (
     <Shell>
+      <ConfirmHost />
       <div className="grid gap-10 md:grid-cols-[13rem_1fr]">
         <aside className="md:sticky md:top-8 md:self-start">
           <K.Input aria-label="Search components" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} className="h-11" />
