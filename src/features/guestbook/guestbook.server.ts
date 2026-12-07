@@ -9,6 +9,8 @@ import { AccessError, isAdmin, isMember, requireAdmin, requireSession, type Sign
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
+import { may } from "@/server/entitlements";
+import { tierHas } from "@/features/membership/plans";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { conOf } from "@/features/directory/people";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
@@ -18,8 +20,6 @@ import { NOTE_MAX, type GuestbookDecision, type GuestbookNote, type GuestbookVie
 type Owner = { id: string; neighborhood: string | null; tier: Tier; guestbook_visibility: Visibility };
 type NoteRow = { id: number; body: string; created_at: string; status: string; writer_id: string; full_name: string | null; catalogue_number: number | null; listed: number };
 
-/** Guestbook is for every paid tier (Captain's ruling 4): never on the guest tier. */
-const PAID = (tier: Tier) => tier !== "guest";
 
 /** 10 notes per writer per 10 minutes. */
 const writes = rateLimit(10, 10 * 60 * 1000);
@@ -42,7 +42,7 @@ function ownerBySlug(db: DB, reader: Reader, slug: unknown): Owner | undefined {
 }
 
 const readable = (reader: Reader, owner: Owner) =>
-  PAID(owner.tier) && canSee(reader, { id: owner.id, con: owner.neighborhood ? conOf(owner.neighborhood) : undefined }, owner.guestbook_visibility);
+  tierHas(owner.tier, "guestbook") && canSee(reader, { id: owner.id, con: owner.neighborhood ? conOf(owner.neighborhood) : undefined }, owner.guestbook_visibility);
 
 const NOTES = `select n.id, n.body, n.created_at, n.status, n.writer_id, p.full_name, p.catalogue_number,
   (p.status = 'approved' and p.directory_visible = 1 and p.catalogue_number is not null) as listed
@@ -68,7 +68,7 @@ export function guestbook({ db, actor }: Ctx, slug: unknown): GuestbookView | nu
   const own = owner.id === reader.id;
   const mineRow = own ? undefined : db.prepare("select id, body, status from guestbook_notes where owner_id = ? and writer_id = ?")
     .get(owner.id, reader.id) as { id: number; body: string; status: string } | undefined;
-  const writer = !own && isMember(db, reader.id) && PAID((db.prepare("select tier from profiles where id = ?").get(reader.id) as { tier: Tier }).tier);
+  const writer = !own && isMember(db, reader.id) && may(db, actor, "guestbook");
   return {
     notes,
     ...(mineRow && { mine: { id: mineRow.id, body: mineRow.body, shown: mineRow.status === "approved" } }),
@@ -90,7 +90,7 @@ function ownerOf(db: DB, actor: Ctx["actor"]): { me: SignedIn; tier: Tier; visib
 /** Her own Guestbook: who may read it, and every note left for her, by state. An approved member's own only; on the guest tier it is closed and lists nothing. */
 export function ownGuestbook({ db, actor }: Ctx): OwnGuestbook {
   const { me, tier, visibility } = ownerOf(db, actor);
-  if (!PAID(tier)) return { visibility, open: false, pending: [], approved: [], declined: [] };
+  if (!tierHas(tier, "guestbook")) return { visibility, open: false, pending: [], approved: [], declined: [] };
   const all = db.prepare(`${NOTES} where n.owner_id = ? order by n.created_at desc, n.id desc`).all(me.id) as NoteRow[];
   const by = (status: string) => all.filter((r) => r.status === status).map(note);
   return { visibility, open: true, pending: by("pending"), approved: by("approved"), declined: by("declined") };
@@ -117,8 +117,7 @@ export function writeGuestbookNote({ db, actor }: Ctx, input: unknown): Guestboo
   const owner = ownerBySlug(db, reader, input.slug);
   if (!owner || !readable(reader, owner)) throw new AccessError("We couldn’t find that member.", 404);
   if (owner.id === me.id) throw new AccessError("You can’t leave a note on your own page.", 400);
-  const mine = db.prepare("select tier from profiles where id = ?").get(me.id) as { tier: Tier };
-  if (!PAID(mine.tier)) throw new AccessError("Guestbook notes come with a paid membership.");
+  if (!may(db, me, "guestbook")) throw new AccessError("Guestbook notes come with a paid membership.", 403, "TIER_LOCKED");
   const body = noteText(input.body);
   if (!writes(me.id)) throw new HttpError("You’ve left a lot of notes just now. Please try again later.", 429);
   if (db.prepare("select 1 from guestbook_notes where owner_id = ? and writer_id = ?").get(owner.id, me.id)) {
@@ -146,7 +145,7 @@ export function deleteOwnGuestbookNote({ db, actor }: Ctx, input: unknown): { ok
 /** The profile's owner approves or declines a note left for her; declining an approved one removes it from her page. */
 export function decideGuestbookNote({ db, actor }: Ctx, input: unknown): OwnGuestbook {
   const { me, tier } = ownerOf(db, actor);
-  if (!PAID(tier)) throw new AccessError("The Guestbook comes with a paid membership.");
+  if (!tierHas(tier, "guestbook")) throw new AccessError("The Guestbook comes with a paid membership.", 403, "TIER_LOCKED");
   const id = noteId(input);
   const decision = isObject(input) ? input.decision : undefined;
   if (decision !== "approve" && decision !== "decline") throw bad("decision");
