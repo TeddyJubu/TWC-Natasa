@@ -210,6 +210,10 @@ describe("/feed", () => {
       fake.results = [new Error("down"), new Error("down")]; // the read and its one retry
       renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "weekly"));
       expect(await screen.findByText("We couldn’t load this week’s question.")).toBeTruthy();
+      expect(fake.calls.filter(([name]) => name === "weeklyQuestionFn")).toHaveLength(2);
+      fake.results = [{ week: "2026-12-07", question: "Back again?", tab: "fun", choices: [], mine: null, answers: [], revision: "r2" }];
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByRole("article", { name: "Back again?" })).toBeTruthy();
     });
     it("is not on the other filters, nor anywhere without a question", async () => {
       renderWithQueries(<Page />, withQuestion());

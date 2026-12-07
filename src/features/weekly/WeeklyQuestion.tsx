@@ -37,12 +37,12 @@ export function WeeklyFeedItem() {
   );
 }
 
-/** /account's card: the question and her answer, or a line saying a new one comes on Mondays. */
-export function WeeklySection() {
+/** /account's card: the question and her answer, or a line saying a new one comes on Mondays. `lexicon`: the page carries Your lexicon, where she sets who sees it. */
+export function WeeklySection({ lexicon = true }: { lexicon?: boolean }) {
   const q = useQuery(weeklyQuestionQuery);
   return (
     <Letter id="weekly" title="This week’s question" subtitle="A new one every Monday. Your answer shows on your profile and in the feed.">
-      {q.data ? <Answer q={q.data} headingId="weekly-q-account" heading="h3" />
+      {q.data ? <Answer q={q.data} headingId="weekly-q-account" heading="h3" lexicon={lexicon} />
         : q.isError ? <p role="alert" className="text-sm">{errorMessage(q.error)}</p>
         : q.isPending ? <p className="text-sm text-app-muted">Loading this week’s question…</p>
         : <p className="text-sm text-app-muted">No question this week. A new one comes on Mondays.</p>}
@@ -51,7 +51,7 @@ export function WeeklySection() {
 }
 
 /** The question, her answer and how to give, change or take it back. */
-function Answer({ q, headingId, heading: H }: { q: WeeklyQuestion; headingId: string; heading: "h2" | "h3" }) {
+function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestion; headingId: string; heading: "h2" | "h3"; lexicon?: boolean }) {
   const answer = useAnswerWeekly();
   const [draft, setDraft] = React.useState(q.mine ?? "");
   const [editing, setEditing] = React.useState(q.mine === null);
@@ -88,7 +88,7 @@ function Answer({ q, headingId, heading: H }: { q: WeeklyQuestion; headingId: st
       <p role="status" className="text-[13px]/[1.5] text-app-muted">
         {q.mine !== null && "Answered. "}
         Shown on your profile and in the feed to whoever may see the “{tab}” tab of your lexicon
-        (<Link to="/account" hash="lexicon" className={linkClass}>change who</Link>).
+        {lexicon && <> (<Link to="/account" hash="lexicon" className={linkClass}>change who</Link>)</>}.
       </p>
       {answer.isError && <p role="alert" className="air-entry-err">{errorMessage(answer.error)}</p>}
     </div>

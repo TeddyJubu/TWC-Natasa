@@ -169,7 +169,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
               <CalendarFeed userId={userId} />
             </Letter>
           )}
-          {admin && <WeeklySection />}
+          {admin && <WeeklySection lexicon={false} />}
           <AccountSettings email={email} no={admin ? 2 : 1} />
         </div>
       </main>

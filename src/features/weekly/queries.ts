@@ -46,8 +46,8 @@ export function useRemoveWeeklyAnswer() {
       qc.setQueryData(weeklyQuestionQuery.queryKey, q);
       return Promise.all([qc.invalidateQueries({ queryKey: ["weekly", "profile"] }), qc.invalidateQueries({ queryKey: ["weekly", "admin"] })]);
     },
-    // Removed already (by another admin): show the list as it now stands.
-    onError: () => qc.invalidateQueries({ queryKey: weeklyQuestionQuery.queryKey }),
+    // Removed already (by another admin): show the answers and counts as they now stand.
+    onError: () => qc.invalidateQueries({ queryKey: ["weekly"] }),
   });
 }
 

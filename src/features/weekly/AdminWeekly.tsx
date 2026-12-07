@@ -23,14 +23,17 @@ const draftFor = (week: string, taken: AdminWeek[]): Draft => {
   const w = taken.find((t) => t.week === week);
   return w ? { week, question: w.question, tab: w.tab, choices: [...w.choices, "", "", "", ""].slice(0, WEEKLY_LIMITS.choices) } : blank(week);
 };
+/** What the server would store: one-spaced lines, empty choices dropped. */
+const tidy = (s: string) => s.trim().replace(/\s+/g, " ");
 const sameDraft = (a: Draft, b: Draft) =>
-  a.question.trim() === b.question.trim() && a.tab === b.tab && a.choices.map((c) => c.trim()).join("\n") === b.choices.map((c) => c.trim()).join("\n");
+  tidy(a.question) === tidy(b.question) && a.tab === b.tab
+  && a.choices.map(tidy).filter(Boolean).join("\n") === b.choices.map(tidy).filter(Boolean).join("\n");
 
 export function WeeklyQuestionPanel() {
   const weeks = useQuery(adminWeeksQuery);
   const [draft, setDraft] = React.useState<Draft | null>(null);
-  const current = weeks.data?.current;
-  React.useEffect(() => { if (current && !draft) setDraft(blank(current)); }, [current, draft]);
+  // This week's question when it has one, so opening the page leaves nothing unsaved.
+  React.useEffect(() => { if (weeks.data && !draft) setDraft(draftFor(weeks.data.current, weeks.data.weeks)); }, [weeks.data, draft]);
   useUnsavedGuard(!!draft && !!weeks.data && !sameDraft(draft, draftFor(draft.week, weeks.data.weeks)), "the weekly question");
   return (
     <Card id="question" title="Weekly question" subtitle="One question a week, from Monday. Members answer from the feed and their account.">
