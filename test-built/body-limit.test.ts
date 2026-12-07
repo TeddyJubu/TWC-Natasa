@@ -140,6 +140,26 @@ describe("the body limit on the stream", () => {
     expect(await response.json()).toHaveProperty("id");
   });
 
+  it("refuses a member's photo over 5 MB that reaches the server unshrunk (a browser that couldn't resize it), with the page's words", async () => {
+    const photo = Buffer.concat([PNG, Buffer.alloc(8.5 * MB - PNG.length)]);
+    const form = new FormData();
+    form.set("kind", "update");
+    form.set("body", "An 8.5 MB photo straight off a camera.");
+    form.append("photo", new Blob([photo], { type: "image/png" }), "camera.png");
+    form.append("alt", "");
+    const response = await upload("/api/feed", form);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "That image is over 5 MB. Please choose a smaller one." });
+  });
+
+  it("refuses a member's post over the feed's limit from its stated length, at the edge, before reading it", async () => {
+    const response = await fetch(`${server.origin}/api/feed`, {
+      method: "POST", headers: { Cookie: cookie, ...SAME_ORIGIN, "Content-Type": "multipart/form-data; boundary=x" },
+      body: Buffer.alloc(4 * 5 * MB + 65 * 1024, 97),
+    });
+    expect(response.status).toBe(413);
+  });
+
   it("reads a chunked body under its path's limit", async () => {
     // Better Auth read the whole body: its answer is about the password it found in it.
     const answer = await chunked(server, "/api/auth/sign-in/email", 200 * 1024);

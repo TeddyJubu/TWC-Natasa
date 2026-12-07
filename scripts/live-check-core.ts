@@ -1,6 +1,7 @@
 // The pure parts of scripts/live-check.ts (SYE-74): its settings, what it expects to see, and the step runner with its
 // undo and redaction. Kept apart from the browser steps so the unit tests (src/app/live-check.test.tsx) load no
 // Playwright.
+import ICAL from "ical.js";
 import { PLANS, PRICE, usd } from "../src/features/membership/plans.ts";
 
 export type Config = {
@@ -158,4 +159,36 @@ export function results(c: Config, r: Runner, startedAt: Date, ok: boolean) {
     undo: r.undone,
     undoOk: r.undone.every((u) => u.ok),
   };
+}
+
+/** Hosts of the call providers whose links must never be in the public feed (a visitor reads "Online"). */
+const CALL_LINK = /zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|meet\.jit\.si/i;
+
+/**
+ * /calendar.ics as a subscribed calendar app reads it (SYE-89), by a real iCalendar parser (ical.js): one calendar,
+ * each event once by its UID, a start before its end, its link on the site's own events pages, a cancelled one marked
+ * both ways ("Cancelled: " and STATUS:CANCELLED), and no call's link anywhere. Returns a one-line summary; throws the
+ * first thing that is wrong.
+ */
+export function checkCalendarFeed(text: string, site: string): string {
+  if (CALL_LINK.test(text)) throw new Error("The public calendar feed carries a call's link.");
+  let calendar: ICAL.Component;
+  try { calendar = new ICAL.Component(ICAL.parse(text)); } catch { throw new Error("The calendar feed doesn't parse as iCalendar."); }
+  if (calendar.name !== "vcalendar") throw new Error("The calendar feed is not a VCALENDAR.");
+  const seen = new Set<string>();
+  let cancelled = 0;
+  const events = calendar.getAllSubcomponents("vevent");
+  for (const component of events) {
+    const e = new ICAL.Event(component);
+    if (!e.uid?.endsWith("@thewomenscollective.club")) throw new Error(`An event has the UID "${e.uid}".`);
+    if (seen.has(e.uid)) throw new Error(`${e.uid} is in the feed twice.`);
+    seen.add(e.uid);
+    if (!e.startDate || !e.endDate || e.startDate.compare(e.endDate) >= 0) throw new Error(`${e.uid} doesn't start before it ends.`);
+    const url = component.getFirstPropertyValue("url");
+    if (typeof url !== "string" || !url.startsWith(`${site}/events/`)) throw new Error(`${e.uid} links to ${String(url)}, not this site's events.`);
+    const off = component.getFirstPropertyValue("status") === "CANCELLED";
+    if (off !== e.summary.startsWith("Cancelled: ")) throw new Error(`${e.uid} is marked cancelled one way but not the other.`);
+    if (off) cancelled++;
+  }
+  return `${events.length} events${cancelled ? `, ${cancelled} cancelled` : ""}`;
 }
