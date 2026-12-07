@@ -83,6 +83,7 @@ HTML. A draft is only text in a textarea until she saves it, and then `checkAnsw
 | A stale summary shows facts that are no longer shared | The cache is keyed by the facts' hash | `lexicon-ai.test.ts` › "a cached summary lasts while the facts do, and is rewritten when they change" |
 | Erasure leaves generated text about her | Both ids cascade from `user`. Audit rows hold no text | `lexicon-ai.test.ts` › "erasure removes her summaries, as reader and as owner" |
 | A provider error leaks a member's text into the logs | A failure logs one line, `[ai] call failed` with the error's name and status, never the message or the prompt | `ai.test.ts` › "logs a failure without its message" |
+| Members' words reach a processor that the privacy policy doesn't name | Nothing is sent while \`AI_HELPER\` is off. When it is on, Anthropic receives a member's own notes, sent at her request, and, for each You both sentence, the shared facts drawn from two members' answers. The profile's owner isn't asked; only facts her tab settings already show that reader are sent, never a name or contact detail. \`docs/LEGAL-PAGES-REQUIRED.md\` lists it under Anthropic, and the policy must name it before launch. Whether a member can opt out of summaries is the owner's call | \`lexicon-ai.test.ts\` › "sends only the shared, visible facts: no hidden tab, no name, no email"; › "off: … the model is never called" |
 | CI calls a provider | Tests mock `aiModel()` with `MockLanguageModelV4` from `ai/test`, and CI has no key | All AI tests |
 
 ## Cost
