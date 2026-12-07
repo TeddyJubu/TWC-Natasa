@@ -477,7 +477,7 @@ describe("paid at the door (SYE-69)", () => {
     fireEvent.click(door);
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(sent().event.access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true });
+    expect(sent().event.access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30", memberCents: 1500, guestCents: 3000, atDoor: true });
   });
 
   it("opens ticked when stored, and unticking it sends the event ticketed as before", async () => {
@@ -487,6 +487,20 @@ describe("paid at the door (SYE-69)", () => {
     fireEvent.click(door);
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
-    expect(sent().event.access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30" });
+    expect(sent().event.access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30", memberCents: 1500, guestCents: 3000 });
+  });
+
+  it("sell tickets online (SYE-79): one of online and at the door, and sent with the amounts", async () => {
+    renderWithQueries(<EventEditorForm event={{ ...ticketed, access: { ...ticketed.access, atDoor: true } }} />);
+    const [door, online] = [screen.getByRole("switch", { name: /Paid at the door/ }), screen.getByRole("switch", { name: /Sell tickets online/ })];
+    expect(online.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(/Leave it blank and no guest price is shown; sold online, no guest ticket is offered\./)).toBeTruthy();
+    fireEvent.click(online);
+    expect([door.getAttribute("aria-checked"), online.getAttribute("aria-checked")]).toEqual(["false", "true"]);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(sent().event.access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30", memberCents: 1500, guestCents: 3000, online: true });
+    fireEvent.click(door);
+    expect([door.getAttribute("aria-checked"), online.getAttribute("aria-checked")]).toEqual(["true", "false"]);
   });
 });

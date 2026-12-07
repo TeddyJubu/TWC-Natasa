@@ -52,6 +52,12 @@ describe("Activity's sentences", () => {
     expect(say("member.tier-source", { from: "payment", to: "admin" })).toBe("took Rosa Diaz’s tier over from her payment");
   });
 
+  it("says what happened to an event ticket, in dollars and with the refund's reason", () => {
+    expect(say("ticket.paid", { ticket: "t1", cents: 3000 }, ["event", "e1"])).toBe("saw a $30 event ticket paid at Stripe");
+    expect(say("ticket.refunded", { ticket: "t1", cents: 1250, reason: "event_full" }, ["event", "e1"])).toBe("refunded a $12.50 event ticket (the event was full)");
+    expect(say("ticket.refund_failed", { ticket: "t1", cents: 1205, code: "STRIPE" }, ["event", "e1"])).toBe("couldn’t refund a $12.05 event ticket (STRIPE)");
+  });
+
   it("calls a deleted account a removed account, and names the people in a guestbook note or review", () => {
     expect(say("member.cohort", { from: null, to: "wq12" }, ["member", "gone"])).toBe(`put ${REMOVED_ACCOUNT} in the first 12 Western Queens cohort`);
     expect(say("member.removed", {}, ["member", "gone"])).toBe("removed a member for good");
@@ -69,6 +75,8 @@ describe("Activity's sentences", () => {
     expect(outbox("outbox.failed", { attempts: 5, code: "lease-expired" }, null)).toBe("gave up sending a queued email or newsletter change (lease-expired)");
     expect(outbox("outbox.capped", { cap: 3 }, "email")).toBe("held back an email: its recipient reached the day’s limit of 3");
     expect(say("billing.job_failed", { kind: "sync", code: "stripe-500" }, null)).toBe("gave up on a billing job (sync, stripe-500)");
+    expect(say("billing.cancel_requested", { subscription: 1, at: 0 })).toBe("asked to end Rosa Diaz’s membership at the end of what she has paid for");
+    expect(say("billing.cancel_withdrawn", { subscription: 1 })).toBe("kept Rosa Diaz’s membership after asking to end it");
     expect(say("billing.start_queued", { reason: "approved" })).toBe("queued the start of Rosa Diaz’s subscription (approved)");
     expect(say("billing.start_failed", { code: "invalid-request" })).toBe("couldn’t start Rosa Diaz’s subscription (invalid-request)");
     expect(say("billing.cancel-now", { subscription: 3, reason: "conduct" })).toBe("cancelled Rosa Diaz’s subscription now for breaking the Code of Conduct, with no refund");

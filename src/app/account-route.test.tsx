@@ -560,7 +560,7 @@ describe("/account", () => {
       fake.results = [{ ...base, full_name: "Rosa M. Diaz" }];
       fireEvent.click(save());
       await waitFor(() => expect(noSave()).toBe(true));
-      expect(screen.getByRole("heading", { level: 1, name: "Rosa M. Diaz" })).toBeTruthy();
+      expect(await screen.findByRole("heading", { level: 1, name: "Rosa M. Diaz" })).toBeTruthy();
     });
 
     it("Preview card opens her Lexicon card with her unsaved values", async () => {
@@ -714,9 +714,8 @@ describe("/account", () => {
         [["booking", "u1"], null],
         [["intros", "u1", base.neighborhood], []],
       ]);
-      await act(() => new Promise((r) => setTimeout(r, 20)));
-      expect(fake.calls[0]).toEqual(["eventsFn", { from: expect.any(String) }]);
-      if (result instanceof Error) expect(fake.calls.map(([fn]) => fn).slice(0, 3)).toEqual(["eventsFn", "calendarFeedFn", "eventsFn"]);
+      await waitFor(() => expect(fake.calls[0]).toEqual(["eventsFn", { from: expect.any(String) }]));
+      if (result instanceof Error) await waitFor(() => expect(fake.calls.map(([fn]) => fn).slice(0, 3)).toEqual(["eventsFn", "calendarFeedFn", "eventsFn"]));
       expect(screen.queryByText(/no events on the calendar yet/i)).toBeNull();
     });
 
