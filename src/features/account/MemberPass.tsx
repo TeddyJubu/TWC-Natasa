@@ -23,9 +23,11 @@ export type PassFacts = {
  */
 export function PassDialog({ open, onClose, facts }: { open: boolean; onClose: () => void; facts: PassFacts }) {
   const slug = facts.catalogue_number === null ? undefined : memberSlug({ name: facts.full_name, catalogueNumber: facts.catalogue_number });
-  const page = useQuery({ ...lexiconProfileQuery(slug ?? ""), enabled: open && facts.approved && slug !== undefined });
+  const hasCard = facts.approved && slug !== undefined;
+  const page = useQuery({ ...lexiconProfileQuery(slug ?? ""), enabled: open && hasCard });
   const base = page.data?.card;
-  const name = facts.full_name.trim() || base?.name || "";
+  // Her draft name, blank included (the save would leave it blank too).
+  const name = facts.full_name.trim() || "Your name";
   const card: Card | undefined = base && {
     ...base,
     name,
@@ -34,16 +36,17 @@ export function PassDialog({ open, onClose, facts }: { open: boolean; onClose: (
     neighborhood: facts.neighborhood ?? "",
     constellation: facts.neighborhood ? conOf(facts.neighborhood) : undefined,
     image: facts.avatar,
-    imageAlt: facts.avatar ? (base.imageAlt ?? `${name}’s portrait`) : undefined,
+    imageAlt: facts.avatar ? `${name}’s portrait` : undefined,
   };
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent aria-label={name || "Your directory card"} className="dprof-dialog">
+      <DialogContent aria-label={hasCard ? name : "Your directory card"} className="dprof-dialog">
         <div className="dprof-center">
           <div className="lex-dialog">
             <DialogClose className={cn("lex-dialog-x", ring)} aria-label="Close your directory card">×</DialogClose>
-            {card ? <LexiconCard card={card} headingLevel={2} />
+            {!hasCard ? <p className="lex-sheet p-6 text-sm">Your directory card is drawn once you’re welcomed in: your star number, your colour and your lexicon on its back.</p>
+              : card ? <LexiconCard card={card} headingLevel={2} />
               : page.isError ? <InlineError message="We couldn’t load your card." onRetry={() => void page.refetch()} />
               : <p role="status" className="lex-sheet p-6 text-sm">Loading your card…</p>}
           </div>

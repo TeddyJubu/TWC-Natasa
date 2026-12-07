@@ -571,6 +571,18 @@ describe("/account", () => {
     });
   });
 
+  describe("card preview before approval", () => {
+    it("says her card is drawn once she's welcomed in, instead of waiting on a card she doesn't have yet", () => {
+      renderAccount({ status: "pending", catalogue_number: null });
+      editDirectoryCard();
+      fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Head Baker" } });
+      fireEvent.click(button(/preview card/i));
+      const dialog = screen.getByRole("dialog", { name: "Your directory card" });
+      expect(within(dialog).getByText(/drawn once you’re welcomed in/)).toBeTruthy();
+      expect(within(dialog).queryByText(/Loading/)).toBeNull();
+    });
+  });
+
   describe("where you belong", () => {
     const where = () => screen.getByRole("region", { name: "Where you belong" });
 
