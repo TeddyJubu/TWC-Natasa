@@ -200,6 +200,26 @@ describe("erasePerson", () => {
       .toEqual([{ topic: `decline:member:${LENA}` }, { topic: `welcome:${lenas}` }]);
   });
 
+  it("drops the introduction mail of every introduction she is in, and no other (SYE-59)", () => {
+    const people = [ROSA, LENA, "mia-id", "zoe-id"];
+    for (const id of people) {
+      run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, `${id}@x.test`, AT, AT);
+    }
+    const intro = (by: string, a: string, b: string) => {
+      const r = one<{ id: number }>(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?) returning id`, by, a, b).id;
+      for (const to of [a, b]) {
+        run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 0, 0, 0)`, `${to}@x.test`, `introduction:${r}`);
+      }
+      return r;
+    };
+    intro(ROSA, LENA, "mia-id");
+    intro("mia-id", ROSA, "zoe-id");
+    const kept = intro(LENA, "mia-id", "zoe-id");
+    erasePerson(db, { userId: ROSA, email: `${ROSA}@x.test` });
+    expect(db.prepare("select topic from outbox order by recipient").all().map((r) => ({ ...r })))
+      .toEqual([{ topic: `introduction:${kept}` }, { topic: `introduction:${kept}` }]);
+  });
+
   it("leaves another respondent's form answer that mentions her address", () => {
     seedAddress("rosa@x.test", "old-rosa");
     run(`insert into custom_form_responses (form_id, form_version, answers, email) values ('form0001', 1, json_object('referral', 'rosa@x.test'), 'lena@x.test')`);

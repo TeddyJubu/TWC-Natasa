@@ -65,6 +65,10 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     if (address !== null && (claimed || beehiivConfigured())) enqueueUnsubscribe(db, address);
     // Better Auth's tokens for her (a password reset's value is her id).
     mine("delete from verification where value = :id or lower(trim(identifier)) = :address");
+    // An introduction's mail carries the introducer's note and names all three, so it goes with any of them (SYE-59),
+    // before her referrals cascade with her account.
+    mine(`delete from outbox where topic in (select 'introduction:' || id from referrals
+      where :id in (introducer_id, member_a_id, member_b_id))`);
     if (id) mine(`delete from "user" where id = :id`);
   });
 }
