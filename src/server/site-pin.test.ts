@@ -38,15 +38,16 @@ describe("pinGate", () => {
     }
     const post = await pinGate(new Request("http://club.test/api/feed", { method: "POST", body: "{}" }), PIN);
     expect(post!.status).toBe(401);
-    // The newsletter sign-up lives on pages behind the PIN, so its post stays closed too.
-    expect((await pinGate(new Request("http://club.test/api/newsletter", { method: "POST", body: "{}" }), PIN))!.status).toBe(401);
+    // An upload lives on pages behind the PIN, so its post stays closed too.
+    expect((await pinGate(new Request("http://club.test/api/images", { method: "POST", body: "{}" }), PIN))!.status).toBe(401);
     for (const path of ["/favicon.ico", "/favicon.png", "/apple-touch-icon.png", "/healthz", "/status/mail"]) expect(await get(path)).toBeNull();
   });
 
   it("leaves the form pages, sign-in, their posts, the assets and only their server functions open", async () => {
     for (const path of ["/join", "/join/", "/join/thanks", "/review?t=x", "/contact", "/partnerships", "/spotlight?t=x", "/f/salon", "/f/salon/thanks", "/auth?mode=signup",
       "/reset-password", "/verified", "/assets/app-abc.js", "/_serverFn/open-openFormFn", "/_serverFn/open-applicantFn?payload=x"]) expect(await get(path)).toBeNull();
-    for (const path of ["/api/applications", "/api/contact", "/api/partnerships", "/api/review", "/api/spotlight", "/api/forms/salon", "/api/auth/sign-up/email", "/_serverFn/open-openReviewFn"]) {
+    // /api/newsletter too: /join's Guest plan is the letter's sign-up (Tiers spec §7), on a page open past the PIN.
+    for (const path of ["/api/applications", "/api/contact", "/api/newsletter", "/api/partnerships", "/api/review", "/api/spotlight", "/api/forms/salon", "/api/auth/sign-up/email", "/_serverFn/open-openReviewFn"]) {
       expect(await pinGate(new Request(`http://club.test${path}`, { method: "POST", body: "{}" }), PIN)).toBeNull();
     }
     // A dot-dot path is resolved before the gate sees it.
@@ -55,7 +56,7 @@ describe("pinGate", () => {
 
   it("answers a closed function or API call with the fixed code and the gate's header, never the PIN page", async () => {
     for (const [path, method] of [["/_serverFn/abc123", "GET"], ["/_serverFn/abc123", "POST"], ["/_serverFn/open-adminCsvFn?payload=x", "GET"], ["/api/feed", "POST"],
-      ["/api/newsletter", "POST"], ["/api/eve-proposals", "GET"], ["/api", "GET"], ["/API/Feed", "GET"], ["/media/avatars/a/b.png", "DELETE"], ["/about", "POST"]] as const) {
+      ["/api/images", "POST"], ["/api/eve-proposals", "GET"], ["/api", "GET"], ["/API/Feed", "GET"], ["/media/avatars/a/b.png", "DELETE"], ["/about", "POST"]] as const) {
       const res = (await pinGate(new Request(`http://club.test${path}`, { method, body: method === "GET" ? undefined : "{}" }), PIN))!;
       expect(res.status, `${method} ${path}`).toBe(401);
       expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");

@@ -12,6 +12,8 @@ import { StarChart } from "@/app/StarChart";
 import { CONSTELLATIONS } from "./constellations";
 
 type Con = (typeof CONSTELLATIONS)[number];
+/** Each band's join-form area: "Join <constellation>" opens the join flow with it already chosen (Tiers spec §6). */
+const JOIN_AREA: Record<Con["short"], string> = { NB: "north-brooklyn", WQ: "queens", SB: "brownstone-brooklyn", UP: "uptown-manhattan", DT: "downtown-manhattan" };
 
 /** `cardHeading`: the profile cards' name level, one below the section's own heading (h3 under an h2, h2 under the h1). */
 export function Bands({ cardHeading = "h3" }: { cardHeading?: "h2" | "h3" }) {
@@ -133,9 +135,9 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
         <div>
           <p className="body">{c.body}</p>
           {c.live
-            ? <JoinButton className="[&_.twc-arrow]:hidden">Join {c.name}</JoinButton>
+            ? <JoinButton area={JOIN_AREA[c.short]} className="[&_.twc-arrow]:hidden">Join {c.name}</JoinButton>
             : <span className="twc-cband__acts">
-                <JoinButton className="[&_.twc-arrow]:hidden">Join {c.name}</JoinButton>
+                <JoinButton area={JOIN_AREA[c.short]} className="[&_.twc-arrow]:hidden">Join {c.name}</JoinButton>
                 {c.news && <Link to="/" hash="letter" className="twc-btn twc-btn--outline">Get launch news</Link>}
                 <Link to="/contact" className="twc-btn twc-btn--outline">Apply to lead it</Link>
               </span>}

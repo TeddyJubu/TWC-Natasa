@@ -3,6 +3,7 @@
 // validation runs first in the browser; the server's answer is final.
 
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
+import { isAppliedPlan, type AppliedPlan } from "@/features/membership/plans";
 
 /** The six community guidelines. Each is a separate commitment and every one must be accepted. */
 export const GUIDELINES = [
@@ -74,6 +75,8 @@ export interface ApplicationAnswers {
   basedIn: string;
   /** Which area's link she applied through. Absent on applications from before areas. */
   area?: string;
+  /** The plan she chose (Tiers spec §7 step 2): member or business. Absent on applications from before plans. */
+  plan?: AppliedPlan;
   connection: string[];
   business?: string;
   role: string;
@@ -159,7 +162,7 @@ const OPTIONAL_CHOICE = { coffee: coffeeOptions, applicationContact: application
 const OPTIONAL_LISTS = { contactPreference: contactOptions, events: eventOptions } as const;
 /** The answers today's form sends. Anything else is refused, not stored (the retired questions included). */
 const ANSWER_KEYS: ReadonlySet<string> = new Set([
-  ...OPTIONAL_TEXT, ...Object.keys(OPTIONAL_CHOICE), ...Object.keys(OPTIONAL_LISTS), "phone", "basedIn", "area", "connection", "role", "story", "industry", "otherIndustry",
+  ...OPTIONAL_TEXT, ...Object.keys(OPTIONAL_CHOICE), ...Object.keys(OPTIONAL_LISTS), "phone", "basedIn", "area", "plan", "connection", "role", "story", "industry", "otherIndustry",
   "communityGoals", "idealReferral", "memberSupport", "partner", "newsletter", "communityGuidelines", "signature", "date",
   "finalConfirmation",
 ]);
@@ -236,6 +239,8 @@ export function checkApplication(input: unknown): ApplicationInput {
   const email = required(input.email, LABEL.email);
   if (email.length > LIMITS.email || !EMAIL.test(email)) fail("Please check “Email address”: it should look like name@example.com.");
   const area = AREAS.find((x) => x.name === a.area) ?? fail(`Please choose your area: ${AREAS.map((x) => x.name).join(", ")}.`);
+  // A page from before the plan step sends none; one that sends a plan sends a real one.
+  if (a.plan !== undefined && !isAppliedPlan(a.plan)) fail("Please choose your plan: Member or Business.");
   const neighborhood = required(input.neighborhood, LABEL.neighborhood);
   if (neighborhood.length > LIMITS.neighborhood) fail(`Please keep your location under ${LIMITS.neighborhood} characters.`);
   // The column and the answer are one question.
@@ -272,6 +277,7 @@ export function checkApplication(input: unknown): ApplicationInput {
     phone: required(a.phone, LABEL.phone),
     basedIn: neighborhood,
     area: area.name,
+    plan: isAppliedPlan(a.plan) ? a.plan : undefined,
     connection: requiredChoices(a.connection, connectionOptions, area.connection),
     business: optional.business,
     role: required(a.role, LABEL.role),
@@ -332,6 +338,7 @@ export function parseApplication(form: FormData): ApplicationInput {
       phone: one("phone"),
       basedIn: one("neighborhood"),
       area: areaById(one("area")?.trim())?.name,
+      plan: one("plan")?.trim() as AppliedPlan | undefined,
       connection: all("connection"),
       business: one("business"),
       role: one("role"),

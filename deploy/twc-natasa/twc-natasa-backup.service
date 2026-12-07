@@ -9,7 +9,7 @@ Type=oneshot
 UMask=0077
 Environment=HOME=/root
 ExecStart=/usr/local/sbin/twc-natasa-backup
-TimeoutStartSec=1h
+TimeoutStartSec=3h
 Nice=10
 IOSchedulingClass=idle
 NoNewPrivileges=true

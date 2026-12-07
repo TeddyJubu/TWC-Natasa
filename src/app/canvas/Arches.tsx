@@ -1,26 +1,29 @@
-// The design canvas's membership arches (docs/design-canvas/, arches()): four tiers as arched colour fields on the stone
-// shelf, with the Monthly / Yearly switch. Prices and words as the canvas shows them (owner decision, 2026-11-26).
-// The paid tiers' buttons are JoinButton: they are chosen on the application, so each goes to plain /join; Guest's
-// "Get the newsletter" goes to the letter's signup (`Letter`, #letter) on the same page instead: every page that draws
-// the arches draws the letter too, so she never leaves the page she is on. Member promises the members-only directory, never Google
-// (members-only directory, owner decision 2026-11-24). Yearly saves two months on Member, less on Business, hence "up to". Styles: .twc-arches
-// in twc-sections.css. Shared by /membership and the home page.
+// The membership arches (the canvas's arches() drawing, with the client's Tiers spec's tiers, prices and words, 2026-12-07): four
+// tiers as arched colour fields on the stone shelf, with the Monthly / Yearly switch. Prices come only from
+// `src/features/membership/plans.ts`. Buttons as the spec's sign-up table (§6) words them: Guest's "Start free" is the
+// weekly letter's email-only signup on the same page (`Letter`, #letter; every page that draws the arches draws the letter),
+// "Become a Member" and "Go Business" open the join flow with that plan chosen, and Nonprofit applies as Business. The
+// directory is members-only (owner decision 2026-11-24). Styles: .twc-arches in twc-sections.css. Shared by /membership
+// and the home page.
 import * as React from "react";
 import { cn } from "@/index";
 import { JoinButton } from "@/app/layout/twc";
+import { PAID_FROM, PRICE, usd } from "@/features/membership/plans";
 
-/** `letter`: the free tier's button is the weekly letter's own signup on this page, not the membership application. */
-type Tier = { n: string; field: string; k: string; p: [string, string]; s: [string, string]; f: string[]; cta: string; feat?: boolean; letter?: boolean };
+type Tier = { n: string; field: string; k: string; p: [string, string]; s: [string, string]; f: string[]; cta: string; plan?: "member" | "business"; feat?: boolean };
 
 const TIERS: Tier[] = [
-  { n: "Guest", field: "twc-arch--white", k: "Try it", p: ["$0", "$0"], s: ["always free", "always free"], cta: "Get the newsletter", letter: true,
-    f: ["Weekly newsletter", "Public event calendar", "One free coffee or happy hour, by member invitation", "Tickets to panels and open workshops"] },
-  { n: "Member", field: "twc-arch--blush", k: "Belong", p: ["$20", "$200"], s: ["per month", "per year"], cta: "Become a member",
-    f: ["Your profile in the members-only directory", "Pin on the Collective map", "Your constellation feed and rooms", "Monthly Constellation Zoom", "Coffees, happy hours and meetups included", "Member pricing on panels and workshops", "Invite a guest to her first social"] },
-  { n: "Business", field: "twc-arch--cobalt", k: "Be seen", p: ["$40", "$435"], s: ["per month", "per year"], cta: "Promote my business", feat: true,
-    f: ["Everything in Member", "Featured listing and Business badge", "All constellations, citywide", "Quarterly All-Constellation Zoom", "A yearly spotlight: video, newsletter, Instagram", "15% off Collective Services"] },
-  { n: "Nonprofit", field: "twc-arch--butter", k: "Give back", p: ["$220", "$220"], s: ["per year, yearly only", "per year"], cta: "Apply",
-    f: ["Business benefits", "One free event listing a month", "Proof of nonprofit status required"] },
+  { n: "Guest", field: "twc-arch--white", k: "Try it", p: ["Free", "Free"], s: ["always free", "always free"], cta: "Start free",
+    f: ["The newsletter and the public calendar", "One free Coffee Connection or happy hour, by member invite", "Workshops and panels at the guest price"] },
+  { n: "Member", field: "twc-arch--blush", k: "Belong", p: [usd(PRICE.member.month), usd(PRICE.member.year)],
+    s: [`per month, ${PRICE.member.minimumMonths}-month minimum`, "per year"], cta: "Become a Member", plan: "member",
+    f: ["Coffee Connections, happy hours and meetups in your constellation", "Monthly Constellation Zoom", "Your constellation’s members-only directory and chat rooms", "Your full profile and card", "Unlimited news feed posts, one article a month", "Member price on workshops and panels", "Bring a guest to a Coffee Connection or happy hour"] },
+  { n: "Business", field: "twc-arch--cobalt", k: "Be seen", p: [usd(PRICE.business.month), usd(PRICE.business.year)], s: ["per month", "per year"],
+    cta: "Go Business", plan: "business", feat: true,
+    f: ["Everything in Member, in every constellation", "Quarterly All-Constellation Zoom", "Citywide directory search", "Gold ribbon, placed first in search, lead form and profile stats", "A guaranteed yearly spotlight: newsletter, Instagram and a short reel", "4 free workshop tickets a year", "One headshot refresh a year", "15% off Collective Services"] },
+  { n: "Nonprofit", field: "twc-arch--butter", k: "Give back", p: [usd(PRICE.nonprofit.year), usd(PRICE.nonprofit.year)], s: ["per year, yearly only", "per year"],
+    cta: "Apply", plan: "business",
+    f: ["Business benefits", "Proof of nonprofit status required", "Apply as Business and tell us about your organization"] },
 ];
 
 /** The arches section. `heading` is "h2" on a page that has its own h1 (home), "h1" where it opens the page (/membership). */
@@ -32,13 +35,13 @@ export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
     <section className="twc-arches" aria-labelledby="arches-title">
       <div className="twc-shead twc-arches__head">
         <div>
-          <span className="twc-eyebrow">Membership 2027</span>
+          <span className="twc-eyebrow">Membership from {PAID_FROM}</span>
           <H id="arches-title" className="twc-h2 mt-3">Community is free to try. <i>Belonging</i> is a commitment.</H>
         </div>
         <div className="twc-bill" role="group" aria-label="Billing">
           <button type="button" aria-pressed={!yearly} onClick={() => setYearly(false)}>Monthly</button>
           <span aria-hidden>·</span>
-          <button type="button" aria-pressed={yearly} onClick={() => setYearly(true)}>Yearly, save up to two months</button>
+          <button type="button" aria-pressed={yearly} onClick={() => setYearly(true)}>Yearly, about two months free</button>
         </div>
       </div>
       <div className="twc-arch-row">
@@ -50,9 +53,9 @@ export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
             <p className="twc-arch__amt">{t.p[i]}</p>
             <p className="twc-arch__per">{t.s[i]}</p>
             <ul>{t.f.map((x) => <li key={x}>{x}</li>)}</ul>
-            {t.letter
-              ? <a href="#letter" className="twc-btn twc-btn--outline">{t.cta}</a>
-              : <JoinButton className={t.feat ? "twc-btn--on-cobalt" : "twc-btn--outline"}>{t.cta}</JoinButton>}
+            {t.plan
+              ? <JoinButton plan={t.plan} className={t.feat ? "twc-btn--on-cobalt" : "twc-btn--outline"}>{t.cta}</JoinButton>
+              : <a href="#letter" className="twc-btn twc-btn--outline">{t.cta}</a>}
           </div>
         ))}
       </div>

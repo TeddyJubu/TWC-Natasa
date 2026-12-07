@@ -824,7 +824,7 @@ describe("lexicon", () => {
   });
 });
 
-// The Guestbook (0043): members leave notes on listed members' pages; nobody but the two of them sees one until she
+// The Guestbook (0044): members leave notes on listed members' pages; nobody but the two of them sees one until she
 // approves it; she decides on her own notes only; the writer deletes her own; an admin removes any (audit_log).
 describe("guestbook", () => {
   const [O, W, X, Q] = [id("9b1"), id("9b2"), id("9b3"), id("9b4")];
