@@ -36,6 +36,14 @@ export type FakeStripe = {
   expire: (sessionId: string) => Obj;
   /** Sets a subscription's status (a renewal that failed, a retry that ended), with its event. */
   setStatus: (subscriptionId: string, status: string) => Obj;
+  /**
+   * Bills the next period now, as Stripe does when a trial ends or a period renews: an invoice for the price less a
+   * `once` coupon on the first one, paid by her card (`active`) or failed when it declines (`past_due`, or
+   * `incomplete` for a first payment). The period moves on either way.
+   */
+  bill: (subscriptionId: string) => Obj;
+  /** Stripe's retry of her latest open invoice: paid unless her card still declines (then still `past_due`). */
+  retry: (subscriptionId: string) => Obj;
   /** Refunds made from now on stay `pending` (a bank that settles later) until a test sets their status; `false` undoes it. */
   refundsPending: (on: boolean) => void;
   /** Posts an event again (Stripe retries, and sends some twice). */
@@ -354,6 +362,41 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     return sub;
   }
 
+  function bill(subscriptionId: string): Obj {
+    const sub = objects.get(subscriptionId);
+    if (!sub || sub.object !== "subscription") throw new Error(`fake-stripe: no subscription ${subscriptionId}`);
+    const price = (sub.items as { data: { price: Obj }[] }).data[0].price;
+    const first = sub.trial_end !== null || sub.status === "trialing";
+    const coupon = (sub.discount as { coupon?: Obj } | null)?.coupon;
+    const off = first && coupon?.duration === "once" ? Number(coupon.amount_off ?? 0) : 0;
+    const paid = !objects.get(String(sub.default_payment_method))?.declined;
+    const start = now();
+    Object.assign(sub, {
+      trial_end: null, current_period_start: seconds(start),
+      current_period_end: seconds(addPeriod(start, (price.recurring as { interval: "month" | "year" }).interval)),
+      status: paid ? "active" : first ? "incomplete" : "past_due",
+    });
+    invoiceFor(sub, Math.max(0, Number(price.unit_amount) - off), paid);
+    emit("customer.subscription.updated", sub);
+    return sub;
+  }
+
+  function retry(subscriptionId: string): Obj {
+    const sub = objects.get(subscriptionId);
+    if (!sub || sub.object !== "subscription") throw new Error(`fake-stripe: no subscription ${subscriptionId}`);
+    const invoice = objects.get(String(sub.latest_invoice));
+    if (!invoice || invoice.status !== "open") throw new Error(`fake-stripe: ${subscriptionId} has no open invoice`);
+    if (objects.get(String(sub.default_payment_method))?.declined) {
+      emit("invoice.payment_failed", invoice);
+      return sub;
+    }
+    Object.assign(invoice, { status: "paid", amount_paid: invoice.amount_due, status_transitions: { paid_at: seconds(now()) } });
+    emit("invoice.paid", invoice);
+    sub.status = "active";
+    emit("customer.subscription.updated", sub);
+    return sub;
+  }
+
   const read = (req: IncomingMessage) => new Promise<string>((resolve) => {
     let body = "";
     req.setEncoding("utf8");
@@ -407,7 +450,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
   return {
     origin, key, webhookSecret, objects, events,
     failNext: (status, type = "api_error") => void failures.push(error(status, type, "fake failure")),
-    complete, expire, setStatus,
+    complete, expire, setStatus, bill, retry,
     refundsPending: (on) => void (pendingRefunds = on),
     resend: (eventId) => {
       const event = events.find((e) => e.id === eventId);
