@@ -12,3 +12,10 @@ create table lexicon_tabs_new (
 insert into lexicon_tabs_new (user_id, tab, visibility) select user_id, tab, visibility from lexicon_tabs;
 drop table lexicon_tabs;
 alter table lexicon_tabs_new rename to lexicon_tabs;
+-- Her Instagram and LinkedIn were read with My business's visibility until now and are read with this tab's from here
+-- on: where she had narrowed My business and set either link, the new tab starts as narrow, so no link reaches a
+-- reader it didn't reach before (her articles, shown to every reader of her page until now, only narrow with it).
+insert into lexicon_tabs (user_id, tab, visibility)
+  select user_id, 'articles', visibility from lexicon_tabs
+  where tab = 'business' and visibility <> 'everyone'
+    and user_id in (select user_id from lexicon_answers where prompt in ('instagram', 'linkedin'));

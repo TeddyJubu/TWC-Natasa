@@ -122,6 +122,32 @@ describe("database", () => {
     expect(one(db, "select count(*) as n from guestbook_notes")).toEqual({ n: 0 });
   });
 
+  it("0055 lets Articles and socials keep a narrowed My business for a member with a social link, and keeps every tab row", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma foreign_keys = on");
+    const upTo54 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) <= 54) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo54, name));
+    migrate(db, upTo54);
+    for (const id of ["a", "b", "c", "d"]) db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, '2026-01-01', '2026-01-01')`).run(id, `${id}@x.test`);
+    const tab = db.prepare("insert into lexicon_tabs (user_id, tab, visibility) values (?, ?, ?)");
+    const link = db.prepare(`insert into lexicon_answers (user_id, prompt, value) values (?, ?, '{"kind":"link","url":"https://example.com/x"}')`);
+    tab.run("a", "business", "hidden"); link.run("a", "instagram");          // narrowed, with a link: carried over
+    tab.run("b", "business", "constellation"); link.run("b", "linkedin");    // the same, constellation only
+    tab.run("c", "business", "hidden"); tab.run("c", "story", "hidden");     // narrowed, no link: the tab keeps its default
+    tab.run("d", "business", "everyone"); link.run("d", "instagram");        // not narrowed: nothing to carry
+    migrate(db);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(55);
+    expect(db.prepare("select user_id, tab, visibility from lexicon_tabs order by user_id, tab").all().map((r) => ({ ...r }))).toEqual([
+      { user_id: "a", tab: "articles", visibility: "hidden" }, { user_id: "a", tab: "business", visibility: "hidden" },
+      { user_id: "b", tab: "articles", visibility: "constellation" }, { user_id: "b", tab: "business", visibility: "constellation" },
+      { user_id: "c", tab: "business", visibility: "hidden" }, { user_id: "c", tab: "story", visibility: "hidden" },
+      { user_id: "d", tab: "business", visibility: "everyone" },
+    ]);
+    expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
+    db.exec(`delete from "user" where id = 'a'`);
+    expect(one(db, "select count(*) as n from lexicon_tabs where user_id = 'a'")).toEqual({ n: 0 });
+  });
+
   it("0041 rebuilds the outbox for a Beehiiv deletion, keeping every row of a populated 0040 database, its topic and the three indexes", () => {
     const db = new DatabaseSync(":memory:");
     db.exec("pragma foreign_keys = on");
