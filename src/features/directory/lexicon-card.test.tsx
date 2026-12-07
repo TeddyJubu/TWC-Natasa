@@ -85,6 +85,14 @@ describe("LexiconCard front", () => {
     expect(faces(card).back).toBeNull();
     expect(within(card).queryByRole("button", { name: /Turn over/ })).toBeNull();
     expect(within(card).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/amara-singh-12");
+    vi.useFakeTimers();
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
+    fireEvent.pointerEnter(card, { pointerType: "mouse" });
+    act(() => { vi.advanceTimersByTime(500); });
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    expect(card.hasAttribute("data-flipped")).toBe(false);
+    expect(faces(card).front.hasAttribute("inert")).toBe(false);
   });
 
   it("a promotion is never shown for a tier other than Business, and Member has no ribbon", () => {
