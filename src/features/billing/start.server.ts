@@ -37,8 +37,9 @@ function appliedPlan(db: DB, userId: string) {
 /**
  * Her card to charge: of the applications she may be charged for (the plan of the one she is approved on, not declined,
  * not closed as a duplicate), each one's newest saved card, the newest of those, across her account's customer and her
- * applications'. Never one saved before a card that started a subscription: a subscription that ended (cancelled,
- * unpaid, its first payment expired) starts again only from a card she saves again. Superseding (`recordSetup`,
+ * applications'. Never one saved before her last subscription was claimed (the history lives on her subscriptions,
+ * which no removal deletes): a subscription that ended (cancelled, unpaid, its first payment expired) starts again only
+ * from a card she saves again. Superseding (`recordSetup`,
  * `claimBilling`) decides what the admin's list shows; this reads the cards themselves, so closing or declining the
  * application that held her newest card leaves the card of the one she is approved on.
  */
@@ -51,10 +52,8 @@ function usableSetup(db: DB, userId: string): Setup | undefined {
     where s.saved_at is not null and c.stripe_customer_id is not null
       and (c.user_id = ? or a.user_id = ?) and json_extract(a.answers, '$.plan') = ? and a.status <> 'declined' and a.closed_as is null
       and s.id = (select s2.id from billing_setups s2 where s2.application_id = s.application_id and s2.saved_at is not null order by s2.saved_at desc, s2.id desc limit 1)
-      and s.saved_at > coalesce((select max(u.saved_at) from billing_setups u join billing_jobs j on json_extract(j.payload, '$.setup') = u.id
-        and json_extract(j.payload, '$.setup_at') = u.created_at join subscriptions sub on sub.job_id = j.id
-        where sub.stripe_subscription_id is not null and (sub.user_id = ? or j.user_id = ?)), -1)
-    order by s.saved_at desc, s.id desc limit 1`).get(userId, userId, plan, userId, userId) as Setup | undefined;
+      and s.saved_at > coalesce((select max(sub.created_at) from subscriptions sub where sub.user_id = ? and sub.stripe_subscription_id is not null), -1)
+    order by s.saved_at desc, s.id desc limit 1`).get(userId, userId, plan, userId) as Setup | undefined;
 }
 
 const hasLive = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${LIVE_SQL}`).get(userId);

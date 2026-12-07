@@ -239,6 +239,21 @@ describe("which card, and when not", () => {
     expect(tier().tier).toBe("member");
   });
 
+  it("never restarts from an older card after the card that started her subscription is removed", async () => {
+    await saveCard();
+    const other = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+    vi.setSystemTime(Date.now() + 60_000);
+    const { url } = await startSetup(db, { t: payToken(other, "member", Date.now()), period: "month" }, env, Date.now());
+    fake.complete(url.split("/").pop()!);
+    await deliver();
+    approve();
+    await settle();
+    expect(one("select plan from subscriptions")).toEqual({ plan: "member_monthly" });
+    run("update subscriptions set status = 'canceled'");
+    run("delete from billing_setups where application_id = ?", other);
+    expect(startIfOwed(db, ROSA, "sign-in")).toBe(false);
+  });
+
   it("charges the card of the application she is approved on when a newer one's application is closed as a duplicate", async () => {
     await saveCard();
     const dup = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
