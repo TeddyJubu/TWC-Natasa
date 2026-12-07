@@ -87,14 +87,14 @@ export function publicSteps(page: Page, base: URL): Step[] {
       return `${n} upcoming`;
     } },
     { name: "events: one of each access kind", run: async () => {
-      // One event that isn't cancelled (a cancelled one's page has no access facts) per kind, paging with Show more
-      // until every kind is found or the list ends.
+      // One event that isn't cancelled (a cancelled one's page has no access facts) per kind, found by its tag's exact
+      // text (a title may name another kind), paging with Show more until every kind is found or the list ends.
       const items = page.getByRole("region", { name: "Upcoming events" }).getByRole("listitem");
       const found = new Map<string, string>();
       for (;;) {
         for (const a of ACCESS_CHECKS) {
           if (found.has(a.kind)) continue;
-          const item = items.filter({ hasText: a.tag }).filter({ hasNot: page.getByText("Cancelled", { exact: true }) }).first();
+          const item = items.filter({ has: page.getByText(a.tag, { exact: true }) }).filter({ hasNot: page.getByText("Cancelled", { exact: true }) }).first();
           if (await item.count()) found.set(a.kind, (await item.getByRole("heading").getByRole("link").getAttribute("href")) ?? "");
         }
         const more = page.getByRole("button", { name: "Show more" });
