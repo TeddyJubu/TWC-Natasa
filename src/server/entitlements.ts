@@ -17,7 +17,12 @@ type Standing = { kind: "admin" } | { kind: "member"; tier: Tier; benefits: Bene
 export function standingOf(db: DB, actor: Actor): Standing {
   if (!actor) return { kind: "none" };
   if (isAdmin(db, actor)) return { kind: "admin" };
-  const row = db.prepare("select tier, status from profiles where id = ?").get(actor.id) as { tier: Tier; status: string } | undefined;
+  return memberStanding(db, actor.id);
+}
+
+/** An account's standing by her stored profile alone: an approved member with her tier, or none. */
+function memberStanding(db: DB, id: string): Standing {
+  const row = db.prepare("select tier, status from profiles where id = ?").get(id) as { tier: Tier; status: string } | undefined;
   if (!row || row.status !== "approved") return { kind: "none" };
   return { kind: "member", tier: row.tier, benefits: benefitsOf(row.tier) };
 }
@@ -46,8 +51,15 @@ export function requireFeature(db: DB, actor: Actor, feature: Feature): SignedIn
 export const readsDirectory = (db: DB, actor: Actor): boolean => may(db, actor, "directory");
 
 /** The read model: every feature and allowance as she has it, with a locked feature worded as the UI shows it. */
-export function entitlements(db: DB, actor: Actor): Entitlements {
-  const s = standingOf(db, requireSession(actor));
+export const entitlements = (db: DB, actor: Actor): Entitlements => described(standingOf(db, requireSession(actor)));
+
+/**
+ * Another account's entitlements as her profile gives them, for an admin looking at her (Eve, SYE-82): her stored tier
+ * and status only, so an admin's own account reads as the member she is, not as an admin.
+ */
+export const entitlementsOf = (db: DB, id: string): Entitlements => described(memberStanding(db, id));
+
+function described(s: Standing): Entitlements {
   const standing = s.kind;
   const features = Object.fromEntries(FEATURE_IDS.map((f) => {
     const { from: needs, label } = FEATURES[f];

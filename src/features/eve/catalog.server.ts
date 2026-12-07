@@ -14,7 +14,19 @@ import { approveAndWelcome, type ApproveAndWelcomeResult } from "@/features/admi
 import type { ApprovalEmailResult } from "@/features/admin/approval-email.server";
 import { decisionText, resendText } from "@/features/admin/decision";
 import { QUESTION_TYPES } from "@/features/forms/schema";
-import { AccessError } from "@/server/guard";
+import { AccessError, requireAdmin } from "@/server/guard";
+import { adminActivity } from "@/features/admin/activity.server";
+import { adminStandings } from "@/features/admin/standing.server";
+import { allowance as articleAllowance, memberArticles, readArticle } from "@/features/articles/articles.server";
+import { adminMemberBadges, starsOfTheMonth } from "@/features/badges/badges.server";
+import { BADGES, CONNECTOR_REFERRALS, NOT_YET, STORYTELLER_ARTICLES } from "@/features/badges/rules";
+import { guestbook } from "@/features/guestbook/guestbook.server";
+import { lexiconProfile } from "@/features/lexicon/lexicon.server";
+import { marketTab } from "@/features/market/market.server";
+import { BENEFITS, FEATURES, LIMITS, MARKET_ITEMS, PAID_FROM, PLANS, PRICE, NONPROFIT_NOTE } from "@/features/membership/plans";
+import { adminWeeks } from "@/features/weekly/weekly.server";
+import { entitlementsOf } from "@/server/entitlements";
+import { memberSlug } from "@/features/members/map";
 import { isObject, str } from "@/server/validate";
 import { appointmentCard, cancelCard, changeCard, CARDS, type CardSpec, type EveCard } from "./cards.server";
 
@@ -70,9 +82,45 @@ function newEventOnly(input: unknown): void {
 const STATUS = `"pending" | "approved" | "declined"`;
 const BUSINESS = `business?: string`;
 const LOGGED = `kind: "headshot_invite" | "headshot_booked" | "headshot_done" | "email_sent" | "call" | "meeting" | "other", actionDate: "YYYY-MM-DD", note?: string`;
-const EVENT_FIELDS = `title, slug, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, mode: "in_person" | "online" | "hybrid" (how people come: say it whenever the place changes), location: the address, shown to everyone (none for online; never a link), joinDetails: the call's link or dial-in (online or hybrid; send mode with it, or it is dropped; only members, admins and guests who answer get it), capacity: number|null, visibility: "draft" | "link" | "members" | "public", showAttendees: boolean, rsvp: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null }`;
-const EVENT = `{ title, slug?, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, mode: "in_person" | "online" | "hybrid" (how people come: say it whenever the place changes), location: the address, shown to everyone (none for online; never a link), joinDetails: the call's link or dial-in (online or hybrid; send mode with it, or it is dropped; only members, admins and guests who answer get it), capacity: number|null, visibility: "draft" | "link" | "members" | "public", showAttendees: boolean, rsvp?: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null } (null or left out = on this site) }`;
+const EVENT_FIELDS = `title, slug, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, mode: "in_person" | "online" | "hybrid" (how people come: say it whenever the place changes), location: the address, shown to everyone (none for online; never a link), joinDetails: the call's link or dial-in (online or hybrid; send mode with it, or it is dropped; only members, admins and guests who answer get it), capacity: number|null, visibility: "draft" | "link" | "members" | "public", showAttendees: boolean, rsvp: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null }, access: null | { kind: "members" | "guests" | "ticketed", memberPrice: string|null, guestPrice: string|null, atDoor?: true } (Who it’s for; prices exactly as the admin words them, such as "$30"; a ticketed event needs one price or both; atDoor: true means paid in person at the door, so members and guests still RSVP here; ticketed without atDoor means "Tickets open soon" and nobody RSVPs; members-only and ticketed need the club's own calendar)`;
+const EVENT = `{ title, slug?, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, mode: "in_person" | "online" | "hybrid" (how people come: say it whenever the place changes), location: the address, shown to everyone (none for online; never a link), joinDetails: the call's link or dial-in (online or hybrid; send mode with it, or it is dropped; only members, admins and guests who answer get it), capacity: number|null, visibility: "draft" | "link" | "members" | "public", showAttendees: boolean, rsvp?: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null } (null or left out = on this site), access?: null | { kind: "members" | "guests" | "ticketed", memberPrice: string|null, guestPrice: string|null, atDoor?: true } (Who it’s for; prices exactly as the admin words them, such as "$30"; a ticketed event needs one price or both; atDoor: true means paid in person at the door, so members and guests still RSVP here; ticketed without atDoor means "Tickets open soon" and nobody RSVPs; members-only and ticketed need the club's own calendar) }`;
 const QUESTION = `{ key: lower_snake, type: ${QUESTION_TYPES.map((type) => `"${type}"`).join(" | ")}, label, required?, help?, choices?: [{ value: lower_snake, label }] (dropdown, radio and checkboxes need choices) }`;
+
+/** The plans as /membership states them (plans.ts): prices, what each tier includes, and its counted allowances. */
+function plans(c: Ctx) {
+  requireAdmin(c.db, c.actor);
+  return {
+    paidFrom: PAID_FROM, plans: PLANS, nonprofit: NONPROFIT_NOTE, prices: PRICE, benefitsOfTier: BENEFITS, marketItemsByTier: MARKET_ITEMS,
+    features: Object.entries(FEATURES).map(([id, f]) => ({ id, label: f.label, from: f.from })), limits: LIMITS,
+  };
+}
+
+/** One member's stored standing (tier, who sets it, cohort, nonprofit check, subscription), what her tier gives her and this month's articles. */
+function memberStanding(c: Ctx, input: unknown) {
+  const id = isObject(input) && typeof input.id === "string" ? input.id : "";
+  const standing = adminStandings(c)[id];
+  if (!standing) throw new AccessError("That member wasn’t found.", 404);
+  return { id, standing, entitlements: entitlementsOf(c.db, id), articlesThisMonth: articleAllowance(c.db, { id, email: "" }) };
+}
+
+/** The badge rules as the app computes them, and the ones it never shows because nothing records them. */
+function badgeRules(c: Ctx) {
+  requireAdmin(c.db, c.actor);
+  return { badges: BADGES, connectorIntroductions: CONNECTOR_REFERRALS, storytellerArticles: STORYTELLER_ARTICLES, notShownYet: NOT_YET };
+}
+
+/** Her member page's slug, from the id list_members gives: one without a catalogue number has no page. */
+function pageOf(c: Ctx, i: unknown): string {
+  requireAdmin(c.db, c.actor);
+  const id = isObject(i) && typeof i.id === "string" ? i.id : "";
+  const row = c.db.prepare("select full_name, catalogue_number from profiles where id = ?").get(id) as { full_name: string; catalogue_number: number | null } | undefined;
+  if (!row) throw new AccessError("That member wasn’t found.", 404);
+  const slug = memberSlug({ name: row.full_name, catalogueNumber: row.catalogue_number ?? undefined });
+  if (!slug) throw new AccessError("She has no member page yet: she has no catalogue number.", 409);
+  return slug;
+}
+/** A member page's tab as an admin sees it on the site; `shown: false` when the site shows it to nobody but her (unlisted, her tier has no such tab, or nothing in it). */
+const onPage = <T>(run: (c: Ctx, slug: string) => T) => (c: Ctx, i: unknown) => run(c, pageOf(c, i)) ?? { shown: false };
 
 type Kind = "application" | "member";
 /** An approval through approveAndWelcome (the welcome goes with it); any other status through the plain status write. */
@@ -128,7 +176,8 @@ const OPERATIONS: Record<string, EveOperation> = {
   list_applications: read("people", "List applications", "{}", (c) => admin.adminApplications(c)),
   list_notes: read("people", "List private admin notes", "{}", (c) => admin.adminNotes(c)),
   list_logged_actions: read("people", "List logged actions (calls, meetings, headshots)", "{}", (c) => admin.adminLoggedActions(c)),
-  list_admin_activity: read("people", "List the admin activity log", "{}", (c) => admin.adminActions(c)),
+  // Admin activity (SYE-68): the decisions and logged actions and every audit_log row, as /admin's Activity shows them.
+  list_admin_activity: read("people", "List the admin activity log, newest first", `{ query?: string, pages?: 1-10 }`, (c, i) => adminActivity(c, i)),
   list_newsletter_subscribers: read("people", "List newsletter subscribers", "{}", (c) => admin.adminNewsletterSubscribers(c)),
   list_member_reviews: read("people", "List member review answers", "{}", (c) => adminReviews(c)),
   list_spotlight_answers: read("people", "List Spotlight answers", "{}", (c) => adminSpotlights(c)),
@@ -154,6 +203,24 @@ const OPERATIONS: Record<string, EveOperation> = {
     if (revokeReviewLink(c, i) === 0) throw new AccessError("She has no unused link of this kind, so nothing changed.", 409);
   }),
   mark_review_done: write("people", "Mark a member review as applied", `{ id }`, (c, i) => markReviewDone(c, i)),
+
+  // Membership: plans, standing and what each tier gives (plans.ts, entitlements.ts, standing.server.ts)
+  get_plans: read("membership", "Show the membership plans, prices and what each tier includes", "{}", (c) => plans(c)),
+  get_member_standing: read("membership", "Show one member's tier, cohort, nonprofit check and what her tier gives her", `{ id }`, (c, i) => memberStanding(c, i)),
+
+  // Member pages (the Lexicon, its tabs, badges, articles)
+  get_member_profile: read("members", "Read a member's Lexicon profile page", `{ id }`, onPage(lexiconProfile)),
+  get_member_guestbook: read("members", "Read a member's Guestbook", `{ id }`, onPage(guestbook)),
+  get_member_market: read("members", "Read a member's market listings", `{ id }`, onPage(marketTab)),
+  list_member_articles: read("members", "List a member's published articles", `{ id }`, (c, i) => memberArticles(c, { slug: pageOf(c, i) })),
+  get_article: read("members", "Read one article", `{ slug } (the article's own slug, as list_member_articles gives it)`, (c, i) => {
+    requireAdmin(c.db, c.actor);
+    return readArticle(c, isObject(i) ? i.slug : undefined) ?? { shown: false };
+  }),
+  get_member_badges: read("members", "Show a member's badges, introductions made and published articles", `{ id }`, (c, i) => adminMemberBadges(c, i)),
+  get_badge_rules: read("members", "Show how each badge is earned", "{}", (c) => badgeRules(c)),
+  list_stars_of_the_month: read("members", "List the Stars of the Month", "{}", (c) => starsOfTheMonth(c)),
+  list_weekly_questions: read("members", "List the weekly Lexicon questions and how many answered", "{}", (c) => adminWeeks(c)),
 
   // Inbox
   list_inbox: read("inbox", "List inbox messages", "{}", (c) => admin.adminInbox(c)),
