@@ -474,6 +474,29 @@ describe("refunds after the seat (slice T3)", () => {
     expect(audit()).toEqual(["ticket.paid", "ticket.seated", "ticket.refund_queued", "ticket.refunded"]);
   });
 
+  it("checks a ticket again when the admins replace a dashboard refund that couldn't be confirmed, with the same total", async () => {
+    admin();
+    await seated();
+    fake.refundsPending(true);
+    const first = await dashboardRefund(3000);
+    await deliver();
+    await runTicketWork(db, { seat, release, env, listRefunds: async () => ({ ok: false, code: "auth", status: 401 }) }, () => clock);
+    expect(tickets()[0]).toMatchObject({ status: "refund_failed" });
+    // Stripe's pending refund failed; the admins refund it again in the dashboard, and Stripe reports $30 again.
+    fake.objects.get(first.id)!.status = "failed";
+    fake.objects.get(intentOf())!.amount_refunded = 0;
+    fake.refundsPending(false);
+    clock += 60_000;
+    await dashboardRefund(3000);
+    await deliver();
+    expect(tickets()[0]).toMatchObject({ status: "refunding", refund_reason: "dashboard" });
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    expect(outbox().at(-1)).toMatchObject({ recipient: "rosa@x.test", subject: "Your ticket was refunded" });
+    await run();
+    expect(released()).toEqual([["panel", "rosa@x.test"]]);
+  });
+
   it("waits on a dashboard refund Stripe has pending, and leaves the ticket to the admins when it fails", async () => {
     admin();
     const ticket = await seated();
