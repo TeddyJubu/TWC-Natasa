@@ -94,12 +94,12 @@ sequenceDiagram
   participant B as Browser
   participant A as App
   participant S as Stripe
-  B->>A: Join step 5 (application stored, plan chosen)
+  B->>A: Join step 5, /join/pay (application stored, plan chosen; monthly or yearly)
   A->>S: Customer + Checkout Session (mode=setup)
-  A-->>B: 303 to checkout.stripe.com
+  A-->>B: the session's URL; the page sets location (a form's 303 there would be blocked by form-action 'self')
   B->>S: enters card (3-D Secure if asked)
   S-->>B: back to /join/thanks?setup=<session>
-  S->>A: webhook checkout.session.completed (setup)
+  S->>A: webhook setup_intent.succeeded (signed: the card and the setup)
   A->>A: billing_setups.payment_method_id set
   Note over A: admin approves (one transaction): profile approved, welcome queued, billing_jobs start_subscription queued
   A->>S: worker: Subscription (default PM, price, coupon, trial_end/billing_cycle_anchor >= 2027-01-01), Idempotency-Key
@@ -136,7 +136,7 @@ sequenceDiagram
 7. **Cloudflare and Caddy:** the app's Caddy block admits only Cloudflare's ranges, and Stripe reaches the public hostname through Cloudflare, so nothing changes there. If Cloudflare's bot protection challenges Stripe, the fix is a WAF skip rule for this one path, an owner step on Cloudflare.
 
 Events handled:
-- `checkout.session.completed` (setup): the card is saved.
+- `setup_intent.succeeded`: the card is saved, recorded from the signed event (it names the card, and the setup in its metadata), with no call to Stripe. `checkout.session.completed` is stored and ignored.
 - `customer.subscription.created`, `.updated` and `.deleted`: status, period and tier.
 - `invoice.paid`: paid standing. It queues `sync_subscription`, which records the latest invoice's id, paid date and amount on the subscription (`latest_*`); the admin's Refund button reads those, and the `refund` job checks them again against Stripe's invoice before refunding.
 - `invoice.payment_failed` and `invoice.payment_action_required`: the email with the hosted link.
@@ -161,7 +161,7 @@ Every other event type is stored and ignored.
 
 ## CSP
 
-None. Checkout and the portal are full-page redirects to `checkout.stripe.com` and `billing.stripe.com`: the server answers `303 See Other` with the session URL (or a server function returns the URL and the page sets `location`). CSP doesn't govern top-level navigation, and `form-action 'self'` holds because our form posts to our own route. A test asserts the policy has no Stripe origin. If Stripe Elements on our own page is ever wanted, that change adds `https://js.stripe.com` to `script-src` and `frame-src`, and `https://api.stripe.com` to `connect-src`, with a test. This design doesn't need it.
+None. Checkout and the portal are full-page redirects to `checkout.stripe.com` and `billing.stripe.com`: our route answers the session's URL and the page sets `location` (built in B3). CSP doesn't govern top-level navigation. A form that posts to our route and is redirected to Stripe is not used: Chrome applies `form-action 'self'` to the redirect too. A test asserts the policy has no Stripe origin. If Stripe Elements on our own page is ever wanted, that change adds `https://js.stripe.com` to `script-src` and `frame-src`, and `https://api.stripe.com` to `connect-src`, with a test. This design doesn't need it.
 
 ## Sales tax: open, for the accountant
 
