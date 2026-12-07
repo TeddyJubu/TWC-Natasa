@@ -963,8 +963,8 @@ function MemberTier({ member, name }: { member: AdminMember; name: string }) {
         {TIERS.map((t) => <option key={t} value={t}>{TIER_LABELS[t]}</option>)}
       </SelectControl>
       <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={member.founding} disabled={save.isPending} onChange={(e) => set({ founding: e.currentTarget.checked })} />Founding member</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={member.ambassador} disabled={save.isPending} onChange={(e) => set({ ambassador: e.currentTarget.checked })} />Ambassador</label>
+        <label className="air-pick flex items-center gap-2"><input type="checkbox" checked={member.founding} disabled={save.isPending} onChange={(e) => set({ founding: e.currentTarget.checked })} />Founding member</label>
+        <label className="air-pick flex items-center gap-2"><input type="checkbox" checked={member.ambassador} disabled={save.isPending} onChange={(e) => set({ ambassador: e.currentTarget.checked })} />Ambassador</label>
       </div>
       {save.isSuccess && <p role="status" className={meta}>Saved</p>}
       <MutationError mutation={save} />
@@ -984,7 +984,7 @@ function AwardedBadges({ id, name, awarded }: { id: string; name: string; awarde
       <legend className={meta}>Badges awarded to {name}</legend>
       <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
         {AWARDED.map((badge) => (
-          <label key={badge} className="flex items-center gap-2" title={BADGES[badge].rule}>
+          <label key={badge} className="air-pick flex items-center gap-2" title={BADGES[badge].rule}>
             <input
               type="checkbox" checked={awarded.includes(badge)} disabled={save.isPending}
               onChange={(e) => { save.reset(); save.mutate({ id, badge, awarded: e.currentTarget.checked }); }}
@@ -1468,7 +1468,7 @@ function CopyLink({ path }: { path: string }) {
 /** A public page link that opens in a new tab, so the admin page stays put. */
 function PublicLink({ href }: { href: string }) {
   return (
-    <a className={cn(linkClass, "inline-flex items-center gap-1.5")} href={href} target="_blank" rel="noreferrer">
+    <a className={cn(linkClass, "inline-flex min-h-11 items-center gap-1.5")} href={href} target="_blank" rel="noreferrer">
       {href}<Icon name="external-link" className="size-3.5" /><span className="sr-only"> (opens in a new tab)</span>
     </a>
   );
@@ -1546,17 +1546,17 @@ function FormCard({ id, title, status, where, note, stub, onDuplicate, onDelete,
           <h3 id={headingId} className="min-w-0 font-display text-[22px]/[1.2] break-words text-ink">
             <Link to="/admin/forms/$formId" params={{ formId: id }} className="outline-none after:absolute after:inset-0 after:content-['']">{title}</Link>
           </h3>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-3">
             <StatusChip status={status} />
             {onDuplicate && (
               <button type="button" aria-label={`Duplicate ${title}`} title="Duplicate" onClick={onDuplicate}
-                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors hover:bg-app-sunken hover:text-ink", ring)}>
+                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink", ring)}>
                 <Icon name="copy" className="size-4" />
               </button>
             )}
             {onDelete && (
               <button type="button" aria-label={`Delete ${title}`} title="Delete" disabled={deleting} onClick={onDelete}
-                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors hover:bg-app-sunken hover:text-ink disabled:opacity-50", ring)}>
+                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink disabled:opacity-50", ring)}>
                 <Icon name="trash" className="size-4" />
               </button>
             )}
@@ -1705,7 +1705,7 @@ function NewFormPanel({ from, onClose }: { from?: FormSource; onClose: () => voi
 /** An edit page's way back to the list. */
 export function BackToForms() {
   return (
-    <Link to="/admin/forms" className={cn("inline-flex w-fit items-center gap-1.5 rounded-sm text-sm text-app-muted underline-offset-4 hover:text-ink hover:underline", ring)}>
+    <Link to="/admin/forms" className={cn("inline-flex min-h-11 w-fit items-center gap-1.5 rounded-sm text-sm text-app-muted underline-offset-4 hover:text-ink hover:underline", ring)}>
       <Icon name="arrow-left" className="size-4" />Back to forms
     </Link>
   );
@@ -1736,7 +1736,7 @@ export function BuiltInFormPanel({ kind }: { kind: BuiltIn }) {
       <Ticket row label="Summary" stub={(
         <div className="flex flex-col gap-1.5">
           <p className="twc-eyebrow">Answers go to</p>
-          <a className={cn(linkClass, "w-fit font-display text-[22px]/[1.2] font-normal")} href={info.answers[1]}>{info.answers[0]}</a>
+          <a className={cn(linkClass, "twc-hit w-fit font-display text-[22px]/[1.2] font-normal")} href={info.answers[1]}>{info.answers[0]}</a>
         </div>
       )}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -1886,7 +1886,7 @@ function FormTabs({ current }: { current: FormTab }) {
     <TabsList aria-label="Form" className="flex w-fit gap-1 rounded-full bg-app p-1 shadow-[inset_0_0_0_1.5px_var(--color-ink)]">
       {FORM_TABS.map((tab) => (
         <TabsTab key={tab} value={tab} id={`form-tab-${tab}`}
-          className={cn("min-h-10 rounded-full px-4.5 text-[15px] transition-colors duration-150", tab === current ? "bg-ink text-app" : "text-ink hover:bg-app-sunken", ring)}>
+          className={cn("min-h-11 rounded-full px-4.5 text-[15px] transition-colors duration-150", tab === current ? "bg-ink text-app" : "text-ink hover:bg-app-sunken", ring)}>
           {TAB_LABEL[tab]}
         </TabsTab>
       ))}
@@ -1927,7 +1927,7 @@ function FormWorkspace({ form: f, tab, onTab }: { form: AdminForm; tab: FormTab;
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <StatusChip status={status} />
           <p className="text-[15px] text-ink">{STATUS_LINE[status]}</p>
-          <button type="button" className={linkClass} onClick={() => select("settings")}>Change in Settings</button>
+          <button type="button" className={cn(linkClass, "inline-flex min-h-11 items-center")} onClick={() => select("settings")}>Change in Settings</button>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><PublicLink href={formPath(f.slug)} /><CopyLink path={formPath(f.slug)} /></div>
       </Ticket>

@@ -120,3 +120,28 @@ describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
     expect(src("app/layout/app-ui.tsx")).toMatch(/onClick=\{add\.onClick\} className=\{cn\(className, "min-w-11 /);
   });
 });
+
+describe("admin on a phone (SYE-96)", () => {
+  const panels = () => readFileSync(`${process.cwd()}/src/features/admin/panels.tsx`, "utf8");
+  it("People Details: Founding member, Ambassador and the awarded badges are 44px-tall labels on phones", () => {
+    expect(panels()).toMatch(/<label className="air-pick [^"]*"><input type="checkbox" checked=\{member\.founding\}/);
+    expect(panels()).toMatch(/<label className="air-pick [^"]*"><input type="checkbox" checked=\{member\.ambassador\}/);
+    expect(panels()).toMatch(/<label key=\{badge\} className="air-pick /);
+  });
+  it("a form card's 32px Duplicate and Delete take 44px hit areas that stop where the other's begins", () => {
+    const src = panels();
+    expect(src.match(/relative z-10 grid size-8 [^"]*after:absolute after:-inset-1\.5 after:content-\[''\]/g)).toHaveLength(2);
+    expect(src).toMatch(/<div className="flex shrink-0 items-center gap-3">\s*<StatusChip status=\{status\} \/>/); // 6px + 6px
+  });
+  it("the form editor's Back to forms and its public links are 44px tall; Answers go to takes .twc-hit", () => {
+    const src = panels();
+    expect(src).toMatch(/<Link to="\/admin\/forms" className=\{cn\("inline-flex min-h-11 /);
+    expect(src).toMatch(/<a className=\{cn\(linkClass, "inline-flex min-h-11 items-center gap-1\.5"\)\} href=\{href\} target="_blank"/);
+    expect(src).toMatch(/cn\(linkClass, "twc-hit [^"]*"\)\} href=\{info\.answers\[1\]\}/);
+  });
+  it("a custom form's Answers, Questions and Settings tabs and its Change in Settings are 44px tall", () => {
+    const src = panels();
+    expect(src).toMatch(/id=\{`form-tab-\$\{tab\}`\}\s*className=\{cn\("min-h-11 /);
+    expect(src).toMatch(/className=\{cn\(linkClass, "inline-flex min-h-11 items-center"\)\} onClick=\{\(\) => select\("settings"\)\}>Change in Settings</);
+  });
+});
