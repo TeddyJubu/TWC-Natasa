@@ -8,6 +8,7 @@ import { CalError, type RawEvent } from "@/features/cal/cal.server";
 import { setAccess } from "@/features/cal/event-settings.server";
 import { stripeWebhook } from "@/features/billing/webhook.server";
 import { CHECKOUT_MS, EXPIRY_MARGIN_MS, REFUND_CHECK_FOR_MS, REFUND_CHECK_MS, TICKET_MAX_TRIES, TICKET_RETRY_MS, openTicketCheckout, runTicketWork, ticketPrice, ticketStatus } from "./tickets.server";
+import { HOLDS_PER_EVENT, checkoutRequest } from "./routes.server";
 
 const fresh = vi.hoisted(() => ({ event: null as unknown, answer: null as string | null, read: () => {} }));
 vi.mock("@/features/cal/cal.server", async (orig) => ({
@@ -175,6 +176,29 @@ describe("Get tickets", () => {
     await expect(buy()).rejects.toMatchObject({ status: 503 });
     expect(tickets().map((t) => t.status)).toEqual(["expired"]);
     await buy();
+  });
+
+  it("lets one client hold at most HOLDS_PER_EVENT seats of an event in checkout, whatever addresses she types", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: clock });
+    const post = (ip: string, email: string, uid = "panel") => {
+      const body = JSON.stringify({ name: "Vera Visitor", email });
+      return checkoutRequest(db, null, new Request(`https://club.test/api/tickets/${uid}/checkout`, {
+        method: "POST", body, headers: { "content-type": "application/json", "content-length": String(body.length), "cf-connecting-ip": ip },
+      }), uid);
+    };
+    const signedIn = (ip: string) => checkoutRequest(db, rosa, new Request("https://club.test/api/tickets/panel/checkout", {
+      method: "POST", body: "{}", headers: { "content-type": "application/json", "content-length": "2", "cf-connecting-ip": ip },
+    }), "panel");
+    expect((await signedIn("203.0.113.7")).status).toBe(200);
+    // Her own page, given back again, holds no new seat and counts nothing.
+    for (let i = 0; i < 4; i++) expect((await signedIn("203.0.113.7")).status).toBe(200);
+    for (let i = 1; i < HOLDS_PER_EVENT; i++) expect((await post("203.0.113.7", `v${i}@x.test`)).status).toBe(200);
+    const refused = await post("203.0.113.7", "another@x.test");
+    expect(refused.status).toBe(429);
+    expect(tickets()).toHaveLength(HOLDS_PER_EVENT);
+    expect((await post("203.0.113.8", "another@x.test")).status).toBe(200);
+    expect((await post("203.0.113.9", "x@x.test", "../panel")).status).toBe(404);
+    vi.useRealTimers();
   });
 });
 

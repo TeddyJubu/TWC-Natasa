@@ -47,6 +47,8 @@ describe("Activity's sentences", () => {
     expect(say("member.star_of_the_month", { month: "2026-12", from: null, to: "u1" })).toBe("named Rosa Diaz Star of the Month for 2026-12");
     expect(say("member.star_of_the_month", { month: "2026-12", from: "u1", to: "u2" })).toBe("named Ana Ruiz Star of the Month for 2026-12, instead of Rosa Diaz");
     expect(say("member.star_of_the_month", { month: "2026-12", from: "u2", to: null })).toBe("cleared the Star of the Month for 2026-12 (was Ana Ruiz)");
+    expect(say("member.badge", { badge: "host", awarded: true })).toBe("gave Rosa Diaz the Host badge");
+    expect(say("member.badge", { badge: "wellness_champion", awarded: false })).toBe("took the Wellness Champion badge from Rosa Diaz");
     expect(say("member.tier-source", { from: "admin", to: "payment", from_tier: "business", tier: "guest" }))
       .toBe("handed Rosa Diaz’s tier back to her payment, so with no live subscription she went from Business to Guest");
     expect(say("member.tier-source", { from: "payment", to: "admin" })).toBe("took Rosa Diaz’s tier over from her payment");
