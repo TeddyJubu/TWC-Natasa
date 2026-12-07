@@ -138,7 +138,7 @@ describe("CSV export", () => {
     const { filename, csv } = adminCsv(admin(), { kind: "applications" });
     expect(filename).toMatch(/^twc-applications-\d{4}-\d{2}-\d{2}\.csv$/);
     expect(csv.startsWith("\uFEFF\"Submitted (UTC)\",\"Name\",\"Email\"")).toBe(true);
-    expect(csv).toContain(`"'=HYPERLINK(1)","c@x.test","Astoria","Bakery, Inc","pending"`);
+    expect(csv).toContain(`"'=HYPERLINK(1)","c@x.test","Astoria","Bakery, Inc","","pending"`);
     expect(csv).toContain(`"{""business"":""Bakery, Inc""}"\r\n`);
   });
 
