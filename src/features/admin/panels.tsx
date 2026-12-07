@@ -922,7 +922,7 @@ function MemberDetails({ member, name, app, actions, reviews }: {
       <form onSubmit={submit} className="flex flex-col gap-2 border-t border-app-rule px-3.5 py-3.5">
         <label htmlFor={id} className={meta}>Neighborhood for {name}</label>
         <div className="flex flex-wrap gap-2">
-          <SelectControl id={id} value={hood} onValueChange={(next) => { save.reset(); setHood(next); }} className={cn(fieldClass, "min-w-0 flex-1")}>
+          <SelectControl id={id} value={hood} onValueChange={(next) => { save.reset(); setHood(next); }} className={cn(fieldClass, "min-w-40 flex-1")}>
             <option value="">No neighborhood</option>
             {pickerNames(hoodList, member.neighborhood ?? []).map((n) => <option key={n} value={n}>{n}</option>)}
           </SelectControl>
@@ -1304,14 +1304,16 @@ function ReviewLink({ memberId, name, link, purpose = "review" }: { memberId: st
   const inputId = `${purpose}-link-${memberId}`;
   const [copied, setCopied] = React.useState(false);
   const busy = mint.isPending || revoke.isPending;
+  // Its name starts with the words it shows, so a voice command naming the button finds it (WCAG 2.5.3).
+  const makeWords = link?.state === "active" ? words.again : words.make;
   const copy = (url: string) => navigator.clipboard?.writeText(url).then(() => setCopied(true), () => setCopied(false));
   return (
     <div className="flex flex-col gap-2 border-t border-app-rule pt-2">
       {link && <p className={meta}>{LINK_STATE[link.state](link, words.kind)}</p>}
       <div className="flex flex-wrap gap-2.5">
-        <button type="button" className={secondaryButton} aria-label={`Make a ${words.revoke} for ${name}`} disabled={busy}
+        <button type="button" className={secondaryButton} aria-label={`${makeWords} for ${name}`} disabled={busy}
           onClick={() => { setCopied(false); revoke.reset(); mint.mutate(memberId); }}>
-          {link?.state === "active" ? words.again : words.make}
+          {makeWords}
         </button>
         {link?.state === "active" && (
           <button type="button" className={secondaryButton} aria-label={`Revoke the ${words.revoke} for ${name}`} disabled={busy}
