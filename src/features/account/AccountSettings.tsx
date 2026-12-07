@@ -27,7 +27,7 @@ export function AccountSettings({ email, no }: { email?: string; no: number }) {
             <span className="air-lbl">Email</span>
             <span className="flex min-w-0 flex-col items-end gap-1 text-right">
               <span className="break-all">{email}</span>
-              <Link to="/contact" className={cn("air-link", ring)}>Need to change it? Contact us</Link>
+              <Link to="/contact" className={cn("air-link twc-hit", ring)}>Need to change it? Contact us</Link>
             </span>
           </div>
         )}
