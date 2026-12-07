@@ -1,79 +1,25 @@
-// The directory's people (the canvas's `.dcard` and its `.dprof` profile dialog): members from the database
-// (`directoryQuery`, members and admins only). Each shows only the facts she gave — a portrait or her initials, never a stand-in, and no invented badge.
+// The directory's one dialog: a map star opens her Lexicon card in it, to turn over and open her page from. The
+// grid's own cards turn over in place; the payload is the server's (`lexiconDirectoryQuery`, members and admins
+// only), so the dialog shows nothing the card would not.
 import * as React from "react";
-import { Link } from "@tanstack/react-router";
 import { Dialog, DialogClose, DialogContent } from "@ui-sdk/react/dialog";
-import { cn, formatCatalogueNumber, initials, safeHref } from "@/index";
-import { mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
-import { Icon } from "@/app/layout/icons";
-import { memberSlug } from "@/features/members/queries";
-import { whereOf, type Person } from "./people";
+import { cn } from "@/index";
+import { ring } from "@/app/layout/app-classes";
+import { LexiconCard } from "./LexiconCard";
+import type { LexiconCard as Card } from "./lexicon-shape";
 
-
-function Portrait({ person: p }: { person: Person }) {
-  return p.image ? <img src={p.image} alt="" loading="lazy" decoding="async" /> : <span className="dcard-mono">{initials(p.name)}</span>;
-}
-
-/** The canvas's directory card: portrait (opens her card), badges, name, work, where, her line and "View profile". */
-export function PersonCard({ person: p, onOpen }: { person: Person; onOpen: () => void }) {
+export function CardDialog({ card, onClose }: { card: Card | null; onClose: () => void }) {
+  // Keep the last card while the dialog closes, so it never paints empty.
+  const [c, setC] = React.useState(card);
+  if (card && card !== c) setC(card);
   return (
-    <article className="dcard">
-      <button type="button" className={cn("dcard-ph", ring)} onClick={onOpen} tabIndex={-1} aria-hidden>
-        <Portrait person={p} />
-      </button>
-      <h3>{p.name}</h3>
-      {(p.role || p.business) && <p className="dcard-job">{p.role}{p.business && <span>{p.business}</span>}</p>}
-      {p.hood && <p className="dcard-where">{whereOf(p)}</p>}
-      {p.line && <p className="dcard-line">{p.line}</p>}
-      <button type="button" className={cn("dcard-view", ring)} onClick={onOpen} aria-label={`View ${p.name}’s profile`}>
-        View profile <span aria-hidden>→</span>
-      </button>
-    </article>
-  );
-}
-
-/** Her card as the canvas's profile dialog (`.dprof`): only the facts her source has. */
-export function PersonDialog({ person, onClose }: { person: Person | null; onClose: () => void }) {
-  // Keep the last person while the dialog closes, so it never paints empty.
-  const [p, setP] = React.useState(person);
-  if (person && person !== p) setP(person);
-  const nameId = React.useId();
-  const m = p?.member;
-  const slug = m ? memberSlug(m) : undefined;
-  // Websites are free text: only an http(s) URL becomes a link (never javascript: and the like).
-  const website = m?.website ? safeHref(m.website) : undefined;
-  return (
-    <Dialog open={person !== null} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent aria-labelledby={nameId} className="dprof-dialog">
+    <Dialog open={card !== null} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent aria-label={c ? c.name : "Member"} className="dprof-dialog">
         <div className="dprof-center">
-          {p && (
-            <div className="dprof">
-              <div className="dprof-in">
-                <DialogClose className={cn("dprof-x", ring)} aria-label="Close">×</DialogClose>
-                <div className="dprof-media">
-                  <figure><Portrait person={p} /></figure>
-                  {m?.logo && <figure className="dprof-logo"><img src={m.logo} alt={`${m.business || m.name} logo`} /></figure>}
-                </div>
-                <div className="dprof-txt">
-                  {m?.catalogueNumber !== undefined && (
-                    <div className="dcard-badges">
-                      <span className="dbadge">No. {formatCatalogueNumber(m.catalogueNumber)}</span>
-                    </div>
-                  )}
-                  <h2 id={nameId}>{p.name}</h2>
-                  {(p.role || p.business) && <p className="dcard-job">{p.role}{p.business && <span>{p.business}</span>}</p>}
-                  {p.hood && <p className="dcard-where">{whereOf(p)}</p>}
-                  {p.line && <p className="dprof-line">{p.line}</p>}
-                  {m?.specialty && <p className="dprof-ind"><span>Craft</span>{m.specialty}</p>}
-                  {m?.lookingFor && <p className="dprof-ind"><span>Looking to meet</span>{m.lookingFor}</p>}
-                  {(slug || website) && (
-                    <div className="dprof-acts">
-                      {slug && <Link to="/members/$slug" params={{ slug }} className={mainButton}>Open her page<Icon name="arrow-right" /></Link>}
-                      {website && <a href={website} target="_blank" rel="noopener noreferrer" className={secondaryButton}>Visit her website<Icon name="external-link" /><span className="sr-only"> (opens in a new tab)</span></a>}
-                    </div>
-                  )}
-                </div>
-              </div>
+          {c && (
+            <div className="lex-dialog">
+              <DialogClose className={cn("lex-dialog-x", ring)} aria-label="Close">×</DialogClose>
+              <LexiconCard card={c} headingLevel={2} />
             </div>
           )}
         </div>
