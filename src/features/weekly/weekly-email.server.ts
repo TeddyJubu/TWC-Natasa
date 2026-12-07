@@ -22,17 +22,20 @@ import { mondayOf, type WeeklyEmailSetting } from "./weekly";
 
 type Env = Record<string, string | undefined>;
 
-/** The hour (New York) from which Monday's mail goes out, and how often the sweep looks. */
+/** The hour (New York) from which Monday's mail goes out, the Sunday hour after which none is queued (so a mail held by
+ * the hourly cap still goes while the week's question takes answers), and how often the sweep looks. */
 export const SEND_HOUR = 9;
+export const LAST_HOUR = 20;
 export const SWEEP_MS = 60 * 60_000;
 export const SUBJECT = "This week’s Lexicon question";
 export const topicOf = (week: string) => `weekly:${week}`;
 
-/** Whether this week's mail may go: from Monday at SEND_HOUR in New York until the week ends (Sunday midnight there). */
+/** Whether this week's mail may be queued: from Monday at SEND_HOUR in New York until Sunday at LAST_HOUR there. */
 export function inSendWindow(now: Date): boolean {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", hourCycle: "h23" }).formatToParts(now);
   const part = (type: string) => parts.find((p) => p.type === type)?.value;
-  return part("weekday") !== "Mon" || Number(part("hour")) >= SEND_HOUR;
+  const day = part("weekday"), hour = Number(part("hour"));
+  return day === "Mon" ? hour >= SEND_HOUR : day === "Sun" ? hour < LAST_HOUR : true;
 }
 
 /** The mail's plain text: the question, its choices when it has them, where to answer and where to stop these. */
@@ -84,15 +87,17 @@ export const retireHerWeeklyEmail = (db: DB, id: string, week?: string) => {
 
 /**
  * Queues this week's mail to every member owed it and returns how many were queued: 0 when the setting is off, outside
- * the week's window (before Monday 09:00), or with no question set. One audit_log row (the week and the count) records a sweep that queued any.
+ * the week's window (before Monday 09:00 or from Sunday 20:00), or with no question set. A mail of an earlier
+ * week still waiting goes first: its question no longer takes answers. One audit_log row (the week and the count) records a sweep that queued any.
  */
 export function sweepWeeklyEmail(db: DB, now = new Date(), env: Env = process.env): number {
   if (!weeklyEmailOn(env)) {
     tx(db, () => retireWeeklyEmail(db));
     return 0;
   }
-  if (!inSendWindow(now)) return 0;
   const week = mondayOf(now);
+  tx(db, () => db.prepare("delete from outbox where kind = 'email' and status = 'pending' and topic glob 'weekly:*' and topic <> ?").run(topicOf(week)));
+  if (!inSendWindow(now)) return 0;
   const q = db.prepare("select question, choices from weekly_questions where week = ?").get(week) as { question: string; choices: string } | undefined;
   if (!q) return 0;
   let choices: string[] = [];

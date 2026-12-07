@@ -75,7 +75,8 @@ describe("the Monday email", () => {
     expect(inSendWindow(new Date("2026-12-07T13:59:00Z"))).toBe(false);
     expect(inSendWindow(MONDAY_9)).toBe(true);
     expect(inSendWindow(new Date("2026-12-08T04:59:00Z"))).toBe(true); // 23:59 Monday in New York
-    expect(inSendWindow(new Date("2026-12-14T04:59:00Z"))).toBe(true); // 23:59 Sunday
+    expect(inSendWindow(new Date("2026-12-14T00:59:00Z"))).toBe(true); // 19:59 Sunday
+    expect(inSendWindow(new Date("2026-12-14T01:00:00Z"))).toBe(false); // 20:00 Sunday: none queued so late
     expect(inSendWindow(new Date("2026-12-14T05:00:00Z"))).toBe(false); // the next Monday, 00:00
     expect(inSendWindow(new Date("2026-07-06T13:00:00Z"))).toBe(true); // 09:00 EDT
     expect(sweepWeeklyEmail(db, new Date("2026-12-07T13:59:00Z"), ON)).toBe(0);
@@ -124,8 +125,14 @@ describe("the Monday email", () => {
     run("update outbox set status = 'sent'");
     expect(sweepWeeklyEmail(db, new Date("2026-12-09T15:00:00Z"), env)).toBe(1); // Wednesday
     run("update outbox set status = 'sent'");
-    expect(sweepWeeklyEmail(db, new Date("2026-12-14T04:00:00Z"), env)).toBe(1); // 23:00 Sunday
+    expect(sweepWeeklyEmail(db, new Date("2026-12-14T00:00:00Z"), env)).toBe(1); // 19:00 Sunday
     expect(mailed()).toHaveLength(3);
+  });
+
+  it("drops a mail of last week still waiting once the week has turned", () => {
+    expect(sweepWeeklyEmail(db, MONDAY_9, ON)).toBe(3);
+    expect(sweepWeeklyEmail(db, new Date("2026-12-14T06:00:00Z"), ON)).toBe(0); // 01:00 the next Monday
+    expect(mailed()).toEqual([]);
   });
 
   it("leaves a mail being sent to settle, and it stays the week's record", () => {
