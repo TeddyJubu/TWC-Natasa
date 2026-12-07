@@ -6,8 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { cn, SelectControl } from "@/index";
 import { fieldClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
-import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
-import { introduceFn } from "./fns";
+import { introduceFn, introductionChoicesFn } from "./fns";
 
 const NOTE_MAX = 280;
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -27,11 +26,14 @@ export function IntroduceButton({ member, className }: {
 }
 
 function IntroduceDialog({ member, onClose }: { member: { name: string; catalogueNumber: number }; onClose: () => void }) {
-  const others = useQuery(lexiconDirectoryQuery);
+  const others = useQuery({
+    queryKey: ["introduction-choices", member.catalogueNumber],
+    queryFn: () => introductionChoicesFn({ data: { a: member.catalogueNumber } }),
+  });
   const [to, setTo] = React.useState("");
   const [note, setNote] = React.useState("");
   const send = useMutation({ mutationFn: () => introduceFn({ data: { a: member.catalogueNumber, b: Number(to), note } }) });
-  const pick = (others.data ?? []).filter((m) => m.catalogueNumber !== member.catalogueNumber);
+  const pick = others.data ?? [];
   const chosen = pick.find((m) => String(m.catalogueNumber) === to);
   const ids = { to: React.useId(), note: React.useId(), count: React.useId() };
   return (
@@ -41,7 +43,7 @@ function IntroduceDialog({ member, onClose }: { member: { name: string; catalogu
         {send.isSuccess ? (
           <>
             <p role="status" className="mt-3 text-[15px]/[1.5]">
-              Sent. We emailed {first(member.name)} and {chosen ? first(chosen.name) : "her"} with your note and links to each other’s profiles. Their addresses stay private.
+              Sent. We emailed {first(member.name)} and {chosen ? first(chosen.name) : "her"} with {note.trim() ? "your note and " : ""}links to each other’s profiles. Their addresses stay private.
             </p>
             <div className="mt-6 flex justify-end"><DialogClose className={primaryButton}>Done</DialogClose></div>
           </>
@@ -51,7 +53,7 @@ function IntroduceDialog({ member, onClose }: { member: { name: string; catalogu
             onSubmit={(e) => { e.preventDefault(); if (to) send.mutate(); }}
           >
             <DialogDescription className="text-[15px]/[1.5] text-app-muted">
-              We’ll email them both, with your note and links to each other’s profiles. Neither sees the other’s email address.
+              We’ll email them both links to each other’s profiles, with your note if you add one. Neither sees the other’s email address.
             </DialogDescription>
             <div className="grid gap-1.5">
               <label htmlFor={ids.to} className="air-lbl">Introduce her to</label>

@@ -3,10 +3,10 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
-import { PAIR_DAYS, PER_DAY, introduce, referralCount } from "./introductions.server";
+import { PAIR_DAYS, PER_DAY, introduce, introductionChoices, referralCount } from "./introductions.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [CORA, ANA, BEA, DORA, PEN, ADMIN] = ["c1", "a1", "b1", "d1", "e1", "f1"].map(id);
@@ -27,6 +27,8 @@ const throws = (fn: () => unknown, re: RegExp) => expect(fn).toThrow(re);
 beforeAll(() => {
   vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-intro-")));
   vi.stubEnv("APP_URL", "https://twc.example");
+});
+beforeEach(() => {
   db = openDb(":memory:");
   member(CORA, "Cora Lee");
   member(ANA, "Ana Petrović");
@@ -52,6 +54,18 @@ describe("who may introduce whom", () => {
     expect(mails()).toEqual([]);
     expect(db.prepare("select count(*) as n from referrals").get()).toEqual({ n: 0 });
   });
+  it("offers listed members only, never herself or the member she is introducing", () => {
+    expect(introductionChoices(as(CORA), { a: num(ANA) }).map((m) => m.name)).toEqual(["Bea Gomez"]);
+    throws(() => introductionChoices(as(PEN), { a: num(ANA) }), /Members only/);
+  });
+});
+
+describe("the email's subject", () => {
+  it("fits the outbox's 300 characters, however long the names", () => {
+    for (const who of [CORA, ANA, BEA]) run("update profiles set full_name = ? where id = ?", `${who.slice(-2)} ${"x".repeat(117)}`, who);
+    introduce(as(CORA), { a: num(ANA), b: num(BEA) });
+    for (const m of mails()) expect([...m.subject].length).toBe(300);
+  });
 });
 
 describe("an introduction", () => {
@@ -74,6 +88,7 @@ describe("an introduction", () => {
     expect(referralCount(as(CORA), CORA)).toBe(1);
   });
   it("is not repeated for the same two within the pair window, in either order or by anyone", () => {
+    introduce(as(CORA), { a: num(ANA), b: num(BEA) });
     throws(() => introduce(as(CORA), { a: num(BEA), b: num(ANA) }), /recently/);
     throws(() => introduce(as(ADMIN), { a: num(ANA), b: num(BEA) }), /recently/);
     const later = Date.now() + (PAIR_DAYS + 1) * 86_400_000;
@@ -82,7 +97,7 @@ describe("an introduction", () => {
   it("has a daily limit per introducer", () => {
     const extra = ["g1", "g2", "g3", "g4", "g5", "g6", "g7"].map(id);
     extra.forEach((who, i) => member(who, `Extra ${i}`));
-    for (let i = 0; i < PER_DAY - 1; i++) introduce(as(CORA), { a: num(ANA), b: num(extra[i]!) });
+    for (let i = 0; i < PER_DAY; i++) introduce(as(CORA), { a: num(ANA), b: num(extra[i]!) });
     throws(() => introduce(as(CORA), { a: num(ANA), b: num(extra[PER_DAY]!) }), /a day/);
     expect(referralCount(as(CORA), CORA)).toBe(PER_DAY);
   });
@@ -90,6 +105,7 @@ describe("an introduction", () => {
 
 describe("erasure", () => {
   it("goes with any of the three accounts", () => {
+    introduce(as(CORA), { a: num(ANA), b: num(BEA) });
     const before = (db.prepare("select count(*) as n from referrals where ? in (introducer_id, member_a_id, member_b_id)").get(BEA) as { n: number }).n;
     expect(before).toBeGreaterThan(0);
     run(`delete from "user" where id = ?`, BEA);

@@ -13,6 +13,8 @@ import { bad, isObject } from "@/server/validate";
 import { memberSlug } from "@/features/members/map";
 
 export const NOTE_MAX = 280;
+/** The outbox's limit on a subject (migration 0035). */
+const SUBJECT_MAX = 300;
 /** Introductions one member may send in a day. */
 export const PER_DAY = 5;
 /** Days before the same two members can be introduced again, by anyone. */
@@ -31,13 +33,15 @@ const number = (v: unknown, what: string) => {
   return v;
 };
 
+const clip = (s: string, max: number) => [...s].length <= max ? s : `${[...s].slice(0, max - 1).join("")}…`;
+
 /** The email both get: names, the introducer's line, both profile links; never an address. */
 export function introductionEmail(by: string, a: Member, b: Member, note: string) {
   const [na, nb] = [firstName(a.full_name), firstName(b.full_name)];
   const link = (m: Member) => `${appUrl()}/members/${memberSlug({ name: m.full_name, catalogueNumber: m.catalogue_number })}`;
   const who = oneLine(by) || "A member";
   return {
-    subject: oneLine(`${who} would like you to meet: ${oneLine(a.full_name)} and ${oneLine(b.full_name)}`),
+    subject: clip(oneLine(`${who} would like you to meet: ${oneLine(a.full_name)} and ${oneLine(b.full_name)}`), SUBJECT_MAX),
     text: [
       `Hi ${na} and ${nb},`,
       `${who}, a member of The Women's Collective, thinks you two should meet.`,
@@ -82,6 +86,17 @@ export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: tru
     for (const to of [a, b]) enqueueEmail(c.db, { to: to.email, ...mail, topic: `introduction:${row.id}` }, now);
   });
   return { sent: true };
+}
+
+/** The listed members she can introduce member `a` to: neither herself nor `a`, by name. */
+export function introductionChoices(c: Ctx, input: unknown): { catalogueNumber: number; name: string; business: string }[] {
+  const me = requireMember(c.db, c.actor);
+  const a = number(isObject(input) ? input.a : undefined, "member");
+  return (c.db.prepare(
+    `select catalogue_number, full_name, business from profiles
+     where status = 'approved' and directory_visible = 1 and id <> ? and catalogue_number <> ? order by full_name, catalogue_number`,
+  ).all(me.id, a) as { catalogue_number: number; full_name: string; business: string }[])
+    .map((r) => ({ catalogueNumber: r.catalogue_number, name: r.full_name, business: r.business }));
 }
 
 /** Referrals she has logged (introductions she made), for the Connector badge. */
