@@ -6,9 +6,12 @@ rebuild. Every page reads the PIN per request (`sitePinOn`, `src/server/config.t
 the server, as root, on the VPS. Run the steps in order; each one's check passes before the next. Each has its undo.
 
 Rehearsed end to end on 2026-12-07 on a scratch rebuild restored from the live backup (README "Hosting and deploy"), with
-SITE_PIN set first as on live. Steps 1, 2 (with the demo seeded there), 4 with its checks and its undo, step 5's
-curls and step 6's commands ran as written. Step 3, the apex and redirect rows of `smoke-cutover`, Cloudflare and the
-search consoles were read through only, because the scratch server has no Caddy and no public hostname.
+SITE_PIN set first as on live. The server commands ran as written: steps 1 and 2 (with the demo seeded there), step 4's
+switch and its undo, and step 6's `journalctl` and `sqlite3` queries. The scratch server has no Caddy and no public
+hostname, so the HTTP checks of steps 4 and 5 ran against the app's own address with `Host: new.thewomenscollective.club`
+(`smoke-cutover` with `SMOKE_CONNECT`, the browser through a tunnel), not through Cloudflare and Caddy. The headers that
+those two layers add or remove were therefore not seen, and on launch day the checks run against the public host as
+written. Step 3, the apex and redirect rows of `smoke-cutover`, Cloudflare and the search consoles were read through only.
 
 Hosts: the app `new.thewomenscollective.club`, the apex `thewomenscollective.club`. Paths: release
 `/opt/twc-natasa-releases/current`, data `/var/lib/twc-natasa/data`, env `/etc/twc-natasa/app.env`, Caddy
