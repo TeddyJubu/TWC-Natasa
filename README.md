@@ -699,72 +699,9 @@ cd /opt/twc-natasa-releases/current
 
 ### Launch checklist (lifting the preview)
 
-In this order; each step is done (and its check passes) before the next. Steps 1–4 can be done now, behind the PIN.
-
-1. **Edge script injection (GAP-1): removed at the edge 2026-11-11; owner steps still open.** The hidden SEO-spam
-   script on every `text/html` response of `new.*` and the apex came from a malicious Cloudflare Worker,
-   `cf-w-416feb67` (created 2026-09-28, obfuscated), routed on `*thewomenscollective.club/*` and on two other zones in
-   the same account: it showed bots the spam links, proxied `/_r/*` with headers and cookies to
-   `svc-storage.bb69baa5.workers.dev` and redirected some visitors to `cocojambo.us.com`. All its routes are removed,
-   the HTML was verified clean, and every app session was revoked (backup
-   `/var/backups/twc-natasa/pre-session-revoke-20261111T111734Z.db`). Still to do, by the owner: rotate the Cloudflare
-   password, 2FA and every API token (reissue `CF_EMAIL_API_TOKEN`); review Manage Account → Members and the Audit
-   Log (remove anyone unknown); delete the `cf-w-416feb67` script itself; rotate `SITE_PIN` (and optionally
-   `BETTER_AUTH_SECRET`, which signs everyone out), update `app.env` and restart `twc-natasa.service`; after step 7,
-   request a recrawl in Search Console (step 9). While there, also check the other places an edge can inject:
-   Rules → Snippets, Zaraz, Apps, Transform/Configuration/Origin/Page rules, Pages custom domains. Keep Rocket
-   Loader, Email Obfuscation and any other zone feature that rewrites or injects into HTML **off**: with the nonce
-   CSP their inline scripts carry no nonce and are blocked, and the smoke check would fail on them. Check:
-   `curl -s https://new.thewomenscollective.club/ | grep -ci betaflight` and the same for the apex give `0`, and
-   `SMOKE_PIN=<the new PIN> bun scripts/smoke-cutover.ts` passes (it sends the PIN cookie to `new.*`, so it sees the
-   app's pages, not the PIN page; it fails on an inline script without the app's nonce, or a link to a host outside
-   `KNOWN_HOSTS`, on `new.*` `/` and `/about`; on the apex `/` and `/404.html`, which have no nonce, on an inline
-   script whose hash isn't in `STATIC_SCRIPTS` or a host outside `KNOWN_HOSTS` and `STATIC_HOSTS`). A FAIL line names the script's SHA-256: if it is one of
-   the apex page's own (compare with `/opt/nbwc/site/index.html` and `404.html`), add it to `STATIC_SCRIPTS`; an
-   inline script with `__CF$cv$params` is Cloudflare's JS detections (Security → Bots), which is an edge injection too.
-2. **Off-site backups.** The scripts are in `deploy/twc-natasa/`; install them as Backup → Install says (alerts first,
-   then the R2 bucket, its key and the backup, which also dumps Cal's Postgres), then run the restore drill on the VPS. Check: the first run's journal
-   ends with `off-site copy: … is up to date`, deleting an off-site object is refused, and
-   `twc-natasa-restore-drill` prints `PASS restore drill`.
-3. **Uptime and deploy alerts.** The deploy and backup emails come with step 2's install (Alerts); the uptime monitor
-   is UptimeRobot on `https://new.thewomenscollective.club/healthz` (open behind the PIN, so it can start now),
-   emailing the owner (Alerts → Uptime monitor). Check: `twc-natasa-alert "Test alert" "Testing the TWC alert email."`
-   reaches the admins, and the monitor shows Up.
-4. **Legal pages (blocker).** `/privacy`, `/terms` and `/code-of-conduct` were removed on 2026-11-11 and now 404;
-   the site collects personal data, so a real privacy policy (plus terms and a code of conduct) must be written,
-   reviewed and re-added before the PIN comes off. What they must cover, what the old drafts got wrong, the commit to
-   recover the drafts from and every place to re-link them: `docs/LEGAL-PAGES-REQUIRED.md`. Check:
-   `curl -s -o /dev/null -w '%{http_code}' https://new.thewomenscollective.club/privacy` gives `200` (with the PIN
-   cookie) and the footer links all three.
-5. **Remove the demo members** (commands above) and check the `sqlite3` count is `0`.
-6. **Caddy headers** (`/opt/nbwc/Caddyfile`, TWC blocks only: back it up with a timestamp, `caddy validate`, then
-   reload). In the `new.thewomenscollective.club` block, remove the `Permissions-Policy`, `Referrer-Policy` and
-   `X-Content-Type-Options` lines (the app's tested headers are then the only ones, not doubled) and any
-   `X-Robots-Tag`. In the `thewomenscollective.club` block, remove the `X-Robots-Tag` line, so the coming-soon page
-   and the redirects stop carrying `noindex`. Do this together with step 7. The apex page redirects stay `301`: their
-   targets are the final `new.*` URLs, and browsers have cached them since 2026-11-09 anyway.
-7. **Lift the PIN.** Back up `app.env`, delete its `SITE_PIN` line, `systemctl restart twc-natasa`. The server refuses to start without `SITE_PIN` while demo rows remain (step 5), so a failed restart here means the demo removal didn't happen.
-8. **Verify with curl.**
-   - `curl -sI https://new.thewomenscollective.club/` gives `200`, one each of `content-security-policy`,
-     `permissions-policy`, `referrer-policy`, `x-content-type-options`, `strict-transport-security: max-age=31536000`,
-     and no `x-robots-tag`; the same for `/about`. `/members` redirects to `/directory` with `x-robots-tag: noindex`.
-   - `curl -sI https://thewomenscollective.club/` has no `x-robots-tag`.
-   - `curl -sI 'https://new.thewomenscollective.club/review?t=x'` (and `/spotlight?t=x`) gives `cache-control: private, no-store`
-     and `x-robots-tag: noindex`; `/robots.txt` no longer disallows either, so crawlers can read that header.
-   - A hashed file from the page (`curl -sI https://new.thewomenscollective.club/assets/<name>.js`) has
-     `cache-control: public, max-age=31536000, immutable`.
-   - `curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip, br' https://new.thewomenscollective.club/ | grep -i content-encoding`
-     shows `gzip` (or `br` from Cloudflare).
-   - `curl -s https://new.thewomenscollective.club/sitemap.xml | grep -c -- '-demo-'` gives `0`, and `/robots.txt`
-     has its `Sitemap:` line.
-   - `bun scripts/smoke-cutover.ts --launch` passes (the `--launch` rows also fail on any `X-Robots-Tag` on the
-     two home pages).
-9. **Search engines.** In Google Search Console add the domain property `thewomenscollective.club` (DNS TXT record
-   in Cloudflare), submit `https://new.thewomenscollective.club/sitemap.xml` and request indexing of `/`. In Bing
-   Webmaster Tools import the site from Search Console (or verify it the same way) and submit the same sitemap.
-
-Still for the owner to decide: whether apex `/` keeps the coming-soon page once `new.*` is public (if it does, its
-links should point straight at the `new.*` paths, one hop, with a link to the new site).
+Launch is unsetting `SITE_PIN` and restarting the app, never a rebuild: the pages read the PIN per request. The
+runbook, with what must be true first, each step's check and its undo, and the list of everything that behaves
+differently behind the PIN, is [docs/LAUNCH.md](docs/LAUNCH.md).
 
 ### Cal scheduling
 
@@ -1221,19 +1158,20 @@ Check: the first prints `alert sent to N recipient(s)` and both emails arrive (t
 it: under the old 20 minutes systemd could kill a run before its alert); the next deploy's journal still ends with
 `deployed <sha>` (or `already deployed <sha>`).
 
-**Uptime monitor** (the owner's account; nothing on the VPS). UptimeRobot's free plan: it checks every 5 minutes from
-outside, through Cloudflare like a visitor, so it also catches DNS, Cloudflare and Caddy failures. Cloudflare's own
-Health Checks need the Pro plan and probe the origin, not the visitor's path.
+**Uptime monitors** (Better Stack, the owner's account; nothing on the VPS). They check from outside, through
+Cloudflare like a visitor, so they also catch DNS, Cloudflare and Caddy failures. Cloudflare's own Health Checks need
+the Pro plan and probe the origin, not the visitor's path. Both are open behind the PIN:
 
-1. Sign up at uptimerobot.com with the owner's email and confirm it (it becomes the alert contact).
-2. New monitor: type HTTP(s), name `TWC site`, URL `https://new.thewomenscollective.club/healthz`, interval 5 minutes,
-   alert the owner's email. `/healthz` answers `200 ok` only when the app is up and its database opens, and it is
-   open behind the PIN.
-3. Check: the monitor shows Up within 5 minutes; My Settings → the email contact → Test sends a test email.
-4. If it shows Down with 403 or 503 while the site works in a browser, Cloudflare's bot protection is challenging it: a
-   WAF skip rule for `/healthz` is a Cloudflare change for the owner to make.
+- 5355504 on `https://new.thewomenscollective.club/healthz`, which answers `200 ok` only when the app is up and its
+  database opens.
+- 5366539 on `https://new.thewomenscollective.club/status/mail`, keyword `ok` (it answers 503 `stuck` when mail is stuck).
 
-At launch (step 7), add a second monitor on `https://new.thewomenscollective.club/`.
+Check: both show Up in Better Stack, and a test alert reaches the owner's email. Reading a Down: a 503 `stuck` from
+`/status/mail` is mail that is stuck (the `/status/mail` paragraph under "Environment"), and a 503 or no answer from `/healthz` is the app or its
+database. A 403 while the site works in a browser is Cloudflare's bot protection challenging the monitor: a WAF skip
+rule for that path is a Cloudflare change for the owner to make.
+
+At launch (`docs/LAUNCH.md`), add a third monitor on `https://new.thewomenscollective.club/`.
 
 ## First admin
 
