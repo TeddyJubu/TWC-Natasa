@@ -52,6 +52,12 @@ describe("Activity's sentences", () => {
     expect(say("member.tier-source", { from: "payment", to: "admin" })).toBe("took Rosa Diaz’s tier over from her payment");
   });
 
+  it("says what happened to an event ticket, in dollars and with the refund's reason", () => {
+    expect(say("ticket.paid", { ticket: "t1", cents: 3000 }, ["event", "e1"])).toBe("saw a $30 event ticket paid at Stripe");
+    expect(say("ticket.refunded", { ticket: "t1", cents: 1250, reason: "event_full" }, ["event", "e1"])).toBe("refunded a $12.50 event ticket (the event was full)");
+    expect(say("ticket.refund_failed", { ticket: "t1", cents: 1205, code: "STRIPE" }, ["event", "e1"])).toBe("couldn’t refund a $12.05 event ticket (STRIPE)");
+  });
+
   it("calls a deleted account a removed account, and names the people in a guestbook note or review", () => {
     expect(say("member.cohort", { from: null, to: "wq12" }, ["member", "gone"])).toBe(`put ${REMOVED_ACCOUNT} in the first 12 Western Queens cohort`);
     expect(say("member.removed", {}, ["member", "gone"])).toBe("removed a member for good");

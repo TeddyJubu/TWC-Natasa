@@ -16,6 +16,7 @@ const ERASED = [
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
   "subscriptions", "billing_jobs", "weekly_answers", "referrals", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off",
+  "event_tickets",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -113,6 +114,10 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into weekly_questions (week, question) values ('2026-12-07', 'Best bagel?') on conflict do nothing`);
   run(`insert into weekly_answers (week, user_id, answer) values ('2026-12-07', ?, 'Sesame')`, id);
   run(`insert into weekly_email_off (user_id) values (?)`, id);
+  // Tickets (SYE-79): one bought signed in, one bought as a visitor with her address; both stay as amounts, naming no one.
+  run(`insert into event_tickets (id, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at) values (?, 'ev', ?, ?, ?, 'member', 3000, 'seated', 0, 0)`, `ticket-a-${id}`, id, email, `Ticket holder ${id}`);
+  run(`insert into event_tickets (id, event_uid, email, name, kind, cents, status, created_at, expires_at) values (?, 'ev2', ?, ?, 'guest', 4500, 'seated', 0, 0)`, `ticket-b-${id}`, email, `Ticket holder ${id}`);
+  marks.add(`Ticket holder ${id}`);
   const article = mark(one(`insert into articles (id, author_id, slug, title, body) values (?, ?, ?, 'Hers', 'Words') returning id`, `article-${id}`, id, `hers-${id}`));
   run(`insert into feed_posts (id, author_id, kind, body, article_id) values (?, ?, 'update', 'Hers', ?)`, `apost-${id}`, id, article);
   run(`insert into article_lifts (member_id, month) values (?, '2026-12')`, id);

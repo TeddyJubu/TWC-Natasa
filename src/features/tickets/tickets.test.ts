@@ -1,0 +1,233 @@
+// Tickets sold online (SYE-79): the price the server picks, Checkout opened in payment mode for it, the seats still in
+// someone's checkout counted against Cal's, the seat written only after Stripe's signed event, and a ticket that can't
+// become a seat refunded in full. Against the Stripe stand-in (e2e/fake-stripe.ts); Cal's two calls are stubbed.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startFakeStripe, stripeSignature, type FakeStripe } from "../../../e2e/fake-stripe";
+import { openDb, type DB } from "@/server/db";
+import { CalError, type RawEvent } from "@/features/cal/cal.server";
+import { setAccess } from "@/features/cal/event-settings.server";
+import { stripeWebhook } from "@/features/billing/webhook.server";
+import { CHECKOUT_MS, TICKET_MAX_TRIES, TICKET_RETRY_MS, openTicketCheckout, runTicketWork, ticketPrice, ticketStatus } from "./tickets.server";
+
+const fresh = vi.hoisted(() => ({ event: null as unknown }));
+vi.mock("@/features/cal/cal.server", async (orig) => ({
+  ...(await orig<object>()),
+  ticketEvent: vi.fn(async () => fresh.event),
+}));
+
+const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
+const ROSA = "00000000-0000-4000-8000-000000000001";
+const GUESTY = "00000000-0000-4000-8000-000000000002";
+const AT = "2026-01-01T00:00:00.000Z";
+const NOW = Date.parse("2026-12-10T12:00:00Z");
+const rosa = { id: ROSA, email: "rosa@x.test" };
+
+let db: DB;
+let fake: FakeStripe;
+let env: Record<string, string>;
+let clock: number;
+
+const event = (over: Partial<RawEvent> = {}): RawEvent => ({
+  uid: "panel", slug: "money-panel", title: "Money panel", description: null, category: null, coverImageUrl: null,
+  startTime: "2026-12-20T23:00:00Z", endTime: "2026-12-21T01:00:00Z", timeZone: "America/New_York", location: "The Library",
+  capacity: 20, status: "SCHEDULED", host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: 20, attendees: [], ...over,
+});
+const one = <T,>(sql: string, ...args: (string | number | null)[]) => db.prepare(sql).get(...args) as T;
+const tickets = () => db.prepare("select id, kind, cents, status, email, refund_reason from event_tickets order by rowid").all().map((r) => ({ ...r }));
+const outbox = () => db.prepare("select recipient, subject, body from outbox order by id").all() as { recipient: string; subject: string; body: string }[];
+const audit = () => (db.prepare("select kind from audit_log where kind like 'ticket.%' order by id").all() as { kind: string }[]).map((r) => r.kind);
+
+beforeEach(async () => {
+  clock = NOW;
+  fake = await startFakeStripe({ now: () => clock });
+  env = { PAYMENTS_ENABLED: "true", [KEY]: fake.key, [HOOK]: fake.webhookSecret, MEMBERSHIP_STRIPE_API_URL: fake.origin, APP_URL: "https://club.test" };
+  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+  db = openDb(":memory:");
+  for (const [id, email, tier] of [[ROSA, "rosa@x.test", "member"], [GUESTY, "gina@x.test", "guest"]]) {
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, 1, ?, ?)`).run(id, id === ROSA ? "Rosa Diaz" : "Gina", email, AT, AT);
+    db.prepare("update profiles set status = 'approved', tier = ? where id = ?").run(tier, id);
+  }
+  setAccess(db, "panel", { kind: "ticketed", memberPrice: "$30", guestPrice: "$45", memberCents: 3000, guestCents: 4500, online: true });
+  fresh.event = event();
+});
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await fake.stop();
+});
+
+/** Posts Stripe's events as Stripe does, signed. */
+async function deliver() {
+  for (const e of fake.events.splice(0)) {
+    const body = JSON.stringify(e);
+    const res = await stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", {
+      method: "POST", body, headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), "stripe-signature": stripeSignature(fake.webhookSecret, body, Math.floor(clock / 1000)) },
+    }), env, clock);
+    expect(res.status).toBe(200);
+  }
+}
+const buy = (actor: { id: string; email: string } | null = null, input: object = { name: "Vera Visitor", email: "Vera@X.test" }) => openTicketCheckout(db, actor, "panel", input, env, clock);
+const sessionOf = (ticket: string) => one<{ checkout_session_id: string }>("select checkout_session_id from event_tickets where id = ?", ticket).checkout_session_id;
+const seat = vi.fn(async (..._args: unknown[]) => fresh.event as RawEvent);
+const work = () => runTicketWork(db, { seat, env }, () => clock);
+
+describe("the price", () => {
+  it("is the member price for an approved member of a paid tier, and the guest price for anyone else", () => {
+    expect(ticketPrice(db, "panel", rosa)).toEqual({ kind: "member", cents: 3000 });
+    expect(ticketPrice(db, "panel", { id: GUESTY, email: "gina@x.test" })).toEqual({ kind: "guest", cents: 4500 });
+    expect(ticketPrice(db, "panel", null)).toEqual({ kind: "guest", cents: 4500 });
+    db.prepare("update profiles set status = 'pending' where id = ?").run(ROSA);
+    expect(ticketPrice(db, "panel", rosa)).toEqual({ kind: "guest", cents: 4500 });
+  });
+
+  it("sells nothing on an event that isn't sold online, and no guest ticket where there is no guest price", async () => {
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$30", guestPrice: null, memberCents: 3000, online: true });
+    expect(ticketPrice(db, "panel", null)).toBeNull();
+    await expect(buy()).rejects.toMatchObject({ status: 409, code: "NOT_ON_SALE", message: "Tickets to this event are for members." });
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$30", guestPrice: "$45", memberCents: 3000, guestCents: 4500 });
+    await expect(buy(rosa)).rejects.toMatchObject({ status: 409, code: "NOT_ON_SALE" });
+    expect(tickets()).toEqual([]);
+  });
+});
+
+describe("Get tickets", () => {
+  it("opens Stripe's Checkout in payment mode at the server's price, card only, for 30 minutes, and charges nothing yet", async () => {
+    const { url, ticket } = await buy(rosa, { name: "Someone Else", email: "else@x.test" });
+    const session = fake.objects.get(sessionOf(ticket))!;
+    expect(url).toBe(session.url);
+    expect(session).toMatchObject({ mode: "payment", amount_total: 3000, currency: "usd", customer_email: "rosa@x.test", payment_status: "unpaid", metadata: { ticket, event: "panel" } });
+    expect(session.expires_at).toBe(Math.floor((NOW + CHECKOUT_MS) / 1000));
+    expect(session.success_url).toBe(`https://club.test/events/money-panel?ticket=${ticket}`);
+    expect(tickets()).toEqual([{ id: ticket, kind: "member", cents: 3000, status: "open", email: "rosa@x.test", refund_reason: null }]);
+    expect(ticketStatus(db, ticket)).toBe("confirming");
+  });
+
+  it("is off while payments are off, and asks a visitor for her name and address", async () => {
+    await expect(openTicketCheckout(db, null, "panel", {}, { ...env, PAYMENTS_ENABLED: "" }, clock)).rejects.toMatchObject({ status: 404 });
+    await expect(buy(null, { email: "v@x.test" })).rejects.toMatchObject({ status: 400, message: "Please give your name." });
+    await expect(buy(null, { name: "V", email: "not an address" })).rejects.toMatchObject({ status: 400 });
+    expect(tickets()).toEqual([]);
+  });
+
+  it("gives the same page back while hers is open, and refuses a second ticket once she has one", async () => {
+    const first = await buy();
+    expect(await buy(null, { name: "Vera", email: "vera@x.test" })).toEqual(first);
+    fake.complete(sessionOf(first.ticket));
+    await deliver();
+    await expect(buy()).rejects.toMatchObject({ status: 409, code: "TICKET_EXISTS" });
+  });
+
+  it("counts the tickets still in someone's checkout against Cal's spots, until their 30 minutes are up", async () => {
+    fresh.event = event({ spotsLeft: 1 });
+    await buy();
+    await expect(buy(null, { name: "Wanda", email: "wanda@x.test" })).rejects.toMatchObject({ status: 409, code: "IN_CHECKOUT" });
+    clock += CHECKOUT_MS;
+    await buy(null, { name: "Wanda", email: "wanda@x.test" });
+    expect(tickets().map((t) => t.status)).toEqual(["expired", "open"]);
+    fresh.event = event({ spotsLeft: 0 });
+    await expect(buy(null, { name: "Xena", email: "xena@x.test" })).rejects.toMatchObject({ status: 409, code: "EVENT_FULL" });
+  });
+
+  it("leaves no ticket holding a seat when Stripe can't open the page", async () => {
+    fake.failNext(500);
+    await expect(buy()).rejects.toMatchObject({ status: 503 });
+    expect(tickets().map((t) => t.status)).toEqual(["expired"]);
+    await buy();
+  });
+});
+
+describe("paying", () => {
+  it("marks it paid only from Stripe's signed event, once, and an expired page frees its seat", async () => {
+    const { ticket } = await buy();
+    expect(ticketStatus(db, ticket)).toBe("confirming");
+    fake.complete(sessionOf(ticket));
+    const [paid] = fake.events;
+    await deliver();
+    expect(tickets()[0]).toMatchObject({ status: "paid" });
+    expect(audit()).toEqual(["ticket.paid"]);
+    fake.events.push(paid);
+    await deliver();
+    expect(audit()).toEqual(["ticket.paid"]);
+
+    const other = await buy(null, { name: "Wanda", email: "wanda@x.test" });
+    fake.expire(sessionOf(other.ticket));
+    await deliver();
+    expect(tickets().map((t) => t.status)).toEqual(["paid", "expired"]);
+  });
+
+  it("ignores a paid session whose amount isn't the ticket's, and a declined card leaves it open", async () => {
+    const { ticket } = await buy();
+    fake.complete(sessionOf(ticket), { declined: true });
+    expect(fake.events).toEqual([]);
+    fake.objects.get(sessionOf(ticket))!.amount_total = 100;
+    fake.complete(sessionOf(ticket));
+    await deliver();
+    expect(tickets()[0]).toMatchObject({ status: "open" });
+  });
+});
+
+describe("the seat", () => {
+  async function paid(actor: { id: string; email: string } | null = null) {
+    const { ticket } = await buy(actor);
+    fake.complete(sessionOf(ticket));
+    await deliver();
+    return ticket;
+  }
+
+  it("writes her Cal answer Going after payment, and tells her, a guest with her link to change it", async () => {
+    const ticket = await paid();
+    await work();
+    expect(seat).toHaveBeenCalledWith(db, "panel", { name: "Vera Visitor", email: "vera@x.test" }, true);
+    expect(tickets()[0]).toMatchObject({ status: "seated" });
+    expect(ticketStatus(db, ticket)).toBe("confirmed");
+    const [mail] = outbox();
+    expect(mail).toMatchObject({ recipient: "vera@x.test", subject: "Your ticket: Money panel" });
+    expect(mail.body).toContain("Paid: $45, a guest ticket.");
+    expect(mail.body).not.toMatch(/4242|card number|cvc/i);
+    expect(audit()).toEqual(["ticket.paid", "ticket.seated"]);
+    await work();
+    expect(seat).toHaveBeenCalledTimes(1);
+  });
+
+  it("refunds in full, and says why, when Cal answers that the event filled up meanwhile", async () => {
+    seat.mockRejectedValueOnce(new CalError("This event is full.", 409, "EVENT_FULL"));
+    const ticket = await paid(rosa);
+    await work();
+    expect(tickets()[0]).toMatchObject({ status: "refunding", refund_reason: "event_full" });
+    await work();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    expect(ticketStatus(db, ticket)).toBe("refunded");
+    const intent = fake.objects.get(one<{ payment_intent_id: string }>("select payment_intent_id from event_tickets").payment_intent_id)!;
+    expect(intent.amount_refunded).toBe(3000);
+    expect(outbox().at(-1)).toMatchObject({ recipient: "rosa@x.test", subject: "Your ticket was refunded" });
+    expect(outbox().at(-1)!.body).toContain("We refunded your $30 ticket in full: the event filled up while you were paying.");
+    expect(audit()).toEqual(["ticket.paid", "ticket.seat_failed", "ticket.refunded"]);
+  });
+
+  it("tries Cal again with backoff when it can't be reached, and refunds after the last try", async () => {
+    seat.mockRejectedValue(new CalError("The calendar is unavailable.", 503, "UNAVAILABLE"));
+    await paid();
+    for (let i = 0; i < TICKET_MAX_TRIES - 1; i++) {
+      await work();
+      expect(tickets()[0]).toMatchObject({ status: "paid" });
+      await work();
+      expect(seat).toHaveBeenCalledTimes(i + 1);
+      clock += TICKET_RETRY_MS[Math.min(i, TICKET_RETRY_MS.length - 1)];
+    }
+    await work();
+    expect(tickets()[0]).toMatchObject({ status: "refunding", refund_reason: "seat_failed" });
+    seat.mockReset();
+  });
+
+  it("tells the admins, and keeps the ticket, when Stripe refuses the refund", async () => {
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`).run(AT, AT);
+    db.prepare("insert into user_roles (user_id, role) values ('adm', 'admin')").run();
+    seat.mockRejectedValueOnce(new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST"));
+    await paid();
+    await work();
+    fake.failNext(400, "invalid_request_error");
+    await work();
+    expect(tickets()[0]).toMatchObject({ status: "refund_failed", refund_reason: "seat_failed" });
+    expect(outbox().map((m) => m.recipient)).toContain("ada@x.test");
+    expect(audit()).toEqual(["ticket.paid", "ticket.seat_failed", "ticket.refund_failed"]);
+  });
+});

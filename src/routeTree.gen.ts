@@ -84,11 +84,13 @@ import { Route as ApiEveSplatRouteImport } from './routes/api/eve.$'
 import { Route as ApiFormsSlugRouteImport } from './routes/api/forms.$slug'
 import { Route as ApiGatheringsManageRouteImport } from './routes/api/gatherings.manage'
 import { Route as ApiStripeWebhookRouteImport } from './routes/api/stripe.webhook'
+import { Route as ApiTicketsIdRouteImport } from './routes/api/tickets.$id'
 import { Route as FSlugThanksRouteImport } from './routes/f.$slug_.thanks'
 import { Route as AuthenticatedAdminAdminSectionRouteImport } from './routes/_authenticated/_admin/admin_.$section'
 import { Route as ApiGatheringsUidRsvpRouteImport } from './routes/api/gatherings.$uid.rsvp'
 import { Route as ApiGatheringsUidRsvpLinkRouteImport } from './routes/api/gatherings.$uid.rsvp-link'
 import { Route as ApiGatheringsUidWaitlistRouteImport } from './routes/api/gatherings.$uid.waitlist'
+import { Route as ApiTicketsUidCheckoutRouteImport } from './routes/api/tickets.$uid.checkout'
 import { Route as AuthenticatedAdminAdminEventsUidRouteImport } from './routes/_authenticated/_admin/admin_.events.$uid'
 import { Route as AuthenticatedAdminAdminEventsNewRouteImport } from './routes/_authenticated/_admin/admin_.events.new'
 import { Route as AuthenticatedAdminAdminFormsIndexRouteImport } from './routes/_authenticated/_admin/admin_.forms.index'
@@ -468,6 +470,11 @@ const ApiStripeWebhookRoute = ApiStripeWebhookRouteImport.update({
   path: '/api/stripe/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTicketsIdRoute = ApiTicketsIdRouteImport.update({
+  id: '/api/tickets/$id',
+  path: '/api/tickets/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FSlugThanksRoute = FSlugThanksRouteImport.update({
   id: '/f/$slug_/thanks',
   path: '/f/$slug/thanks',
@@ -496,6 +503,11 @@ const ApiGatheringsUidWaitlistRoute =
     path: '/api/gatherings/$uid/waitlist',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiTicketsUidCheckoutRoute = ApiTicketsUidCheckoutRouteImport.update({
+  id: '/api/tickets/$uid/checkout',
+  path: '/api/tickets/$uid/checkout',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedAdminAdminEventsUidRoute =
   AuthenticatedAdminAdminEventsUidRouteImport.update({
     id: '/admin_/events/$uid',
@@ -595,11 +607,13 @@ export interface FileRoutesByFullPath {
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/api/gatherings/manage': typeof ApiGatheringsManageRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
+  '/api/tickets/$id': typeof ApiTicketsIdRoute
   '/f/$slug/thanks': typeof FSlugThanksRoute
   '/admin/$section': typeof AuthenticatedAdminAdminSectionRoute
   '/api/gatherings/$uid/rsvp': typeof ApiGatheringsUidRsvpRoute
   '/api/gatherings/$uid/rsvp-link': typeof ApiGatheringsUidRsvpLinkRoute
   '/api/gatherings/$uid/waitlist': typeof ApiGatheringsUidWaitlistRoute
+  '/api/tickets/$uid/checkout': typeof ApiTicketsUidCheckoutRoute
   '/admin/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/admin/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
   '/admin/forms/$formId': typeof AuthenticatedAdminAdminFormsFormIdRoute
@@ -679,11 +693,13 @@ export interface FileRoutesByTo {
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/api/gatherings/manage': typeof ApiGatheringsManageRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
+  '/api/tickets/$id': typeof ApiTicketsIdRoute
   '/f/$slug/thanks': typeof FSlugThanksRoute
   '/admin/$section': typeof AuthenticatedAdminAdminSectionRoute
   '/api/gatherings/$uid/rsvp': typeof ApiGatheringsUidRsvpRoute
   '/api/gatherings/$uid/rsvp-link': typeof ApiGatheringsUidRsvpLinkRoute
   '/api/gatherings/$uid/waitlist': typeof ApiGatheringsUidWaitlistRoute
+  '/api/tickets/$uid/checkout': typeof ApiTicketsUidCheckoutRoute
   '/admin/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/admin/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
   '/admin/forms/$formId': typeof AuthenticatedAdminAdminFormsFormIdRoute
@@ -766,11 +782,13 @@ export interface FileRoutesById {
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/api/gatherings/manage': typeof ApiGatheringsManageRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
+  '/api/tickets/$id': typeof ApiTicketsIdRoute
   '/f/$slug_/thanks': typeof FSlugThanksRoute
   '/_authenticated/_admin/admin_/$section': typeof AuthenticatedAdminAdminSectionRoute
   '/api/gatherings/$uid/rsvp': typeof ApiGatheringsUidRsvpRoute
   '/api/gatherings/$uid/rsvp-link': typeof ApiGatheringsUidRsvpLinkRoute
   '/api/gatherings/$uid/waitlist': typeof ApiGatheringsUidWaitlistRoute
+  '/api/tickets/$uid/checkout': typeof ApiTicketsUidCheckoutRoute
   '/_authenticated/_admin/admin_/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/_authenticated/_admin/admin_/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
   '/_authenticated/_admin/admin_/forms/$formId': typeof AuthenticatedAdminAdminFormsFormIdRoute
@@ -852,11 +870,13 @@ export interface FileRouteTypes {
     | '/api/forms/$slug'
     | '/api/gatherings/manage'
     | '/api/stripe/webhook'
+    | '/api/tickets/$id'
     | '/f/$slug/thanks'
     | '/admin/$section'
     | '/api/gatherings/$uid/rsvp'
     | '/api/gatherings/$uid/rsvp-link'
     | '/api/gatherings/$uid/waitlist'
+    | '/api/tickets/$uid/checkout'
     | '/admin/events/$uid'
     | '/admin/events/new'
     | '/admin/forms/$formId'
@@ -936,11 +956,13 @@ export interface FileRouteTypes {
     | '/api/forms/$slug'
     | '/api/gatherings/manage'
     | '/api/stripe/webhook'
+    | '/api/tickets/$id'
     | '/f/$slug/thanks'
     | '/admin/$section'
     | '/api/gatherings/$uid/rsvp'
     | '/api/gatherings/$uid/rsvp-link'
     | '/api/gatherings/$uid/waitlist'
+    | '/api/tickets/$uid/checkout'
     | '/admin/events/$uid'
     | '/admin/events/new'
     | '/admin/forms/$formId'
@@ -1022,11 +1044,13 @@ export interface FileRouteTypes {
     | '/api/forms/$slug'
     | '/api/gatherings/manage'
     | '/api/stripe/webhook'
+    | '/api/tickets/$id'
     | '/f/$slug_/thanks'
     | '/_authenticated/_admin/admin_/$section'
     | '/api/gatherings/$uid/rsvp'
     | '/api/gatherings/$uid/rsvp-link'
     | '/api/gatherings/$uid/waitlist'
+    | '/api/tickets/$uid/checkout'
     | '/_authenticated/_admin/admin_/events/$uid'
     | '/_authenticated/_admin/admin_/events/new'
     | '/_authenticated/_admin/admin_/forms/$formId'
@@ -1102,10 +1126,12 @@ export interface RootRouteChildren {
   ApiFormsSlugRoute: typeof ApiFormsSlugRoute
   ApiGatheringsManageRoute: typeof ApiGatheringsManageRoute
   ApiStripeWebhookRoute: typeof ApiStripeWebhookRoute
+  ApiTicketsIdRoute: typeof ApiTicketsIdRoute
   FSlugThanksRoute: typeof FSlugThanksRoute
   ApiGatheringsUidRsvpRoute: typeof ApiGatheringsUidRsvpRoute
   ApiGatheringsUidRsvpLinkRoute: typeof ApiGatheringsUidRsvpLinkRoute
   ApiGatheringsUidWaitlistRoute: typeof ApiGatheringsUidWaitlistRoute
+  ApiTicketsUidCheckoutRoute: typeof ApiTicketsUidCheckoutRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1635,6 +1661,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiStripeWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/tickets/$id': {
+      id: '/api/tickets/$id'
+      path: '/api/tickets/$id'
+      fullPath: '/api/tickets/$id'
+      preLoaderRoute: typeof ApiTicketsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/f/$slug_/thanks': {
       id: '/f/$slug_/thanks'
       path: '/f/$slug/thanks'
@@ -1668,6 +1701,13 @@ declare module '@tanstack/react-router' {
       path: '/api/gatherings/$uid/waitlist'
       fullPath: '/api/gatherings/$uid/waitlist'
       preLoaderRoute: typeof ApiGatheringsUidWaitlistRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/tickets/$uid/checkout': {
+      id: '/api/tickets/$uid/checkout'
+      path: '/api/tickets/$uid/checkout'
+      fullPath: '/api/tickets/$uid/checkout'
+      preLoaderRoute: typeof ApiTicketsUidCheckoutRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/_admin/admin_/events/$uid': {
@@ -1819,10 +1859,12 @@ const rootRouteChildren: RootRouteChildren = {
   ApiFormsSlugRoute: ApiFormsSlugRoute,
   ApiGatheringsManageRoute: ApiGatheringsManageRoute,
   ApiStripeWebhookRoute: ApiStripeWebhookRoute,
+  ApiTicketsIdRoute: ApiTicketsIdRoute,
   FSlugThanksRoute: FSlugThanksRoute,
   ApiGatheringsUidRsvpRoute: ApiGatheringsUidRsvpRoute,
   ApiGatheringsUidRsvpLinkRoute: ApiGatheringsUidRsvpLinkRoute,
   ApiGatheringsUidWaitlistRoute: ApiGatheringsUidWaitlistRoute,
+  ApiTicketsUidCheckoutRoute: ApiTicketsUidCheckoutRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

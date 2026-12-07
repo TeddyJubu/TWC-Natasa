@@ -20,6 +20,11 @@ export const REMOVED_ACCOUNT = "a removed account";
 const tier = (t: unknown) => (typeof t === "string" ? TIERS[t] ?? t : "an unknown tier");
 const cohort = (c: unknown) => (typeof c === "string" ? COHORTS[c] ?? c : "no");
 const num = (n: unknown) => (typeof n === "number" ? n : 0);
+const money = (c: unknown) => { const n = num(c); return `$${Math.floor(n / 100)}${n % 100 ? `.${String(n % 100).padStart(2, "0")}` : ""}`; };
+const REFUND: Record<string, string> = {
+  event_cancelled: "the event was cancelled", event_full: "the event was full", seat_failed: "her RSVP couldn’t be written",
+  admin: "an admin refunded it", dashboard: "refunded in Stripe",
+};
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** `op` is the outbox row's kind (email, newsletter, unsubscribe), read now for an outbox row; null once it is gone. */
@@ -81,6 +86,11 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "billing.start_queued": return `queued the start of ${whose(subject)} subscription (${String(d.reason)})`;
     case "billing.start_failed": return `couldn’t start ${whose(subject)} subscription (${String(d.code)})`;
     case "billing.first_payment_expired": return "saw a first membership payment expire at Stripe";
+    case "ticket.paid": return `saw a ${money(d.cents)} event ticket paid at Stripe`;
+    case "ticket.seated": return "put a paid ticket’s RSVP on the event";
+    case "ticket.seat_failed": return `couldn’t put a paid ticket’s RSVP on the event (${String(d.code)}), and queued its refund`;
+    case "ticket.refunded": return `refunded a ${money(d.cents)} event ticket (${REFUND[String(d.reason)] ?? String(d.reason)})`;
+    case "ticket.refund_failed": return `couldn’t refund a ${money(d.cents)} event ticket (${String(d.code)})`;
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;

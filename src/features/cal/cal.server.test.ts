@@ -8,6 +8,7 @@ import { openDb, type DB } from "@/server/db";
 import {
   addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, guestLinkAgainRequest, guestRsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   businesses, manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
+  seatTicket, ticketEvent,
 } from "./cal.server";
 import { eventAccess, setAccess, setDraft, setMembersOnly, setOutsideRsvp, setPlace } from "./event-settings.server";
 import { checkEvent, formatCents, outsideLink, priceCents, type OutsideRsvp } from "./types";
@@ -1863,6 +1864,31 @@ describe("who an event is for (SYE-54)", () => {
     ]) expect(() => db.prepare(bad).run(), bad).toThrow(/CHECK/);
     setAccess(db, "work", { kind: "members", memberPrice: null, guestPrice: null });
     expect(db.prepare("select member_cents, guest_cents, sell_online from event_settings where event_uid = 'work'").get()).toEqual({ member_cents: null, guest_cents: null, sell_online: 0 });
+  });
+
+  it("tickets sold online (SYE-79): the event read fresh for a buyer it is open to, and a paid ticket's seat written as Going", async () => {
+    const at = { startTime: future(2), endTime: future(3) };
+    const events = [event("open", at), event("inner", at), event("gone", { ...at, status: "CANCELLED" }), event("draft", at)];
+    const BEA = "00000000-0000-4000-8000-0000000005b5";
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Bea', ?, 1, ?, ?)`).run(BEA, `${BEA}@x.test`, now, now);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    answer = (c) => (c.method === "POST" ? ok({ uid: "rsvp-1", status: "GOING" }) : eventsApi(events)(c));
+    setMembersOnly(db, "inner", true);
+    setDraft(db, "draft", true);
+    expect((await ticketEvent(db, "open", null)).uid).toBe("open");
+    await expect(ticketEvent(db, "inner", null)).rejects.toMatchObject({ status: 404 });
+    expect((await ticketEvent(db, "inner", { id: BEA, email: `${BEA}@x.test` })).uid).toBe("inner");
+    await expect(ticketEvent(db, "draft", { id: BEA, email: `${BEA}@x.test` })).rejects.toMatchObject({ status: 404 });
+    await expect(ticketEvent(db, "gone", null)).rejects.toMatchObject({ status: 400, code: "BAD_REQUEST" });
+    setOutsideRsvp(db, "open", { place: "luma", url: "https://lu.ma/x", lumaId: null });
+    await expect(ticketEvent(db, "open", null)).rejects.toMatchObject({ code: "RSVP_ELSEWHERE" });
+    setOutsideRsvp(db, "open", null);
+    calls = [];
+    await seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, true);
+    expect(calls.filter((c) => c.method === "POST").map((c) => [c.url.pathname, c.body])).toEqual([["/v2/community-events/open/rsvps", { name: "Vera", email: "vera@x.test", status: "GOING" }]]);
+    expect((db.prepare("select count(*) as n from guest_rsvp_links where email = 'vera@x.test'").get() as { n: number }).n).toBe(1);
+    await expect(seatTicket(db, "gone", { name: "Vera", email: "vera@x.test" }, true)).rejects.toMatchObject({ status: 400 });
   });
 
   it("paid at the door (SYE-69): ticketed, but members and guests answer, and the cards offer a seat", async () => {

@@ -1192,6 +1192,45 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
   await confirmGuest(db, acc, uid, businessOf(input), body);
 }
 
+// ---- Tickets sold online (SYE-79, src/features/tickets): the event as it is now, and the seat a paid ticket buys ----
+
+/**
+ * The event a ticket is bought for, read fresh from Cal: scheduled, ahead, open to this buyer (a members-only event or
+ * a draft is not there for a visitor), its RSVPs taken here. Its `spotsLeft` is Cal's now, not a cached list's.
+ */
+export async function ticketEvent(db: DB, eventId: unknown, actor: Actor): Promise<RawEvent> {
+  const uid = uidOf(eventId);
+  if (membersOnlyUids(db).has(uid) && !isMember(db, actor?.id) && !isAdmin(db, actor)) throw notFound("That event");
+  notDraft(db, uid, actor);
+  takenHere(db, uid);
+  const event = await call<RawEvent>(account(), "community-events", { path: `/${encodeURIComponent(uid)}` }).catch((error: unknown) => {
+    throw toCalError(error);
+  });
+  if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
+  return event;
+}
+
+/**
+ * A paid ticket's seat: her Cal answer Going, written as an admin's is (Cal answers by email, so writing it again is
+ * the same answer). A guest is sent her link to change it, as any guest is. Throws Cal's refusal: a full, cancelled or
+ * ended event is a 4xx the ticket can't wait out.
+ */
+export async function seatTicket(db: DB, eventId: string, who: { name: string; email: string }, guest: boolean): Promise<RawEvent> {
+  const uid = uidOf(eventId);
+  const acc = account();
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch((error: unknown) => {
+    throw toCalError(error);
+  });
+  if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
+  await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING" } }).catch((error: unknown) => {
+    throw toCalError(error);
+  });
+  invalidate(acc);
+  tx(db, () => leaveWaitlist(db, uid, who.email));
+  if (guest) await confirmGuest(db, acc, uid, undefined, { ...who, status: "GOING" });
+  return event;
+}
+
 const BOOKING_FILTERS: readonly BookingStatusFilter[] = ["upcoming", "past", "cancelled", "unconfirmed"];
 type RawAttendee = { name?: string; email?: string; timeZone?: string; seatUid?: string; bookingFieldsResponses?: Record<string, unknown> };
 type RawBooking = {
