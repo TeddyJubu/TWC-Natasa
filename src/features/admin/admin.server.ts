@@ -165,6 +165,9 @@ export const DECLINE_THE_MEMBER = "She is an approved member, and declining an a
  * approving it approves her, and the two refusals hold for an application she sent signed out.
  * Approving also prefills blank profile fields from that application (private draft; visibility stays off).
  * The applications_review trigger only timestamps the row (0031); the profile is set here, by the same rule.
+ * While payments are on, the decision's billing goes in the same transaction (`billingDecision`, no network call):
+ * approval queues her start (or holds her at guest until she saves a card); any other decision voids a queued start
+ * and queues the cancellation of a live subscription.
  */
 export function reviewApplication({ db, actor }: Ctx, input: unknown, then?: () => void): void {
   const me = requireAdmin(db, actor);
@@ -236,6 +239,8 @@ export function closeAsDuplicate({ db, actor }: Ctx, input: unknown): void {
  * application the same decision (0004 / CRM-069), recorded as this admin. Approving prefills blank profile fields
  * from that application (private draft; visibility stays off). Undo-decline does not prefill.
  * It claims nothing: an application she sent signed out is linked at her next sign-in, or by deciding on it.
+ * While payments are on, a changed status's billing goes in the same transaction (`billingDecision`): approval queues
+ * her start; any other status voids a queued start and queues the cancellation of a live subscription.
  * Returns that newest application's id (null when she has none), for the welcome email.
  */
 export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (applicationId: string | null) => void): string | null {

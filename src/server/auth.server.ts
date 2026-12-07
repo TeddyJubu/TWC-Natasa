@@ -47,8 +47,8 @@ function claimAtSignIn(db: DB, userId: string): void {
   try {
     claimForAccount(db, userId);
     // A card saved under an application she had before her account (membership payments): her start, when owed.
-    void import("@/features/billing/start.server").then(({ startIfOwed }) => startIfOwed(db, userId, "sign-in")).catch(() => {
-      console.error("[billing] start check failed at sign-in");
+    void import("@/features/billing/start.server").then(({ startIfOwed }) => startIfOwed(db, userId, "sign-in")).catch((error: unknown) => {
+      console.error("[billing] start check failed at sign-in:", error instanceof Error ? error.name : "error");
     });
   } catch (error) {
     console.error("[claim] failed at sign-in:", error instanceof Error ? error.name : "error");

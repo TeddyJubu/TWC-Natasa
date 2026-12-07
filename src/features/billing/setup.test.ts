@@ -10,6 +10,7 @@ import { adminApplications } from "@/features/admin/admin.server";
 import { submitApplication, submitApplicationRequest } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 import { claimForAccount } from "@/features/members/claim";
+import { removeApplication } from "@/features/admin/remove-application.server";
 import { PAY_LINK_DAYS, payToken, readPayToken } from "./pay-link.server";
 import { setupStatus, startSetup } from "./setup.server";
 import { claimBilling } from "./claim-billing";
@@ -221,17 +222,33 @@ describe("her account's claim", () => {
     expect(db.prepare("select * from billing_setups order by id").all()).toEqual(before);
   });
 
-  it("never lets a card on an application matched only by her address replace one saved from her account", async () => {
+  it("takes a card saved later on a Checkout left open on her application's own customer", async () => {
+    const before = apply("rosa@x.test", "business");
+    const open = (await startSetup(db, { t: payToken(before, "business", NOW), period: "year" }, env, NOW)).url.split("/").pop()!;
     verify(ROSA, "rosa@x.test");
+    claimForAccount(db, ROSA);
     const hers = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
     await saveCard(hers, "year", "member");
-    const stranger = apply("rosa@x.test", "business");
-    await saveCard(stranger, "year", "business");
-    run("update billing_setups set saved_at = saved_at + 1000 where application_id = ?", stranger);
-    claimForAccount(db, ROSA);
-    expect(one("select application_id from billing_customers where user_id = ?", ROSA)).toEqual({ application_id: hers });
-    expect(db.prepare("select application_id, superseded_at is not null as superseded from billing_setups order by id").all().map((r) => ({ ...r })))
-      .toEqual([{ application_id: hers, superseded: 0 }, { application_id: stranger, superseded: 1 }]);
+    fake.complete(open);
+    const late = fake.events.find((e) => e.type === "setup_intent.succeeded")!;
+    late.created += 60;
+    await deliver();
+    expect(one("select application_id from billing_customers where user_id = ?", ROSA)).toEqual({ application_id: before });
+    expect(db.prepare("select plan, superseded_at is not null as superseded from billing_setups order by id").all().map((r) => ({ ...r })))
+      .toEqual([{ plan: "business_yearly", superseded: 0 }, { plan: "member_yearly", superseded: 1 }]);
+  });
+
+  it("gives the applications that stay their last card back when the one holding the current card is removed", async () => {
+    verify(ROSA, "rosa@x.test");
+    verify(ADMIN, "admin@x.test");
+    run("insert into user_roles (user_id, role) values (?, 'admin')", ADMIN);
+    const kept = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+    const removed = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "business" } }))!.id!;
+    await saveCard(kept, "year", "member");
+    await saveCard(removed, "year", "business");
+    removeApplication(as(ADMIN), { id: removed, confirm: true });
+    expect(db.prepare("select application_id, superseded_at is not null as superseded from billing_setups").all().map((r) => ({ ...r })))
+      .toEqual([{ application_id: kept, superseded: 0 }]);
   });
 
   it("claims for neither of two accounts whose addresses differ only by case", async () => {
@@ -245,21 +262,30 @@ describe("her account's claim", () => {
 });
 
 describe("/join's answer and the admin's list", () => {
-  const post = (key: string) => {
+  const post = (key: string, who: string | null = null) => {
     const text = JSON.stringify(sampleApplication("bea@x.test", { answers: { plan: "member" } }));
-    return submitApplicationRequest(as(null), new Request("https://club.test/api/applications", {
+    return submitApplicationRequest(as(who), new Request("https://club.test/api/applications", {
       method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "idempotency-key": key, "cf-connecting-ip": "203.0.113.7" },
     }));
   };
 
-  it("answers step 5's link for a paid plan while payments are on, the same on a replay, and 204 while off", async () => {
-    const first = await post("k-0000000000000001");
-    const { pay } = (await first.json()) as { pay: string };
+  it("answers step 5's link to her signed-in account, the same link on a replay and in her email, and 204 while off", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', 'bea@x.test', 1, ?, ?)`, ROSA, AT, AT);
+    const { pay } = (await (await post("k-0000000000000001", ROSA)).json()) as { pay: string };
     expect(pay).toMatch(/^\/join\/pay\?t=/);
-    const again = (await (await post("k-0000000000000001")).json()) as { pay: string };
-    expect(readPayToken(decodeURIComponent(again.pay.split("t=")[1]), Date.now())).toMatchObject({ plan: "member" });
+    expect(readPayToken(decodeURIComponent(pay.split("t=")[1]), Date.now())).toMatchObject({ plan: "member" });
+    const again = (await (await post("k-0000000000000001", ROSA)).json()) as { pay: string };
+    expect(again.pay).toBe(pay);
+    expect(one<{ body: string }>("select body from outbox where subject = 'We got your application'").body).toContain(`https://club.test${pay}`);
     vi.stubEnv("PAYMENTS_ENABLED", "false");
-    expect((await post("k-0000000000000002")).status).toBe(204);
+    expect((await post("k-0000000000000002", ROSA)).status).toBe(204);
+  });
+
+  it("sends the link signed out only to the address applied with, so a stranger never gets one for her address", async () => {
+    const answer = (await (await post("k-0000000000000004")).json()) as Record<string, unknown>;
+    expect(answer).toEqual({ emailed: true });
+    expect((await (await post("k-0000000000000004")).json())).toEqual({ emailed: true });
+    expect(one<{ body: string }>("select body from outbox where subject = 'We got your application'").body).toContain("https://club.test/join/pay?t=");
   });
 
   it("puts the link in her thank-you email", async () => {

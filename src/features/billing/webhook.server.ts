@@ -55,20 +55,26 @@ function subscriptionOf({ type, data: { object } }: Event): string | null {
 }
 
 /** Stripe's own page for paying an invoice: the only link a payment email carries. */
-const HOSTED_INVOICE = /^https:\/\/invoice\.stripe\.com\/[\w/-]{1,300}$/;
+const HOSTED_INVOICE = /^https:\/\/invoice\.stripe\.com\/[\w/,.-]{1,300}(\?[\w=&.-]{1,300})?$/;
 
 /**
- * A charge that failed or needs her to confirm it (slice B4): one outbox email to her account's address with Stripe's
- * page to pay it, inside the webhook's transaction. Her tier follows from the sync, not from this.
+ * A charge that failed or needs her to confirm it (slice B4): one outbox email per invoice to her account's address
+ * with Stripe's page to pay it, inside the webhook's transaction. A first invoice can arrive before the start has
+ * recorded its subscription, so she is then found by the invoice's customer. Her tier follows from the sync, not from this.
  */
 function paymentNeeded(db: DB, subscription: string, invoice: Record<string, unknown>, now: number) {
-  const her = db.prepare(`select u.email, s.status from subscriptions s join "user" u on u.id = s.user_id where s.stripe_subscription_id = ?`).get(subscription) as { email: string; status: string } | undefined;
+  const her = (db.prepare(`select u.email, s.status from subscriptions s join "user" u on u.id = s.user_id where s.stripe_subscription_id = ?`).get(subscription)
+    ?? (typeof invoice.customer === "string"
+      ? db.prepare(`select u.email, 'starting' as status from billing_customers c join "user" u on u.id = c.user_id where c.stripe_customer_id = ?`).get(invoice.customer)
+      : undefined)) as { email: string; status: string } | undefined;
   if (!her || typeof invoice.id !== "string") return;
+  const topic = `payment:${invoice.id.slice(0, 100)}`;
+  if (db.prepare("select 1 from outbox where topic = ?").get(topic)) return;
   const link = typeof invoice.hosted_invoice_url === "string" && HOSTED_INVOICE.test(invoice.hosted_invoice_url) ? invoice.hosted_invoice_url : `${appUrl()}/account`;
   const first = her.status === "incomplete" || her.status === "starting";
   enqueueEmail(db, {
     to: her.email,
-    topic: `payment:${invoice.id.slice(0, 100)}`,
+    topic,
     subject: first ? "Finish your first membership payment" : "Your membership payment didn’t go through",
     text: [
       first ? "Your membership is approved, but your card couldn’t be charged for your first payment, or your bank asked you to confirm it."
@@ -103,7 +109,7 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
       if (!stored) return;
       // A saved card (step 5): the signed intent names the card and the setup, so it is recorded here, with no call.
       if (event.type === "setup_intent.succeeded") {
-        if (recordSetup(db, event.data.object, typeof event.created === "number" ? event.created * 1000 : now, now)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
+        if (recordSetup(db, event.data.object, typeof event.created === "number" ? event.created * 1000 : now, now, env)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
         return;
       }
       if (!subscription) return;

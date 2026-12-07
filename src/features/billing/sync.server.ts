@@ -62,10 +62,10 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
     // A first payment Stripe gave up on (about a day after it failed): the admins are told, without her address.
     if (sub.status === "incomplete_expired" && row.status !== "incomplete_expired") {
       logAudit(db, { actor: null, kind: "billing.first_payment_expired", subject: { type: "subscription", id: String(row.id) } });
-      notifyAdmins(db, { subject: "A first membership payment expired", text: [
-        "A member's first payment was never completed, so Stripe ended that subscription. She is approved, at tier guest, and can save a card again to start.",
+      if (!notifyAdmins(db, { subject: "A first membership payment expired", text: [
+        "Stripe ended a subscription after its first payment was never completed. Check the member's current account and billing status before taking action; a new start needs a card saved again.",
         "", `All members: ${appUrl()}/admin/members`,
-      ].join("\n") });
+      ].join("\n") })) console.warn("[billing] first payment expired, but no admin alert was queued");
     }
     if (row.user_id === null) return "applied";
     const live = (LIVE as readonly string[]).includes(sub.status);

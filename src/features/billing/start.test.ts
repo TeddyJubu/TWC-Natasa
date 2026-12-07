@@ -15,7 +15,7 @@ import { MAX_TRIES, runBillingJobs } from "./jobs.server";
 import { payToken } from "./pay-link.server";
 import { FOUNDING_TRIAL_END, PAID_FROM } from "./plans";
 import { startSetup } from "./setup.server";
-import { billingDecision, firstChargeAt } from "./start.server";
+import { billingDecision, firstChargeAt, startIfOwed } from "./start.server";
 import { stripeWebhook } from "./webhook.server";
 
 const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
@@ -173,6 +173,43 @@ describe("an approval undone", () => {
     await settle();
     expect(jobs().filter((j) => j.kind === "start_subscription")).toEqual([{ kind: "start_subscription", status: "void" }, { kind: "start_subscription", status: "done" }]);
     expect(stripeSubs()).toHaveLength(1);
+  });
+});
+
+describe("which card, and when not", () => {
+  it("charges only a card saved for the plan she was approved on", async () => {
+    const business = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "business" } }))!.id!;
+    const { url } = await startSetup(db, { t: payToken(business, "business", Date.now()), period: "year" }, env, Date.now());
+    fake.complete(url.split("/").pop()!);
+    await deliver();
+    approve();
+    expect(jobs()).toEqual([]);
+    await saveCard("year");
+    await settle();
+    expect(one("select plan from subscriptions")).toEqual({ plan: "member_yearly" });
+  });
+
+  it("keeps her subscription when she is approved again before its cancellation runs", async () => {
+    await saveCard();
+    approve();
+    await settle();
+    setMemberStatus(as(ADMIN), { id: ROSA, status: "declined" });
+    setMemberStatus(as(ADMIN), { id: ROSA, status: "approved" });
+    await settle();
+    expect(stripeSubs()[0]).toMatchObject({ status: "trialing" });
+    expect(jobs().filter((j) => j.kind === "cancel_now")).toEqual([{ kind: "cancel_now", status: "void" }]);
+    expect(tier().tier).toBe("member");
+  });
+
+  it("never starts again from a card that already started a subscription, at sign-in or on approval", async () => {
+    await saveCard();
+    approve();
+    await settle();
+    run("update subscriptions set status = 'canceled'");
+    expect(startIfOwed(db, ROSA, "sign-in")).toBe(false);
+    await saveCard();
+    expect(startIfOwed(db, ROSA, "sign-in")).toBe(false);
+    expect(jobs().filter((j) => j.kind === "start_subscription").at(-1)).toEqual({ kind: "start_subscription", status: "queued" });
   });
 });
 

@@ -23,13 +23,32 @@ import { LIVE, applySubscription } from "./sync.server";
 type Env = Record<string, string | undefined>;
 const LIVE_SQL = `(${LIVE.map((s) => `'${s}'`).join(", ")})`;
 
-/** Her card to charge: the newest saved, not superseded, among her account's customer and her applications'. */
+/**
+ * The plan of the application a decision on her is about: her newest approved one, else her newest open one; undefined
+ * for none or a free plan.
+ */
+function appliedPlan(db: DB, userId: string) {
+  const app = db.prepare(`select answers from applications where user_id = ? and closed_as is null
+    order by status = 'approved' desc, created_at desc, id desc limit 1`).get(userId) as { answers: string } | undefined;
+  const plan = app ? (JSON.parse(app.answers) as { plan?: unknown }).plan : undefined;
+  return isAppliedPlan(plan) ? plan : undefined;
+}
+
+/**
+ * Her card to charge: the newest saved, not superseded, among her account's customer and her applications', saved for
+ * the plan of the application she is approved on, and never one that already started a subscription: a subscription
+ * that ended (cancelled, unpaid, its first payment expired) starts again only from a card she saves again.
+ */
 function usableSetup(db: DB, userId: string): { id: number; plan: PlanKey; payment_method_id: string; stripe_customer_id: string } | undefined {
+  const plan = appliedPlan(db, userId);
+  if (!plan) return undefined;
   return db.prepare(`select s.id, s.plan, s.payment_method_id, c.stripe_customer_id from billing_setups s
-    join billing_customers c on c.id = s.billing_customer_id
+    join billing_customers c on c.id = s.billing_customer_id join applications a on a.id = s.application_id
     where s.saved_at is not null and s.superseded_at is null and c.stripe_customer_id is not null
-      and (c.user_id = ? or s.application_id in (select id from applications where user_id = ?))
-    order by s.saved_at desc, s.id desc limit 1`).get(userId, userId) as ReturnType<typeof usableSetup>;
+      and (c.user_id = ? or a.user_id = ?) and json_extract(a.answers, '$.plan') = ?
+      and not exists (select 1 from subscriptions sub join billing_jobs j on j.id = sub.job_id
+        where sub.stripe_subscription_id is not null and json_extract(j.payload, '$.setup') = s.id)
+    order by s.saved_at desc, s.id desc limit 1`).get(userId, userId, plan) as ReturnType<typeof usableSetup>;
 }
 
 const hasLive = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${LIVE_SQL}`).get(userId);
@@ -62,10 +81,10 @@ export function billingDecision(db: DB, userId: string, env: Env = process.env, 
   if (!paymentsEnabled(env)) return;
   tx(db, () => {
     if (approved(db, userId)) {
-      const app = db.prepare("select answers from applications where user_id = ? and closed_as is null order by created_at desc, id desc limit 1").get(userId) as { answers: string } | undefined;
-      const plan = app ? (JSON.parse(app.answers) as { plan?: unknown }).plan : undefined;
+      // A cancellation queued by an undone approval no longer applies: her live subscription stays.
+      db.prepare("update billing_jobs set status = 'void', claimed_at = null, updated_at = ? where user_id = ? and kind = 'cancel_now' and status = 'queued'").run(now, userId);
       // The default tier (member, set by an admin's 0042 default) becomes payment's; a tier an admin chose stays hers.
-      if (isAppliedPlan(plan) && !hasLive(db, userId)) {
+      if (appliedPlan(db, userId) && !hasLive(db, userId)) {
         db.prepare("update profiles set tier_source = 'payment', tier = 'guest' where id = ? and (tier_source = 'payment' or tier = 'member')").run(userId);
       }
       startIfOwed(db, userId, "approved", env, now);
@@ -86,7 +105,10 @@ export function firstChargeAt(cohort: Cohort | null, now: number): number | unde
 
 const addMonths = (ms: number, months: number) => {
   const d = new Date(ms);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
   d.setUTCMonth(d.getUTCMonth() + months);
+  d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
   return d.getTime();
 };
 
@@ -110,6 +132,8 @@ function claimStart(db: DB, job: Job, now: number): Claimed | "nothing" {
     if (hasLive(db, userId)) return "nothing";
     const row = Number(db.prepare(`insert into subscriptions (user_id, job_id, stripe_customer_id, plan, status, claimed_at, created_at, updated_at)
       values (?, ?, ?, ?, 'starting', ?, ?, ?)`).run(userId, job.id, setup.stripe_customer_id, setup.plan, now, now, now).lastInsertRowid);
+    // The card this start uses, so it never starts a second subscription on its own (`usableSetup`).
+    db.prepare("update billing_jobs set payload = json_set(payload, '$.setup', ?) where id = ?").run(setup.id, job.id);
     return { row, resumed: false, userId, setup, cohort: profile.founding_cohort, coupon };
   });
 }
@@ -181,6 +205,8 @@ export async function startSubscription(db: DB, job: Job, now = Date.now()): Pro
  */
 export async function cancelNow(db: DB, job: Job, now = Date.now()): Promise<JobResult> {
   const { subscription, customer, claim } = job.payload as { subscription?: string | null; customer?: string; claim?: number };
+  // Approved again since this was queued: her subscription stays (an erasure's or a lost account's has no member).
+  if (job.userId && approved(db, job.userId)) return { done: true };
   let ids: string[] = [];
   if (typeof subscription === "string" && subscription.startsWith("sub_")) ids = [subscription];
   else if (typeof customer === "string" && customer.startsWith("cus_")) {

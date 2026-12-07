@@ -1,6 +1,7 @@
 // Server-only: the two routes of step 5 (membership payments slice B3). Open past the PIN (pin-open.ts), like /join.
 import type { DB } from "@/server/db";
 import { HttpError, checkSize, clientIp, rateLimit, respond } from "@/server/request";
+import { paymentsEnabled } from "@/server/stripe.server";
 import { bad } from "@/server/validate";
 import { setupStatus, startSetup } from "./setup.server";
 
@@ -24,6 +25,7 @@ export function setupRequest(db: DB, request: Request): Promise<Response> {
 
 /** GET /api/billing/setup-status?session=cs_…: `{ status: "saved" | "pending" | "unknown" }`, never more. */
 export function setupStatusRequest(db: DB, request: Request): Response {
+  if (!paymentsEnabled()) return new Response("Not found", { status: 404 });
   const status = setupStatus(db, new URL(request.url).searchParams.get("session"));
   return Response.json({ status }, { headers: { "cache-control": "no-store" } });
 }
