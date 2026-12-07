@@ -20,6 +20,8 @@ export type WeeklyQuestion = {
   revision: string;
   /** Whether others can see her answer at all: only a listed member's is shown (her directory card on). */
   listed: boolean;
+  /** Her tier has answering (src/server/entitlements.ts); false on the guest tier, which may still take one back. */
+  canAnswer: boolean;
 };
 
 /** A week on the admin's list. `answers`: how many members answered; `editable`: no answer yet and not past. */
