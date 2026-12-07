@@ -245,12 +245,21 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
           const owed = sub.status === "active" && p.proration_behavior === "always_invoice";
           const declined = owed && !!card?.declined;
           if (owed) invoiceFor(sub, Math.max(0, Number(price.unit_amount) - was), !declined);
-          if (!declined || p.payment_behavior !== "pending_if_incomplete") item.price = { ...price };
-          else sub.pending_update = { subscription_items: [{ id: item.id, price: price.id }] };
+          if (!declined || p.payment_behavior !== "pending_if_incomplete") {
+            item.price = { ...price };
+            delete sub.pending_update;
+          } else sub.pending_update = { subscription_items: [{ id: item.id, price: price.id }] };
         }
         emit("customer.subscription.updated", sub);
         return { status: 200, body: expand(sub, p.expand) };
       }
+    }
+    if (method === "POST" && (m = path.match(/^\/v1\/invoices\/(\w+)\/void$/))) {
+      const invoice = objects.get(m[1]);
+      if (invoice?.object !== "invoice") return missing("invoice");
+      if (invoice.status !== "open") return error(400, "invalid_request_error", "You can only void an open invoice");
+      invoice.status = "void";
+      return { status: 200, body: invoice };
     }
     if (method === "GET" && (m = path.match(/^\/v1\/invoices\/(\w+)$/))) {
       const invoice = objects.get(m[1]);

@@ -11,7 +11,7 @@ import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 import { runBillingJobs } from "./jobs.server";
 import { payToken } from "./pay-link.server";
-import { FOUNDING_TRIAL_END, PAID_FROM } from "./plans";
+import { FOUNDING_TRIAL_END, PAID_FROM, PLANS } from "./plans";
 import { billingPortal, billingView, cancelMembership, keepMembership, upgradeToBusiness } from "./account.server";
 import { startSetup } from "./setup.server";
 import { stripeWebhook } from "./webhook.server";
@@ -186,6 +186,23 @@ describe("the portal and Business", () => {
     await settle();
     expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("member_yearly");
     expect(tier().tier).toBe("member");
+  });
+
+  it("tries again with a new request once her card is fixed, voiding the failed try's invoice so it's paid once", async () => {
+    vi.setSystemTime(PAID_FROM + 86_400_000);
+    await member("year");
+    const card = fake.objects.get(String(sub().default_payment_method))!;
+    card.declined = true;
+    await expect(upgradeToBusiness(as(ROSA), env)).rejects.toMatchObject({ status: 402, code: "PAYMENT_NEEDED" });
+    await expect(upgradeToBusiness(as(ROSA), env)).rejects.toMatchObject({ status: 402, code: "PAYMENT_NEEDED" });
+    card.declined = false;
+    await upgradeToBusiness(as(ROSA), env);
+    await settle();
+    const upgrades = [...fake.objects.values()].filter((o) => o.object === "invoice" && o.amount_due === PLANS.business_yearly.cents - PLANS.member_yearly.cents);
+    expect(upgrades.map((i) => i.status)).toEqual(["void", "void", "paid"]);
+    expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("business_yearly");
+    expect(sub().pending_update).toBeUndefined();
+    expect(tier().tier).toBe("business");
   });
 
   it("opens the portal for her subscription's customer", async () => {
