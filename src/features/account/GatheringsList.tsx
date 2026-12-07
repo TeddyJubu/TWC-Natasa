@@ -134,9 +134,12 @@ function Ticket({ ev, plan, color, ready, busy, onChange }: {
             ) : maybe ? (
               <>
                 <Chip>Maybe</Chip>
-                {ev.full ? joinWaitlist("Join the waitlist") : seat("Going")}
+                {ev.ticketed ? null : ev.full ? joinWaitlist("Join the waitlist") : seat("Going")}
                 {cantMake}
               </>
+            ) : ev.ticketed ? (
+              // No seat and no waitlist until tickets exist (SYE-54); an answer from before keeps its way out above.
+              <span className="air-meta">Tickets open soon</span>
             ) : ev.full ? (
               joinWaitlist("Full · Join the waitlist")
             ) : (
