@@ -219,29 +219,73 @@ const noindexMeta = (a: Answer) => {
   return metas.some((tag) => /\bcontent=["']?[^"'>]*\bnoindex\b/i.test(tag)) ? [] : ['no <meta name="robots" content="noindex">'];
 };
 
-/** robots.txt as a visitor reads it: its sitemap on new.*, the API closed, and none of `NOINDEX_PATHS` disallowed. */
+/** RFC 9309 path matching: a prefix, `*` any run of characters, a final `$` the end of the path. */
+export const ruleMatches = (rule: string, path: string) => {
+  const body = rule.replace(/\$$/, "").split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+  return new RegExp(`^${body}${rule.endsWith("$") ? "$" : ""}`).test(path);
+};
+
+/** robots.txt as RFC 9309 groups: the user agents named together and the rules after them. Comments dropped. */
+function robotsGroups(lines: string[]) {
+  const groups: { agents: string[]; rules: { allow: boolean; path: string }[] }[] = [];
+  for (const line of lines) {
+    const m = /^([A-Za-z-]+)\s*:\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    const last = groups.at(-1);
+    if (key === "user-agent") {
+      if (last && !last.rules.length) last.agents.push(m[2].toLowerCase());
+      else groups.push({ agents: [m[2].toLowerCase()], rules: [] });
+    } else if ((key === "allow" || key === "disallow") && last) last.rules.push({ allow: key === "allow", path: m[2] });
+  }
+  return groups;
+}
+
+/** robots.txt as a crawler reads it: its sitemap on new.*, the API closed to every crawler (`User-agent: *`), and no
+ * rule in any group that keeps a crawler from one of `NOINDEX_PATHS` or its sub-pages (wildcards included). */
 export function robotsProblems(a: Answer, origin = NEW): string[] {
-  const lines = a.body.split(/\r?\n/).map((line) => line.trim());
+  const lines = a.body.split(/\r?\n/).map((line) => line.replace(/#.*/, "").trim());
   const problems = [...statusIs(a, 200), ...typeIs(a, "text/plain")];
   if (!lines.includes(`Sitemap: ${origin}/sitemap.xml`)) problems.push(`no "Sitemap: ${origin}/sitemap.xml" line`);
-  if (!lines.includes("Disallow: /api/")) problems.push('no "Disallow: /api/" line');
-  if (lines.includes("Disallow: /")) problems.push('"Disallow: /" closes the whole site');
-  for (const line of lines) {
-    const path = /^Disallow:\s*(\S+)/i.exec(line)?.[1];
-    if (path && covers(path.replace(/\/$/, ""))) problems.push(`"${line}" hides a noindex page's header from crawlers`);
+  const groups = robotsGroups(lines);
+  const all = groups.find((g) => g.agents.includes("*"));
+  if (!all) problems.push('no "User-agent: *" group');
+  else if (!all.rules.some((r) => !r.allow && r.path === "/api/")) problems.push('no "Disallow: /api/" for User-agent: *');
+  for (const group of groups) {
+    for (const rule of group.rules) {
+      if (rule.allow || !rule.path) continue;
+      const who = group.agents.includes("*") ? "" : ` (User-agent: ${group.agents.join(", ")})`;
+      if (rule.path === "/") problems.push(`"Disallow: /"${who} closes the whole site`);
+      else {
+        const hidden = NOINDEX_PATHS.find((p) => ruleMatches(rule.path, p) || ruleMatches(rule.path, `${p}/x`));
+        if (hidden) problems.push(`"Disallow: ${rule.path}"${who} hides ${hidden}'s noindex header from crawlers`);
+      }
+    }
   }
   return problems;
 }
 
-/** The sitemap as a visitor reads it: XML, the home page and /about, every address on new.*, no noindex page. */
+/** The shape `sitemapXml` writes: a `<urlset>` of `<url>`s, each one `<loc>` (and at most a `<lastmod>`), closed. */
+const SITEMAP_SHAPE = /^(?:<\?xml[^>]*\?>\s*)?<urlset\b[^>]*>(?:\s*<url>\s*<loc>[^<]*<\/loc>(?:\s*<lastmod>[^<]*<\/lastmod>)?\s*<\/url>)*\s*<\/urlset>\s*$/;
+
+/** The sitemap as a crawler reads it: XML of that shape, the home page and /about, every address on new.*, no noindex
+ * page (read from the address's path, so a query doesn't hide one). */
 export function sitemapProblems(a: Answer, origin = NEW): string[] {
   const problems = [...statusIs(a, 200), ...typeIs(a, "application/xml")];
   if (!/<urlset\b/.test(a.body)) return [...problems, "no <urlset>"];
-  const locs = [...a.body.matchAll(/<loc>([^<]*)<\/loc>/g)].map(([, loc]) => loc.replace(/&amp;/g, "&"));
+  if (!SITEMAP_SHAPE.test(a.body)) problems.push("not a well-formed sitemap: want <urlset> of <url><loc>…</loc></url>, closed");
+  const locs = [...a.body.matchAll(/<loc>([^<]*)<\/loc>/g)].map(([, loc]) => loc.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
   for (const want of [`${origin}/`, `${origin}/about`]) if (!locs.includes(want)) problems.push(`no <loc>${want}</loc>`);
   for (const loc of locs) {
-    if (!loc.startsWith(`${origin}/`)) problems.push(`<loc>${loc}</loc> is not on ${origin}`);
-    else if (covers(loc.slice(origin.length))) problems.push(`<loc>${loc}</loc> is a noindex page`);
+    let url: URL;
+    try {
+      url = new URL(loc);
+    } catch {
+      problems.push(`<loc>${loc}</loc> is not an address`);
+      continue;
+    }
+    if (url.origin !== origin) problems.push(`<loc>${loc}</loc> is not on ${origin}`);
+    else if (covers(url.pathname)) problems.push(`<loc>${loc}</loc> is a noindex page`);
   }
   return problems;
 }

@@ -31,9 +31,16 @@ describe("smoke-cutover visitorChecks", () => {
   it("passes the robots.txt the server sends, and fails one that hides a noindex page or loses its sitemap", () => {
     const robots = siteText("robots.txt", NEW);
     expect(robotsProblems(answer(robots, TEXT))).toEqual([]);
-    expect(robotsProblems(answer(`${robots}\nDisallow: /my-articles\n`, TEXT))).toEqual(['"Disallow: /my-articles" hides a noindex page\'s header from crawlers']);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /my-articles\n`, TEXT))).toEqual([`"Disallow: /my-articles" hides /my-articles's noindex header from crawlers`]);
     expect(robotsProblems(answer(`${robots}\nDisallow: /account/\n`, TEXT))).toHaveLength(1);
-    expect(robotsProblems(answer(robots.replace("Disallow: /api/", ""), TEXT))).toEqual(['no "Disallow: /api/" line']);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /my-articles*\n`, TEXT))).toHaveLength(1);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /*articles$\n`, TEXT))).toHaveLength(1);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /my-art\n`, TEXT))).toHaveLength(1);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /articles/drafts\n`, TEXT))).toEqual([]);
+    expect(robotsProblems(answer(`${robots}\nUser-agent: Slurp\nDisallow: /feed\n`, TEXT))).toEqual([`"Disallow: /feed" (User-agent: slurp) hides /feed's noindex header from crawlers`]);
+    expect(robotsProblems(answer(robots.replace("Disallow: /api/", ""), TEXT))).toEqual(['no "Disallow: /api/" for User-agent: *']);
+    expect(robotsProblems(answer(`User-agent: *\nAllow: /\nUser-agent: Slurp\nDisallow: /api/\nSitemap: ${NEW}/sitemap.xml\n`, TEXT))).toEqual(['no "Disallow: /api/" for User-agent: *']);
+    expect(robotsProblems(answer(`User-agent: Slurp\nDisallow: /api/\nSitemap: ${NEW}/sitemap.xml\n`, TEXT))).toEqual(['no "User-agent: *" group']);
     expect(robotsProblems(answer(siteText("robots.txt", "https://other.test"), TEXT))).toEqual([`no "Sitemap: ${NEW}/sitemap.xml" line`]);
     expect(robotsProblems(answer("User-agent: *\nDisallow: /\n", TEXT))).toContain('"Disallow: /" closes the whole site');
     expect(robotsProblems(answer(robots, { "content-type": "text/html" }))).toEqual(["content-type text/html, want text/plain"]);
@@ -48,6 +55,10 @@ describe("smoke-cutover visitorChecks", () => {
       `no <loc>${NEW}/</loc>`, "<loc>https://old.thewomenscollective.club/</loc> is not on https://new.thewomenscollective.club",
     ]);
     expect(sitemapProblems(answer(sitemap("/", "/about", "/feeds"), XML))).toEqual([]);
+    expect(sitemapProblems(answer(sitemap("/", "/about", "/my-articles?from=email"), XML))).toEqual([`<loc>${NEW}/my-articles?from=email</loc> is a noindex page`]);
+    expect(sitemapProblems(answer(sitemap("/", "/about").replace("</urlset>\n", ""), XML))).toEqual(["not a well-formed sitemap: want <urlset> of <url><loc>…</loc></url>, closed"]);
+    expect(sitemapProblems(answer(sitemap("/", "/about").replace("</url>\n</urlset>", "\n</urlset>"), XML))).toHaveLength(1);
+    expect(sitemapProblems(answer(sitemap("/", "/about", "/x").replace(`${NEW}/x`, "not a url"), XML))).toEqual(["<loc>not a url</loc> is not an address"]);
     expect(sitemapProblems(answer("<html>PIN</html>", { "content-type": "text/html" }, 401))).toEqual(["status 401, want 200", "content-type text/html, want application/xml", "no <urlset>"]);
   });
 });
