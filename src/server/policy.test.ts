@@ -40,6 +40,9 @@ import { TINY } from "@/test/images";
 import { introduce, introductionChoices } from "@/features/introductions/introductions.server";
 import { myEntitlements } from "@/features/membership/membership.server";
 import { marketTab, ownMarket, removeMarketItem, saveMarketItem } from "@/features/market/market.server";
+import {
+  acceptGuestInvite, adminGuestWaiver, bringGuestView, inviteGuest, openGuestInvite, setGuestWaiver, withdrawGuest,
+} from "@/features/guest-invites/guest-invites.server";
 import { lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, tabVisibleTo } from "@/features/lexicon/lexicon.server";
 import {
   adminRemoveGuestbookNote, decideGuestbookNote, deleteOwnGuestbookNote, guestbook, ownGuestbook, setGuestbookVisibility, writeGuestbookNote,
@@ -995,6 +998,41 @@ describe("market", () => {
   });
 });
 
+// Bring a guest (SYE-70): members whose tier has it invite, only admins write the waiver, and a guest's link is the
+// only credential that opens an invitation. Each refusal here comes before Cal is asked.
+describe("bring a guest", () => {
+  const [Gt, Mg] = [id("9f71"), id("9f72")];
+  beforeAll(() => {
+    for (const [who, mail, tier] of [[Gt, "guest-tier@x.test", "guest"], [Mg, "guest-member@x.test", "member"]] as const) {
+      addUser(who, mail);
+      run("update profiles set status = 'approved', tier = ? where id = ?", tier, who);
+    }
+  });
+  it("only an admin reads or writes the waiver", () => {
+    for (const who of [anon(), as(C), as(Mg)]) {
+      throwsAccess(() => adminGuestWaiver(who));
+      throwsAccess(() => setGuestWaiver(who, { body: "Waiver" }));
+    }
+    expect(setGuestWaiver(as(A), { body: "Waiver" }).body).toBe("Waiver");
+  });
+  it("refuses an invitation from anon, a pending account and the Guest tier; withdrawing is members only", async () => {
+    const guest = { eventUid: "ev-9", name: "Fran", email: "fran@x.test" };
+    await expect(inviteGuest(anon(), guest)).rejects.toThrow(/sign in/i);
+    await expect(inviteGuest(as(C), guest)).rejects.toThrow(/Members only/);
+    await expect(inviteGuest(as(Gt), guest)).rejects.toMatchObject({ code: "TIER_LOCKED" });
+    throwsAccess(() => withdrawGuest(anon(), { eventUid: "ev-9" }));
+    throwsAccess(() => withdrawGuest(as(C), { eventUid: "ev-9" }));
+    expect(await bringGuestView(anon(), { eventUid: "ev-9" })).toEqual({ state: "off" });
+    expect(await bringGuestView(as(C), { eventUid: "ev-9" })).toEqual({ state: "off" });
+  });
+  it("opens and accepts nothing without a live guest link", async () => {
+    for (const token of [undefined, "x", "a".repeat(43)]) {
+      expect(await openGuestInvite(anon(), { token }, "policy")).toBeNull();
+      await expect(acceptGuestInvite(anon(), { token, waiver: "Waiver" }, "policy")).rejects.toMatchObject({ status: 404 });
+    }
+  });
+});
+
 // Tier gating (SYE-66): what an account may do comes only from her stored tier and status (src/server/entitlements.ts,
 // the table in src/features/membership/plans.ts). Pending, declined and signed-out accounts get nothing gated; the guest
 // tier gets none of the Member extras; Nonprofit gets Business's; an admin is not limited.
@@ -1088,7 +1126,7 @@ async function serverFunctionNames(): Promise<string[]> {
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
     import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/guestbook/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"),
-    import("@/features/membership/fns"), import("@/features/market/fns"),
+    import("@/features/membership/fns"), import("@/features/market/fns"), import("@/features/guest-invites/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }

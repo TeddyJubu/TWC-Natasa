@@ -15,6 +15,7 @@ const ERASED = [
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
   "subscriptions", "billing_jobs", "weekly_answers", "referrals", "guestbook_notes", "market_items",
+  "guest_invitations",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -26,7 +27,7 @@ const KEPT: Record<string, string> = {
 const NO_PERSON = [
   "catalogue_seq", "custom_form_old_slugs", "custom_forms", "event_settings", "event_spot_alerts", "events",
   "neighborhoods", "schema_migrations", "form_copy", "forms_state", "eve_proposals", "eve_sessions", "eve_usage",
-  "billing_events", "billing_reminders", "weekly_questions",
+  "billing_events", "billing_reminders", "weekly_questions", "guest_waiver",
 ];
 
 const ROSA = "00000000-0000-4000-8000-000000000001";
@@ -60,6 +61,11 @@ function seedAddress(email: string, legacy: string): Marks {
   mark(one(`insert into custom_form_responses (form_id, form_version, answers) values (?, 1, json_object('q1', 'hi', 'q2', ?)) returning id`, form, ` ${email.toUpperCase()}`));
   run(`insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, ?, ?)`, email, AT, AT, AT);
   run(`insert into newsletter_subscribers (email, source, consent) values (?, 'website', 1)`, email);
+  // A member's guest invitation to her address, and its email (SYE-70).
+  const inviter = `inviter-${legacy}`;
+  run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'I', ?, 1, ?, ?)`, inviter, `${inviter}@friends.test`, AT, AT);
+  const invited = mark(one(`insert into guest_invitations (member_id, event_uid, guest_name, guest_email) values (?, 'uid-1', 'N', ?) returning id`, inviter, email));
+  run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 4102444800000, 0, 0)`, email, `guest-invite:${invited}`);
   return marks;
 }
 
@@ -104,6 +110,9 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, id, `friend-1-${id}`, `friend-2-${id}`);
   run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, `friend-1-${id}`, id, `friend-2-${id}`);
   run(`insert into market_items (user_id, kind, title) values (?, 'give', 'Monstera cutting')`, id);
+  // A guest she invited, and the invitation's email to the friend's address, which names her (SYE-70).
+  const sent = mark(one(`insert into guest_invitations (member_id, event_uid, guest_name, guest_email) values (?, 'uid-1', 'F', ?) returning id`, id, `friend-1-${id}@friends.test`));
+  run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 4102444800000, 0, 0)`, `friend-1-${id}@friends.test`, `guest-invite:${sent}`);
   // Billing (membership payments): her account and application leave these rows; what stays is Stripe's ids alone.
   const customer = one<{ id: number }>(`insert into billing_customers (application_id, user_id, stripe_customer_id, created_at) values (?, ?, ?, 0) returning id`, applied, id, `cus_${id}`).id;
   run(`insert into billing_setups (application_id, billing_customer_id, plan, created_at) values (?, ?, 'member_yearly', 0)`, applied, customer);
@@ -172,7 +181,7 @@ describe("erasePerson", () => {
     const others = holding(lena);
     const rosa = seedAddress("rosa@x.test", "old-rosa");
     expect(Object.keys(holding(rosa)).sort()).toEqual([
-      "admin_notes", "applications", "custom_form_responses", "event_waitlist", "guest_rsvp_links", "inbox_messages",
+      "admin_notes", "applications", "custom_form_responses", "event_waitlist", "guest_invitations", "guest_rsvp_links", "inbox_messages",
       "legacy_members", "newsletter_subscribers", "outbox", "spotlight_answers",
     ]);
     erasePerson(db, { userId: null, email: "Rosa@x.test" });
