@@ -5,6 +5,8 @@ import { LoadFailedPage, NotFoundPage } from "@/app/layout/StatusPages";
 import { ProfileShare } from "@/app/share/ProfileShare";
 import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { CardDeck, LexiconCard } from "@/features/directory/LexiconCard";
+import { badgesOf } from "@/features/directory/lexicon-text";
+import { memberBadgesQuery } from "@/features/badges/queries";
 import { LexiconProfile, type MonthState } from "@/features/directory/LexiconProfile";
 import { profileMonthQuery } from "@/features/directory/queries";
 import { lexiconProfileFn, meTooFn } from "@/features/lexicon/fns";
@@ -84,6 +86,7 @@ function MemberPage() {
   const shown = (read: { data?: unknown; errorUpdatedAt: number }) => (read.data !== undefined ? read.data !== null : read.errorUpdatedAt > 0);
   const market = shown(useQuery(marketTabQuery(card.slug)));
   const guestbook = shown(useQuery(guestbookQuery(card.slug)));
+  const badges = useQuery(memberBadgesQuery).data;
   const firstName = card.name.trim().split(/\s+/)[0] || card.name;
 
   return (
@@ -104,6 +107,7 @@ function MemberPage() {
               month={month}
               loadMeToo={(prompt) => meTooFn({ data: { slug: card.slug, prompt } })}
               thisWeek={thisWeek}
+              badges={badgesOf(badges, card.key)}
               extraTabs={[
                 { id: "articles", label: "Articles", body: <ArticlesTab slug={card.slug} name={firstName} own={profile.own} /> },
                 ...(market ? [{ id: "market", label: "My market", body: <MarketTab slug={card.slug} heading="h3" /> }] : []),
@@ -128,7 +132,7 @@ function MemberPage() {
               </Link>
             </div>
             <CardDeck label={`More neighbors from ${card.neighborhood}`}>
-              {neighbors.map((m) => <LexiconCard key={m.key} card={m} />)}
+              {neighbors.map((m) => <LexiconCard key={m.key} card={m} badges={badgesOf(badges, m.key)} />)}
             </CardDeck>
           </section>
         )}

@@ -9,7 +9,8 @@ import { lexMember, lexProfile } from "@/showcase/lexicon-fixtures";
 
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/directory/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
-const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, market: null as unknown, articles: [] as unknown[], read: { weekly: 0, guestbook: 0, market: 0, articles: 0 } }));
+const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, market: null as unknown, articles: [] as unknown[], badges: {} as Record<string, string[]>, read: { weekly: 0, guestbook: 0, market: 0, articles: 0, badges: 0 } }));
+vi.mock("@/features/badges/fns", async (orig) => ({ ...(await orig<object>()), memberBadgesFn: async () => { side.read.badges++; return side.badges; } }));
 vi.mock("@/features/articles/fns", async (orig) => ({ ...(await orig<object>()), memberArticlesFn: async () => { side.read.articles++; return side.articles; } }));
 vi.mock("@/features/market/fns", async (orig) => ({ ...(await orig<object>()), marketTabFn: async () => { side.read.market++; return side.market; } }));
 vi.mock("@/features/weekly/fns", async (orig) => ({ ...(await orig<object>()), profileWeeklyFn: async () => { side.read.weekly++; return side.weekly; } }));
@@ -38,7 +39,8 @@ afterEach(() => {
   side.guestbook = null;
   side.market = null;
   side.articles = [];
-  side.read = { weekly: 0, guestbook: 0, market: 0, articles: 0 };
+  side.badges = {};
+  side.read = { weekly: 0, guestbook: 0, market: 0, articles: 0, badges: 0 };
 });
 // The read has answered and React has rendered what it said.
 const settled = async (key: keyof typeof side.read) => {
@@ -210,6 +212,17 @@ describe("/members/:slug page", () => {
     expect(tabs.indexOf("Articles")).toBe(tabs.indexOf("My market") - 1);
     fireEvent.click(screen.getByRole("tab", { name: "Articles" }));
     expect(await screen.findByText("Tile and light")).toBeTruthy();
+  });
+
+  it("puts her computed badges on the cover and her neighbors' on their cards, at most 3", async () => {
+    const neighbor = { ...lexMember, key: "catalogue-41", catalogueNumber: 41, slug: "lena-cho-41", name: "Lena Cho" };
+    side.badges = { [lexProfile.card.key]: ["founding", "connector", "storyteller", "star_of_the_month"], "catalogue-41": [] };
+    fake.results = [[]];
+    show(page({ neighbors: [neighbor] }));
+    await settled("badges");
+    const cover = screen.getByRole("heading", { level: 1 }).closest("section")!;
+    expect(within(cover).getByRole("list", { name: "Badges" }).textContent).toBe("Founding MemberConnectorStoryteller");
+    expect(within(screen.getByRole("article", { name: "Lena Cho" })).queryByRole("list", { name: "Badges" })).toBeNull();
   });
 
   it("says when she hasn’t published an article yet", async () => {
