@@ -173,7 +173,7 @@ describe("/feed", () => {
 
   describe("the weekly question", () => {
     const question = {
-      week: "2026-12-07", question: "Coffee or tea?", tab: "fun", choices: ["Coffee", "Tea"], mine: null, revision: "r1", listed: true,
+      week: "2026-12-07", question: "Coffee or tea?", tab: "fun", choices: ["Coffee", "Tea"], mine: null, revision: "r1", listed: true, canAnswer: true,
       answers: [{ slug: "yuna-park-12", name: "Yuna Park", neighborhood: "Astoria", answer: "Tea", answeredAt: "2026-12-08T10:00:00.000Z", removable: false }],
     };
     const withQuestion = (q: unknown = question) => [...seed().filter(([k]) => k[0] !== "weekly"), [["weekly", "question"], q]] as [unknown[], unknown][];

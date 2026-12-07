@@ -1,11 +1,13 @@
 // Server-only: "Introduce me" (Nataša's Lexicon spec §5.6, §11; task SYE-59). From another member's profile, a member
 // introduces her to a third member: one email, the same words to each of the two (each addressed to her alone, so
 // neither address reaches the other), through the outbox, and one referral row for the Connector badge to count.
-// Only approved members (and admins) introduce, only listed members are introduced, and each introducer has a daily
-// limit, counted in the database.
+// Only approved members whose tier has "Introduce me" (and admins) introduce, only listed members are introduced, and
+// each introducer has her tier's daily allowance (src/server/entitlements.ts; admins none), counted in the database.
 import type { Ctx } from "@/server/context.server";
 import { tx } from "@/server/db";
-import { AccessError, requireMember } from "@/server/guard";
+import { AccessError } from "@/server/guard";
+import { allowance, requireFeature } from "@/server/entitlements";
+import { LIMITS } from "@/features/membership/plans";
 import { appUrl } from "@/server/email";
 import { enqueueEmail } from "@/server/outbox";
 import { firstName, oneLine } from "@/server/notify";
@@ -15,8 +17,8 @@ import { memberSlug } from "@/features/members/map";
 export const NOTE_MAX = 280;
 /** The outbox's limit on a subject (migration 0035). */
 const SUBJECT_MAX = 300;
-/** Introductions one member may send in a day. */
-export const PER_DAY = 5;
+/** Introductions a Member or Business member may send in a day (LIMITS, next to the prices). */
+export const PER_DAY = LIMITS.introductionsPerDay.member;
 /** Days before the same two members can be introduced again, by anyone. */
 export const PAIR_DAYS = 30;
 
@@ -59,7 +61,7 @@ export function introductionEmail(by: string, a: Member, b: Member, note: string
  * more than PER_DAY in a day, and two members introduced to each other within PAIR_DAYS.
  */
 export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: true } {
-  const me = requireMember(c.db, c.actor);
+  const me = requireFeature(c.db, c.actor, "introductions");
   if (!isObject(input)) throw bad("introduction");
   const [na, nb] = [number(input.a, "member"), number(input.b, "member")];
   const raw = input.note ?? "";
@@ -72,9 +74,10 @@ export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: tru
   if (a.id === me.id || b.id === me.id) throw new AccessError("You can’t introduce yourself. Say hi on her profile instead.", 400);
   const by = (c.db.prepare("select full_name from profiles where id = ?").get(me.id) as { full_name: string } | undefined)?.full_name ?? "";
   tx(c.db, () => {
+    const perDay = allowance(c.db, me, "introductionsPerDay");
     const since = new Date(now - DAY_MS).toISOString();
     const today = (c.db.prepare("select count(*) as n from referrals where introducer_id = ? and created_at > ?").get(me.id, since) as { n: number }).n;
-    if (today >= PER_DAY) throw new AccessError(`You can introduce ${PER_DAY} pairs a day. Try again tomorrow.`, 409, "RATE_LIMITED");
+    if (today >= perDay) throw new AccessError(`You can introduce ${perDay} pairs a day. Try again tomorrow.`, 409, "RATE_LIMITED");
     const pairSince = new Date(now - PAIR_DAYS * DAY_MS).toISOString();
     const pair = c.db.prepare(
       `select 1 from referrals where created_at > ? and ((member_a_id = ? and member_b_id = ?) or (member_a_id = ? and member_b_id = ?))`,
@@ -90,7 +93,7 @@ export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: tru
 
 /** The listed members she can introduce member `a` to: neither herself nor `a`, by name. */
 export function introductionChoices(c: Ctx, input: unknown): { catalogueNumber: number; name: string; business: string }[] {
-  const me = requireMember(c.db, c.actor);
+  const me = requireFeature(c.db, c.actor, "introductions");
   const a = number(isObject(input) ? input.a : undefined, "member");
   return (c.db.prepare(
     `select catalogue_number, full_name, business from profiles
