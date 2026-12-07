@@ -255,6 +255,18 @@ export const setFoundingCohortFn = createServerFn({ method: "POST" })
     return serve((c) => m.setFoundingCohort(c, data));
   });
 
+/** The admin's payment actions on her Details (B7b, SYE-75): refund, cancel now (Code of Conduct), the Business trial month. */
+export type PaymentAction =
+  | { action: "refund"; id: string; confirm: true; attended: boolean }
+  | { action: "cancel-now" | "trial"; id: string; confirm: true }
+  | { action: "end-trial"; id: string };
+export const paymentActionFn = createServerFn({ method: "POST" })
+  .validator(pass<PaymentAction>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./billing-actions.server")]);
+    return serve((c) => m.paymentAction(c, data));
+  });
+
 export const setTierSourceFn = createServerFn({ method: "POST" })
   .validator(pass<{ id: string; source: "admin" | "payment" }>)
   .handler(async ({ data }) => {

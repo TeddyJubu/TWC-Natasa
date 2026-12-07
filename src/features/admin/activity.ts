@@ -20,6 +20,8 @@ export const REMOVED_ACCOUNT = "a removed account";
 const tier = (t: unknown) => (typeof t === "string" ? TIERS[t] ?? t : "an unknown tier");
 const cohort = (c: unknown) => (typeof c === "string" ? COHORTS[c] ?? c : "no");
 const num = (n: unknown) => (typeof n === "number" ? n : 0);
+const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+const day = (iso: unknown) => (typeof iso === "string" && !Number.isNaN(Date.parse(iso)) ? iso.slice(0, 10) : "an unknown date");
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** `op` is the outbox row's kind (email, newsletter, unsubscribe), read now for an outbox row; null once it is gone. */
@@ -77,6 +79,14 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "weekly.email.queued": return `queued the Monday question email for the week of ${String(d.week)} (${plural(num(d.mails), "email")})`;
     case "weekly.answer.removed": return `removed ${whose(subject)} weekly answer for the week of ${String(d.week)}`;
     case "billing.tier": return `changed ${whose(subject)} tier from ${tier(d.from)} to ${tier(d.to)} after her payment`;
+    case "billing.refund": return `refunded ${whose(subject)} yearly payment${typeof d.cents === "number" ? ` of ${money(d.cents)}` : ""} and ended her subscription${d.override ? ", as an exception: she had attended an included event" : ""}`;
+    case "billing.cancel-now": return `cancelled ${whose(subject)} subscription now for breaking the Code of Conduct, with no refund`;
+    case "billing.trial": return `gave ${person(subject)} a free month of Business, until ${day(d.until)}`;
+    case "billing.trial-ended": {
+      const ended = `ended ${whose(subject)} Business trial month${d.early ? " early" : ""}`;
+      if (typeof d.kept === "string") return `${ended}; her tier stays ${tier(d.kept)}, as an admin set it meanwhile`;
+      return `${ended}; ${d.back === "payment" ? "her tier follows her payment again" : `she is back to ${tier(d.back)}`}`;
+    }
     case "billing.job_failed": return `gave up on a billing job (${String(d.kind)}, ${String(d.code)})`;
     case "billing.start_queued": return `queued the start of ${whose(subject)} subscription (${String(d.reason)})`;
     case "billing.start_failed": return `couldn’t start ${whose(subject)} subscription (${String(d.code)})`;

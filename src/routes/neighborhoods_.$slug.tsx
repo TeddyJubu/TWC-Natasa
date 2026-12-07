@@ -9,6 +9,8 @@ import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
 import { CONSTELLATIONS as CONS } from "@/features/directory/constellations";
 import { CardDeck, EmptySeatCard, LexiconCard } from "@/features/directory/LexiconCard";
+import { badgesOf } from "@/features/directory/lexicon-text";
+import { memberBadgesQuery } from "@/features/badges/queries";
 import { conOf } from "@/features/directory/people";
 import { eventsQuery } from "@/features/events/queries";
 import { eventWhen } from "@/features/events/format";
@@ -145,6 +147,7 @@ function Members({ hood }: { hood: Neighborhood }) {
   const viewer = useQuery(viewerQuery);
   const member = viewer.data?.member === true || viewer.data?.admin === true;
   const cards = useQuery({ ...lexiconDirectoryQuery, enabled: member });
+  const badges = useQuery({ ...memberBadgesQuery, enabled: member }).data;
   if (!member) return null;
   // Her constellation's ambassadors first, on the slightly bigger card (spec §2), then Business, then catalogue order.
   const rank = (c: { ambassador: boolean; tier: string }) => (c.ambassador ? 0 : c.tier === "business" ? 1 : 2);
@@ -168,7 +171,7 @@ function Members({ hood }: { hood: Neighborhood }) {
         <p className="text-[15px] text-sb-muted">No one from {hood.name} is listed in the directory yet.</p>
       ) : (
         <CardDeck label={`Members in ${hood.name}`}>
-          {here.map((c) => <LexiconCard key={c.key} card={c} lead />)}
+          {here.map((c) => <LexiconCard key={c.key} card={c} lead badges={badgesOf(badges, c.key)} />)}
           {showSeat && <EmptySeatCard con={seat.con} />}
         </CardDeck>
       )}

@@ -26,6 +26,8 @@ export type FakeStripe = {
   complete: (sessionId: string, card?: { declined?: boolean }) => Obj;
   /** Sets a subscription's status (a renewal that failed, a retry that ended), with its event. */
   setStatus: (subscriptionId: string, status: string) => Obj;
+  /** Refunds made from now on stay `pending` (a bank that settles later) until a test sets their status; `false` undoes it. */
+  refundsPending: (on: boolean) => void;
   /** Posts an event again (Stripe retries, and sends some twice). */
   resend: (eventId: string) => Promise<number>;
   /** Waits for every event posted so far to be answered; returns their statuses in order. */
@@ -70,6 +72,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
   const posted: Promise<number>[] = [];
   const seen = new Map<string, { fingerprint: string; answer: Answer }>();
   const failures: Answer[] = [];
+  let pendingRefunds = false;
   let origin = "";
 
   for (const plan of PLAN_KEYS) {
@@ -207,10 +210,14 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       const amount = Number(p.amount ?? left);
       if (!(amount > 0) || amount > left) return error(400, "invalid_request_error", "amount is more than is left to refund");
       invoice.amount_refunded = Number(invoice.amount_refunded ?? 0) + amount;
-      const refund = { id: id("re"), object: "refund", status: "succeeded", amount, payment_intent: p.payment_intent };
+      const refund = { id: id("re"), object: "refund", status: pendingRefunds ? "pending" : "succeeded", amount, payment_intent: p.payment_intent };
       objects.set(refund.id, refund);
       emit("charge.refunded", { id: id("ch"), object: "charge", payment_intent: p.payment_intent, amount_refunded: invoice.amount_refunded });
       return { status: 200, body: refund };
+    }
+    if (method === "GET" && (m = path.match(/^\/v1\/refunds\/(\w+)$/))) {
+      const refund = objects.get(m[1]);
+      return refund?.object === "refund" ? { status: 200, body: refund } : missing("refund");
     }
     if (method === "POST" && path === "/v1/billing_portal/sessions") {
       if (!objects.has(String(p.customer))) return missing("customer");
@@ -302,6 +309,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     origin, key, webhookSecret, objects, events,
     failNext: (status, type = "api_error") => void failures.push(error(status, type, "fake failure")),
     complete, setStatus,
+    refundsPending: (on) => void (pendingRefunds = on),
     resend: (eventId) => {
       const event = events.find((e) => e.id === eventId);
       if (!event) throw new Error(`fake-stripe: no event ${eventId}`);

@@ -620,7 +620,8 @@ describe("/admin", () => {
 
     it("a member's Details show her billing standing as stored, and each change is one call the server checks (B7, SYE-63)", async () => {
       const standing = (over: Record<string, unknown> = {}) => ({
-        tierSource: "admin", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, registeredBy2026: { account: "2026-06-01T12:00:00.000Z", application: null }, ...over,
+        tierSource: "admin", tier: "member", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, registeredBy2026: { account: "2026-06-01T12:00:00.000Z", application: null },
+        payments: false, subscription: null, price: null, trial: null, ...over,
       });
       renderAdmin({ standings: { u1: standing() }, "registered-2026": [{ id: "u1", name: "Rosa Diaz", cohort: null, account: "2026-06-01T12:00:00.000Z", application: null }] });
       const details = within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!;
@@ -630,7 +631,7 @@ describe("/admin", () => {
       expect(box.textContent).toContain("Account made");
       expect(box.textContent).not.toContain("Subscription:");
       cleanup();
-      renderAdmin({ standings: { u1: standing({ subscription: { plan: "member_yearly", period: "year", status: "past_due", cents: 20_000, currency: "usd" } }) } });
+      renderAdmin({ standings: { u1: standing({ price: { plan: "member_yearly", period: "year", status: "past_due", cents: 20_000, currency: "usd" } }) } });
       expect(within(card("All members")).getByRole("region", { name: "Billing standing for Rosa Diaz" }).textContent).toContain("Subscription: $200 a year · past due");
       const run = async (step: (box: HTMLElement) => void, call: unknown[]) => {
         cleanup();
@@ -656,6 +657,45 @@ describe("/admin", () => {
         expect(within(list).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.textContent).toContain("Account made");
         fireEvent.click(within(list).getByRole("button", { name: /Add to registered by 2026/ }));
       }, ["setFoundingCohortFn", { id: "u1", cohort: "registered_2026" }]);
+    });
+
+    it("a member's Details offer refund, cancel now and the trial month only while payments are on (B7b, SYE-75)", async () => {
+      const paid = Date.parse("2027-02-01T12:00:00Z");
+      const base = {
+        tierSource: "payment", tier: "member", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, trial: null,
+        registeredBy2026: { account: null, application: null }, payments: true,
+        subscription: { plan: "member_yearly", status: "active", periodEnd: Date.parse("2028-02-01T12:00:00Z"), cancelAt: null, paidAt: paid, paidCents: 25000, refundableUntil: paid + 14 * 86_400_000, refundPending: false, cancelPending: false },
+      };
+      const box = () => within(card("All members")).getByRole("region", { name: "Payments for Rosa Diaz" });
+      renderAdmin({ standings: { u1: { ...base, payments: false } } });
+      expect(within(card("All members")).queryByRole("region", { name: "Payments for Rosa Diaz" })).toBeNull();
+      cleanup();
+      renderAdmin({ standings: { u1: base } });
+      expect(box().textContent).toContain("Subscription: Member yearly, active · paid $250 on Feb 1, 2027 · renews Feb 1, 2028");
+      fireEvent.click(within(box()).getByRole("checkbox"));
+      fireEvent.click(within(box()).getByRole("button", { name: "Refund $250 · until Feb 15, 2027" }));
+      await settle();
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/^Refund Rosa Diaz’s \$250 and end her subscription now\?/));
+      expect(fake.calls[0]).toEqual(["paymentActionFn", { action: "refund", id: "u1", confirm: true, attended: true }]);
+      // Each action refreshes the standings, so the next one starts from a fresh page.
+      const fresh = () => { cleanup(); fake.reset(); renderAdmin({ standings: { u1: base } }); };
+      fresh();
+      fireEvent.click(within(box()).getByRole("button", { name: "Cancel now (Code of Conduct)" }));
+      await settle();
+      expect(fake.calls[0]).toEqual(["paymentActionFn", { action: "cancel-now", id: "u1", confirm: true }]);
+      fresh();
+      confirm.mockReturnValueOnce(false);
+      fireEvent.click(within(box()).getByRole("button", { name: "Give a free month of Business" }));
+      await settle();
+      expect(fake.calls).toEqual([]);
+      cleanup();
+      renderAdmin({ standings: { u1: { ...base, subscription: { ...base.subscription, refundableUntil: null, cancelPending: true }, trial: { until: "2027-03-01T12:00:00.000Z", returnTo: "payment" }, tier: "business", tierSource: "admin" } } });
+      expect(box().textContent).toContain("Her subscription is being cancelled now.");
+      expect(box().textContent).toContain("Business trial month until Mar 1, 2027; then her tier follows her payment again.");
+      expect(within(box()).queryByRole("button", { name: /Refund|Cancel now/ })).toBeNull();
+      fireEvent.click(within(box()).getByRole("button", { name: "End trial now" }));
+      await settle();
+      expect(fake.calls[0]).toEqual(["paymentActionFn", { action: "end-trial", id: "u1" }]);
     });
 
     it("a member's neighborhood picker follows a refetch, so Save can't put an old copy back", async () => {

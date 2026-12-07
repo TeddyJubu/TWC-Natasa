@@ -17,6 +17,8 @@ import { CONSTELLATIONS, conName, type ConId } from "@/features/directory/conste
 import { DirectoryMap } from "@/features/directory/DirectoryMap";
 import { CardDialog } from "@/features/directory/directory-people";
 import { CardDeck, LexiconCard } from "@/features/directory/LexiconCard";
+import { badgesOf } from "@/features/directory/lexicon-text";
+import { memberBadgesQuery } from "@/features/badges/queries";
 import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
@@ -45,6 +47,7 @@ function DirectoryPage() {
   const member = (viewer.data?.member === true || viewer.data?.admin === true) && !locked;
   const outsider = viewer.isSuccess && !member;
   const list = useQuery({ ...lexiconDirectoryQuery, enabled: member });
+  const badges = useQuery({ ...memberBadgesQuery, enabled: member }).data;
   // Business members come first (spec §2 and §8), each group in catalogue order as the server sends it.
   const all: Card[] = React.useMemo(
     () => (member ? [...(list.data ?? [])].sort((a, b) => Number(b.tier === "business") - Number(a.tier === "business")) : []),
@@ -143,7 +146,7 @@ function DirectoryPage() {
                     </EmptySlot>
                   ) : (
                     <CardDeck key={page} label={`Members, page ${page + 1}`}>
-                      {sheet.map((p) => <LexiconCard key={p.key} card={p} headingLevel={2} />)}
+                      {sheet.map((p) => <LexiconCard key={p.key} card={p} headingLevel={2} badges={badgesOf(badges, p.key)} />)}
                     </CardDeck>
                   )}
                   {pages > 1 && (
@@ -161,7 +164,7 @@ function DirectoryPage() {
               </div>
             )}
           </section>
-          <CardDialog card={open} onClose={() => setOpenKey(null)} />
+          <CardDialog card={open} badges={open ? badgesOf(badges, open.key) : undefined} onClose={() => setOpenKey(null)} />
         </main>
       </AirShell>
     </AppPage>
