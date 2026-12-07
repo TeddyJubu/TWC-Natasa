@@ -50,6 +50,19 @@ The test is named as `file` › "test name". Anything a test can't prove before 
 | An old card is charged after she saves a new one | A newer card supersedes older ones by Stripe's event time | `setup.test.ts` › "supersedes her older card …"; › "keeps the card saved last current when Stripe's events arrive in the other order" |
 | Charging before approval | Checkout runs in setup mode: nothing is charged | `setup.test.ts` › "opens Checkout for her plan at the period she picked, and charges nothing" |
 
+### Her billing page (`account.server.ts` through `billing/fns.ts`, `/account/billing`)
+
+| Threat | What stops it | Proof |
+| --- | --- | --- |
+| Someone reads or changes another member's billing | Every function is `requireSession` and acts only on the caller's own subscription and customer, never an id from the request (none takes an input) | `account.test.ts` › "is hers alone: signed out, every read and change is refused" |
+| Billing is live while payments are off | The read says nothing and every change answers 404 | `account.test.ts` › "says nothing about billing while payments are off, and every change is refused" |
+| She is quoted a price other than her own | Her price is read through `subscriptionPrice` and formatted with `formatPrice`, never from `PLANS` | `account.test.ts` › "quotes the price her subscription was made at, not today's plan" |
+| A cancellation that ends inside the Member monthly minimum, or a promise of no more charges while it lasts | `cancel_at` is the later of the period's end and `minimum_until`. The page, the confirmation and the email say that monthly payments continue until then | `account.test.ts` › "never ends Member monthly inside its 3-month minimum" |
+| Cancel, keep, cancel again is replayed by Stripe as the first request and renews anyway | Each idempotency key carries how many times the opposite change has happened to the subscription | `account.test.ts` › "ends at the end of what she has paid for, keeps her tier until then, emails the date, and takes it back" |
+| An upgrade picks its own price, or grants Business before it is paid for | `planFor` on the server picks Business (founder Business for the founding cohorts). Stripe's `pending_if_incomplete` keeps the old price until the prorated invoice is paid, and her tier follows only Stripe's answer | `account.test.ts` › "moves Member to Business …"; › "gives the founding cohorts founder Business …"; › "leaves her on Member when Stripe can't collect the upgrade" |
+| Calls to Stripe in bulk | 10 changes or portal openings per member per 10 minutes, plus Stripe's idempotency keys | the shared `rateLimit` |
+| The portal opens on the wrong customer | Her subscription's customer is used, else her account's. Cancellation and plan switching are off in the portal's configuration, which the contract run checks | `account.test.ts` › "opens the portal for her subscription's customer" |
+
 ### Admin decisions and standing (`admin.server.ts` → `billingDecision`, `standing.server.ts`)
 
 | Threat | What stops it | Proof |
@@ -106,7 +119,6 @@ The test is named as `file` › "test name". Anything a test can't prove before 
 
 ## Not yet merged
 
-- **B5 `/account/billing`** (cancel at period end, the portal, upgrades): its own entry points need rows here when it lands. It quotes her price through `subscriptionPrice`.
 - **B7b** (#190): the admin's refund within 14 days, cancel now, and the Business trial month. The `refund` job's checks against Stripe's invoice belong here once it merges.
 
 ## For B8's live dry run

@@ -18,6 +18,8 @@ export type BillingView = {
   endsAt: number | null;
   /** The earliest end she can ask for: the period's end, or the Member monthly minimum when that is later. */
   cancelFrom: number | null;
+  /** Ending at `cancelFrom` still leaves monthly charges before it (the Member monthly minimum). */
+  chargesUntilEnd: boolean;
   /** "Finish your payment details": step 5's link while a paid plan waits on a card. */
   payLink: string | null;
   /** A card is saved and nothing has started yet: it is charged on approval. */

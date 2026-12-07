@@ -43,6 +43,25 @@ const earliestEnd = (sub: Sub) => {
   return periodEnd === null ? null : Math.max(periodEnd, sub.minimum_until ?? 0);
 };
 
+/** Her next charge: a trial's end, else the period's end; none once her membership ends by then. */
+const nextCharge = (sub: Sub) => {
+  const at = sub.status === "trialing" ? sub.trial_end ?? sub.current_period_end : sub.current_period_end;
+  return at !== null && (sub.cancel_at === null || sub.cancel_at > at) ? at : null;
+};
+
+/** Whether ending at `at` still leaves charges before then (the Member monthly minimum reaches past this period). */
+const chargesBefore = (sub: Sub, at: number) => {
+  const next = nextCharge({ ...sub, cancel_at: at });
+  return next !== null && next < at;
+};
+
+/**
+ * How many times this has happened to the subscription: a new generation for Stripe's idempotency key, so asking to
+ * end again after keeping it is a new request, not the first one replayed.
+ */
+const times = (db: DB, kind: string, sub: number) =>
+  (db.prepare("select count(*) as n from audit_log where kind = ? and json_extract(detail, '$.subscription') = ?").get(kind, sub) as { n: number }).n;
+
 /** Business for her, at the period she pays now; null when she isn't on Member or has no such plan. */
 function upgradePlan(db: DB, userId: string, sub: Sub | undefined): PlanKey | null {
   if (!sub?.stripe_subscription_id || !(STANDING as readonly string[]).includes(sub.status) || sub.cancel_at !== null) return null;
@@ -55,7 +74,7 @@ function upgradePlan(db: DB, userId: string, sub: Sub | undefined): PlanKey | nu
 export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Date.now()): BillingView {
   const me = requireSession(actor);
   const p = standing(db, me.id);
-  const off: BillingView = { enabled: false, status: "none", tier: p?.tier ?? "guest", price: null, nextChargeAt: null, endsAt: null, cancelFrom: null, payLink: null, cardSaved: false, upgrade: null, portal: false };
+  const off: BillingView = { enabled: false, status: "none", tier: p?.tier ?? "guest", price: null, nextChargeAt: null, endsAt: null, cancelFrom: null, chargesUntilEnd: false, payLink: null, cardSaved: false, upgrade: null, portal: false };
   if (!paymentsEnabled(env) || !p) return off;
   const sub = mine(db, me.id);
   const price = subscriptionPrice(db, me.id);
@@ -64,23 +83,28 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
   const card = !sub && p.status !== "declined" && applied ? hasUsableCard(db, me.id) : false;
   let payLink: string | null = null;
   if (!sub && p.status !== "declined" && applied && !card) {
-    const app = db.prepare(`select id from applications where user_id = ? and closed_as is null and status <> 'declined'
-      order by status = 'approved' desc, created_at desc, id desc limit 1`).get(me.id) as { id: string } | undefined;
-    if (app) payLink = payPath(payToken(app.id, applied, now));
+    // The application her start would follow (appliedPlan's), with its own plan in the link.
+    const app = db.prepare(`select id, answers from applications where user_id = ? and closed_as is null and status <> 'declined'
+      order by status = 'approved' desc, created_at desc, id desc limit 1`).get(me.id) as { id: string; answers: string } | undefined;
+    const plan = app ? (JSON.parse(app.answers) as { plan?: unknown }).plan : undefined;
+    if (app && plan === applied) payLink = payPath(payToken(app.id, applied, now));
   }
   const up = upgradePlan(db, me.id, sub);
+  const cancelFrom = holding && sub!.cancel_at === null ? earliestEnd(sub!) : null;
   return {
     enabled: true,
     status: sub ? (sub.status as BillingStatus) : "none",
     tier: p.tier,
     price: price && sub && price.plan === sub.plan ? formatPrice(price) : null,
-    nextChargeAt: holding && sub!.cancel_at === null ? (sub!.status === "trialing" ? sub!.trial_end : sub!.current_period_end) : null,
+    nextChargeAt: holding ? nextCharge(sub!) : null,
     endsAt: holding ? sub!.cancel_at : null,
-    cancelFrom: holding && sub!.cancel_at === null ? earliestEnd(sub!) : null,
+    cancelFrom,
     payLink,
     cardSaved: card,
     upgrade: up ? { price: formatPrice({ cents: PLANS[up].cents, currency: "usd", period: PLANS[up].period }) } : null,
-    portal: !!db.prepare("select 1 from billing_customers where user_id = ? and stripe_customer_id is not null").get(me.id),
+    portal: !!(db.prepare("select 1 from subscriptions where user_id = ? and stripe_subscription_id is not null").get(me.id)
+      ?? db.prepare("select 1 from billing_customers where user_id = ? and stripe_customer_id is not null").get(me.id)),
+    chargesUntilEnd: cancelFrom !== null && chargesBefore(sub!, cancelFrom),
   };
 }
 
@@ -123,13 +147,15 @@ export async function cancelMembership(c: Ctx, env: Env = process.env): Promise<
   if (sub.cancel_at !== null) return { endsAt: sub.cancel_at };
   const at = earliestEnd(sub);
   if (at === null) throw NOTHING();
-  const done = await setCancelAt(sub.stripe_subscription_id, at, `cancel-at:${sub.id}:${at}`, { env });
+  const done = await setCancelAt(sub.stripe_subscription_id, at, `cancel-at:${sub.id}:${times(c.db, "billing.cancel_withdrawn", sub.id)}:${at}`, { env });
   if (!done.ok) throw UNAVAILABLE();
   record(c.db, userId, done.data, "billing.cancel_requested", { subscription: sub.id, at }, {
     topic: `billing-cancel:${sub.id}`,
     subject: "Your membership will end",
     text: [
-      `You asked to end your membership. It stays active until ${day(at)}, and nothing more is charged.`,
+      chargesBefore(sub, at)
+        ? `You asked to end your membership. Your plan has a minimum term, so your monthly payments continue until it ends on ${day(at)}, and nothing is charged after that.`
+        : `You asked to end your membership. It stays active until ${day(at)}, and nothing more is charged.`,
       "", `Changed your mind? Choose "Keep my membership" before then: ${appUrl(env)}/account/billing`,
       "", `Questions? Write to ${POLICY.cancelAddress}.`,
     ].join("\n"),
@@ -141,7 +167,7 @@ export async function cancelMembership(c: Ctx, env: Env = process.env): Promise<
 export async function keepMembership(c: Ctx, env: Env = process.env): Promise<{ kept: true }> {
   const { userId, sub } = actOn(c, env);
   if (sub.cancel_at === null) return { kept: true };
-  const done = await setCancelAt(sub.stripe_subscription_id, null, `keep:${sub.id}:${sub.cancel_at}`, { env });
+  const done = await setCancelAt(sub.stripe_subscription_id, null, `keep:${sub.id}:${times(c.db, "billing.cancel_requested", sub.id)}`, { env });
   if (!done.ok) throw UNAVAILABLE();
   record(c.db, userId, done.data, "billing.cancel_withdrawn", { subscription: sub.id });
   return { kept: true };
@@ -152,7 +178,10 @@ export async function billingPortal(c: Ctx, env: Env = process.env, now = Date.n
   const me = requireSession(c.actor);
   if (!paymentsEnabled(env)) throw new HttpError("Payments aren’t open yet.", 404);
   if (!allow(me.id)) throw new HttpError("Too many changes in a short time. Please try again in a few minutes.", 429);
-  const customer = c.db.prepare("select stripe_customer_id from billing_customers where user_id = ? and stripe_customer_id is not null").get(me.id) as { stripe_customer_id: string } | undefined;
+  // Her subscription's customer (its card and invoices), else her account's.
+  const customer = (c.db.prepare(`select stripe_customer_id from subscriptions where user_id = ? and stripe_subscription_id is not null
+    order by status in ${LIVE_SQL} desc, id desc limit 1`).get(me.id)
+    ?? c.db.prepare("select stripe_customer_id from billing_customers where user_id = ? and stripe_customer_id is not null").get(me.id)) as { stripe_customer_id: string } | undefined;
   if (!customer) throw NOTHING();
   const made = await createPortalSession({ customer: customer.stripe_customer_id, returnUrl: `${appUrl(env)}/account/billing` },
     `portal:${me.id}:${Math.floor(now / 60_000)}`, { env });

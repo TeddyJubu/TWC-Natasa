@@ -132,6 +132,10 @@ describe("ending and keeping her membership", () => {
     await keepMembership(as(ROSA), env);
     expect(sub().cancel_at).toBeNull();
     expect(view()).toMatchObject({ endsAt: null, nextChargeAt: PAID_FROM, cancelFrom: PAID_FROM });
+    await cancelMembership(as(ROSA), env);
+    expect(sub().cancel_at).toBe(PAID_FROM / 1000);
+    await keepMembership(as(ROSA), env);
+    expect(sub().cancel_at).toBeNull();
   });
 
   it("never ends Member monthly inside its 3-month minimum", async () => {
@@ -139,9 +143,11 @@ describe("ending and keeping her membership", () => {
     await member("month");
     const { minimum_until: minimum, current_period_end: periodEnd } = one<{ minimum_until: number; current_period_end: number }>("select minimum_until, current_period_end from subscriptions");
     expect(minimum).toBeGreaterThan(periodEnd);
-    expect(view().cancelFrom).toBe(minimum);
+    expect(view()).toMatchObject({ cancelFrom: minimum, chargesUntilEnd: true, nextChargeAt: periodEnd });
     expect(await cancelMembership(as(ROSA), env)).toEqual({ endsAt: minimum });
     expect(sub().cancel_at).toBe(Math.floor(minimum / 1000));
+    expect(view()).toMatchObject({ endsAt: minimum, nextChargeAt: periodEnd });
+    expect(one<{ body: string }>("select body from outbox where topic like 'billing-cancel:%'").body).toContain("monthly payments continue");
   });
 
   it("refuses with nothing to change, and says so when Stripe can't be reached", async () => {
@@ -170,6 +176,24 @@ describe("the portal and Business", () => {
     expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("business_yearly");
     expect(tier().tier).toBe("business");
     expect(view()).toMatchObject({ price: "$450 a year", upgrade: null });
+  });
+
+  it("leaves her on Member when Stripe can't collect the upgrade", async () => {
+    vi.setSystemTime(PAID_FROM + 86_400_000);
+    await member("year");
+    fake.objects.get(String(sub().default_payment_method))!.declined = true;
+    await upgradeToBusiness(as(ROSA), env);
+    await settle();
+    expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("member_yearly");
+    expect(tier().tier).toBe("member");
+  });
+
+  it("opens the portal for her subscription's customer", async () => {
+    await member();
+    const customer = one<{ stripe_customer_id: string }>("select stripe_customer_id from subscriptions").stripe_customer_id;
+    run("update billing_customers set user_id = null");
+    const { url } = await billingPortal(as(ROSA), env);
+    expect(fake.objects.get(url.split("/").pop()!)).toMatchObject({ customer });
   });
 
   it("gives the founding cohorts founder Business, and keeps their free 2027", async () => {

@@ -49,7 +49,8 @@ function BillingPage() {
 
   const cancel = async () => {
     if (!b?.cancelFrom) return;
-    if (!(await askConfirm(`End your membership on ${day(b.cancelFrom)}? You keep everything until then, and nothing more is charged.`, "End membership", true, "Keep it"))) return;
+    const charges = b.chargesUntilEnd ? "Your plan has a minimum term, so your monthly payments continue until then; nothing is charged after." : "Nothing more is charged.";
+    if (!(await askConfirm(`End your membership on ${day(b.cancelFrom)}? You keep everything until then. ${charges}`, "End membership", true, "Keep it"))) return;
     act.cancel.mutate();
   };
   const upgrade = async () => {
@@ -91,7 +92,7 @@ function BillingPage() {
                   {b.endsAt && <button type="button" className="twc-btn twc-btn--outline" disabled={busy} onClick={() => act.keep.mutate()}>Keep my membership</button>}
                   {b.cancelFrom && <button type="button" className="twc-btn twc-btn--outline" disabled={busy} onClick={() => void cancel()}>Cancel membership</button>}
                 </div>
-                {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}: the end of what you’ve paid for{b.status === "trialing" ? "" : ", or of your minimum term"}.</p>}
+                {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : ", the end of what you’ve paid for"}.</p>}
               </>
             )}
             <Link to="/account" className="twc-link self-start">Back to your account</Link>

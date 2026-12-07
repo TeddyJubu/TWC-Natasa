@@ -28,7 +28,7 @@ const LIVE_SQL = `(${LIVE.map((s) => `'${s}'`).join(", ")})`;
  * for none or a free plan.
  */
 export function appliedPlan(db: DB, userId: string) {
-  const app = db.prepare(`select answers from applications where user_id = ? and closed_as is null
+  const app = db.prepare(`select answers from applications where user_id = ? and closed_as is null and status <> 'declined'
     order by status = 'approved' desc, created_at desc, id desc limit 1`).get(userId) as { answers: string } | undefined;
   const plan = app ? (JSON.parse(app.answers) as { plan?: unknown }).plan : undefined;
   return isAppliedPlan(plan) ? plan : undefined;

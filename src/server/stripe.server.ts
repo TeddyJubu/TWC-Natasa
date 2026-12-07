@@ -192,11 +192,12 @@ export const setCancelAt = (id: string, at: number | null, key: string, o?: Opti
 
 /**
  * Moves the subscription's one item to another price (an upgrade), prorated and invoiced now; a trial keeps its
- * `trial_end`, so nothing is charged before it ends.
+ * `trial_end`, so nothing is charged before it ends. The change waits on that invoice (`pending_if_incomplete`): an
+ * upgrade Stripe can't collect leaves the subscription on its old price, so it never gives a tier she hasn't paid for.
  */
 export const changePrice = (id: string, input: { item: string; priceId: string }, key: string, o?: Options) =>
   stripeRequest<StripeSubscription>("POST", `/v1/subscriptions/${encodeURIComponent(id)}`, {
-    items: [{ id: input.item, price: input.priceId }], proration_behavior: "always_invoice",
+    items: [{ id: input.item, price: input.priceId }], proration_behavior: "always_invoice", payment_behavior: "pending_if_incomplete",
   }, key, o);
 
 /** Ends the subscription now, with no proration credit. */

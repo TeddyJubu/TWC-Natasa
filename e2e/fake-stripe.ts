@@ -202,9 +202,13 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
           if (!item) return missing("subscription item");
           if (!price || price.object !== "price") return missing("price");
           const was = Number((item.price as Obj).unit_amount);
-          item.price = { ...price };
-          // Prorated and invoiced now, outside a trial: the fake charges the whole difference.
-          if (sub.status === "active" && p.proration_behavior === "always_invoice") invoiceFor(sub, Math.max(0, Number(price.unit_amount) - was), true);
+          // Prorated and invoiced now, outside a trial: the fake charges the whole difference. With
+          // `pending_if_incomplete`, a card that declines leaves the old price (Stripe's pending update).
+          const card = objects.get(String(sub.default_payment_method));
+          const owed = sub.status === "active" && p.proration_behavior === "always_invoice";
+          const declined = owed && !!card?.declined;
+          if (owed) invoiceFor(sub, Math.max(0, Number(price.unit_amount) - was), !declined);
+          if (!declined || p.payment_behavior !== "pending_if_incomplete") item.price = { ...price };
         }
         emit("customer.subscription.updated", sub);
         return { status: 200, body: expand(sub, p.expand) };
