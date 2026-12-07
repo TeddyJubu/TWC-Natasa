@@ -1,6 +1,6 @@
 // Server-only: her Lexicon "Looking for" answer as a feed post (Lexicon spec §5.7, "What she posts under Looking for
 // appears in her constellation's feed, so others can reply"; task SYE-84). One post of kind 'ask' per member, marked
-// `looking_for` (migration 0055): written when she sets or changes her answer, removed when she clears it. Only a
+// `looking_for` (migration 0056): written when she sets or changes her answer, removed when she clears it. Only a
 // listed member whose tier has feed posts gets one; the feed shows it only while that is still so, and only to a reader
 // her Looking for tab lets see it (feed.server.ts).
 import { randomUUID } from "node:crypto";

@@ -74,6 +74,10 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "event.rsvp_set": return "set an RSVP on an event";
     case "review.handled": return `marked ${whose(d.member)} review handled`;
     case "guestbook.remove": return `removed a guestbook note from ${person(d.writer)} to ${person(d.owner)}`;
+    case "guest.invited": return "invited a guest to an event";
+    case "guest.withdrawn": return "withdrew a guest invitation to an event";
+    case "guest.accepted": return `recorded a guest of ${person(d.member)} accepting her invitation to an event`;
+    case "guest-waiver.saved": return d.on ? "saved the guest waiver" : "cleared the guest waiver";
     case "weekly.question.set": return `${d.changed ? "changed" : "set"} the weekly question for the week of ${row.subject_id}`;
     case "weekly.question.removed": return `removed the weekly question for the week of ${row.subject_id} (${plural(num(d.answers), "answer")})`;
     case "weekly.email.queued": return `queued the Monday question email for the week of ${String(d.week)} (${plural(num(d.mails), "email")})`;

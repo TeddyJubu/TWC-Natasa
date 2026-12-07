@@ -1,5 +1,5 @@
 // Server-only: the Monday Highlights picker (Tiers spec §2: Members "can be picked", Business "a guaranteed spotlight
-// once a year"; Lexicon §6: a full star makes her eligible; task SYE-84, migration 0055). Admins only. It lists the
+// once a year"; Lexicon §6: a full star makes her eligible; task SYE-84, migration 0056). Admins only. It lists the
 // listed members whose tier has `mondayHighlights` and whose star is full, Business ones overdue first, with the facts
 // she stored to copy; picking records one member per Monday (this week or later) with an audit_log row. Nothing is sent
 // and nothing is shown on the site: where the highlight goes and in what words is the owner's, outside this code.
