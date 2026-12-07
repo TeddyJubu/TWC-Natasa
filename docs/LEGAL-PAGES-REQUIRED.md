@@ -103,8 +103,9 @@ Change these with the code they describe.
   database snapshots until 20 newer ones replace them (README "Backup").
 
 **To verify on the VPS before the attorney reads it** (not visible from the repo): which mail service Cal sends its
-booking emails through (`/opt/cal/.env`), whether Eve is switched on, and whether Eve's store really shrinks after a
-conversation ends (README "Limits and retention"). If either changes what a page says, change
+whether Eve's store really shrinks after a conversation ends (README "Limits and retention"; on 2026-12-07 it was 1.5M,
+the same as its baseline, so the page still says only that the app ends conversations). Checked 2026-12-07: Cal sends
+its mail through Cloudflare (`smtp.mx.cloudflare.net`), and Eve is switched on; the page says both. If either changes what a page says, change
 the page. (Checked 2026-12-04: no TWC site block in the Caddyfile or the running config writes an access log, which
 is what "neither the site nor the web server in front of it keeps a log" rests on; if a `log` directive is ever added,
 change that sentence.)

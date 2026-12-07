@@ -147,7 +147,7 @@ export function buildPrivacy(facts: LegalFacts): LegalDoc {
         [b("Your directory card"), " is seen only by approved members and admins, and only once you turn on “Show me in the member directory”. The directory is members-only: no card is on the public website or in search engines. Your portrait is seen by you, the admins, and members while you’re listed."],
         [b("Your newsfeed posts"), " are seen by approved members and admins. If you’re not listed in the directory, your posts show your initials instead of your portrait. Anyone who stops being a member drops out of the feed with her posts."],
         [b("The constellation pages"), " show members from a roster the club keeps, which only approved members and admins see. Visitors see only the names of the founder and leads who agreed to be named."],
-        [b("The admin assistant"), ", when it is switched on, answers the admins’ questions from the club’s records. It can’t change anything itself; an admin confirms every change."],
+        [b("The admin assistant"), " answers the admins’ questions from the club’s records. It can’t change anything itself; an admin confirms every change."],
         [b("The admins’ log"), " records what each admin did (approving, declining, removing and the like) by id, never by your name or address, and it is never changed or deleted."],
       ] },
       need(facts, ["internalAccess"], (f) => [{ h3: "Inside the club" }, ...words(f.internalAccess)]),
@@ -155,12 +155,12 @@ export function buildPrivacy(facts: LegalFacts): LegalDoc {
     always({ id: "services", toc: "Outside services", title: "Outside services" }, [
       { p: "These services handle some of your information to run the site. Each gets only what its job needs." },
       { ul: [
-        [b("Cloudflare"), " carries all traffic to the site, so it sees your IP address and the pages you ask for. Cloudflare Email Sending sends every email from the site, so it receives your email address and the message. Cloudflare R2 holds the off-site copies of the nightly backup."],
+        [b("Cloudflare"), " carries all traffic to the site, so it sees your IP address and the pages you ask for. Cloudflare Email Sending sends every email from the site and from Cal (RSVP and booking emails), so it receives your email address and the message. Cloudflare R2 holds the off-site copies of the nightly backup."],
         [b("Beehiiv"), " sends the newsletter and holds the addresses of the people who asked for it."],
         [b("Google"), ": if you sign in with Google, Google knows you did. If you add the members’ calendar or the club’s public calendar to Google Calendar, Google fetches it from us."],
         [b("OpenFreeMap"), " provides the map on your account page, so it sees your IP address when the map loads."],
         [b("Luma and Partiful"), ": when an event takes its RSVPs there, its button opens their site, under their own privacy policies. Luma’s form loads on our page only after you tap “RSVP here”."],
-        [b("Anthropic"), ": when the admin assistant is switched on, the admins’ questions and the club records it reads to answer them (members’ names, applications and the like) go to Anthropic to write the answer. The site ends every conversation within 30 days; what Anthropic keeps is under Anthropic’s own terms."],
+        [b("Anthropic"), ": the admins’ questions to the admin assistant and the club records it reads to answer them (members’ names, applications and the like) go to Anthropic to write the answer. The site ends every conversation within 30 days; what Anthropic keeps is under Anthropic’s own terms."],
         [b("Better Stack"), " checks every few minutes that the site answers. It asks for one status address and sees nothing about you."],
       ] },
       need(facts, ["serverHost"], (f) => [{ p: [b("Our server"), " is rented from " + f.serverHost + ". The database, uploaded images and Cal live on it, and only the club can read them."] }]),
