@@ -27,7 +27,7 @@ export const SYNCED = new Set([
   "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required",
 ]);
 
-type Event = { id: string; type: string; data: { object: Record<string, unknown> } };
+type Event = { id: string; type: string; created?: unknown; data: { object: Record<string, unknown> } };
 
 function eventOf(raw: Uint8Array): Event | null {
   let event: unknown;
@@ -103,7 +103,7 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
       if (!stored) return;
       // A saved card (step 5): the signed intent names the card and the setup, so it is recorded here, with no call.
       if (event.type === "setup_intent.succeeded") {
-        if (recordSetup(db, event.data.object, now)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
+        if (recordSetup(db, event.data.object, typeof event.created === "number" ? event.created * 1000 : now, now)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
         return;
       }
       if (!subscription) return;

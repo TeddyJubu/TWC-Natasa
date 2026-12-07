@@ -147,6 +147,47 @@ describe("the card, recorded only from Stripe's signed event", () => {
       .toEqual([{ plan: "member_yearly", superseded: 1 }, { plan: "member_monthly", superseded: 0 }]);
   });
 
+  it("keeps the card saved last current when Stripe's events arrive in the other order", async () => {
+    const application = apply();
+    const first = (await startSetup(db, { t: payToken(application, "member", NOW), period: "year" }, env, NOW)).url.split("/").pop()!;
+    const second = (await startSetup(db, { t: payToken(application, "member", NOW), period: "month" }, env, NOW + 1)).url.split("/").pop()!;
+    fake.complete(first);
+    fake.complete(second);
+    const saved = fake.events.filter((e) => e.type === "setup_intent.succeeded");
+    saved[1].created = saved[0].created + 60;
+    fake.events.reverse();
+    await deliver();
+    expect(db.prepare("select plan, superseded_at is not null as superseded from billing_setups order by id").all().map((r) => ({ ...r })))
+      .toEqual([{ plan: "member_yearly", superseded: 1 }, { plan: "member_monthly", superseded: 0 }]);
+  });
+
+  it("never saves a card on a setup that reused a removed application's id", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', 'rosa@x.test', 1, ?, ?)`, ROSA, AT, AT);
+    const send = () => submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+    const removed = send();
+    const kept = send();
+    const old = (await startSetup(db, { t: payToken(removed, "member", NOW), period: "year" }, env, NOW)).url.split("/").pop()!;
+    const id = one<{ id: number }>("select id from billing_setups").id;
+    run("delete from billing_setups where application_id = ?", removed);
+    await startSetup(db, { t: payToken(kept, "member", NOW), period: "year" }, env, NOW + 1);
+    expect(one("select id, application_id from billing_setups")).toEqual({ id, application_id: kept });
+    fake.complete(old);
+    await deliver();
+    expect(one("select saved_at from billing_setups")).toEqual({ saved_at: null });
+  });
+
+  it("gives a signed-in applicant one customer for all her applications", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', 'rosa@x.test', 1, ?, ?)`, ROSA, AT, AT);
+    const member = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+    const business = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "business" } }))!.id!;
+    await saveCard(member, "year", "member");
+    await saveCard(business, "year", "business");
+    expect(db.prepare("select application_id, user_id from billing_customers").all().map((r) => ({ ...r }))).toEqual([{ application_id: member, user_id: ROSA }]);
+    expect([...fake.objects.values()].filter((o) => o.object === "customer")).toHaveLength(1);
+    expect(db.prepare("select plan, superseded_at is not null as superseded from billing_setups order by id").all().map((r) => ({ ...r })))
+      .toEqual([{ plan: "member_yearly", superseded: 1 }, { plan: "business_yearly", superseded: 0 }]);
+  });
+
   it("ignores an intent whose customer isn't the setup's", async () => {
     const application = apply();
     const { url } = await startSetup(db, { t: payToken(application, "member", NOW), period: "year" }, env, NOW);
@@ -178,6 +219,19 @@ describe("her account's claim", () => {
     const before = db.prepare("select * from billing_setups order by id").all();
     claimBilling(db, ROSA);
     expect(db.prepare("select * from billing_setups order by id").all()).toEqual(before);
+  });
+
+  it("never lets a card on an application matched only by her address replace one saved from her account", async () => {
+    verify(ROSA, "rosa@x.test");
+    const hers = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+    await saveCard(hers, "year", "member");
+    const stranger = apply("rosa@x.test", "business");
+    await saveCard(stranger, "year", "business");
+    run("update billing_setups set saved_at = saved_at + 1000 where application_id = ?", stranger);
+    claimForAccount(db, ROSA);
+    expect(one("select application_id from billing_customers where user_id = ?", ROSA)).toEqual({ application_id: hers });
+    expect(db.prepare("select application_id, superseded_at is not null as superseded from billing_setups order by id").all().map((r) => ({ ...r })))
+      .toEqual([{ application_id: hers, superseded: 0 }, { application_id: stranger, superseded: 1 }]);
   });
 
   it("claims for neither of two accounts whose addresses differ only by case", async () => {

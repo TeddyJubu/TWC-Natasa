@@ -17,12 +17,23 @@ type Env = Record<string, string | undefined>;
 const UNAVAILABLE = () => new HttpError("We couldn’t open the payment page just now. Please try again in a few minutes.", 503, "PAYMENT_UNAVAILABLE");
 const BAD_LINK = () => new HttpError("This payment link isn’t valid any more. Use the newest link we emailed you, or write to us.", 400, "INVALID_LINK");
 
-/** The customer row for an application: her account's when she has one, else the application's own, made if missing. */
+/**
+ * The customer row for an application: her account's when she has one. An application sent from her account (or
+ * already claimed) makes or takes its customer as her account's, so a second application in the same session reuses it.
+ * An anonymous application gets its own, made if missing.
+ */
 function customerRow(db: DB, applicationId: string, userId: string | null, now: number): { id: number; stripe_customer_id: string | null } {
   return tx(db, () => {
     if (userId) {
       const mine = db.prepare("select id, stripe_customer_id from billing_customers where user_id = ?").get(userId) as { id: number; stripe_customer_id: string | null } | undefined;
       if (mine) return mine;
+      const fromApp = db.prepare("select id, stripe_customer_id from billing_customers where application_id = ?").get(applicationId) as { id: number; stripe_customer_id: string | null } | undefined;
+      if (fromApp) {
+        db.prepare("update billing_customers set user_id = ? where id = ? and user_id is null").run(userId, fromApp.id);
+        return fromApp;
+      }
+      db.prepare("insert into billing_customers (application_id, user_id, created_at) values (?, ?, ?)").run(applicationId, userId, now);
+      return db.prepare("select id, stripe_customer_id from billing_customers where user_id = ?").get(userId) as { id: number; stripe_customer_id: string | null };
     }
     db.prepare("insert into billing_customers (application_id, created_at) values (?, ?) on conflict (application_id) do nothing").run(applicationId, now);
     return db.prepare("select id, stripe_customer_id from billing_customers where application_id = ?").get(applicationId) as { id: number; stripe_customer_id: string | null };
@@ -62,8 +73,8 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
     customer: stripeCustomer,
     successUrl: `${appUrl(env)}/join/thanks?setup={CHECKOUT_SESSION_ID}`,
     cancelUrl: `${appUrl(env)}${payPath(String(input.t))}`,
-    metadata: { setup: String(setupId) },
-  }, `setup:${setupId}`, { env });
+    metadata: { setup: String(setupId), at: String(now) },
+  }, `setup:${setupId}:${now}`, { env });
   if (!session.ok || !session.data.url) throw UNAVAILABLE();
   db.prepare("update billing_setups set checkout_session_id = ? where id = ?").run(session.data.id, setupId);
   return { url: session.data.url };
@@ -73,22 +84,29 @@ type Intent = { id?: unknown; customer?: unknown; payment_method?: unknown; meta
 
 /**
  * Records a saved card from Stripe's signed `setup_intent.succeeded`, inside the webhook's transaction: on the setup its
- * metadata names, only when the intent's customer is that setup's. Her older saved cards are superseded, never
- * charged. Returns whether the event was one of ours. Recording it twice changes nothing.
+ * metadata names (its id and its creation time, since a removed application's setup id can be reused), only when the
+ * intent's customer is that setup's. `savedAt` is Stripe's time for the event, so the order cards were saved decides
+ * which is current, not the order the events arrive: her older saved cards are superseded, never charged, and a card
+ * whose event comes after a newer one's is recorded already superseded. Returns whether the event was one of ours.
+ * Recording it twice changes nothing.
  */
-export function recordSetup(db: DB, intent: Intent, now = Date.now()): boolean {
+export function recordSetup(db: DB, intent: Intent, savedAt = Date.now(), now = Date.now()): boolean {
   const meta = isObject(intent.metadata) ? intent.metadata : {};
   const setupId = Number(meta.setup);
   const card = intent.payment_method;
   if (!Number.isInteger(setupId) || setupId <= 0 || typeof card !== "string" || !/^pm_\w{1,250}$/.test(card)) return false;
   const row = db.prepare(`select s.id, s.billing_customer_id, s.saved_at, c.stripe_customer_id from billing_setups s
-    join billing_customers c on c.id = s.billing_customer_id where s.id = ?`).get(setupId) as
+    join billing_customers c on c.id = s.billing_customer_id where s.id = ? and s.created_at = ?`).get(setupId, Number(meta.at)) as
     { id: number; billing_customer_id: number; saved_at: number | null; stripe_customer_id: string | null } | undefined;
   if (!row || !row.stripe_customer_id || row.stripe_customer_id !== intent.customer) return false;
   if (row.saved_at !== null) return true;
-  db.prepare("update billing_setups set payment_method_id = ?, saved_at = ? where id = ?").run(card, now, row.id);
-  db.prepare("update billing_setups set superseded_at = ? where billing_customer_id = ? and id <> ? and saved_at is not null and superseded_at is null")
-    .run(now, row.billing_customer_id, row.id);
+  const newer = db.prepare(`select 1 from billing_setups where billing_customer_id = ? and id <> ? and saved_at is not null
+    and (saved_at > ? or (saved_at = ? and id > ?))`).get(row.billing_customer_id, row.id, savedAt, savedAt, row.id);
+  db.prepare("update billing_setups set payment_method_id = ?, saved_at = ?, superseded_at = ? where id = ?").run(card, savedAt, newer ? now : null, row.id);
+  if (!newer) {
+    db.prepare("update billing_setups set superseded_at = ? where billing_customer_id = ? and id <> ? and saved_at is not null and superseded_at is null")
+      .run(now, row.billing_customer_id, row.id);
+  }
   // A card saved after her approval starts the subscription (slice B4), through the same claim as an approval's.
   const owner = db.prepare(`select coalesce(c.user_id, a.user_id) as user_id from billing_setups s join billing_customers c on c.id = s.billing_customer_id
     left join applications a on a.id = s.application_id where s.id = ?`).get(row.id) as { user_id: string | null };
