@@ -1,4 +1,3 @@
--- (Numbered 0043 while it sits on #155; it becomes 0044 once the events migration 0043 is on main.)
 -- The weekly Lexicon question (Nataša's spec "Member Card & Profile Design — The Lexicon", §5.3 and §11; task SYE-55):
 -- an admin sets one question for a week, starting Monday in New York, and each member answers it once, in one tap
 -- (the admin's choices) or a short line. Her answer shows on her profile and in the feed under the visibility she

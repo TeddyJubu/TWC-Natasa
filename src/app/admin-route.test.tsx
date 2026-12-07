@@ -539,6 +539,25 @@ describe("/admin", () => {
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["June Park"]);
     });
 
+    it("shows each application's plan and filters by it, with a count for each (Tiers spec §7 step 2)", () => {
+      renderAdmin({ applications: [
+        application("a1", "Pia Baker", { answers: { plan: "business" } }),
+        application("a2", "Lu Smith", { answers: { plan: "member" } }),
+        application("a3", "Ana Cruz"),
+      ] });
+      const apps = card("Applications");
+      const row = (name: string) => within(apps).getByRole("heading", { name }).closest("article")!;
+      expect(within(row("Pia Baker")).getByText(/Plan: Business/)).toBeTruthy();
+      expect(within(row("Ana Cruz")).getByText(/No plan given/)).toBeTruthy();
+      expect(selectOptions(within(apps).getByLabelText("Plan")).map((o) => o.textContent)).toEqual(["Any plan", "Member (1)", "Business (1)", "No plan given (1)"]);
+      chooseValue(within(apps).getByLabelText("Plan"), "member");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Lu Smith"]);
+      chooseValue(within(apps).getByLabelText("Plan"), "business");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Pia Baker"]);
+      chooseValue(within(apps).getByLabelText("Plan"), "none");
+      expect(within(apps).getAllByRole("article").map((a) => a.querySelector("h3")!.textContent)).toEqual(["Ana Cruz"]);
+    });
+
     it("imported members who haven't signed up are read-only rows, in name order, with their own filter", () => {
       renderAdmin({ "imported-members": [{ id: "m-1", email: "nell@x.test", full_name: "Nell Ames", business: "Bakery", neighborhood: "Ridgewood", member_since: null }] });
       const all = card("All members");
