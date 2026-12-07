@@ -83,7 +83,7 @@ describe("CI workflow", () => {
     expect(app).toMatch(/^ {4}name: typecheck, lint, test, build$/m);
     expect(app).toMatch(/- run: bun run build\n {6}- run: bun run test:built\n {6}- run: bun run test:browser\n/);
     // The browser pass and, since SYE-85, the member flows on the seeded demo community.
-    expect(scripts["test:browser"]).toBe("playwright test e2e/browser-pass.spec.ts e2e/member-flows.spec.ts");
+    expect(scripts["test:browser"]).toBe("playwright test e2e/browser-pass.spec.ts e2e/member-flows.spec.ts e2e/admin-flows.spec.ts");
     expect(scripts.check).toMatch(/bun run test:built && bun run test:browser$/);
   });
 
