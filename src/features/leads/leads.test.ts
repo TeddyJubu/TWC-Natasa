@@ -5,9 +5,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { erasePerson } from "@/server/erase-person";
-import { lexiconProfile } from "@/features/lexicon/lexicon.server";
 import {
-  LEADS_PER_PAIR_DAY, LEADS_PER_SENDER_DAY, OWNER_MAILS_PER_DAY, STATS_DAYS, countView, deleteLead, leadForm, markLead, nyDay, ownLeads, profileStats, sendLead,
+  LEADS_PER_PAIR_DAY, LEADS_PER_SENDER_DAY, OWNER_MAILS_PER_DAY, STATS_DAYS, countView, deleteLead, leadForm, markLead, nyDay, ownLeads, profileStats, recordView, sendLead,
 } from "./leads.server";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -116,8 +115,11 @@ describe("the lead form", () => {
     expect(markLead(as(biz), { id: leadId, read: true }).leads[0].read).toBe(true);
     expect(markLead(as(biz), { id: leadId, read: false }).leads[0].read).toBe(false);
     expect(leadMail()).toHaveLength(1);
+    db.prepare("update outbox set status = 'sent' where topic = ?").run(`lead:${leadId}`);
     expect(deleteLead(as(biz), { id: leadId })).toEqual({ open: true, leads: [] });
     expect(leadMail()).toEqual([]);
+    sendLead(as(member(next + 3, "Nell")), { slug: slug(biz), message: "Next" }, NOW);
+    expect(ownLeads(as(biz)).leads[0].id).toBeGreaterThan(leadId);
   });
 
   it("goes with either account, its unsent mail included", () => {
@@ -147,13 +149,18 @@ describe("profile stats", () => {
     expect(all("select views from profile_stats_daily where owner_id = ? order by day", biz)).toEqual([{ views: 1 }, { views: 1 }]);
   });
 
-  it("are counted when a member opens her page, and not when she opens her own", () => {
+  it("are recorded when her page is shown, never by the profile read, and never for an admin with a member profile", () => {
     next += 20;
-    const [biz, reader] = [member(next, "Bea", "business"), member(next + 1, "Rosa")];
-    expect(lexiconProfile(as(biz), slug(biz))).not.toBeNull();
+    const [biz, reader, adminMember] = [member(next, "Bea", "business"), member(next + 1, "Rosa"), member(next + 2, "Ada")];
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(adminMember);
+    const at = NOW + 20 * DAY;
+    for (const who of [biz, adminMember]) recordView(as(who), { slug: slug(biz) }, at);
+    expect(recordView(as(reader), { slug: "m-99999" }, at)).toEqual({ ok: true });
     expect(all("select * from profile_stats_daily")).toEqual([]);
-    expect(lexiconProfile(as(reader), slug(biz))).not.toBeNull();
+    expect(recordView(as(reader), { slug: slug(biz) }, at)).toEqual({ ok: true });
     expect(all("select views from profile_stats_daily where owner_id = ?", biz)).toEqual([{ views: 1 }]);
+    expect(() => recordView(as(null), { slug: slug(biz) }, at)).toThrow();
+    expect(() => recordView(as(reader), { slug: slug(biz), who: reader }, at)).toThrow(/Invalid/);
   });
 
   it("show her own last 12 weeks, newest first, with leads; nothing on a tier without them; and keep STATS_DAYS", () => {

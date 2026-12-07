@@ -41,6 +41,14 @@ export const deleteLeadFn = createServerFn({ method: "POST" })
     return serve((c) => m.deleteLead(c, data));
   });
 
+/** The profile page was shown: counts a member's view of a Business member's page (never who). */
+export const recordViewFn = createServerFn({ method: "POST" })
+  .validator((input: unknown) => ({ slug: slugOf(input) }))
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./leads.server")]);
+    return serve((c) => m.recordView(c, data));
+  });
+
 /** Her own profile stats. */
 export const profileStatsFn = createServerFn().handler(async () => {
   const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./leads.server")]);

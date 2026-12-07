@@ -11,11 +11,13 @@
 //
 // Profile stats: one row a day (New York) per Business member of views of her page by approved members (a count, never
 // who; her own, an admin's, a guest-tier or pending reader's are never counted; one per reader a day in this process)
-// and lead-form sends, kept STATS_DAYS. "Say hi" is a plain link with no server event, so it is not counted.
+// and lead-form sends, kept STATS_DAYS. A view is recorded by the page once it is shown (`recordView`, a POST the
+// profile's lead form makes on mount), never by the profile read, which the router also runs to preload on hover.
+// "Say hi" is a plain link with no server event, so it is not counted.
 import type { Ctx } from "@/server/context.server";
 import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
-import { AccessError, isMember, requireSession, type SignedIn } from "@/server/guard";
+import { AccessError, isAdmin, isMember, requireSession, type SignedIn } from "@/server/guard";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject } from "@/server/validate";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
@@ -175,14 +177,16 @@ export function markLead(c: Ctx, input: unknown, now = Date.now()): OwnLeads {
   return ownLeads(c);
 }
 
-/** Deletes one of her leads, and its email if it hasn't gone yet. */
+/** Deletes one of her leads and its email, sent or not. */
 export function deleteLead(c: Ctx, input: unknown): OwnLeads {
   const { me } = ownerOf(c.db, c.actor);
   const id = leadId(input, ["id"]);
   tx(c.db, () => {
     const changed = c.db.prepare("delete from profile_leads where id = ? and owner_id = ?").run(id, me.id).changes;
     if (!changed) throw new AccessError("We couldn’t find that message.", 404);
+    // Its email goes too, sent or not: once the lead is gone nothing else could find it to erase the sender's words.
     retireEmails(c.db, `lead:${id}`);
+    c.db.prepare("delete from outbox where topic = ? and status in ('sent', 'failed', 'capped')").run(`lead:${id}`);
   });
   return ownLeads(c);
 }
@@ -208,12 +212,13 @@ export function profileStats({ db, actor }: Ctx, now = Date.now()): ProfileStats
 const seen = new Map<string, Set<string>>();
 
 /**
- * Counts one view of a Business member's page (lexiconProfile): only by an approved member who may read the directory,
- * never her own, and once per reader a day in this process. Nothing about the reader is stored.
+ * Counts one view of a Business member's page: only by an approved member who may read the directory, never her own or
+ * an admin's (an admin with a member profile included), and once per reader a day in this process. Nothing about the
+ * reader is stored.
  */
 export function countView(db: DB, actor: Ctx["actor"], owner: { id: string; tier: string }, now = Date.now()): void {
   if (!actor || actor.id === owner.id || !tierHas(owner.tier, "profileStats")) return;
-  if (!isMember(db, actor.id) || !readsDirectory(db, actor)) return;
+  if (isAdmin(db, actor) || !isMember(db, actor.id) || !readsDirectory(db, actor)) return;
   const day = nyDay(now);
   if (!seen.has(day)) {
     seen.clear();
@@ -225,4 +230,15 @@ export function countView(db: DB, actor: Ctx["actor"], owner: { id: string; tier
   if (today.size > 100_000) today.clear();
   today.add(key);
   tx(db, () => bump(db, owner.id, "views", now));
+}
+
+/** The profile page, shown: counts the view when it is one (countView), for a listed member's page only; answers alike. */
+export function recordView({ db, actor }: Ctx, input: unknown, now = Date.now()): { ok: true } {
+  const me = requireSession(actor);
+  if (!isObject(input) || Object.keys(input).some((k) => k !== "slug")) throw bad("page");
+  const n = typeof input.slug === "string" ? catalogueFromSlug(input.slug) : null;
+  if (n === null) return { ok: true };
+  const owner = db.prepare("select id, tier from profiles where catalogue_number = ? and status = 'approved' and directory_visible = 1").get(n) as { id: string; tier: string } | undefined;
+  if (owner) countView(db, me, owner, now);
+  return { ok: true };
 }

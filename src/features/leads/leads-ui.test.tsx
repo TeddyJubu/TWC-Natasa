@@ -15,6 +15,7 @@ let stats: Stats = { open: false };
 vi.mock("./fns", () => ({
   leadFormFn: async () => form,
   sendLeadFn: async ({ data }: { data: unknown }) => { calls.push({ fn: "send", data }); return { sent: true }; },
+  recordViewFn: async ({ data }: { data: unknown }) => { calls.push({ fn: "view", data }); return { ok: true }; },
   ownLeadsFn: async () => own,
   profileStatsFn: async () => stats,
   markLeadFn: async ({ data }: { data: { id: number; read: boolean } }) => {
@@ -39,6 +40,7 @@ describe("LeadForm", () => {
     const { container } = renderWithQueries(<LeadForm slug="bea-3" />);
     await settle();
     expect(container.textContent).toBe("");
+    expect(calls).toEqual([{ fn: "view", data: { slug: "bea-3" } }]);
   });
 
   it("sends a message under her own name and says it went", async () => {
@@ -48,7 +50,7 @@ describe("LeadForm", () => {
     expect(screen.getByText(/Sent as Rosa Reader/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(await screen.findByRole("status")).toBeTruthy();
-    expect(calls).toEqual([{ fn: "send", data: { slug: "bea-3", message: "Could you cater our launch?" } }]);
+    expect(calls).toEqual([{ fn: "view", data: { slug: "bea-3" } }, { fn: "send", data: { slug: "bea-3", message: "Could you cater our launch?" } }]);
   });
 });
 

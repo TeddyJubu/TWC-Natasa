@@ -1,13 +1,14 @@
 // The lead form on a Business member's profile (SYE-78; the Lexicon spec §8 Extras, Tiers §2 Profile, Business): a
 // member writes her a short message, sent under the name on the sender's own profile. Self-contained: the profile page
-// mounts it with the member's slug; it renders nothing when the server says this reader may not send one there.
+// mounts it with the member's slug; it renders nothing when the server says this reader may not send one there. Mounted,
+// it also records the page's view for a Business member's profile stats (never on a hover's preload, which mounts nothing).
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { InlineError } from "@/app/layout/app-ui";
 import { fieldClass, primaryButton } from "@/app/layout/app-classes";
 import { errorMessage } from "@/features/account/helpers";
 import { LEAD_MAX } from "./types";
-import { leadFormQuery, useSendLead } from "./queries";
+import { leadFormQuery, recordView, useSendLead } from "./queries";
 
 export function LeadForm({ slug }: { slug: string }) {
   const state = useQuery(leadFormQuery(slug));
@@ -17,6 +18,7 @@ export function LeadForm({ slug }: { slug: string }) {
   const id = React.useId();
   const form = state.data;
   const length = [...message].length;
+  React.useEffect(() => { void recordView(slug); }, [slug]);
 
   if (state.isError) return <InlineError message="We couldn’t load the message form." onRetry={() => void state.refetch()} />;
   if (!form) return null;

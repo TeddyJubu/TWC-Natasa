@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { deleteLeadFn, leadFormFn, markLeadFn, ownLeadsFn, profileStatsFn, sendLeadFn } from "./fns";
+import { deleteLeadFn, leadFormFn, markLeadFn, ownLeadsFn, profileStatsFn, recordViewFn, sendLeadFn } from "./fns";
 import type { LeadForm, OwnLeads, ProfileStats } from "./types";
 
 export type * from "./types";
@@ -15,6 +15,9 @@ export const ownLeadsQuery = (userId: string) =>
 /** Her own profile stats. */
 export const profileStatsQuery = (userId: string) =>
   queryOptions({ queryKey: ["leads", "stats", userId], queryFn: (): Promise<ProfileStats> => profileStatsFn() });
+
+/** Records one view of a profile once it is on screen (not on a hover's preload); the server decides whether it counts. */
+export const recordView = (slug: string) => recordViewFn({ data: { slug } }).catch(() => undefined);
 
 export function useSendLead(slug: string) {
   return useMutation({ mutationFn: (message: string) => sendLeadFn({ data: { slug, message } }) });
