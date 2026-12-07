@@ -43,15 +43,25 @@ already the public texts), `sitemap.xml`, custom forms' `noindex` (`/f/<slug>`, 
       Check, with the PIN cookie: each gives `200` and the footer links all three.
 - [ ] **Edge injection closed** (README "Hosting and deploy", GAP-1): Cloudflare password, 2FA and API tokens rotated,
       members and audit log reviewed, the `cf-w-416feb67` script deleted, no Snippets, Zaraz, Apps or rules rewriting
-      HTML, Rocket Loader and Email Obfuscation off. Check: `curl -s https://new.thewomenscollective.club/ | grep -ci betaflight` and the same for the apex give `0`.
+      HTML, Rocket Loader and Email Obfuscation off. Check: `curl -s https://new.thewomenscollective.club/ | grep -ci betaflight` and the same for the apex give `0`, and so do
+      `curl -s https://new.thewomenscollective.club/join | grep -c '/cdn-cgi/'` (a form page, open behind the PIN) and
+      `curl -s https://thewomenscollective.club/ | grep -c '/cdn-cgi/'`: Email Obfuscation inserts `/cdn-cgi/…/email-decode.min.js`
+      and turns addresses into `/cdn-cgi/l/email-protection` links. Both are same-origin, so neither the CSP nor `smoke-cutover` stops them.
 - [ ] **Backups and alerts** (README "Backup", "Alerts"): last night's `journalctl -u twc-natasa-backup --since yesterday` ends with `off-site copy: … is up to date`;
       `twc-natasa-alert "Test alert" "Testing the TWC alert email."` reaches the admins.
 - [ ] **Restore drill passed on** `____-__-__` (within the last 7 days): `twc-natasa-restore-drill` printed `PASS restore drill`.
 - [x] **Uptime monitors** (Better Stack): 5355504 on `https://new.thewomenscollective.club/healthz`, and 5366539 on
       `https://new.thewomenscollective.club/status/mail` (keyword `ok`; it answers 503 `stuck` when mail is stuck).
 - [ ] **Caddy matches the repository**: `systemctl start twc-natasa-drift.service` reports no `differs` line for the TWC blocks.
-- [ ] **The smoke check passes behind the PIN**: `cd /opt/twc-natasa-releases/current && bash -c 'read -rsp "PIN: " SMOKE_PIN && export SMOKE_PIN && exec bun scripts/smoke-cutover.ts'` (type the PIN at the silent prompt, so it stays out of the shell history and the process list, and it goes when that shell ends).
+- [ ] **The smoke check passes behind the PIN**: `cd /opt/twc-natasa-releases/current && bash -c 'read -rsp "PIN: " SMOKE_PIN && export SMOKE_PIN && exec bun scripts/smoke-cutover.ts'` (type the PIN at the silent prompt, so it stays out of the shell history and the process list, and it goes when that shell ends). While the apex is the coming-soon page, only its 33 rows may fail (next item).
 - [ ] **Owner decided** whether the apex `/` keeps the coming-soon page (if it does, its links go straight to the `new.*` paths).
+      Either way, the apex block today forwards every other address to `/` with a 302 ("Coming soon only", 2026-11-29). Until the
+      old-site redirects (`migration/caddy-twc-redirects.caddy`) are back in that block, `smoke-cutover` fails its 33 apex rows
+      (the old pages, `/index.html`, `/404`, the old portraits, `/apply`, `/login`, `/members/*`) with `302 /`. No step here
+      puts them back yet: write that step, with its undo, before step 1.
+- [ ] **The visitor's address reaches the app** (`CLIENT_IP_HEADER`, the per-IP limits): `sqlite3 -readonly /var/lib/twc-natasa/data/twc.db "select count(*), coalesce(sum(ipAddress is null or ipAddress in ('', 'unknown')), 0) from session"`
+      prints `0` as its second number, and a request that skips Cloudflare is refused:
+      `curl -s -o /dev/null -w '%{http_code}\n' --resolve new.thewomenscollective.club:443:<the server's address> https://new.thewomenscollective.club/healthz` gives `403`.
 
 ## 1. Back up everything the launch touches
 
