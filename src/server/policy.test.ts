@@ -43,6 +43,9 @@ import { myEntitlements } from "@/features/membership/membership.server";
 import { marketTab, ownMarket, removeMarketItem, saveMarketItem } from "@/features/market/market.server";
 import { lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, tabVisibleTo } from "@/features/lexicon/lexicon.server";
 import {
+  liftArticleLimit, memberArticles, myArticles, publishArticle, readArticle, removeArticle, saveArticle, unpublishArticle,
+} from "@/features/articles/articles.server";
+import {
   adminRemoveGuestbookNote, decideGuestbookNote, deleteOwnGuestbookNote, guestbook, ownGuestbook, setGuestbookVisibility, writeGuestbookNote,
 } from "@/features/guestbook/guestbook.server";
 import {
@@ -832,6 +835,48 @@ describe("lexicon", () => {
   });
 });
 
+describe("articles", () => {
+  const [W, Q, R] = [id("a71"), id("a72"), id("a73")];
+  let article = { id: "", slug: "" };
+  beforeAll(() => {
+    // These expect the "everyone" switch off, whatever the environment says.
+    vi.stubEnv("LEXICON_EVERYONE", "");
+    addUser(W, "writer@x.test");
+    addUser(Q, "writer-pending@x.test");
+    addUser(R, "reader@x.test");
+    run("update profiles set status = 'approved' where id = ?", R);
+    run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Wren' where id = ?", W);
+    article = saveArticle(as(W), { title: "On bread", body: "Words of hers." });
+  });
+  it("anon and a pending account write, publish and list nothing, and read no draft or words", () => {
+    for (const who of [anon(), as(Q)]) {
+      throwsAccess(() => saveArticle(who, { title: "x", body: "y" }));
+      throwsAccess(() => myArticles(who));
+      throwsAccess(() => publishArticle(who, { id: article.id }));
+      throwsAccess(() => unpublishArticle(who, { id: article.id }));
+      expect(readArticle(who, article.slug)).toBeNull();
+    }
+    publishArticle(as(W), { id: article.id });
+    for (const who of [anon(), as(Q)]) {
+      expect(readArticle(who, article.slug)).toEqual({ signIn: true });
+      expect(memberArticles(who, { slug: `wren-${cat(W)}` })).toEqual([]);
+    }
+  });
+  it("a member reads another's published article and tab but changes none of it; only an admin removes or lifts", () => {
+    expect(readArticle(as(R), article.slug)).toMatchObject({ article: { body: "Words of hers.", mine: false, admin: false } });
+    expect(memberArticles(as(R), { slug: `wren-${cat(W)}` }).map((a) => a.title)).toEqual(["On bread"]);
+    expect(() => saveArticle(as(R), { id: article.id, title: "Mine", body: "x" })).toThrow(/isn’t there/);
+    expect(() => unpublishArticle(as(R), { id: article.id })).toThrow(/isn’t there/);
+    for (const who of [anon(), as(Q), as(R), as(W)]) {
+      throwsAccess(() => removeArticle(who, { id: article.id }));
+      throwsAccess(() => liftArticleLimit(who, { memberId: W }));
+    }
+    expect(liftArticleLimit(as(A), { memberId: W }).limit).toBeNull();
+    removeArticle(as(A), { id: article.id });
+    expect(readArticle(as(W), article.slug)).toBeNull();
+  });
+});
+
 // The Guestbook (0047): members leave notes on listed members' pages; nobody but the two of them sees one until she
 // approves it; she decides on her own notes only; the writer deletes her own; an admin removes any (audit_log).
 describe("guestbook", () => {
@@ -1140,7 +1185,7 @@ async function serverFunctionNames(): Promise<string[]> {
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
     import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/guestbook/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"),
-    import("@/features/membership/fns"), import("@/features/market/fns"),
+    import("@/features/membership/fns"), import("@/features/market/fns"), import("@/features/articles/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }
