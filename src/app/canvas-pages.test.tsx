@@ -203,6 +203,13 @@ describe("/membership", () => {
     expect(within(events).getAllByRole("rowheader")).toHaveLength(7);
   });
 
+  it("names each table's scrolling region once: no section around it carries the same name", () => {
+    show(Membership);
+    const names = screen.getAllByRole("region").map((r) => r.getAttribute("aria-label") ?? document.getElementById(r.getAttribute("aria-labelledby") ?? "")?.textContent);
+    expect(names).toContain("What each tier includes");
+    expect(new Set(names).size).toBe(names.length);
+  });
+
   it("states the founding terms (§4) and the payment rules (§5), cancelling by the club's own address", () => {
     show(Membership);
     const founding = screen.getByRole("region", { name: "Founding members and upgrades" });

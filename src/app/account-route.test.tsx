@@ -163,7 +163,10 @@ describe("/account", () => {
 
   it("shows an Admin tab, linking /admin, to admins only", () => {
     renderAccount({}, [], [], true);
-    fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
+    // Its name carries the flag it shows (WCAG 2.5.3: the words on it are in its name).
+    const menu = screen.getByRole("button", { name: /account menu/ });
+    expect(menu.getAttribute("aria-label")).toContain(menu.querySelector(".twc-flag")!.textContent!);
+    fireEvent.click(menu);
     const nav = screen.getByRole("navigation", { name: "My account" });
     expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("href")).toBe("/admin");
     expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("aria-current")).toBeNull();
@@ -645,6 +648,12 @@ describe("/account", () => {
       expect(ids.indexOf("weekly")).toBe(ids.indexOf("lexicon") + 1);
       expect(await screen.findByText("No question this week. A new one comes on Mondays.")).toBeTruthy();
     });
+    it("opens each Your lexicon tab from a 44px row", async () => {
+      renderAccount();
+      const lexicon = document.getElementById("lexicon")!;
+      await waitFor(() => expect(lexicon.querySelectorAll("summary").length).toBeGreaterThan(0));
+      for (const row of lexicon.querySelectorAll("summary")) expect(row.className).toMatch(/\bmin-h-11\b/);
+    });
     it("tabs anchor this page's account cards; sign out sits beside her name", () => {
       renderAccount();
       fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
@@ -767,6 +776,7 @@ describe("/account", () => {
       expect(events.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Your plans", "Coming up"]);
       expect(titles("Your plans")).toEqual(["Event going", "Event maybe", "Event waiting", "Event maybe-full"]);
       expect(titles("Coming up")).toEqual(["Event open", "Event full"]);
+      expect(events.getAllByRole("heading", { level: 4 })).toHaveLength(6);
       const row = (id: string) => within(events.getByRole("link", { name: `Event ${id}` }).closest("li")!);
       expect(row("going").getByText("You’re going")).toBeTruthy();
       expect(row("maybe").getByText("Maybe")).toBeTruthy();
@@ -780,9 +790,12 @@ describe("/account", () => {
       expect(row("open").getByRole("button", { name: "Going at Event open" })).toBeTruthy();
     });
 
-    it("with no answers yet, the events stand alone, without a plans heading", () => {
+    it("with no answers yet, the events stand alone, without a plans heading, each title one level under the card's", () => {
       withPlans([ev("e1")], []);
-      expect(within(document.getElementById("events")!).queryByRole("heading", { level: 3 })).toBeNull();
+      const events = within(document.getElementById("events")!);
+      expect(events.queryByRole("heading", { name: /Your plans|Coming up/ })).toBeNull();
+      expect(events.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Event e1"]);
+      expect(events.queryByRole("heading", { level: 4 })).toBeNull();
     });
 
     it("joins and leaves a full event's waitlist as herself, then refreshes her answers and the events", async () => {
