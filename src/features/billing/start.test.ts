@@ -215,6 +215,33 @@ describe("which card, and when not", () => {
     expect(tier().tier).toBe("member");
   });
 
+  it("resumes a start waiting for a retry when she is declined and approved again", async () => {
+    await saveCard();
+    approve();
+    fake.failNext(503);
+    await runBillingJobs(db);
+    setMemberStatus(as(ADMIN), { id: ROSA, status: "declined" });
+    setMemberStatus(as(ADMIN), { id: ROSA, status: "approved" });
+    vi.setSystemTime(Date.now() + 60_000);
+    await settle();
+    expect(stripeSubs()).toHaveLength(1);
+    expect(one("select status from subscriptions")).toEqual({ status: "trialing" });
+    expect(tier().tier).toBe("member");
+  });
+
+  it("records on the start the card a retry used, so that card never starts another", async () => {
+    await saveCard("year");
+    approve();
+    fake.failNext(503);
+    await runBillingJobs(db);
+    const first = one<{ id: number; created_at: number }>("select id, created_at from billing_setups");
+    expect(JSON.parse(one<{ payload: string }>("select payload from billing_jobs").payload)).toEqual({ setup: first.id, setup_at: first.created_at });
+    await saveCard("month");
+    vi.setSystemTime(Date.now() + 60_000);
+    await settle();
+    expect(one("select plan from subscriptions")).toEqual({ plan: "member_yearly" });
+  });
+
   it("never starts again from a card that already started a subscription, at sign-in or on approval", async () => {
     await saveCard();
     approve();

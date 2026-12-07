@@ -39,16 +39,19 @@ function appliedPlan(db: DB, userId: string) {
  * the plan of the application she is approved on, and never one that already started a subscription: a subscription
  * that ended (cancelled, unpaid, its first payment expired) starts again only from a card she saves again.
  */
-function usableSetup(db: DB, userId: string): { id: number; plan: PlanKey; payment_method_id: string; stripe_customer_id: string } | undefined {
+type Setup = { id: number; created_at: number; plan: PlanKey; payment_method_id: string; stripe_customer_id: string };
+function usableSetup(db: DB, userId: string, only?: { id: number; at: number }): Setup | undefined {
   const plan = appliedPlan(db, userId);
   if (!plan) return undefined;
-  return db.prepare(`select s.id, s.plan, s.payment_method_id, c.stripe_customer_id from billing_setups s
+  return db.prepare(`select s.id, s.created_at, s.plan, s.payment_method_id, c.stripe_customer_id from billing_setups s
     join billing_customers c on c.id = s.billing_customer_id join applications a on a.id = s.application_id
-    where s.saved_at is not null and s.superseded_at is null and c.stripe_customer_id is not null
+    where s.saved_at is not null and (s.superseded_at is null or ? is not null) and c.stripe_customer_id is not null
       and (c.user_id = ? or a.user_id = ?) and json_extract(a.answers, '$.plan') = ?
       and not exists (select 1 from subscriptions sub join billing_jobs j on j.id = sub.job_id
-        where sub.stripe_subscription_id is not null and json_extract(j.payload, '$.setup') = s.id)
-    order by s.saved_at desc, s.id desc limit 1`).get(userId, userId, plan) as ReturnType<typeof usableSetup>;
+        where sub.stripe_subscription_id is not null and json_extract(j.payload, '$.setup') = s.id and json_extract(j.payload, '$.setup_at') = s.created_at)
+      and (? is null or (s.id = ? and s.created_at = ?))
+    order by s.saved_at desc, s.id desc limit 1`)
+    .get(only?.id ?? null, userId, userId, plan, only?.id ?? null, only?.id ?? null, only?.at ?? null) as Setup | undefined;
 }
 
 const hasLive = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${LIVE_SQL}`).get(userId);
@@ -81,14 +84,17 @@ export function billingDecision(db: DB, userId: string, env: Env = process.env, 
   if (!paymentsEnabled(env)) return;
   tx(db, () => {
     if (approved(db, userId)) {
-      // A cancellation queued by an undone approval no longer applies: her live subscription stays.
+      // A cancellation queued by an undone approval no longer applies: her live subscription stays, and a start the undo
+      // voided while it waited for a retry resumes its own claim.
       db.prepare("update billing_jobs set status = 'void', claimed_at = null, updated_at = ? where user_id = ? and kind = 'cancel_now' and status = 'queued'").run(now, userId);
+      db.prepare(`update billing_jobs set status = 'queued', next_at = ?, claimed_at = null, updated_at = ? where kind = 'start_subscription' and status = 'void'
+        and id in (select job_id from subscriptions where user_id = ? and status = 'starting')`).run(now, now, userId);
       // The default tier (member from 0042's default, source admin from 0044's) becomes payment's. A tier an admin chose
       // stays hers: one she set (`member.tier` with a changed tier) or a source she set (`member.tier-source`, slice B7a).
       if (appliedPlan(db, userId) && !hasLive(db, userId)) {
-        db.prepare(`update profiles set tier_source = 'payment', tier = 'guest' where id = ? and (tier_source = 'payment' or (tier = 'member'
+        db.prepare(`update profiles set tier_source = 'payment', tier = 'guest' where id = ? and (tier_source = 'payment' or tier = 'member')
           and not exists (select 1 from audit_log where subject_type = 'member' and subject_id = profiles.id and (kind = 'member.tier-source'
-            or (kind = 'member.tier' and json_extract(detail, '$.from_tier') is not json_extract(detail, '$.tier'))))))`).run(userId);
+            or (kind = 'member.tier' and json_extract(detail, '$.from_tier') is not json_extract(detail, '$.tier'))))`).run(userId);
       }
       startIfOwed(db, userId, "approved", env, now);
       return;
@@ -123,11 +129,16 @@ function claimStart(db: DB, job: Job, now: number): Claimed | "nothing" {
     const userId = job.userId;
     if (!userId || !approved(db, userId)) return "nothing";
     claimBilling(db, userId, now);
-    const setup = usableSetup(db, userId);
+    // A retry keeps the card its first try chose, even after a newer one (Stripe may already hold its request).
+    const chose = job.payload as { setup?: unknown; setup_at?: unknown };
+    const earlier = typeof chose.setup === "number" && typeof chose.setup_at === "number" ? usableSetup(db, userId, { id: chose.setup, at: chose.setup_at }) : undefined;
+    const setup = earlier ?? usableSetup(db, userId);
     if (!setup) return "nothing";
     const profile = db.prepare("select founding_cohort, first_year_used_at from profiles where id = ?").get(userId) as { founding_cohort: Cohort | null; first_year_used_at: string | null };
     const coupon = setup.plan === "member_yearly" && profile.founding_cohort === "registered_2026" && !profile.first_year_used_at;
     const mine = db.prepare("select id from subscriptions where job_id = ? and status = 'starting'").get(job.id) as { id: number } | undefined;
+    // The card this start uses, so it never starts a second subscription on its own (`usableSetup`).
+    db.prepare("update billing_jobs set payload = json_set(payload, '$.setup', ?, '$.setup_at', ?) where id = ?").run(setup.id, setup.created_at, job.id);
     if (mine) {
       db.prepare("update subscriptions set claimed_at = ?, updated_at = ? where id = ?").run(now, now, mine.id);
       return { row: mine.id, resumed: true, userId, setup, cohort: profile.founding_cohort, coupon };
@@ -135,8 +146,6 @@ function claimStart(db: DB, job: Job, now: number): Claimed | "nothing" {
     if (hasLive(db, userId)) return "nothing";
     const row = Number(db.prepare(`insert into subscriptions (user_id, job_id, stripe_customer_id, plan, status, claimed_at, created_at, updated_at)
       values (?, ?, ?, ?, 'starting', ?, ?, ?)`).run(userId, job.id, setup.stripe_customer_id, setup.plan, now, now, now).lastInsertRowid);
-    // The card this start uses, so it never starts a second subscription on its own (`usableSetup`).
-    db.prepare("update billing_jobs set payload = json_set(payload, '$.setup', ?) where id = ?").run(setup.id, job.id);
     return { row, resumed: false, userId, setup, cohort: profile.founding_cohort, coupon };
   });
 }
