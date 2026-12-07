@@ -117,7 +117,7 @@ function Ticket({ ev, plan, color, ready, busy, onChange }: {
           {ev.description && <p className="whitespace-pre-line">{ev.description}</p>}
           {/* Her answer is a state with a quiet way out; an invitation is the only button with a border. */}
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
-            {ev.rsvp ? (
+            {ev.rsvp && !ev.ticketed ? (
               <OutsideRsvpLink rsvp={ev.rsvp} title={ev.title} className={cn(secondaryButton, "shrink-0")} />
             ) : going ? (
               <>
