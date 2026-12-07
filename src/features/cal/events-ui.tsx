@@ -257,7 +257,8 @@ export function EventHero({ event, membersOnly, children }: { event: CalEvent; m
             <EventDateTime event={event} className="text-base" />
             {event.location && <EventLocation location={event.location} mode={event.mode} map />}
             {event.mode === "hybrid" && !event.joinDetails && <span className="text-sm">Also online</span>}
-            {event.joinDetails && <EventLocation location={event.joinDetails} join map />}
+            {/* 24px apart, so the two links' 44px hit areas (.twc-hit) meet without overlapping */}
+            {event.joinDetails && <span className={event.location ? "mt-4" : undefined}><EventLocation location={event.joinDetails} join map /></span>}
           </div>
           {children}
         </div>

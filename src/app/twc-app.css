@@ -571,6 +571,7 @@ a.air-entry-name:hover { text-decoration: underline; }
 @media (max-width: 640px) {
   .air-btn--sm, .air-filter, .dir-filters .air-filter, .air-feed-filters .air-filter, .air .dir-search .twc-input, .dir-select { min-height: 44px; }
   button.air-link { display: inline-flex; align-items: center; min-height: 44px; }
+  .air-pick { min-height: 44px; } /* a checkbox or radio label: the Lexicon editor's Show on my card and choices (SYE-95) */
 }
 }
 

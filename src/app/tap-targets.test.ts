@@ -107,10 +107,15 @@ describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
   ])("%s carries .twc-hit", (file, pattern) => {
     expect(src(file)).toMatch(pattern);
   });
+  it("two stacked .twc-hit links sit 24px apart, so a tap never lands on the other: the venue and the call, the two billing links", () => {
+    expect(src("features/cal/events-ui.tsx")).toMatch(/<span className=\{event\.location \? "mt-4" : undefined\}><EventLocation location=\{event\.joinDetails\} join map \/><\/span>/); // flex gap-2 + mt-4
+    expect(src("features/account/ProfileCards.tsx")).toMatch(/<dd className="flex flex-wrap gap-x-4 gap-y-6">\s*\{billing\.payLink && <a className="twc-link twc-hit"/);
+  });
   it("the Lexicon editor's Show on my card and its choices are 44px tall on phones, Clear and Add 44px wide", () => {
     const lexicon = src("features/account/LexiconSection.tsx");
-    expect(lexicon).toMatch(/<label className="[^"]*\bmax-sm:min-h-11\b[^"]*">\s*<input type="checkbox"/);
-    expect(lexicon).toMatch(/<label key=\{c\} className="[^"]*\bmax-sm:min-h-11\b/);
+    expect(value("twc-app.css", ".air-pick", "min-height", true)).toBe("44px"); // at 640px too, as every phone rule
+    expect(lexicon).toMatch(/<label className="air-pick [^"]*">\s*<input type="checkbox"/);
+    expect(lexicon).toMatch(/<label key=\{c\} className="air-pick /);
     expect(lexicon).toMatch(/"air-link min-w-11 justify-center", ring\)\} onClick=\{\(\) => onChange\(undefined\)\}>Clear</);
     expect(src("app/layout/app-ui.tsx")).toMatch(/onClick=\{add\.onClick\} className=\{cn\(className, "min-w-11 /);
   });
