@@ -103,6 +103,9 @@ describe("Activity's sentences", () => {
     expect(say("highlight.picked", { week: "2026-12-14", replaced: "u2" })).toBe("picked Rosa Diaz for Monday Highlights on 2026-12-14, in place of Ana Ruiz");
     expect(say("highlight.cleared", { week: "2026-12-14" })).toBe("took back Rosa Diaz’s Monday Highlights pick for 2026-12-14");
     expect(say("coffee.requested", { member: "u2" }, ["coffee_request", "7"])).toBe("asked Ana Ruiz for a coffee");
+    expect(say("ai.draft", { prompt: "business_story" })).toBe("asked the writing helper for a draft of how her business started");
+    expect(say("ai.draft", { prompt: "what_i_do" })).toBe("asked the writing helper for a draft of what she does");
+    expect(say("ai.you_both")).toBe("had a You both sentence written for a member’s page");
     expect(say("guest.invited", { event: "e1" }, ["guest_invitation", "g1"])).toBe("invited a guest to an event");
     expect(say("guest.withdrawn", { event: "e1" }, ["guest_invitation", "g1"])).toBe("withdrew a guest invitation to an event");
     expect(say("guest.accepted", { event: "e1", member: "u1" }, ["guest_invitation", "g1"])).toBe("recorded a guest of Rosa Diaz accepting her invitation to an event");
