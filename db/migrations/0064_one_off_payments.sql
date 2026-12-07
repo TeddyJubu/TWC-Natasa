@@ -1,5 +1,5 @@
--- (Named 0901 until the Captain confirms its number, expected 0064: the loader refuses the gap, so it cannot merge before then.)
--- One-off payments (SYE-86, docs/superpowers/specs/2026-12-07-headshot-payment-design.md): `event_tickets` (0058) holds
+-- (Number 0064 is the Captain's, after 0062 (tickets T3) and 0063.)
+-- One-off payments (SYE-86, docs/superpowers/specs/2026-12-07-headshot-payment-design.md): `event_tickets` (0058, with 0062's `refunded_cents`) holds
 -- every one-off payment, not only tickets: its `purpose` (a ticket, or a headshot session), its `subject` (the event's
 -- uid for a ticket, the member's id for a headshot) and `context` (what the purpose needs once paid: a headshot's date,
 -- time and notes; nulled on erasure). A headshot's `event_uid` is `headshot:<its id>`, so one live row per address per

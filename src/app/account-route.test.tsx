@@ -41,6 +41,9 @@ vi.mock("@/features/lexicon/fns", () => {
   const page = { card, own: true, star: own.star, tabs: [], youBoth: null, neighbors: [] };
   return { ownLexiconFn: async () => own, saveLexiconFn: async () => own, lexiconDirectoryFn: async () => [], lexiconProfileFn: async () => page, meTooFn: async () => [], setMemberTierFn: async () => null };
 });
+// "Help me write it" (SYE-94): off here, as it is unless the server's AI_HELPER is on (its dialog: HelpMeWrite.test.tsx).
+const helper = vi.hoisted(() => ({ state: null as { left: number | null } | null, read: 0 }));
+vi.mock("@/features/lexicon-ai/fns", () => ({ helperStateFn: async () => { helper.read++; return helper.state; }, youBothSummaryFn: async () => null }));
 // The Guestbook card loads on its own too (its rules: src/features/guestbook/guestbook.test.ts and policy.test.ts).
 vi.mock("@/features/guestbook/fns", () => {
   const own = { visibility: "members", open: true, pending: [], approved: [], declined: [] };
@@ -648,6 +651,26 @@ describe("/account", () => {
       const ids = [...document.querySelectorAll("main section[id]")].map((el) => el.id);
       expect(ids.indexOf("weekly")).toBe(ids.indexOf("lexicon") + 1);
       expect(await screen.findByText("No question this week. A new one comes on Mondays.")).toBeTruthy();
+    });
+    it("offers Help me write it beside her business description, story and bio only while the server says it is on", async () => {
+      renderAccount();
+      const lexicon = document.getElementById("lexicon")!;
+      await waitFor(() => expect(lexicon.querySelectorAll("summary").length).toBeGreaterThan(0));
+      await waitFor(() => expect(helper.read).toBeGreaterThan(0));
+      await act(async () => {});
+      expect(within(lexicon).queryByRole("button", { name: /Help me write it/ })).toBeNull();
+      cleanup();
+      helper.state = { left: 3 };
+      try {
+        renderAccount();
+        const on = document.getElementById("lexicon")!;
+        const buttons = await within(on).findAllByRole("button", { name: /Help me write it/, hidden: true });
+        expect(buttons.map((b) => b.textContent)).toEqual(["Help me write it: What do you do, in one line?", "Help me write it: How your business started, in 3 sentences"]);
+        fireEvent.click(button("Edit in your words"));
+        expect(await screen.findByRole("button", { name: /Help me write it.*Your bio/, hidden: true })).toBeTruthy();
+      } finally {
+        helper.state = null;
+      }
     });
     it("opens each Your lexicon tab from a 44px row", async () => {
       renderAccount();

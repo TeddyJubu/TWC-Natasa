@@ -1,6 +1,6 @@
 # Headshot payment: design
 
-Date: 2026-12-07. Status: built (SYE-86), on migration 0901 (number to come); the admin refund carries a reason her email gives. It is built behind `PAYMENTS_ENABLED`, against the fake Stripe only, on
+Date: 2026-12-07. Status: built (SYE-86), on migration 0064; the admin refund carries a reason her email gives. It is built behind `PAYMENTS_ENABLED`, against the fake Stripe only, on
 the one-off payment machinery of [event tickets](2026-12-07-event-tickets-design.md) T2, once that is on main. It is the
 "headshot payment" of PLAN.md phase 3 and the "Book my headshot" button of Nataša's Tiers spec §6: "Booking page with
 the headshot release and $20 payment".

@@ -9,6 +9,7 @@ import { bookHeadshot, headshotCheckout, headshotPayment } from "@/features/even
 import { setBookingStatus } from "@/features/admin/admin.server";
 import { erasePerson } from "@/server/erase-person";
 import { runOneOffWork } from "@/features/one-off/purposes.server";
+import { sweepTicketDetails } from "@/features/tickets/sweep.server";
 import { createRefund } from "@/server/stripe.server";
 import { HEADSHOT_CENTS, bookIfCovered, openHeadshotCheckout, refundHeadshot } from "./headshot.server";
 
@@ -282,6 +283,14 @@ describe("the headshot payment", () => {
     // Its reason stays the admin's, as a ticket's does (T3).
     expect(lastPayment()).toMatchObject({ status: "refunded", refund_reason: "admin" });
     expect(booking()?.status).toBe("declined");
+  });
+
+  it("keeps her address on a headshot payment past the tickets' 30-day sweep, which asks no calendar about it", async () => {
+    await paid();
+    const ended = vi.fn(async (uids: string[]) => uids);
+    expect(await sweepTicketDetails(db, clock + 60 * 24 * 60 * 60_000, ended)).toBe(0);
+    expect(ended).not.toHaveBeenCalled();
+    expect(lastPayment().email).toBe("rosa@x.test");
   });
 
   it("leaves no address or request details on her payment rows after erasure", async () => {

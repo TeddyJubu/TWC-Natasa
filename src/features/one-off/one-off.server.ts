@@ -1,7 +1,7 @@
 // Server-only: one-off payments (SYE-86, docs/superpowers/specs/2026-12-07-headshot-payment-design.md), the parts every
 // purpose shares, taken out of event tickets (SYE-79, slices T2 and T3). One fixed amount paid once on Stripe's Checkout
 // (payment mode), confirmed only by the signed webhook, refundable by its payment intent. One table, `event_tickets`
-// (0058, with 0062's `refunded_cents` and 0901's `purpose`, `subject` and `context`), whose status is also its work
+// (0058, with 0062's `refunded_cents` and 0064's `purpose`, `subject` and `context`), whose status is also its work
 // queue: a `paid` row is due for its purpose's `fulfil`, a `refunding` one for its refund, a `refunded` one with a
 // `next_at` for its purpose's `release`, each under a lease with retries. A purpose (src/features/tickets/,
 // src/features/headshot/) brings its own rules; the list of purposes is `purposes.server.ts`. Stripe is reached only

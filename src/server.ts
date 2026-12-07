@@ -7,6 +7,7 @@ import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 import { startOutbox } from "@/server/outbox";
 import { startBillingJobs } from "@/features/billing/jobs.server";
 import { startOneOffWork } from "@/features/one-off/purposes.server";
+import { startTicketSweep } from "@/features/tickets/sweep.server";
 import { startTrialSweep } from "@/features/admin/billing-actions.server";
 import { startBillingSweep } from "@/features/billing/sweep.server";
 import { startUnverifiedPurge } from "@/server/purge-unverified";
@@ -30,6 +31,8 @@ startOutbox(getDb());
 startBillingJobs(getDb());
 // One-off payments: a paid ticket's Cal seat, or a ticket's or headshot's refund (SYE-79, SYE-86); only while PAYMENTS_ENABLED.
 startOneOffWork(getDb());
+// A ticket's buyer name and address go 30 days after its event (SYE-79), daily; always, so turning payments off keeps none.
+startTicketSweep(getDb());
 // Accounts never confirmed are removed after 30 days, at start and daily (audit A-09, question 36).
 startUnverifiedPurge(getDb());
 // Waitlists go 30 days after their event (audit A-22, task E-18, question 36).

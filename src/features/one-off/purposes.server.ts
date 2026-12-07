@@ -1,5 +1,5 @@
 // Server-only: every one-off payment's purpose (SYE-86), read by Stripe's webhook and the one worker. A new purpose is
-// a line here and its value in migration 0901's (number to come) `purpose` check.
+// a line here and its value in migration 0064's `purpose` check.
 import type { DB } from "@/server/db";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { headshotPurpose } from "@/features/headshot/headshot.server";

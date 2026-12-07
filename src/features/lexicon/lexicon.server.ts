@@ -15,6 +15,7 @@ import { tierHas } from "@/features/membership/plans";
 import { conOf } from "@/features/directory/people";
 import { matchKeys, type MatchKey } from "./normalise";
 import { syncLookingFor } from "@/features/feed/looking-for.server";
+import { summaryState } from "@/features/lexicon-ai/summary.server";
 import {
   CHOICES, LIMITS, PROMPTS, PROMPT_ORDER, STAR_POINTS, TABS, TAB_IDS, TIERS, VISIBILITIES, answerText, isPromptId,
   type AnswerValue, type AnswerView, type Choice, type ConId, type LexiconCard, type LexiconPatch, type LexiconProfile,
@@ -261,6 +262,7 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
     const v = owner.answers[id];
     return v?.kind === "link" ? [{ prompt: id, label: PROMPTS[id].label, url: v.url }] : [];
   });
+  const both = own || !full(row) ? null : youBoth(owner, people.get(reader.id), reader);
   const neighbors = directoryOn && row.neighborhood
     ? [...people.values()].filter((p) => p.row.id !== row.id && p.row.directory_visible === 1 && p.row.status === "approved" && p.row.neighborhood === row.neighborhood)
       .sort((a, b) => a.row.catalogue_number! - b.row.catalogue_number!).slice(0, 4)
@@ -275,9 +277,22 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
     ...(articles && { articles: true as const }),
     star: starOf(owner),
     tabs,
-    youBoth: own || !full(row) ? null : youBoth(owner, people.get(reader.id), reader),
+    youBoth: both,
+    ...(both && summaryState(c, row.id, both)),
     neighbors: neighbors.map((p) => cardOf(p, reader)),
   };
+}
+
+/** The facts "You both" shows this reader on a member's page, and that member's id; null where her page shows none. */
+export function youBothFacts(c: Ctx, slug: string): { ownerId: string; facts: YouBoth[] } | null {
+  const reader = readerOf(c);
+  const n = catalogueFromSlug(slug);
+  if (!reader || n === null || !readsDirectory(c.db, c.actor)) return null;
+  const row = ownerRow(c.db, reader, n);
+  if (!row || row.id === reader.id || !full(row)) return null;
+  const meRow = c.db.prepare("select * from profiles where id = ?").get(reader.id) as Row | undefined;
+  const people = world(c.db, [row, ...(meRow ? [meRow] : [])]);
+  return { ownerId: row.id, facts: youBoth(people.get(row.id)!, people.get(reader.id), reader) };
 }
 
 /** "Me too": the listed members the reader may see who share the owner's favorite. */

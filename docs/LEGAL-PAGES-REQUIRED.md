@@ -26,6 +26,12 @@ without them.
     conversation when it ends, a day after its last message, and the app ends any conversation 30 days old. Whether
     the server's store actually deletes is checked after deploy (README "Limits and retention"); confirm it before the
     policy states it as fact. Anthropic's own retention is Anthropic's.
+    The Lexicon's AI parts (SYE-94, `docs/superpowers/specs/2026-12-07-lexicon-ai-design.md`) send members' own words to
+    Anthropic too, but only while the server's `AI_HELPER` is on (off, nothing is sent): "Help me write it" sends the
+    notes a member typed for her own draft, at her request; each "You both" sentence sends the facts two members share
+    (e.g. "grew up in Serbia"), drawn from both members' Lexicon answers. The profile's owner isn't asked, though only
+    facts her tab settings already show that reader are sent. No name, email, phone or address is sent. The policy
+    must name this before launch; whether a member can opt her answers out of summaries is the owner's call.
   The policy must name the operator (legal entity), a privacy contact, retention periods, members' rights and how
   to use them, and every processor above. What deleting an account does (owner's answer to question 36, audit A-22;
   `erasePerson` in `src/server/erase-person.ts`): everything the app keeps by her account or her address goes at
