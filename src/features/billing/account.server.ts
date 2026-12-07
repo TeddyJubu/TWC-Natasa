@@ -207,6 +207,11 @@ export async function upgradeToBusiness(c: Ctx, env: Env = process.env): Promise
   if (!price) throw UNAVAILABLE();
   const done = await changePrice(sub.stripe_subscription_id, { item: item.id, priceId: price.id }, `upgrade:${sub.id}:${plan}`, { env });
   if (!done.ok) throw UNAVAILABLE();
+  if (done.data.pending_update) {
+    // Stripe couldn't take the prorated payment: the change waits on it, and she stays on Member.
+    record(c.db, userId, done.data, "billing.upgrade_pending", { subscription: sub.id, from: sub.plan, to: plan });
+    throw new HttpError("Your card couldn’t be charged for the move to Business, so you stay on Member for now. Pay it from the link Stripe emails you, or update your card under Card and invoices and try again.", 402, "PAYMENT_NEEDED");
+  }
   record(c.db, userId, done.data, "billing.upgraded", { subscription: sub.id, from: sub.plan, to: plan });
   return { upgraded: true };
 }

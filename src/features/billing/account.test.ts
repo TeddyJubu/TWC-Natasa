@@ -182,7 +182,7 @@ describe("the portal and Business", () => {
     vi.setSystemTime(PAID_FROM + 86_400_000);
     await member("year");
     fake.objects.get(String(sub().default_payment_method))!.declined = true;
-    await upgradeToBusiness(as(ROSA), env);
+    await expect(upgradeToBusiness(as(ROSA), env)).rejects.toMatchObject({ status: 402, code: "PAYMENT_NEEDED" });
     await settle();
     expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("member_yearly");
     expect(tier().tier).toBe("member");

@@ -209,6 +209,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
           const declined = owed && !!card?.declined;
           if (owed) invoiceFor(sub, Math.max(0, Number(price.unit_amount) - was), !declined);
           if (!declined || p.payment_behavior !== "pending_if_incomplete") item.price = { ...price };
+          else sub.pending_update = { subscription_items: [{ id: item.id, price: price.id }] };
         }
         emit("customer.subscription.updated", sub);
         return { status: 200, body: expand(sub, p.expand) };

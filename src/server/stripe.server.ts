@@ -145,6 +145,8 @@ export type StripeSubscription = {
   current_period_start: number; current_period_end: number; trial_end: number | null; cancel_at: number | null; canceled_at: number | null;
   items: { data: { id?: string; quantity?: number; price: { id: string; lookup_key: string | null; metadata?: Record<string, string>; unit_amount?: number | null; currency?: string } }[] };
   latest_invoice: string | StripeInvoice | null; metadata: Record<string, string>;
+  /** A price change waiting on its invoice (`pending_if_incomplete`). */
+  pending_update?: unknown;
 };
 export type StripeList<T> = { data: T[]; has_more: boolean };
 export type StripeRefund = { id: string; status: string; amount: number };

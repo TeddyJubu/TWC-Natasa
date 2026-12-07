@@ -92,6 +92,7 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "billing.start_failed": return `couldn’t start ${whose(subject)} subscription (${String(d.code)})`;
     case "billing.cancel_requested": return `asked to end ${whose(subject)} membership at the end of what she has paid for`;
     case "billing.cancel_withdrawn": return `kept ${whose(subject)} membership after asking to end it`;
+    case "billing.upgrade_pending": return `tried to move ${whose(subject)} membership from ${String(d.from)} to ${String(d.to)}, waiting on her payment`;
     case "billing.upgraded": return `moved ${whose(subject)} membership from ${String(d.from)} to ${String(d.to)}`;
     case "billing.first_payment_expired": return "saw a first membership payment expire at Stripe";
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
