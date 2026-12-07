@@ -11,9 +11,9 @@ import { isMember, type Actor } from "@/server/guard";
 import { notifyAdmins, oneLine } from "@/server/notify";
 import { enqueueEmail } from "@/server/outbox";
 import { HttpError } from "@/server/request";
-import { createRefund, paymentsEnabled, retryable, stripeConfig, stripeRequest } from "@/server/stripe.server";
+import { createRefund, paymentsEnabled, retrieveRefund, retryable, stripeConfig, stripeRequest } from "@/server/stripe.server";
 import { POLICY } from "@/features/billing/plans";
-import { CalError, seatTicket, ticketEvent, type RawEvent } from "@/features/cal/cal.server";
+import { CalError, rsvpAnswer, seatTicket, ticketEvent, type RawEvent } from "@/features/cal/cal.server";
 import { eventAccess } from "@/features/cal/event-settings.server";
 import { formatCents, isEmail } from "@/features/cal/types";
 import { benefitsOf } from "@/features/membership/plans";
@@ -27,13 +27,18 @@ export const TICKET_LEASE_MS = 2 * 60_000;
 /** The same backoff as billing_jobs: 1, 5 and 30 minutes, then hourly; the sixth failure is the last. */
 export const TICKET_RETRY_MS = [60_000, 5 * 60_000, 30 * 60_000, 60 * 60_000, 60 * 60_000];
 export const TICKET_MAX_TRIES = 6;
+/** A refund Stripe leaves pending is read again this often, for at most this long (as membership refunds are). */
+export const REFUND_CHECK_MS = 6 * 60 * 60_000;
+export const REFUND_CHECK_FOR_MS = 30 * 24 * 60 * 60_000;
+/** Stripe's page is asked to stay open this much longer than the hold, so a slow request never asks for under its 30-minute minimum. */
+export const EXPIRY_MARGIN_MS = 60_000;
 
 export type TicketStatus = "open" | "expired" | "paid" | "seated" | "refunding" | "refunded" | "refund_failed";
 export type TicketKind = "member" | "guest";
 type Row = {
   id: string; event_uid: string; user_id: string | null; email: string | null; name: string | null; kind: TicketKind; cents: number;
   checkout_session_id: string | null; checkout_url: string | null; payment_intent_id: string | null; status: TicketStatus; tries: number;
-  refund_reason: string | null; expires_at: number;
+  refund_reason: string | null; expires_at: number; refund_id: string | null; refund_asked_at: number | null;
 };
 
 const refused = (message: string, status: number, code: string) => new HttpError(message, status, code);
@@ -73,12 +78,20 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
   const name = cleanName(me?.name ?? body.name);
   if (!name) throw refused("Please give your name.", 400, "BAD_REQUEST");
   if (!isEmail(email)) throw refused("Please give an email address we can send your ticket to.", 400, "BAD_REQUEST");
+  // A visitor's address is only typed: an answer already on the event for it is never bought over.
+  if (!actor && await rsvpAnswer(event.uid, email)) {
+    throw refused("This address has already answered for this event. Use the link in your RSVP email to change it.", 409, "RSVP_EXISTS");
+  }
 
   const ticket = tx(db, () => {
     db.prepare("update event_tickets set status = 'expired' where event_uid = ? and status = 'open' and expires_at <= ?").run(event.uid, now);
-    const held = db.prepare("select id, status, checkout_url from event_tickets where event_uid = ? and email = ? and status in ('open', 'paid', 'seated')")
-      .get(event.uid, email) as Pick<Row, "id" | "status" | "checkout_url"> | undefined;
+    const held = db.prepare("select id, status, checkout_url, user_id, kind from event_tickets where event_uid = ? and email = ? and status in ('open', 'paid', 'seated')")
+      .get(event.uid, email) as Pick<Row, "id" | "status" | "checkout_url" | "user_id" | "kind"> | undefined;
     if (held && held.status !== "open") throw refused("You already have a ticket to this event.", 409, "TICKET_EXISTS");
+    // Her open page is given back only to her: the same account (or none) at the same price, never to whoever types the address.
+    if (held && (held.user_id !== (actor?.id ?? null) || held.kind !== price.kind)) {
+      throw refused("A payment page for this address is already open. Please try again in half an hour.", 409, "IN_CHECKOUT");
+    }
     if (held?.checkout_url) return { id: held.id, url: held.checkout_url };
     if (held) throw refused("Your payment page is opening in another tab. Please try again in a minute.", 409, "IN_CHECKOUT");
     // A paid ticket isn't in Cal's count until its seat is written, which can wait out a Cal outage: it holds a seat too.
@@ -96,18 +109,20 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
 
   const back = (query: string) => `${appUrl(env)}/events/${encodeURIComponent(event.slug || event.uid)}${query}`;
   const meta = { ticket: ticket.id, event: event.uid };
+  // Measured now, after Cal's read, and rounded up: Stripe counts its 30-minute minimum from when the request reaches it.
+  const expires = Math.ceil((Math.max(now, Date.now()) + CHECKOUT_MS + EXPIRY_MARGIN_MS) / 1000);
   const session = await stripeRequest<{ id: string; url: string | null }>("POST", "/v1/checkout/sessions", {
     mode: "payment", payment_method_types: ["card"],
     line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: price.cents, product_data: { name: oneLine(`${event.title}: ${price.kind} ticket`).slice(0, 250) } } }],
     customer_email: email, metadata: meta, payment_intent_data: { metadata: meta },
-    expires_at: Math.floor((now + CHECKOUT_MS) / 1000),
+    expires_at: expires,
     success_url: back(`?ticket=${ticket.id}`), cancel_url: back(""),
   }, `ticket:${ticket.id}`, { env });
   if (!session.ok || !session.data.url) {
     db.prepare("update event_tickets set status = 'expired', last_error = ? where id = ? and status = 'open'").run(session.ok ? "bad-answer" : session.code, ticket.id);
     throw refused("We couldn't open the payment page just now. Please try again.", 503, "UNAVAILABLE");
   }
-  db.prepare("update event_tickets set checkout_session_id = ?, checkout_url = ? where id = ?").run(session.data.id, session.data.url, ticket.id);
+  db.prepare("update event_tickets set checkout_session_id = ?, checkout_url = ?, expires_at = ? where id = ?").run(session.data.id, session.data.url, expires * 1000, ticket.id);
   return { url: session.data.url, ticket: ticket.id };
 }
 
@@ -178,11 +193,11 @@ function unmatched(db: DB, ticket: string, session: string, amount: unknown, eve
 
 // ---- The work: a paid ticket's seat, a refunding ticket's refund ----
 
-export type TicketDeps = { seat?: typeof seatTicket; refund?: typeof createRefund; env?: Env };
+export type TicketDeps = { seat?: typeof seatTicket; refund?: typeof createRefund; retrieve?: typeof retrieveRefund; env?: Env };
 type Deps = Required<TicketDeps>;
 
 /** What a ticket can't outlast: a full, cancelled, ended or missing event (or details Cal refuses). Anything else is tried again. */
-const PERMANENT = new Set(["EVENT_FULL", "BAD_REQUEST", "NOT_FOUND"]);
+const PERMANENT = new Set(["EVENT_FULL", "BAD_REQUEST", "NOT_FOUND", "RSVP_TAKEN"]);
 const permanent = (error: CalError) => PERMANENT.has(error.code ?? "");
 
 function dateOf(event: RawEvent) {
@@ -235,8 +250,11 @@ async function seat(db: DB, row: Row, deps: Deps, now: number) {
     const moved = db.prepare("update event_tickets set status = 'seated', seated_at = ?, lease_until = null, next_at = null, last_error = null where id = ? and status = 'paid'").run(now, row.id).changes;
     if (!moved) return;
     logAudit(db, { actor: null, kind: "ticket.seated", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id } });
+    // Read again: an erasure while Cal was answering took her address, and nothing is sent to it after.
+    const to = (db.prepare("select email from event_tickets where id = ?").get(row.id) as { email: string | null } | undefined)?.email;
+    if (!to) return;
     enqueueEmail(db, {
-      to: row.email!, topic: `ticket:${row.id}`,
+      to, topic: `ticket:${row.id}`,
       subject: oneLine(`Your ticket: ${event.title}`).slice(0, 200),
       text: [
         `You're going to ${oneLine(event.title)}, ${dateOf(event)}.`,
@@ -259,18 +277,32 @@ const REASON_WORDS: Record<string, string> = {
 
 async function refund(db: DB, row: Row, deps: Deps, now: number) {
   if (!row.payment_intent_id) return tx(db, () => giveUpRefund(db, row, "no-payment"));
-  const answer = await deps.refund({ paymentIntent: row.payment_intent_id, amount: row.cents }, `ticket-refund:${row.id}`, { env: deps.env });
+  // Asked once (keyed by the ticket); a refund Stripe left pending is read again by its id, never asked for twice.
+  const answer = row.refund_id
+    ? await deps.retrieve(row.refund_id, { env: deps.env })
+    : await deps.refund({ paymentIntent: row.payment_intent_id, amount: row.cents }, `ticket-refund:${row.id}`, { env: deps.env });
   if (!answer.ok) {
     if (!retryable(answer.code)) return tx(db, () => giveUpRefund(db, row, answer.code));
     return retryOrGiveUp(db, row, answer.code, now, () => giveUpRefund(db, row, answer.code));
   }
+  const made = answer.data;
+  if (made.status === "pending" || made.status === "requires_action") {
+    const asked = row.refund_asked_at ?? now;
+    return tx(db, () => {
+      if (now - asked >= REFUND_CHECK_FOR_MS) return giveUpRefund(db, row, "refund-pending");
+      db.prepare("update event_tickets set refund_id = ?, refund_asked_at = ?, tries = 0, lease_until = null, next_at = ?, last_error = 'refund-pending' where id = ? and status = 'refunding'")
+        .run(made.id, asked, now + REFUND_CHECK_MS, row.id);
+    });
+  }
+  if (made.status !== "succeeded") return tx(db, () => giveUpRefund(db, row, "refund-failed"));
   tx(db, () => {
-    const moved = db.prepare("update event_tickets set status = 'refunded', refunded_at = ?, lease_until = null, next_at = null, last_error = null where id = ? and status = 'refunding'").run(now, row.id).changes;
+    const moved = db.prepare("update event_tickets set status = 'refunded', refund_id = ?, refunded_at = ?, lease_until = null, next_at = null, last_error = null where id = ? and status = 'refunding'").run(made.id, now, row.id).changes;
     if (!moved) return;
     logAudit(db, { actor: null, kind: "ticket.refunded", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, reason: row.refund_reason } });
-    if (!row.email) return;
+    const to = (db.prepare("select email from event_tickets where id = ?").get(row.id) as { email: string | null } | undefined)?.email;
+    if (!to) return;
     enqueueEmail(db, {
-      to: row.email, topic: `ticket:${row.id}`,
+      to, topic: `ticket:${row.id}`,
       subject: "Your ticket was refunded",
       text: [
         `We refunded your ${formatCents(row.cents)} ticket in full: ${REASON_WORDS[row.refund_reason ?? ""] ?? "the club refunded it"}.`,
@@ -292,9 +324,9 @@ function giveUpRefund(db: DB, row: Row, code: string) {
 }
 
 /** One pass: each due ticket is seated or refunded, under its lease. */
-export async function runTicketWork(db: DB, { seat: seatFn = seatTicket, refund: refundFn = createRefund, env = process.env }: TicketDeps = {}, now = () => Date.now()): Promise<void> {
+export async function runTicketWork(db: DB, { seat: seatFn = seatTicket, refund: refundFn = createRefund, retrieve = retrieveRefund, env = process.env }: TicketDeps = {}, now = () => Date.now()): Promise<void> {
   if (!paymentsEnabled(env)) return;
-  const deps: Deps = { seat: seatFn, refund: refundFn, env };
+  const deps: Deps = { seat: seatFn, refund: refundFn, retrieve, env };
   for (const row of claim(db, now())) {
     try {
       if (row.status === "paid") await seat(db, row, deps, now());

@@ -7,12 +7,13 @@ import { openDb, type DB } from "@/server/db";
 import { CalError, type RawEvent } from "@/features/cal/cal.server";
 import { setAccess } from "@/features/cal/event-settings.server";
 import { stripeWebhook } from "@/features/billing/webhook.server";
-import { CHECKOUT_MS, TICKET_MAX_TRIES, TICKET_RETRY_MS, openTicketCheckout, runTicketWork, ticketPrice, ticketStatus } from "./tickets.server";
+import { CHECKOUT_MS, EXPIRY_MARGIN_MS, REFUND_CHECK_FOR_MS, REFUND_CHECK_MS, TICKET_MAX_TRIES, TICKET_RETRY_MS, openTicketCheckout, runTicketWork, ticketPrice, ticketStatus } from "./tickets.server";
 
-const fresh = vi.hoisted(() => ({ event: null as unknown }));
+const fresh = vi.hoisted(() => ({ event: null as unknown, answer: null as string | null, read: () => {} }));
 vi.mock("@/features/cal/cal.server", async (orig) => ({
   ...(await orig<object>()),
-  ticketEvent: vi.fn(async () => fresh.event),
+  ticketEvent: vi.fn(async () => { fresh.read(); return fresh.event; }),
+  rsvpAnswer: vi.fn(async () => fresh.answer),
 }));
 
 const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
@@ -49,6 +50,8 @@ beforeEach(async () => {
   }
   setAccess(db, "panel", { kind: "ticketed", memberPrice: "$30", guestPrice: "$45", memberCents: 3000, guestCents: 4500, online: true });
   fresh.event = event();
+  fresh.answer = null;
+  fresh.read = () => {};
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -99,7 +102,7 @@ describe("Get tickets", () => {
     const session = fake.objects.get(sessionOf(ticket))!;
     expect(url).toBe(session.url);
     expect(session).toMatchObject({ mode: "payment", amount_total: 3000, currency: "usd", customer_email: "rosa@x.test", payment_status: "unpaid", metadata: { ticket, event: "panel" } });
-    expect(session.expires_at).toBe(Math.floor((NOW + CHECKOUT_MS) / 1000));
+    expect(session.expires_at).toBe(Math.ceil((NOW + CHECKOUT_MS + EXPIRY_MARGIN_MS) / 1000));
     expect(session.success_url).toBe(`https://club.test/events/money-panel?ticket=${ticket}`);
     expect(tickets()).toEqual([{ id: ticket, kind: "member", cents: 3000, status: "open", email: "rosa@x.test", refund_reason: null }]);
     expect(ticketStatus(db, ticket)).toBe("confirming");
@@ -124,7 +127,7 @@ describe("Get tickets", () => {
     fresh.event = event({ spotsLeft: 1 });
     await buy();
     await expect(buy(null, { name: "Wanda", email: "wanda@x.test" })).rejects.toMatchObject({ status: 409, code: "IN_CHECKOUT" });
-    clock += CHECKOUT_MS;
+    clock += CHECKOUT_MS + EXPIRY_MARGIN_MS;
     await buy(null, { name: "Wanda", email: "wanda@x.test" });
     expect(tickets().map((t) => t.status)).toEqual(["expired", "open"]);
     fresh.event = event({ spotsLeft: 0 });
@@ -138,6 +141,33 @@ describe("Get tickets", () => {
     await deliver();
     expect(tickets()[0]).toMatchObject({ status: "paid" });
     await expect(buy(null, { name: "Wanda", email: "wanda@x.test" })).rejects.toMatchObject({ status: 409, code: "IN_CHECKOUT" });
+  });
+
+  it("asks Stripe for its 30 minutes from when the request leaves, after a slow read of the event", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(clock);
+      fresh.read = () => { clock += 2_500; vi.setSystemTime(clock); };
+      const { ticket } = await buy();
+      expect(fake.objects.get(sessionOf(ticket))!.expires_at).toBe(Math.ceil((clock + CHECKOUT_MS + EXPIRY_MARGIN_MS) / 1000));
+      expect(one<{ expires_at: number }>("select expires_at from event_tickets where id = ?", ticket).expires_at).toBe(Math.ceil((clock + CHECKOUT_MS + EXPIRY_MARGIN_MS) / 1000) * 1000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives an open page back only to the buyer who opened it, never to someone who types her address", async () => {
+    const mine = await buy(rosa);
+    await expect(buy(null, { name: "Not Rosa", email: "rosa@x.test" })).rejects.toMatchObject({ status: 409, code: "IN_CHECKOUT" });
+    expect(await buy(rosa)).toEqual(mine);
+  });
+
+  it("won't sell a visitor a ticket over an answer her address already has on the event; a member buys as herself", async () => {
+    fresh.answer = "NOT_GOING";
+    await expect(buy()).rejects.toMatchObject({ status: 409, code: "RSVP_EXISTS" });
+    expect(tickets()).toEqual([]);
+    await buy(rosa);
+    expect(tickets()).toHaveLength(1);
   });
 
   it("leaves no ticket holding a seat when Stripe can't open the page", async () => {
@@ -184,7 +214,7 @@ describe("paying", () => {
 
   it("refunds a payment that lands after its page expired and she opened another, and keeps the other", async () => {
     const first = await buy();
-    clock += CHECKOUT_MS;
+    clock += CHECKOUT_MS + EXPIRY_MARGIN_MS;
     const second = await buy();
     expect(tickets().map((t) => t.status)).toEqual(["expired", "open"]);
     fake.complete(sessionOf(first.ticket));
@@ -271,6 +301,65 @@ describe("the seat", () => {
     }
     expect(tickets().map((t) => [t.status, t.refund_reason])).toEqual([["refunding", "seat_failed"], ["refunding", "seat_failed"]]);
     expect(outbox().filter((m) => m.recipient === "ada@x.test")).toHaveLength(1);
+    seat.mockReset();
+  });
+
+  it("sends nothing to an address erased while Cal was writing her seat", async () => {
+    await paid();
+    seat.mockImplementationOnce(async () => {
+      db.prepare("update event_tickets set email = null, name = null").run();
+      return fresh.event as RawEvent;
+    });
+    await work();
+    expect(tickets()[0]).toMatchObject({ status: "seated", email: null });
+    expect(outbox()).toEqual([]);
+  });
+
+  it("refunds a guest whose typed address already had another answer by the time she paid", async () => {
+    seat.mockRejectedValueOnce(new CalError("This address has already answered for this event.", 409, "RSVP_TAKEN"));
+    await paid();
+    await work();
+    expect(tickets()[0]).toMatchObject({ status: "refunding", refund_reason: "seat_failed" });
+  });
+
+  it("calls a refund done only when Stripe says it succeeded, reading a pending one again by its id", async () => {
+    fake.refundsPending(true);
+    seat.mockRejectedValueOnce(new CalError("This event is full.", 409, "EVENT_FULL"));
+    await paid();
+    await work();
+    await work();
+    const pending = one<{ status: string; refund_id: string }>("select status, refund_id from event_tickets");
+    expect(pending.status).toBe("refunding");
+    expect(fake.objects.get(pending.refund_id)).toMatchObject({ status: "pending" });
+    expect(outbox()).toEqual([]);
+    clock += REFUND_CHECK_MS;
+    await work();
+    expect(tickets()[0]).toMatchObject({ status: "refunding" });
+    fake.objects.get(pending.refund_id)!.status = "succeeded";
+    clock += REFUND_CHECK_MS;
+    await work();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    expect(outbox().at(-1)).toMatchObject({ subject: "Your ticket was refunded" });
+    const intent = fake.objects.get(one<{ payment_intent_id: string }>("select payment_intent_id from event_tickets").payment_intent_id)!;
+    expect(intent.amount_refunded).toBe(4500);
+  });
+
+  it("tells the admins when a pending refund fails, or is still pending after 30 days", async () => {
+    admin();
+    fake.refundsPending(true);
+    seat.mockRejectedValue(new CalError("This event is full.", 409, "EVENT_FULL"));
+    await paid();
+    await paid(rosa);
+    await work();
+    await work();
+    const [a, b] = db.prepare("select refund_id from event_tickets order by rowid").all() as { refund_id: string }[];
+    fake.objects.get(a!.refund_id)!.status = "failed";
+    clock += REFUND_CHECK_FOR_MS;
+    await work();
+    expect(tickets().map((x) => x.status)).toEqual(["refund_failed", "refund_failed"]);
+    expect(b!.refund_id).toBeTruthy();
+    expect(outbox().filter((m) => m.recipient === "ada@x.test").map((m) => m.subject)).toEqual(["A ticket refund didn't go through", "A ticket refund didn't go through"]);
+    expect(outbox().some((m) => m.subject === "Your ticket was refunded")).toBe(false);
     seat.mockReset();
   });
 

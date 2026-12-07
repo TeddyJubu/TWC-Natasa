@@ -171,6 +171,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       const data = item?.price_data as Obj | undefined;
       const amount = Number(data?.unit_amount);
       if (!data || data.currency !== "usd" || !Number.isInteger(amount) || amount < 50) return error(400, "invalid_request_error", "line_items[0][price_data] needs currency usd and a unit_amount of at least 50");
+      if (p.expires_at !== undefined && Number(p.expires_at) * 1000 - now() < 30 * 60_000) return error(400, "invalid_request_error", "expires_at must be at least 30 minutes from now");
       const session: Obj = {
         id: id("cs_test"), object: "checkout.session", mode: "payment", status: "open", payment_status: "unpaid",
         amount_total: amount * Number(item?.quantity ?? 1), currency: "usd", customer_email: p.customer_email ?? null,

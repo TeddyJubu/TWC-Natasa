@@ -1889,6 +1889,17 @@ describe("who an event is for (SYE-54)", () => {
     expect(calls.filter((c) => c.method === "POST").map((c) => [c.url.pathname, c.body])).toEqual([["/v2/community-events/open/rsvps", { name: "Vera", email: "vera@x.test", status: "GOING" }]]);
     expect((db.prepare("select count(*) as n from guest_rsvp_links where email = 'vera@x.test'").get() as { n: number }).n).toBe(1);
     await expect(seatTicket(db, "gone", { name: "Vera", email: "vera@x.test" }, true)).rejects.toMatchObject({ status: 400 });
+    // A guest's typed address never overwrites an answer already there: Going is her seat, anything else is refused.
+    const rsvpsOf = (status: string) => (c: { method: string; url: URL }) => c.method === "GET" && c.url.pathname.endsWith("/rsvps")
+      ? ok([{ uid: "r1", name: "Owner", email: "Vera@X.test", status, plusOnes: 0, note: null, createdAt: now, updatedAt: now }]) : null;
+    for (const [status, writes] of [["GOING", 0], ["NOT_GOING", 0]] as const) {
+      answer = (c) => rsvpsOf(status)(c) ?? (c.method === "POST" ? ok({ uid: "rsvp-1", status: "GOING" }) : eventsApi(events)(c));
+      calls = [];
+      const seated = seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, true);
+      if (status === "GOING") expect((await seated).uid).toBe("open");
+      else await expect(seated).rejects.toMatchObject({ status: 409, code: "RSVP_TAKEN" });
+      expect(calls.filter((c) => c.method === "POST")).toHaveLength(writes);
+    }
     // Cal saying she has already answered is her seat already written; Cal refusing the key is not.
     answer = (c) => (c.method === "POST" ? new Response('{"message":"RSVP exists"}', { status: 409 }) : eventsApi(events)(c));
     expect((await seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, false)).uid).toBe("open");

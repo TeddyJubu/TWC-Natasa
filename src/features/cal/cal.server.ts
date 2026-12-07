@@ -41,7 +41,7 @@ const MAX_PAGES = 10;
 
 /** A refusal the visitor can act on; `code` drives the RSVP form's states. */
 export class CalError extends HttpError {
-  readonly code: RsvpCode | "FORBIDDEN" | "SLOT_TAKEN" | "EVENT_CHANGED";
+  readonly code: RsvpCode | "FORBIDDEN" | "SLOT_TAKEN" | "EVENT_CHANGED" | "RSVP_TAKEN";
   constructor(message: string, status: number, code: CalError["code"]) {
     super(message, status);
     this.code = code;
@@ -1211,10 +1211,19 @@ export async function ticketEvent(db: DB, eventId: unknown, actor: Actor): Promi
   return event;
 }
 
+/** The answer an address has on one of the club's events, as Cal holds it now (read fresh), or null. */
+export async function rsvpAnswer(eventId: string, email: string): Promise<RsvpStatus | null> {
+  const rsvps = await call<OwnerRsvp[]>(account(), "community-events", { path: `/${encodeURIComponent(uidOf(eventId))}/rsvps` }).catch((error: unknown) => {
+    throw toCalError(error);
+  });
+  return rsvps.find((r) => r.email.trim().toLowerCase() === email.trim().toLowerCase())?.status ?? null;
+}
+
 /**
  * A paid ticket's seat: her Cal answer Going, written as an admin's is (Cal answers by email, so writing it again is
- * the same answer). A guest is sent her link to change it, as any guest is. Throws Cal's refusal: a full, cancelled or
- * ended event is a 4xx the ticket can't wait out.
+ * the same answer). A guest is sent her link to change it, as any guest is. A guest's address was only typed, so an
+ * answer already there is never overwritten: Going is her seat already written, anything else is 409 `RSVP_TAKEN`.
+ * Throws Cal's refusal: a full, cancelled or ended event is a 4xx the ticket can't wait out.
  */
 export async function seatTicket(db: DB, eventId: string, who: { name: string; email: string }, guest: boolean): Promise<RawEvent> {
   const uid = uidOf(eventId);
@@ -1223,6 +1232,11 @@ export async function seatTicket(db: DB, eventId: string, who: { name: string; e
     throw toCalError(error);
   });
   if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
+  if (guest) {
+    const answer = await rsvpAnswer(uid, who.email);
+    if (answer && answer !== "GOING") throw new CalError("This address has already answered for this event.", 409, "RSVP_TAKEN");
+    if (answer === "GOING") return event;
+  }
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING" } }).catch((error: unknown) => {
     // Cal saying she has already answered is her seat already written (a retry after a lost answer).
     const failure = toCalError(error);

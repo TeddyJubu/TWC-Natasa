@@ -25,7 +25,9 @@ create table event_tickets (
   expires_at integer not null,
   paid_at integer,
   seated_at integer,
-  refunded_at integer
+  refunded_at integer,
+  refund_id text,
+  refund_asked_at integer
 );
 create unique index event_tickets_live on event_tickets (event_uid, email) where status in ('open', 'paid', 'seated');
 create index event_tickets_due on event_tickets (status, next_at);
