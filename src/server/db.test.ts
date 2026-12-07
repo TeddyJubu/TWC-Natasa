@@ -41,11 +41,11 @@ describe("database", () => {
     const db = openDb(":memory:");
     const dir = mkdtempSync(join(tmpdir(), "twc-mig-"));
     for (const name of readdirSync(MIGRATIONS_DIR)) copyFileSync(join(MIGRATIONS_DIR, name), join(dir, name));
-    writeFileSync(join(dir, "0044_bad.sql"), "create table half (id integer); select * from missing_table;");
-    expect(() => migrate(db, dir)).toThrow(/0044_bad\.sql/);
+    writeFileSync(join(dir, "0045_bad.sql"), "create table half (id integer); select * from missing_table;");
+    expect(() => migrate(db, dir)).toThrow(/0045_bad\.sql/);
     expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(48);
     expect(one(db, "select name from sqlite_master where name = 'half'")).toBeUndefined();
-    expect(() => migrate(db, dir)).toThrow(/0044/);
+    expect(() => migrate(db, dir)).toThrow(/0045/);
   });
 
   it("0040 rebuilds the outbox for newsletter rows, keeping every row, its topic and the three indexes", () => {
