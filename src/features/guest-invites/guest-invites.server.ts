@@ -24,7 +24,7 @@ import { activeLink, hashToken } from "@/features/member-links/member-links.serv
 import { invitedEvent, rsvpInvitedGuest } from "@/features/cal/cal.server";
 import { formatRange } from "@/features/cal/time";
 import { isEmail, type CalEvent } from "@/features/cal/types";
-import { FEATURES, lockedWording, type Benefits } from "@/features/membership/plans";
+import { lockedWording, type Benefits } from "@/features/membership/plans";
 import {
   GUEST_NAME_MAX, INVALID_INVITE, WAIVER_MAX, kindWelcomesGuest,
   type AdminGuestWaiver, type BringGuestView, type GuestInviteView,
@@ -76,7 +76,7 @@ export async function bringGuestView({ db, actor }: Ctx, input: unknown): Promis
   }
   // A Guest-tier account sees what a Member gets where a Member could bring one; elsewhere nothing.
   if (benefits === "guest") {
-    return welcomes(event, "member") ? { state: "locked", locked: lockedWording("member", FEATURES.bringGuest.from, FEATURES.bringGuest.label) } : OFF;
+    return welcomes(event, "member") ? { state: "locked", locked: lockedWording("member", "bringGuest") } : OFF;
   }
   return welcomes(event, benefits) && !full(event) ? { state: "open", title: event.title } : OFF;
 }
