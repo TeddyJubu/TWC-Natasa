@@ -6,7 +6,8 @@ import { installDomStubs } from "@/test/dom";
 import { contrast } from "@/test/contrast";
 import { AREAS } from "@/features/applications/schema";
 import { CONSTELLATIONS } from "@/features/directory/constellations";
-import { FIND, FindConstellation } from "./FindConstellation";
+import { FindConstellation } from "./FindConstellation";
+import { FIND } from "./find-areas";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 installDomStubs();

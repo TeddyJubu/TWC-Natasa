@@ -5,18 +5,10 @@ import { useId, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { constellationOfZip, type ZipAnswer } from "@/features/directory/zip-constellation";
 import type { ConId } from "@/features/directory/constellations";
+import { FIND } from "./find-areas";
 import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
 import { JOIN_CLASS } from "@/app/layout/twc";
 import { CONSTELLATIONS } from "./constellations";
-
-/** Each constellation's words on the canvas and the join flow's area for it (`AREAS` in applications/schema.ts). */
-export const FIND: Record<ConId, { short: (typeof CONSTELLATIONS)[number]["short"]; area: string }> = {
-  nb: { short: "NB", area: "north-brooklyn" },
-  wq: { short: "WQ", area: "queens" },
-  sb: { short: "SB", area: "brownstone-brooklyn" },
-  uptown: { short: "UP", area: "uptown-manhattan" },
-  downtown: { short: "DT", area: "downtown-manhattan" },
-};
 
 const INVALID = "Enter a five-digit zip code, like 11222.";
 
