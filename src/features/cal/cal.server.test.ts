@@ -1464,6 +1464,19 @@ describe("members on the event page, and waitlists (0021)", () => {
     await expect(setMemberWaitlist(as(BEA), { eventId: "full", on: true })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
+  it("a full event paid at the door (SYE-69) takes a guest's and a member's waitlist place; ticketed without it, neither", async () => {
+    setAccess(db, "full", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true });
+    expect(await (await waitlistRequest(db, post({ name: "Rosa", email: "rosa@x.test" }), "full")).json()).toEqual({ waitlisted: true });
+    await setMemberWaitlist(as(BEA), { eventId: "full", on: true });
+    expect(waiting().map((w) => (w as { email: string }).email)).toEqual(["rosa@x.test", `${BEA}@x.test`]);
+    db.prepare("delete from event_waitlist").run();
+    setAccess(db, "full", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30" });
+    expect(await (await waitlistRequest(db, post({ name: "Rosa", email: "rosa@x.test" }), "full")).json()).toMatchObject({ code: "NOT_FOR_GUESTS" });
+    await expect(setMemberWaitlist(as(BEA), { eventId: "full", on: true })).rejects.toMatchObject({ code: "TICKETS_SOON" });
+    expect(waiting()).toEqual([]);
+    setAccess(db, "full", null);
+  });
+
   it("a guest joins with name and email only; a second join can't rename someone's place", async () => {
     const first = await waitlistRequest(db, post({ name: "Rosa", email: "Rosa@X.test", status: "GOING", note: "hi" }), "full");
     expect(await first.json()).toEqual({ waitlisted: true });
@@ -1816,6 +1829,51 @@ describe("who an event is for (SYE-54)", () => {
     await setMemberRsvp(as(BEA), { eventId: "nb", status: "GOING" });
     await setMemberRsvp(as(BEA), { eventId: "panel", status: "NOT_GOING" });
     expect(calls.filter((c) => c.method !== "GET").map((c) => [c.url.pathname.split("/")[3], (c.body as { status?: string })?.status])).toEqual([["nb", "GOING"], ["panel", "NOT_GOING"]]);
+  });
+
+  it("paid at the door (SYE-69): ticketed, but members and guests answer, and the cards offer a seat", async () => {
+    // The admin's check keeps it only on a ticketed event, as a plain flag.
+    const base = { title: "Christmas", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "public", showAttendees: true };
+    expect(checkEvent({ ...base, access: { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true } }))
+      .toMatchObject({ ok: true, value: { access: { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true } } });
+    expect((checkEvent({ ...base, access: { kind: "guests", atDoor: true } }) as { value: { access: object } }).value.access).not.toHaveProperty("atDoor");
+    expect(() => db.prepare("insert into event_settings (event_uid, access, pay_at_door) values ('x-door', 'guests', 1)").run()).toThrow(/CHECK/);
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true });
+    expect((await getPublicEvent(as(null), "panel")).access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true });
+    // A guest's RSVP reaches Cal (no NOT_FOR_GUESTS), and so does a member's (no TICKETS_SOON).
+    const MAE = "00000000-0000-4000-8000-0000000005d9";
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Mae', ?, 1, ?, ?)`).run(MAE, `${MAE}@x.test`, now, now);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(MAE);
+    answer = (c) => (c.url.pathname.endsWith("/rsvps") ? ok([]) : c.method !== "GET" ? ok({ uid: "r1", status: "GOING", plusOnes: 0 }) : eventsApi([event("panel")])(c));
+    expect((await rsvpRequest(post("panel", "rsvp", { name: "Guest", email: "door@x.test", status: "GOING" }), "panel", db)).status).toBe(200);
+    await setMemberRsvp(as(MAE), { eventId: "panel", status: "GOING" });
+    expect(calls.filter((c) => c.method !== "GET").map((c) => c.url.pathname.split("/")[3])).toEqual(["panel", "panel"]);
+    const card = (await memberGatherings(as(MAE))).find((g) => g.id === "panel")!;
+    expect(card).not.toHaveProperty("ticketed");
+    // The card names what it costs, so a seat is never taken without knowing.
+    expect(card.atDoor).toEqual({ memberPrice: "$15" });
+    // Unticked, it is ticketed as before: closed to answers.
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30" });
+    expect((await (await rsvpRequest(post("panel", "rsvp", { name: "Guest", email: "door2@x.test", status: "GOING" }), "panel", db)).json())).toMatchObject({ code: "NOT_FOR_GUESTS" });
+    await expect(setMemberRsvp(as(MAE), { eventId: "panel", status: "GOING" })).rejects.toMatchObject({ code: "TICKETS_SOON" });
+    expect(db.prepare("select pay_at_door from event_settings where event_uid = 'panel'").get()).toEqual({ pay_at_door: 0 });
+  });
+
+  it("an admin's save stores paid at the door, a save that leaves access out keeps it, and a save without it clears it", async () => {
+    const at = { startTime: future(2), endTime: future(3) };
+    answer = (c) => ok(event(/community-events\/([\w-]+)/.exec(c.url.pathname)?.[1] ?? "door", { ...at, hidden: false }));
+    const body = (over: object = {}) => ({ title: "Christmas", ...at, timeZone: "America/New_York", visibility: "public", showAttendees: true, ...over });
+    const door = () => db.prepare("select pay_at_door from event_settings where event_uid = 'door'").get();
+    const saved = await saveAdminEvent(as(ADMIN), { event: body({ access: { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true } }) });
+    expect(saved.access).toEqual({ kind: "ticketed", memberPrice: "$15", guestPrice: "$30", atDoor: true });
+    expect(door()).toEqual({ pay_at_door: 1 });
+    await saveAdminEvent(as(ADMIN), { uid: "door", version: 0, event: { title: "Christmas, again" } });
+    expect(door()).toEqual({ pay_at_door: 1 });
+    await saveAdminEvent(as(ADMIN), { uid: "door", version: 1, event: { access: { kind: "ticketed", memberPrice: "$15", guestPrice: "$30" } } });
+    expect(door()).toEqual({ pay_at_door: 0 });
+    await saveAdminEvent(as(ADMIN), { uid: "door", version: 2, event: { access: { kind: "guests", atDoor: true } } });
+    expect(door()).toEqual({ pay_at_door: 0 });
   });
 
   it("an admin's save stores it, a save that leaves it out keeps it, and null clears it", async () => {

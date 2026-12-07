@@ -11,7 +11,7 @@ import { businessParam, isEnded, isFull, placeText, publicLocation, spotsLeft } 
 import { calEventQuery, isEventNotFound } from "@/features/cal/queries";
 import { RsvpPanel } from "@/features/cal/rsvp";
 import { formatRange } from "@/features/cal/time";
-import type { CalEventDetail } from "@/features/cal/types";
+import { ticketsSoon, type CalEventDetail } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
 import type { viewerFn } from "@/features/auth/fns";
 import { gatheringsLd } from "@/features/events/structured-data";
@@ -157,7 +157,7 @@ function EarlyRsvp({ event, visitor }: { event: CalEventDetail; visitor: boolean
   };
   return (
     <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 lg:hidden">
-      <button type="button" className="twc-btn" onClick={go}>{event.access?.kind === "ticketed" ? "See prices" : visitor && event.access?.kind === "members" ? "Join to attend" : isFull(event) ? "Join the waitlist" : visitor && event.access?.kind === "guests" ? "Come as a guest" : "RSVP"}</button>
+      <button type="button" className="twc-btn" onClick={go}>{ticketsSoon(event.access) ? "See prices" : visitor && event.access?.kind === "members" ? "Join to attend" : isFull(event) ? "Join the waitlist" : visitor && event.access?.kind === "guests" ? "Come as a guest" : "RSVP"}</button>
       {left !== null && <span className="text-sm">{left === 1 ? "1 spot left" : `${left} spots left`}</span>}
     </div>
   );

@@ -10,6 +10,8 @@ import { bad, isObject, oneOf, str } from "@/server/validate";
 import { COHORTS, COHORT_SEATS, REGISTERED_BY, type Cohort } from "@/features/billing/plans";
 import { enqueueJob } from "@/features/billing/jobs.server";
 import { LIVE } from "@/features/billing/sync.server";
+import { subscriptionPrice } from "@/features/billing/price.server";
+import type { SubscriptionPrice } from "@/features/billing/price";
 import { noSuch } from "./admin.server";
 
 export type TierSource = "admin" | "payment";
@@ -22,6 +24,8 @@ export type BillingStanding = {
   syncPending: boolean;
   /** When her account was made, and her first application sent, when either was before REGISTERED_BY. */
   registeredBy2026: { account: string | null; application: string | null };
+  /** Her live (else newest) subscription's plan, status and the price it was made at, as stored from Stripe (SYE-77). */
+  subscription: SubscriptionPrice | null;
 };
 /** One row of the registered-by-2026 list: an approved member who registered before the cutoff. */
 export type Registered2026 = { id: string; name: string; email: string | null; business: string; cohort: Cohort | null } & BillingStanding["registeredBy2026"];
@@ -47,17 +51,18 @@ const ROWS = `select p.id, p.full_name, p.business, p.status, p.tier, p.tier_sou
       and not exists (select 1 from "user" o where o.id <> u.id and lower(o.email) = lower(u.email))))) as applied_at
   from profiles p left join "user" u on u.id = p.id`;
 
-const standing = (r: Row): BillingStanding => ({
+const standing = (db: Ctx["db"], r: Row): BillingStanding => ({
   tierSource: r.tier_source, cohort: r.founding_cohort, nonprofitVerifiedAt: r.nonprofit_verified_at,
   confirmed: r.verified === 1, syncPending: r.sync_pending === 1,
   registeredBy2026: { account: r.account_at, application: r.applied_at },
+  subscription: subscriptionPrice(db, r.id),
 });
 
 /** Every member's standing, by id, for the People card. */
 export function adminStandings({ db, actor }: Ctx): Record<string, BillingStanding> {
   requireAdmin(db, actor);
   const rows = db.prepare(ROWS).all({ cutoff: CUTOFF }) as Row[];
-  return Object.fromEntries(rows.map((r) => [r.id, standing(r)]));
+  return Object.fromEntries(rows.map((r) => [r.id, standing(db, r)]));
 }
 
 /**
@@ -95,10 +100,10 @@ export function setNonprofitVerified({ db, actor }: Ctx, input: unknown, now = D
   if (typeof verified !== "boolean") throw bad("verification");
   return tx(db, () => {
     const old = toChange(db, id);
-    if (!!old.nonprofit_verified_at === verified) return standing(old);
+    if (!!old.nonprofit_verified_at === verified) return standing(db, old);
     db.prepare("update profiles set nonprofit_verified_at = ? where id = ?").run(verified ? new Date(now).toISOString() : null, id);
     logAudit(db, { actor: me.id, kind: verified ? "member.nonprofit-verified" : "member.nonprofit-unverified", subject: { type: "member", id } });
-    return standing(one(db, id));
+    return standing(db, one(db, id));
   });
 }
 
@@ -113,7 +118,7 @@ export function setFoundingCohort({ db, actor }: Ctx, input: unknown): BillingSt
   const cohort = raw === null ? null : oneOf(raw, COHORTS, "cohort");
   return tx(db, () => {
     const old = toChange(db, id);
-    if (old.founding_cohort === cohort) return standing(old);
+    if (old.founding_cohort === cohort) return standing(db, old);
     if (cohort === "registered_2026" && !old.account_at && !old.applied_at) {
       throw new AccessError("She has no account or application from before 1 January 2027.", 409, "NOT_REGISTERED_2026");
     }
@@ -123,7 +128,7 @@ export function setFoundingCohort({ db, actor }: Ctx, input: unknown): BillingSt
     }
     db.prepare("update profiles set founding_cohort = ? where id = ?").run(cohort, id);
     logAudit(db, { actor: me.id, kind: "member.cohort", subject: { type: "member", id }, detail: { from: old.founding_cohort, to: cohort } });
-    return standing(one(db, id));
+    return standing(db, one(db, id));
   });
 }
 
@@ -138,7 +143,7 @@ export function setTierSource({ db, actor }: Ctx, input: unknown): BillingStandi
   const source = oneOf((input as Record<string, unknown>).source, ["admin", "payment"] as const, "tier source");
   return tx(db, () => {
     const old = toChange(db, id);
-    if (old.tier_source === source) return standing(old);
+    if (old.tier_source === source) return standing(db, old);
     db.prepare("update profiles set tier_source = ? where id = ?").run(source, id);
     const live = source === "payment"
       ? db.prepare(`select stripe_subscription_id as sub from subscriptions where user_id = ? and status in (${LIVE.map(() => "?").join(", ")}) order by id desc limit 1`)
@@ -151,6 +156,6 @@ export function setTierSource({ db, actor }: Ctx, input: unknown): BillingStandi
       detail: { from: old.tier_source, to: source, ...(toGuest && { from_tier: old.tier, tier: "guest" }), ...(live?.sub && { sync: true }) },
     });
     if (live?.sub) enqueueJob(db, { kind: "sync_subscription", userId: id, payload: { subscription: live.sub }, key: `sync:handback:${audit}` });
-    return standing(one(db, id));
+    return standing(db, one(db, id));
   });
 }

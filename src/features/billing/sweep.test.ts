@@ -7,7 +7,7 @@ import { openDb, type DB } from "@/server/db";
 import { erasePerson } from "@/server/erase-person";
 import { outboxCaps, runOutbox } from "@/server/outbox";
 import type { StripeSubscription } from "@/server/stripe.server";
-import { FOUNDING_TRIAL_END, PAID_FROM } from "./plans";
+import { FOUNDING_TRIAL_END, PAID_FROM, PLANS, type PlanKey } from "./plans";
 import { BILLING_EVENTS_DAYS, billingSweep, purgeBillingEvents, retireRenewal, sendRenewalReminders } from "./sweep.server";
 import { applySubscription } from "./sync.server";
 import { stripeWebhook } from "./webhook.server";
@@ -27,14 +27,14 @@ const run = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql
 const mail = () => all("select recipient, subject, body, topic from outbox where topic like 'renewal:%' order by id") as { recipient: string; subject: string; body: string; topic: string }[];
 
 let n = 0;
-function subscription(plan: string, status: string, { periodEnd = null, trialEnd = null, cancelAt = null, user }: { periodEnd?: number | null; trialEnd?: number | null; cancelAt?: number | null; user?: string | null } = {}) {
+function subscription(plan: PlanKey, status: string, { periodEnd = null, trialEnd = null, cancelAt = null, user, cents = PLANS[plan].cents }: { periodEnd?: number | null; trialEnd?: number | null; cancelAt?: number | null; user?: string | null; cents?: number | null } = {}) {
   n++;
   if (user === undefined) {
     user = `00000000-0000-4000-8000-${String(100 + n).padStart(12, "0")}`;
     run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, user, `m${n}@x.test`, AT, AT);
   }
-  return one<{ id: number }>(`insert into subscriptions (user_id, stripe_subscription_id, stripe_customer_id, plan, status, current_period_end, trial_end, cancel_at, created_at, updated_at)
-    values (?, ?, ?, ?, ?, ?, ?, ?, 0, 0) returning id`, user, `sub_${n}`, `cus_${n}`, plan, status, periodEnd, trialEnd, cancelAt).id;
+  return one<{ id: number }>(`insert into subscriptions (user_id, stripe_subscription_id, stripe_customer_id, plan, status, current_period_end, trial_end, cancel_at, price_cents, currency, created_at, updated_at)
+    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0) returning id`, user, `sub_${n}`, `cus_${n}`, plan, status, periodEnd, trialEnd, cancelAt, cents, cents === null ? null : "usd").id;
 }
 
 beforeEach(() => {
@@ -78,6 +78,17 @@ describe("renewal reminders", () => {
   it("sends a renewal later in the day 14 days out today, so a daily sweep never gives less than 14 days' notice", () => {
     subscription("member_yearly", "active", { periodEnd: NOW + 14 * DAY + 20 * 3_600_000 });
     expect(sendRenewalReminders(db, NOW, ON)).toBe(1);
+  });
+
+  it("quotes the price her subscription was made at, never today's PLANS, and no amount when none is stored (SYE-77)", () => {
+    subscription("member_yearly", "active", { periodEnd: NOW + 10 * DAY, cents: 20_000 });
+    subscription("business_yearly", "active", { periodEnd: NOW + 10 * DAY, cents: null });
+    expect(sendRenewalReminders(db, NOW, ON)).toBe(2);
+    const [old, unknown] = mail();
+    expect(old.body).toContain("Member membership renews on June 11, 2027: $200 is charged");
+    expect(old.body).not.toContain("$250");
+    expect(unknown.body).toContain("renews on June 11, 2027: your yearly price is charged");
+    expect(unknown.body).not.toMatch(/\$\d/);
   });
 
   it("sends the next year's reminder for the next period end", () => {
