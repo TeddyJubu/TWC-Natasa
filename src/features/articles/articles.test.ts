@@ -88,10 +88,10 @@ describe("publishing", () => {
   it("a member publishes one a month, counted once even if she takes it down and puts it up again", () => {
     const a = write(BEA);
     publishArticle(as(BEA), { id: a.id });
-    expect(allowance(db, BEA)).toEqual({ month: monthOf(), used: 1, limit: 1 });
+    expect(allowance(db, as(BEA).actor!)).toEqual({ month: monthOf(), used: 1, limit: 1 });
     unpublishArticle(as(BEA), { id: a.id });
     publishArticle(as(BEA), { id: a.id });
-    expect(allowance(db, BEA).used).toBe(1);
+    expect(allowance(db, as(BEA).actor!).used).toBe(1);
     const b = write(BEA, "Second");
     expect(() => publishArticle(as(BEA), { id: b.id })).toThrow(expect.objectContaining({ code: "ARTICLE_LIMIT", status: 409 }));
   });
@@ -107,7 +107,11 @@ describe("publishing", () => {
     for (const t of ["1", "2", "3"]) publishArticle(as(BIZ), { id: write(BIZ, t).id });
     expect(() => publishArticle(as(BIZ), { id: write(BIZ, "4").id })).toThrow(/3 of your 3/);
     run("update profiles set tier = 'guest' where id = ?", CARA);
-    expect(() => publishArticle(as(CARA), { id: write(CARA).id })).toThrow(/doesn’t include/);
+    // Nonprofit carries Business's allowance (plans.ts benefitsOf).
+    run("update profiles set tier = 'nonprofit' where id = ?", BIZ);
+    expect(allowance(db, as(BIZ).actor!).limit).toBe(3);
+    run("update profiles set tier = 'business' where id = ?", BIZ);
+    expect(() => publishArticle(as(CARA), { id: write(CARA).id })).toThrow(expect.objectContaining({ code: "TIER_LOCKED", status: 403 }));
     expect(() => liftArticleLimit(as(BEA), { memberId: CARA })).toThrow(/admins only/i);
     expect(liftArticleLimit(as(ADMIN), { memberId: CARA })).toMatchObject({ limit: null });
     publishArticle(as(CARA), { id: myArticles(as(CARA)).articles[0].id });

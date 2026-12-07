@@ -225,3 +225,36 @@ export const adminNewsletterSubscribersFn = createServerFn().handler(async () =>
   const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
   return serve(m.adminNewsletterSubscribers);
 });
+
+/** Every member's billing standing (B7, SYE-63): who sets her tier, her cohort, her nonprofit verification. */
+export const adminStandingsFn = createServerFn().handler(async () => {
+  const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./standing.server")]);
+  return serve(m.adminStandings);
+});
+
+/** Approved members who registered before 1 January 2027: the list the registered_2026 cohort is chosen from. */
+export const adminRegistered2026Fn = createServerFn().handler(async () => {
+  const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./standing.server")]);
+  return serve(m.adminRegistered2026);
+});
+
+export const setNonprofitVerifiedFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; verified: boolean }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./standing.server")]);
+    return serve((c) => m.setNonprofitVerified(c, data));
+  });
+
+export const setFoundingCohortFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; cohort: string | null }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./standing.server")]);
+    return serve((c) => m.setFoundingCohort(c, data));
+  });
+
+export const setTierSourceFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; source: "admin" | "payment" }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./standing.server")]);
+    return serve((c) => m.setTierSource(c, data));
+  });

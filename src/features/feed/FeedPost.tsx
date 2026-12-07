@@ -8,6 +8,7 @@ import { fieldClass, ring } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { errorMessage } from "@/features/account/helpers";
 import { KINDS, MAX_REPLY } from "./kinds";
+import { ProfileLinks } from "./profile-links";
 import { lovedLine, postedAgo, postedAt } from "./format";
 import { useDeletePost, useDeleteReply, useLove, useReply } from "./mutations";
 import type { FeedAuthor, FeedPost as Post, FeedReply } from "./queries";
@@ -24,16 +25,18 @@ export function MiniStamp({ name, image, size }: { name: string; image?: string;
   );
 }
 
-/** Her name, linked to her member page when she has one. */
+/** Her name, linked to her member page when she has one and the reader may open it. */
 function Name({ author }: { author: FeedAuthor }) {
-  return author.slug
+  const links = React.useContext(ProfileLinks);
+  return author.slug && links
     ? <Link to="/members/$slug" params={{ slug: author.slug }} className={cn("air-entry-name", ring)}>{author.name}</Link>
     : <span className="air-entry-name">{author.name}</span>;
 }
 
 const When = ({ iso }: { iso: string }) => <time dateTime={iso} title={postedAt(iso)}>{postedAgo(iso)}</time>;
 
-export function FeedPost({ post }: { post: Post }) {
+/** `canReply`: false on a tier without feed posts (Tiers §2), which reads the thread but adds nothing to it. */
+export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boolean }) {
   // A new article (SYE-61) reads as one, whatever kind its post is stored as.
   const kind = post.article ? { ...KINDS[post.kind], label: "Article" } : KINDS[post.kind];
   const love = useLove(post.id);
@@ -98,12 +101,14 @@ export function FeedPost({ post }: { post: Post }) {
           <Icon name="heart" />Like · {loves}
           {pop > 0 && <span aria-hidden key={pop} className="air-like-dots">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} />)}</span>}
         </button>
-        <button type="button" onClick={startReply} aria-label={`Comment (${post.replies.length})`} className={cn("air-act", ring)}>
-          Comment{post.replies.length > 0 && ` · ${post.replies.length}`}
-        </button>
+        {canReply && (
+          <button type="button" onClick={startReply} aria-label={`Comment (${post.replies.length})`} className={cn("air-act", ring)}>
+            Comment{post.replies.length > 0 && ` · ${post.replies.length}`}
+          </button>
+        )}
         {love.isError && <p role="alert" className="air-entry-err ml-auto">{errorMessage(love.error)}</p>}
       </footer>
-      {(post.replies.length > 0 || replying) && <Thread post={post} replying={replying} field={replyField} />}
+      {(post.replies.length > 0 || (replying && canReply)) && <Thread post={post} replying={replying && canReply} field={replyField} />}
     </article>
   );
 }

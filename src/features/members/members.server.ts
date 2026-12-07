@@ -4,7 +4,8 @@ import type { MemberProfile } from "@/index";
 import type { Ctx } from "@/server/context.server";
 import { tx } from "@/server/db";
 import { storeUploadedCover } from "@/server/covers";
-import { AccessError, isAdmin, isMember, requireAdmin, requireSession } from "@/server/guard";
+import { AccessError, requireAdmin, requireSession } from "@/server/guard";
+import { readsDirectory } from "@/server/entitlements";
 import { checkImage, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { bad, isObject, str } from "@/server/validate";
 import { checkSize, fileBytes, readForm, respond } from "@/server/request";
@@ -50,10 +51,10 @@ function withLookingFor(c: Ctx, rows: ProfileRow[]): ProfileRow[] {
   return rows.map((r) => (readable.has(r.id) ? r : { ...r, looking_for: "" }));
 }
 
-/** Approved, listed members, for approved members and admins only (public_directory()); others get an empty list. */
+/** Approved, listed members, for approved members not on the guest tier and admins only (public_directory(); Tiers §2); others get an empty list. */
 export function directory({ db, actor }: Ctx): MemberProfile[] {
   const me = requireSession(actor);
-  if (!isMember(db, me.id) && !isAdmin(db, me)) return [];
+  if (!readsDirectory(db, me)) return [];
   const rows = db.prepare(`select * from profiles where ${LISTED} order by catalogue_number`).all() as ProfileRow[];
   return withLookingFor({ db, actor }, rows).map((row) => card(row, true));
 }
@@ -68,7 +69,7 @@ const NEIGHBORS = 4;
  * neighbors from her neighborhood, under the same rule. Cards carry no uuid id, only the catalogue number.
  */
 export function memberPage({ db, actor }: Ctx, catalogueNumber: number): MemberPage | null {
-  if (!actor || (!isMember(db, actor.id) && !isAdmin(db, actor))) return null;
+  if (!actor || !readsDirectory(db, actor)) return null;
   const row = db.prepare(`select * from profiles where ${LISTED} and catalogue_number = ?`).get(catalogueNumber) as ProfileRow | undefined;
   if (!row) return null;
   const show = (r: ProfileRow) => ({ ...card(r, true), id: `catalogue-${r.catalogue_number}` });
@@ -106,7 +107,7 @@ const INTROS = 4;
  */
 export function intros({ db, actor }: Ctx, neighborhood: string | null): MemberProfile[] {
   const me = requireSession(actor);
-  if (!isMember(db, me.id) && !isAdmin(db, me)) return [];
+  if (!readsDirectory(db, me)) return [];
   const rows = db.prepare(
     `select * from profiles where id <> ? and ${LISTED}
      order by (case when ? is not null and neighborhood = ? then 0 else 1 end), catalogue_number limit ${INTROS}`,

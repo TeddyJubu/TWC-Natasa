@@ -17,7 +17,9 @@ import { queueApprovalEmail, type ApprovalEmailResult } from "./approval-email.s
 import { retireContradicted } from "./mail-topics";
 import { prefillProfileFromApplication } from "@/features/members/prefill-from-application";
 import { accountFor, claimForAccount } from "@/features/members/claim";
-import { planName } from "@/features/membership/plans";
+import { isAppliedPlan, planName } from "@/features/membership/plans";
+import { savedCards } from "@/features/billing/setup.server";
+import { paymentsEnabled } from "@/server/stripe.server";
 
 
 export type AdminApplication = {
@@ -27,6 +29,8 @@ export type AdminApplication = {
   closed_as: "duplicate" | null; closed_at: string | null; closed_by: string | null;
   /** CRM-072/073: set on a pending application that isn't closed (see duplicatesOf). */
   duplicate: Duplicate | null;
+  /** Membership payments (slice B3): a paid plan's card, saved at step 5 or not; null while payments are off or for no plan. */
+  card: "saved" | "none" | null;
 };
 /**
  * `email`: her account's address, the one she signs in with (audit A-27); `applicationEmail`: her newest linked
@@ -62,12 +66,15 @@ function flagDuplicates<A extends Parameters<typeof duplicatesOf>[0][number]>(db
 
 export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   requireAdmin(db, actor);
-  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate"> & { answers: string; idempotency_key?: string | null })[];
+  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate" | "card"> & { answers: string; idempotency_key?: string | null })[];
   const duplicates = flagDuplicates(db, rows);
+  const saved = paymentsEnabled() ? savedCards(db) : null;
   // The applicant's idempotency key (0033) is hers to replay a send with; it never leaves the server.
-  return sortApplications(rows.map(({ idempotency_key: _key, ...row }) => ({
-    ...row, answers: JSON.parse(row.answers) as { [key: string]: Json }, duplicate: duplicates.get(row.id) ?? null,
-  })));
+  return sortApplications(rows.map(({ idempotency_key: _key, ...row }) => {
+    const answers = JSON.parse(row.answers) as { [key: string]: Json };
+    const card = saved && isAppliedPlan(answers.plan) ? (saved.has(row.id) ? "saved" : "none") : null;
+    return { ...row, answers, duplicate: duplicates.get(row.id) ?? null, card };
+  }));
 }
 
 /** Every profile, with her account's email (and her linked application's when it differs) and her summary. Sorted by name. */

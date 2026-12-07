@@ -12,6 +12,7 @@ import { mediaFile, serveMedia, writeMedia } from "./media";
 import { directory, intros, memberPage, ownProfile, removeLogo, saveProfile, uploadImage } from "@/features/members/members.server";
 import { NAME_MAX } from "@/features/members/profile-name";
 import { viewer } from "@/features/auth/viewer.server";
+import { createPost, feed, reply } from "@/features/feed/feed.server";
 import { bookHeadshot } from "@/features/events/events.server";
 import {
   addAdminRsvp, adminBookings, adminBusinesses, adminEvent, adminEvents, adminEventTypes, adminRsvps, adminWaitlist, cancelAdminEvent, clearCalCache,
@@ -37,7 +38,9 @@ import { adminFormsState, publicFormState, setMembershipFormOpen } from "@/featu
 import { calendarFeedResponse, calendarFeedState, mintCalendarFeed, turnOffCalendarFeed } from "@/features/calendar-feed/calendar-feed.server";
 import { adminFormCopy, publicFormCopy, saveFormCopy } from "@/features/form-copy/copy.server";
 import { TINY } from "@/test/images";
-import { introduce } from "@/features/introductions/introductions.server";
+import { introduce, introductionChoices } from "@/features/introductions/introductions.server";
+import { myEntitlements } from "@/features/membership/membership.server";
+import { marketTab, ownMarket, removeMarketItem, saveMarketItem } from "@/features/market/market.server";
 import { lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, tabVisibleTo } from "@/features/lexicon/lexicon.server";
 import {
   liftArticleLimit, memberArticles, myArticles, publishArticle, readArticle, removeArticle, saveArticle, unpublishArticle,
@@ -932,7 +935,8 @@ describe("guestbook", () => {
     run("update profiles set tier = 'member' where id = ?", O);
     run("update profiles set tier = 'guest' where id = ?", X);
     expect(() => writeGuestbookNote(as(X), { slug: slugOf(O), body: "Hello" })).toThrow(/paid membership/);
-    expect(guestbook(as(X), slugOf(O))!.canWrite).toBe(false);
+    // Nor does she read another member's Guestbook: the guest tier reads no other member (Tiers §2, SYE-67).
+    expect(guestbook(as(X), slugOf(O))).toBeNull();
     run("update profiles set tier = 'member' where id = ?", X);
   });
   it("nobody writes on her own page, and a note is plain text of at most 280 characters", () => {
@@ -1013,13 +1017,164 @@ describe("introductions", () => {
   });
 });
 
+// My market (SYE-65): approved members and admins keep and read listings, only of listed members; only an admin takes one down.
+describe("market", () => {
+  const [S, R] = [id("9e71"), id("9e72")];
+  beforeAll(() => {
+    for (const [who, mail] of [[S, "market-s@x.test"], [R, "market-r@x.test"]] as const) {
+      addUser(who, mail);
+      run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Mar' where id = ?", who);
+    }
+  });
+  it("refuses anon and a pending member: no listing kept, none read", () => {
+    for (const who of [anon(), as(C)]) {
+      throwsAccess(() => saveMarketItem(who, { kind: "give", title: "Lamp" }));
+      throwsAccess(() => ownMarket(who));
+    }
+    saveMarketItem(as(S), { kind: "give", title: "Lamp" });
+    for (const who of [anon(), as(C)]) expect(marketTab(who, `m-${cat(S)}`)).toBeNull();
+    expect(marketTab(as(R), `m-${cat(S)}`)!.items.map((i) => i.title)).toEqual(["Lamp"]);
+  });
+  it("lets only an admin take a listing down", () => {
+    const item = ownMarket(as(S)).items[0]!;
+    for (const who of [anon(), as(C), as(R)]) throwsAccess(() => removeMarketItem(who, { id: item.id, confirm: true }));
+    expect(removeMarketItem(as(A), { id: item.id, confirm: true })).toEqual({ removed: true });
+  });
+});
+
+// Tier gating (SYE-66): what an account may do comes only from her stored tier and status (src/server/entitlements.ts,
+// the table in src/features/membership/plans.ts). Pending, declined and signed-out accounts get nothing gated; the guest
+// tier gets none of the Member extras; Nonprofit gets Business's; an admin is not limited.
+describe("entitlements by tier", () => {
+  const [Gu, Me, Bu, Np, Pe, De] = [id("3a1"), id("3a2"), id("3a3"), id("3a4"), id("3a5"), id("3a6")];
+  const extra = [id("3b1"), id("3b2"), id("3b3"), id("3b4"), id("3b5"), id("3b6"), id("3b7")];
+  const slugOf = (who: string) => `m-${cat(who)}`;
+  beforeAll(() => {
+    for (const [who, tier] of [[Gu, "guest"], [Me, "member"], [Bu, "business"], [Np, "nonprofit"]] as const) {
+      addUser(who, `tier-${tier}@x.test`);
+      run("update profiles set status = 'approved', directory_visible = 1, full_name = ?, tier = ? where id = ?", `Tier ${tier}`, tier, who);
+    }
+    addUser(Pe, "tier-pending@x.test");
+    addUser(De, "tier-declined@x.test");
+    run("update profiles set status = 'declined' where id = ?", De);
+    extra.forEach((who, i) => {
+      addUser(who, `tier-extra-${i}@x.test`);
+      run("update profiles set status = 'approved', directory_visible = 1, full_name = ? where id = ?", `Extra ${i}`, who);
+    });
+  });
+  it("the read model: signed out refused; pending and declined get nothing, worded as waiting for approval", () => {
+    expect(() => myEntitlements(anon())).toThrow(/sign in/i);
+    for (const who of [Pe, De]) {
+      const e = myEntitlements(as(who));
+      expect(e.standing).toBe("none");
+      expect(Object.values(e.features).every((f) => !f.allowed)).toBe(true);
+      expect(e.features.guestbook.locked).toBe("Guestbook unlocks once you’re welcomed in.");
+      expect(Object.values(e.limits).every((n) => n === 0)).toBe(true);
+    }
+  });
+  it("the read model: guest, member, business and nonprofit get their tier's row; an admin is not limited", () => {
+    const g = myEntitlements(as(Gu));
+    expect([g.standing, g.tier, g.benefits]).toEqual(["member", "guest", "guest"]);
+    expect(Object.values(g.features).some((f) => f.allowed)).toBe(false);
+    expect(g.features.guestbook.locked).toBe("Guestbook comes with Member. Become a Member.");
+    expect(g.limits).toEqual({ introductionsPerDay: 0, articlesPerMonth: 0, featuredArticlesPerQuarter: 0, freeWorkshopTicketsPerYear: 0, headshotRefreshesPerYear: 0 });
+    const m = myEntitlements(as(Me));
+    for (const f of ["guestbook", "meToo", "introductions", "share", "weeklyAnswer", "articles", "marketSell", "directory"] as const) expect(m.features[f].allowed).toBe(true);
+    for (const f of ["citywideDirectory", "marketOffers", "leadForm", "profileStats", "goldRibbon", "featuredArticles"] as const) expect(m.features[f].allowed).toBe(false);
+    expect(m.features.citywideDirectory.locked).toBe("See all constellations comes with Business. Upgrade to Business.");
+    expect([m.limits.introductionsPerDay, m.limits.articlesPerMonth]).toEqual([5, 1]);
+    for (const who of [Bu, Np]) {
+      const b = myEntitlements(as(who));
+      expect(b.benefits).toBe("business");
+      expect(Object.values(b.features).every((f) => f.allowed)).toBe(true);
+      expect(b.limits).toEqual({ introductionsPerDay: 5, articlesPerMonth: 3, featuredArticlesPerQuarter: 1, freeWorkshopTicketsPerYear: 4, headshotRefreshesPerYear: 1 });
+    }
+    const a = myEntitlements(as(A));
+    expect(a.standing).toBe("admin");
+    expect(Object.values(a.features).every((f) => f.allowed)).toBe(true);
+    expect(Object.values(a.limits).every((n) => n === null)).toBe(true);
+  });
+  it("introduce me: the guest tier is refused before anything is stored; an admin has no daily allowance", () => {
+    const before = get<{ n: number }>("select count(*) as n from referrals").n;
+    expect(() => introduce(as(Gu), { a: cat(extra[0]), b: cat(extra[1]) })).toThrow(/comes with Member/);
+    expect(() => introductionChoices(as(Gu), { a: cat(extra[0]) })).toThrow(/comes with Member/);
+    expect(get<{ n: number }>("select count(*) as n from referrals").n).toBe(before);
+    for (const b of extra.slice(1)) introduce(as(A), { a: cat(extra[0]), b: cat(b) });
+    expect(get<{ n: number }>("select count(*) as n from referrals where introducer_id = ?", A).n).toBe(6);
+  });
+  // SYE-67, the Captain's ruling: Tiers §2 "Directory and chat rooms: No" and "News feed posts: No" for the guest tier.
+  it("the guest tier reads no other member (directory, cards, profiles and their tabs) and keeps her own page", () => {
+    saveLexicon(as(Me), { answers: { book: { kind: "title", title: "Guest-check book" } } });
+    setGuestbookVisibility(as(Me), { visibility: "members" });
+    expect(directory(as(Gu))).toEqual([]);
+    expect(lexiconDirectory(as(Gu))).toEqual([]);
+    expect(intros(as(Gu), null)).toEqual([]);
+    expect(memberPage(as(Gu), cat(Me))).toBeNull();
+    expect(lexiconProfile(as(Gu), slugOf(Me))).toBeNull();
+    expect(tabVisibleTo(db, as(Gu).actor, Me, "favorites")).toBe(false);
+    expect(guestbook(as(Gu), slugOf(Me))).toBeNull();
+    run("insert into weekly_questions (week, question) values ('2026-11-30', 'Guest-check question?') on conflict do nothing");
+    run("insert into weekly_answers (week, user_id, answer) values ('2026-11-30', ?, 'Member answer')", Me);
+    expect(profileWeekly(as(Bu), slugOf(Me)).map((a) => a.answer)).toContain("Member answer");
+    expect(profileWeekly(as(Gu), slugOf(Me))).toEqual([]);
+    saveMarketItem(as(Me), { kind: "give", title: "Guest-check lamp" });
+    expect(marketTab(as(Bu), slugOf(Me))!.items.map((i) => i.title)).toContain("Guest-check lamp");
+    expect(marketTab(as(Gu), slugOf(Me))).toBeNull();
+    run("update profiles set neighborhood = (select name from neighborhoods order by sort_order limit 1) where id in (?, ?)", Me, Gu);
+    const ownPage = lexiconProfile(as(Gu), slugOf(Gu))!;
+    expect(ownPage.card.name).toBe("Tier guest");
+    expect(ownPage.neighbors).toEqual([]);
+    expect(lexiconProfile(as(Bu), slugOf(Gu))!.neighbors.length).toBeGreaterThan(0);
+    expect(tabVisibleTo(db, as(Gu).actor, Gu, "favorites")).toBe(true);
+    for (const who of [Me, Bu, Np, A]) {
+      expect(directory(as(who)).length).toBeGreaterThan(0);
+      expect(lexiconProfile(as(who), slugOf(Me))).not.toBeNull();
+    }
+    expect(viewer(as(Gu)).locked).toEqual({ directory: "Directory and chat rooms come with Member. Become a Member.", feedPosts: "News feed posts come with Member. Become a Member." });
+    for (const who of [Me, Bu, A, Pe]) expect(viewer(as(who)).locked).toBeUndefined();
+  });
+  it("the guest tier reads the feed but neither posts nor replies", () => {
+    const p = createPost(as(Me), { kind: "update", body: "Hello from a member", photos: [] }).id;
+    expect(feed(as(Gu), {}).posts.map((x) => x.id)).toContain(p);
+    expect(() => createPost(as(Gu), { kind: "update", body: "Guest post", photos: [] })).toThrow(/come with Member/);
+    expect(() => reply(as(Gu), { postId: p, body: "Guest reply" })).toThrow(/come with Member/);
+    throwsAccess(() => createPost(as(Pe), { kind: "update", body: "Pending post", photos: [] }));
+    expect(reply(as(Bu), { postId: p, body: "Business reply" }).map((r) => r.body)).toContain("Business reply");
+  });
+  it("Me too: the guest tier gets no sharers and no counts", () => {
+    saveLexicon(as(Me), { answers: { book: { kind: "title", title: "Tier Book" } } });
+    saveLexicon(as(Bu), { answers: { book: { kind: "title", title: "Tier Book" } } });
+    expect(meToo(as(Np), { slug: slugOf(Me), prompt: "book" }).map((c) => c.name)).toContain("Tier business");
+    expect(meToo(as(Gu), { slug: slugOf(Me), prompt: "book" })).toEqual([]);
+    const counts = (who: string) => lexiconProfile(as(who), slugOf(Me))!.tabs.flatMap((t) => t.answers).filter((x) => "meToo" in x && x.meToo);
+    expect(counts(Np).length).toBeGreaterThan(0);
+    expect(lexiconProfile(as(Gu), slugOf(Me))).toBeNull();
+  });
+  describe("this week's question", () => {
+    beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-16T15:00:00Z")); });
+    afterAll(() => vi.useRealTimers());
+    it("the guest tier reads it but may not answer; an answer she already gave she may take back", () => {
+      setWeeklyQuestion(as(A), { week: "2026-12-14", question: "Tea or coffee?" });
+      const q = weeklyQuestion(as(Gu))!;
+      expect(q.canAnswer).toBe(false);
+      expect(weeklyQuestion(as(Me))!.canAnswer).toBe(true);
+      expect(() => answerWeekly(as(Gu), { answer: "Tea", revision: q.revision })).toThrow(/comes with Member/);
+      run("insert into weekly_answers (week, user_id, answer) values ('2026-12-14', ?, 'Tea')", Gu);
+      expect(answerWeekly(as(Gu), { answer: null })!.mine).toBeNull();
+      expect(answerWeekly(as(Me), { answer: "Coffee", revision: q.revision })!.mine).toBe("Coffee");
+      removeWeeklyQuestion(as(A), { week: "2026-12-14", confirm: true });
+    });
+  });
+});
+
 /** Every server function the browser can call, by export name. */
 async function serverFunctionNames(): Promise<string[]> {
   const modules = await Promise.all([
     import("@/features/auth/fns"), import("@/features/members/fns"), import("@/features/events/fns"),
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
-    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/guestbook/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"), import("@/features/articles/fns"),
+    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/guestbook/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"),
+    import("@/features/membership/fns"), import("@/features/market/fns"), import("@/features/articles/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }

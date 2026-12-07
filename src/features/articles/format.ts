@@ -5,8 +5,6 @@
 
 export const MAX_TITLE = 160;
 export const MAX_BODY = 20_000;
-/** Articles a month by tier (Tiers spec §2, Lexicon spec §8). A nonprofit has no column in the spec: a member's allowance. */
-export const MONTHLY: Record<string, number> = { guest: 0, member: 1, nonprofit: 1, business: 3 };
 
 export type ArticleStatus = "draft" | "published";
 export type ArticleAuthor = { name: string; slug?: string };

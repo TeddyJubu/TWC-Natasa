@@ -7,7 +7,8 @@
 import { randomUUID } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
-import { AccessError, isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/server/guard";
+import { AccessError, isAdmin, isMember, requireAdmin, requireMember, type Actor, type SignedIn } from "@/server/guard";
+import { allowance as tierAllowance, requireFeature } from "@/server/entitlements";
 import { checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
@@ -15,7 +16,7 @@ import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
 import { memberSlug, catalogueFromSlug } from "@/features/members/map";
 import {
-  excerptOf, MAX_BODY, MAX_TITLE, MONTHLY, type Allowance, type ArticleRead, type ArticleStatus, type ArticleSummary, type ArticleView, type MyArticles,
+  excerptOf, MAX_BODY, MAX_TITLE, type Allowance, type ArticleRead, type ArticleStatus, type ArticleSummary, type ArticleView, type MyArticles,
 } from "./format";
 
 type Row = {
@@ -52,12 +53,18 @@ function summary(r: Row, withCover: boolean): ArticleSummary {
   };
 }
 
-/** Her allowance this month: articles first published this month, against her tier's number, or none once an admin lifted it. */
-export function allowance(db: DB, memberId: string, month = monthOf()): Allowance {
-  const used = (db.prepare("select count(*) as n from articles where author_id = ? and first_published_month = ?").get(memberId, month) as { n: number }).n;
-  if (db.prepare("select 1 from article_lifts where member_id = ? and month = ?").get(memberId, month)) return { month, used, limit: null };
-  const tier = authorOf(db, memberId)?.tier ?? "member";
-  return { month, used, limit: isAdmin(db, memberId) ? null : MONTHLY[tier] ?? MONTHLY.member };
+const lifted = (db: DB, memberId: string, month: string) => !!db.prepare("select 1 from article_lifts where member_id = ? and month = ?").get(memberId, month);
+
+/**
+ * Her allowance this month: articles first published this month, against her tier's `articlesPerMonth` (the one
+ * entitlements table, src/server/entitlements.ts), or none once an admin lifted it. `member` is the account it is
+ * for (her own session, or her account as an admin looks at it).
+ */
+export function allowance(db: DB, member: SignedIn, month = monthOf()): Allowance {
+  const used = (db.prepare("select count(*) as n from articles where author_id = ? and first_published_month = ?").get(member.id, month) as { n: number }).n;
+  if (lifted(db, member.id, month)) return { month, used, limit: null };
+  const limit = tierAllowance(db, member, "articlesPerMonth");
+  return { month, used, limit: Number.isFinite(limit) ? limit : null };
 }
 
 function own(db: DB, me: string, id: unknown): Row {
@@ -70,7 +77,7 @@ function own(db: DB, me: string, id: unknown): Row {
 export function myArticles(c: Ctx): MyArticles {
   const me = requireMember(c.db, c.actor);
   const rows = c.db.prepare("select * from articles where author_id = ? order by created_at desc").all(me.id) as Row[];
-  return { articles: rows.map((r) => ({ ...summary(r, true), body: r.body })), allowance: allowance(c.db, me.id) };
+  return { articles: rows.map((r) => ({ ...summary(r, true), body: r.body })), allowance: allowance(c.db, me) };
 }
 
 /** One article's address. Null (404) for a draft or a removed one, and for an author no longer in; a sign-in note for a reader who may not read it yet. */
@@ -121,7 +128,9 @@ export function publishArticle(c: Ctx, input: unknown): ArticleSummary {
     const row = own(c.db, me.id, isObject(input) ? input.id : undefined);
     if (row.status === "published") return summary(row, true);
     if (row.first_published_month === null) {
-      const left = allowance(c.db, me.id);
+      // Her tier must carry articles (TIER_LOCKED otherwise), unless an admin lifted her limit this month.
+      if (!lifted(c.db, me.id, monthOf())) requireFeature(c.db, me, "articles");
+      const left = allowance(c.db, me);
       if (left.limit !== null && left.used >= left.limit) {
         throw new AccessError(left.limit === 0
           ? "Articles come with membership: your tier doesn’t include them."
@@ -169,7 +178,7 @@ export function liftArticleLimit(c: Ctx, input: unknown): Allowance {
     // Logged once: lifting a month already lifted changes nothing.
     if (made.changes) logAudit(c.db, { actor: admin.id, kind: "article.limit-lifted", subject: { type: "member", id: memberId }, detail: { month } });
   });
-  return allowance(c.db, memberId, month);
+  return allowance(c.db, { id: memberId, email: "" }, month);
 }
 
 const slugify = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
