@@ -42,6 +42,9 @@ export function requireFeature(db: DB, actor: Actor, feature: Feature): SignedIn
   return me;
 }
 
+/** Placed first in search (Tiers §2 Profile, Business; Lexicon §8 Card): from the listed member's own stored tier, so Nonprofit too. */
+export const placedFirst = (tier: unknown): boolean => tierHas(tier, "firstInSearch");
+
 /** Reading other members (cards, profiles and their tabs): Tiers §2 "Directory and chat rooms", not on the guest tier. */
 export const readsDirectory = (db: DB, actor: Actor): boolean => may(db, actor, "directory");
 

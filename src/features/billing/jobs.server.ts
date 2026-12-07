@@ -10,6 +10,7 @@ import { tx, type DB } from "@/server/db";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { syncSubscription } from "./sync.server";
 import { cancelNow, startSubscription } from "./start.server";
+import { refundJob } from "./refund.server";
 
 export type JobKind = "start_subscription" | "sync_subscription" | "refund" | "cancel_now";
 export type Job = { id: number; kind: JobKind; userId: string | null; payload: Record<string, unknown>; key: string; tries: number };
@@ -30,6 +31,7 @@ export const HANDLERS: Handlers = {
   sync_subscription: syncSubscription,
   start_subscription: (db, job) => startSubscription(db, job),
   cancel_now: (db, job) => cancelNow(db, job),
+  refund: refundJob,
 };
 
 /**

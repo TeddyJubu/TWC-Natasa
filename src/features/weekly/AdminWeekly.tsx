@@ -146,8 +146,8 @@ function WeekRow({ week: w, editing, onEdit, onRemoved }: { week: AdminWeek; edi
       <p>{w.question}</p>
       {w.choices.length > 0 && <p className={meta}>Choices: {w.choices.join(" · ")}</p>}
       <p className="flex flex-wrap gap-4">
-        {w.editable && <button type="button" onClick={onEdit} aria-label={`Edit the question for ${weekPhrase(w.week)}`} className={linkClass}>Edit</button>}
-        <button type="button" onClick={drop} disabled={remove.isPending} aria-label={`Remove the question for ${weekPhrase(w.week)}`} className={linkClass}>Remove</button>
+        {w.editable && <button type="button" onClick={onEdit} aria-label={`Edit the question for ${weekPhrase(w.week)}`} className={cn(linkClass, "inline-flex min-h-11 items-center")}>Edit</button>}
+        <button type="button" onClick={drop} disabled={remove.isPending} aria-label={`Remove the question for ${weekPhrase(w.week)}`} className={cn(linkClass, "inline-flex min-h-11 items-center")}>Remove</button>
       </p>
       {remove.isError && <p role="alert" className="text-sm">{errorMessage(remove.error)}</p>}
     </div>

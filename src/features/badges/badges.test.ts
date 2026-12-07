@@ -101,6 +101,15 @@ describe("reading badges", () => {
     expect(() => memberBadges(as(null), DEC)).toThrow(expect.objectContaining({ status: 401 }));
     expect(Object.keys(memberBadges(as(ADMIN), DEC))).toContain(key(ANA));
   });
+  it("gives a Guest, whose tier has no directory, only her own", () => {
+    setMemberTier(as(ADMIN), { id: ANA, founding: true });
+    setMemberTier(as(ADMIN), { id: BEA, tier: "guest", founding: true });
+    try {
+      expect(memberBadges(as(BEA), DEC)).toEqual({ [key(BEA)]: ["founding"] });
+    } finally {
+      setMemberTier(as(ADMIN), { id: BEA, tier: "member" });
+    }
+  });
 });
 
 describe("Star of the Month", () => {

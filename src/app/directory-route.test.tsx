@@ -75,8 +75,8 @@ describe("/directory", () => {
     expect(screen.queryByText("Lucía Ferreira")).toBeNull();
   });
 
-  it("puts Business members first", () => {
-    const withBusiness = [...seed.slice(0, 2), [["lexicon", "directory"], [...MEMBERS, member(40, "Bea Business", "Astoria", { tier: "business" })]]] as [unknown[], unknown][];
+  it("keeps the server's order, which places Business and Nonprofit members first (lexiconDirectory)", () => {
+    const withBusiness = [...seed.slice(0, 2), [["lexicon", "directory"], [member(40, "Bea Business", "Astoria", { tier: "business" }), ...MEMBERS]]] as [unknown[], unknown][];
     renderWithQueries(<Page />, withBusiness);
     expect(within(sheet()).getAllByRole("heading")[0]!.textContent).toBe("Bea Business");
   });
