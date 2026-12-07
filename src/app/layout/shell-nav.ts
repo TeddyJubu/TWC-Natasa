@@ -29,7 +29,7 @@ const canonical = (hash: string) => LEGACY_ANCHORS[hash] ?? hash;
  * Each section has its own page at /admin/<section>. A section's slug is also its card's id, so an old /admin#<slug>
  * link (in sent emails) forwards there.
  */
-export const ADMIN_SECTIONS = ["inbox", "applications", "reviews", "bookings", "members", "newsletter", "spotlight", "events", "appointments", "neighborhoods", "activity"] as const;
+export const ADMIN_SECTIONS = ["inbox", "applications", "reviews", "bookings", "members", "newsletter", "spotlight", "question", "events", "appointments", "neighborhoods", "activity"] as const;
 export type AdminSection = (typeof ADMIN_SECTIONS)[number];
 export const isAdminSection = (s: string): s is AdminSection => (ADMIN_SECTIONS as readonly string[]).includes(s);
 const SECTION_ITEMS: Record<AdminSection, { label: string; icon: IconName }> = {
@@ -40,6 +40,7 @@ const SECTION_ITEMS: Record<AdminSection, { label: string; icon: IconName }> = {
   members: { label: "All members", icon: "badge-check" },
   newsletter: { label: "Newsletter", icon: "newspaper" },
   spotlight: { label: "Spotlight answers", icon: "megaphone" },
+  question: { label: "Weekly question", icon: "circle-help" },
   events: { label: "Events", icon: "calendar-days" },
   appointments: { label: "Appointments", icon: "calendar" },
   neighborhoods: { label: "Neighborhoods", icon: "map-pin" },
@@ -54,7 +55,7 @@ export const ADMIN_AREAS: AdminArea[] = [
   { label: "Inbox", icon: "mail", sections: ["inbox"] },
   { label: "People", icon: "badge-check", sections: ["applications", "members", "newsletter", "neighborhoods"] },
   { label: "Calendar", icon: "calendar-days", sections: ["events", "appointments", "bookings"] },
-  { label: "Forms", icon: "pencil", sections: ["reviews", "spotlight"], forms: true },
+  { label: "Forms", icon: "pencil", sections: ["reviews", "spotlight", "question"], forms: true },
 ];
 export const areaOf = (page: ShellPage) =>
   ADMIN_AREAS.find((a) => a.sections.some((s) => page === `/admin/${s}`) || (a.forms && page.startsWith("/admin/forms")));

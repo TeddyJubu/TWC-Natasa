@@ -13,7 +13,7 @@ const ERASED = [
   "applications", "admin_notes", "logged_actions", "logged_action_events", "legacy_members", "spotlight_answers",
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
-  "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs",
+  "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "weekly_answers",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -24,7 +24,7 @@ const KEPT: Record<string, string> = {
 /** Tables that hold no member: settings, content, admins' own rows. */
 const NO_PERSON = [
   "catalogue_seq", "custom_form_old_slugs", "custom_forms", "event_settings", "event_spot_alerts", "events",
-  "neighborhoods", "schema_migrations", "form_copy", "forms_state", "eve_proposals", "eve_sessions", "eve_usage",
+  "neighborhoods", "schema_migrations", "form_copy", "forms_state", "eve_proposals", "eve_sessions", "eve_usage", "weekly_questions",
 ];
 
 const ROSA = "00000000-0000-4000-8000-000000000001";
@@ -91,6 +91,8 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into lexicon_answers (user_id, prompt, value) values (?, 'book', '{"kind":"title","title":"Middlemarch"}')`, id);
   run(`insert into lexicon_keys (user_id, prompt, key, shown) values (?, 'book', 'title:middlemarch', 'Middlemarch')`, id);
   run(`insert into lexicon_tabs (user_id, tab, visibility) values (?, 'story', 'hidden')`, id);
+  run(`insert into weekly_questions (week, question) values ('2026-12-07', 'Best bagel?') on conflict do nothing`);
+  run(`insert into weekly_answers (week, user_id, answer) values ('2026-12-07', ?, 'Sesame')`, id);
   return marks;
 }
 

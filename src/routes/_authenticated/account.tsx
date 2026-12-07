@@ -21,6 +21,7 @@ import { SaveActions } from "@/features/account/SaveActions";
 import { PassDialog } from "@/features/account/MemberPass";
 import { YoureIn } from "@/features/account/YoureIn";
 import { LexiconSection } from "@/features/account/LexiconSection";
+import { WeeklySection } from "@/features/weekly/WeeklyQuestion";
 import { Locked } from "@/features/account/shared";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { PROFILE_FORM, changedFields, errorMessage, fieldId, type CardKey, type ProfileEditor } from "@/features/account/helpers";
@@ -187,6 +188,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <WordsCard editor={editor} />
         <MembershipCard profile={profile} applied={applied} />
         <LexiconSection userId={userId} profile={profile} avatar={avatar} no={6} />
+        {(approved || admin) && <WeeklySection />}
         <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
         <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
         <Letter id="calendar-feed" no={9} title="Members’ calendar" subtitle="Our events in your own calendar app">

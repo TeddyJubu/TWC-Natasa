@@ -1,0 +1,118 @@
+// /admin/question: the weekly Lexicon question (task SYE-55). Set the question for this week or a later Monday,
+// with up to four one-tap choices or none for a short written answer, and the profile tab whose visibility the
+// answers follow. A question can be reworded until someone answers it; removing one takes its answers with it.
+import * as React from "react";
+import { useQuery } from "@tanstack/react-query";
+import { askConfirm } from "@/app/layout/confirm";
+import { Card, Chip, InlineError } from "@/app/layout/app-ui";
+import { cn, SelectControl } from "@/index";
+import { fieldClass, linkClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
+import { errorMessage } from "@/features/account/helpers";
+import { tabLabel } from "@/features/lexicon/prompts";
+import { adminWeeksQuery, useRemoveWeeklyQuestion, useSetWeeklyQuestion } from "./queries";
+import { WEEKLY_LIMITS, WEEKLY_TABS, addWeeks, weekLabel, type AdminWeek, type WeeklyTab } from "./weekly";
+
+const meta = "text-[13px]/[1.5] text-app-muted";
+/** How many Mondays ahead the form offers. */
+const AHEAD = 8;
+type Draft = { week: string; question: string; tab: WeeklyTab; choices: string[] };
+const blank = (week: string): Draft => ({ week, question: "", tab: "fun", choices: ["", "", "", ""] });
+
+export function WeeklyQuestionPanel() {
+  const weeks = useQuery(adminWeeksQuery);
+  const [draft, setDraft] = React.useState<Draft | null>(null);
+  const current = weeks.data?.current;
+  React.useEffect(() => { if (current && !draft) setDraft(blank(current)); }, [current, draft]);
+  return (
+    <Card id="question" title="Weekly question" subtitle="One question a week, from Monday. Members answer from the feed and their account.">
+      {weeks.isError ? <InlineError message={errorMessage(weeks.error)} onRetry={() => void weeks.refetch()} />
+        : !weeks.data || !draft ? <p className={meta}>Loading the questions…</p>
+        : (
+          <>
+            <QuestionForm draft={draft} setDraft={setDraft} current={weeks.data.current} taken={weeks.data.weeks} />
+            {weeks.data.weeks.length === 0
+              ? <p className={cn(meta, "px-3.5 py-3")}>No questions yet.</p>
+              : weeks.data.weeks.map((w) => <WeekRow key={w.week} week={w} onEdit={() => setDraft({ week: w.week, question: w.question, tab: w.tab, choices: [...w.choices, "", "", "", ""].slice(0, WEEKLY_LIMITS.choices) })} />)}
+          </>
+        )}
+    </Card>
+  );
+}
+
+function QuestionForm({ draft, setDraft, current, taken }: { draft: Draft; setDraft: (d: Draft) => void; current: string; taken: AdminWeek[] }) {
+  const save = useSetWeeklyQuestion();
+  const id = React.useId();
+  const mondays = Array.from({ length: AHEAD + 1 }, (_, i) => addWeeks(current, i));
+  const locked = taken.find((w) => w.week === draft.week && !w.editable);
+  const set = (patch: Partial<Draft>) => { save.reset(); setDraft({ ...draft, ...patch }); };
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    save.mutate({ week: draft.week, question: draft.question, tab: draft.tab, choices: draft.choices.map((c) => c.trim()).filter(Boolean) });
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3 px-3.5 py-3.5">
+      <div className="flex flex-wrap gap-3">
+        <div className="flex min-w-48 flex-col gap-1">
+          <label htmlFor={`${id}-week`} className={meta}>Week</label>
+          <SelectControl id={`${id}-week`} value={draft.week} onValueChange={(week) => set({ week })} className={fieldClass}>
+            {mondays.map((m) => <option key={m} value={m}>{weekLabel(m)}{m === current ? " (this week)" : ""}</option>)}
+          </SelectControl>
+        </div>
+        <div className="flex min-w-48 flex-col gap-1">
+          <label htmlFor={`${id}-tab`} className={meta}>Answers follow the tab</label>
+          <SelectControl id={`${id}-tab`} value={draft.tab} onValueChange={(tab) => set({ tab: tab as WeeklyTab })} className={fieldClass}>
+            {WEEKLY_TABS.map((t) => <option key={t} value={t}>{tabLabel(t)}</option>)}
+          </SelectControl>
+        </div>
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={`${id}-q`} className={meta}>Question</label>
+        <input id={`${id}-q`} className={fieldClass} value={draft.question} maxLength={WEEKLY_LIMITS.question} required
+          onChange={(e) => set({ question: e.currentTarget.value })} />
+      </div>
+      <fieldset className="flex flex-col gap-1">
+        <legend className={meta}>One-tap choices (optional: leave empty for a short written answer)</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {draft.choices.map((c, i) => (
+            <input key={i} aria-label={`Choice ${i + 1}`} className={fieldClass} value={c} maxLength={WEEKLY_LIMITS.choice}
+              onChange={(e) => set({ choices: draft.choices.map((x, j) => (j === i ? e.currentTarget.value : x)) })} />
+          ))}
+        </div>
+      </fieldset>
+      {locked && <p className={meta}>Members have answered {weekLabel(locked.week).toLowerCase()}’s question, so it can’t change.</p>}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={save.isPending || !!locked || !draft.question.trim()} className={primaryButton}>
+          {save.isPending ? "Saving…" : "Save question"}
+        </button>
+        <button type="button" onClick={() => { save.reset(); setDraft(blank(current)); }} className={secondaryButton}>Clear</button>
+        {save.isSuccess && <p role="status" className={meta}>Saved</p>}
+        {save.isError && <p role="alert" className="text-sm">{errorMessage(save.error)}</p>}
+      </div>
+    </form>
+  );
+}
+
+function WeekRow({ week: w, onEdit }: { week: AdminWeek; onEdit: () => void }) {
+  const remove = useRemoveWeeklyQuestion();
+  async function drop() {
+    const answers = w.answers ? ` Its ${w.answers} answer${w.answers === 1 ? "" : "s"} go with it.` : "";
+    if (!(await askConfirm(`Remove the question for ${weekLabel(w.week).toLowerCase()}?${answers}`, "Remove question", true))) return;
+    remove.mutate(w.week);
+  }
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-app-rule px-3.5 py-3.5">
+      <p className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">{weekLabel(w.week)}</span>
+        {w.current && <Chip tone="ok">This week</Chip>}
+        <span className={meta}>{tabLabel(w.tab)} · {w.answers} answer{w.answers === 1 ? "" : "s"}</span>
+      </p>
+      <p>{w.question}</p>
+      {w.choices.length > 0 && <p className={meta}>Choices: {w.choices.join(" · ")}</p>}
+      <p className="flex flex-wrap gap-4">
+        {w.editable && <button type="button" onClick={onEdit} className={linkClass}>Edit</button>}
+        <button type="button" onClick={drop} disabled={remove.isPending} className={linkClass}>Remove</button>
+      </p>
+      {remove.isError && <p role="alert" className="text-sm">{errorMessage(remove.error)}</p>}
+    </div>
+  );
+}

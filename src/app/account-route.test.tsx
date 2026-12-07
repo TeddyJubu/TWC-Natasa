@@ -22,6 +22,7 @@ vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns"
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/calendar-feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/weekly/fns", () => ({ weeklyQuestionFn: async () => null, answerWeeklyFn: async () => null, profileWeeklyFn: async () => [], adminWeeksFn: async () => null, setWeeklyQuestionFn: async () => null, removeWeeklyQuestionFn: async () => null, removeWeeklyAnswerFn: async () => null }));
 // The Lexicon card loads on its own, outside the queue the other cards' calls share (its own test: lexicon-draft.test.ts).
 vi.mock("@/features/lexicon/fns", () => {
   const own = {
@@ -593,6 +594,12 @@ describe("/account", () => {
   });
 
   describe("navigation", () => {
+    it("carries this week's question right after Your lexicon", async () => {
+      renderAccount();
+      const ids = [...document.querySelectorAll("main section[id]")].map((el) => el.id);
+      expect(ids.indexOf("weekly")).toBe(ids.indexOf("lexicon") + 1);
+      expect(await screen.findByText("No question this week. A new one comes on Mondays.")).toBeTruthy();
+    });
     it("tabs anchor this page's account cards; sign out sits beside her name", () => {
       renderAccount();
       fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
