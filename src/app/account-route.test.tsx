@@ -21,6 +21,15 @@ vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns"
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/calendar-feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+// The Lexicon card loads on its own, outside the queue the other cards' calls share (its own test: lexicon-draft.test.ts).
+vi.mock("@/features/lexicon/fns", () => {
+  const own = {
+    answers: {}, visibility: { story: "members", business: "everyone", looking: "members", favorites: "members", fun: "members", month: "members" },
+    cardPrompts: [], currently: "", tier: "member", founding: false, ambassador: false,
+    star: { points: { cover: false, story: false, business: false, favorites: false, looking: false }, lit: 0, full: false },
+  };
+  return { ownLexiconFn: async () => own, saveLexiconFn: async () => own, lexiconDirectoryFn: async () => [], lexiconProfileFn: async () => null, meTooFn: async () => [], setMemberTierFn: async () => null };
+});
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@tanstack/react-router", async (orig) => ({
@@ -47,7 +56,7 @@ afterEach(() => {
 const base: Profile = {
   id: "u1", full_name: "Rosa Diaz", role_title: "Founder", business: "Diaz Bakery", neighborhood: "Astoria",
   specialty: "Food", bio: "", looking_for: "", website: "", avatar_path: null, business_logo_url: null, directory_visible: false,
-  public_profile: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard",
+  public_profile: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "",
   created_at: "", updated_at: "",
 };
 
@@ -576,7 +585,7 @@ describe("/account", () => {
       for (const name of ["Home", "Members", "Gatherings", "Introductions", "Admin"]) expect(within(nav).queryByRole("link", { name })).toBeNull();
       // Every card worth jumping to, in page order (the directory is members-only, so it is the Directory card).
       expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-        ["Profile", "#profile"], ["Visibility", "#visibility"], ["Directory card", "#directory-card"], ["Membership", "#membership"],
+        ["Profile", "#profile"], ["Visibility", "#visibility"], ["Directory card", "#directory-card"], ["Membership", "#membership"], ["Your lexicon", "#lexicon"],
         ["Headshot session", "#headshot"], ["Events", "#events"], ["Account settings", "#settings"],
       ]);
       const order = [...document.querySelectorAll("main section[id]")].map((el) => el.id);

@@ -37,6 +37,7 @@ import { adminFormsState, publicFormState, setMembershipFormOpen } from "@/featu
 import { calendarFeedResponse, calendarFeedState, mintCalendarFeed, turnOffCalendarFeed } from "@/features/calendar-feed/calendar-feed.server";
 import { adminFormCopy, publicFormCopy, saveFormCopy } from "@/features/form-copy/copy.server";
 import { TINY } from "@/test/images";
+import { lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, tabVisibleTo } from "@/features/lexicon/lexicon.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [A, B, C, D, E, F, G] = ["a", "b", "c", "d", "e", "f", "10"].map(id);
@@ -777,13 +778,56 @@ describe("logged actions and newsletter subscribers", () => {
   });
 });
 
+// The Lexicon (0043): cards and profiles only for approved members and admins, listed members only; her own answers
+// hers alone; tier, founding and ambassador admin-only (ruling 6) and logged in audit_log.
+describe("lexicon", () => {
+  const [M, P] = [id("1e1"), id("1e2")];
+  const slugOf = (who: string) => `m-${cat(who)}`;
+  beforeAll(() => {
+    addUser(M, "lexicon-member@x.test");
+    addUser(P, "lexicon-pending@x.test");
+    run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Lexi' where id = ?", M);
+  });
+  it("anon and a pending member read no card, profile, Me too or tab", () => {
+    saveLexicon(as(M), { answers: { book: { kind: "title", title: "Middlemarch" } }, cardPrompts: ["book"] });
+    expect(() => lexiconDirectory(anon())).toThrow(/sign in/i);
+    expect(lexiconDirectory(as(P))).toEqual([]);
+    for (const who of [null, P]) {
+      expect(lexiconProfile(as(who), slugOf(M))).toBeNull();
+      expect(tabVisibleTo(db, as(who).actor, M, "favorites")).toBe(false);
+    }
+    expect(meToo(as(P), { slug: slugOf(M), prompt: "book" })).toEqual([]);
+  });
+  it("an approved member and an admin read listed members' cards and profiles", () => {
+    for (const who of [A, M]) {
+      expect(lexiconDirectory(as(who)).map((c) => c.name)).toContain("Lexi");
+      expect(lexiconProfile(as(who), slugOf(M))!.card.back.answers.map((a) => a.text)).toEqual(["Middlemarch"]);
+    }
+  });
+  it("her answers are hers: nobody reads or writes another's through her own functions", () => {
+    throwsAccess(() => ownLexicon(anon()));
+    throwsAccess(() => saveLexicon(anon(), { currently: "x" }));
+    saveLexicon(as(P), { answers: { book: { kind: "title", title: "Pending's book" } } });
+    expect(ownLexicon(as(M)).answers.book).toEqual({ kind: "title", title: "Middlemarch" });
+  });
+  it("tier, founding and ambassador: refused to members, set by an admin with an audit_log row", () => {
+    for (const key of ["tier", "founding", "ambassador"]) throwsAccess(() => saveLexicon(as(M), { [key]: true }));
+    for (const who of [anon(), as(M), as(P)]) throwsAccess(() => setMemberTier(who, { id: M, tier: "business", founding: true }));
+    expect(get("select tier, founding, ambassador from profiles where id = ?", M)).toEqual({ tier: "member", founding: 0, ambassador: 0 });
+    setMemberTier(as(A), { id: M, founding: true });
+    expect(get("select tier, founding from profiles where id = ?", M)).toEqual({ tier: "member", founding: 1 });
+    expect(get<{ n: number }>("select count(*) as n from audit_log where kind = 'member.tier' and subject_id = ?", M).n).toBe(1);
+    setMemberTier(as(A), { id: M, founding: false });
+  });
+});
+
 /** Every server function the browser can call, by export name. */
 async function serverFunctionNames(): Promise<string[]> {
   const modules = await Promise.all([
     import("@/features/auth/fns"), import("@/features/members/fns"), import("@/features/events/fns"),
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
-    import("@/features/calendar-feed/fns"),
+    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }

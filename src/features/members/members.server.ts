@@ -12,6 +12,7 @@ import { prefillProfileFromApplication } from "./prefill-from-application";
 import { toMemberProfile } from "./map";
 import { CARD_COLORS, type CardColor } from "./card-colors";
 import { checkProfileName } from "./profile-name";
+import type { Tier } from "@/features/lexicon/prompts";
 
 export type MembershipStatus = "pending" | "approved" | "declined";
 export type Profile = {
@@ -19,17 +20,21 @@ export type Profile = {
   bio: string; looking_for: string; website: string; avatar_path: string | null; business_logo_url: string | null;
   directory_visible: boolean; public_profile: boolean; status: MembershipStatus; catalogue_number: number | null;
   member_since: string | null; card_color: CardColor; created_at: string; updated_at: string;
+  /** Admin-set (0043, ruling 6): never hers to change. */
+  tier: Tier; founding: boolean; ambassador: boolean;
+  /** Her "Currently" line (0043), saved through the Lexicon. */
+  currently: string;
 };
 
 /** `hasApplication`: she has applied (any status), so /account needn't point her at /join. */
 export type ProfileData = { profile: Profile; avatarUrl: string | undefined; logoUrl?: string; hasApplication: boolean };
-type ProfileRow = Omit<Profile, "directory_visible" | "public_profile"> & {
-  directory_visible: number; public_profile: number; application_draft_at?: string | null;
+type ProfileRow = Omit<Profile, "directory_visible" | "public_profile" | "founding" | "ambassador"> & {
+  directory_visible: number; public_profile: number; founding: number; ambassador: number; card_prompts?: string; application_draft_at?: string | null;
 };
 
 export const toProfile = (row: ProfileRow): Profile => {
-  const { application_draft_at: _draft, directory_visible, public_profile, ...rest } = row;
-  return { ...rest, directory_visible: directory_visible === 1, public_profile: public_profile === 1 };
+  const { application_draft_at: _draft, card_prompts: _picks, directory_visible, public_profile, founding, ambassador, ...rest } = row;
+  return { ...rest, directory_visible: directory_visible === 1, public_profile: public_profile === 1, founding: founding === 1, ambassador: ambassador === 1 };
 };
 
 const avatar = (path: string | null) => mediaUrl("avatars", path);

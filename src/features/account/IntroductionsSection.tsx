@@ -21,7 +21,7 @@ export function IntroductionsSection({
   const intros = introsState.data ?? [];
 
   return (
-    <Letter id="introductions" no={9} title="Introductions" subtitle={n ? `Neighbors from ${n} first, then across the constellation.` : "Neighbors from across the constellation."}>
+    <Letter id="introductions" no={10} title="Introductions" subtitle={n ? `Neighbors from ${n} first, then across the constellation.` : "Neighbors from across the constellation."}>
       {!approved ? <Locked applied={applied} declined={declined} /> : (
         <>
           {introsState.isError && <InlineError message="We couldn’t load your introductions." onRetry={() => void introsState.refetch()} />}

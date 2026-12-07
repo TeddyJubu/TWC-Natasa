@@ -14,6 +14,7 @@ export const MY_ACCOUNT: NavItem[] = [
   { label: "Visibility", icon: "eye", to: "/account", hash: "visibility", members: true },
   { label: "Directory card", icon: "id-card", to: "/account", hash: "directory-card", members: true },
   { label: "Membership", icon: "badge-check", to: "/account", hash: "membership", members: true },
+  { label: "Your lexicon", icon: "notebook-pen", to: "/account", hash: "lexicon", members: true },
   { label: "Headshot session", icon: "camera", to: "/account", hash: "headshot", members: true },
   { label: "Events", icon: "calendar-days", to: "/account", hash: "events", members: true },
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
