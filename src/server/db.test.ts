@@ -80,6 +80,26 @@ describe("database", () => {
     expect(db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', 'd@x.test', 's', 'b', 1, 1, 1) returning id").get()).toEqual({ id: 14 });
   });
 
+  it("0042 gives every existing profile tier member, no flags, no Currently line and no card picks", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma foreign_keys = on");
+    const upTo41 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) <= 41) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo41, name));
+    migrate(db, upTo41);
+    db.exec(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('u1', 'Ana', 'ana@x.test', 1, '2026-01-01', '2026-01-01')`);
+    migrate(db);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(42);
+    expect({ ...one<Record<string, unknown>>(db, "select tier, founding, ambassador, currently, card_prompts from profiles where id = 'u1'") })
+      .toEqual({ tier: "member", founding: 0, ambassador: 0, currently: "", card_prompts: "[]" });
+    expect(() => db.exec("update profiles set tier = 'gold' where id = 'u1'")).toThrow(/CHECK/);
+    expect(() => db.exec(`update profiles set card_prompts = '["a","b","c","d"]' where id = 'u1'`)).toThrow(/CHECK/);
+    expect(() => db.exec("insert into lexicon_tabs (user_id, tab, visibility) values ('u1', 'story', 'public')")).toThrow(/CHECK/);
+    db.exec(`insert into lexicon_answers (user_id, prompt, value) values ('u1', 'book', '{"kind":"title","title":"X"}')`);
+    db.exec("insert into lexicon_keys (user_id, prompt, key, shown) values ('u1', 'book', 'title:x', 'X')");
+    db.exec(`delete from "user" where id = 'u1'`);
+    expect(one(db, "select count(*) as n from lexicon_keys")).toEqual({ n: 0 });
+  });
+
   it("0041 rebuilds the outbox for a Beehiiv deletion, keeping every row of a populated 0040 database, its topic and the three indexes", () => {
     const db = new DatabaseSync(":memory:");
     db.exec("pragma foreign_keys = on");
