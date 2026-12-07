@@ -1,4 +1,4 @@
-// The billing tables' integrity (migration 0042_billing, slice B1): one live subscription per member is the database's
+// The billing tables' integrity (migration 0044_billing, slice B1): one live subscription per member is the database's
 // rule, so two starts racing can't both claim; a deleted account leaves rows that name no one.
 import { beforeEach, describe, expect, it } from "vitest";
 import { openDb, type DB } from "@/server/db";

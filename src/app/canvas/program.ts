@@ -37,6 +37,12 @@ export function eventField(e: Pick<CalEvent, "title" | "location" | "mode">): st
   return con && con !== "all" ? FIELD[con.short] : "twc-c-ev-peri";
 }
 
+/** The one constellation an event belongs to, by name; null for one for everyone or one that names none. */
+export function constellationName(e: Pick<CalEvent, "title" | "location" | "mode">): string | null {
+  const con = constellationOf(e);
+  return con && con !== "all" ? con.name : null;
+}
+
 /** The place's name as a list shows it ("Online" for a call, never its link); its address is on the event's page. */
 export const placeName = (e: { location: string | null | undefined; mode?: EventMode | null }) => placeText(e)?.split(",")[0].trim() || null;
 

@@ -13,7 +13,8 @@ const ERASED = [
   "applications", "admin_notes", "logged_actions", "logged_action_events", "legacy_members", "spotlight_answers",
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
-  "newsletter_subscribers", "billing_customers", "billing_setups", "subscriptions", "billing_jobs",
+  "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
+  "subscriptions", "billing_jobs",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -89,6 +90,9 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into feed_loves (post_id, member_id) values (?, ?)`, post, id);
   run(`insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, 'hi')`, `reply-${id}`, post, id);
   run(`insert into admin_actions (action, member_id) values ('approved', ?)`, id);
+  run(`insert into lexicon_answers (user_id, prompt, value) values (?, 'book', '{"kind":"title","title":"Middlemarch"}')`, id);
+  run(`insert into lexicon_keys (user_id, prompt, key, shown) values (?, 'book', 'title:middlemarch', 'Middlemarch')`, id);
+  run(`insert into lexicon_tabs (user_id, tab, visibility) values (?, 'story', 'hidden')`, id);
   // Billing (membership payments): her account and application leave these rows; what stays is Stripe's ids alone.
   const customer = one<{ id: number }>(`insert into billing_customers (application_id, user_id, stripe_customer_id, created_at) values (?, ?, ?, 0) returning id`, applied, id, `cus_${id}`).id;
   run(`insert into billing_setups (application_id, billing_customer_id, plan, created_at) values (?, ?, 'member_yearly', 0)`, applied, customer);

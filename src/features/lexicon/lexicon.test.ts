@@ -1,0 +1,260 @@
+// The Lexicon's rules on a real database: who reads what (rulings 2 and 6, per-tab visibility, the directory switch),
+// deterministic matching, the profile star and what she may save.
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { openDb, type DB } from "@/server/db";
+import type { Ctx } from "@/server/context.server";
+import { canSee, checkAnswer, lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, starOf, tabVisibleTo } from "./lexicon.server";
+import { matchKeys, normalise } from "./normalise";
+import { directory, intros, memberPage } from "@/features/members/members.server";
+import { PROMPTS, PROMPT_ORDER, REQUIRED_PROMPTS, TABS, type LexiconPatch } from "./prompts";
+
+const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
+const [ADMIN, ANA, BEA, CORA, DORA, PEN] = ["a1", "b1", "c1", "d1", "e1", "f1"].map(id);
+let db: DB;
+const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
+const run = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).run(...args);
+const now = () => new Date().toISOString();
+function member(who: string, name: string, hood: string, listed = true) {
+  run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, 1, ?, ?)`, who, name, `${who}@x.test`, now(), now());
+  run("update profiles set status = 'approved', directory_visible = ?, full_name = ?, neighborhood = ?, role_title = 'Founder' where id = ?", listed ? 1 : 0, name, hood, who);
+}
+const num = (who: string) => (db.prepare("select catalogue_number as n from profiles where id = ?").get(who) as { n: number }).n;
+const slug = (who: string) => `x-${num(who)}`;
+const save = (who: string, patch: LexiconPatch) => saveLexicon(as(who), patch);
+
+beforeAll(() => {
+  vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-lexicon-")));
+  db = openDb(":memory:");
+  member(ADMIN, "Admin", "Astoria", false);
+  run("insert into user_roles (user_id, role) values (?, 'admin')", ADMIN);
+  member(ANA, "Ana", "Astoria");          // Western Queens
+  member(BEA, "Bea", "Sunnyside");        // Western Queens
+  member(CORA, "Cora", "Greenpoint");     // North Brooklyn
+  member(DORA, "Dora", "Astoria", false); // approved, directory switch off
+  run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Pen', 'pen@x.test', 1, ?, ?)`, PEN, now(), now()); // pending
+  save(ANA, {
+    answers: {
+      grew_up: { kind: "place", place: "Belgrade", country: "Serbia" },
+      book: { kind: "title", title: "Tomorrow, and Tomorrow, and Tomorrow" },
+      spot: { kind: "name", name: "Café Grumpy" },
+      looking_for: { kind: "line", text: "A photographer" },
+      first_job: { kind: "line", text: "Lifeguard" },
+    },
+    cardPrompts: ["grew_up", "book", "first_job"], currently: "launching my spring collection",
+  });
+  save(BEA, { answers: { grew_up: { kind: "place", place: "Novi Sad", country: "Serbia" }, book: { kind: "title", title: "tomorrow and tomorrow and tomorrow" }, spot: { kind: "name", name: "cafe grumpy" } } });
+  save(CORA, { answers: { book: { kind: "title", title: "The Tomorrow, and Tomorrow, and Tomorrow" }, spot: { kind: "name", name: "Cafe Grumpy" } }, visibility: { favorites: "constellation" } });
+  save(DORA, { answers: { book: { kind: "title", title: "Tomorrow and Tomorrow and Tomorrow" } } });
+});
+afterAll(() => vi.unstubAllEnvs());
+afterEach(() => vi.unstubAllEnvs());
+
+describe("prompt catalogue", () => {
+  it("has the spec's four required prompts (the cover is the fifth) and every prompt in a tab", () => {
+    expect(REQUIRED_PROMPTS).toEqual(["live_now", "what_i_do", "looking_for", "spot"]);
+    expect(PROMPT_ORDER).toHaveLength(Object.keys(PROMPTS).length);
+    expect(TABS.find((t) => t.id === "business")!.defaultVisibility).toBe("everyone");
+    expect(TABS.filter((t) => t.id !== "business").every((t) => t.defaultVisibility === "members")).toBe(true);
+  });
+});
+
+describe("matching is deterministic on normalised answers", () => {
+  it("forgives case, accents, punctuation, a leading article and a few aliases", () => {
+    expect(normalise("  The Café   Grumpy! ")).toBe("cafe grumpy");
+    expect(normalise("NYC")).toBe("new york");
+    expect(normalise("U.S.A.")).toBe("united states");
+    expect(matchKeys("grew_up", { kind: "place", place: "Belgrade", country: "Serbia" }).map((k) => k.key)).toEqual(["place:belgrade|serbia", "country:serbia"]);
+    expect(normalise("The")).toBe("");
+  });
+  it("never matches free text", () => {
+    expect(matchKeys("first_job", { kind: "line", text: "Lifeguard" })).toEqual([]);
+    expect(matchKeys("motto", { kind: "line", text: "Carpe diem" })).toEqual([]);
+  });
+});
+
+describe("ruling 2: nobody but an approved member or admin reads a card or profile", () => {
+  it.each([["signed out", null], ["pending", PEN]])("%s gets no cards, profile, Me too or tab", (_w, who) => {
+    if (who === null) expect(() => lexiconDirectory(as(who))).toThrow(/sign in/i);
+    else expect(lexiconDirectory(as(who))).toEqual([]);
+    expect(lexiconProfile(as(who), slug(ANA))).toBeNull();
+    if (who !== null) expect(meToo(as(who), { slug: slug(ANA), prompt: "book" })).toEqual([]);
+    expect(tabVisibleTo(db, as(who).actor, ANA, "month")).toBe(false);
+  });
+  it("lists only members whose directory switch is on", () => {
+    const names = lexiconDirectory(as(BEA)).map((c) => c.name);
+    expect(names).toEqual(["Ana", "Bea", "Cora"]);
+    expect(lexiconProfile(as(BEA), slug(DORA))).toBeNull();
+  });
+  it("lets her open her own page while she is unlisted", () => {
+    expect(lexiconProfile(as(DORA), slug(DORA))!.own).toBe(true);
+  });
+  it("never carries the account id", () => {
+    expect(JSON.stringify(lexiconDirectory(as(BEA)))).not.toContain(ANA);
+    expect(JSON.stringify(lexiconProfile(as(BEA), slug(ANA)))).not.toContain(ANA);
+  });
+  it("reads \"everyone\" as \"members\" until the switch is on", () => {
+    const owner = { id: ANA, con: "wq" as const };
+    vi.stubEnv("LEXICON_EVERYONE", "");
+    expect(canSee(null, owner, "everyone")).toBe(false);
+    vi.stubEnv("LEXICON_EVERYONE", "on");
+    expect(canSee(null, owner, "everyone")).toBe(true);
+    expect(canSee(null, owner, "members")).toBe(false);
+    expect(lexiconProfile(as(null), slug(ANA))).toBeNull(); // no visitor read exists, switch or not
+  });
+});
+
+describe("per-tab visibility, enforced in every read", () => {
+  it("shows the card front, her picked answers and Looking for", () => {
+    const ana = lexiconDirectory(as(BEA)).find((c) => c.name === "Ana")!;
+    expect(ana).toMatchObject({ catalogueNumber: num(ANA), constellation: "wq", currently: "launching my spring collection", tier: "member", founding: false, ambassador: false });
+    expect(ana.back.answers.map((a) => a.text)).toEqual(["Belgrade, Serbia", "Tomorrow, and Tomorrow, and Tomorrow", "Lifeguard"]);
+    expect(ana.back.lookingFor).toBe("A photographer");
+  });
+  it("hides a hidden tab from everyone but her, admins too, everywhere", () => {
+    save(ANA, { visibility: { story: "hidden", looking: "hidden" } });
+    for (const who of [BEA, ADMIN]) {
+      const card = lexiconDirectory(as(who)).find((c) => c.name === "Ana")!;
+      expect(card.back.answers.map((a) => a.prompt)).toEqual(["book"]);
+      expect(card.back.lookingFor).toBeUndefined();
+      const page = lexiconProfile(as(who), slug(ANA))!;
+      expect(page.tabs.map((t) => t.id)).not.toContain("story");
+      expect(page.tabs.map((t) => t.id)).not.toContain("looking");
+      expect(JSON.stringify(page)).not.toContain("Lifeguard");
+      expect(JSON.stringify(page)).not.toContain("Belgrade");
+    }
+    expect(lexiconProfile(as(BEA), slug(ANA))!.youBoth!.map((y) => y.prompt)).not.toContain("grew_up");
+    expect(lexiconProfile(as(ANA), slug(ANA))!.tabs.map((t) => t.id)).toContain("story");
+    save(ANA, { visibility: { story: "members", looking: "members" } });
+  });
+  it("shows a constellation-only tab to her constellation and admins only, and keeps it out of Me too", () => {
+    expect(lexiconProfile(as(BEA), slug(CORA))!.tabs.map((t) => t.id)).not.toContain("favorites");
+    expect(lexiconProfile(as(ADMIN), slug(CORA))!.tabs.map((t) => t.id)).toContain("favorites");
+    expect(meToo(as(BEA), { slug: slug(ANA), prompt: "book" }).map((c) => c.name)).toEqual([]);
+    expect(meToo(as(ADMIN), { slug: slug(ANA), prompt: "book" }).map((c) => c.name)).toEqual(["Bea", "Cora"]);
+    expect(meToo(as(BEA), { slug: slug(CORA), prompt: "book" })).toEqual([]);
+  });
+  it("keeps a hidden Looking for out of the older directory, member page and introductions too", () => {
+    save(BEA, { answers: { looking_for: { kind: "line", text: "A venue" } }, visibility: { looking: "hidden" } });
+    expect(directory(as(ANA)).find((m) => m.name === "Bea")!.lookingFor).toBe("");
+    expect(memberPage(as(ANA), num(BEA))!.member.lookingFor).toBe("");
+    expect(intros(as(ANA), "Sunnyside").find((m) => m.name === "Bea")!.lookingFor).toBe("");
+    expect(directory(as(BEA)).find((m) => m.name === "Bea")!.lookingFor).toBe("A venue");
+    save(BEA, { visibility: { looking: "members" } });
+    expect(directory(as(ANA)).find((m) => m.name === "Bea")!.lookingFor).toBe("A venue");
+    save(BEA, { answers: { looking_for: null } });
+  });
+  it("gates other features' reads of a tab the same way", () => {
+    save(BEA, { visibility: { month: "hidden" } });
+    expect(tabVisibleTo(db, as(ANA).actor, BEA, "month")).toBe(false);
+    expect(tabVisibleTo(db, as(BEA).actor, BEA, "month")).toBe(true);
+    expect(tabVisibleTo(db, as(ANA).actor, DORA, "month")).toBe(false);
+    save(BEA, { visibility: { month: "members" } });
+    expect(tabVisibleTo(db, as(ANA).actor, BEA, "month")).toBe(true);
+  });
+});
+
+describe("You both and Me too", () => {
+  it("finds what two members share, a city over a country, one line per prompt", () => {
+    const page = lexiconProfile(as(BEA), slug(ANA))!;
+    expect(page.youBoth).toEqual([
+      { prompt: "grew_up", text: "grew up in Serbia" },
+      { prompt: "spot", text: "love Café Grumpy" },
+      { prompt: "book", text: "are reading Tomorrow, and Tomorrow, and Tomorrow" },
+    ]);
+    expect(lexiconProfile(as(ANA), slug(ANA))!.youBoth).toBeNull();
+    expect(lexiconProfile(as(ADMIN), slug(ANA))!.youBoth).toEqual([]);
+  });
+  it("counts other listed members the viewer may see, and says whether she shares it", () => {
+    const fav = lexiconProfile(as(BEA), slug(ANA))!.tabs.find((t) => t.id === "favorites")!;
+    expect(fav.answers.find((a) => a.prompt === "book")!.meToo).toEqual({ count: 0, you: true }); // Cora: constellation only; Dora unlisted
+    expect(fav.answers.find((a) => a.prompt === "spot")!.meToo).toEqual({ count: 0, you: true });
+    const asAdmin = lexiconProfile(as(ADMIN), slug(ANA))!.tabs.find((t) => t.id === "favorites")!;
+    expect(asAdmin.answers.find((a) => a.prompt === "book")!.meToo).toEqual({ count: 2, you: false });
+  });
+});
+
+describe("the profile star (§6)", () => {
+  it("lights a point per part of her page", () => {
+    const star = ownLexicon(as(ANA)).star;
+    expect(star.points).toEqual({ cover: false, story: false, business: false, favorites: false, looking: true });
+    save(ANA, { answers: {
+      live_now: { kind: "place", place: "Astoria" }, school: { kind: "name", name: "Parsons" },
+      what_i_do: { kind: "line", text: "I make dresses" }, project: { kind: "line", text: "A spring line" },
+      podcast: { kind: "title", title: "Fresh Air" },
+    } });
+    run("update profiles set avatar_path = ? where id = ?", `${ANA}/avatar-1.png`, ANA);
+    expect(ownLexicon(as(ANA)).star).toMatchObject({ lit: 5, full: true });
+    expect(lexiconDirectory(as(BEA)).find((c) => c.name === "Ana")!.starFull).toBe(true);
+  });
+  it("drops a promotion after its end date", () => {
+    const row = { avatar_path: null, role_title: "", neighborhood: null } as never;
+    expect(starOf({ row, answers: { what_i_do: { kind: "line", text: "x" }, promotion: { kind: "promotion", text: "y" } } }).points.business).toBe(true);
+    save(BEA, { answers: { promotion: { kind: "promotion", text: "10% off", ends: "2020-01-01" } } });
+    expect(ownLexicon(as(BEA)).answers.promotion).toBeUndefined();
+    run("update profiles set tier = 'business' where id = ?", BEA);
+    save(BEA, { answers: { promotion: { kind: "promotion", text: "10% off", ends: "2999-01-01" } } });
+    expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Bea")!.back.promotion).toBe("10% off");
+    expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Ana")!.back.promotion).toBeUndefined();
+    run("update profiles set tier = 'member' where id = ?", BEA);
+  });
+});
+
+describe("what she may save", () => {
+  it("refuses tier, founding, ambassador and unknown fields", () => {
+    for (const key of ["tier", "founding", "ambassador", "status", "catalogue_number"]) {
+      expect(() => saveLexicon(as(ANA), { [key]: "business" })).toThrow(/can’t change/);
+    }
+    expect(ownLexicon(as(ANA))).toMatchObject({ tier: "member", founding: false, ambassador: false });
+  });
+  it("checks each answer's shape and length", () => {
+    expect(() => checkAnswer("book", { kind: "name", name: "x" })).toThrow(/Invalid/);
+    expect(() => checkAnswer("spot", { kind: "name", name: "x".repeat(81) })).toThrow(/80 characters/);
+    expect(() => checkAnswer("spot", { kind: "name", name: "two\nlines" })).toThrow(/Invalid/);
+    expect(() => checkAnswer("promotion", { kind: "promotion", text: "x", ends: "2027-02-31" })).toThrow(/end date/);
+    expect(() => checkAnswer("promotion", { kind: "promotion", text: "x", ends: "2027-13-45" })).toThrow(/end date/);
+    expect(() => saveLexicon(as(ANA), { answers: { nope: { kind: "line", text: "x" } } } as never)).toThrow(/Invalid/);
+    expect(() => saveLexicon(as(ANA), { cardPrompts: ["book", "spot", "school", "podcast"] })).toThrow(/up to 3/);
+    expect(() => saveLexicon(as(ANA), { visibility: { story: "public" } } as never)).toThrow(/Invalid/);
+    expect(() => saveLexicon(as(ANA), { currently: "x".repeat(81) })).toThrow(/80 characters/);
+    expect(checkAnswer("spot", { kind: "name", name: "  " })).toBeNull();
+  });
+  it("clears an answer sent empty or null, and its match keys with it", () => {
+    save(BEA, { answers: { spot: null } });
+    expect(ownLexicon(as(BEA)).answers.spot).toBeUndefined();
+    expect(db.prepare("select count(*) as n from lexicon_keys where user_id = ? and prompt = 'spot'").get(BEA)).toEqual({ n: 0 });
+  });
+  it("keeps Looking for in the profile's own looking_for", () => {
+    save(BEA, { answers: { looking_for: { kind: "line", text: "A venue" } } });
+    expect(db.prepare("select looking_for from profiles where id = ?").get(BEA)).toEqual({ looking_for: "A venue" });
+    save(BEA, { answers: { looking_for: null } });
+    expect(ownLexicon(as(BEA)).answers.looking_for).toBeUndefined();
+  });
+  it("needs a session", () => {
+    expect(() => saveLexicon(as(null), {})).toThrow(/sign in/i);
+    expect(() => ownLexicon(as(null))).toThrow(/sign in/i);
+  });
+});
+
+describe("ruling 6: tier, founding and ambassador are admin-set and logged", () => {
+  it("refuses members, the signed out and a pending account", () => {
+    for (const who of [null, ANA, PEN]) expect(() => setMemberTier(as(who), { id: ANA, tier: "business" })).toThrow(/sign in|only/i);
+    expect(ownLexicon(as(ANA)).tier).toBe("member");
+  });
+  it("lets an admin set them, with one audit_log row in the same change", () => {
+    expect(setMemberTier(as(ADMIN), { id: ANA, tier: "business", founding: true, ambassador: true })).toEqual({ tier: "business", founding: true, ambassador: true });
+    expect(lexiconDirectory(as(BEA)).find((c) => c.name === "Ana")).toMatchObject({ tier: "business", founding: true, ambassador: true });
+    const log = db.prepare("select actor_id, kind, subject_type, subject_id, detail from audit_log where kind = 'member.tier'").all() as { detail: string }[];
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ actor_id: ADMIN, subject_type: "member", subject_id: ANA });
+    expect(JSON.parse(log[0]!.detail)).toMatchObject({ from_tier: "member", tier: "business", founding: true, ambassador: true });
+    expect(() => setMemberTier(as(ADMIN), { id: ANA, tier: "gold" })).toThrow(/Invalid/);
+    expect(() => setMemberTier(as(ADMIN), { id: id("999"), tier: "guest" })).toThrow(/find/);
+    expect(db.prepare("select count(*) as n from audit_log where kind = 'member.tier'").get()).toEqual({ n: 1 });
+  });
+  it("defaults every approved member to tier member", () => {
+    expect(ownLexicon(as(CORA))).toMatchObject({ tier: "member", founding: false, ambassador: false });
+  });
+});

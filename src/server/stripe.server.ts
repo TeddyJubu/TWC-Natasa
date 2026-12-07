@@ -99,8 +99,8 @@ export async function stripeRequest<T>(method: "GET" | "POST" | "DELETE", path: 
   try {
     data = await answer.json();
   } catch (error) {
-    // The body cut off is no answer; a body that isn't JSON keeps the answer's status.
-    if ((error as Error)?.name === "TimeoutError" || (error as Error)?.name === "AbortError") return noAnswer(error);
+    // A body that isn't JSON keeps the answer's status; one cut off (timed out or dropped mid-stream) is no answer.
+    if ((error as Error)?.name !== "SyntaxError") return noAnswer(error);
     return fail(answer.ok ? "bad-answer" : codeFor(answer.status, undefined), answer.status);
   }
   if (!answer.ok) return fail(codeFor(answer.status, (data as { error?: { type?: unknown } })?.error?.type), answer.status);
