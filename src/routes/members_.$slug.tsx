@@ -5,14 +5,19 @@ import { LoadFailedPage, NotFoundPage } from "@/app/layout/StatusPages";
 import { ProfileShare } from "@/app/share/ProfileShare";
 import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { CardDeck, LexiconCard } from "@/features/directory/LexiconCard";
+import { badgesOf } from "@/features/directory/lexicon-text";
+import { memberBadgesQuery } from "@/features/badges/queries";
 import { LexiconProfile, type MonthState } from "@/features/directory/LexiconProfile";
 import { profileMonthQuery } from "@/features/directory/queries";
 import { lexiconProfileFn, meTooFn } from "@/features/lexicon/fns";
 import { AirShell } from "@/features/account/AirShell";
 import { sessionFn } from "@/features/auth/fns";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
+import { ArticlesTab } from "@/features/articles/ArticlesTab";
 import { GuestbookTab } from "@/features/guestbook/GuestbookTab";
 import { guestbookQuery } from "@/features/guestbook/queries";
+import { MarketTab } from "@/features/market/MarketTab";
+import { marketTabQuery } from "@/features/market/queries";
 import { IntroduceButton } from "@/features/introductions/IntroduceButton";
 import { profileWeeklyQuery } from "@/features/weekly/queries";
 import { mondayOf } from "@/features/weekly/weekly";
@@ -74,10 +79,14 @@ function MemberPage() {
   const viewer = useQuery(viewerQuery).data;
   // Her answer to this week's question, as the weekly read model lets this reader see it; none, no line.
   const thisWeek = useQuery(profileWeeklyQuery(card.slug)).data?.find((a) => a.week === mondayOf());
-  // The Guestbook tab shows only when the server says this reader may see it. Once a read has failed it stays, so its
-  // own error line and Retry show (keyed on errorUpdatedAt: a retry's pending state must not take the tab away again).
-  const guestbookRead = useQuery(guestbookQuery(card.slug));
-  const guestbook = guestbookRead.data !== undefined ? guestbookRead.data !== null : guestbookRead.errorUpdatedAt > 0;
+  // Articles shows to every reader of this page (memberArticles answers an empty list when she may not read them).
+  // My market and the Guestbook show only when the server says this reader may see them (null otherwise). Once a read
+  // has failed the tab stays, so its own error line and Retry show (keyed on errorUpdatedAt: a retry's pending state
+  // must not take the tab away again).
+  const shown = (read: { data?: unknown; errorUpdatedAt: number }) => (read.data !== undefined ? read.data !== null : read.errorUpdatedAt > 0);
+  const market = shown(useQuery(marketTabQuery(card.slug)));
+  const guestbook = shown(useQuery(guestbookQuery(card.slug)));
+  const badges = useQuery(memberBadgesQuery).data;
   const firstName = card.name.trim().split(/\s+/)[0] || card.name;
 
   return (
@@ -98,7 +107,12 @@ function MemberPage() {
               month={month}
               loadMeToo={(prompt) => meTooFn({ data: { slug: card.slug, prompt } })}
               thisWeek={thisWeek}
-              guestbook={guestbook ? <GuestbookTab slug={card.slug} name={firstName} /> : undefined}
+              badges={badgesOf(badges, card.key)}
+              extraTabs={[
+                { id: "articles", label: "Articles", body: <ArticlesTab slug={card.slug} name={firstName} own={profile.own} /> },
+                ...(market ? [{ id: "market", label: "My market", body: <MarketTab slug={card.slug} heading="h3" /> }] : []),
+                ...(guestbook ? [{ id: "guestbook", label: "Guestbook", body: <GuestbookTab slug={card.slug} name={firstName} /> }] : []),
+              ]}
               actions={(
                 <>
                   <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />
@@ -118,7 +132,7 @@ function MemberPage() {
               </Link>
             </div>
             <CardDeck label={`More neighbors from ${card.neighborhood}`}>
-              {neighbors.map((m) => <LexiconCard key={m.key} card={m} />)}
+              {neighbors.map((m) => <LexiconCard key={m.key} card={m} badges={badgesOf(badges, m.key)} />)}
             </CardDeck>
           </section>
         )}

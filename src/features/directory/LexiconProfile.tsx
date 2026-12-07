@@ -9,8 +9,9 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { safeHref } from "@/index";
 import { conName } from "./constellations";
-import { BusinessLogo, FullStar, Polaroid, Stickers } from "./LexiconCard";
-import { meTooLine, SAY_HI_HREF, stickersOf, youBothLine } from "./lexicon-text";
+import { BusinessLogo, CornerStickers, FullStar, Polaroid } from "./LexiconCard";
+import type { BadgeId } from "@/features/badges/rules";
+import { meTooLine, SAY_HI_HREF, youBothLine } from "./lexicon-text";
 import { ProfileStar } from "./ProfileStar";
 import type { AnswerView, LexiconCard, LexiconProfile as Profile, MonthEvent, ProfileTab, PromptId, TabId } from "./lexicon-shape";
 
@@ -28,8 +29,11 @@ export interface LexiconProfileProps {
   actions?: React.ReactNode;
   /** Her answer to this week's question, when she gave one this reader may see. */
   thisWeek?: { question: string; answer: string };
-  /** The Guestbook tab's body, given only when this reader may see her Guestbook; it follows her other pages. */
-  guestbook?: React.ReactNode;
+  /** Other features' tabs (Articles, My market, Guestbook), in the spec's order after her own pages; the page passes only the ones
+   *  this reader may see. Each stays mounted while hidden, so a half-written note survives a tab switch. */
+  extraTabs?: { id: string; label: string; body: React.ReactNode }[];
+  /** Her badges from `memberBadgesQuery`, for the cover's stickers (the card's own Founding and Ambassador until read). */
+  badges?: readonly BadgeId[];
 }
 
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -127,7 +131,7 @@ function Month({ state, tab, own, name }: { state?: MonthState; tab: ProfileTab;
   );
 }
 
-export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, guestbook }: LexiconProfileProps) {
+export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, extraTabs = [], badges }: LexiconProfileProps) {
   const { card, own, star, tabs, youBoth } = profile;
   const name = first(card.name);
   const work = [card.role, card.business].filter(Boolean).join(" · ");
@@ -144,7 +148,7 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, g
         <p className="lex-tab">{card.constellation && <span>{conName(card.constellation)}</span>}{card.ambassador && <b>Ambassador</b>}<span className="lex-tab-no">Star #{card.catalogueNumber}</span></p>
         <div className="relative">
           <Polaroid card={card} sizes="(min-width: 820px) 340px, 90vw" eager />
-          <Stickers items={stickersOf(card)} />
+          <CornerStickers card={card} badges={badges} />
           {card.tier === "business" && <span className="lex-ribbon" role="img" aria-label="Business member"><span aria-hidden>★</span></span>}
         </div>
         <div className="lex-cover-txt">
@@ -192,11 +196,11 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, g
         </section>
       )}
 
-      {(tabs.length > 0 || guestbook) && (
-        <Tabs defaultValue={tabs[0]?.id ?? "guestbook"} className="lex-book">
+      {(tabs.length > 0 || extraTabs.length > 0) && (
+        <Tabs defaultValue={tabs[0]?.id ?? extraTabs[0]!.id} className="lex-book">
           <TabsList aria-label={own ? "Your pages" : `${name}’s pages`} className="lex-tabs">
             {tabs.map((t) => <TabsTab key={t.id} value={t.id} className="lex-ntab">{t.label}</TabsTab>)}
-            {guestbook && <TabsTab value="guestbook" className="lex-ntab">Guestbook</TabsTab>}
+            {extraTabs.map((t) => <TabsTab key={t.id} value={t.id} className="lex-ntab">{t.label}</TabsTab>)}
           </TabsList>
           {tabs.map((t) => (
             <TabsPanel key={t.id} value={t.id} className="lex-sheet lex-page">
@@ -205,7 +209,7 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, g
               )}
             </TabsPanel>
           ))}
-          {guestbook && <TabsPanel value="guestbook" keepMounted className="lex-sheet lex-page">{guestbook}</TabsPanel>}
+          {extraTabs.map((t) => <TabsPanel key={t.id} value={t.id} keepMounted className="lex-sheet lex-page">{t.body}</TabsPanel>)}
         </Tabs>
       )}
     </div>
