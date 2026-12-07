@@ -29,7 +29,7 @@ const KEPT: Record<string, string> = {
 const NO_PERSON = [
   "catalogue_seq", "custom_form_old_slugs", "custom_forms", "event_settings", "event_spot_alerts", "events",
   "neighborhoods", "schema_migrations", "form_copy", "forms_state", "eve_proposals", "eve_sessions", "eve_usage",
-  "billing_events", "billing_reminders", "weekly_questions", "guest_waiver",
+  "billing_events", "billing_reminders", "weekly_questions", "guest_waiver", "stripe_refunds_seen",
 ];
 
 const ROSA = "00000000-0000-4000-8000-000000000001";
