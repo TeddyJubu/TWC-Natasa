@@ -66,8 +66,8 @@ export type Prompt = {
 };
 
 export const PROMPTS: Record<PromptId, Prompt> = {
-  live_now: { tab: "story", label: "Where do you live now?", kind: "place", required: true, both: (s) => `live in ${s}`, placeholder: "Astoria" },
-  grew_up: { tab: "story", label: "Where did you grow up?", kind: "place", both: (s) => `grew up in ${s}`, placeholder: "Belgrade" },
+  live_now: { tab: "story", label: "Where do you live now?", kind: "place", required: true, both: (s) => `live in ${s}`, placeholder: "e.g. Astoria" },
+  grew_up: { tab: "story", label: "Where did you grow up?", kind: "place", both: (s) => `grew up in ${s}`, placeholder: "e.g. Belgrade" },
   lived_elsewhere: { tab: "story", label: "Where else have you lived?", kind: "places", both: (s) => `have lived in ${s}` },
   school: { tab: "story", label: "School or what you studied", kind: "name", both: (s) => `studied at ${s}` },
   first_job: { tab: "story", label: "Your first job", kind: "line" },
@@ -80,7 +80,7 @@ export const PROMPTS: Record<PromptId, Prompt> = {
   can_help: { tab: "business", label: "“I can help with…”", kind: "list" },
   looking_for: { tab: "looking", label: "What are you looking for right now?", kind: "line", required: true },
   community_question: { tab: "looking", label: "A question you’re asking the community", kind: "line" },
-  spot: { tab: "favorites", label: "Your favorite neighborhood spot", kind: "name", required: true, meToo: true, both: (s) => `love ${s}`, placeholder: "Café Grumpy" },
+  spot: { tab: "favorites", label: "Your favorite neighborhood spot", kind: "name", required: true, meToo: true, both: (s) => `love ${s}`, placeholder: "e.g. Café Grumpy" },
   book: { tab: "favorites", label: "Book on your nightstand", kind: "title", meToo: true, both: (s) => `are reading ${s}` },
   screen: { tab: "favorites", label: "Movie or series you love", kind: "title", meToo: true, both: (s) => `love ${s}` },
   podcast: { tab: "favorites", label: "Podcast", kind: "title", meToo: true, both: (s) => `listen to ${s}` },
