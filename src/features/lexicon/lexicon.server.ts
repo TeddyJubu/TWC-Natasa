@@ -307,6 +307,15 @@ export function tabVisibleTo(db: DB, actor: Ctx["actor"], ownerId: string, tab: 
 }
 
 /**
+ * A listed member's tab that is open to anyone at all: set to Everyone while the switch is on (`effectiveVisibility`).
+ * For reads that a visitor or a pending account may also make (her articles' list when the Lexicon is public).
+ */
+export function tabOpenToAnyone(db: DB, ownerId: string, tab: TabId): boolean {
+  const row = db.prepare(`select * from profiles where id = ? and status = 'approved' and directory_visible = 1`).get(ownerId) as Row | undefined;
+  return !!row && sees(null, load(db, [row]).get(row.id)!, tab);
+}
+
+/**
  * For the older member reads (members.server.ts: the directory, /members/:slug, introductions), which carry her
  * Looking for line: the ids among \`owners\` whose Looking for tab this reader may see.
  */

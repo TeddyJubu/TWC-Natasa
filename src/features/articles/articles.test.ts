@@ -210,6 +210,13 @@ describe("reading", () => {
     expect(memberArticles(as(BEA), { slug: slugOf(BEA) }).map((x) => x.title)).toContain("Shown to whom she chose");
     run("delete from lexicon_tabs where user_id = ? and tab = 'articles'", BEA);
     expect(memberArticles(as(CARA), { slug: slugOf(BEA) }).map((x) => x.title)).toContain("Shown to whom she chose");
+    // With the Lexicon public, a visitor reads the list while the tab is Everyone (its default), and not once it is narrower.
+    vi.stubEnv("LEXICON_EVERYONE", "on");
+    expect(memberArticles(as(null), { slug: slugOf(BEA) }).map((x) => x.title)).toContain("Shown to whom she chose");
+    run("insert into lexicon_tabs (user_id, tab, visibility) values (?, 'articles', 'members')", BEA);
+    expect(memberArticles(as(null), { slug: slugOf(BEA) })).toEqual([]);
+    expect(memberArticles(as(CARA), { slug: slugOf(BEA) }).map((x) => x.title)).toContain("Shown to whom she chose");
+    run("delete from lexicon_tabs where user_id = ? and tab = 'articles'", BEA);
   });
 });
 

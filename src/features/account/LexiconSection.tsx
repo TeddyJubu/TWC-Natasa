@@ -136,6 +136,11 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
                 </SelectControl>
               </div>
             </div>
+            {tab.id === "articles" && (
+              <p className="text-sm text-app-muted">
+                This covers the list of your articles on your profile and your Instagram and LinkedIn. An article you publish also has its own link and is posted to the feed.
+              </p>
+            )}
             {tab.id === "month"
               ? <p className="text-sm text-app-muted">The events you’re going to, from your RSVPs.</p>
               : !answered && <p className="air-empty text-sm">{EMPTY_TAB[tab.id]}</p>}

@@ -15,7 +15,7 @@ import { bad, isObject, str } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
 import { memberSlug, catalogueFromSlug } from "@/features/members/map";
-import { tabVisibleTo } from "@/features/lexicon/lexicon.server";
+import { tabOpenToAnyone, tabVisibleTo } from "@/features/lexicon/lexicon.server";
 import {
   excerptOf, MAX_BODY, MAX_TITLE, type Allowance, type ArticleRead, type ArticleStatus, type ArticleSummary, type ArticleView, type MyArticles,
 } from "./format";
@@ -117,7 +117,9 @@ export function memberArticles(c: Ctx, input: unknown): ArticleSummary[] {
   // Another reader sees only a listed member's articles, as she sees only listed members' pages.
   if (c.actor?.id !== owner.id && !listed(a) && !isAdmin(c.db, c.actor)) return [];
   // Her profile lists them on its Articles and socials tab, under the visibility she set for it (Lexicon §3).
-  if (c.actor?.id !== owner.id && !tabVisibleTo(c.db, c.actor, owner.id, "articles")) return [];
+  // A visitor reads it only when the tab is open to anyone (Everyone, with the Lexicon public). The tab covers this list;
+  // a published article keeps its own link and its feed post (the setting on /account says so).
+  if (c.actor?.id !== owner.id && !tabVisibleTo(c.db, c.actor, owner.id, "articles") && !tabOpenToAnyone(c.db, owner.id, "articles")) return [];
   const rows = c.db.prepare("select * from articles where author_id = ? and status = 'published' order by published_at desc").all(owner.id) as Row[];
   return rows.map((r) => summary(r, insider(c.db, c.actor) || c.actor?.id === owner.id));
 }
