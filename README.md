@@ -169,6 +169,7 @@ Beehiiv with its retries; an opt-in that fails six times is `failed` on its row 
 | `bun run start` | Production server (`node server.mjs`) on `HOST:PORT` |
 | `bun run test:built` | The built-server suite (`test-built/`): starts `node server.mjs` over `dist/` on a scratch `DATA_DIR` and checks it over HTTP. Needs `bun run build` first |
 | `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`) and the member flows (`e2e/member-flows.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
+| `bun run test:slow` | The same Vitest suite on a slow server: every faked server function answers 60 ms late (`TWC_SLOW_FNS`, `src/test/fake-fns.ts`), so a test that passes only by timing fails. CI runs it in a job of its own |
 | `bun run check` | typecheck + lint + test + build + test:built + test:browser (CI runs the same) |
 
 ## Database
@@ -1316,6 +1317,10 @@ typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`
 `src/features/eve/genui/spec.test.ts`; after a component change, `WRITE_EVE_SPEC=1 bunx vitest run
 src/features/eve/genui/spec.test.ts` rewrites it.
 A third job,
+"tests on a slow server", runs `bun run test:slow` beside the required job (SYE-92): the unit suite with every faked
+server function answering 60 ms late, so a test that only passes when the answer beats a fixed sleep or a synchronous
+read fails on the pull request instead of at the server's deploy gate, whose test run is slow on CPUs it shares with
+the live app. A fourth job,
 "dependency audit", writes `bun audit` for the app and for `eve/` into the run's summary; it is a report: what it
 finds never fails the run, and it is not a required check. The app's report leaves out the advisories recorded as not
 reaching the server (SYE-40), so any advisory it shows is one not yet triaged; Eve's report leaves out nothing. The

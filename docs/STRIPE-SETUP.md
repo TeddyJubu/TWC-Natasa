@@ -73,8 +73,8 @@ Customer portal**:
 
 ## 5. The webhook endpoint
 
-The webhook is how Stripe tells the site that a card was saved, a payment went through or failed, or a membership
-changed. Under **Developers → Webhooks → Add endpoint** (in Workbench: **Webhooks → Create an event destination**):
+The webhook is how Stripe tells the site that a card was saved, a payment went through or failed, a membership
+changed, or an event ticket was paid for. Under **Developers → Webhooks → Add endpoint** (in Workbench: **Webhooks → Create an event destination**):
 
 1. **Endpoint URL:** the site's address followed by `/api/stripe/webhook`, for example
    `https://thewomenscollective.club/api/stripe/webhook`. In the sandbox, use the address the sandbox run uses.
@@ -90,12 +90,14 @@ changed. Under **Developers → Webhooks → Add endpoint** (in Workbench: **Web
    - `invoice.payment_failed`
    - `invoice.payment_action_required`
    - `setup_intent.succeeded`
+   - `checkout.session.completed`
+   - `checkout.session.expired`
 4. Save, then open the endpoint and **Reveal** its **Signing secret** (it starts with `whsec_`). Hand it over as in
    step 9.
 
-`checkout.session.completed` is not on the list: the site records a saved card from `setup_intent.succeeded`, and
-stores and ignores any event it doesn't use. When event tickets ship, their pull request adds `charge.refunded` here
-and in the code together.
+The last two are for event tickets bought online; a saved card for a membership comes from `setup_intent.succeeded`.
+The site stores and ignores any event it doesn't use. When ticket refunds ship, their pull request adds
+`charge.refunded` here and in the code together.
 
 ## 6. Billing settings and Stripe's own emails
 
