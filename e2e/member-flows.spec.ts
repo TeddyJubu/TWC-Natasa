@@ -1,0 +1,227 @@
+// The member flows in a browser, on the built server with the demo community seeded (e2e/demo-world.ts). Each test
+// waits on what the page reads or says, never on time. The first runs the after-deploy live check's own member walk
+// (scripts/live-check.ts), so CI proves that script against every build too.
+import { expect, test, type Page } from "@playwright/test";
+import { APP_ORIGIN } from "../test-built/harness";
+import { memberSteps } from "../scripts/live-check.ts";
+import { Runner } from "../scripts/live-check-core.ts";
+import { PASSWORD, startWorld, type World } from "./demo-world";
+
+let world: World;
+test.describe.configure({ mode: "serial" });
+test.use({ viewport: { width: 1280, height: 900 } });
+test.beforeAll(async () => { world = await startWorld(); });
+test.afterAll(async () => {
+  for (const page of pages.values()) {
+    await page.context().unrouteAll({ behavior: "ignoreErrors" });
+    await page.context().close();
+  }
+  await world?.stop();
+});
+
+const go = async (page: Page, path: string) => {
+  const answer = await page.goto(path, { waitUntil: "networkidle" });
+  expect(answer?.status(), path).toBe(200);
+};
+
+test("the live check's member walk: sign in, the Lexicon round trip, a market listing, card turns, profile tabs, Share, sign out", async ({ browser }) => {
+  const owner = world.member(0);
+  const context = await browser.newContext({ baseURL: world.server.origin });
+  const { sendOrigin } = await import("../scripts/live-check.ts");
+  await sendOrigin(context, new URL(world.server.origin), APP_ORIGIN);
+  const page = await context.newPage();
+  const lines: string[] = [];
+  const runner = new Runner([PASSWORD], (l) => lines.push(l));
+  const ok = await runner.run(memberSteps(page, new URL(world.server.origin), { email: owner.email, password: PASSWORD }, runner, APP_ORIGIN));
+  expect(ok, lines.join("\n")).toBe(true);
+  expect(runner.undone.filter((u) => !u.ok)).toEqual([]);
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+  await context.close();
+});
+
+/** Pages kept signed in across the tests: the owner of the profile the others read, a reader, an admin. */
+const pages = new Map<string, Page>();
+const as = async (browser: import("@playwright/test").Browser, who: "owner" | "reader" | "admin" | "guest") => {
+  const index = { owner: 1, reader: 2, admin: 3, guest: 4 }[who];
+  if (!pages.has(who)) pages.set(who, await world.signIn(browser, world.member(index).email, { admin: who === "admin" }));
+  return pages.get(who)!;
+};
+const ANSWER = "I throw porcelain for restaurants";
+const profileOf = (page: Page) => go(page, `/members/${world.member(1).slug}`);
+const tab = async (page: Page, name: string) => {
+  await page.getByRole("tab", { name, exact: true }).click();
+  return page.getByRole("tabpanel", { name, exact: true });
+};
+
+test("a member saves a Lexicon answer for her card: it shows on her card's back and on her profile", async ({ browser }) => {
+  const page = await as(browser, "owner");
+  const owner = world.member(1);
+  await go(page, "/account");
+  const lexicon = page.getByRole("region", { name: "Your lexicon" });
+  const field = lexicon.getByLabel("★ What do you do, in one line?", { exact: true });
+  await field.fill(ANSWER);
+  await field.locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' grid ')][1]").getByRole("checkbox", { name: /Show on my card/ }).check();
+  await lexicon.getByRole("button", { name: "Save lexicon" }).click();
+  await expect(lexicon.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+
+  await page.getByRole("button", { name: "View directory card" }).first().click();
+  const dialog = page.getByRole("dialog", { name: owner.name });
+  await dialog.getByRole("button", { name: `Turn over: read ${owner.first}’s lexicon` }).click();
+  await expect(dialog.locator(".lex-back")).toContainText(ANSWER);
+  await dialog.getByRole("button", { name: "Close your directory card" }).click();
+
+  await profileOf(page);
+  await expect(page.getByRole("heading", { level: 1, name: owner.name })).toBeVisible();
+  await expect(await tab(page, "My business")).toContainText(ANSWER);
+});
+
+test("another member turns her card, opens her profile and each tab, shares it, introduces her, and leaves a note she approves", async ({ browser }) => {
+  const page = await as(browser, "reader");
+  const owner = world.member(1);
+  const reader = world.member(2);
+  await go(page, "/directory");
+  await page.getByRole("searchbox").fill(owner.name.replace(" (Demo)", ""));
+  const card = page.getByRole("article", { name: owner.name, exact: true });
+  await card.getByRole("button", { name: `Turn over: read ${owner.first}’s lexicon` }).click();
+  await expect(card.locator(".lex-back")).toContainText(ANSWER);
+  await card.getByRole("link", { name: /^Learn more about / }).click();
+  await expect(page).toHaveURL(new RegExp(`/members/${owner.slug}$`));
+  await expect(page.getByRole("heading", { level: 1, name: owner.name })).toBeVisible();
+
+  // The Guestbook tab joins the others once its own read answers.
+  await expect(page.getByRole("tab", { name: "Guestbook", exact: true })).toBeVisible();
+  const names = (await page.getByRole("tablist").first().getByRole("tab").allTextContents()).map((t) => t.trim());
+  for (const name of names) await expect(await tab(page, name)).toBeVisible();
+
+  await page.getByRole("button", { name: "Share", exact: true }).first().click();
+  const share = page.getByRole("dialog", { name: /^Share .* profile$/ });
+  await expect(share.getByLabel("Profile link")).toHaveValue(`${APP_ORIGIN}/members/${owner.slug}`);
+  await share.getByRole("button", { name: "Close" }).click();
+
+  await page.getByRole("button", { name: "Introduce me" }).click();
+  const intro = page.getByRole("dialog", { name: `Introduce ${owner.first}` });
+  await intro.getByLabel("Introduce her to").click();
+  await page.getByRole("option").filter({ hasNotText: "Choose a member" }).first().click();
+  await intro.getByLabel("Why they should meet (optional)").fill("You both work with clay.");
+  await intro.getByRole("button", { name: "Send introduction" }).click();
+  await expect(intro.getByRole("status")).toContainText(`We emailed ${owner.first}`);
+  await page.keyboard.press("Escape");
+
+  const book = await tab(page, "Guestbook");
+  await book.getByLabel(`Leave ${owner.first} a note`).fill("Your mugs are on every table I love.");
+  await book.getByRole("button", { name: "Send note" }).click();
+  await expect(book.getByText(`Only you and ${owner.first} can see it until she approves it.`)).toBeVisible();
+
+  const ownerPage = await as(browser, "owner");
+  await go(ownerPage, "/account");
+  await ownerPage.getByRole("button", { name: `Approve: the note from ${reader.name}` }).click();
+  await expect(ownerPage.getByRole("button", { name: `Approve: the note from ${reader.name}` })).toHaveCount(0);
+
+  await profileOf(page);
+  await expect(await tab(page, "Guestbook")).toContainText("Your mugs are on every table I love.");
+});
+
+test("a market listing: she adds it, another member sees it on her profile, she removes it and it is gone", async ({ browser }) => {
+  const page = await as(browser, "owner");
+  const reader = await as(browser, "reader");
+  const title = "Hand-thrown mugs, set of four";
+  await go(page, "/account");
+  const market = page.getByRole("region", { name: "Your market" });
+  await market.getByRole("button", { name: "Add a listing" }).click();
+  const form = market.getByRole("form", { name: "New listing" });
+  await form.getByLabel("Title", { exact: true }).fill(title);
+  await form.getByRole("button", { name: "Save listing" }).click();
+  const row = market.getByRole("list", { name: "Your listings" }).getByRole("listitem").filter({ hasText: title });
+  await expect(row).toBeVisible();
+
+  await profileOf(reader);
+  await expect(await tab(reader, "My market")).toContainText(title);
+
+  await row.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove listing" }).click();
+  await expect(row).toHaveCount(0);
+  await profileOf(reader);
+  await expect(reader.getByRole("tab", { name: "My market", exact: true })).toHaveCount(0);
+});
+
+test("an article: she writes and publishes it, and another member reads it on her profile and in the feed", async ({ browser }) => {
+  const page = await as(browser, "owner");
+  const reader = await as(browser, "reader");
+  const title = "What a pop-up taught me about pricing";
+  await go(page, "/my-articles");
+  await page.getByRole("button", { name: "Write an article" }).click();
+  const editor = page.getByRole("form", { name: "New article" });
+  await editor.getByLabel("Title").fill(title);
+  await editor.getByLabel("Your article").fill("Three weekends, one folding table, and the number I should have charged from the start.");
+  await editor.getByRole("button", { name: "Save as draft" }).click();
+  const item = page.getByRole("listitem").filter({ hasText: title });
+  await expect(item).toContainText("Draft");
+  await item.getByRole("button", { name: "Publish" }).click();
+  await expect(item).toContainText("Published");
+
+  await profileOf(reader);
+  await (await tab(reader, "Articles and socials")).getByRole("link", { name: title }).click();
+  await expect(reader.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await go(reader, "/feed");
+  await expect(reader.getByRole("article", { name: `Article from ${world.member(1).name}` }).first()).toContainText(title);
+});
+
+test("the weekly question: an admin sets it, a member answers it in the feed, and another member sees her answer there and on her profile", async ({ browser }) => {
+  world.sql("insert into user_roles (user_id, role) values (?, 'admin') on conflict do nothing", world.member(3).id);
+  const admin = await as(browser, "admin");
+  const question = "Coffee or tea before a market day?";
+  await go(admin, "/admin/question");
+  await admin.getByLabel("Question", { exact: true }).fill(question);
+  await admin.getByLabel("Choice 1").fill("Coffee");
+  await admin.getByLabel("Choice 2").fill("Tea");
+  await admin.getByRole("button", { name: "Save question" }).click();
+  await expect(admin.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+
+  const page = await as(browser, "owner");
+  await go(page, "/feed");
+  await page.getByRole("button", { name: "Tea", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Tea", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  // The feed lists the other members' answers: the reader sees hers there, and on her profile.
+  const reader = await as(browser, "reader");
+  await go(reader, "/feed");
+  await expect(reader.getByRole("list", { name: "Members’ answers" })).toContainText(world.member(1).name);
+  await expect(reader.getByRole("list", { name: "Members’ answers" })).toContainText("Tea");
+  await profileOf(reader);
+  // On her cover: "This week", the question and her answer.
+  const week = reader.locator("figure.lex-week");
+  await expect(week).toContainText(question);
+  await expect(week.locator("blockquote")).toHaveText("Tea");
+});
+
+test("the guest tier: the directory and the feed's composer are locked, in the words the tiers give", async ({ browser }) => {
+  world.sql("update profiles set tier = 'guest' where id = ?", world.member(4).id);
+  const page = await as(browser, "guest");
+  await go(page, "/directory");
+  await expect(page.getByText("Directory and chat rooms come with Member. Become a Member.")).toBeVisible();
+  await expect(page.getByRole("article", { name: world.member(1).name })).toHaveCount(0);
+  await go(page, "/feed");
+  await expect(page.getByText("News feed posts come with Member. Become a Member.")).toBeVisible();
+  await expect(page.getByRole("article").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Comment/ })).toHaveCount(0);
+});
+
+test("a visitor gets the 404 for a member's page, signs in from it, and lands back on that page", async ({ browser }) => {
+  const owner = world.member(1);
+  const reader = world.member(5);
+  const context = await browser.newContext({ baseURL: world.server.origin });
+  const { sendOrigin } = await import("../scripts/live-check.ts");
+  await sendOrigin(context, new URL(world.server.origin), APP_ORIGIN);
+  const page = await context.newPage();
+  const answer = await page.goto(`/members/${owner.slug}`, { waitUntil: "networkidle" });
+  expect(answer?.status()).toBe(404);
+  await page.getByRole("link", { name: "Sign in" }).first().click();
+  await expect(page).toHaveURL(/\/auth\?next=/);
+  await page.getByLabel("Email").fill(reader.email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/members/${owner.slug}$`));
+  await expect(page.getByRole("heading", { level: 1, name: owner.name })).toBeVisible();
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+  await context.close();
+});

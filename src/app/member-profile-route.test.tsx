@@ -148,6 +148,20 @@ describe("/members/:slug page", () => {
     expect(within(own).queryByRole("button", { name: "Introduce me" })).toBeNull();
   });
 
+  it("offers Book a coffee on another member's cover and in the empty You both strip, in the spec's button order, never on her own page", () => {
+    fake.results = [[]];
+    show(page({ youBoth: [] }));
+    const cover = screen.getByRole("main").querySelector(".lex-cover-acts") as HTMLElement;
+    expect(within(cover).getAllByRole("button").map((b) => b.textContent)).toEqual(["Book a coffee", "Introduce me", expect.stringMatching(/Share/)]);
+    const strip = screen.getByLabelText("What you share");
+    expect(within(strip).getByRole("button", { name: "Book a coffee" })).toBeTruthy();
+    expect(within(strip).queryByRole("link", { name: /Say hi/ })).toBeNull();
+    cleanup();
+    fake.results = [[]];
+    show(page({ own: true, youBoth: null }));
+    expect(screen.queryByRole("button", { name: "Book a coffee" })).toBeNull();
+  });
+
   it("shows her answer to this week's question, and none from an earlier week", async () => {
     const { mondayOf, addWeeks } = await import("@/features/weekly/weekly");
     side.weekly = [{ week: addWeeks(mondayOf(), -1), question: "Last week?", answer: "Old answer", tab: "fun" }];
@@ -219,9 +233,8 @@ describe("/members/:slug page", () => {
     side.badges = { [lexProfile.card.key]: ["founding", "connector", "storyteller", "star_of_the_month"], "catalogue-41": [] };
     fake.results = [[]];
     show(page({ neighbors: [neighbor] }));
-    await settled("badges");
     const cover = screen.getByRole("heading", { level: 1 }).closest("section")!;
-    expect(within(cover).getByRole("list", { name: "Badges" }).textContent).toBe("Founding MemberConnectorStoryteller");
+    expect((await within(cover).findByRole("list", { name: "Badges" })).textContent).toBe("Founding MemberConnectorStoryteller");
     expect(within(screen.getByRole("article", { name: "Lena Cho" })).queryByRole("list", { name: "Badges" })).toBeNull();
   });
 

@@ -82,6 +82,9 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "weekly.question.removed": return `removed the weekly question for the week of ${row.subject_id} (${plural(num(d.answers), "answer")})`;
     case "weekly.email.queued": return `queued the Monday question email for the week of ${String(d.week)} (${plural(num(d.mails), "email")})`;
     case "weekly.answer.removed": return `removed ${whose(subject)} weekly answer for the week of ${String(d.week)}`;
+    case "highlight.picked": return `picked ${person(subject)} for Monday Highlights on ${day(d.week)}${d.replaced ? `, in place of ${person(d.replaced)}` : ""}`;
+    case "highlight.cleared": return `took back ${whose(subject)} Monday Highlights pick for ${day(d.week)}`;
+    case "coffee.requested": return `asked ${person(d.member)} for a coffee`;
     case "billing.tier": return `changed ${whose(subject)} tier from ${tier(d.from)} to ${tier(d.to)} after her payment`;
     case "billing.refund": return `refunded ${whose(subject)} yearly payment${typeof d.cents === "number" ? ` of ${money(d.cents)}` : ""} and ended her subscription${d.override ? ", as an exception: she had attended an included event" : ""}`;
     case "billing.cancel-now": return `cancelled ${whose(subject)} subscription now for breaking the Code of Conduct, with no refund`;
@@ -94,6 +97,10 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "billing.job_failed": return `gave up on a billing job (${String(d.kind)}, ${String(d.code)})`;
     case "billing.start_queued": return `queued the start of ${whose(subject)} subscription (${String(d.reason)})`;
     case "billing.start_failed": return `couldn’t start ${whose(subject)} subscription (${String(d.code)})`;
+    case "billing.cancel_requested": return `asked to end ${whose(subject)} membership at the end of what she has paid for`;
+    case "billing.cancel_withdrawn": return `kept ${whose(subject)} membership after asking to end it`;
+    case "billing.upgrade_pending": return `tried to move ${whose(subject)} membership from ${String(d.from)} to ${String(d.to)}, waiting on her payment`;
+    case "billing.upgraded": return `moved ${whose(subject)} membership from ${String(d.from)} to ${String(d.to)}`;
     case "billing.first_payment_expired": return "saw a first membership payment expire at Stripe";
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
