@@ -1,14 +1,19 @@
 import * as React from "react";
 import { Link, createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { MemberDialog, cn, initials, memberDialogActionClass, type MemberProfile } from "@/index";
+import { cn } from "@/index";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon, JoinButton } from "@/app/layout/twc";
-import { directoryQuery, memberSlug, viewerQuery } from "@/features/members/queries";
+import { viewerQuery } from "@/features/members/queries";
+import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
+import { CONSTELLATIONS } from "@/app/canvas/constellations";
+import { CONSTELLATIONS as CONS } from "@/features/directory/constellations";
+import { CardDeck, EmptySeatCard, LexiconCard } from "@/features/directory/LexiconCard";
+import { conOf } from "@/features/directory/people";
 import { eventsQuery } from "@/features/events/queries";
 import { eventWhen } from "@/features/events/format";
 import { fetchNeighborhoods, type Neighborhood } from "@/features/neighborhoods/queries";
-import { hasColor, textOn, toneFor } from "@/features/neighborhoods/tone";
+import { hasColor, textOn } from "@/features/neighborhoods/tone";
 import { neighborhoodPhoto } from "@/features/neighborhoods/photos";
 import { HoodLogo } from "@/features/neighborhoods/HoodLogo";
 import { areaOfPlace } from "@/features/applications/schema";
@@ -53,8 +58,6 @@ const MAX_EVENTS = 3;
 
 function NeighborhoodPage() {
   const { hood } = Route.useLoaderData();
-  const [open, setOpen] = React.useState<MemberProfile | null>(null);
-  const openSlug = open ? memberSlug(open) : undefined;
   const colored = hasColor(hood.color);
   const style = colored ? ({ "--hood": hood.color } as React.CSSProperties) : undefined;
   return (
@@ -67,21 +70,13 @@ function NeighborhoodPage() {
           </Link>
         </div>
         <Hero hood={hood} />
-        <Members hood={hood} onOpen={setOpen} />
+        <Members hood={hood} />
         <Gatherings hood={hood} />
         <section className="twc-panel twc-panel--wide twc-c-stone border-t border-sb-ink">
           <h2>Live or work in {hood.name}?</h2>
           <p className="copy">There is room in this constellation. Introduce yourself and meet the neighbors already here.</p>
           <JoinButton />
         </section>
-        {/* Members only: the dialog opens directory cards, which only members and admins load. */}
-        <MemberDialog member={open} onClose={() => setOpen(null)} variant="panel" tone={open ? toneFor(open.neighborhood, [hood]) : undefined}>
-          {openSlug && (
-            <Link to="/members/$slug" params={{ slug: openSlug }} className={memberDialogActionClass}>
-              Open full page <span aria-hidden>→</span>
-            </Link>
-          )}
-        </MemberDialog>
       </main>
       <AppFooter />
     </AppPage>
@@ -137,73 +132,47 @@ function Hero({ hood }: { hood: Neighborhood }) {
   );
 }
 
-function Members({ hood, onOpen }: { hood: Neighborhood; onOpen: (m: MemberProfile) => void }) {
+/** Whether her constellation is still looking for its ambassadors (the canvas's status, "Ambassador wanted"). */
+const seatOpen = (hood: string) => {
+  const con = conOf(hood);
+  const name = con && CONS.find((c) => c.id === con)?.name;
+  return { con, open: !!name && CONSTELLATIONS.some((c) => c.name === name && !c.live && /ambassador/i.test(c.status)) };
+};
+
+function Members({ hood }: { hood: Neighborhood }) {
   // The member directory is members-only (owner decision, 2026-11-24): visitors never see this section, and the
   // server's HTML never has it (the viewer is known only in the browser).
   const viewer = useQuery(viewerQuery);
   const member = viewer.data?.member === true || viewer.data?.admin === true;
-  const profiles = useQuery({ ...directoryQuery, enabled: member });
+  const cards = useQuery({ ...lexiconDirectoryQuery, enabled: member });
   if (!member) return null;
-  const members = (profiles.data ?? []).filter((m) => m.neighborhood === hood.name);
+  // Her constellation's ambassadors first, on the slightly bigger card (spec §2), then Business, then catalogue order.
+  const rank = (c: { ambassador: boolean; tier: string }) => (c.ambassador ? 0 : c.tier === "business" ? 1 : 2);
+  const here = (cards.data ?? []).filter((c) => c.neighborhood === hood.name).sort((a, b) => rank(a) - rank(b));
+  const seat = seatOpen(hood.name);
+  const showSeat = seat.open && !here.some((c) => c.ambassador);
   return (
     <section aria-labelledby="hood-members" className="twc-sec">
       <div className="twc-shead">
         <h2 id="hood-members" className="twc-h2 min-w-0">Women building in {hood.name}</h2>
         <Link to="/directory" className="twc-link font-plex text-xs uppercase tracking-[0.08em]">See them in the directory <span aria-hidden>→</span></Link>
       </div>
-      {profiles.isPending ? (
+      {cards.isPending ? (
         <p role="status" className="text-sm text-sb-muted">Loading members…</p>
-      ) : profiles.isError ? (
+      ) : cards.isError ? (
         <div role="alert" className="flex flex-wrap items-center gap-4 text-sm text-sb-muted">
           <p>We couldn’t load members right now.</p>
-          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => void profiles.refetch()}>Try again</button>
+          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => void cards.refetch()}>Try again</button>
         </div>
-      ) : members.length === 0 ? (
+      ) : here.length === 0 && !showSeat ? (
         <p className="text-[15px] text-sb-muted">No one from {hood.name} is listed in the directory yet.</p>
       ) : (
-        <ul className="twc-people">
-          {members.map((m) => <li key={m.id}><MemberTile member={m} hood={hood} onOpen={() => onOpen(m)} /></li>)}
-        </ul>
+        <CardDeck label={`Members in ${hood.name}`}>
+          {here.map((c) => <LexiconCard key={c.key} card={c} lead />)}
+          {showSeat && <EmptySeatCard con={seat.con} />}
+        </CardDeck>
       )}
     </section>
-  );
-}
-
-function MemberTile({ member, hood, onOpen }: { member: MemberProfile; hood: Neighborhood; onOpen: () => void }) {
-  const colored = hasColor(hood.color);
-  const role = [member.role, member.business].filter(Boolean).join(" · ");
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        // Safari and Firefox don't focus a clicked button; MemberDialog returns focus to it on close.
-        e.currentTarget.focus();
-        onOpen();
-      }}
-      aria-label={`View ${member.name}’s profile`}
-      className="twc-person"
-    >
-      {member.image ? (
-        <img src={member.image} alt="" loading="lazy" width={768} height={960} className="twc-person__ph" />
-      ) : (
-        // Initials mat, never a stand-in photo. 64px initials are large text: the pick reaches 3:1 on any color.
-        <span
-          aria-hidden
-          className={cn(
-            "twc-person__ph",
-            colored ? "bg-(--hood)" : "bg-sb-cream",
-            colored && textOn(hood.color).text === "paper" ? "text-sb-paper" : "text-sb-ink",
-          )}
-        >
-          {initials(member.name)}
-        </span>
-      )}
-      <span className="flex items-center gap-2 font-plex text-[11px] uppercase tracking-[0.08em] text-sb-muted">
-        <span aria-hidden className={cn("twc-dot", colored ? "bg-(--hood)" : "border border-dashed border-sb-ink/35")} />{hood.name}
-      </span>
-      <span className="twc-person__name">{member.name}</span>
-      {role && <span className="text-sm text-sb-muted">{role}</span>}
-    </button>
   );
 }
 

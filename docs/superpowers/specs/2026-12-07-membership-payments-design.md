@@ -39,7 +39,7 @@ Stripe is the default to beat, and nothing beats it here:
 
 **What the owner creates (owner step, before slice B1 ships):**
 1. A Stripe account in the club's legal name, with its bank account for payouts and the statement descriptor (for example `WOMENS COLLECTIVE`). This is the club's account, not Cal's.
-2. Products and prices in USD, each with a lookup key, so the code names prices and never ids:
+2. Products and prices in USD, each with a lookup key, so the code names prices and never ids, and the same key as the price's `plan` metadata, so a price whose lookup key later moves to a replacement price is still known:
    - `member_monthly` $25 and `member_yearly` $250
    - `business_monthly` $45 and `business_yearly` $450
    - `nonprofit_yearly` $220
