@@ -34,6 +34,7 @@ export const Route = createFileRoute("/join")({
       { title: "Join as a guest — The Women’s Collective" },
       { name: "description", content: "Guests don’t apply: leave your email for The Women’s Collective’s weekly letter and public calendar." },
       { property: "og:title", content: "Join as a guest — The Women’s Collective" },
+      { property: "og:description", content: "Guests don’t apply: leave your email for The Women’s Collective’s weekly letter and public calendar." },
       { property: "og:type", content: "website" },
     ] };
     return { meta: [
