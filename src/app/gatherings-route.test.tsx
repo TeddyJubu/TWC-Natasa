@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
 
@@ -256,12 +256,9 @@ describe("/events?view=calendar", () => {
   it("under a search or category the question keeps them; without the loader's answer the page asks once", async () => {
     search = { view: "calendar", month: "2027-01", category: "Coffee", q: "walk" };
     loaderData = { next: page([march]), month: "2027-01", months: {} };
-    fake.results = [page([]), page([]), page([])];
+    fake.results = [page([]), page([]), page([]), page([april])];
     renderPage();
-    await settle();
-    fake.results = [page([april])];
-    await settle();
-    expect(fake.calls.filter((c) => (c[1] as { after?: string }).after)).toEqual([["calEventsFn", { category: "Coffee", q: "walk", business: undefined, tab: "all", after: "2027-01", take: 1 }]]);
+    await waitFor(() => expect(fake.calls.filter((c) => (c[1] as { after?: string }).after)).toEqual([["calEventsFn", { category: "Coffee", q: "walk", business: undefined, tab: "all", after: "2027-01", take: 1 }]]));
   });
 
   it("colours the chips and the legend from the page's whole category list", () => {

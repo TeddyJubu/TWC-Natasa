@@ -48,6 +48,74 @@ describe("database", () => {
     expect(() => migrate(db, dir)).toThrow(/0061/);
   });
 
+  it("0057 gives a ticketed event's price label its cents when the label is exactly an amount, and leaves any other text a label", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma foreign_keys = on");
+    const upTo56 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) <= 56) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo56, name));
+    migrate(db, upTo56);
+    const labels: [string, string | null, string | null, number][] = [
+      ["a", "$30", "$45", 0], ["b", "$12.50", "$1000", 1], ["c", "$15, Zelle", "$30.5", 1], ["d", "$1000.01", "$", 0], ["e", "$1.2.3", null, 0], ["f", "30", "$0", 0],
+    ];
+    for (const [uid, member, guest, door] of labels) {
+      db.prepare("insert into event_settings (event_uid, access, member_price, guest_price, pay_at_door) values (?, 'ticketed', ?, ?, ?)").run(uid, member, guest, door);
+    }
+    db.exec("insert into event_settings (event_uid, access) values ('g', 'members')");
+    migrate(db);
+    expect(db.prepare("select event_uid, member_price, guest_price, member_cents, guest_cents, sell_online, pay_at_door from event_settings order by event_uid").all().map((r) => ({ ...r }))).toEqual([
+      { event_uid: "a", member_price: "$30", guest_price: "$45", member_cents: 3000, guest_cents: 4500, sell_online: 0, pay_at_door: 0 },
+      { event_uid: "b", member_price: "$12.50", guest_price: "$1000", member_cents: 1250, guest_cents: 100000, sell_online: 0, pay_at_door: 1 },
+      { event_uid: "c", member_price: "$15, Zelle", guest_price: "$30.5", member_cents: null, guest_cents: null, sell_online: 0, pay_at_door: 1 },
+      { event_uid: "d", member_price: "$1000.01", guest_price: "$", member_cents: null, guest_cents: null, sell_online: 0, pay_at_door: 0 },
+      { event_uid: "e", member_price: "$1.2.3", guest_price: null, member_cents: null, guest_cents: null, sell_online: 0, pay_at_door: 0 },
+      { event_uid: "f", member_price: "30", guest_price: "$0", member_cents: null, guest_cents: 0, sell_online: 0, pay_at_door: 0 },
+      { event_uid: "g", member_price: null, guest_price: null, member_cents: null, guest_cents: null, sell_online: 0, pay_at_door: 0 },
+    ]);
+  });
+
+  it("0057 keeps the release before it working after a rollback: its event edits clear or recompute the amounts", () => {
+    const db = openDb(":memory:");
+    // The event_settings writer of the release before 0057, which knows nothing of the cents or online sales.
+    const legacy = (uid: string, access: string | null, member: string | null, guest: string | null, door = 0) => db.prepare(
+      `insert into event_settings (event_uid, access, member_price, guest_price, pay_at_door) values (?, ?, ?, ?, ?)
+       on conflict (event_uid) do update set access = excluded.access, member_price = excluded.member_price, guest_price = excluded.guest_price,
+         pay_at_door = excluded.pay_at_door, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    ).run(uid, access, member, guest, door);
+    const row = (uid: string) => ({ ...db.prepare("select member_cents, guest_cents, sell_online from event_settings where event_uid = ?").get(uid) });
+    db.exec("insert into event_settings (event_uid, access, member_price, guest_price, member_cents, guest_cents, sell_online) values ('a', 'ticketed', '$30', '$45', 3000, 4500, 1)");
+    legacy("a", "ticketed", "$60", "$45");
+    expect(row("a")).toEqual({ member_cents: 6000, guest_cents: 4500, sell_online: 1 });
+    legacy("a", "ticketed", "$60", "$45", 1);
+    expect(row("a")).toEqual({ member_cents: 6000, guest_cents: 4500, sell_online: 0 });
+    // A price the site couldn't charge (text, or under Stripe's $0.50) takes online sales off, as this release's check would.
+    for (const [member, guest] of [["$60", "$45, Zelle"], ["$0.40", "$45"], ["$60", null]] as const) {
+      db.exec("update event_settings set member_price = '$30', member_cents = 3000, guest_price = '$45', guest_cents = 4500, pay_at_door = 0, sell_online = 1 where event_uid = 'a'");
+      legacy("a", "ticketed", member, guest);
+      expect(row("a").sell_online, `${member} ${guest}`).toBe(guest === null ? 1 : 0);
+    }
+    // An amount as the editor reads one, with or without its dollar sign, keeps online sales.
+    for (const [member, cents] of [["60", 6000], ["60.00", 6000], ["$ 12.50", 1250], [" 7.05 ", 705], ["1000", 100000]] as const) {
+      db.exec("update event_settings set member_price = '$30', member_cents = 3000, guest_price = '$45', guest_cents = 4500, pay_at_door = 0, sell_online = 1 where event_uid = 'a'");
+      legacy("a", "ticketed", member, "$45");
+      expect(row("a"), member).toEqual({ member_cents: cents, guest_cents: 4500, sell_online: 1 });
+    }
+    for (const member of ["10000", "60.5", "6.0.0", "60.000", "."]) {
+      db.exec("update event_settings set member_price = '$30', member_cents = 3000, guest_price = '$45', guest_cents = 4500, pay_at_door = 0, sell_online = 1 where event_uid = 'a'");
+      legacy("a", "ticketed", member, "$45");
+      expect(row("a"), member).toEqual({ member_cents: null, guest_cents: 4500, sell_online: 0 });
+    }
+    legacy("a", "ticketed", "$60", "$45, Zelle");
+    expect(row("a")).toEqual({ member_cents: 6000, guest_cents: null, sell_online: 0 });
+    legacy("a", "ticketed", "Free for members", null, 0);
+    expect(row("a")).toEqual({ member_cents: null, guest_cents: null, sell_online: 0 });
+    db.exec("update event_settings set member_price = '$12.50', member_cents = 1250, sell_online = 1 where event_uid = 'a'");
+    legacy("a", "guests", null, null);
+    expect(row("a")).toEqual({ member_cents: null, guest_cents: null, sell_online: 0 });
+    // This release's own writes keep the cents it sends.
+    db.exec("update event_settings set access = 'ticketed', member_price = '$30', member_cents = 3000, sell_online = 1 where event_uid = 'a'");
+    expect(row("a")).toEqual({ member_cents: 3000, guest_cents: null, sell_online: 1 });
+  });
+
   it("0040 rebuilds the outbox for newsletter rows, keeping every row, its topic and the three indexes", () => {
     const db = new DatabaseSync(":memory:");
     db.exec("pragma foreign_keys = on");

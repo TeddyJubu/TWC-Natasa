@@ -27,6 +27,8 @@ export interface LexiconProfileProps {
   loadMeToo: (prompt: PromptId) => Promise<LexiconCard[]>;
   /** More buttons beside Say hi or Edit your lexicon (Share, Introduce me), mounted by the page. */
   actions?: React.ReactNode;
+  /** The empty "You both" strip's button (§9 "Find out what you share. Book a coffee."), mounted by the page; Say hi when none. */
+  bothAction?: React.ReactNode;
   /** Her answer to this week's question, when she gave one this reader may see. */
   thisWeek?: { question: string; answer: string };
   /** Other features' tabs (Articles, My market, Guestbook), in the spec's order after her own pages; the page passes only the ones
@@ -134,7 +136,7 @@ function Month({ state, tab, own, name }: { state?: MonthState; tab: ProfileTab;
   );
 }
 
-export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, extraTabs = [], badges }: LexiconProfileProps) {
+export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction, thisWeek, extraTabs = [], badges }: LexiconProfileProps) {
   const { card, own, star, tabs, youBoth } = profile;
   const name = first(card.name);
   const work = [card.role, card.business].filter(Boolean).join(" · ");
@@ -193,7 +195,7 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, e
           {both ? <p>{both}.</p> : (
             <>
               <p>Find out what you share. Book a coffee.</p>
-              <Link to={SAY_HI_HREF} className="twc-btn twc-btn--sm twc-btn--outline">Say hi<span className="sr-only"> to {card.name}</span></Link>
+              {bothAction ?? <Link to={SAY_HI_HREF} className="twc-btn twc-btn--sm twc-btn--outline">Say hi<span className="sr-only"> to {card.name}</span></Link>}
             </>
           )}
         </section>
