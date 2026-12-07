@@ -6,13 +6,16 @@
 // The slow server (`bun run test:slow`, SYE-92): with TWC_SLOW_FNS set to a number of milliseconds, every answer
 // arrives that much later, as it does on a loaded server. The queued result is still taken when the call is made, so
 // the order of answers is the same. A test that passes only when the answer beats a fixed sleep or a synchronous read
-// fails here; it should wait on what the page shows (`findBy*`, `waitFor`), not on the call.
+// fails here; it should wait on what the page shows (`findBy*`, `waitFor`), not on the call. With TWC_SLOW_JITTER=1
+// too, each answer takes between half and one and a half times that, so answers in flight together come back in any
+// order, as a busy server's do: the way to find a test that reads one answer before another one it also needs.
 const realSetTimeout = globalThis.setTimeout;
 const slowMs = Number(process.env.TWC_SLOW_FNS) || 0;
+const jitter = !!process.env.TWC_SLOW_JITTER;
 
 /** Awaited by every faked server function before it answers; a hand-written mock of one awaits it too. */
 export function serverAnswer(): Promise<void> | undefined {
-  return slowMs > 0 ? new Promise((resolve) => realSetTimeout(resolve, slowMs)) : undefined;
+  return slowMs > 0 ? new Promise((resolve) => realSetTimeout(resolve, jitter ? slowMs * (0.5 + Math.random()) : slowMs)) : undefined;
 }
 
 export const fake = {

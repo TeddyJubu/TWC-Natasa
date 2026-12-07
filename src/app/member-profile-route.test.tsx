@@ -233,9 +233,7 @@ describe("/members/:slug page", () => {
     side.market = { name: "Simone", own: false, admin: false, items: [{ id: 1, kind: "give", title: "A box of tile samples" }] };
     fake.results = [[]];
     show(page());
-    await screen.findByRole("tab", { name: "My market" });
-    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
-    expect(tabs.slice(-2)).toEqual(["My market", "Guestbook"]);
+    await waitFor(() => expect(screen.getAllByRole("tab").map((t) => t.textContent).slice(-2)).toEqual(["My market", "Guestbook"]));
     fireEvent.click(screen.getByRole("tab", { name: "My market" }));
     expect(await screen.findByText("A box of tile samples")).toBeTruthy();
   });
