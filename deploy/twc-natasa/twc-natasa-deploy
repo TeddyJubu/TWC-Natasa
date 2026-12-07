@@ -44,16 +44,19 @@ readonly EVE_URL=${TWC_EVE_URL:-http://127.0.0.1:8790}
 # How a run ends (README "Alerts"): 0, or REPORTED when it failed and its email has gone out. twc-natasa-deploy.service
 # counts REPORTED as a success (SuccessExitStatus=3), so systemd's own alert (OnFailure=twc-natasa-alert@) comes only
 # for a run that ended some other way: killed at its timeout or for memory, or broken before it could say why. A run
-# that ends on its own, either way, pings the heartbeat; one killed by a signal neither pings nor counts as reported.
+# that ends on its own, either way, pings the heartbeat; one stopped by a signal neither pings nor counts as reported.
+# The signal is noted, not read from the status: a failing git exits 128 on its own.
 readonly REPORTED=3
-reported=
+reported= stopped=
 finish() {
   local status=$1
-  (( status != 0 && status < 128 )) && [[ -n $reported ]] && status=$REPORTED
+  (( status != 0 )) && [[ -n $reported && -z $stopped ]] && status=$REPORTED
   if (( status == 0 || status == REPORTED )); then "$HEARTBEAT" deploy || true; fi
   exit "$status"
 }
 trap 'finish $?' EXIT
+trap 'stopped=1; exit 143' TERM
+trap 'stopped=1; exit 130' INT
 
 umask 027
 mkdir -p "$STATE_DIR"

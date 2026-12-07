@@ -23,6 +23,8 @@ if [[ ! $url =~ ^https://[^[:space:]\"\\]+$ ]]; then
   echo "heartbeat: $name in $ENV_FILE is not a plain https:// URL; not pinged" >&2
   exit 0
 fi
-printf 'url = "%s"\n' "$url" | curl -fsS --max-time 10 --retry 2 -o /dev/null -K - \
-  || echo "heartbeat: the $job ping did not go through" >&2
+# curl's own errors can quote the URL, so they go nowhere; --globoff keeps [] and {} in it literal.
+printf 'url = "%s"\n' "$url" | curl -fs --globoff --max-time 10 --retry 2 -o /dev/null -K - 2>/dev/null
+status=$?
+(( status == 0 )) || echo "heartbeat: the $job ping did not go through (curl exit $status)" >&2
 exit 0

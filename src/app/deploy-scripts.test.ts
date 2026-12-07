@@ -880,6 +880,16 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(log("heartbeat")).toBe("");
   });
 
+  it("counts a failure that exits 128 on its own, as git does, as reported, and one stopped by a signal as not (audit O-10)", () => {
+    const r = deploy({ git: `[ "$1 $2" = "clone -q" ] && exit 128\n${GIT}` })();
+    expect(r.status, r.out).toBe(REPORTED);
+    expect(log("alert")).toContain("SUBJECT Deploy of 0123456 failed");
+    expect(log("heartbeat")).toBe("ARGS deploy\n");
+    const stopped = deploy({ git: `[ "$1" = fetch ] && kill -TERM $PPID\n${GIT}` })();
+    expect(stopped.status, stopped.out).toBe(143);
+    expect(log("heartbeat")).toBe("ARGS deploy\n");
+  });
+
   it("pings the deploy's heartbeat after every run that ends on its own, failed and reported or not (audit O-10)", () => {
     const go = deploy({ bun: '[ "$2" = test ] && exit 1; exit 0' });
     expect(go().status).toBe(REPORTED);
@@ -949,10 +959,10 @@ describe("twc-natasa-heartbeat", { timeout: 30_000 }, () => {
   });
 
   it("never fails its job: a ping that doesn't go through, or a value that isn't a plain https URL, is only logged", () => {
-    fake("curl", "cat > /dev/null; exit 7");
+    fake("curl", "cat >&2; exit 7");
     const failed = heartbeat("backup", `BACKUP_HEARTBEAT_URL=${SECRET}\n`);
     expect(failed.status).toBe(0);
-    expect(failed.out).toContain("the backup ping did not go through");
+    expect(failed.out).toContain("the backup ping did not go through (curl exit 7)");
     expect(failed.out).not.toContain("s3cr3t");
     rmSync(join(dir, "curl.log"));
     for (const bad of ["http://uptime.example.test/x", 'https://a.test/"x', "https://a.test/x y"]) {
