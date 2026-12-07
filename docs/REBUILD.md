@@ -249,3 +249,24 @@ delete the server when done.
 - Write the time each step took in the rehearsal log (audit P-11), and what was missing or wrong here, in a pull request.
 - Make a new copy of anything in "Before you start" that was made again, and keep it where the old one was.
 - The next nightly backup (04:15 UTC) and drift check (05:15 UTC) should run without an email.
+
+## Rehearsal log
+
+**2026-12-07** (audit P-11). Empty Ubuntu 24.04.5 server, 2 vCPU (Xeon 8259CL), 7.6 GiB; newest backup 20261207; app
+`12aa712`. From empty to `/healthz` 200: 2 h 52 min, almost all of it the defects below. The steps themselves took
+about 33 minutes, with the Cal image copy running beside the deploy.
+
+| Step | Took | As written? |
+|---|---|---|
+| 1 | 41 s (+ the network, 7 s) | the network wasn't here: now in step 1 |
+| 2 | 15 s | bun wasn't checked: now it is |
+| 3 | 3 s | `/etc/twc-natasa` and `/opt/cal` were left world-readable: now set |
+| 4 | about 1.5 min with its checks | yes |
+| 5 | 4 s | yes (the Caddy blocks validated, not served) |
+| 6 | 13 s for Postgres and Redis; images 11 min 49 s | the artifacts had expired and a re-run stayed queued: copied from the old server, now in step 6 |
+| 7 | drill 10 s, data 5 s | yes |
+| 8 | 11 min | three gates failed first (16–24 min each) on tests too slow for this CPU, fixed in #146 and #147; the retry needs `failed-sha` removed: now in step 8 |
+| 9 | 41 s | yes |
+| 10 | 4 s | yes (the backup timer left off: a rehearsal) |
+| 11 | checked | yes |
+| 12 | skipped | a rehearsal |
