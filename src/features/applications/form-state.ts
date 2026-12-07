@@ -18,7 +18,7 @@ const DRAFT_KEY = "twc-join-draft";
 /** A draft holds personal details on a possibly shared device, so it doesn't outlive a month. */
 const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** Given fresh each time: the signature and its date, the marketing opt-in. `Check` boxes (every consent) are skipped below. */
-const NEVER_SAVED = new Set(["fax-number", "area", "signature", "date", "newsletter"]);
+const NEVER_SAVED = new Set(["fax-number", "area", "plan", "signature", "date", "newsletter"]);
 const isSaved = (el: Control) => !!el.name && !NEVER_SAVED.has(el.name) && !el.closest(".twc-check");
 
 export function collectDraft(form: HTMLFormElement): DraftValues {

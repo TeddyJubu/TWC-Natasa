@@ -55,7 +55,7 @@ describe("/constellations", () => {
     expect(nb.getByAltText("Cleo Sample").getAttribute("src")).toBe("/media/roster/cleo.webp");
     expect(nb.getByText("Kiln")).toBeTruthy();
     expect(nb.queryByAltText("Ann Example")).toBeNull();
-    expect(nb.getByRole("link", { name: /^Join North Brooklyn/ }).getAttribute("href")).toBe("/join");
+    expect(nb.getByRole("link", { name: /^Join North Brooklyn/ }).getAttribute("href")).toBe("/join?area=north-brooklyn");
     expect(within(bands[1] as HTMLElement).getByText(/Wren Example/)).toBeTruthy(); // "Led by", from roster.leads
   });
 
@@ -161,50 +161,72 @@ describe("/constellations", () => {
 });
 
 describe("/membership", () => {
-  it("shows the canvas's four tiers, opens on Yearly, and Monthly switches the prices", () => {
+  // The Tiers spec (2026-12-07) §1: prices from plans.ts, the one place they live.
+  it("shows the four tiers at the spec's prices, opens on Yearly, and Monthly switches the prices", () => {
     show(Membership);
     const amounts = () => [...main().querySelectorAll(".twc-arch__amt")].map((p) => p.textContent);
-    expect(amounts()).toEqual(["$0", "$200", "$435", "$220"]);
+    expect(amounts()).toEqual(["Free", "$250", "$450", "$220"]);
     fireEvent.click(screen.getByRole("button", { name: "Monthly" }));
     expect(screen.getByRole("button", { name: "Monthly" }).getAttribute("aria-pressed")).toBe("true");
-    expect(amounts()).toEqual(["$0", "$20", "$40", "$220"]);
+    expect(amounts()).toEqual(["Free", "$25", "$45", "$220"]);
+    expect(main().textContent).toMatch(/\$25per month, 3-month minimum/);
+    expect(main().textContent).toMatch(/\$220per year, yearly only/);
   });
 
-  it("sends the paid tiers to plain /join and the free one to the letter's own signup, on this page", () => {
+  it("states that paid membership starts 1 January 2027 and that women who join in 2026 get founding terms", () => {
     show(Membership);
-    for (const [name, href] of [["Get the newsletter", "#letter"], ["Become a member", "/join"], ["Promote my business", "/join"], ["Apply", "/join"]]) {
-      const a = within(main()).getByRole("link", { name });
+    expect(main().textContent).toMatch(/Paid membership starts 1 January 2027; nothing is charged before then\. Women who join in 2026 get founding terms\./);
+  });
+
+  it("words and targets the buttons as the spec's sign-up table (§6): Start free is the letter here, the paid ones open the join flow with the plan chosen", () => {
+    show(Membership);
+    for (const [name, href] of [["Start free", "#letter"], ["Become a Member", "/join?plan=member"], ["Go Business", "/join?plan=business"], ["Apply", "/join?plan=business"]]) {
+      const a = within(main()).getByRole("link", { name: new RegExp(`^${name}`) });
       expect(a.getAttribute("href")).toBe(href);
       expect(a.className.split(" ")).toContain("twc-btn");
     }
-    // The letter is here, below the arches, with its email-only signup: she never leaves for the home page.
     const letter = main().querySelector<HTMLElement>("section#letter")!;
     expect(within(letter).getByRole("heading", { name: "The Collective letter", level: 2 })).toBeTruthy();
-    expect(within(letter).getByRole("textbox", { name: /email/i })).toBeTruthy();
     expect(within(letter).getByRole("form", { name: "Newsletter sign-up" })).toBeTruthy();
     expect(main().querySelector(".twc-arches")!.compareDocumentPosition(letter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("says how joining works in three steps, with no price, date, duration or payment", () => {
+  it("has the spec's tables: what each tier includes (§2) and events included or ticketed (§3)", () => {
     show(Membership);
-    const strip = screen.getByRole("region", { name: "How joining works" });
-    expect(within(strip).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Apply", "We review", "Welcome"]);
-    expect(within(strip).getAllByRole("listitem").map((li) => li.querySelector("p")!.textContent)).toEqual([
-      "One form, about you and your work.",
-      "Every application is read by a person. We reply by email.",
-      "A welcome email, then your member card, events and the members’ directory.",
-    ]);
-    expect(strip.textContent).not.toMatch(/\$|\d{4}|\bdays?\b|\bweeks?\b|\bmonths?\b|\bpa(y|id)|\bfees?\b|\bprices?\b|\bfree\b/i);
-    expect(main().querySelector(".twc-arches")!.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const includes = screen.getByRole("table", { name: "What each tier includes" });
+    expect(within(includes).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["What she gets", "Guest", "Member", "Business"]);
+    expect(within(includes).getAllByRole("rowheader")).toHaveLength(13);
+    const directory = within(includes).getByRole("rowheader", { name: "Directory and chat rooms" }).closest("tr")!;
+    expect([...directory.querySelectorAll("td")].map((c) => c.textContent)).toEqual(["No", "Her constellation", "All constellations, citywide search"]);
+    const events = screen.getByRole("table", { name: "Events: included or ticketed" });
+    expect(within(events).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Event", "Members", "Guests"]);
+    expect(within(events).getAllByRole("rowheader")).toHaveLength(7);
   });
 
-  it("promises the members-only directory, never Google, and only the saving it gives", () => {
+  it("states the founding terms (§4) and the payment rules (§5), cancelling by the club's own address", () => {
+    show(Membership);
+    const founding = screen.getByRole("region", { name: "Founding members and upgrades" });
+    expect(founding.textContent).toMatch(/North Brooklyn Founding 50: Member access free in 2027, a Founding badge, and Business locked at \$295\/year or \$25\/month/);
+    expect(founding.textContent).toMatch(/Member costs \$100 for her first year \(2027\)/);
+    const payment = screen.getByRole("region", { name: "Payment rules" });
+    expect(within(payment).getAllByRole("listitem")).toHaveLength(7);
+    expect(payment.textContent).toMatch(/Cancelling: in her account settings, or by email to info@thewomenscollective\.club\./);
+    expect(main().textContent).not.toMatch(/info@nbwc\.site/);
+  });
+
+  it("says how joining works: choose, apply, welcome; no checkout step", () => {
+    show(Membership);
+    const strip = screen.getByRole("region", { name: "How joining works" });
+    expect(within(strip).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Choose", "Apply", "Welcome"]);
+    expect(strip.textContent).toMatch(/an application is a request, not a confirmed place/i);
+    expect(strip.textContent).not.toMatch(/\$|checkout|\bpay/i);
+  });
+
+  it("promises the members-only directory, never Google", () => {
     show(Membership);
     expect(main().textContent).not.toMatch(/Google/);
-    expect(main().textContent).toMatch(/Your profile in the members-only directory/);
-    expect(screen.getByRole("button", { name: "Yearly, save up to two months" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Monthly" }));
-    expect(main().textContent).toMatch(/\$220per year, yearly only/);
+    expect(main().textContent).toMatch(/members-only directory/);
+    expect(screen.getByRole("button", { name: "Yearly, about two months free" })).toBeTruthy();
   });
 });
 

@@ -412,7 +412,7 @@ describe("the built server behind the preview PIN", () => {
     expect((await request(server, "/calendar.ics")).status).toBe(401); // the public feed is the preview's, like its pages (A-33)
     expect((await request(server, "/media/avatars/nobody/avatar.jpg")).status).toBe(401);
     expect((await request(server, "/_serverFn/not-an-open-function", { headers: SERVER_FN })).status).toBe(401);
-    const refused = await post(server, "/api/newsletter", SAME_ORIGIN);
+    const refused = await post(server, "/api/feed", SAME_ORIGIN);
     expect(refused.status).toBe(401);
     expect(await refused.text()).toBe("PIN_REQUIRED");
   });
@@ -429,6 +429,7 @@ describe("the built server behind the preview PIN", () => {
     expect((await request(server, "/api/auth/get-session")).status).toBe(200);
     expect((await request(server, "/_serverFn/open-applicantFn", { headers: SERVER_FN })).status).toBe(200);
     expect((await post(server, "/api/contact", SAME_ORIGIN)).status).toBe(400);
+    expect((await post(server, "/api/newsletter", SAME_ORIGIN)).status).toBe(400); // /join's Guest plan is its sign-up
   });
 
   it("refuses a wrong PIN, and the right one sets a cookie that opens the site", async () => {
@@ -480,7 +481,7 @@ describe("the built server behind the preview PIN", () => {
     expect((await request(server, "/Join/")).status).toBe(308);
     expect((await request(server, "/_serverFn/OPEN-applicantFn", { headers: SERVER_FN })).status).toBe(401);
     expect((await request(server, "/ABOUT")).status).toBe(401);
-    expect((await request(server, "/API/Newsletter", { method: "POST", headers: { ...SAME_ORIGIN, ...JSON_BODY }, body: "{}" })).status).toBe(401);
+    expect((await request(server, "/API/Feed", { method: "POST", headers: { ...SAME_ORIGIN, ...JSON_BODY }, body: "{}" })).status).toBe(401);
   });
 
   // Audit A-18 (SERVER-3): the gate opens everything under `/f/` on the path as sent, and the router then read
