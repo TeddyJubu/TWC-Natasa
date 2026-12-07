@@ -11,6 +11,7 @@ import { Experiences } from "@/app/canvas/Experiences";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Arches } from "@/app/canvas/Arches";
 import { Bands } from "@/app/canvas/Bands";
+import { FindConstellation } from "@/app/canvas/FindConstellation";
 // The weekly letter at #letter; the canvas's partner card beside it waits until there is a partner to show.
 import { Letter } from "@/app/canvas/Letter";
 import { jsonLdScript, organizationLd, parseSiteUrl } from "@/app/seo";
@@ -83,6 +84,7 @@ function Constellations() {
           <p className="twc-meta">Launching next<br />Brownstone Brooklyn</p>
         </div>
       </div>
+      <FindConstellation H="h3" />
       <Bands />
     </section>
   );

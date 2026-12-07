@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@openuidev/lang-core": "1.2.0",
-    "ai": "7.0.188",
+    "ai": "7.1.0",
     "eve": "1.7.0",
     "zod": "4.6.7"
   }

@@ -34,3 +34,21 @@ export function lexiconChanges(saved: Draft, draft: Draft): LexiconPatch {
   return patch;
 }
 
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The draft on top of newly saved data: each field she hasn't changed from the old saved value takes the new one. */
+export function rebaseDraft(oldSaved: Draft, newSaved: Draft, draft: Draft): Draft {
+  const answers: Draft["answers"] = {};
+  for (const id of PROMPT_ORDER) {
+    const value = same(draft.answers[id], oldSaved.answers[id]) ? newSaved.answers[id] : draft.answers[id];
+    if (value !== undefined) answers[id] = value;
+  }
+  const visibility = { ...draft.visibility };
+  for (const t of TABS) if (draft.visibility[t.id] === oldSaved.visibility[t.id]) visibility[t.id] = newSaved.visibility[t.id];
+  return {
+    answers, visibility,
+    cardPrompts: same(draft.cardPrompts, oldSaved.cardPrompts) ? newSaved.cardPrompts : draft.cardPrompts,
+    currently: draft.currently === oldSaved.currently ? newSaved.currently : draft.currently,
+  };
+}

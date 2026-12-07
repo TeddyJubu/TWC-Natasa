@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Bands } from "@/app/canvas/Bands";
+import { FindConstellation } from "@/app/canvas/FindConstellation";
 
 const TITLE = "Constellations — The Women’s Collective";
 const DESCRIPTION = "One collective, five local worlds: North Brooklyn, Western Queens, Brownstone Brooklyn, Uptown and Downtown Manhattan.";
@@ -19,7 +20,7 @@ export const Route = createFileRoute("/constellations")({
   component: ConstellationsPage,
 });
 
-/** The design canvas's constellations page: its page head, then the five bands. */
+/** The design canvas's constellations page: its page head, the zip code search (Tiers spec §6), then the five bands. */
 function ConstellationsPage() {
   return (
     <AppPage>
@@ -35,6 +36,7 @@ function ConstellationsPage() {
             </p>
           </div>
         </section>
+        <FindConstellation />
         <Bands cardHeading="h2" />
       </main>
       <AppFooter />
