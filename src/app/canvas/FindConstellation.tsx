@@ -29,7 +29,7 @@ export function FindConstellation({ H = "h2" }: { H?: "h2" | "h3" }) {
       <form className="twc-find__form" role="search" aria-labelledby={`${uid}-title`} onSubmit={submit} noValidate>
         <div className="twc-field">
           <label htmlFor={`${uid}-zip`}>Your zip code</label>
-          <input id={`${uid}-zip`} name="zip" className="twc-input" inputMode="numeric" autoComplete="postal-code" maxLength={10}
+          <input id={`${uid}-zip`} name="zip" className="twc-input" inputMode="numeric" autoComplete="postal-code"
             aria-invalid={invalid || undefined} aria-describedby={invalid ? `${uid}-answer` : undefined} />
         </div>
         <button type="submit" className="twc-btn">Find</button>

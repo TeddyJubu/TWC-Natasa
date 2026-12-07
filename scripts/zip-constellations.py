@@ -40,6 +40,12 @@ CONSTELLATION_NTAS = {
 }
 
 
+def kept(share):
+    """The share to two places, never rounded up to the 0.5 that makes a zip "in" (0.497 is kept as 0.49)."""
+    two = round(share, 2)
+    return 0.49 if share < 0.5 <= two else two
+
+
 def load(path):
     raw = open(path, "rb").read()
     return json.loads(raw), hashlib.sha256(raw).hexdigest()
@@ -71,7 +77,7 @@ def main():
         if share >= MIN_SHARE:
             for z in {p["modzcta"], *[s.strip() for s in (p.get("label") or "").split(",") if s.strip()]}:
                 if len(z) == 5 and z.isdigit():
-                    table[z] = [con, round(share, 2)]
+                    table[z] = [con, kept(share)]
     for row in sorted(report):
         print(*row)
     out = {

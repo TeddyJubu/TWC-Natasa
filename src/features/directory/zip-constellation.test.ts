@@ -33,8 +33,9 @@ describe("constellationOfZip", () => {
   });
 
   it("a zip that MODZCTA lists under another (11249 under 11211) gets the same answer", () => {
-    expect(constellationOfZip("11249")).toMatchObject({ kind: "in", con: "nb" });
-    expect(constellationOfZip("11243")).toMatchObject({ kind: "in", con: "sb" });
+    expect(constellationOfZip("11249")).toEqual({ ...constellationOfZip("11211"), zip: "11249" });
+    expect(constellationOfZip("11243")).toEqual({ ...constellationOfZip("11217"), zip: "11243" });
+    expect(constellationOfZip("10162")).toEqual({ ...constellationOfZip("10075"), zip: "10162" });
   });
 
   it("agrees with the main zips the Queens neighborhoods already name (places.ts)", () => {

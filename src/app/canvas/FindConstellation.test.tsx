@@ -27,6 +27,7 @@ describe("FindConstellation", () => {
     const input = screen.getByLabelText("Your zip code");
     expect(input.getAttribute("inputmode")).toBe("numeric");
     expect(input.getAttribute("autocomplete")).toBe("postal-code");
+    expect(input.hasAttribute("maxlength")).toBe(false); // a pasted " 11222-1234 " reaches the parser whole
     expect(screen.getByRole("status").getAttribute("aria-live")).toBe("polite");
     expect(screen.getByRole("status").textContent).toBe("");
     expect(screen.getByRole("search", { name: "Find your constellation" })).toBeTruthy();
@@ -65,6 +66,13 @@ describe("FindConstellation", () => {
     expect(input.getAttribute("aria-describedby")).toBe(status.id);
     search("10014");
     expect(input.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it.each([["11222", "North Brooklyn", "north-brooklyn"], ["11106", "Western Queens", "queens"], ["11231", "Brownstone Brooklyn", "brownstone-brooklyn"],
+    ["10023", "Uptown Manhattan", "uptown-manhattan"], ["10014", "Downtown Manhattan", "downtown-manhattan"]])("%s: Join %s goes to /join?area=%s", (zip, name, area) => {
+    render(<FindConstellation />);
+    search(zip);
+    expect(within(section()).getByRole("link", { name: `Join ${name}` }).getAttribute("href")).toBe(`/join?area=${area}`);
   });
 
   it("each constellation's Join goes to a join area that exists", () => {
