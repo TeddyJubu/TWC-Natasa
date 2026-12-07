@@ -89,7 +89,7 @@ const hoverQuery = "(hover: hover) and (pointer: fine)";
 
 /** One member's card, front and back. */
 export function LexiconCard({ card, version = "member", lead = false, headingLevel = 3, badges, className }: LexiconCardProps) {
-  const [flipped, setFlipped] = React.useState(false);
+  const [turned, setFlipped] = React.useState(false);
   const frontTurn = React.useRef<HTMLButtonElement>(null);
   const backTurn = React.useRef<HTMLButtonElement>(null);
   const hoverTimer = React.useRef<number | undefined>(undefined);
@@ -98,6 +98,8 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
   const business = tierHas(card.tier, "goldRibbon");
   // The Guest tier's basic card (§8): the front only, with no Currently line and nothing to turn over.
   const basic = card.basic === true;
+  // A basic card has no back, so nothing (hover included) ever turns it.
+  const flipped = turned && !basic;
   const work = [card.role, card.business].filter(Boolean).join(" · ");
   const visitor = version === "visitor";
   const { answers, lookingFor, promotion } = card.back;
@@ -129,8 +131,8 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
       data-con={card.constellation}
       data-flipped={flipped || undefined}
       aria-label={card.name}
-      onPointerEnter={hover(true)}
-      onPointerLeave={hover(false)}
+      onPointerEnter={basic ? undefined : hover(true)}
+      onPointerLeave={basic ? undefined : hover(false)}
     >
       <div className="lex-inner">
         <div className="lex-face lex-front" inert={flipped}>
