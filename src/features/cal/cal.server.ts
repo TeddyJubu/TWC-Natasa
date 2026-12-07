@@ -1911,8 +1911,23 @@ export async function purgeOldWaitlists(db: DB, now = Date.now()): Promise<numbe
   const cutoff = now - WAITLIST_KEEP_DAYS * DAY_MS;
   const uids = (db.prepare("select distinct event_uid from event_waitlist where julianday(created_at) < julianday(?)")
     .all(new Date(cutoff).toISOString()) as { event_uid: string }[]).map((r) => r.event_uid);
+  const done = await endedBefore(uids, cutoff);
+  if (!done.length) return 0;
+  return tx(db, () => {
+    let removed = 0;
+    for (const uid of done) removed += Number(db.prepare("delete from event_waitlist where event_uid = ?").run(uid).changes);
+    if (removed) logAudit(db, { actor: null, kind: "waitlist.purged", detail: { rows: removed, events: done.length } });
+    return removed;
+  });
+}
+
+/**
+ * Of these events, the ones that ended before `cutoff`, or that no calendar has any more (every calendar answers
+ * "not found"). Each is read from Cal; one no calendar can be read for is left out, for the next run.
+ */
+export async function endedBefore(uids: string[], cutoff: number): Promise<string[]> {
   const accounts = everyAccount();
-  if (!uids.length || !accounts.length) return 0;
+  if (!uids.length || !accounts.length) return [];
   const done: string[] = [];
   for (const uid of uids) {
     let ended: boolean | null = true;
@@ -1930,13 +1945,7 @@ export async function purgeOldWaitlists(db: DB, now = Date.now()): Promise<numbe
     }
     if (ended) done.push(uid);
   }
-  if (!done.length) return 0;
-  return tx(db, () => {
-    let removed = 0;
-    for (const uid of done) removed += Number(db.prepare("delete from event_waitlist where event_uid = ?").run(uid).changes);
-    if (removed) logAudit(db, { actor: null, kind: "waitlist.purged", detail: { rows: removed, events: done.length } });
-    return removed;
-  });
+  return done;
 }
 
 let purgeTimer: ReturnType<typeof setInterval> | null = null;

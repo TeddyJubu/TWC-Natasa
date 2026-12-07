@@ -55,6 +55,7 @@ describe("Activity's sentences", () => {
   it("says what happened to an event ticket, in dollars and with the refund's reason", () => {
     expect(say("ticket.paid", { ticket: "t1", cents: 3000 }, ["event", "e1"])).toBe("saw a $30 event ticket paid at Stripe");
     expect(say("ticket.refunded", { ticket: "t1", cents: 1250, reason: "event_full" }, ["event", "e1"])).toBe("refunded a $12.50 event ticket (the event was full)");
+    expect(say("ticket.details_swept", { tickets: 4, events: 1 })).toBe("cleared the buyer’s name and address from 4 tickets of 1 event that ended over 30 days ago");
     expect(say("ticket.refund_failed", { ticket: "t1", cents: 1205, code: "STRIPE" }, ["event", "e1"])).toBe("couldn’t refund a $12.05 event ticket (STRIPE)");
   });
 
