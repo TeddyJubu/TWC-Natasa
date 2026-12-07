@@ -9,6 +9,7 @@ import { reviewApplication } from "@/features/admin/admin.server";
 import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 import { runBillingJobs } from "@/features/billing/jobs.server";
+import { CHECK_MS } from "@/features/billing/refund.server";
 import { billingDecision, startIfOwed } from "@/features/billing/start.server";
 import { payToken } from "@/features/billing/pay-link.server";
 import { startSetup } from "@/features/billing/setup.server";
@@ -136,12 +137,17 @@ describe("refund within 14 days", () => {
     fake.refundsPending(true);
     act({ action: "refund", confirm: true, attended: false });
     await settle();
-    expect(one("select status, last_error from billing_jobs where kind = 'refund'")).toEqual({ status: "queued", last_error: "refund-pending" });
+    const jobs = () => db.prepare("select status, last_error, tries from billing_jobs where kind = 'refund' order by id").all().map((r) => ({ ...r }));
+    expect(jobs()).toEqual([{ status: "done", last_error: null, tries: 1 }, { status: "queued", last_error: null, tries: 0 }]);
+    expect(standing().subscription).toMatchObject({ refundPending: true });
     expect(stripeOf("subscription")[0]).toMatchObject({ status: "active" });
-    stripeOf("refund")[0]!.status = "failed";
-    vi.setSystemTime(Date.now() + 2 * 60_000);
+    vi.setSystemTime(Date.now() + CHECK_MS);
     await settle();
-    expect(one("select status, last_error from billing_jobs where kind = 'refund'")).toEqual({ status: "failed", last_error: "refund-failed" });
+    expect(jobs()).toHaveLength(3);
+    stripeOf("refund")[0]!.status = "failed";
+    vi.setSystemTime(Date.now() + CHECK_MS);
+    await settle();
+    expect(jobs()[2]).toEqual({ status: "failed", last_error: "refund-failed", tries: 1 });
     expect(stripeOf("refund")).toHaveLength(1);
     expect(stripeOf("subscription")[0]).toMatchObject({ status: "active" });
     expect(tier()).toEqual({ tier: "member", tier_source: "payment" });
@@ -152,10 +158,15 @@ describe("refund within 14 days", () => {
     fake.refundsPending(true);
     act({ action: "refund", confirm: true, attended: false });
     await settle();
+    for (let i = 0; i < 3; i++) {
+      vi.setSystemTime(Date.now() + CHECK_MS);
+      await settle();
+    }
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "active" });
     stripeOf("refund")[0]!.status = "succeeded";
-    vi.setSystemTime(Date.now() + 2 * 60_000);
+    vi.setSystemTime(Date.now() + CHECK_MS);
     await settle();
-    expect(one("select status from billing_jobs where kind = 'refund'")).toEqual({ status: "done" });
+    expect(db.prepare("select status from billing_jobs where kind = 'refund'").all().map((r) => ({ ...r }))).toEqual(Array(5).fill({ status: "done" }));
     expect(stripeOf("refund")).toHaveLength(1);
     expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
     expect(tier()).toEqual({ tier: "guest", tier_source: "payment" });
