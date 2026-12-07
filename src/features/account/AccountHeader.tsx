@@ -17,9 +17,9 @@ const shortMonthYear = (iso: string | null) =>
  * The profile head (the canvas's .cover + .phead): two colour fields (hers, picked on her card, and stone) with her
  * round portrait over their edge (click to upload), then a badge for where she stands, her name as the page h1, her
  * Specialty, role · business, and only the facts she or an admin set, each dropped when it is missing. Before approval
- * it says where her application stands instead.
+ * it says where her application stands instead; `applied` (an application on file) tells a pending account waiting on a
+ * review from one that hasn't applied yet.
  */
-/** `applied`: she has an application on file, so a pending account is waiting on a review rather than on her. */
 export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
   userId: string; profile: Profile; avatar?: string; onPreview: () => void; applied: boolean;
 }) {
@@ -48,7 +48,9 @@ export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
   ];
   const waiting = declined
     ? "We weren’t able to offer you a membership, so your card stays private."
-    : "Polish your card while you wait — it stays private until you’re welcomed in, and only appears when you turn on Visibility.";
+    : applied
+      ? "Polish your card while you wait — it stays private until you’re welcomed in, and only appears when you turn on Visibility."
+      : "Your card stays private until you apply and are welcomed in, and only appears when you turn on Visibility.";
 
   return (
     <section id="profile" aria-labelledby="account-name">

@@ -192,7 +192,8 @@ describe("/account", () => {
   it("a pending account with no application says so, and the membership card agrees", () => {
     renderAccount({ status: "pending", catalogue_number: null, member_since: null });
     expect(screen.getByText("No application yet")).toBeTruthy();
-    expect(screen.queryByText(/under review|being reviewed/i)).toBeNull();
+    expect(screen.queryByText(/under review|being reviewed|while you wait/i)).toBeNull();
+    expect(screen.getByText(/stays private until you apply/)).toBeTruthy();
     expect(within(screen.getByRole("region", { name: "Membership" })).getByText("You haven’t applied yet")).toBeTruthy();
   });
 
