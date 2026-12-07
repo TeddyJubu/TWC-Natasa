@@ -6,16 +6,20 @@ import { randomUUID } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { AccessError, isAdmin, requireMember } from "@/server/guard";
-import { requireFeature } from "@/server/entitlements";
+import { readsDirectory, requireFeature } from "@/server/entitlements";
 import { canSeeAvatarFolder, checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { memberSlug } from "@/features/members/map";
 import { excerptOf } from "@/features/articles/format";
+import { lookingForReadable } from "@/features/lexicon/lexicon.server";
+import { LOOKING_SHOWN } from "./looking-for.server";
 import { FEED_FILTERS, FEED_KINDS, MAX_ALT, MAX_PHOTOS, MAX_POST, MAX_REPLY, type FeedKind } from "./kinds";
 
 export type { FeedFilter, FeedKind } from "./kinds";
 const PAGE = 20;
+/** Reads of PAGE posts one page may take while passing over Looking for posts this reader can't see. */
+const READ_ROUNDS = 5;
 
 /** Who wrote it: only what the directory would show. `image` only when the reader may see her portrait; `slug` only when she has a member page. */
 export type FeedAuthor = { name: string; line: string; neighborhood: string; image?: string; slug?: string };
@@ -27,6 +31,8 @@ export type FeedPost = PostLoves & {
   id: string; kind: FeedKind; body: string; createdAt: string; author: FeedAuthor; photos: FeedPhoto[]; replies: FeedReply[]; canDelete: boolean;
   /** A member's new article (SYE-61): the post points at it, shown only while it is published. */
   article?: { slug: string; title: string; excerpt: string };
+  /** Her Lexicon "Looking for" answer (SYE-84): it changes with her answer and goes when she clears it. */
+  lookingFor?: true;
 };
 /** `next` is the cursor for older posts (null at the end). `week`: posts in the last seven days; `mine`: her own tally. */
 export type FeedPage = { posts: FeedPost[]; next: string | null; neighborhood: string | null; week: number; mine: { posts: number; loves: number } };
@@ -35,7 +41,7 @@ type AuthorRow = {
   author_id: string; full_name: string; role_title: string; business: string; neighborhood: string | null; avatar_path: string | null;
   directory_visible: number; status: string; catalogue_number: number | null;
 };
-type PostRow = AuthorRow & { id: string; kind: FeedKind; body: string; photos: string; created_at: string; article_slug: string | null; article_title: string | null; article_body: string | null };
+type PostRow = AuthorRow & { id: string; kind: FeedKind; body: string; photos: string; created_at: string; looking_for: number; article_slug: string | null; article_title: string | null; article_body: string | null };
 type ReplyRow = AuthorRow & { id: string; body: string; created_at: string };
 
 const AUTHOR = "a.full_name, a.role_title, a.business, a.neighborhood, a.avatar_path, a.directory_visible, a.status, a.catalogue_number";
@@ -105,10 +111,24 @@ function repliesOf(c: Ctx, me: string, admin: boolean, postIds: string[], avatar
 /** An article's post counts only while the article is published (SYE-61). */
 const SHOWN = "(p.article_id is null or exists (select 1 from articles sa where sa.id = p.article_id and sa.status = 'published'))";
 
-/** A post that exists, is shown, and whose author is still in, or a 404. */
-function livePost(db: DB, id: unknown): string {
+/**
+ * The authors among these Looking for posts' whom this reader may see: her own, and others' only when she reads the
+ * directory and their Looking for tab lets her in (the profile's own rule, so a Guest or a tab she's left out of hides it).
+ */
+function lookingVisible(c: Ctx, rows: { author_id: string; neighborhood: string | null }[]): Set<string> {
+  if (!rows.length) return new Set();
+  if (!readsDirectory(c.db, c.actor)) return new Set(rows.map((r) => r.author_id).filter((id) => id === c.actor?.id));
+  return lookingForReadable(c, rows.map((r) => ({ id: r.author_id, neighborhood: r.neighborhood })));
+}
+
+/** A post that exists, is shown, whose author is still in and that this reader may see, or a 404. */
+function livePost(c: Ctx, id: unknown): string {
   const postId = str(id, "post", 64);
-  if (!db.prepare(`select 1 from feed_posts p join profiles a on a.id = p.author_id where p.id = ? and ${ACTIVE} and ${SHOWN}`).get(postId)) throw GONE();
+  const row = c.db.prepare(
+    `select p.looking_for, p.author_id, a.neighborhood from feed_posts p join profiles a on a.id = p.author_id
+     where p.id = ? and ${ACTIVE} and ${SHOWN} and ${LOOKING_SHOWN}`,
+  ).get(postId) as { looking_for: number; author_id: string; neighborhood: string | null } | undefined;
+  if (!row || (row.looking_for === 1 && !lookingVisible(c, [row]).has(row.author_id))) throw GONE();
   return postId;
 }
 
@@ -129,19 +149,35 @@ export function feed(c: Ctx, input: unknown): FeedPage {
   const admin = isAdmin(db, me);
   const hood = (db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined)?.neighborhood ?? null;
 
-  const where = [ACTIVE, SHOWN];
+  const where = [ACTIVE, SHOWN, LOOKING_SHOWN];
   const args: (string | number)[] = [];
-  if (cursor) { where.push("(p.created_at, p.id) < (?, ?)"); args.push(...cursor); }
   if (filter === "hood") { where.push(hood ? "a.neighborhood = ?" : "0"); if (hood) args.push(hood); }
   if (filter === "asks") where.push("p.kind in ('ask', 'offer')");
   if (filter === "gatherings") where.push("p.kind = 'gathering'");
-  const rows = db.prepare(
-    `select p.id, p.kind, p.body, p.photos, p.created_at, p.author_id, ar.slug as article_slug, ar.title as article_title, ar.body as article_body, ${AUTHOR}
+  const read = (after: [string, string] | null) => db.prepare(
+    `select p.id, p.kind, p.body, p.photos, p.created_at, p.looking_for, p.author_id, ar.slug as article_slug, ar.title as article_title, ar.body as article_body, ${AUTHOR}
      from feed_posts p join profiles a on a.id = p.author_id left join articles ar on ar.id = p.article_id
-     where ${where.join(" and ")} order by p.created_at desc, p.id desc limit ${PAGE + 1}`,
-  ).all(...args) as PostRow[];
-  const page = rows.slice(0, PAGE);
-  const last = page.at(-1);
+     where ${[...where, ...(after ? ["(p.created_at, p.id) < (?, ?)"] : [])].join(" and ")} order by p.created_at desc, p.id desc limit ${PAGE + 1}`,
+  ).all(...args, ...(after ?? [])) as PostRow[];
+  // A Looking for post is her Looking for tab: only a reader that tab lets in sees it. Posts she can't see are passed
+  // over and the next ones read, so a page is full whenever older posts she may see exist (up to READ_ROUNDS reads).
+  const page: PostRow[] = [];
+  let after = cursor;
+  let next: string | null = null;
+  for (let round = 0; round < READ_ROUNDS; round++) {
+    const rows = read(after);
+    const visible = lookingVisible(c, rows.filter((r) => r.looking_for === 1));
+    let consumed: PostRow | undefined;
+    for (const r of rows) {
+      if (page.length === PAGE) break;
+      consumed = r;
+      if (r.looking_for === 0 || visible.has(r.author_id)) page.push(r);
+    }
+    const more = consumed !== rows.at(-1) || rows.length > PAGE;
+    if (!consumed || !more) break;
+    after = [consumed.created_at, consumed.id];
+    if (page.length === PAGE || round === READ_ROUNDS - 1) { next = `${consumed.created_at}|${consumed.id}`; break; }
+  }
 
   // A fixed number of queries per page, however many posts: loves and replies by post id, each author's portrait rule once.
   const ids = page.map((r) => r.id);
@@ -155,6 +191,7 @@ export function feed(c: Ctx, input: unknown): FeedPage {
     replies: replies.get(r.id)!,
     // An article's post goes with its article: she unpublishes it, an admin removes it.
     canDelete: !r.article_slug && (admin || r.author_id === me.id),
+    ...(r.looking_for === 1 ? { lookingFor: true as const } : {}),
     ...(r.article_slug ? { article: { slug: r.article_slug, title: r.article_title!, excerpt: excerptOf(r.article_body!) } } : {}),
   }));
 
@@ -162,9 +199,9 @@ export function feed(c: Ctx, input: unknown): FeedPage {
   const count = (sql: string, ...a: string[]) => (db.prepare(sql).get(...a) as { n: number }).n;
   return {
     posts,
-    next: rows.length > PAGE && last ? `${last.created_at}|${last.id}` : null,
+    next,
     neighborhood: hood,
-    week: count(`select count(*) as n from feed_posts p join profiles a on a.id = p.author_id where ${ACTIVE} and ${SHOWN} and p.created_at >= ?`, weekAgo),
+    week: count(`select count(*) as n from feed_posts p join profiles a on a.id = p.author_id where ${ACTIVE} and ${SHOWN} and ${LOOKING_SHOWN} and p.created_at >= ?`, weekAgo),
     mine: {
       posts: count(`select count(*) as n from feed_posts p where p.author_id = ? and ${SHOWN}`, me.id),
       // Only lovers still in, like each post's own count (lovesOf).
@@ -206,7 +243,7 @@ export function createPost(c: Ctx, input: NewPost): { id: string } {
 export function love(c: Ctx, input: unknown): PostLoves {
   const me = requireMember(c.db, c.actor);
   if (!isObject(input) || typeof input.on !== "boolean") throw bad("love");
-  const postId = livePost(c.db, input.postId);
+  const postId = livePost(c, input.postId);
   if (input.on) c.db.prepare("insert into feed_loves (post_id, member_id) values (?, ?) on conflict do nothing").run(postId, me.id);
   else c.db.prepare("delete from feed_loves where post_id = ? and member_id = ?").run(postId, me.id);
   return lovesOf(c.db, me.id, [postId]).get(postId)!;
@@ -216,7 +253,7 @@ export function love(c: Ctx, input: unknown): PostLoves {
 export function reply(c: Ctx, input: unknown): FeedReply[] {
   const me = requireFeature(c.db, c.actor, "feedPosts");
   if (!isObject(input)) throw bad("reply");
-  const postId = livePost(c.db, input.postId);
+  const postId = livePost(c, input.postId);
   const body = str(input.body, "reply", MAX_REPLY).trim();
   if (!body) throw new AccessError("Write a reply first.", 400);
   c.db.prepare("insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, ?)").run(randomUUID(), postId, me.id, body);

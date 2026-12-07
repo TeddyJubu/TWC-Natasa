@@ -22,6 +22,10 @@ const cohort = (c: unknown) => (typeof c === "string" ? COHORTS[c] ?? c : "no");
 const num = (n: unknown) => (typeof n === "number" ? n : 0);
 const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 const day = (iso: unknown) => (typeof iso === "string" && !Number.isNaN(Date.parse(iso)) ? iso.slice(0, 10) : "an unknown date");
+const REFUND: Record<string, string> = {
+  event_cancelled: "the event was cancelled", event_full: "the event was full", seat_failed: "her RSVP couldn’t be written",
+  duplicate: "she had already paid on another page", admin: "an admin refunded it", dashboard: "refunded in Stripe",
+};
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** `op` is the outbox row's kind (email, newsletter, unsubscribe), read now for an outbox row; null once it is gone. */
@@ -74,10 +78,17 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "event.rsvp_set": return "set an RSVP on an event";
     case "review.handled": return `marked ${whose(d.member)} review handled`;
     case "guestbook.remove": return `removed a guestbook note from ${person(d.writer)} to ${person(d.owner)}`;
+    case "guest.invited": return "invited a guest to an event";
+    case "guest.withdrawn": return "withdrew a guest invitation to an event";
+    case "guest.accepted": return `recorded a guest of ${person(d.member)} accepting her invitation to an event`;
+    case "guest-waiver.saved": return d.on ? "saved the guest waiver" : "cleared the guest waiver";
     case "weekly.question.set": return `${d.changed ? "changed" : "set"} the weekly question for the week of ${row.subject_id}`;
     case "weekly.question.removed": return `removed the weekly question for the week of ${row.subject_id} (${plural(num(d.answers), "answer")})`;
     case "weekly.email.queued": return `queued the Monday question email for the week of ${String(d.week)} (${plural(num(d.mails), "email")})`;
     case "weekly.answer.removed": return `removed ${whose(subject)} weekly answer for the week of ${String(d.week)}`;
+    case "highlight.picked": return `picked ${person(subject)} for Monday Highlights on ${day(d.week)}${d.replaced ? `, in place of ${person(d.replaced)}` : ""}`;
+    case "highlight.cleared": return `took back ${whose(subject)} Monday Highlights pick for ${day(d.week)}`;
+    case "coffee.requested": return `asked ${person(d.member)} for a coffee`;
     case "billing.tier": return `changed ${whose(subject)} tier from ${tier(d.from)} to ${tier(d.to)} after her payment`;
     case "billing.refund": return `refunded ${whose(subject)} yearly payment${typeof d.cents === "number" ? ` of ${money(d.cents)}` : ""} and ended her subscription${d.override ? ", as an exception: she had attended an included event" : ""}`;
     case "billing.cancel-now": return `cancelled ${whose(subject)} subscription now for breaking the Code of Conduct, with no refund`;
@@ -90,7 +101,18 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "billing.job_failed": return `gave up on a billing job (${String(d.kind)}, ${String(d.code)})`;
     case "billing.start_queued": return `queued the start of ${whose(subject)} subscription (${String(d.reason)})`;
     case "billing.start_failed": return `couldn’t start ${whose(subject)} subscription (${String(d.code)})`;
+    case "billing.cancel_requested": return `asked to end ${whose(subject)} membership at the end of what she has paid for`;
+    case "billing.cancel_withdrawn": return `kept ${whose(subject)} membership after asking to end it`;
+    case "billing.upgrade_pending": return `tried to move ${whose(subject)} membership from ${String(d.from)} to ${String(d.to)}, waiting on her payment`;
+    case "billing.upgraded": return `moved ${whose(subject)} membership from ${String(d.from)} to ${String(d.to)}`;
     case "billing.first_payment_expired": return "saw a first membership payment expire at Stripe";
+    case "ticket.paid": return `saw a ${money(num(d.cents))} event ticket paid at Stripe`;
+    case "ticket.duplicate": return `saw a ${money(num(d.cents))} event ticket paid late, beside another she holds, and queued its refund`;
+    case "ticket.unmatched": return `saw a paid ticket Checkout that matches no ticket${typeof d.cents === "number" ? ` (${money(d.cents)})` : ""}, and told the admins`;
+    case "ticket.seated": return "put a paid ticket’s RSVP on the event";
+    case "ticket.seat_failed": return `couldn’t put a paid ticket’s RSVP on the event (${String(d.code)}), and queued its refund`;
+    case "ticket.refunded": return `refunded a ${money(num(d.cents))} event ticket (${REFUND[String(d.reason)] ?? String(d.reason)})`;
+    case "ticket.refund_failed": return `couldn’t refund a ${money(num(d.cents))} event ticket (${String(d.code)})`;
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;

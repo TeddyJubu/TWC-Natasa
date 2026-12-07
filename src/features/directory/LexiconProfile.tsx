@@ -27,6 +27,8 @@ export interface LexiconProfileProps {
   loadMeToo: (prompt: PromptId) => Promise<LexiconCard[]>;
   /** More buttons beside Say hi or Edit your lexicon (Share, Introduce me), mounted by the page. */
   actions?: React.ReactNode;
+  /** The empty "You both" strip's button (§9 "Find out what you share. Book a coffee."), mounted by the page; Say hi when none. */
+  bothAction?: React.ReactNode;
   /** Her answer to this week's question, when she gave one this reader may see. */
   thisWeek?: { question: string; answer: string };
   /** Other features' tabs (Articles, My market, Guestbook), in the spec's order after her own pages; the page passes only the ones
@@ -62,7 +64,7 @@ function Answer({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo
       ) : (
         <dd className={long ? "lex-long" : undefined}>{a.text}</dd>
       )}
-      {a.meToo && (a.meToo.count > 0 || a.meToo.you) && <MeToo a={a} slug={slug} loadMeToo={loadMeToo} />}
+      {a.meToo && <MeToo a={a} slug={slug} loadMeToo={loadMeToo} />}
     </div>
   );
 }
@@ -72,6 +74,8 @@ function MeToo({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo:
   const { count, you } = a.meToo!;
   const list = useQuery({ queryKey: ["lexicon", "me-too", slug, a.prompt], queryFn: () => loadMeToo(a.prompt), enabled: open && count > 0 });
   const words = you ? (count > 0 ? `You too, and ${count} more` : "You too") : meTooLine(a.prompt, count);
+  // Every favorite carries Me too (§5.2); with nobody yet it is a quiet line, not a button with nothing behind it.
+  if (count === 0 && !you) return <p className="lex-metoo" data-none><span aria-hidden>✦</span> Me too · No one else yet</p>;
   if (count === 0) return <p className="lex-metoo" data-you>{words}</p>;
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -131,7 +135,7 @@ function Month({ state, tab, own, name }: { state?: MonthState; tab: ProfileTab;
   );
 }
 
-export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, extraTabs = [], badges }: LexiconProfileProps) {
+export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction, thisWeek, extraTabs = [], badges }: LexiconProfileProps) {
   const { card, own, star, tabs, youBoth } = profile;
   const name = first(card.name);
   const work = [card.role, card.business].filter(Boolean).join(" · ");
@@ -189,8 +193,8 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, e
           <span className="lex-both-k" aria-hidden>✦ In common</span>
           {both ? <p>{both}.</p> : (
             <>
-              <p>Find out what you share.</p>
-              <Link to={SAY_HI_HREF} className="twc-btn twc-btn--sm twc-btn--outline">Say hi<span className="sr-only"> to {card.name}</span></Link>
+              <p>Find out what you share. Book a coffee.</p>
+              {bothAction ?? <Link to={SAY_HI_HREF} className="twc-btn twc-btn--sm twc-btn--outline">Say hi<span className="sr-only"> to {card.name}</span></Link>}
             </>
           )}
         </section>

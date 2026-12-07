@@ -22,8 +22,13 @@ export type FakeStripe = {
   events: FakeEvent[];
   /** The next call answers `status` with Stripe's error shape (`type` defaults to api_error), and sends nothing. */
   failNext: (status: number, type?: string) => void;
-  /** Saves a card on an open setup session, as her click on Stripe's page does; `declined` makes it a card that fails. */
+  /**
+   * Her click on Stripe's page: saves a card on an open setup session, or pays an open payment session (a ticket).
+   * `declined` makes it a card that fails: a setup saves it anyway, a payment stays open and unpaid.
+   */
   complete: (sessionId: string, card?: { declined?: boolean }) => Obj;
+  /** Expires an open payment session, as Stripe does when her 30 minutes run out. */
+  expire: (sessionId: string) => Obj;
   /** Sets a subscription's status (a renewal that failed, a retry that ended), with its event. */
   setStatus: (subscriptionId: string, status: string) => Obj;
   /** Refunds made from now on stay `pending` (a bank that settles later) until a test sets their status; `false` undoes it. */
@@ -137,7 +142,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     const sub: Obj = {
       id: id("sub"), object: "subscription", customer: customer.id, status: "active", default_payment_method: card.id,
       current_period_start: seconds(start), current_period_end: seconds(periodEnd), trial_end: trialEnd === null ? null : seconds(trialEnd),
-      cancel_at: null, canceled_at: null, items: { data: [{ quantity: 1, price: { ...price } }] },
+      cancel_at: null, canceled_at: null, items: { data: [{ id: id("si"), quantity: 1, price: { ...price } }] },
       discount: coupon === undefined ? null : { coupon: objects.get(String(coupon)) }, latest_invoice: null, metadata: p.metadata ?? {},
     };
     objects.set(sub.id as string, sub);
@@ -161,8 +166,25 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       objects.set(customer.id, customer);
       return { status: 200, body: customer };
     }
+    if (method === "POST" && path === "/v1/checkout/sessions" && p.mode === "payment") {
+      const item = (p.line_items as Obj[] | undefined)?.[0];
+      const data = item?.price_data as Obj | undefined;
+      const amount = Number(data?.unit_amount);
+      if (!data || data.currency !== "usd" || !Number.isInteger(amount) || amount < 50) return error(400, "invalid_request_error", "line_items[0][price_data] needs currency usd and a unit_amount of at least 50");
+      if (p.expires_at !== undefined && Number(p.expires_at) * 1000 - now() < 30 * 60_000) return error(400, "invalid_request_error", "expires_at must be at least 30 minutes from now");
+      const session: Obj = {
+        id: id("cs_test"), object: "checkout.session", mode: "payment", status: "open", payment_status: "unpaid",
+        amount_total: amount * Number(item?.quantity ?? 1), currency: "usd", customer_email: p.customer_email ?? null,
+        payment_intent: null, success_url: p.success_url, cancel_url: p.cancel_url, metadata: p.metadata ?? {},
+        intent_metadata: (p.payment_intent_data as Obj | undefined)?.metadata ?? {}, expires_at: Number(p.expires_at) || null,
+        name: (data.product_data as Obj | undefined)?.name ?? null,
+      };
+      session.url = `${origin}/checkout/${String(session.id)}`;
+      objects.set(session.id as string, session);
+      return { status: 200, body: session };
+    }
     if (method === "POST" && path === "/v1/checkout/sessions") {
-      if (p.mode !== "setup") return error(400, "invalid_request_error", "only setup mode is faked");
+      if (p.mode !== "setup") return error(400, "invalid_request_error", "only setup and payment mode are faked");
       if (!objects.has(String(p.customer))) return missing("customer");
       const session: Obj = {
         id: id("cs_test"), object: "checkout.session", mode: "setup", status: "open", customer: p.customer,
@@ -195,6 +217,22 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       }
       if (method === "POST") {
         if ("cancel_at" in p) sub.cancel_at = p.cancel_at === "" ? null : Number(p.cancel_at);
+        const change = (p.items as Obj[] | undefined)?.[0];
+        if (change) {
+          const item = (sub.items as { data: Obj[] }).data.find((i) => i.id === change.id);
+          const price = objects.get(String(change.price));
+          if (!item) return missing("subscription item");
+          if (!price || price.object !== "price") return missing("price");
+          const was = Number((item.price as Obj).unit_amount);
+          // Prorated and invoiced now, outside a trial: the fake charges the whole difference. With
+          // `pending_if_incomplete`, a card that declines leaves the old price (Stripe's pending update).
+          const card = objects.get(String(sub.default_payment_method));
+          const owed = sub.status === "active" && p.proration_behavior === "always_invoice";
+          const declined = owed && !!card?.declined;
+          if (owed) invoiceFor(sub, Math.max(0, Number(price.unit_amount) - was), !declined);
+          if (!declined || p.payment_behavior !== "pending_if_incomplete") item.price = { ...price };
+          else sub.pending_update = { subscription_items: [{ id: item.id, price: price.id }] };
+        }
         emit("customer.subscription.updated", sub);
         return { status: 200, body: expand(sub, p.expand) };
       }
@@ -204,7 +242,9 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       return invoice?.object === "invoice" ? { status: 200, body: invoice } : missing("invoice");
     }
     if (method === "POST" && path === "/v1/refunds") {
-      const invoice = [...objects.values()].find((o) => o.object === "invoice" && o.payment_intent === p.payment_intent && o.payment_intent !== null);
+      const intent = objects.get(String(p.payment_intent));
+      const invoice = intent?.object === "payment_intent" ? intent
+        : [...objects.values()].find((o) => o.object === "invoice" && o.payment_intent === p.payment_intent && o.payment_intent !== null);
       if (!invoice) return missing("payment_intent");
       const left = Number(invoice.amount_paid) - Number(invoice.amount_refunded ?? 0);
       const amount = Number(p.amount ?? left);
@@ -223,6 +263,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       if (!objects.has(String(p.customer))) return missing("customer");
       const session = { id: id("bps"), object: "billing_portal.session", customer: p.customer, return_url: p.return_url, url: "" };
       session.url = `${origin}/portal/${session.id}`;
+      objects.set(session.id, session);
       return { status: 200, body: session };
     }
     if (method === "GET" && path === "/v1/prices") {
@@ -237,6 +278,14 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     const session = objects.get(sessionId);
     if (!session || session.object !== "checkout.session") throw new Error(`fake-stripe: no session ${sessionId}`);
     if (session.status !== "open") return session;
+    if (session.mode === "payment") {
+      if (card.declined) return session;
+      const intent = { id: id("pi"), object: "payment_intent", status: "succeeded", amount: session.amount_total, amount_paid: session.amount_total, amount_refunded: 0, metadata: session.intent_metadata ?? {} };
+      objects.set(intent.id, intent);
+      Object.assign(session, { status: "complete", payment_status: "paid", payment_intent: intent.id });
+      emit("checkout.session.completed", session);
+      return session;
+    }
     const pm = { id: id("pm"), object: "payment_method", customer: session.customer, declined: !!card.declined, card: { brand: "visa", last4: card.declined ? "0002" : "4242" } };
     objects.set(pm.id, pm);
     const intent = { id: id("seti"), object: "setup_intent", status: "succeeded", customer: session.customer, payment_method: pm.id, metadata: session.intent_metadata ?? {} };
@@ -244,6 +293,15 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     Object.assign(session, { status: "complete", setup_intent: intent.id });
     emit("setup_intent.succeeded", intent);
     emit("checkout.session.completed", session);
+    return session;
+  }
+
+  function expire(sessionId: string): Obj {
+    const session = objects.get(sessionId);
+    if (!session || session.object !== "checkout.session") throw new Error(`fake-stripe: no session ${sessionId}`);
+    if (session.status !== "open") return session;
+    session.status = "expired";
+    emit("checkout.session.expired", session);
     return session;
   }
 
@@ -280,7 +338,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
         return res.end();
       }
       res.writeHead(200, { "content-type": "text/html" });
-      return res.end(`<!doctype html><title>Stripe Checkout (fake)</title><form method="post"><button>Save card</button></form><a href="${String(session.cancel_url)}">Back</a>`);
+      return res.end(`<!doctype html><title>Stripe Checkout (fake)</title><form method="post"><button>${session.mode === "payment" ? "Pay" : "Save card"}</button></form><a href="${String(session.cancel_url)}">Back</a>`);
     }
     if (req.headers.authorization !== `Bearer ${key}`) return send(res, error(401, "invalid_request_error", "Invalid API Key provided"));
     const failure = failures.shift();
@@ -308,7 +366,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
   return {
     origin, key, webhookSecret, objects, events,
     failNext: (status, type = "api_error") => void failures.push(error(status, type, "fake failure")),
-    complete, setStatus,
+    complete, expire, setStatus,
     refundsPending: (on) => void (pendingRefunds = on),
     resend: (eventId) => {
       const event = events.find((e) => e.id === eventId);

@@ -15,7 +15,9 @@ const ERASED = [
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
-  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off",
+  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "monday_highlights", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off",
+  "event_tickets",
+  "guest_invitations",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -27,7 +29,7 @@ const KEPT: Record<string, string> = {
 const NO_PERSON = [
   "catalogue_seq", "custom_form_old_slugs", "custom_forms", "event_settings", "event_spot_alerts", "events",
   "neighborhoods", "schema_migrations", "form_copy", "forms_state", "eve_proposals", "eve_sessions", "eve_usage",
-  "billing_events", "billing_reminders", "weekly_questions",
+  "billing_events", "billing_reminders", "weekly_questions", "guest_waiver",
 ];
 
 const ROSA = "00000000-0000-4000-8000-000000000001";
@@ -61,6 +63,12 @@ function seedAddress(email: string, legacy: string): Marks {
   mark(one(`insert into custom_form_responses (form_id, form_version, answers) values (?, 1, json_object('q1', 'hi', 'q2', ?)) returning id`, form, ` ${email.toUpperCase()}`));
   run(`insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, ?, ?)`, email, AT, AT, AT);
   run(`insert into newsletter_subscribers (email, source, consent) values (?, 'website', 1)`, email);
+  // A member's guest invitation to her address, and its email (SYE-70).
+  const inviter = `inviter-${legacy}`;
+  run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'I', ?, 1, ?, ?)`, inviter, `${inviter}@friends.test`, AT, AT);
+  const invited = mark(one(`insert into guest_invitations (member_id, event_uid, guest_name, guest_email) values (?, 'uid-1', 'N', ?) returning id`, inviter, email));
+  marks.add(`guest-invite:${invited}`);
+  run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 4102444800000, 0, 0)`, email, `guest-invite:${invited}`);
   return marks;
 }
 
@@ -104,7 +112,14 @@ function seed(id: string, email: string, legacy: string): Marks {
   }
   run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, id, `friend-1-${id}`, `friend-2-${id}`);
   run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, `friend-1-${id}`, id, `friend-2-${id}`);
+  run(`insert into coffee_requests (requester_id, member_id) values (?, ?)`, id, `friend-1-${id}`);
+  run(`insert into coffee_requests (requester_id, member_id) values (?, ?)`, `friend-2-${id}`, id);
+  run(`insert into monday_highlights (week, member_id) select printf('2026-12-%02d', count(*) + 1), ? from monday_highlights`, id);
   run(`insert into market_items (user_id, kind, title) values (?, 'give', 'Monstera cutting')`, id);
+  // A guest she invited, and the invitation's email to the friend's address, which names her (SYE-70).
+  const sent = mark(one(`insert into guest_invitations (member_id, event_uid, guest_name, guest_email) values (?, 'uid-1', 'F', ?) returning id`, id, `friend-1-${id}@friends.test`));
+  marks.add(`guest-invite:${sent}`);
+  run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 4102444800000, 0, 0)`, `friend-1-${id}@friends.test`, `guest-invite:${sent}`);
   // Billing (membership payments): her account and application leave these rows; what stays is Stripe's ids alone.
   const customer = one<{ id: number }>(`insert into billing_customers (application_id, user_id, stripe_customer_id, created_at) values (?, ?, ?, 0) returning id`, applied, id, `cus_${id}`).id;
   run(`insert into billing_setups (application_id, billing_customer_id, plan, created_at) values (?, ?, 'member_yearly', 0)`, applied, customer);
@@ -113,6 +128,10 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into weekly_questions (week, question) values ('2026-12-07', 'Best bagel?') on conflict do nothing`);
   run(`insert into weekly_answers (week, user_id, answer) values ('2026-12-07', ?, 'Sesame')`, id);
   run(`insert into weekly_email_off (user_id) values (?)`, id);
+  // Tickets (SYE-79): one bought signed in, one bought as a visitor with her address; both stay as amounts, naming no one.
+  run(`insert into event_tickets (id, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at) values (?, 'ev', ?, ?, ?, 'member', 3000, 'seated', 0, 0)`, `ticket-a-${id}`, id, email, `Ticket holder ${id}`);
+  run(`insert into event_tickets (id, event_uid, email, name, kind, cents, status, created_at, expires_at) values (?, 'ev2', ?, ?, 'guest', 4500, 'seated', 0, 0)`, `ticket-b-${id}`, email, `Ticket holder ${id}`);
+  marks.add(`Ticket holder ${id}`);
   const article = mark(one(`insert into articles (id, author_id, slug, title, body) values (?, ?, ?, 'Hers', 'Words') returning id`, `article-${id}`, id, `hers-${id}`));
   run(`insert into feed_posts (id, author_id, kind, body, article_id) values (?, ?, 'update', 'Hers', ?)`, `apost-${id}`, id, article);
   run(`insert into article_lifts (member_id, month) values (?, '2026-12')`, id);
@@ -178,7 +197,7 @@ describe("erasePerson", () => {
     const others = holding(lena);
     const rosa = seedAddress("rosa@x.test", "old-rosa");
     expect(Object.keys(holding(rosa)).sort()).toEqual([
-      "admin_notes", "applications", "custom_form_responses", "event_waitlist", "guest_rsvp_links", "inbox_messages",
+      "admin_notes", "applications", "custom_form_responses", "event_waitlist", "guest_invitations", "guest_rsvp_links", "inbox_messages",
       "legacy_members", "newsletter_subscribers", "outbox", "spotlight_answers",
     ]);
     erasePerson(db, { userId: null, email: "Rosa@x.test" });
@@ -239,6 +258,22 @@ describe("erasePerson", () => {
     erasePerson(db, { userId: ROSA, email: `${ROSA}@x.test` });
     expect(db.prepare("select topic from outbox order by recipient").all().map((r) => ({ ...r })))
       .toEqual([{ topic: `introduction:${kept}` }, { topic: `introduction:${kept}` }]);
+  });
+
+  it("drops the mail of every coffee request she asked or was asked, and no other (SYE-84)", () => {
+    for (const id of [ROSA, LENA, "mia-id"]) {
+      run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, `${id}@x.test`, AT, AT);
+    }
+    const ask = (by: string, to: string) => {
+      const r = one<{ id: number }>(`insert into coffee_requests (requester_id, member_id) values (?, ?) returning id`, by, to).id;
+      run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 0, 0, 0)`, `${to}@x.test`, `coffee:${r}`);
+      return r;
+    };
+    ask(ROSA, LENA);
+    ask("mia-id", ROSA);
+    const kept = ask(LENA, "mia-id");
+    erasePerson(db, { userId: ROSA, email: `${ROSA}@x.test` });
+    expect(db.prepare("select topic from outbox").all().map((r) => ({ ...r }))).toEqual([{ topic: `coffee:${kept}` }]);
   });
 
   it("leaves another respondent's form answer that mentions her address", () => {

@@ -543,6 +543,23 @@ describe("events and appointments", () => {
     expect(sent).toEqual([]);
   });
 
+  it("sets who an event is for, paid at the door, through the editor's own save and its audit row (SYE-82)", async () => {
+    const access = { kind: "ticketed", memberPrice: "$20", guestPrice: "$35", atDoor: true };
+    const shown = await cardFor("update_event", { uid: "e1", version: 0, event: { access } });
+    expect(shown.rows).toEqual([{ label: "Who it’s for", before: "Not said", after: "Ticketed: member price $20, guest price $35, paid at the door (members and guests RSVP here)" }]);
+    expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
+    expect(await EVE_OPERATIONS.get_event.run(ctx(), { uid: "e1" })).toMatchObject({ access, version: 1 });
+    expect(db.prepare("select actor_id, kind, subject_id, detail from audit_log where kind like 'event.%'").all())
+      .toEqual([{ actor_id: ADMIN, kind: "event.access_changed", subject_id: "e1", detail: JSON.stringify({ calendar: null, fields: "access" }) }]);
+    // Ticketed with no way to pay yet: the card says nobody RSVPs.
+    const soon = await cardFor("update_event", { uid: "e1", version: 1, event: { access: { kind: "ticketed", memberPrice: "$20", guestPrice: null } } });
+    expect(soon.rows).toEqual([{ label: "Who it’s for", before: "Ticketed: member price $20, guest price $35, paid at the door (members and guests RSVP here)", after: "Ticketed: member price $20 (tickets open soon: nobody RSVPs)" }]);
+    await expect(propose(ctx(), "update_event", { uid: "e1", version: 1, event: { access: { kind: "ticketed", memberPrice: "", guestPrice: "" } } })).rejects.toThrow();
+    // An event whose RSVPs are on Luma keeps them there when it is paid at the door: the card says so, never "here".
+    const outside = await cardFor("update_event", { uid: "e1", version: 1, event: { rsvp: { place: "luma", url: "https://luma.com/supper", lumaId: null }, access } });
+    expect(outside.rows).toContainEqual(expect.objectContaining({ label: "Who it’s for", after: "Ticketed: member price $20, guest price $35, paid at the door (RSVPs on Luma)" }));
+  });
+
   it("a guest who withdraws while a move is confirmed is not sent its new place", async () => {
     const moved = await cardFor("update_event", { uid: "e1", version: 0, event: { location: "The garden" } });
     expect(moved.emails).toMatch(/^3 people/);

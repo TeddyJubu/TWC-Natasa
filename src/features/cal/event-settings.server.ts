@@ -89,17 +89,23 @@ export function setOutsideRsvp(db: DB, uid: string, rsvp: OutsideRsvp | null): v
 
 /** Who each event is for, as an admin set it (SYE-54), in one read. */
 export const eventAccess = (db: DB): ReadonlyMap<string, EventAccess> =>
-  new Map((db.prepare("select event_uid, access, member_price, guest_price, pay_at_door from event_settings where access is not null").all() as { event_uid: string; access: EventAccessKind; member_price: string | null; guest_price: string | null; pay_at_door: number }[])
-    .map((r) => [r.event_uid, {
-      kind: r.access, memberPrice: r.access === "ticketed" ? r.member_price : null, guestPrice: r.access === "ticketed" ? r.guest_price : null,
-      ...(r.access === "ticketed" && r.pay_at_door === 1 ? { atDoor: true as const } : {}),
+  new Map((db.prepare("select event_uid, access, member_price, guest_price, pay_at_door, member_cents, guest_cents, sell_online from event_settings where access is not null").all() as {
+    event_uid: string; access: EventAccessKind; member_price: string | null; guest_price: string | null; pay_at_door: number;
+    member_cents: number | null; guest_cents: number | null; sell_online: number;
+  }[])
+    .map((r) => [r.event_uid, r.access !== "ticketed" ? { kind: r.access, memberPrice: null, guestPrice: null } : {
+      kind: r.access, memberPrice: r.member_price, guestPrice: r.guest_price,
+      ...(r.member_cents !== null ? { memberCents: r.member_cents } : {}), ...(r.guest_cents !== null ? { guestCents: r.guest_cents } : {}),
+      ...(r.pay_at_door === 1 ? { atDoor: true as const } : {}), ...(r.sell_online === 1 ? { online: true as const } : {}),
     }]));
 
 export function setAccess(db: DB, uid: string, access: EventAccess | null): void {
   const ticketed = access?.kind === "ticketed";
   db.prepare(
-    `insert into event_settings (event_uid, access, member_price, guest_price, pay_at_door) values (?, ?, ?, ?, ?)
+    `insert into event_settings (event_uid, access, member_price, guest_price, pay_at_door, member_cents, guest_cents, sell_online) values (?, ?, ?, ?, ?, ?, ?, ?)
      on conflict (event_uid) do update set access = excluded.access, member_price = excluded.member_price, guest_price = excluded.guest_price,
-       pay_at_door = excluded.pay_at_door, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-  ).run(uid, access?.kind ?? null, ticketed ? access.memberPrice : null, ticketed ? access.guestPrice : null, ticketed && access.atDoor ? 1 : 0);
+       pay_at_door = excluded.pay_at_door, member_cents = excluded.member_cents, guest_cents = excluded.guest_cents, sell_online = excluded.sell_online,
+       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+  ).run(uid, access?.kind ?? null, ticketed ? access.memberPrice : null, ticketed ? access.guestPrice : null, ticketed && access.atDoor ? 1 : 0,
+    ticketed ? access.memberCents ?? null : null, ticketed ? access.guestCents ?? null : null, ticketed && access.online ? 1 : 0);
 }
