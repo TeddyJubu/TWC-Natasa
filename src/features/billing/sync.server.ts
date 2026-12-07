@@ -39,7 +39,9 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
         : undefined)) as Row | undefined;
     if (!row) return "unknown";
     const lookup = sub.items?.data?.[0]?.price?.lookup_key;
-    const plan = isPlanKey(lookup) ? lookup : row.plan;
+    // A price that is none of ours gives no tier: the row keeps its last plan, and she is guest while it is live.
+    const known = isPlanKey(lookup);
+    const plan = known ? lookup : row.plan;
     const invoice = sub.latest_invoice && typeof sub.latest_invoice === "object" ? (sub.latest_invoice as StripeInvoice) : null;
     const paidAt = invoice?.status === "paid" ? fromStripeTime(invoice.status_transitions?.paid_at) : null;
     db.prepare(`update subscriptions set stripe_subscription_id = ?, plan = ?, status = ?, claimed_at = null,
@@ -57,7 +59,7 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
     const otherLive = db.prepare(`select 1 from subscriptions where user_id = ? and id <> ? and status in ${LIVE_SQL}`).get(row.user_id, row.id);
     // An ended subscription sets her tier only when she has no live one: an old or expired attempt never does.
     if (!live && otherLive) return "applied";
-    const tier = live ? tierFor(sub.status, plan) : "guest";
+    const tier = live && known ? tierFor(sub.status, plan) : "guest";
     const before = db.prepare("select tier from profiles where id = ? and tier_source = 'payment'").get(row.user_id) as { tier: Tier } | undefined;
     if (before && before.tier !== tier) {
       db.prepare("update profiles set tier = ? where id = ? and tier_source = 'payment'").run(tier, row.user_id);

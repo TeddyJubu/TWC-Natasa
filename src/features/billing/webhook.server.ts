@@ -39,10 +39,14 @@ function eventOf(raw: Uint8Array): Event | null {
   return e as Event;
 }
 
-/** The subscription an event is about: the object itself, or an invoice's subscription. */
+/**
+ * The subscription an event is about: the object itself, or an invoice's subscription, where the endpoint's API version
+ * puts it (`subscription` before 2025-03-31, `parent.subscription_details.subscription` from then on).
+ */
 function subscriptionOf({ type, data: { object } }: Event): string | null {
   if (!SYNCED.has(type)) return null;
-  const id = type.startsWith("invoice.") ? object.subscription : object.id;
+  const details = (object.parent as { subscription_details?: { subscription?: unknown } } | null | undefined)?.subscription_details;
+  const id = type.startsWith("invoice.") ? object.subscription ?? details?.subscription : object.id;
   return typeof id === "string" && /^sub_\w{1,250}$/.test(id) ? id : null;
 }
 
@@ -68,8 +72,9 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
       const stored = db.prepare("insert into billing_events (stripe_event_id, type, object_id, received_at) values (?, ?, ?, ?) on conflict do nothing")
         .run(event.id, event.type, objectId, now).changes > 0;
       if (!stored || !subscription) return;
-      // One waiting sync per subscription is enough: it reads Stripe's state when it runs, not the event's.
-      const waiting = db.prepare("select 1 from billing_jobs where kind = 'sync_subscription' and status = 'queued' and json_extract(payload, '$.subscription') = ?").get(subscription);
+      // One sync due now per subscription is enough: it reads Stripe's state when it runs, not the event's. One waiting
+      // out a retry's pause doesn't count, so the new event is synced without that wait.
+      const waiting = db.prepare("select 1 from billing_jobs where kind = 'sync_subscription' and status = 'queued' and next_at <= ? and json_extract(payload, '$.subscription') = ?").get(now, subscription);
       if (!waiting) enqueueJob(db, { kind: "sync_subscription", payload: { subscription }, key: `sync:${event.id}` }, now);
       db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
     });

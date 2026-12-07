@@ -132,6 +132,18 @@ describe("the webhook route", () => {
     ]);
   });
 
+  it("finds an invoice's subscription where a newer API version puts it", async () => {
+    await deliver([{ id: "evt_basil", type: "invoice.paid", created: 0, data: { object: { id: "in_1", parent: { subscription_details: { subscription: "sub_basil" } } } } }]);
+    expect(one("select payload from billing_jobs")).toEqual({ payload: JSON.stringify({ subscription: "sub_basil" }) });
+  });
+
+  it("queues a fresh sync when the one waiting is pausing for a retry", async () => {
+    enqueueJob(db, { kind: "sync_subscription", payload: { subscription: "sub_1" }, key: "sync:retrying" }, clock);
+    run("update billing_jobs set next_at = ?", clock + RETRY_AFTER_MS[2]);
+    await deliver([{ id: "evt_new", type: "customer.subscription.updated", created: 0, data: { object: { id: "sub_1" } } }]);
+    expect(one("select count(*) as n from billing_jobs where next_at <= ?", clock)).toEqual({ n: 1 });
+  });
+
   it("stores an event of any other type and does nothing with it", async () => {
     await deliver([{ id: "evt_other", type: "customer.created", created: 0, data: { object: { id: "cus_1" } } }]);
     expect(one("select type, object_id, applied_at from billing_events")).toEqual({ type: "customer.created", object_id: "cus_1", applied_at: null });
@@ -208,6 +220,16 @@ describe("tier follows payment", () => {
     expect(tier()).toBe("business");
     applySubscription(db, { ...first.sub, status: "incomplete_expired" }, clock);
     expect(tier()).toBe("business");
+  });
+
+  it("gives no tier for a price that is none of ours", async () => {
+    const { sub } = await started();
+    await deliver(fake.events);
+    await tick();
+    expect(tier()).toBe("member");
+    applySubscription(db, { ...sub, status: "active", items: { data: [{ price: { id: "price_other", lookup_key: "gold" } }] }, latest_invoice: null }, clock);
+    expect(tier()).toBe("guest");
+    expect(subscriptionRow()).toMatchObject({ plan: "member_yearly", status: "active" });
   });
 
   it("changes nothing for a subscription that isn't ours", () => {
