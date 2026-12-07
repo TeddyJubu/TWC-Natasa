@@ -1,0 +1,78 @@
+// Server-only: tier follows payment (membership payments slice B2, SYE-57; the design's "Tier follows payment, never
+// the member"). No event's own copy of a subscription is trusted for state: each subscription or invoice event queues a
+// `sync_subscription` job, which retrieves the subscription as it is now and writes its whole state here, so events in
+// any order, or twice, end in Stripe's current state. `applySubscription` is the one function that sets a member's tier
+// from payment, and it does so only while her `tier_source` is 'payment': an admin's tier wins.
+import { logAudit } from "@/server/audit-log";
+import { tx, type DB } from "@/server/db";
+import { fromStripeTime, retrieveSubscription, retryable, type StripeInvoice, type StripeSubscription } from "@/server/stripe.server";
+import { PLANS, POLICY, isPlanKey, type PlanKey, type Tier } from "./plans";
+import type { Job, JobResult } from "./jobs.server";
+
+/** The statuses that make a subscription her live one (the `subscriptions_live` index's list). */
+export const LIVE = ["starting", "trialing", "active", "past_due", "paused", "incomplete"] as const;
+const LIVE_SQL = `(${LIVE.map((s) => `'${s}'`).join(", ")})`;
+
+/**
+ * The tier a subscription gives: its plan's while active or trialing, and while `past_due` during the grace period
+ * (POLICY: until Stripe's retries end); every other status, `paused` and `incomplete` included, gives guest.
+ */
+export function tierFor(status: string, plan: PlanKey): Tier {
+  if (status === "active" || status === "trialing") return PLANS[plan].tier;
+  if (status === "past_due" && POLICY.graceUntilRetriesEnd) return PLANS[plan].tier;
+  return "guest";
+}
+
+type Row = { id: number; user_id: string | null; plan: PlanKey };
+
+/**
+ * Writes Stripe's current state of a subscription onto its row (found by its id, or for a start that never recorded
+ * it, by the claim's row id in its metadata), then her tier: from her live subscription, or guest when this one has
+ * ended and she has no other live one. A subscription that isn't ours is "unknown" and changes nothing.
+ */
+export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now()): "applied" | "unknown" {
+  return tx(db, () => {
+    const claimId = Number(sub.metadata?.claim);
+    const row = (db.prepare("select id, user_id, plan from subscriptions where stripe_subscription_id = ?").get(sub.id)
+      ?? (Number.isInteger(claimId) && claimId > 0
+        ? db.prepare("select id, user_id, plan from subscriptions where id = ? and stripe_subscription_id is null and stripe_customer_id = ?").get(claimId, sub.customer)
+        : undefined)) as Row | undefined;
+    if (!row) return "unknown";
+    const lookup = sub.items?.data?.[0]?.price?.lookup_key;
+    const plan = isPlanKey(lookup) ? lookup : row.plan;
+    const invoice = sub.latest_invoice && typeof sub.latest_invoice === "object" ? (sub.latest_invoice as StripeInvoice) : null;
+    const paidAt = invoice?.status === "paid" ? fromStripeTime(invoice.status_transitions?.paid_at) : null;
+    db.prepare(`update subscriptions set stripe_subscription_id = ?, plan = ?, status = ?, claimed_at = null,
+      current_period_start = ?, current_period_end = ?, trial_end = ?, cancel_at = ?, canceled_at = ?,
+      latest_invoice_id = case when ? is null then latest_invoice_id else ? end,
+      latest_paid_at = case when ? is null then latest_paid_at else ? end,
+      latest_paid_cents = case when ? is null then latest_paid_cents else ? end,
+      synced_at = ?, updated_at = ? where id = ?`).run(
+      sub.id, plan, sub.status, fromStripeTime(sub.current_period_start), fromStripeTime(sub.current_period_end),
+      fromStripeTime(sub.trial_end), fromStripeTime(sub.cancel_at), fromStripeTime(sub.canceled_at),
+      paidAt, invoice?.id ?? null, paidAt, paidAt, paidAt, invoice?.amount_paid ?? null, at, at, row.id,
+    );
+    if (row.user_id === null) return "applied";
+    const live = (LIVE as readonly string[]).includes(sub.status);
+    const otherLive = db.prepare(`select 1 from subscriptions where user_id = ? and id <> ? and status in ${LIVE_SQL}`).get(row.user_id, row.id);
+    // An ended subscription sets her tier only when she has no live one: an old or expired attempt never does.
+    if (!live && otherLive) return "applied";
+    const tier = live ? tierFor(sub.status, plan) : "guest";
+    const before = db.prepare("select tier from profiles where id = ? and tier_source = 'payment'").get(row.user_id) as { tier: Tier } | undefined;
+    if (before && before.tier !== tier) {
+      db.prepare("update profiles set tier = ? where id = ? and tier_source = 'payment'").run(tier, row.user_id);
+      logAudit(db, { actor: null, kind: "billing.tier", subject: { type: "member", id: row.user_id }, detail: { from: before.tier, to: tier, subscription: row.id, status: sub.status } });
+    }
+    return "applied";
+  });
+}
+
+/** The `sync_subscription` job: retrieve the subscription as it is now, then apply it. */
+export async function syncSubscription(db: DB, job: Job): Promise<JobResult> {
+  const id = job.payload.subscription;
+  if (typeof id !== "string" || !id.startsWith("sub_")) return { done: false, code: "bad-payload", retry: false };
+  const read = await retrieveSubscription(id);
+  if (!read.ok) return { done: false, code: read.code, retry: retryable(read.code) };
+  applySubscription(db, read.data);
+  return { done: true };
+}
