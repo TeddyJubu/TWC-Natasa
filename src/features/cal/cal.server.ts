@@ -21,10 +21,10 @@ import {
 import { locationKind, publicLocation } from "./event-state";
 import { monthKey } from "./time";
 import {
-  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
+  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, ticketsSoon, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
   type CalEventDetail, type CalSlot, type EventAccess, type EventInput, type EventMode, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventTypeInput, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
-  type GuestRsvpView, type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
+  type EventVisibility, type GuestRsvpView, type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
 } from "./types";
 
 const REQUEST_TIMEOUT = 10_000;
@@ -520,7 +520,9 @@ export async function sitemapEvents(db: DB): Promise<{ slug: string; updated: st
 
 // ---- The gatherings cards on /account, /feed and the neighborhood pages ----
 
-export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; mode: EventMode | null; neighborhood: string; starts_at: string; kind: string; rsvp?: OutsideRsvp | null; membersOnly?: boolean; ticketed?: boolean };
+export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; mode: EventMode | null; neighborhood: string; starts_at: string; kind: string; rsvp?: OutsideRsvp | null; membersOnly?: boolean; ticketed?: boolean;
+  /** Paid at the door (SYE-69): the member price as typed (null when none), so a seat is never taken without knowing it costs money. */
+  atDoor?: { memberPrice: string | null } };
 
 /** `inner` (the members-only uids) is passed only for members, to mark the members-only ones. A card shows where, never a call's link. */
 const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, places: ReadonlyMap<string, KeptPlace>, inner?: ReadonlySet<string>, access?: ReadonlyMap<string, EventAccess>) => (e: RawEvent): GatheringRow => {
@@ -532,8 +534,10 @@ const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, places: Readonly
     // ponytail: a Cal event's category doubles as its neighborhood; add a real field if the two ever need to differ.
     neighborhood: e.category ?? "", starts_at: e.startTime, kind: "gathering", rsvp,
     ...(inner?.has(e.uid) ? { membersOnly: true } : {}),
-    // Nobody answers a ticketed event until tickets exist (SYE-54): the card says so instead of offering a seat.
-    ...(access?.get(e.uid)?.kind === "ticketed" ? { ticketed: true } : {}),
+    // Nobody answers a ticketed event until tickets exist (SYE-54): the card says so instead of offering a seat. One
+    // paid at the door (SYE-69) takes answers like any other.
+    ...(ticketsSoon(access?.get(e.uid)) ? { ticketed: true } : {}),
+    ...(access?.get(e.uid)?.atDoor ? { atDoor: { memberPrice: access.get(e.uid)!.memberPrice } } : {}),
   };
 };
 async function upcomingFor(db: DB, acc: Account, from: string, listed: Listed): Promise<RawEvent[]> {
@@ -909,6 +913,32 @@ const NOT_FOR_GUESTS = "Guests can’t RSVP to this event here.";
 const TICKETS_SOON = "Tickets for this event open soon.";
 const ACCESS_OWN_CALENDAR = "Who it’s for works only on the club’s own calendar.";
 
+/**
+ * The names of the fields a save changes (never their values: the admins' log keeps ids and names only, task SYE-71).
+ * A new event names the fields it was given; a change, those that differ from the event as stored.
+ */
+export function changedFields(stored: AdminCalEvent | null, change: EventInput): string[] {
+  // Where it is and the call's details as the admin's copy reads them, also for an event saved before they were kept here.
+  const prev: Record<string, unknown> = stored
+    ? { ...storedFields(stored), mode: stored.mode ?? null, joinDetails: stored.joinDetails ?? null, rsvp: stored.rsvp ?? null, access: stored.access ?? null }
+    : {};
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  return Object.entries(change)
+    .filter(([key, value]) => value !== undefined && (stored ? !same(value, prev[key]) : value !== null && value !== ""))
+    .map(([key]) => key)
+    .sort();
+}
+const VISIBILITY_KIND: Record<EventVisibility, string> = {
+  public: "event.published", link: "event.link_only", members: "event.members_only", draft: "event.drafted",
+};
+/** A save's one kind in the admins' log: what it mainly did, the field names in its detail saying the rest. */
+export function saveKind(created: boolean, change: EventInput, fields: string[]): string {
+  if (created) return "event.created";
+  if (fields.includes("visibility")) return VISIBILITY_KIND[change.visibility];
+  if (fields.length === 1 && fields[0] === "access") return "event.access_changed";
+  return "event.updated";
+}
+
 /** What a change to an event would do: the event as stored, its fields after, whether it is made on the stored version, and how many people would be emailed. */
 export type ChangePreview = { before: AdminCalEvent; after: EventInput; current: boolean; emailed: number };
 
@@ -925,7 +955,7 @@ export type ChangePreview = { before: AdminCalEvent; after: EventInput; current:
  * card said. The emails then go to the people that were counted for it.
  */
 export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?: (about: ChangePreview) => void): Promise<AdminCalEvent & { notified: number }> {
-  requireAdmin(db, actor);
+  const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("event");
   const acc = account(businessOf(input));
   const uid = input.uid === undefined ? null : uidOf(input.uid);
@@ -969,11 +999,19 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
       throw error;
     })
     : await created(db, acc, body, { members, draft, place });
-  if (!uid || !members) setMembersOnly(db, saved.uid, members);
-  if (!uid || !draft) setDraft(db, saved.uid, draft);
-  if (rsvp !== undefined) setOutsideRsvp(db, saved.uid, rsvp);
-  if (access !== undefined) setAccess(db, saved.uid, access);
-  if (!uid && place) setPlace(db, saved.uid, place);
+  // What is kept here after Cal's answer lands with the admins' log row of the save, in one transaction (SYE-71).
+  tx(db, () => {
+    if (!uid || !members) setMembersOnly(db, saved.uid, members);
+    if (!uid || !draft) setDraft(db, saved.uid, draft);
+    if (rsvp !== undefined) setOutsideRsvp(db, saved.uid, rsvp);
+    if (access !== undefined) setAccess(db, saved.uid, access);
+    if (!uid && place) setPlace(db, saved.uid, place);
+    const changed = changedFields(stored, change);
+    logAudit(db, {
+      actor: me.id, kind: saveKind(!uid, change, changed), subject: { type: "event", id: saved.uid },
+      detail: { calendar: acc.name, fields: changed.join(",") },
+    });
+  });
   invalidate(acc);
   // Create and update answer without counts, so read the full owner view back.
   const readBack = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` });
@@ -1078,7 +1116,7 @@ export type CancelPreview = { event: AdminCalEvent; emailed: number; past: boole
  * written, and throws if that is no longer what the admin's card said.
  */
 export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agreed?: (about: CancelPreview) => void): Promise<{ notified: number }> {
-  requireAdmin(db, actor);
+  const me = requireAdmin(db, actor);
   const uid = uidOf(isObject(input) ? input.uid : undefined);
   const note = cleanNote(isObject(input) ? input.note : undefined);
   const acc = account(businessOf(input));
@@ -1095,7 +1133,9 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
     db.prepare("delete from event_waitlist where event_uid = ?").run(uid);
     db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
     retireEmails(db, moveTopic(uid));
-    return enqueueAll(db, people.map((p) => cancelledMail(event, p, note)));
+    const mails = enqueueAll(db, people.map((p) => cancelledMail(event, p, note)));
+    logAudit(db, { actor: me.id, kind: "event.cancelled", subject: { type: "event", id: uid }, detail: { calendar: acc.name, emailed: mails, note: mails > 0 && !!note } });
+    return mails;
   });
   return { notified };
 }
@@ -1133,7 +1173,7 @@ export async function adminRsvps({ db, actor }: Ctx, input: unknown): Promise<Ow
 
 /** The owner's RSVP can overwrite any guest by email, so it exists only here, behind requireAdmin. */
 export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<void> {
-  requireAdmin(db, actor);
+  const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("RSVP");
   const uid = uidOf(input.uid);
   const { rsvpUid: _ignored, ...body } = checked(checkRsvp(input.rsvp));
@@ -1141,8 +1181,12 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
   const acc = account(businessOf(input));
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body });
   invalidate(acc);
-  if (body.status === "GOING") leaveWaitlist(db, uid, body.email);
-  if (body.status === "NOT_GOING") withdrawn(db, uid, body.email);
+  // No local write says what Cal now holds, so the log row follows Cal's answer: the answer given, never who.
+  tx(db, () => {
+    logAudit(db, { actor: me.id, kind: "event.rsvp_set", subject: { type: "event", id: uid }, detail: { calendar: acc.name, status: body.status } });
+    if (body.status === "GOING") leaveWaitlist(db, uid, body.email);
+    if (body.status === "NOT_GOING") withdrawn(db, uid, body.email);
+  });
   await alertOpenSpot(db, acc, uid);
   // Whoever an admin adds (a waitlisted guest given a seat) is told, with her own link to change it (task E-15b).
   await confirmGuest(db, acc, uid, businessOf(input), body);
@@ -1431,9 +1475,9 @@ function openToVisitors(db: DB, uid: string, answering = false) {
   takenHere(db, uidOf(uid));
 }
 
-/** A ticketed event takes no answer from anyone until tickets exist (SYE-54): an admin can still add someone. */
+/** A ticketed event takes no answer from anyone until tickets exist (SYE-54), unless it is paid at the door (SYE-69): an admin can still add someone. */
 function notTicketed(db: DB, uid: string) {
-  if (eventAccess(db).get(uid)?.kind === "ticketed") throw new CalError(TICKETS_SOON, 409, "TICKETS_SOON");
+  if (ticketsSoon(eventAccess(db).get(uid))) throw new CalError(TICKETS_SOON, 409, "TICKETS_SOON");
 }
 
 export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Response> {

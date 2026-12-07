@@ -39,3 +39,6 @@ promo/
 
 # Playwright (e2e/cal.spec.ts)
 test-results
+
+# scripts/live-check.ts output (screenshots, results.json)
+live-check-out/

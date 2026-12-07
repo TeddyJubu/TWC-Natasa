@@ -193,7 +193,7 @@ going back behind the PIN, use Search Console's Removals for the site until it i
 
 ## 6. The first hour
 
-Watch, every 10–15 minutes:
+Run the live check first ("After every deploy" below), with a test member. Then watch, every 10–15 minutes:
 - `journalctl -u twc-natasa --since '-15 min' | grep -iE 'error|failed|refus'`: nothing new beyond the usual.
 - `curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/healthz` and `/status/mail` give `200`; the uptime monitors stay Up.
 - The outbox drains: `sqlite3 /var/lib/twc-natasa/data/twc.db "select status, count(*) from outbox group by status"` shows no growing `pending` and no new `failed` or `capped`.
@@ -220,3 +220,50 @@ data, the nightly backups don't contain them, and they are what step 3's and ste
 
 **Check:** it printed the step-1 files by name, and `ls -l /var/backups/twc-natasa/pre-launch-*` lists none from the launch's `$TS` (only a newer set from a relaunch, if any).
 **Undo:** none. The snapshot and archive are only needed for step 2's undo, and after 30 days the nightly backups (`nightly-*.db`, `uploads-*.tgz`, kept 30 days) are the restore point.
+
+## After every deploy: the live check
+
+`scripts/live-check.ts` walks the live site in Chromium the way a visitor and a member would, and stops at the first
+thing that is wrong. Run it after every deploy, and after step 4 on launch day. It runs from a checkout with its
+dependencies installed (`bun install`; it uses `@playwright/test` from the devDependencies, nothing in the app bundle)
+on a Linux box or Mac with Chromium: Playwright's own (`bunx playwright install chromium`) or one named by
+`CHROMIUM_PATH`. Not on the VPS.
+
+What it checks, with a screenshot of each step:
+- `/membership`: each arch's price and terms, monthly and yearly, as `src/features/membership/plans.ts` sets them.
+- `/join`: zip 11103 finds Western Queens, its "Join Western Queens" opens the form in Queens, the plan step lists
+  Guest, Member and Business at their prices, and choosing Member opens step 1.
+- `/constellations`: the same zip search.
+- `/events`: the upcoming list, and the detail page of one event of each access kind listed (members, guests,
+  ticketed) with its "Who it's for" facts.
+- With a test member: signing in; `/account`'s welcome (or, once her card is in the directory, that it isn't shown);
+  three Lexicon answers saved, read back after a reload and put back; a market listing added, read back and removed;
+  the week's question card; "View directory card" turning her card over and back; `/directory` turning another
+  member's card; that member's profile, every tab; its Share dialog (the link on the site's own origin, the QR code);
+  and signing out.
+
+The test member is an account made for the run and deleted after it, so no real member's page is touched:
+1. Sign up at `/auth` with an address you control, and confirm it.
+2. In Admin → People, approve her. Her tier stays Member, the default (a Guest has no market). Leave her without a
+   second factor and without an admin role.
+3. Run the check (type the PIN cookie value and her password at the silent prompts, so they stay out of the shell
+   history and the process list; leave the PIN prompt empty once the PIN is off):
+
+```sh
+bash -c 'read -rsp "PIN cookie value (empty if none): " PIN_COOKIE_VALUE; echo; read -rsp "Test member password: " MEMBER_PASSWORD; echo
+  export MEMBER_PASSWORD; [ -n "$PIN_COOKIE_VALUE" ] && export PIN_COOKIE_NAME=twc_pin PIN_COOKIE_VALUE
+  exec env BASE_URL=https://new.thewomenscollective.club MEMBER_EMAIL=<her address> OUT_DIR=live-check-out \
+    node --experimental-strip-types scripts/live-check.ts'
+```
+
+4. Delete her: Admin → People → her Details → **Remove member**.
+
+The PIN cookie value is the `twc_pin` cookie the browser holds after typing the PIN (devtools → Application →
+Cookies). Without `MEMBER_EMAIL` and `MEMBER_PASSWORD` only the public pages are walked.
+
+**Reading it:** each step prints `ok` or `FAIL <step>: <what was wrong>`; the exit code is 0 when all passed, 1 at
+the first failure, 2 for a missing or wrong setting. `OUT_DIR` holds one screenshot per step (the failing step's
+included) and `results.json`: each step's result and time, the failed step and whether every undo held. Neither the
+output nor the file holds the PIN cookie or the password. **Undo:** what it changes it puts back, after a failure too;
+if a line says `UNDO FAILED`, put that thing back by hand on her `/account` (or just remove her, step 4). Nothing
+else is written: it answers no question, RSVPs to nothing and sends no form.

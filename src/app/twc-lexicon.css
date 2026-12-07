@@ -92,6 +92,8 @@
   .lex-turn > span { padding: 4px 8px; border-radius: var(--twc-radius-pill); background: var(--color-sb-paper); box-shadow: inset 0 0 0 1px rgb(21 20 20 / 0.25); font: 500 10.5px/1 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; }
   .lex-turn:focus-visible { outline: 2px solid var(--color-sb-blue-ink); outline-offset: 3px; }
   .lex-turnback { position: absolute !important; top: 12px; right: 12px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(21 20 20 / 0.3); background: var(--color-sb-paper); font-size: 16px; cursor: pointer; }
+  /* The 32px circle as drawn, its tap target 44px (6px of it round the circle) */
+  .lex-turnback::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; }
   .lex-turnback:hover { background: var(--color-sb-cream); }
   .lex-turnback:focus-visible, .lex-acts a:focus-visible { outline: 2px solid var(--color-sb-blue-ink); outline-offset: 2px; }
 
@@ -149,6 +151,7 @@
   .lex-cover .lex-tab { top: -15px; left: 22px; font-size: 11.5px; padding: 7px 14px 6px; }
   .lex-cover .lex-polaroid { max-width: 340px; margin: 0; padding: 12px 12px 44px; }
   .lex-cover .lex-stickers { top: 18px; right: -10px; }
+  .lex-cover:has(.lex-ribbon) .lex-stickers { top: 56px; }
   .lex-cover-txt { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; }
   .lex-eyebrow { margin: 0; font: 600 11px/1.4 var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-sb-muted); }
   .lex-title { margin: 0; font: italic 400 clamp(2.8rem, 6vw, 4.6rem)/0.95 var(--font-serif); letter-spacing: -0.02em; overflow-wrap: anywhere; }
@@ -157,9 +160,12 @@
   .lex-cover .lex-currently { margin: 2px 0 0; font-size: 27px; }
   .lex-bio { max-width: 58ch; margin: 4px 0 0; font: 400 16px/1.6 var(--font-sans); white-space: pre-line; }
   .lex-cover-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
-  /* Share and Introduce me are other features' own buttons: on the cover they take the small outline pill beside Say hi. */
-  .lex-cover-acts .air-btn { min-height: 44px; padding: 7px 14px; box-shadow: inset 0 0 0 var(--twc-border-control) var(--color-sb-ink); color: var(--color-sb-ink); font: 600 12px/1.45 var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; }
-  .lex-cover-acts .air-btn:hover:not(:disabled) { background: var(--color-sb-ink); color: var(--color-sb-paper); }
+  /* Share and Introduce me are other features' own buttons: on the cover they take the outline pill beside Say hi, in
+     the member shell's button type (twc-app.css sets every twc-btn under .app-ground in 14px sentence case). Only the
+     triggers themselves (`>`): their dialogs render in place, and a descendant rule would turn the dialogs' ink buttons
+     ink on ink. */
+  .lex-cover-acts > .air-btn { min-height: 44px; padding: 7px 14px; box-shadow: inset 0 0 0 var(--twc-border-control) var(--color-sb-ink); color: var(--color-sb-ink); font: 600 14px/20px var(--font-sans); letter-spacing: 0; text-transform: none; }
+  .lex-cover-acts > .air-btn:hover:not(:disabled) { background: var(--color-sb-ink); color: var(--color-sb-paper); }
 
   /* The profile star: five points that light in her constellation's colour. */
   .lex-star { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
@@ -188,6 +194,8 @@
     box-shadow: inset 0 0 0 1px rgb(21 20 20 / 0.14); font: 600 11.5px/1.2 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; translate: 0 4px;
     transition: translate 0.2s var(--twc-ease), background-color 0.2s var(--twc-ease); }
   .lex-ntab:hover { translate: 0 0; }
+  /* All nine of her pages fit in one row on a wide notebook; narrower, the row scrolls. */
+  @media (min-width: 1100px) { .lex-ntab { padding-inline: 14px; } }
   .lex-ntab[aria-selected="true"], .lex-ntab[data-selected] { z-index: 2; translate: 0 0; background: var(--color-sb-paper); box-shadow: inset 1px 1px 0 rgb(21 20 20 / 0.14), inset -1px 0 0 rgb(21 20 20 / 0.14); }
   .lex-ntab[aria-selected="true"]::after, .lex-ntab[data-selected]::after { content: ""; position: absolute; left: 10px; right: 10px; top: 4px; height: 4px; border-radius: 2px; background: var(--con); }
   .lex-ntab:focus-visible { outline: 2px solid var(--color-sb-blue-ink); outline-offset: -4px; }

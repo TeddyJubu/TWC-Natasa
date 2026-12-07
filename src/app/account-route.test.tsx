@@ -9,6 +9,7 @@ import { demoMembers } from "@/showcase/demo-members";
 import type { Profile } from "@/features/members/queries";
 import { NEIGHBORHOOD_SEED } from "@/features/neighborhoods/queries";
 import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
+import { PassDialog } from "@/features/account/MemberPass";
 import { restoreTz, setTz } from "@/test/tz";
 import { fake } from "@/test/fake-fns";
 
@@ -22,7 +23,8 @@ vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns"
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/calendar-feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
-vi.mock("@/features/weekly/fns", () => ({ weeklyQuestionFn: async () => null, answerWeeklyFn: async () => null, profileWeeklyFn: async () => [], adminWeeksFn: async () => null, setWeeklyQuestionFn: async () => null, removeWeeklyQuestionFn: async () => null, removeWeeklyAnswerFn: async () => null }));
+vi.mock("@/features/weekly/fns", () => ({ weeklyQuestionFn: async () => null, answerWeeklyFn: async () => null, profileWeeklyFn: async () => [], adminWeeksFn: async () => null, setWeeklyQuestionFn: async () => null, removeWeeklyQuestionFn: async () => null, removeWeeklyAnswerFn: async () => null, weeklyEmailFn: async () => ({ offered: false, on: true }), setWeeklyEmailFn: async () => ({ offered: false, on: true }) }));
+vi.mock("@/features/market/fns", () => ({ ownMarketFn: async () => ({ items: [], visibility: "members", limit: 6, offers: false }), marketTabFn: async () => null, saveMarketItemFn: async () => null, deleteMarketItemFn: async () => null, setMarketVisibilityFn: async () => null, removeMarketItemFn: async () => null }));
 // The Lexicon card loads on its own, outside the queue the other cards' calls share (its own test: lexicon-draft.test.ts).
 vi.mock("@/features/lexicon/fns", () => {
   const own = {
@@ -30,7 +32,14 @@ vi.mock("@/features/lexicon/fns", () => {
     cardPrompts: [], currently: "", tier: "member", founding: false, ambassador: false,
     star: { points: { cover: false, story: false, business: false, favorites: false, looking: false }, lit: 0, full: false },
   };
-  return { ownLexiconFn: async () => own, saveLexiconFn: async () => own, lexiconDirectoryFn: async () => [], lexiconProfileFn: async () => null, meTooFn: async () => [], setMemberTierFn: async () => null };
+  // Her own page's card, as the server gives it to "View directory card" (fictional).
+  const card = {
+    key: "catalogue-27", catalogueNumber: 27, slug: "rosa-diaz-27", name: "Rosa Diaz", role: "Founder", business: "Diaz Bakery", neighborhood: "Astoria",
+    constellation: "wq", tier: "member", founding: false, ambassador: false, starFull: false,
+    back: { answers: [{ prompt: "spot", tab: "favorites", label: "Your favorite neighborhood spot", text: "Kinship Coffee", value: { kind: "name", name: "Kinship Coffee" } }] },
+  };
+  const page = { card, own: true, star: own.star, tabs: [], youBoth: null, neighbors: [] };
+  return { ownLexiconFn: async () => own, saveLexiconFn: async () => own, lexiconDirectoryFn: async () => [], lexiconProfileFn: async () => page, meTooFn: async () => [], setMemberTierFn: async () => null };
 });
 // The Guestbook card loads on its own too (its rules: src/features/guestbook/guestbook.test.ts and policy.test.ts).
 vi.mock("@/features/guestbook/fns", () => {
@@ -154,7 +163,10 @@ describe("/account", () => {
 
   it("shows an Admin tab, linking /admin, to admins only", () => {
     renderAccount({}, [], [], true);
-    fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
+    // Its name carries the flag it shows (WCAG 2.5.3: the words on it are in its name).
+    const menu = screen.getByRole("button", { name: /account menu/ });
+    expect(menu.getAttribute("aria-label")).toContain(menu.querySelector(".twc-flag")!.textContent!);
+    fireEvent.click(menu);
     const nav = screen.getByRole("navigation", { name: "My account" });
     expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("href")).toBe("/admin");
     expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("aria-current")).toBeNull();
@@ -239,28 +251,29 @@ describe("/account", () => {
     const stat = (label: string) => within(cover).getByText(label).nextElementSibling?.textContent;
     expect([stat("Member"), stat("Joined")]).toEqual(["No. 27", "Jan 2026"]);
     fireEvent.click(within(cover).getByRole("button", { name: "View directory card" }));
+    // Her own Lexicon card, the one members see in the directory: her star number on its tab, her answers on its back.
     const pass = screen.getByRole("dialog", { name: "Rosa Diaz" });
-    expect(within(pass).getByText("No. 27")).toBeTruthy();
+    const own = await within(pass).findByRole("article", { name: "Rosa Diaz" });
+    expect(own.querySelector(".lex-tab")!.textContent).toContain("Star #27");
+    expect(within(own).getByText("Kinship Coffee")).toBeTruthy();
+    expect(within(pass).queryByRole("radio")).toBeNull();
     const membership = screen.getByRole("region", { name: "Membership" });
     expect(within(membership).getByText("Verified")).toBeTruthy();
     expect(within(membership).getByText("No. 27")).toBeTruthy();
-    // A swatch saves her pass colour on the spot.
-    fireEvent.click(within(pass).getByRole("radio", { name: "Rose" }));
-    await waitFor(() => expect(fake.calls).toContainEqual(["saveProfileFn", { card_color: "rose" }]));
   });
 
   describe("before approval", () => {
     const locked = () => screen.getAllByText("Unlocks once you’re welcomed in");
     const joinLinks = () => screen.queryAllByRole("link", { name: /start your application/i });
 
-    it("gatherings, headshot, the members' calendar, introductions, this week's question and the Guestbook show the locked panel, pointing at /join when she hasn't applied", () => {
+    it("gatherings, headshot, the members' calendar, introductions, this week's question, the Guestbook and her market show the locked panel, pointing at /join when she hasn't applied", () => {
       renderAccount({ status: "pending", catalogue_number: null });
-      expect(locked()).toHaveLength(6);
-      for (const id of ["weekly", "events", "headshot", "calendar-feed", "introductions", "guestbook"]) {
+      expect(locked()).toHaveLength(7);
+      for (const id of ["weekly", "events", "headshot", "calendar-feed", "introductions", "guestbook", "market"]) {
         expect(within(document.getElementById(id)!).getByText("Unlocks once you’re welcomed in")).toBeTruthy();
       }
       expect(screen.queryByRole("button", { name: /subscribe to the members’ calendar/i })).toBeNull();
-      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join", "/join", "/join"]);
+      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join", "/join", "/join", "/join"]);
       expect(screen.queryByRole("button", { name: /request my session/i })).toBeNull();
     });
 
@@ -268,7 +281,7 @@ describe("/account", () => {
       const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
       await act(async () => { queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })); });
       await waitFor(() => expect(joinLinks()).toHaveLength(0));
-      expect(locked()).toHaveLength(6);
+      expect(locked()).toHaveLength(7);
     });
   });
 
@@ -550,15 +563,42 @@ describe("/account", () => {
       expect(screen.getByRole("heading", { level: 1, name: "Rosa M. Diaz" })).toBeTruthy();
     });
 
-    it("Preview card opens her member pass with her unsaved values", () => {
+    it("Preview card opens her Lexicon card with her unsaved values", async () => {
       renderAccount();
       editDirectoryCard();
       fireEvent.change(screen.getByLabelText(/^full name/i), { target: { value: "Rosa M. Diaz" } });
       fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Head Baker" } });
       fireEvent.click(button(/preview card/i));
       const dialog = screen.getByRole("dialog", { name: "Rosa M. Diaz" });
-      expect(within(dialog).getByText("Head Baker, Diaz Bakery")).toBeTruthy();
+      const own = await within(dialog).findByRole("article", { name: "Rosa M. Diaz" });
+      expect(within(own).getByText("Head Baker · Diaz Bakery")).toBeTruthy();
       expect(fake.calls).toEqual([]);
+    });
+  });
+
+  describe("card preview of unsaved edits", () => {
+    const facts = { full_name: "", role_title: "Founder", business: "Diaz Bakery", neighborhood: "Astoria", catalogue_number: 27, approved: true };
+    it("a cleared name shows the card's \"Your name\", never the saved one", async () => {
+      renderWithQueries(<PassDialog open onClose={() => {}} facts={facts} />);
+      const own = await screen.findByRole("article", { name: "Your name" });
+      expect(own.textContent).not.toContain("Rosa Diaz");
+    });
+    it("her portrait's alt text follows the draft name", async () => {
+      renderWithQueries(<PassDialog open onClose={() => {}} facts={{ ...facts, full_name: "Rosa M. Diaz", avatar: "/media/avatars/u1.webp" }} />);
+      const own = await screen.findByRole("article", { name: "Rosa M. Diaz" });
+      expect(within(own).getAllByAltText("Rosa M. Diaz’s portrait").length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("card preview before approval", () => {
+    it("says her card is drawn once she's welcomed in, instead of waiting on a card she doesn't have yet", () => {
+      renderAccount({ status: "pending", catalogue_number: null });
+      editDirectoryCard();
+      fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Head Baker" } });
+      fireEvent.click(button(/preview card/i));
+      const dialog = screen.getByRole("dialog", { name: "Your directory card" });
+      expect(within(dialog).getByText(/drawn once you’re welcomed in/)).toBeTruthy();
+      expect(within(dialog).queryByText(/Loading/)).toBeNull();
     });
   });
 
@@ -607,6 +647,12 @@ describe("/account", () => {
       const ids = [...document.querySelectorAll("main section[id]")].map((el) => el.id);
       expect(ids.indexOf("weekly")).toBe(ids.indexOf("lexicon") + 1);
       expect(await screen.findByText("No question this week. A new one comes on Mondays.")).toBeTruthy();
+    });
+    it("opens each Your lexicon tab from a 44px row", async () => {
+      renderAccount();
+      const lexicon = document.getElementById("lexicon")!;
+      await waitFor(() => expect(lexicon.querySelectorAll("summary").length).toBeGreaterThan(0));
+      for (const row of lexicon.querySelectorAll("summary")) expect(row.className).toMatch(/\bmin-h-11\b/);
     });
     it("tabs anchor this page's account cards; sign out sits beside her name", () => {
       renderAccount();
@@ -730,6 +776,7 @@ describe("/account", () => {
       expect(events.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Your plans", "Coming up"]);
       expect(titles("Your plans")).toEqual(["Event going", "Event maybe", "Event waiting", "Event maybe-full"]);
       expect(titles("Coming up")).toEqual(["Event open", "Event full"]);
+      expect(events.getAllByRole("heading", { level: 4 })).toHaveLength(6);
       const row = (id: string) => within(events.getByRole("link", { name: `Event ${id}` }).closest("li")!);
       expect(row("going").getByText("You’re going")).toBeTruthy();
       expect(row("maybe").getByText("Maybe")).toBeTruthy();
@@ -743,9 +790,12 @@ describe("/account", () => {
       expect(row("open").getByRole("button", { name: "Going at Event open" })).toBeTruthy();
     });
 
-    it("with no answers yet, the events stand alone, without a plans heading", () => {
+    it("with no answers yet, the events stand alone, without a plans heading, each title one level under the card's", () => {
       withPlans([ev("e1")], []);
-      expect(within(document.getElementById("events")!).queryByRole("heading", { level: 3 })).toBeNull();
+      const events = within(document.getElementById("events")!);
+      expect(events.queryByRole("heading", { name: /Your plans|Coming up/ })).toBeNull();
+      expect(events.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Event e1"]);
+      expect(events.queryByRole("heading", { level: 4 })).toBeNull();
     });
 
     it("joins and leaves a full event's waitlist as herself, then refreshes her answers and the events", async () => {
@@ -789,6 +839,15 @@ describe("/account", () => {
       expect(row("Panel").queryByRole("button")).toBeNull();
       expect(row("Talk").queryByRole("button", { name: /Going|waitlist/i })).toBeNull();
       expect(row("Talk").getByRole("button", { name: /can.t make it/i })).toBeTruthy();
+    });
+
+    it("an event paid at the door offers a seat and names what it costs (SYE-69)", () => {
+      withPlans([ev("d1", { title: "Christmas", atDoor: { memberPrice: "$15" } }), ev("d2", { title: "Swap", atDoor: { memberPrice: null } })], []);
+      const row = (name: string) => within(screen.getByRole("link", { name }).closest("li")!);
+      expect(row("Christmas").getByText("Member price $15 · pay at the door")).toBeTruthy();
+      expect(row("Christmas").getByRole("button", { name: /Going/ })).toBeTruthy();
+      expect(row("Christmas").queryByText("Tickets open soon")).toBeNull();
+      expect(row("Swap").getByText("Pay at the door")).toBeTruthy();
     });
 
     it("formats event day and time in New York time", () => {

@@ -117,7 +117,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
         return (
           // Each tab folds away so the page stays short; one with answers starts open.
           <details key={tab.id} open={hasSaved || undefined} className="group border-t border-ink/15 pt-5">
-            <summary className={cn("flex cursor-pointer list-none items-center gap-2 rounded-sm [&::-webkit-details-marker]:hidden", ring)}>
+            <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-sm [&::-webkit-details-marker]:hidden", ring)}>
               <Icon name="chevron-down" className="size-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
               <h3 className="font-serif text-2xl">{tab.label}</h3>
               <span className="ml-auto text-xs text-app-muted">{seenBy(draft.visibility[tab.id])}</span>
@@ -182,6 +182,7 @@ const blank = (id: PromptId): AnswerValue => {
     case "list": return { kind: "list", items: [""] };
     case "promotion": return { kind: "promotion", text: "" };
     case "choice": return { kind: "choice", choice: "coffee" };
+    case "link": return { kind: "link", url: "" };
   }
 };
 
@@ -249,6 +250,9 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
         {input(`${id}-ends`, v.ends ?? "", (s) => onChange({ ...v, ends: s || undefined }), { type: "date", label: `${p.label}: ends` })}
       </div>;
       break;
+    case "link":
+      body = input(id, v.url, (s) => onChange({ kind: "link", url: s }), { max: LIMITS.url, placeholder: p.placeholder, type: "url" });
+      break;
     case "choice":
       body = <div role="radiogroup" aria-labelledby={fid(`${id}-label`)} className="flex flex-wrap gap-4 text-sm">
         {(Object.keys(CHOICES) as Choice[]).map((c) => (
@@ -267,7 +271,7 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
         ? <span id={fid(`${id}-label`)} className="air-lbl">{label}</span>
         : <label htmlFor={fid(id)} className="air-lbl">{label}</label>}
       {body}
-      {onPick && (answered || picked) && id !== "looking_for" && (
+      {onPick && (answered || picked) && id !== "looking_for" && v.kind !== "link" && (
         <label className="flex items-center gap-2 text-xs text-app-muted">
           <input type="checkbox" checked={picked} disabled={!picked && !canPick} onChange={onPick} />
           Show on my card{!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}

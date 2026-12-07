@@ -10,10 +10,10 @@ import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
   addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, removeMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
   editLoggedActionFn, removeApplicationFn, removeLoggedActionFn, removeMemberFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
-  setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn, setFoundingCohortFn, setNonprofitVerifiedFn, setTierSourceFn,
+  setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn, setFoundingCohortFn, setNonprofitVerifiedFn, setTierSourceFn, paymentActionFn,
 } from "./fns";
 import type { LoggedActionKind } from "./format";
-import { removeImportedMemberFn } from "./fns";
+import { removeImportedMemberFn, type PaymentAction } from "./fns";
 import { adminCountsQuery } from "./queries";
 
 /** `sendDeclineEmail` is the admin's explicit choice in the decline dialog; nothing else sends it. */
@@ -127,12 +127,12 @@ const NEIGHBORHOOD_KEYS: QueryKey[] = [
 
 export const reviewApplicationMutation = (qc: QueryClient) => ({
   mutationFn: reviewApplication,
-  onSuccess: () => invalidate(qc, [["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"]]),
+  onSuccess: () => invalidate(qc, [["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"]]),
 });
 
 export const setMemberStatusMutation = (qc: QueryClient) => ({
   mutationFn: setMemberStatus,
-  onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"]]),
+  onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"]]),
 });
 
 // Removing a member takes her from every admin list (her applications, notes, messages and sign-up too), the directory,
@@ -140,7 +140,7 @@ export const setMemberStatusMutation = (qc: QueryClient) => ({
 // after Cal answered may still have changed her RSVPs.
 export const removeMemberMutation = (qc: QueryClient) => ({
   mutationFn: (id: string) => removeMemberFn({ data: { id, confirm: true } }),
-  onSettled: () => invalidate(qc, [["admin"], ["directory"], ["public-profiles"], ["intros"], ["feed"], ["events"], ["rsvps"]]),
+  onSettled: () => invalidate(qc, [["admin"], ["directory"], ["public-profiles"], ["intros"], ["badges"], ["feed"], ["events"], ["rsvps"]]),
 });
 
 // Her neighborhood shows on the directory, her public page and in intros.
@@ -266,7 +266,7 @@ export const useEditLoggedAction = () => useMutation(editLoggedActionMutation(us
 export const useRemoveLoggedAction = () => useMutation(removeLoggedActionMutation(useQueryClient()));
 export const useRestoreLoggedAction = () => useMutation(restoreLoggedActionMutation(useQueryClient()));
 
-/** One change to a member's billing standing (B7, SYE-63); handing the tier back can change her tier, so the members list refreshes too. */
+/** One change to a member's billing standing (B7, SYE-63); handing the tier back can change her tier, so the members list refreshes too, and Activity shows the change. */
 export type StandingChange =
   | { id: string; verified: boolean }
   | { id: string; cohort: string | null }
@@ -276,6 +276,13 @@ export const standingMutation = (qc: QueryClient) => ({
     "verified" in change ? setNonprofitVerifiedFn({ data: change })
     : "cohort" in change ? setFoundingCohortFn({ data: change })
     : setTierSourceFn({ data: change }),
-  onSuccess: () => invalidate(qc, [["admin", "standings"], ["admin", "registered-2026"], ["admin", "members"]]),
+  onSuccess: () => invalidate(qc, [["admin", "standings"], ["admin", "registered-2026"], ["admin", "members"], ["admin", "actions"]]),
 });
 export const useSetStanding = () => useMutation(standingMutation(useQueryClient()));
+
+/** A payment action on her Details (B7b, SYE-75): the same lists as a standing change refresh after it. */
+export const paymentActionMutation = (qc: QueryClient) => ({
+  mutationFn: (action: PaymentAction) => paymentActionFn({ data: action }),
+  onSuccess: () => invalidate(qc, [["admin", "standings"], ["admin", "members"], ["admin", "actions"]]),
+});
+export const usePaymentAction = () => useMutation(paymentActionMutation(useQueryClient()));

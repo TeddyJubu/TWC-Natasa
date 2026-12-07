@@ -58,7 +58,7 @@ describe("/directory", () => {
   it("a card turns over to her page; a map star opens her card in the page's one dialog", () => {
     renderWithQueries(<Page />, seed);
     const card = within(sheet()).getByRole("article", { name: "Lucía Ferreira" });
-    fireEvent.click(within(card).getByRole("button", { name: "Read Lucía’s lexicon" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Turn over: read Lucía’s lexicon" }));
     expect(within(card).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/lucia-ferreira-3");
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(star("Lucía Ferreira"));
@@ -67,10 +67,25 @@ describe("/directory", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
   });
 
-  it("puts Business members first", () => {
-    const withBusiness = [...seed.slice(0, 2), [["lexicon", "directory"], [...MEMBERS, member(40, "Bea Business", "Astoria", { tier: "business" })]]] as [unknown[], unknown][];
+  it("on the guest tier: the locked line and no card, even with cards in the cache", () => {
+    const locked = "Directory and chat rooms come with Member. Become a Member.";
+    renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: true, admin: false, locked: { directory: locked } }], ...seed.slice(1)]);
+    expect(screen.getByText(locked)).toBeTruthy();
+    expect(screen.queryByRole("list", { name: /Members, page/ })).toBeNull();
+    expect(screen.queryByText("Lucía Ferreira")).toBeNull();
+  });
+
+  it("keeps the server's order, which places Business and Nonprofit members first (lexiconDirectory)", () => {
+    const withBusiness = [...seed.slice(0, 2), [["lexicon", "directory"], [member(40, "Bea Business", "Astoria", { tier: "business" }), ...MEMBERS]]] as [unknown[], unknown][];
     renderWithQueries(<Page />, withBusiness);
     expect(within(sheet()).getAllByRole("heading")[0]!.textContent).toBe("Bea Business");
+  });
+
+  it("names each card at h2, straight under the page's h1 (no level skipped)", () => {
+    renderWithQueries(<Page />, seed);
+    const names = within(sheet()).getAllByRole("heading").filter((h) => h.classList.contains("lex-name"));
+    expect(names.length).toBeGreaterThan(0);
+    for (const h of names) expect(h.tagName).toBe("H2");
   });
 
   // Audit A-49, owner's answer to question 26: the grid is the keyboard path, so the map is a picture.
@@ -78,9 +93,9 @@ describe("/directory", () => {
     renderWithQueries(<Page />, seed);
     expect(map().querySelectorAll("[tabindex], [role=button], a, button")).toHaveLength(0);
     // Each member the map draws has a card whose front is a button that turns it over.
-    expect(screen.getAllByRole("button", { name: /^Read .+’s lexicon$/ })).toHaveLength(12);
+    expect(screen.getAllByRole("button", { name: /^Turn over: read .+’s lexicon$/ })).toHaveLength(12);
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-    expect(screen.getAllByRole("button", { name: /^Read .+’s lexicon$/ })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Turn over: read .+’s lexicon$/ })).toHaveLength(1);
   });
 
   it("names the constellation select by its visible label, outside any label element", () => {

@@ -240,8 +240,8 @@ export const LONG_TITLE = 40;
 export function EventHero({ event, membersOnly, children }: { event: CalEvent; membersOnly?: boolean; children?: React.ReactNode }) {
   return (
     <header>
-      <div className="px-(--twc-gut) py-5">
-        <Link to="/events" className="twc-link inline-flex w-fit items-center gap-1.5 font-plex text-xs uppercase tracking-[0.08em]">
+      <div className="px-(--twc-gut) py-2">
+        <Link to="/events" className="twc-link inline-flex min-h-11 w-fit items-center gap-1.5 font-plex text-xs uppercase tracking-[0.08em]">
           <Icon name="arrowLeft" className="size-3.5" /> All events
         </Link>
       </div>
@@ -303,7 +303,8 @@ export function EventLocation({ location, map = false, mode, join = false }: { l
 
 /**
  * Who an event is for, in the membership spec's words (§3, members and guests), with the one way in for a visitor:
- * "Join to attend" for a members' event, prices and "Tickets open soon" for a ticketed one (no checkout yet, so no
+ * "Join to attend" for a members' event, prices and "Tickets open soon" for a ticketed one ("Pay at the door", with the
+ * RSVP below, for one paid in person; SYE-69) (no checkout yet, so no
  * button), and for one open to guests the guest RSVP below. A price is the admin's own words, and a blank one is left out.
  */
 export function EventAccessFacts({ event, visitor }: { event: Pick<CalEvent, "access" | "title" | "location" | "mode">; visitor: boolean }) {
@@ -326,7 +327,7 @@ export function EventAccessFacts({ event, visitor }: { event: Pick<CalEvent, "ac
           <React.Fragment key={who}><dt className="font-medium">{who}</dt><dd>{what}</dd></React.Fragment>
         ))}
       </dl>
-      {access.kind === "ticketed" && <p className="text-sm">Tickets open soon.</p>}
+      {access.kind === "ticketed" && <p className="text-sm">{access.atDoor ? "Pay at the door." : "Tickets open soon."}</p>}
       {visitor && access.kind === "members" && <div><JoinButton>Join to attend</JoinButton></div>}
     </div>
   );

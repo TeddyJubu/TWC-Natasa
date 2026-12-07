@@ -14,7 +14,7 @@ import { toneFor } from "@/features/neighborhoods/tone";
 import { useNeighborhoods } from "@/features/neighborhoods/queries";
 import { pickerNames } from "@/features/neighborhoods/options";
 import {
-  adminActionsQuery, adminApplicationsQuery, adminBookingsQuery, adminInboxQuery, adminLoggedActionsQuery,
+  adminActivityQuery, adminApplicationsQuery, adminBookingsQuery, adminInboxQuery, adminLoggedActionsQuery,
   adminImportedMembersQuery, adminMembersQuery, adminNeighborhoodsQuery, adminNewsletterQuery, adminNotesQuery, decisionMailsQuery,
   type AdminApplication, type AdminBooking, type AdminMember, type AdminNeighborhood, type AdminNote,
   type ImportedMember, type InboxMessage, type LoggedAction, type MailState,
@@ -24,20 +24,24 @@ import {
   useDownloadCsv, useEditLoggedAction, useRemoveApplication, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
-import { useRemoveImportedMember, useSetStanding, type StandingChange } from "./mutations";
+import { usePaymentAction, useRemoveImportedMember, useSetStanding, type StandingChange } from "./mutations";
+import type { PaymentAction } from "./fns";
 import { adminRegistered2026Query, adminStandingsQuery, type BillingStanding } from "./queries";
-import { COHORTS, type Cohort } from "@/features/billing/plans";
+import { COHORTS, PLANS as BILLING_PLANS, type Cohort, type PlanKey } from "@/features/billing/plans";
+import { formatPrice } from "@/features/billing/price";
 import { useSetMemberTier } from "@/features/lexicon/queries";
+import { ArticleLimitLift } from "@/features/articles/ArticleLimitLift";
 import { TIERS, type Tier } from "@/features/lexicon/prompts";
 import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
 import { useWaiting } from "./waiting";
+import { ACTIVITY_MAX_PAGES } from "./activity";
 import { AREAS } from "@/features/applications/schema";
 import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
 import { conOf, conOfApplication } from "@/features/directory/people";
 import { PLANS, isAppliedPlan, planName } from "@/features/membership/plans";
 import {
-  applicationOrigin, checkLogo, describeAction, DUPLICATE_TEXT, formatAnswers, formatDate, formatDay, humanizeKey,
+  applicationOrigin, checkLogo, DUPLICATE_TEXT, formatAnswers, formatDate, formatDay, humanizeKey,
   LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, matchesSearch, newestByUser, newsletterLabel, subscriberConsentLabel,
   isWaiting, reviewerName, answerTitle, FORM_TABS, NO_NAME, type AnswerEntry, type FormTab, type LoggedActionKind,
 } from "./format";
@@ -310,13 +314,13 @@ function FilterSelect({ id, label, value, options, onChange }: { id: string; lab
 }
 
 /** A section page's search box (CRM-041): filters its card as she types. `label` names what it searches. */
-export function AdminSearch({ value, onChange, label = "Search" }: { value: string; onChange: (value: string) => void; label?: string }) {
+export function AdminSearch({ value, onChange, label = "Search", hint = "Name, email or business" }: { value: string; onChange: (value: string) => void; label?: string; hint?: string }) {
   return (
     <div role="search" className="flex flex-col gap-1.5">
       <label htmlFor="admin-search" className="text-sm font-medium text-ink">{label}</label>
       <input id="admin-search" type="search" value={value} onChange={(e) => onChange(e.currentTarget.value)} autoComplete="off"
         aria-describedby="admin-search-hint" className={cn(fieldClass, "max-w-120")} />
-      <p id="admin-search-hint" className="twc-hint">Name, email or business</p>
+      <p id="admin-search-hint" className="twc-hint">{hint}</p>
     </div>
   );
 }
@@ -631,7 +635,7 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
       headingId={`application-${app.id}`} title={app.full_name} status={app.closed_as ? CLOSED_AS_DUPLICATE : app.status}
       details={<>
         <p className={cn(meta, "break-words")}>{app.email} · {app.neighborhood || "No neighborhood given"} · Submitted {formatDate(app.created_at)}</p>
-        <p className={meta}>{applicationOrigin(app.answers)} · {planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given"} · {app.user_id ? "Linked to an account" : "No account yet"}</p>
+        <p className={meta}>{applicationOrigin(app.answers)} · {planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given"} · {app.user_id ? "Linked to an account" : "No account yet"}{app.card && ` · ${app.card === "saved" ? "Card saved" : "No card"}`}</p>
       </>}
     >
       {app.duplicate && (
@@ -918,7 +922,7 @@ function MemberDetails({ member, name, app, actions, reviews }: {
       <form onSubmit={submit} className="flex flex-col gap-2 border-t border-app-rule px-3.5 py-3.5">
         <label htmlFor={id} className={meta}>Neighborhood for {name}</label>
         <div className="flex flex-wrap gap-2">
-          <SelectControl id={id} value={hood} onValueChange={(next) => { save.reset(); setHood(next); }} className={cn(fieldClass, "min-w-0 flex-1")}>
+          <SelectControl id={id} value={hood} onValueChange={(next) => { save.reset(); setHood(next); }} className={cn(fieldClass, "min-w-40 flex-1")}>
             <option value="">No neighborhood</option>
             {pickerNames(hoodList, member.neighborhood ?? []).map((n) => <option key={n} value={n}>{n}</option>)}
           </SelectControl>
@@ -929,6 +933,7 @@ function MemberDetails({ member, name, app, actions, reviews }: {
       </form>
       <MemberTier member={member} name={name} />
       <MemberStanding id={member.id} name={name} />
+      {!member.admin && member.status === "approved" && <ArticleLimitLift memberId={member.id} name={name} className="border-t border-app-rule px-3.5 py-3.5" />}
       <div className="border-t border-app-rule px-3.5 py-3.5">
         <LoggedActions subject={{ memberId: member.id }} name={name} actions={actions} />
       </div>
@@ -999,6 +1004,7 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
     <section aria-label={`Billing standing for ${name}`} className="flex flex-col gap-3 border-t border-app-rule px-3.5 py-3.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <p>Tier set by: <b>{s.tierSource === "admin" ? "an admin" : "her payment"}</b>{s.syncPending && " · a sync from Stripe is queued; her tier changes when it lands"}</p>
+        {s.price && <p>Subscription: <b>{formatPrice(s.price)}</b> · {s.price.status.replace("_", " ")}</p>}
         <button type="button" className={secondaryButton} disabled={save.isPending}
           onClick={() => {
             if (s.tierSource === "payment") return change({ id, source: "admin" });
@@ -1028,6 +1034,91 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
       </form>
       {save.isSuccess && <p role="status" className={meta}>Saved</p>}
       <MutationError mutation={save} />
+      {s.payments && <MemberPayments id={id} name={name} s={s} />}
+    </section>
+  );
+}
+
+const TIER_NAMES: Record<string, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
+const SUB_STATUS: Record<string, string> = {
+  starting: "starting", trialing: "in its free period", active: "active", past_due: "payment overdue", paused: "paused", incomplete: "first payment pending",
+};
+const planLabel = (key: PlanKey) => {
+  const p = BILLING_PLANS[key];
+  return `${key.startsWith("founder_") ? "Founder " : ""}${TIER_NAMES[p.tier]} ${p.period === "year" ? "yearly" : "monthly"}`;
+};
+const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+const onDay = (ms: number) => formatDate(new Date(ms).toISOString());
+
+/**
+ * Her subscription and the admin's payment actions (payments design B7, SYE-75), shown only while payments are on: a
+ * refund of a yearly payment inside its 14 days, cancelling it now for the Code of Conduct (no refund), and the Business
+ * trial month. Each asks first; the server checks every rule again and logs it.
+ */
+function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingStanding }) {
+  const act = usePaymentAction();
+  const [attended, setAttended] = React.useState(false);
+  const sub = s.subscription;
+  const run = (action: PaymentAction, question: string, label: string, danger = false) => {
+    void askConfirm(question, label, danger).then((yes) => {
+      if (!yes) return;
+      act.reset();
+      act.mutate(action, { onSuccess: () => setAttended(false) });
+    });
+  };
+  const back = (to: string) => (to === "payment" ? "her tier follows her payment again" : `she goes back to ${TIER_NAMES[to] ?? to}`);
+  return (
+    <section aria-label={`Payments for ${name}`} className="flex flex-col gap-3 border-t border-app-rule pt-3 text-sm">
+      <p>
+        Subscription: <b>{sub ? `${planLabel(sub.plan)}, ${SUB_STATUS[sub.status] ?? sub.status}` : "none live"}</b>
+        {sub?.paidAt != null && sub.paidCents != null && ` · paid ${dollars(sub.paidCents)} on ${onDay(sub.paidAt)}`}
+        {sub?.cancelAt != null ? ` · ends ${onDay(sub.cancelAt)}` : sub?.periodEnd != null && ` · renews ${onDay(sub.periodEnd)}`}
+      </p>
+      {sub?.refundPending && <p className={meta}>A refund is under way; her subscription ends once it has gone through.</p>}
+      {sub?.cancelPending && <p className={meta}>Her subscription is being cancelled now.</p>}
+      {sub?.refundableUntil != null && sub.paidCents != null && (
+        <div className="flex flex-col gap-2">
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={attended} disabled={act.isPending} onChange={(e) => setAttended(e.currentTarget.checked)} className="mt-1" />
+            <span>She has attended an included event since paying: refund her anyway, as an exception (it is logged)</span>
+          </label>
+          <div>
+            <button type="button" className={secondaryButton} disabled={act.isPending}
+              onClick={() => run({ action: "refund", id, confirm: true, attended },
+                `Refund ${name}’s ${dollars(sub.paidCents!)} and end her subscription now? Her yearly payment is refunded in full and she becomes a Guest unless an admin sets her tier.`, "Refund")}>
+              Refund {dollars(sub.paidCents)} · until {onDay(sub.refundableUntil)}
+            </button>
+          </div>
+        </div>
+      )}
+      {sub && !sub.cancelPending && !sub.refundPending && (
+        <div>
+          <button type="button" className={dangerButton} disabled={act.isPending}
+            onClick={() => run({ action: "cancel-now", id, confirm: true },
+              `Cancel ${name}’s subscription now for breaking the Code of Conduct? It ends today with no refund. Her membership stays as it is until you decide on it.`, "Cancel now", true)}>
+            Cancel now (Code of Conduct)
+          </button>
+        </div>
+      )}
+      {s.trial ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <p>Business trial month until <b>{formatDate(s.trial.until)}</b>; then {back(s.trial.returnTo)}.</p>
+          <button type="button" className={secondaryButton} disabled={act.isPending}
+            onClick={() => run({ action: "end-trial", id }, `End ${name}’s Business trial month now? Then ${back(s.trial!.returnTo)}.`, "End trial")}>
+            End trial now
+          </button>
+        </div>
+      ) : s.tier !== "business" && (
+        <div>
+          <button type="button" className={secondaryButton} disabled={act.isPending}
+            onClick={() => run({ action: "trial", id, confirm: true },
+              `Give ${name} a free month of Business? She has Business from today for one month, with no charge; then ${back(s.tierSource === "payment" ? "payment" : s.tier)}.`, "Give the month")}>
+            Give a free month of Business
+          </button>
+        </div>
+      )}
+      {act.isSuccess && <p role="status" className={meta}>Done</p>}
+      <MutationError mutation={act} />
     </section>
   );
 }
@@ -1147,22 +1238,44 @@ export function NewsletterPanel({ query = "" }: { query?: string }) {
 
 // ---------- Admin activity (0007) ----------
 
-/** Who approved, declined, noted or moved whom: the newest 100, newest first. Read-only, like the table. */
-export function ActivityPanel() {
-  const actions = useQuery(adminActionsQuery);
-  const list = actions.data ?? [];
+/**
+ * Everything recorded, newest first (SYE-68): admins' decisions, notes and neighborhood changes (admin_actions) and every
+ * logAudit row (tier, cohort, removals, the site's own jobs), one sentence each, searched and paged on the server. The
+ * search waits for a pause in typing and starts again from the first page.
+ */
+export function ActivityPanel({ query = "" }: { query?: string }) {
+  const typed = query.trim().slice(0, 200);
+  const [search, setSearch] = React.useState(typed);
+  React.useEffect(() => {
+    const t = setTimeout(() => setSearch(typed), 250);
+    return () => clearTimeout(t);
+  }, [typed]);
+  const [paged, setPaged] = React.useState({ search, pages: 1 });
+  const pages = paged.search === search ? paged.pages : 1;
+  const activity = useQuery(adminActivityQuery(search, pages));
+  const list = activity.data?.entries ?? [];
+  const more = activity.data?.more ?? false;
+  const atLimit = pages >= ACTIVITY_MAX_PAGES;
+  const count = `${list.length}${more ? "+" : ""} recorded ${list.length === 1 && !more ? "action" : "actions"}`;
   return (
-    <Card id="activity" title="Admin activity" subtitle="The newest approvals, declines, notes and neighborhood changes">
-      <QueryGate query={actions} what="admin activity">
-        {list.length === 0 ? <Empty>Nothing recorded yet.</Empty> : (
+    <Card id="activity" title="Admin activity" subtitle={activity.data ? (search ? `${list.length}${more ? "+" : ""} matching` : count) : "Everything admins and the site have recorded"}>
+      <QueryGate query={activity} what="admin activity">
+        {list.length === 0 ? <Empty>{search ? "No recorded action matches." : "Nothing recorded yet."}</Empty> : (
           <ol className="flex flex-col">
             {list.map((a) => (
-              <li key={a.id} className={cn(pad, "border-b border-app-rule py-3 text-sm break-words text-ink last:border-0")}>
-                <span className="font-medium">{a.actor_name ?? "A removed admin"}</span> {describeAction(a)}
-                <span className={meta}> · {formatDate(a.created_at)}</span>
+              <li key={a.key} className={cn(pad, "border-b border-app-rule py-3 text-sm break-words text-ink last:border-0")}>
+                <span className="font-medium">{a.actor}</span> {a.text}
+                <span className={meta}> · {formatDate(a.at)}</span>
               </li>
             ))}
           </ol>
+        )}
+        {more && (
+          <div className={cn(pad, "py-4")}>
+            {atLimit
+              ? <p className={meta}>The list stops at the newest {list.length}. Search to find an older one.</p>
+              : <button type="button" className={secondaryButton} disabled={activity.isFetching} onClick={() => setPaged({ search, pages: pages + 1 })}>Show older activity</button>}
+          </div>
         )}
       </QueryGate>
     </Card>
@@ -1191,14 +1304,16 @@ function ReviewLink({ memberId, name, link, purpose = "review" }: { memberId: st
   const inputId = `${purpose}-link-${memberId}`;
   const [copied, setCopied] = React.useState(false);
   const busy = mint.isPending || revoke.isPending;
+  // Its name starts with the words it shows, so a voice command naming the button finds it (WCAG 2.5.3).
+  const makeWords = link?.state === "active" ? words.again : words.make;
   const copy = (url: string) => navigator.clipboard?.writeText(url).then(() => setCopied(true), () => setCopied(false));
   return (
     <div className="flex flex-col gap-2 border-t border-app-rule pt-2">
       {link && <p className={meta}>{LINK_STATE[link.state](link, words.kind)}</p>}
       <div className="flex flex-wrap gap-2.5">
-        <button type="button" className={secondaryButton} aria-label={`Make a ${words.revoke} for ${name}`} disabled={busy}
+        <button type="button" className={secondaryButton} aria-label={`${makeWords} for ${name}`} disabled={busy}
           onClick={() => { setCopied(false); revoke.reset(); mint.mutate(memberId); }}>
-          {link?.state === "active" ? words.again : words.make}
+          {makeWords}
         </button>
         {link?.state === "active" && (
           <button type="button" className={secondaryButton} aria-label={`Revoke the ${words.revoke} for ${name}`} disabled={busy}

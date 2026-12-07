@@ -12,6 +12,8 @@ import { JoinButton } from "@/app/layout/twc";
 import { conName } from "./constellations";
 import type { ConId, LexiconCard as Card } from "./lexicon-shape";
 import { SAY_HI_HREF, stickersOf } from "./lexicon-text";
+import { BadgeStickers } from "@/features/badges/BadgeStickers";
+import type { BadgeId } from "@/features/badges/rules";
 
 
 export type CardVersion = "member" | "visitor";
@@ -24,6 +26,8 @@ export interface LexiconCardProps {
   lead?: boolean;
   /** Heading level of her name, so a card sits under the page's own headings. */
   headingLevel?: 2 | 3;
+  /** Her badges from `memberBadgesQuery` (`badges[card.key] ?? []`); until they are read, the card's own Founding and Ambassador. */
+  badges?: readonly BadgeId[];
   className?: string;
 }
 
@@ -56,6 +60,11 @@ export function Polaroid({ card, sizes = "260px", eager = false, className }: { 
   );
 }
 
+/** The corner's washi stickers (spec §2, at most 3): her computed badges once read, else the card's own flags. */
+export function CornerStickers({ card, badges }: { card: Card; badges?: readonly BadgeId[] }) {
+  return badges ? <BadgeStickers badges={badges} max={3} className="lex-stickers" /> : <Stickers items={stickersOf(card)} />;
+}
+
 export function Stickers({ items, className }: { items: string[]; className?: string }) {
   if (items.length === 0) return null;
   return (
@@ -77,7 +86,7 @@ export function FullStar() {
 const hoverQuery = "(hover: hover) and (pointer: fine)";
 
 /** One member's card, front and back. */
-export function LexiconCard({ card, version = "member", lead = false, headingLevel = 3, className }: LexiconCardProps) {
+export function LexiconCard({ card, version = "member", lead = false, headingLevel = 3, badges, className }: LexiconCardProps) {
   const [flipped, setFlipped] = React.useState(false);
   const frontTurn = React.useRef<HTMLButtonElement>(null);
   const backTurn = React.useRef<HTMLButtonElement>(null);
@@ -85,7 +94,6 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
   const H = headingLevel === 2 ? "h2" : "h3";
   const business = card.tier === "business";
   const work = [card.role, card.business].filter(Boolean).join(" · ");
-  const stickers = stickersOf(card);
   const visitor = version === "visitor";
   const { answers, lookingFor, promotion } = card.back;
   const name = first(card.name);
@@ -123,7 +131,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
         <div className="lex-face lex-front" inert={flipped}>
           <Tab con={card.constellation} number={card.catalogueNumber} ambassador={card.ambassador} />
           {business && <span className="lex-ribbon" role="img" aria-label="Business member"><span aria-hidden>★</span></span>}
-          <Stickers items={stickers} />
+          <CornerStickers card={card} badges={badges} />
           <Polaroid card={card} sizes={lead ? "300px" : "240px"} />
           <H className="lex-name">{card.name}</H>
           {(work || card.logo) && <p className="lex-work"><BusinessLogo card={card} />{work}</p>}
@@ -138,7 +146,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
             ref={frontTurn}
             type="button"
             className="lex-turn"
-            aria-label={visitor ? `Turn ${name}’s card over` : `Read ${name}’s lexicon`}
+            aria-label={visitor ? `Turn over ${name}’s card` : `Turn over: read ${name}’s lexicon`}
             onClick={() => turn(true)}
           >
             <span aria-hidden>Turn over ↻</span>

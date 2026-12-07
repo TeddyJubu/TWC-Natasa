@@ -1,16 +1,24 @@
 import { Link, createFileRoute, notFound, redirect, useLocation } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
-import { ConfirmHost } from "@/app/layout/ConfirmHost";
+import { AppPage } from "@/app/layout/AppLayout";
 import { LoadFailedPage, NotFoundPage } from "@/app/layout/StatusPages";
 import { ProfileShare } from "@/app/share/ProfileShare";
 import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { CardDeck, LexiconCard } from "@/features/directory/LexiconCard";
+import { badgesOf } from "@/features/directory/lexicon-text";
+import { memberBadgesQuery } from "@/features/badges/queries";
 import { LexiconProfile, type MonthState } from "@/features/directory/LexiconProfile";
 import { profileMonthQuery } from "@/features/directory/queries";
 import { lexiconProfileFn, meTooFn } from "@/features/lexicon/fns";
+import { AirShell } from "@/features/account/AirShell";
+import { sessionFn } from "@/features/auth/fns";
+import { profileQuery, viewerQuery } from "@/features/members/queries";
+import { ArticlesTab } from "@/features/articles/ArticlesTab";
+import { ProfileSocials } from "@/features/directory/ProfileSocials";
 import { GuestbookTab } from "@/features/guestbook/GuestbookTab";
 import { guestbookQuery } from "@/features/guestbook/queries";
+import { MarketTab } from "@/features/market/MarketTab";
+import { marketTabQuery } from "@/features/market/queries";
 import { IntroduceButton } from "@/features/introductions/IntroduceButton";
 import { profileWeeklyQuery } from "@/features/weekly/queries";
 import { mondayOf } from "@/features/weekly/weekly";
@@ -65,21 +73,31 @@ function MemberPage() {
   const hasMonth = profile.tabs.some((t) => t.id === "month");
   const monthQuery = useQuery({ ...profileMonthQuery(card.slug), enabled: hasMonth });
   const month: MonthState = monthQuery.isError ? { status: "error" } : monthQuery.isSuccess ? { status: "ok", events: monthQuery.data ?? [] } : { status: "pending" };
+  // Only members and admins reach this page, so it wears the member header (AirShell, with its ConfirmHost for the
+  // Guestbook's Delete and Remove), filled in from the reader's own session and profile, as /directory does.
+  const me = useQuery({ queryKey: ["session"], queryFn: () => sessionFn(), retry: false }).data;
+  const own = useQuery({ ...profileQuery(me?.id ?? ""), enabled: Boolean(me?.id) }).data;
+  const viewer = useQuery(viewerQuery).data;
   // Her answer to this week's question, as the weekly read model lets this reader see it; none, no line.
   const thisWeek = useQuery(profileWeeklyQuery(card.slug)).data?.find((a) => a.week === mondayOf());
-  // The Guestbook tab shows only when the server says this reader may see it. Once a read has failed it stays, so its
-  // own error line and Retry show (keyed on errorUpdatedAt: a retry's pending state must not take the tab away again).
-  const guestbookRead = useQuery(guestbookQuery(card.slug));
-  const guestbook = guestbookRead.data !== undefined ? guestbookRead.data !== null : guestbookRead.errorUpdatedAt > 0;
+  // Articles and socials shows to every reader of this page: memberArticles answers an empty list when she may not
+  // read them, and her socials come with My business's visibility (lexiconProfile).
+  // My market and the Guestbook show only when the server says this reader may see them (null otherwise). Once a read
+  // has failed the tab stays, so its own error line and Retry show (keyed on errorUpdatedAt: a retry's pending state
+  // must not take the tab away again).
+  const shown = (read: { data?: unknown; errorUpdatedAt: number }) => (read.data !== undefined ? read.data !== null : read.errorUpdatedAt > 0);
+  const market = shown(useQuery(marketTabQuery(card.slug)));
+  const guestbook = shown(useQuery(guestbookQuery(card.slug)));
+  const badges = useQuery(memberBadgesQuery).data;
   const firstName = card.name.trim().split(/\s+/)[0] || card.name;
 
   return (
-    <AppPage>
-      <AppNav />
+    <AppPage trail={false}>
+      <AirShell page="/members" admin={viewer?.admin === true} name={own?.profile.full_name || me?.name || me?.email || ""} avatar={own?.avatarUrl} catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}>
       <main id="main" tabIndex={-1} className="outline-none">
-        <nav aria-label="Breadcrumb" className="px-(--twc-gut) py-5 font-plex text-xs uppercase leading-4 tracking-[0.08em] text-sb-muted">
-          <ol className="flex flex-wrap gap-1.5">
-            <li><Link to="/directory" className="twc-link text-sb-blue-ink">Directory</Link></li>
+        <nav aria-label="Breadcrumb" className="px-(--twc-gut) py-2 font-plex text-xs uppercase leading-4 tracking-[0.08em] text-sb-muted">
+          <ol className="flex flex-wrap items-center gap-1.5">
+            <li><Link to="/directory" className="twc-link inline-flex min-h-11 items-center text-sb-blue-ink">Directory</Link></li>
             <li aria-current="page"><span aria-hidden>/ </span>{card.name}</li>
           </ol>
         </nav>
@@ -91,7 +109,12 @@ function MemberPage() {
               month={month}
               loadMeToo={(prompt) => meTooFn({ data: { slug: card.slug, prompt } })}
               thisWeek={thisWeek}
-              guestbook={guestbook ? <GuestbookTab slug={card.slug} name={firstName} /> : undefined}
+              badges={badgesOf(badges, card.key)}
+              extraTabs={[
+                { id: "articles", label: "Articles and socials", body: <><ProfileSocials profile={profile} name={firstName} /><ArticlesTab slug={card.slug} name={firstName} own={profile.own} /></> },
+                ...(market ? [{ id: "market", label: "My market", body: <MarketTab slug={card.slug} heading="h3" /> }] : []),
+                ...(guestbook ? [{ id: "guestbook", label: "Guestbook", body: <GuestbookTab slug={card.slug} name={firstName} /> }] : []),
+              ]}
               actions={(
                 <>
                   <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />
@@ -106,19 +129,17 @@ function MemberPage() {
           <section className="twc-sec" aria-labelledby="neighbors">
             <div className="twc-shead">
               <h2 id="neighbors" className="twc-h2 min-w-0">More neighbors from {card.neighborhood}</h2>
-              <Link to="/directory" className="twc-link font-plex text-xs uppercase leading-5 tracking-[0.08em]">
+              <Link to="/directory" className="twc-link inline-flex min-h-11 items-center font-plex text-xs uppercase leading-5 tracking-[0.08em]">
                 See the directory <span aria-hidden>→</span>
               </Link>
             </div>
             <CardDeck label={`More neighbors from ${card.neighborhood}`}>
-              {neighbors.map((m) => <LexiconCard key={m.key} card={m} />)}
+              {neighbors.map((m) => <LexiconCard key={m.key} card={m} badges={badgesOf(badges, m.key)} />)}
             </CardDeck>
           </section>
         )}
       </main>
-      <AppFooter />
-      {/* The Guestbook's Delete and Remove ask first (askConfirm): this page is outside the signed-in shell's host. */}
-      <ConfirmHost />
+      </AirShell>
     </AppPage>
   );
 }

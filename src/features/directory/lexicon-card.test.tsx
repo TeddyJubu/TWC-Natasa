@@ -43,6 +43,13 @@ describe("LexiconCard front", () => {
     expect(front.querySelector(".lex-polaroid img")!.getAttribute("alt")).toBe(lexMember.imageAlt);
   });
 
+  it("shows her computed badges once read, at most 3, and none when she has none", () => {
+    const { front } = faces(cardOf(lexMember, { badges: ["founding", "connector", "storyteller", "star_of_the_month"] }));
+    expect(within(front).getByRole("list", { name: "Badges" }).textContent).toBe("Founding MemberConnectorStoryteller");
+    cleanup();
+    expect(within(faces(cardOf(lexMember, { badges: [] })).front).queryByRole("list", { name: "Badges" })).toBeNull();
+  });
+
   it("drops what she hasn't filled: no business, no Currently, no stickers, initials instead of a photo", () => {
     const card = cardOf(lexNoPhoto);
     const { front } = faces(card);
@@ -101,7 +108,7 @@ describe("LexiconCard back and turning over", () => {
     const { front, back } = faces(card);
     expect(back.hasAttribute("inert")).toBe(true);
     expect(front.hasAttribute("inert")).toBe(false);
-    const turn = within(front).getByRole("button", { name: "Read Amara’s lexicon" });
+    const turn = within(front).getByRole("button", { name: "Turn over: read Amara’s lexicon" });
     fireEvent.click(turn);
     expect(card.hasAttribute("data-flipped")).toBe(true);
     expect(front.hasAttribute("inert")).toBe(true);
@@ -133,19 +140,28 @@ describe("LexiconCard back and turning over", () => {
     const card = cardOf(lexMember);
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
     const { front, back } = faces(card);
-    within(front).getByRole("button", { name: "Read Amara’s lexicon" }).focus();
+    within(front).getByRole("button", { name: "Turn over: read Amara’s lexicon" }).focus();
     fireEvent.pointerEnter(card, { pointerType: "mouse" });
     act(() => { vi.advanceTimersByTime(500); });
     expect(document.activeElement).toBe(within(back).getByRole("button", { name: "Turn Amara’s card back" }));
     fireEvent.pointerLeave(card, { pointerType: "mouse" });
     act(() => { vi.advanceTimersByTime(500); });
-    expect(document.activeElement).toBe(within(front).getByRole("button", { name: "Read Amara’s lexicon" }));
+    expect(document.activeElement).toBe(within(front).getByRole("button", { name: "Turn over: read Amara’s lexicon" }));
     vi.unstubAllGlobals();
   });
 
   it("shows her uploaded business logo beside her work line", () => {
     const card = cardOf({ ...lexBusiness, logo: "/media/avatars/logo.webp" });
     expect(within(faces(card).front).getByAltText("Common Ground Architecture logo").getAttribute("src")).toBe("/media/avatars/logo.webp");
+  });
+
+  it("the turn button's name starts with the words it shows, Turn over (WCAG 2.5.3), for a member and a visitor", () => {
+    for (const version of ["member", "visitor"] as const) {
+      const turn = cardOf(lexMember, { version }).querySelector(".lex-turn") as HTMLElement;
+      expect(turn.textContent).toContain("Turn over");
+      expect(turn.getAttribute("aria-label")).toMatch(/^Turn over\b/);
+      cleanup();
+    }
   });
 
   it("Visitor view: front only; the back invites her to join and names no answer", () => {

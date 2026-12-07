@@ -7,7 +7,7 @@ import { openDb, type DB } from "@/server/db";
 import { isPinOpen } from "@/server/pin-open";
 import { createCustomer, createSetupCheckout, createSubscription, retrieveCheckout, verifySignature } from "@/server/stripe.server";
 import { csrfChecked } from "@/start";
-import { LEASE_MS, RETRY_AFTER_MS, enqueueJob, runBillingJobs } from "./jobs.server";
+import { HANDLERS, LEASE_MS, RETRY_AFTER_MS, enqueueJob, runBillingJobs } from "./jobs.server";
 import { applySubscription, tierFor } from "./sync.server";
 import { WEBHOOK_MAX_BYTES, stripeWebhook } from "./webhook.server";
 
@@ -287,9 +287,10 @@ describe("the billing jobs' worker", () => {
     expect(one("select status, last_error from billing_jobs")).toEqual({ status: "queued", last_error: "lease-expired" });
   });
 
-  it("leaves a kind this release doesn't run untouched", async () => {
+  it("leaves a kind with no handler untouched", async () => {
+    // Every kind has a handler since B7b's refund; a release that runs fewer kinds is this handler list.
     enqueueJob(db, { kind: "refund", payload: {}, key: "refund:1" }, clock);
-    await tick();
+    await runBillingJobs(db, { now: () => clock, handlers: { sync_subscription: HANDLERS.sync_subscription } });
     expect(one("select status, tries from billing_jobs")).toEqual({ status: "queued", tries: 0 });
   });
 });

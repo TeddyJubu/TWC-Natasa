@@ -46,8 +46,10 @@ import { Route as AuthenticatedAccountRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticated/calendar'
 import { Route as AuthenticatedDirectoryRouteImport } from './routes/_authenticated/directory'
 import { Route as AuthenticatedFeedRouteImport } from './routes/_authenticated/feed'
+import { Route as AuthenticatedMyArticlesRouteImport } from './routes/_authenticated/my-articles'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiApplicationsRouteImport } from './routes/api/applications'
+import { Route as ApiArticlesRouteImport } from './routes/api/articles'
 import { Route as ApiBookRouteImport } from './routes/api/book'
 import { Route as ApiConfirmEmailRouteImport } from './routes/api/confirm-email'
 import { Route as ApiContactRouteImport } from './routes/api/contact'
@@ -60,11 +62,13 @@ import { Route as ApiNewsletterRouteImport } from './routes/api/newsletter'
 import { Route as ApiPartnershipsRouteImport } from './routes/api/partnerships'
 import { Route as ApiReviewRouteImport } from './routes/api/review'
 import { Route as ApiSpotlightRouteImport } from './routes/api/spotlight'
+import { Route as ArticlesSlugRouteImport } from './routes/articles_.$slug'
 import { Route as BookEventTypeRouteImport } from './routes/book_.$eventType'
 import { Route as BookingUidRouteImport } from './routes/booking.$uid'
 import { Route as EmbedEventsRouteImport } from './routes/embed.events'
 import { Route as EventsSlugRouteImport } from './routes/events_.$slug'
 import { Route as FSlugRouteImport } from './routes/f.$slug'
+import { Route as JoinPayRouteImport } from './routes/join_.pay'
 import { Route as JoinThanksRouteImport } from './routes/join_.thanks'
 import { Route as MediaSplatRouteImport } from './routes/media/$'
 import { Route as MembersSlugRouteImport } from './routes/members_.$slug'
@@ -72,6 +76,8 @@ import { Route as NeighborhoodsSlugRouteImport } from './routes/neighborhoods_.$
 import { Route as StatusMailRouteImport } from './routes/status.mail'
 import { Route as AuthenticatedAdminAdminRouteImport } from './routes/_authenticated/_admin/admin'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiBillingSetupRouteImport } from './routes/api/billing.setup'
+import { Route as ApiBillingSetupStatusRouteImport } from './routes/api/billing.setup-status'
 import { Route as ApiBookingUidRouteImport } from './routes/api/booking.$uid'
 import { Route as ApiCalendarTokenRouteImport } from './routes/api/calendar.$token'
 import { Route as ApiEveSplatRouteImport } from './routes/api/eve.$'
@@ -272,6 +278,11 @@ const AuthenticatedFeedRoute = AuthenticatedFeedRouteImport.update({
   path: '/feed',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedMyArticlesRoute = AuthenticatedMyArticlesRouteImport.update({
+  id: '/my-articles',
+  path: '/my-articles',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const ApiSplatRoute = ApiSplatRouteImport.update({
   id: '/api/$',
   path: '/api/$',
@@ -280,6 +291,11 @@ const ApiSplatRoute = ApiSplatRouteImport.update({
 const ApiApplicationsRoute = ApiApplicationsRouteImport.update({
   id: '/api/applications',
   path: '/api/applications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiArticlesRoute = ApiArticlesRouteImport.update({
+  id: '/api/articles',
+  path: '/api/articles',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiBookRoute = ApiBookRouteImport.update({
@@ -342,6 +358,11 @@ const ApiSpotlightRoute = ApiSpotlightRouteImport.update({
   path: '/api/spotlight',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ArticlesSlugRoute = ArticlesSlugRouteImport.update({
+  id: '/articles_/$slug',
+  path: '/articles/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BookEventTypeRoute = BookEventTypeRouteImport.update({
   id: '/book_/$eventType',
   path: '/book/$eventType',
@@ -365,6 +386,11 @@ const EventsSlugRoute = EventsSlugRouteImport.update({
 const FSlugRoute = FSlugRouteImport.update({
   id: '/f/$slug',
   path: '/f/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JoinPayRoute = JoinPayRouteImport.update({
+  id: '/join_/pay',
+  path: '/join/pay',
   getParentRoute: () => rootRouteImport,
 } as any)
 const JoinThanksRoute = JoinThanksRouteImport.update({
@@ -400,6 +426,16 @@ const AuthenticatedAdminAdminRoute = AuthenticatedAdminAdminRouteImport.update({
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingSetupRoute = ApiBillingSetupRouteImport.update({
+  id: '/api/billing/setup',
+  path: '/api/billing/setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBillingSetupStatusRoute = ApiBillingSetupStatusRouteImport.update({
+  id: '/api/billing/setup-status',
+  path: '/api/billing/setup-status',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiBookingUidRoute = ApiBookingUidRouteImport.update({
@@ -521,8 +557,10 @@ export interface FileRoutesByFullPath {
   '/calendar': typeof AuthenticatedCalendarRoute
   '/directory': typeof AuthenticatedDirectoryRoute
   '/feed': typeof AuthenticatedFeedRoute
+  '/my-articles': typeof AuthenticatedMyArticlesRoute
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
+  '/api/articles': typeof ApiArticlesRoute
   '/api/book': typeof ApiBookRoute
   '/api/confirm-email': typeof ApiConfirmEmailRoute
   '/api/contact': typeof ApiContactRoute
@@ -535,11 +573,13 @@ export interface FileRoutesByFullPath {
   '/api/partnerships': typeof ApiPartnershipsRoute
   '/api/review': typeof ApiReviewRoute
   '/api/spotlight': typeof ApiSpotlightRoute
+  '/articles/$slug': typeof ArticlesSlugRoute
   '/book/$eventType': typeof BookEventTypeRoute
   '/booking/$uid': typeof BookingUidRoute
   '/embed/events': typeof EmbedEventsRoute
   '/events/$slug': typeof EventsSlugRoute
   '/f/$slug': typeof FSlugRoute
+  '/join/pay': typeof JoinPayRoute
   '/join/thanks': typeof JoinThanksRoute
   '/media/$': typeof MediaSplatRoute
   '/members/$slug': typeof MembersSlugRoute
@@ -547,6 +587,8 @@ export interface FileRoutesByFullPath {
   '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/billing/setup': typeof ApiBillingSetupRoute
+  '/api/billing/setup-status': typeof ApiBillingSetupStatusRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
   '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
@@ -599,8 +641,10 @@ export interface FileRoutesByTo {
   '/calendar': typeof AuthenticatedCalendarRoute
   '/directory': typeof AuthenticatedDirectoryRoute
   '/feed': typeof AuthenticatedFeedRoute
+  '/my-articles': typeof AuthenticatedMyArticlesRoute
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
+  '/api/articles': typeof ApiArticlesRoute
   '/api/book': typeof ApiBookRoute
   '/api/confirm-email': typeof ApiConfirmEmailRoute
   '/api/contact': typeof ApiContactRoute
@@ -613,11 +657,13 @@ export interface FileRoutesByTo {
   '/api/partnerships': typeof ApiPartnershipsRoute
   '/api/review': typeof ApiReviewRoute
   '/api/spotlight': typeof ApiSpotlightRoute
+  '/articles/$slug': typeof ArticlesSlugRoute
   '/book/$eventType': typeof BookEventTypeRoute
   '/booking/$uid': typeof BookingUidRoute
   '/embed/events': typeof EmbedEventsRoute
   '/events/$slug': typeof EventsSlugRoute
   '/f/$slug': typeof FSlugRoute
+  '/join/pay': typeof JoinPayRoute
   '/join/thanks': typeof JoinThanksRoute
   '/media/$': typeof MediaSplatRoute
   '/members/$slug': typeof MembersSlugRoute
@@ -625,6 +671,8 @@ export interface FileRoutesByTo {
   '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/billing/setup': typeof ApiBillingSetupRoute
+  '/api/billing/setup-status': typeof ApiBillingSetupStatusRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
   '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
@@ -680,8 +728,10 @@ export interface FileRoutesById {
   '/_authenticated/calendar': typeof AuthenticatedCalendarRoute
   '/_authenticated/directory': typeof AuthenticatedDirectoryRoute
   '/_authenticated/feed': typeof AuthenticatedFeedRoute
+  '/_authenticated/my-articles': typeof AuthenticatedMyArticlesRoute
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
+  '/api/articles': typeof ApiArticlesRoute
   '/api/book': typeof ApiBookRoute
   '/api/confirm-email': typeof ApiConfirmEmailRoute
   '/api/contact': typeof ApiContactRoute
@@ -694,11 +744,13 @@ export interface FileRoutesById {
   '/api/partnerships': typeof ApiPartnershipsRoute
   '/api/review': typeof ApiReviewRoute
   '/api/spotlight': typeof ApiSpotlightRoute
+  '/articles_/$slug': typeof ArticlesSlugRoute
   '/book_/$eventType': typeof BookEventTypeRoute
   '/booking/$uid': typeof BookingUidRoute
   '/embed/events': typeof EmbedEventsRoute
   '/events_/$slug': typeof EventsSlugRoute
   '/f/$slug': typeof FSlugRoute
+  '/join_/pay': typeof JoinPayRoute
   '/join_/thanks': typeof JoinThanksRoute
   '/media/$': typeof MediaSplatRoute
   '/members_/$slug': typeof MembersSlugRoute
@@ -706,6 +758,8 @@ export interface FileRoutesById {
   '/status/mail': typeof StatusMailRoute
   '/_authenticated/_admin/admin': typeof AuthenticatedAdminAdminRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/billing/setup': typeof ApiBillingSetupRoute
+  '/api/billing/setup-status': typeof ApiBillingSetupStatusRoute
   '/api/booking/$uid': typeof ApiBookingUidRoute
   '/api/calendar/$token': typeof ApiCalendarTokenRoute
   '/api/eve/$': typeof ApiEveSplatRoute
@@ -760,8 +814,10 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/directory'
     | '/feed'
+    | '/my-articles'
     | '/api/$'
     | '/api/applications'
+    | '/api/articles'
     | '/api/book'
     | '/api/confirm-email'
     | '/api/contact'
@@ -774,11 +830,13 @@ export interface FileRouteTypes {
     | '/api/partnerships'
     | '/api/review'
     | '/api/spotlight'
+    | '/articles/$slug'
     | '/book/$eventType'
     | '/booking/$uid'
     | '/embed/events'
     | '/events/$slug'
     | '/f/$slug'
+    | '/join/pay'
     | '/join/thanks'
     | '/media/$'
     | '/members/$slug'
@@ -786,6 +844,8 @@ export interface FileRouteTypes {
     | '/status/mail'
     | '/admin'
     | '/api/auth/$'
+    | '/api/billing/setup'
+    | '/api/billing/setup-status'
     | '/api/booking/$uid'
     | '/api/calendar/$token'
     | '/api/eve/$'
@@ -838,8 +898,10 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/directory'
     | '/feed'
+    | '/my-articles'
     | '/api/$'
     | '/api/applications'
+    | '/api/articles'
     | '/api/book'
     | '/api/confirm-email'
     | '/api/contact'
@@ -852,11 +914,13 @@ export interface FileRouteTypes {
     | '/api/partnerships'
     | '/api/review'
     | '/api/spotlight'
+    | '/articles/$slug'
     | '/book/$eventType'
     | '/booking/$uid'
     | '/embed/events'
     | '/events/$slug'
     | '/f/$slug'
+    | '/join/pay'
     | '/join/thanks'
     | '/media/$'
     | '/members/$slug'
@@ -864,6 +928,8 @@ export interface FileRouteTypes {
     | '/status/mail'
     | '/admin'
     | '/api/auth/$'
+    | '/api/billing/setup'
+    | '/api/billing/setup-status'
     | '/api/booking/$uid'
     | '/api/calendar/$token'
     | '/api/eve/$'
@@ -918,8 +984,10 @@ export interface FileRouteTypes {
     | '/_authenticated/calendar'
     | '/_authenticated/directory'
     | '/_authenticated/feed'
+    | '/_authenticated/my-articles'
     | '/api/$'
     | '/api/applications'
+    | '/api/articles'
     | '/api/book'
     | '/api/confirm-email'
     | '/api/contact'
@@ -932,11 +1000,13 @@ export interface FileRouteTypes {
     | '/api/partnerships'
     | '/api/review'
     | '/api/spotlight'
+    | '/articles_/$slug'
     | '/book_/$eventType'
     | '/booking/$uid'
     | '/embed/events'
     | '/events_/$slug'
     | '/f/$slug'
+    | '/join_/pay'
     | '/join_/thanks'
     | '/media/$'
     | '/members_/$slug'
@@ -944,6 +1014,8 @@ export interface FileRouteTypes {
     | '/status/mail'
     | '/_authenticated/_admin/admin'
     | '/api/auth/$'
+    | '/api/billing/setup'
+    | '/api/billing/setup-status'
     | '/api/booking/$uid'
     | '/api/calendar/$token'
     | '/api/eve/$'
@@ -996,6 +1068,7 @@ export interface RootRouteChildren {
   DotwellKnownSecurityDottxtRoute: typeof DotwellKnownSecurityDottxtRoute
   ApiSplatRoute: typeof ApiSplatRoute
   ApiApplicationsRoute: typeof ApiApplicationsRoute
+  ApiArticlesRoute: typeof ApiArticlesRoute
   ApiBookRoute: typeof ApiBookRoute
   ApiConfirmEmailRoute: typeof ApiConfirmEmailRoute
   ApiContactRoute: typeof ApiContactRoute
@@ -1008,17 +1081,21 @@ export interface RootRouteChildren {
   ApiPartnershipsRoute: typeof ApiPartnershipsRoute
   ApiReviewRoute: typeof ApiReviewRoute
   ApiSpotlightRoute: typeof ApiSpotlightRoute
+  ArticlesSlugRoute: typeof ArticlesSlugRoute
   BookEventTypeRoute: typeof BookEventTypeRoute
   BookingUidRoute: typeof BookingUidRoute
   EmbedEventsRoute: typeof EmbedEventsRoute
   EventsSlugRoute: typeof EventsSlugRoute
   FSlugRoute: typeof FSlugRoute
+  JoinPayRoute: typeof JoinPayRoute
   JoinThanksRoute: typeof JoinThanksRoute
   MediaSplatRoute: typeof MediaSplatRoute
   MembersSlugRoute: typeof MembersSlugRoute
   NeighborhoodsSlugRoute: typeof NeighborhoodsSlugRoute
   StatusMailRoute: typeof StatusMailRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiBillingSetupRoute: typeof ApiBillingSetupRoute
+  ApiBillingSetupStatusRoute: typeof ApiBillingSetupStatusRoute
   ApiBookingUidRoute: typeof ApiBookingUidRoute
   ApiCalendarTokenRoute: typeof ApiCalendarTokenRoute
   ApiEveSplatRoute: typeof ApiEveSplatRoute
@@ -1292,6 +1369,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedFeedRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/my-articles': {
+      id: '/_authenticated/my-articles'
+      path: '/my-articles'
+      fullPath: '/my-articles'
+      preLoaderRoute: typeof AuthenticatedMyArticlesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/api/$': {
       id: '/api/$'
       path: '/api/$'
@@ -1304,6 +1388,13 @@ declare module '@tanstack/react-router' {
       path: '/api/applications'
       fullPath: '/api/applications'
       preLoaderRoute: typeof ApiApplicationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/articles': {
+      id: '/api/articles'
+      path: '/api/articles'
+      fullPath: '/api/articles'
+      preLoaderRoute: typeof ApiArticlesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/book': {
@@ -1390,6 +1481,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSpotlightRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/articles_/$slug': {
+      id: '/articles_/$slug'
+      path: '/articles/$slug'
+      fullPath: '/articles/$slug'
+      preLoaderRoute: typeof ArticlesSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/book_/$eventType': {
       id: '/book_/$eventType'
       path: '/book/$eventType'
@@ -1423,6 +1521,13 @@ declare module '@tanstack/react-router' {
       path: '/f/$slug'
       fullPath: '/f/$slug'
       preLoaderRoute: typeof FSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/join_/pay': {
+      id: '/join_/pay'
+      path: '/join/pay'
+      fullPath: '/join/pay'
+      preLoaderRoute: typeof JoinPayRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/join_/thanks': {
@@ -1472,6 +1577,20 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/$'
       fullPath: '/api/auth/$'
       preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/setup': {
+      id: '/api/billing/setup'
+      path: '/api/billing/setup'
+      fullPath: '/api/billing/setup'
+      preLoaderRoute: typeof ApiBillingSetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/billing/setup-status': {
+      id: '/api/billing/setup-status'
+      path: '/api/billing/setup-status'
+      fullPath: '/api/billing/setup-status'
+      preLoaderRoute: typeof ApiBillingSetupStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/booking/$uid': {
@@ -1616,6 +1735,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedCalendarRoute: typeof AuthenticatedCalendarRoute
   AuthenticatedDirectoryRoute: typeof AuthenticatedDirectoryRoute
   AuthenticatedFeedRoute: typeof AuthenticatedFeedRoute
+  AuthenticatedMyArticlesRoute: typeof AuthenticatedMyArticlesRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -1624,6 +1744,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCalendarRoute: AuthenticatedCalendarRoute,
   AuthenticatedDirectoryRoute: AuthenticatedDirectoryRoute,
   AuthenticatedFeedRoute: AuthenticatedFeedRoute,
+  AuthenticatedMyArticlesRoute: AuthenticatedMyArticlesRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
@@ -1664,6 +1785,7 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownSecurityDottxtRoute: DotwellKnownSecurityDottxtRoute,
   ApiSplatRoute: ApiSplatRoute,
   ApiApplicationsRoute: ApiApplicationsRoute,
+  ApiArticlesRoute: ApiArticlesRoute,
   ApiBookRoute: ApiBookRoute,
   ApiConfirmEmailRoute: ApiConfirmEmailRoute,
   ApiContactRoute: ApiContactRoute,
@@ -1676,17 +1798,21 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPartnershipsRoute: ApiPartnershipsRoute,
   ApiReviewRoute: ApiReviewRoute,
   ApiSpotlightRoute: ApiSpotlightRoute,
+  ArticlesSlugRoute: ArticlesSlugRoute,
   BookEventTypeRoute: BookEventTypeRoute,
   BookingUidRoute: BookingUidRoute,
   EmbedEventsRoute: EmbedEventsRoute,
   EventsSlugRoute: EventsSlugRoute,
   FSlugRoute: FSlugRoute,
+  JoinPayRoute: JoinPayRoute,
   JoinThanksRoute: JoinThanksRoute,
   MediaSplatRoute: MediaSplatRoute,
   MembersSlugRoute: MembersSlugRoute,
   NeighborhoodsSlugRoute: NeighborhoodsSlugRoute,
   StatusMailRoute: StatusMailRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiBillingSetupRoute: ApiBillingSetupRoute,
+  ApiBillingSetupStatusRoute: ApiBillingSetupStatusRoute,
   ApiBookingUidRoute: ApiBookingUidRoute,
   ApiCalendarTokenRoute: ApiCalendarTokenRoute,
   ApiEveSplatRoute: ApiEveSplatRoute,

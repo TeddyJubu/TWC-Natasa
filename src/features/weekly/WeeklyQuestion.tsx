@@ -11,9 +11,10 @@ import { fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/a
 import { Icon } from "@/app/layout/icons";
 import { errorMessage } from "@/features/account/helpers";
 import { MiniStamp } from "@/features/feed/FeedPost";
+import { ProfileLinks } from "@/features/feed/profile-links";
 import { tabLabel } from "@/features/lexicon/prompts";
-import { FEATURES, lockedWording } from "@/features/membership/plans";
-import { useAnswerWeekly, useRemoveWeeklyAnswer, weeklyQuestionQuery } from "./queries";
+import { lockedWording } from "@/features/membership/plans";
+import { useAnswerWeekly, useRemoveWeeklyAnswer, useSetWeeklyEmail, weeklyEmailQuery, weeklyQuestionQuery } from "./queries";
 import { WEEKLY_LIMITS, weekLabel, type WeeklyAnswerView, type WeeklyQuestion } from "./weekly";
 
 /** The feed's item: nothing until an admin has set this week's question; a failed read says so, with Try again. */
@@ -49,7 +50,26 @@ export function WeeklySection({ lexicon = true, locked }: { lexicon?: boolean; l
         : q.isError ? <InlineError message="We couldn’t load this week’s question." onRetry={() => void q.refetch()} />
         : q.isPending ? <p className="text-sm text-app-muted">Loading this week’s question…</p>
         : <p className="text-sm text-app-muted">No question this week. A new one comes on Mondays.</p>}
+      <MondayEmail />
     </Letter>
+  );
+}
+
+/** Her Monday email, only while the server sends it and she is an approved member: one native checkbox. */
+function MondayEmail() {
+  const setting = useQuery(weeklyEmailQuery);
+  const change = useSetWeeklyEmail();
+  if (setting.isError && !setting.data) return <div className="mt-4"><InlineError message="We couldn’t load your Monday email setting." onRetry={() => void setting.refetch()} /></div>;
+  if (!setting.data?.offered) return null;
+  const on = change.isPending ? change.variables : setting.data.on;
+  return (
+    <div className="mt-4">
+      <label className="flex items-center gap-2 text-[13px]/[1.5]">
+        <input type="checkbox" checked={on} disabled={change.isPending} onChange={(e) => { change.reset(); change.mutate(e.target.checked); }} />
+        Email me on Mondays when I haven’t answered yet
+      </label>
+      {change.isError && <p role="alert" className="air-entry-err">{errorMessage(change.error)}</p>}
+    </div>
   );
 }
 
@@ -71,7 +91,7 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
     <div className="flex flex-col gap-3">
       <H id={headingId} className="font-serif text-[26px]/[1.15]">{q.question}</H>
       {!q.canAnswer && q.mine === null ? (
-        <p className="text-[13px]/[1.5] text-app-muted">{lockedWording("member", FEATURES.weeklyAnswer.from, FEATURES.weeklyAnswer.label)}</p>
+        <p className="text-[13px]/[1.5] text-app-muted">{lockedWording("member", "weeklyAnswer")}</p>
       ) : q.choices.length > 0 ? (
         <div role="group" aria-labelledby={headingId} className="flex flex-wrap gap-2">
           {q.choices.map((c) => (
@@ -118,6 +138,7 @@ function Answers({ q }: { q: WeeklyQuestion }) {
 
 function AnswerRow({ week, a }: { week: string; a: WeeklyAnswerView }) {
   const remove = useRemoveWeeklyAnswer();
+  const links = React.useContext(ProfileLinks);
   async function drop() {
     if (!(await askConfirm(`Remove ${a.name}’s answer? She can answer again this week.`, "Remove answer", true))) return;
     remove.mutate({ week, slug: a.slug });
@@ -126,7 +147,7 @@ function AnswerRow({ week, a }: { week: string; a: WeeklyAnswerView }) {
     <li className="flex items-start gap-3">
       <MiniStamp name={a.name} image={a.image} />
       <div className="min-w-0 flex-1">
-        <Link to="/members/$slug" params={{ slug: a.slug }} className={cn("air-entry-name", ring)}>{a.name}</Link>
+        {links ? <Link to="/members/$slug" params={{ slug: a.slug }} className={cn("air-entry-name", ring)}>{a.name}</Link> : <span className="air-entry-name">{a.name}</span>}
         {a.neighborhood && <span className="air-entry-meta"> · {a.neighborhood}</span>}
         <p className="air-entry-b mt-0.5">{a.answer}</p>
         {remove.isError && <p role="alert" className="air-entry-err">{errorMessage(remove.error)}</p>}

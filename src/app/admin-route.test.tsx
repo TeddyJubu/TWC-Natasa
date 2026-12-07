@@ -121,7 +121,7 @@ describe("_admin guard", () => {
 });
 
 const FETCH = Symbol("fetch");
-type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "review-history" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts" | "decision-mails" | "standings" | "registered-2026";
+type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "review-history" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts" | "decision-mails" | "standings" | "registered-2026" | "activity";
 /** The sidebar's counts (adminCountsFn, audit A-44) as the server would give them for these lists: the server's own
  *  rule is tested in admin.server.test.ts; a list left to fetch counts nothing here. */
 const countsOf = (d: Record<string, unknown>) => {
@@ -139,10 +139,10 @@ const formsState = [
 ];
 /** Seeds every admin read (empty lists, plus `members`) unless overridden; FETCH leaves that read to the queued fake results. */
 function renderAdmin(over: Partial<Record<AdminKey, unknown>> = {}, extra: [unknown[], unknown][] = [], Component: React.ComponentType = AllPanels) {
-  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, standings: {}, "registered-2026": [], counts: undefined, ...over };
+  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, standings: {}, "registered-2026": [], activity: { entries: [], more: false }, counts: undefined, ...over };
   if (data.counts === undefined) data.counts = countsOf(data);
-  // "review-history" is the members' review history, read under ["admin", "reviews", "history"].
-  const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [k === "review-history" ? ["admin", "reviews", "history"] : ["admin", k], v] as [unknown[], unknown]);
+  // "review-history" is the members' review history, read under ["admin", "reviews", "history"]; "activity", Activity's first page.
+  const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [k === "review-history" ? ["admin", "reviews", "history"] : k === "activity" ? ["admin", "actions", "activity", { query: "", pages: 1 }] : ["admin", k], v] as [unknown[], unknown]);
   return renderWithQueries(<Component />, [...seed, ...extra]);
 }
 const renderForms = (over: Partial<Record<AdminKey, unknown>> = {}) => renderAdmin(over, [], FormsPage);
@@ -268,8 +268,11 @@ describe("/admin", () => {
       expect(within(nav).getByRole("link", { name: /^People/ }).getAttribute("aria-current")).toBe("page");
       expect(within(nav).getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBeNull();
       cleanup();
-      renderAdmin({}, [], sectionPage("activity"));
+      renderAdmin({}, [], sectionPage("reviews"));
       expect(screen.queryByRole("searchbox")).toBeNull();
+      cleanup();
+      renderAdmin({}, [], sectionPage("activity"));
+      expect(screen.getByRole("searchbox", { name: "Search admin activity" })).toBeTruthy();
     });
 
     it("an unknown section is a 404", () => {
@@ -451,7 +454,7 @@ describe("/admin", () => {
       fireEvent.change(within(apps).getByLabelText(/Add a note about Pia Baker/), { target: { value: "Wants May salon" } });
       fireEvent.click(within(apps).getByRole("button", { name: "Add note" }));
       await settle();
-      expect(fake.calls).toEqual([["addNoteFn", { applicationId: "a1", body: "Wants May salon" }], ["adminNotesFn"], ["adminActionsFn"]]);
+      expect(fake.calls).toEqual([["addNoteFn", { applicationId: "a1", body: "Wants May salon" }], ["adminNotesFn"], ["adminActivityFn", { query: "", pages: 1 }]]);
     });
 
     it("Download CSV asks the server for that card's export", async () => {
@@ -617,7 +620,8 @@ describe("/admin", () => {
 
     it("a member's Details show her billing standing as stored, and each change is one call the server checks (B7, SYE-63)", async () => {
       const standing = (over: Record<string, unknown> = {}) => ({
-        tierSource: "admin", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, registeredBy2026: { account: "2026-06-01T12:00:00.000Z", application: null }, ...over,
+        tierSource: "admin", tier: "member", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, registeredBy2026: { account: "2026-06-01T12:00:00.000Z", application: null },
+        payments: false, subscription: null, price: null, trial: null, ...over,
       });
       renderAdmin({ standings: { u1: standing() }, "registered-2026": [{ id: "u1", name: "Rosa Diaz", cohort: null, account: "2026-06-01T12:00:00.000Z", application: null }] });
       const details = within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!;
@@ -625,6 +629,10 @@ describe("/admin", () => {
       expect(box.textContent).toContain("Tier set by: an admin");
       expect(box.textContent).toContain("Nonprofit status: not verified");
       expect(box.textContent).toContain("Account made");
+      expect(box.textContent).not.toContain("Subscription:");
+      cleanup();
+      renderAdmin({ standings: { u1: standing({ price: { plan: "member_yearly", period: "year", status: "past_due", cents: 20_000, currency: "usd" } }) } });
+      expect(within(card("All members")).getByRole("region", { name: "Billing standing for Rosa Diaz" }).textContent).toContain("Subscription: $200 a year · past due");
       const run = async (step: (box: HTMLElement) => void, call: unknown[]) => {
         cleanup();
         fake.reset();
@@ -651,12 +659,53 @@ describe("/admin", () => {
       }, ["setFoundingCohortFn", { id: "u1", cohort: "registered_2026" }]);
     });
 
+    it("a member's Details offer refund, cancel now and the trial month only while payments are on (B7b, SYE-75)", async () => {
+      const paid = Date.parse("2027-02-01T12:00:00Z");
+      const base = {
+        tierSource: "payment", tier: "member", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, trial: null,
+        registeredBy2026: { account: null, application: null }, payments: true,
+        subscription: { plan: "member_yearly", status: "active", periodEnd: Date.parse("2028-02-01T12:00:00Z"), cancelAt: null, paidAt: paid, paidCents: 25000, refundableUntil: paid + 14 * 86_400_000, refundPending: false, cancelPending: false },
+      };
+      const box = () => within(card("All members")).getByRole("region", { name: "Payments for Rosa Diaz" });
+      renderAdmin({ standings: { u1: { ...base, payments: false } } });
+      expect(within(card("All members")).queryByRole("region", { name: "Payments for Rosa Diaz" })).toBeNull();
+      cleanup();
+      renderAdmin({ standings: { u1: base } });
+      expect(box().textContent).toContain("Subscription: Member yearly, active · paid $250 on Feb 1, 2027 · renews Feb 1, 2028");
+      fireEvent.click(within(box()).getByRole("checkbox"));
+      fireEvent.click(within(box()).getByRole("button", { name: "Refund $250 · until Feb 15, 2027" }));
+      await settle();
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/^Refund Rosa Diaz’s \$250 and end her subscription now\?/));
+      expect(fake.calls[0]).toEqual(["paymentActionFn", { action: "refund", id: "u1", confirm: true, attended: true }]);
+      // Each action refreshes the standings, so the next one starts from a fresh page.
+      const fresh = () => { cleanup(); fake.reset(); renderAdmin({ standings: { u1: base } }); };
+      fresh();
+      fireEvent.click(within(box()).getByRole("button", { name: "Cancel now (Code of Conduct)" }));
+      await settle();
+      expect(fake.calls[0]).toEqual(["paymentActionFn", { action: "cancel-now", id: "u1", confirm: true }]);
+      fresh();
+      confirm.mockReturnValueOnce(false);
+      fireEvent.click(within(box()).getByRole("button", { name: "Give a free month of Business" }));
+      await settle();
+      expect(fake.calls).toEqual([]);
+      cleanup();
+      renderAdmin({ standings: { u1: { ...base, subscription: { ...base.subscription, refundableUntil: null, cancelPending: true }, trial: { until: "2027-03-01T12:00:00.000Z", returnTo: "payment" }, tier: "business", tierSource: "admin" } } });
+      expect(box().textContent).toContain("Her subscription is being cancelled now.");
+      expect(box().textContent).toContain("Business trial month until Mar 1, 2027; then her tier follows her payment again.");
+      expect(within(box()).queryByRole("button", { name: /Refund|Cancel now/ })).toBeNull();
+      fireEvent.click(within(box()).getByRole("button", { name: "End trial now" }));
+      await settle();
+      expect(fake.calls[0]).toEqual(["paymentActionFn", { action: "end-trial", id: "u1" }]);
+    });
+
     it("a member's neighborhood picker follows a refetch, so Save can't put an old copy back", async () => {
       const hoods = [{ slug: "astoria", name: "Astoria", color: "#ff9a1f", logoUrl: null, active: true }, { slug: "sunnyside", name: "Sunnyside", color: "#9b64ff", logoUrl: null, active: true }];
       const { queryClient } = renderAdmin({}, [[["neighborhoods"], hoods]]);
       const details = () => within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!;
       const picker = () => within(details()).getByLabelText("Neighborhood for Rosa Diaz");
       expect(picker().textContent).toContain("Astoria");
+      // At 390 the row's column is narrow: the picker wraps Save under it instead of shrinking to 38px.
+      expect(picker().className).toMatch(/\bmin-w-40\b/);
       // Another admin (or the assistant) moves her to Sunnyside; the list is read again.
       act(() => { queryClient.setQueryData(["admin", "members"], [members[0], member("u1", "Rosa Diaz", { email: "rosa@x.test", neighborhood: "Sunnyside" })]); });
       await waitFor(() => expect(picker().textContent).toContain("Sunnyside"));
@@ -765,15 +814,22 @@ describe("/admin", () => {
       expect(within(card("All members")).getByRole("region", { name: "Member reviews from Rosa Diaz" }).textContent).not.toMatch(/No review answered yet/);
     });
 
-    it("lists who did what, newest first, and names removed people plainly", () => {
-      renderAdmin({ actions: [
-        { id: 2, action: "neighborhood", application_id: null, member_id: "u1", detail: "Astoria", created_at: "2026-11-02T10:00:00Z", actor_name: "Natasa", subject_name: "Rosa Diaz" },
-        { id: 1, action: "approved", application_id: "gone", member_id: null, detail: "", created_at: "2026-11-01T10:00:00Z", actor_name: null, subject_name: null },
-      ] });
-      expect(within(card("Admin activity")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-        "Natasa set Rosa Diaz’s neighborhood to Astoria · Nov 2, 2026",
-        "A removed admin approved a removed application · Nov 1, 2026",
+    it("lists who did what, newest first, as the server says it, and shows older activity on request (SYE-68)", async () => {
+      const entry = (n: number, actor: string, text: string, at: string) => ({ key: `l${n}`, at, actor, text });
+      renderAdmin({ activity: { entries: [
+        entry(2, "Natasa", "put Rosa Diaz in the North Brooklyn Founding 50 cohort", "2026-11-02T10:00:00Z"),
+        entry(1, "The site", "removed 2 accounts never confirmed in 30 days", "2026-11-01T10:00:00Z"),
+      ], more: true } });
+      const activity = card("Admin activity");
+      expect(within(activity).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+        "Natasa put Rosa Diaz in the North Brooklyn Founding 50 cohort · Nov 2, 2026",
+        "The site removed 2 accounts never confirmed in 30 days · Nov 1, 2026",
       ]);
+      expect(activity.textContent).toContain("2+ recorded actions");
+      fake.results = [{ entries: [], more: false }];
+      fireEvent.click(within(activity).getByRole("button", { name: "Show older activity" }));
+      await settle();
+      expect(fake.calls).toEqual([["adminActivityFn", { query: "", pages: 2 }]]);
     });
   });
 
@@ -1093,13 +1149,14 @@ describe("/admin", () => {
     const row = screen.getByRole("row", { name: /Rosa Diaz/ });
     fake.results = [{ url: "https://new.example/review?t=abc", expires_at: "2026-12-09T15:00:00Z" },
       { u1: { state: "active", created_at: "2026-11-09T15:00:00Z", expires_at: "2026-12-09T15:00:00Z", used_at: null } }];
-    fireEvent.click(within(row).getByRole("button", { name: "Make a review link for Rosa Diaz" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Make review link for Rosa Diaz" }));
     const url = (await within(row).findByRole("textbox", { name: /Shown once/ })) as HTMLInputElement;
     expect(url.value).toBe("https://new.example/review?t=abc");
     expect(url.readOnly).toBe(true);
     expect(fake.calls[0]).toEqual(["mintReviewLinkFn", { member_id: "u1", purpose: "review" }]);
     await waitFor(() => expect(row.textContent).toMatch(/Review link open until/));
     expect(within(row).getByRole("button", { name: "Revoke the review link for Rosa Diaz" })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "New review link for Rosa Diaz" }).textContent).toBe("New review link");
   });
 
   it("members: Revoke closes a live link; pending members get no link control", async () => {
@@ -1118,12 +1175,12 @@ describe("/admin", () => {
     const row = screen.getByRole("row", { name: /Rosa Diaz/ });
     fake.results = [{ url: "https://new.example/spotlight?t=abc", expires_at: "2026-12-09T15:00:00Z" },
       { u1: { state: "active", created_at: "2026-11-09T15:00:00Z", expires_at: "2026-12-09T15:00:00Z", used_at: null } }];
-    fireEvent.click(within(row).getByRole("button", { name: "Make a Spotlight link for Rosa Diaz" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Invite to Spotlight for Rosa Diaz" }));
     const url = (await within(row).findByRole("textbox", { name: /Shown once/ })) as HTMLInputElement;
     expect(url.value).toBe("https://new.example/spotlight?t=abc");
     expect(fake.calls[0]).toEqual(["mintReviewLinkFn", { member_id: "u1", purpose: "spotlight" }]);
     await waitFor(() => expect(row.textContent).toMatch(/Spotlight link open until/));
-    expect(within(row).getByRole("button", { name: "Make a review link for Rosa Diaz" }).textContent).toBe("Make review link");
+    expect(within(row).getByRole("button", { name: "Make review link for Rosa Diaz" }).textContent).toBe("Make review link");
   });
 
   it("Spotlight answers: lists sent and imported answers with the question's words (CRM-037, CRM-097)", () => {

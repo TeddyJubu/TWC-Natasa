@@ -17,6 +17,8 @@ import { CONSTELLATIONS, conName, type ConId } from "@/features/directory/conste
 import { DirectoryMap } from "@/features/directory/DirectoryMap";
 import { CardDialog } from "@/features/directory/directory-people";
 import { CardDeck, LexiconCard } from "@/features/directory/LexiconCard";
+import { badgesOf } from "@/features/directory/lexicon-text";
+import { memberBadgesQuery } from "@/features/badges/queries";
 import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
@@ -41,14 +43,13 @@ function DirectoryPage() {
   const viewer = useQuery(viewerQuery);
   // Admins read the directory like approved members. It is members-only (owner's decisions, 2026-11-24 and
   // 2026-12-01): anyone else signed in (pending, declined) gets a notice and no card from any source.
-  const member = viewer.data?.member === true || viewer.data?.admin === true;
+  const locked = viewer.data?.locked?.directory;
+  const member = (viewer.data?.member === true || viewer.data?.admin === true) && !locked;
   const outsider = viewer.isSuccess && !member;
   const list = useQuery({ ...lexiconDirectoryQuery, enabled: member });
-  // Business members come first (spec §2 and §8), each group in catalogue order as the server sends it.
-  const all: Card[] = React.useMemo(
-    () => (member ? [...(list.data ?? [])].sort((a, b) => Number(b.tier === "business") - Number(a.tier === "business")) : []),
-    [member, list.data],
-  );
+  const badges = useQuery({ ...memberBadgesQuery, enabled: member }).data;
+  // The server's order: Business and Nonprofit first (placed first in search, spec §8), each group in catalogue order.
+  const all: Card[] = React.useMemo(() => (member ? list.data ?? [] : []), [member, list.data]);
 
   const [con, setCon] = React.useState<ConId | "all">("all");
   const [hood, setHood] = React.useState("All");
@@ -91,7 +92,9 @@ function DirectoryPage() {
 
           <section className="air-sec">
             {outsider && (
-              viewer.data.declined ? (
+              locked ? (
+                <p className="twc-notice mb-8 text-sm">{locked}</p>
+              ) : viewer.data.declined ? (
                 <div className="twc-notice mb-8 text-sm">
                   <p>The directory is for members, and your application wasn’t approved.</p>
                   <Link to="/contact" className={cn("air-link self-start", ring)}>Have a question? Contact us</Link>
@@ -140,7 +143,7 @@ function DirectoryPage() {
                     </EmptySlot>
                   ) : (
                     <CardDeck key={page} label={`Members, page ${page + 1}`}>
-                      {sheet.map((p) => <LexiconCard key={p.key} card={p} />)}
+                      {sheet.map((p) => <LexiconCard key={p.key} card={p} headingLevel={2} badges={badgesOf(badges, p.key)} />)}
                     </CardDeck>
                   )}
                   {pages > 1 && (
@@ -158,7 +161,7 @@ function DirectoryPage() {
               </div>
             )}
           </section>
-          <CardDialog card={open} onClose={() => setOpenKey(null)} />
+          <CardDialog card={open} badges={open ? badgesOf(badges, open.key) : undefined} onClose={() => setOpenKey(null)} />
         </main>
       </AirShell>
     </AppPage>

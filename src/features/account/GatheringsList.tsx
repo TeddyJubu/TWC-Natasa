@@ -42,6 +42,8 @@ function Events({ userId, hoodList }: { userId: string; hoodList: Neighborhood[]
       key={ev.id} ev={ev} plan={plans.get(ev.id)} color={toneFor(ev.neighborhood, hoodList)?.color}
       // Until her answers are in, nothing offers a seat she may already hold.
       ready={plansState.isSuccess} busy={change.isPending} onChange={(c) => change.mutate(c)}
+      // Under "Your plans" and "Coming up" (h3) when she has plans; otherwise straight under the card's h2.
+      heading={mine.length > 0 ? "h4" : "h3"}
     />
   );
 
@@ -73,8 +75,8 @@ function Events({ userId, hoodList }: { userId: string; hoodList: Neighborhood[]
   );
 }
 
-function Ticket({ ev, plan, color, ready, busy, onChange }: {
-  ev: EventRow; plan?: MemberPlan; color?: string; ready: boolean; busy: boolean; onChange: (change: PlanChange) => void;
+function Ticket({ ev, plan, color, ready, busy, onChange, heading: H }: {
+  ev: EventRow; plan?: MemberPlan; color?: string; ready: boolean; busy: boolean; onChange: (change: PlanChange) => void; heading: "h3" | "h4";
 }) {
   const when = eventWhen(ev.starts_at);
   const quiet = cn("air-link", ring);
@@ -105,14 +107,15 @@ function Ticket({ ev, plan, color, ready, busy, onChange }: {
       <TicketDate when={when} />
       <div className="air-t-body">
         {/* The event page takes a slug or a uid, so a row without a slug still opens its page. */}
-        <h4>
+        <H>
           <Link to="/events/$slug" params={{ slug: ev.slug || ev.id }} className={cn("no-underline hover:underline", ring)}>{ev.title}</Link>
-        </h4>
+        </H>
         <p className="air-meta">
           <Icon name="map-pin" />
           <span><span className="sr-only">{when.weekday}, {when.month} {when.day} · </span>{where && `${where} · `}<span className="inline-flex items-center gap-1.5">{color && <span aria-hidden className="size-2 rounded-full bg-(--hood)" style={hoodStyle(color)} />}{ev.neighborhood}</span> · {when.time}</span>
         </p>
         {ev.membersOnly && <p><Chip>Members only</Chip></p>}
+        {ev.atDoor && <p className="air-meta">{ev.atDoor.memberPrice ? `Member price ${ev.atDoor.memberPrice} · pay at the door` : "Pay at the door"}</p>}
         <div className="air-t-row">
           {ev.description && <p className="whitespace-pre-line">{ev.description}</p>}
           {/* Her answer is a state with a quiet way out; an invitation is the only button with a border. */}

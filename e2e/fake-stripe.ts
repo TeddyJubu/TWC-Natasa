@@ -26,6 +26,8 @@ export type FakeStripe = {
   complete: (sessionId: string, card?: { declined?: boolean }) => Obj;
   /** Sets a subscription's status (a renewal that failed, a retry that ended), with its event. */
   setStatus: (subscriptionId: string, status: string) => Obj;
+  /** Refunds made from now on stay `pending` (a bank that settles later) until a test sets their status; `false` undoes it. */
+  refundsPending: (on: boolean) => void;
   /** Posts an event again (Stripe retries, and sends some twice). */
   resend: (eventId: string) => Promise<number>;
   /** Waits for every event posted so far to be answered; returns their statuses in order. */
@@ -70,6 +72,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
   const posted: Promise<number>[] = [];
   const seen = new Map<string, { fingerprint: string; answer: Answer }>();
   const failures: Answer[] = [];
+  let pendingRefunds = false;
   let origin = "";
 
   for (const plan of PLAN_KEYS) {
@@ -108,7 +111,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     const invoice: Obj = {
       id: id("in"), object: "invoice", subscription: sub.id, customer: sub.customer, amount_due: amount,
       amount_paid: paid ? amount : 0, status: paid ? "paid" : "open", payment_intent: amount > 0 ? id("pi") : null,
-      hosted_invoice_url: `${origin}/invoice/${String(sub.id)}`, status_transitions: { paid_at: paid ? seconds(at) : null },
+      hosted_invoice_url: `https://invoice.stripe.com/i/${String(sub.id)}`, status_transitions: { paid_at: paid ? seconds(at) : null },
     };
     objects.set(invoice.id as string, invoice);
     sub.latest_invoice = invoice.id;
@@ -134,7 +137,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     const sub: Obj = {
       id: id("sub"), object: "subscription", customer: customer.id, status: "active", default_payment_method: card.id,
       current_period_start: seconds(start), current_period_end: seconds(periodEnd), trial_end: trialEnd === null ? null : seconds(trialEnd),
-      cancel_at: null, canceled_at: null, items: { data: [{ price: { id: price.id, lookup_key: price.lookup_key } }] },
+      cancel_at: null, canceled_at: null, items: { data: [{ quantity: 1, price: { ...price } }] },
       discount: coupon === undefined ? null : { coupon: objects.get(String(coupon)) }, latest_invoice: null, metadata: p.metadata ?? {},
     };
     objects.set(sub.id as string, sub);
@@ -164,6 +167,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       const session: Obj = {
         id: id("cs_test"), object: "checkout.session", mode: "setup", status: "open", customer: p.customer,
         setup_intent: null, success_url: p.success_url, cancel_url: p.cancel_url, metadata: p.metadata ?? {},
+        intent_metadata: (p.setup_intent_data as Obj | undefined)?.metadata ?? {},
       };
       session.url = `${origin}/checkout/${String(session.id)}`;
       objects.set(session.id as string, session);
@@ -206,10 +210,14 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       const amount = Number(p.amount ?? left);
       if (!(amount > 0) || amount > left) return error(400, "invalid_request_error", "amount is more than is left to refund");
       invoice.amount_refunded = Number(invoice.amount_refunded ?? 0) + amount;
-      const refund = { id: id("re"), object: "refund", status: "succeeded", amount, payment_intent: p.payment_intent };
+      const refund = { id: id("re"), object: "refund", status: pendingRefunds ? "pending" : "succeeded", amount, payment_intent: p.payment_intent };
       objects.set(refund.id, refund);
       emit("charge.refunded", { id: id("ch"), object: "charge", payment_intent: p.payment_intent, amount_refunded: invoice.amount_refunded });
       return { status: 200, body: refund };
+    }
+    if (method === "GET" && (m = path.match(/^\/v1\/refunds\/(\w+)$/))) {
+      const refund = objects.get(m[1]);
+      return refund?.object === "refund" ? { status: 200, body: refund } : missing("refund");
     }
     if (method === "POST" && path === "/v1/billing_portal/sessions") {
       if (!objects.has(String(p.customer))) return missing("customer");
@@ -231,9 +239,10 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     if (session.status !== "open") return session;
     const pm = { id: id("pm"), object: "payment_method", customer: session.customer, declined: !!card.declined, card: { brand: "visa", last4: card.declined ? "0002" : "4242" } };
     objects.set(pm.id, pm);
-    const intent = { id: id("seti"), object: "setup_intent", status: "succeeded", customer: session.customer, payment_method: pm.id, metadata: session.metadata };
+    const intent = { id: id("seti"), object: "setup_intent", status: "succeeded", customer: session.customer, payment_method: pm.id, metadata: session.intent_metadata ?? {} };
     objects.set(intent.id, intent);
     Object.assign(session, { status: "complete", setup_intent: intent.id });
+    emit("setup_intent.succeeded", intent);
     emit("checkout.session.completed", session);
     return session;
   }
@@ -300,6 +309,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     origin, key, webhookSecret, objects, events,
     failNext: (status, type = "api_error") => void failures.push(error(status, type, "fake failure")),
     complete, setStatus,
+    refundsPending: (on) => void (pendingRefunds = on),
     resend: (eventId) => {
       const event = events.find((e) => e.id === eventId);
       if (!event) throw new Error(`fake-stripe: no event ${eventId}`);

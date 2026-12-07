@@ -17,7 +17,10 @@ import { queueApprovalEmail, type ApprovalEmailResult } from "./approval-email.s
 import { retireContradicted } from "./mail-topics";
 import { prefillProfileFromApplication } from "@/features/members/prefill-from-application";
 import { accountFor, claimForAccount } from "@/features/members/claim";
-import { planName } from "@/features/membership/plans";
+import { isAppliedPlan, planName } from "@/features/membership/plans";
+import { savedCards } from "@/features/billing/setup.server";
+import { paymentsEnabled } from "@/server/stripe.server";
+import { billingDecision } from "@/features/billing/start.server";
 
 
 export type AdminApplication = {
@@ -27,6 +30,8 @@ export type AdminApplication = {
   closed_as: "duplicate" | null; closed_at: string | null; closed_by: string | null;
   /** CRM-072/073: set on a pending application that isn't closed (see duplicatesOf). */
   duplicate: Duplicate | null;
+  /** Membership payments (slice B3): a paid plan's card, saved at step 5 or not; null while payments are off or for no plan. */
+  card: "saved" | "none" | null;
 };
 /**
  * `email`: her account's address, the one she signs in with (audit A-27); `applicationEmail`: her newest linked
@@ -62,12 +67,15 @@ function flagDuplicates<A extends Parameters<typeof duplicatesOf>[0][number]>(db
 
 export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   requireAdmin(db, actor);
-  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate"> & { answers: string; idempotency_key?: string | null })[];
+  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate" | "card"> & { answers: string; idempotency_key?: string | null })[];
   const duplicates = flagDuplicates(db, rows);
+  const saved = paymentsEnabled() ? savedCards(db) : null;
   // The applicant's idempotency key (0033) is hers to replay a send with; it never leaves the server.
-  return sortApplications(rows.map(({ idempotency_key: _key, ...row }) => ({
-    ...row, answers: JSON.parse(row.answers) as { [key: string]: Json }, duplicate: duplicates.get(row.id) ?? null,
-  })));
+  return sortApplications(rows.map(({ idempotency_key: _key, ...row }) => {
+    const answers = JSON.parse(row.answers) as { [key: string]: Json };
+    const card = saved && isAppliedPlan(answers.plan) ? (saved.has(row.id) ? "saved" : "none") : null;
+    return { ...row, answers, duplicate: duplicates.get(row.id) ?? null, card };
+  }));
 }
 
 /** Every profile, with her account's email (and her linked application's when it differs) and her summary. Sorted by name. */
@@ -157,6 +165,9 @@ export const DECLINE_THE_MEMBER = "She is an approved member, and declining an a
  * approving it approves her, and the two refusals hold for an application she sent signed out.
  * Approving also prefills blank profile fields from that application (private draft; visibility stays off).
  * The applications_review trigger only timestamps the row (0031); the profile is set here, by the same rule.
+ * While payments are on, the decision's billing goes in the same transaction (`billingDecision`, no network call):
+ * approval queues her start (or holds her at guest until she saves a card); any other decision voids a queued start
+ * and queues the cancellation of a live subscription.
  */
 export function reviewApplication({ db, actor }: Ctx, input: unknown, then?: () => void): void {
   const me = requireAdmin(db, actor);
@@ -186,6 +197,8 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown, then?: () 
     if (app.user_id) {
       db.prepare("update profiles set status = ? where id = ? and status is not ? and status is not 'approved'").run(status, app.user_id, status);
       if (status === "approved") prefillProfileFromApplication(db, app.user_id, { fromApproval: true });
+      // Membership payments (slice B4): her start queued on approval, or her starts voided and subscription cancelled.
+      billingDecision(db, app.user_id);
     }
     then?.();
   });
@@ -226,6 +239,8 @@ export function closeAsDuplicate({ db, actor }: Ctx, input: unknown): void {
  * application the same decision (0004 / CRM-069), recorded as this admin. Approving prefills blank profile fields
  * from that application (private draft; visibility stays off). Undo-decline does not prefill.
  * It claims nothing: an application she sent signed out is linked at her next sign-in, or by deciding on it.
+ * While payments are on, a changed status's billing goes in the same transaction (`billingDecision`): approval queues
+ * her start; any other status voids a queued start and queues the cancellation of a live subscription.
  * Returns that newest application's id (null when she has none), for the welcome email.
  */
 export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (applicationId: string | null) => void): string | null {
@@ -245,6 +260,7 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (appl
       db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, app.id, status);
     }
     if (changed && status === "approved") prefillProfileFromApplication(db, id, { fromApproval: true });
+    if (changed) billingDecision(db, id);
     if (changed) {
       // Every application of hers, not only the newest: an older one's welcome or decline must not arrive after this.
       retireContradicted(db, status, { memberId: id });

@@ -1,0 +1,59 @@
+// Server-only: the Lexicon's badges (§7, task SYE-64). Read under the directory's rule (lexicon.server.ts): only approved
+// members and admins read anyone's badges, and only for listed members (approved, directory switch on), plus the reader
+// herself. The one badge an admin sets with its own table, Star of the Month (migration 0050), goes through
+// requireAdmin and is logged in audit_log with the change, in one transaction.
+import type { Ctx } from "@/server/context.server";
+import { tx } from "@/server/db";
+import { AccessError, isAdmin, isMember, requireAdmin, requireSession } from "@/server/guard";
+import { bad, isObject } from "@/server/validate";
+import { logAudit } from "@/server/audit-log";
+import { readsDirectory } from "@/server/entitlements";
+import { badgesFor, clubMonth, isMonth, type BadgesByCard, type StarOfTheMonth } from "./rules";
+
+type Row = { id: string; catalogue_number: number; founding: number; ambassador: number; referrals: number; articles: number };
+
+/** Every listed member's badges, by card key; {} for a signed-in account that may not read members, and only her own for a tier without the directory (Guest). */
+export function memberBadges({ db, actor }: Ctx, at: Date = new Date()): BadgesByCard {
+  const me = requireSession(actor);
+  if (!isAdmin(db, me) && !isMember(db, me.id)) return {};
+  const rows = db.prepare(`select p.id, p.catalogue_number, p.founding, p.ambassador,
+      (select count(*) from referrals r where r.introducer_id = p.id) as referrals,
+      (select count(*) from articles a where a.author_id = p.id and a.status = 'published') as articles
+    from profiles p where p.status = 'approved' and p.catalogue_number is not null and ((? = 1 and p.directory_visible = 1) or p.id = ?)`).all(readsDirectory(db, me) ? 1 : 0, me.id) as Row[];
+  const star = (db.prepare("select user_id from star_of_the_month where month = ?").get(clubMonth(at)) as { user_id: string } | undefined)?.user_id;
+  return Object.fromEntries(rows.map((r) => [`catalogue-${r.catalogue_number}`, badgesFor({ founding: r.founding === 1, referrals: r.referrals, articles: r.articles, ambassador: r.ambassador === 1, starOfTheMonth: r.id === star })]));
+}
+
+/** Admins: up to the 24 latest stars named, newest first (a month ahead sorts first). */
+export function starsOfTheMonth({ db, actor }: Ctx): StarOfTheMonth[] {
+  requireAdmin(db, actor);
+  return (db.prepare(`select s.month, s.user_id as id, p.full_name as name, p.catalogue_number as catalogueNumber
+      from star_of_the_month s join profiles p on p.id = s.user_id order by s.month desc limit 24`).all() as StarOfTheMonth[]);
+}
+
+/**
+ * Admins: name a month's star (`id`), or clear it (`id: null`). Only an approved member can be named. One audit_log row
+ * (`member.star_of_the_month`, the month and who it named before) lands with the change.
+ */
+export function setStarOfTheMonth({ db, actor }: Ctx, input: unknown): StarOfTheMonth[] {
+  const me = requireAdmin(db, actor);
+  if (!isObject(input)) throw bad("star");
+  for (const key of Object.keys(input)) if (!["month", "id"].includes(key)) throw bad(key);
+  if (!isMonth(input.month)) throw bad("month");
+  const month = input.month;
+  if (input.id !== null && typeof input.id !== "string") throw bad("id");
+  const id = input.id;
+  tx(db, () => {
+    if (id !== null) {
+      const ok = db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(id);
+      if (!ok) throw new AccessError("Only an approved member can be a Star of the Month.", 409);
+    }
+    const before = (db.prepare("select user_id from star_of_the_month where month = ?").get(month) as { user_id: string } | undefined)?.user_id ?? null;
+    if (before === id) return;
+    if (id === null) db.prepare("delete from star_of_the_month where month = ?").run(month);
+    else db.prepare(`insert into star_of_the_month (month, user_id, set_by) values (?, ?, ?)
+      on conflict (month) do update set user_id = excluded.user_id, set_by = excluded.set_by, set_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`).run(month, id, me.id);
+    logAudit(db, { actor: me.id, kind: "member.star_of_the_month", subject: { type: "member", id: id ?? before! }, detail: { month, from: before, to: id } });
+  });
+  return starsOfTheMonth({ db, actor });
+}

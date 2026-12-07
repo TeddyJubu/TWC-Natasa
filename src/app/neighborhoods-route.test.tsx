@@ -160,6 +160,18 @@ describe("/neighborhoods/:slug", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("orders ambassadors by catalogue number whatever their tier, then Business and Nonprofit, then the rest", () => {
+    withLoaderData(SlugRoute, { hood: astoria });
+    const mae = card("Mae Member", "Astoria", undefined, { ambassador: true });
+    const rosa = card("Rosa Diaz", "Astoria");
+    const nia = card("Nia Nonprofit", "Astoria", undefined, { tier: "nonprofit" });
+    const bea = card("Bea Business", "Astoria", undefined, { ambassador: true, tier: "business" });
+    // The server sends Business and Nonprofit first (lexiconDirectory).
+    renderWithQueries(<SlugPage />, [member, [DIR, [nia, bea, mae, rosa]], [["events"], []]]);
+    const cards = within(screen.getByRole("list", { name: "Members in Astoria" })).getAllByRole("article");
+    expect(cards.map((c) => c.getAttribute("aria-label"))).toEqual(["Mae Member", "Bea Business", "Nia Nonprofit", "Rosa Diaz"]);
+  });
+
   it("offers an empty ambassador seat where her constellation is still looking for one, and nowhere else", () => {
     const uws: Neighborhood = { slug: "upper-west-side", name: "Upper West Side", color: "#f8de6e", logoUrl: null, active: true };
     withLoaderData(SlugRoute, { hood: uws });

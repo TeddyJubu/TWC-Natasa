@@ -12,6 +12,7 @@ import { mediaFile, serveMedia, writeMedia } from "./media";
 import { directory, intros, memberPage, ownProfile, removeLogo, saveProfile, uploadImage } from "@/features/members/members.server";
 import { NAME_MAX } from "@/features/members/profile-name";
 import { viewer } from "@/features/auth/viewer.server";
+import { createPost, feed, reply } from "@/features/feed/feed.server";
 import { bookHeadshot } from "@/features/events/events.server";
 import {
   addAdminRsvp, adminBookings, adminBusinesses, adminEvent, adminEvents, adminEventTypes, adminRsvps, adminWaitlist, cancelAdminEvent, clearCalCache,
@@ -39,13 +40,18 @@ import { adminFormCopy, publicFormCopy, saveFormCopy } from "@/features/form-cop
 import { TINY } from "@/test/images";
 import { introduce, introductionChoices } from "@/features/introductions/introductions.server";
 import { myEntitlements } from "@/features/membership/membership.server";
+import { marketTab, ownMarket, removeMarketItem, saveMarketItem } from "@/features/market/market.server";
 import { lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, tabVisibleTo } from "@/features/lexicon/lexicon.server";
+import {
+  liftArticleLimit, memberArticles, myArticles, publishArticle, readArticle, removeArticle, saveArticle, unpublishArticle,
+} from "@/features/articles/articles.server";
 import {
   adminRemoveGuestbookNote, decideGuestbookNote, deleteOwnGuestbookNote, guestbook, ownGuestbook, setGuestbookVisibility, writeGuestbookNote,
 } from "@/features/guestbook/guestbook.server";
 import {
   adminWeeks, answerWeekly, profileWeekly, removeWeeklyAnswer, removeWeeklyQuestion, setWeeklyQuestion, weeklyQuestion,
 } from "@/features/weekly/weekly.server";
+import { setWeeklyEmail, weeklyEmailSetting } from "@/features/weekly/weekly-email.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [A, B, C, D, E, F, G] = ["a", "b", "c", "d", "e", "f", "10"].map(id);
@@ -829,6 +835,48 @@ describe("lexicon", () => {
   });
 });
 
+describe("articles", () => {
+  const [W, Q, R] = [id("a71"), id("a72"), id("a73")];
+  let article = { id: "", slug: "" };
+  beforeAll(() => {
+    // These expect the "everyone" switch off, whatever the environment says.
+    vi.stubEnv("LEXICON_EVERYONE", "");
+    addUser(W, "writer@x.test");
+    addUser(Q, "writer-pending@x.test");
+    addUser(R, "reader@x.test");
+    run("update profiles set status = 'approved' where id = ?", R);
+    run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Wren' where id = ?", W);
+    article = saveArticle(as(W), { title: "On bread", body: "Words of hers." });
+  });
+  it("anon and a pending account write, publish and list nothing, and read no draft or words", () => {
+    for (const who of [anon(), as(Q)]) {
+      throwsAccess(() => saveArticle(who, { title: "x", body: "y" }));
+      throwsAccess(() => myArticles(who));
+      throwsAccess(() => publishArticle(who, { id: article.id }));
+      throwsAccess(() => unpublishArticle(who, { id: article.id }));
+      expect(readArticle(who, article.slug)).toBeNull();
+    }
+    publishArticle(as(W), { id: article.id });
+    for (const who of [anon(), as(Q)]) {
+      expect(readArticle(who, article.slug)).toEqual({ signIn: true });
+      expect(memberArticles(who, { slug: `wren-${cat(W)}` })).toEqual([]);
+    }
+  });
+  it("a member reads another's published article and tab but changes none of it; only an admin removes or lifts", () => {
+    expect(readArticle(as(R), article.slug)).toMatchObject({ article: { body: "Words of hers.", mine: false, admin: false } });
+    expect(memberArticles(as(R), { slug: `wren-${cat(W)}` }).map((a) => a.title)).toEqual(["On bread"]);
+    expect(() => saveArticle(as(R), { id: article.id, title: "Mine", body: "x" })).toThrow(/isn’t there/);
+    expect(() => unpublishArticle(as(R), { id: article.id })).toThrow(/isn’t there/);
+    for (const who of [anon(), as(Q), as(R), as(W)]) {
+      throwsAccess(() => removeArticle(who, { id: article.id }));
+      throwsAccess(() => liftArticleLimit(who, { memberId: W }));
+    }
+    expect(liftArticleLimit(as(A), { memberId: W }).limit).toBeNull();
+    removeArticle(as(A), { id: article.id });
+    expect(readArticle(as(W), article.slug)).toBeNull();
+  });
+});
+
 // The Guestbook (0047): members leave notes on listed members' pages; nobody but the two of them sees one until she
 // approves it; she decides on her own notes only; the writer deletes her own; an admin removes any (audit_log).
 describe("guestbook", () => {
@@ -888,7 +936,8 @@ describe("guestbook", () => {
     run("update profiles set tier = 'member' where id = ?", O);
     run("update profiles set tier = 'guest' where id = ?", X);
     expect(() => writeGuestbookNote(as(X), { slug: slugOf(O), body: "Hello" })).toThrow(/paid membership/);
-    expect(guestbook(as(X), slugOf(O))!.canWrite).toBe(false);
+    // Nor does she read another member's Guestbook: the guest tier reads no other member (Tiers §2, SYE-67).
+    expect(guestbook(as(X), slugOf(O))).toBeNull();
     run("update profiles set tier = 'member' where id = ?", X);
   });
   it("nobody writes on her own page, and a note is plain text of at most 280 characters", () => {
@@ -946,6 +995,16 @@ describe("weekly question", () => {
     expect(weeklyQuestion(as(A))!.answers.map((a) => a.answer)).toEqual(["Sesame"]);
     removeWeeklyQuestion(as(A), { week, confirm: true });
   });
+  // The Monday email (0051): each member reads and switches only her own; a pending account and anon neither.
+  it("a member reads and switches her own Monday email; a pending account and anon neither", () => {
+    for (const who of [anon(), as(P)]) {
+      throwsAccess(() => weeklyEmailSetting(who));
+      throwsAccess(() => setWeeklyEmail(who, { on: false }));
+    }
+    expect(setWeeklyEmail(as(M), { on: false }).on).toBe(false);
+    expect(weeklyEmailSetting(as(A)).on).toBe(true);
+    expect(setWeeklyEmail(as(M), { on: true }).on).toBe(true);
+  });
 });
 
 // "Introduce me" (0046): only approved members and admins introduce, only listed members are introduced.
@@ -966,6 +1025,31 @@ describe("introductions", () => {
   it("lets an approved member introduce two listed members", () => {
     expect(introduce(as(X), { a: cat(Y), b: cat(Z) })).toEqual({ sent: true });
     expect(get<{ n: number }>("select count(*) as n from referrals where introducer_id = ?", X).n).toBe(1);
+  });
+});
+
+// My market (SYE-65): approved members and admins keep and read listings, only of listed members; only an admin takes one down.
+describe("market", () => {
+  const [S, R] = [id("9e71"), id("9e72")];
+  beforeAll(() => {
+    for (const [who, mail] of [[S, "market-s@x.test"], [R, "market-r@x.test"]] as const) {
+      addUser(who, mail);
+      run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Mar' where id = ?", who);
+    }
+  });
+  it("refuses anon and a pending member: no listing kept, none read", () => {
+    for (const who of [anon(), as(C)]) {
+      throwsAccess(() => saveMarketItem(who, { kind: "give", title: "Lamp" }));
+      throwsAccess(() => ownMarket(who));
+    }
+    saveMarketItem(as(S), { kind: "give", title: "Lamp" });
+    for (const who of [anon(), as(C)]) expect(marketTab(who, `m-${cat(S)}`)).toBeNull();
+    expect(marketTab(as(R), `m-${cat(S)}`)!.items.map((i) => i.title)).toEqual(["Lamp"]);
+  });
+  it("lets only an admin take a listing down", () => {
+    const item = ownMarket(as(S)).items[0]!;
+    for (const who of [anon(), as(C), as(R)]) throwsAccess(() => removeMarketItem(who, { id: item.id, confirm: true }));
+    expect(removeMarketItem(as(A), { id: item.id, confirm: true })).toEqual({ removed: true });
   });
 });
 
@@ -1029,6 +1113,45 @@ describe("entitlements by tier", () => {
     for (const b of extra.slice(1)) introduce(as(A), { a: cat(extra[0]), b: cat(b) });
     expect(get<{ n: number }>("select count(*) as n from referrals where introducer_id = ?", A).n).toBe(6);
   });
+  // SYE-67, the Captain's ruling: Tiers §2 "Directory and chat rooms: No" and "News feed posts: No" for the guest tier.
+  it("the guest tier reads no other member (directory, cards, profiles and their tabs) and keeps her own page", () => {
+    saveLexicon(as(Me), { answers: { book: { kind: "title", title: "Guest-check book" } } });
+    setGuestbookVisibility(as(Me), { visibility: "members" });
+    expect(directory(as(Gu))).toEqual([]);
+    expect(lexiconDirectory(as(Gu))).toEqual([]);
+    expect(intros(as(Gu), null)).toEqual([]);
+    expect(memberPage(as(Gu), cat(Me))).toBeNull();
+    expect(lexiconProfile(as(Gu), slugOf(Me))).toBeNull();
+    expect(tabVisibleTo(db, as(Gu).actor, Me, "favorites")).toBe(false);
+    expect(guestbook(as(Gu), slugOf(Me))).toBeNull();
+    run("insert into weekly_questions (week, question) values ('2026-11-30', 'Guest-check question?') on conflict do nothing");
+    run("insert into weekly_answers (week, user_id, answer) values ('2026-11-30', ?, 'Member answer')", Me);
+    expect(profileWeekly(as(Bu), slugOf(Me)).map((a) => a.answer)).toContain("Member answer");
+    expect(profileWeekly(as(Gu), slugOf(Me))).toEqual([]);
+    saveMarketItem(as(Me), { kind: "give", title: "Guest-check lamp" });
+    expect(marketTab(as(Bu), slugOf(Me))!.items.map((i) => i.title)).toContain("Guest-check lamp");
+    expect(marketTab(as(Gu), slugOf(Me))).toBeNull();
+    run("update profiles set neighborhood = (select name from neighborhoods order by sort_order limit 1) where id in (?, ?)", Me, Gu);
+    const ownPage = lexiconProfile(as(Gu), slugOf(Gu))!;
+    expect(ownPage.card.name).toBe("Tier guest");
+    expect(ownPage.neighbors).toEqual([]);
+    expect(lexiconProfile(as(Bu), slugOf(Gu))!.neighbors.length).toBeGreaterThan(0);
+    expect(tabVisibleTo(db, as(Gu).actor, Gu, "favorites")).toBe(true);
+    for (const who of [Me, Bu, Np, A]) {
+      expect(directory(as(who)).length).toBeGreaterThan(0);
+      expect(lexiconProfile(as(who), slugOf(Me))).not.toBeNull();
+    }
+    expect(viewer(as(Gu)).locked).toEqual({ directory: "Directory and chat rooms come with Member. Become a Member.", feedPosts: "News feed posts come with Member. Become a Member." });
+    for (const who of [Me, Bu, A, Pe]) expect(viewer(as(who)).locked).toBeUndefined();
+  });
+  it("the guest tier reads the feed but neither posts nor replies", () => {
+    const p = createPost(as(Me), { kind: "update", body: "Hello from a member", photos: [] }).id;
+    expect(feed(as(Gu), {}).posts.map((x) => x.id)).toContain(p);
+    expect(() => createPost(as(Gu), { kind: "update", body: "Guest post", photos: [] })).toThrow(/come with Member/);
+    expect(() => reply(as(Gu), { postId: p, body: "Guest reply" })).toThrow(/come with Member/);
+    throwsAccess(() => createPost(as(Pe), { kind: "update", body: "Pending post", photos: [] }));
+    expect(reply(as(Bu), { postId: p, body: "Business reply" }).map((r) => r.body)).toContain("Business reply");
+  });
   it("Me too: the guest tier gets no sharers and no counts", () => {
     saveLexicon(as(Me), { answers: { book: { kind: "title", title: "Tier Book" } } });
     saveLexicon(as(Bu), { answers: { book: { kind: "title", title: "Tier Book" } } });
@@ -1036,7 +1159,7 @@ describe("entitlements by tier", () => {
     expect(meToo(as(Gu), { slug: slugOf(Me), prompt: "book" })).toEqual([]);
     const counts = (who: string) => lexiconProfile(as(who), slugOf(Me))!.tabs.flatMap((t) => t.answers).filter((x) => "meToo" in x && x.meToo);
     expect(counts(Np).length).toBeGreaterThan(0);
-    expect(counts(Gu)).toEqual([]);
+    expect(lexiconProfile(as(Gu), slugOf(Me))).toBeNull();
   });
   describe("this week's question", () => {
     beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-16T15:00:00Z")); });
@@ -1062,7 +1185,7 @@ async function serverFunctionNames(): Promise<string[]> {
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
     import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/guestbook/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"),
-    import("@/features/membership/fns"),
+    import("@/features/membership/fns"), import("@/features/market/fns"), import("@/features/articles/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }

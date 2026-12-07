@@ -1,5 +1,6 @@
 // The Lexicon card's and profile's words and small rules, shared by LexiconCard and LexiconProfile.
 import type { LexiconCard, PromptId, YouBoth } from "./lexicon-shape";
+import type { BadgeId, BadgesByCard } from "@/features/badges/rules";
 
 /** The contact path members have today: a note to the team, who make the introduction (no direct messages yet). */
 export const SAY_HI_HREF = "/contact";
@@ -8,6 +9,9 @@ export const SAY_HI_HREF = "/contact";
 export function stickersOf(card: LexiconCard): string[] {
   return [card.founding && "Founding", card.ambassador && "Ambassador"].filter((s): s is string => !!s).slice(0, 3);
 }
+
+/** Her badges out of `memberBadgesQuery`'s answer: none listed is none; not read yet is undefined. */
+export const badgesOf = (all: BadgesByCard | undefined, key: string): readonly BadgeId[] | undefined => (all ? all[key] ?? [] : undefined);
 
 /** "You both grew up in Serbia, love Pilates and go to Café Grumpy". */
 export function youBothLine(items: YouBoth[]): string {
