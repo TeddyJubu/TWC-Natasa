@@ -139,7 +139,7 @@ const formsState = [
 ];
 /** Seeds every admin read (empty lists, plus `members`) unless overridden; FETCH leaves that read to the queued fake results. */
 function renderAdmin(over: Partial<Record<AdminKey, unknown>> = {}, extra: [unknown[], unknown][] = [], Component: React.ComponentType = AllPanels) {
-  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, standings: {}, "registered-2026": [], activity: { entries: [], total: 0 }, counts: undefined, ...over };
+  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, standings: {}, "registered-2026": [], activity: { entries: [], more: false }, counts: undefined, ...over };
   if (data.counts === undefined) data.counts = countsOf(data);
   // "review-history" is the members' review history, read under ["admin", "reviews", "history"]; "activity", Activity's first page.
   const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [k === "review-history" ? ["admin", "reviews", "history"] : k === "activity" ? ["admin", "actions", "activity", { query: "", pages: 1 }] : ["admin", k], v] as [unknown[], unknown]);
@@ -773,14 +773,14 @@ describe("/admin", () => {
       renderAdmin({ activity: { entries: [
         entry(2, "Natasa", "put Rosa Diaz in the North Brooklyn Founding 50 cohort", "2026-11-02T10:00:00Z"),
         entry(1, "The site", "removed 2 accounts never confirmed in 30 days", "2026-11-01T10:00:00Z"),
-      ], total: 3 } });
+      ], more: true } });
       const activity = card("Admin activity");
       expect(within(activity).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
         "Natasa put Rosa Diaz in the North Brooklyn Founding 50 cohort · Nov 2, 2026",
         "The site removed 2 accounts never confirmed in 30 days · Nov 1, 2026",
       ]);
-      expect(activity.textContent).toContain("2 of 3 shown");
-      fake.results = [{ entries: [], total: 3 }];
+      expect(activity.textContent).toContain("2+ recorded actions");
+      fake.results = [{ entries: [], more: false }];
       fireEvent.click(within(activity).getByRole("button", { name: "Show older activity" }));
       await settle();
       expect(fake.calls).toEqual([["adminActivityFn", { query: "", pages: 2 }]]);

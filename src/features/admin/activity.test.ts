@@ -59,6 +59,30 @@ describe("Activity's sentences", () => {
   it("describes the site's own jobs with their counts", () => {
     expect(say("account.unverified_purged", { accounts: 1 }, null)).toBe("removed 1 account never confirmed in 30 days");
     expect(say("waitlist.purged", { rows: 3, events: 2 }, null)).toBe("cleared 3 waitlist places from 2 past events");
-    expect(say("outbox.failed", { attempts: 5, code: "send-failed" }, ["outbox", "9"])).toBe("gave up sending an email (send-failed)");
+    const outbox = (kind: string, detail: Record<string, unknown>, op: string | null) =>
+      describeAudit({ kind, subject_type: "outbox", subject_id: "9", detail, op }, names);
+    expect(outbox("outbox.failed", { attempts: 5, code: "send-failed" }, "email")).toBe("gave up sending an email (send-failed)");
+    expect(outbox("outbox.failed", { attempts: 5, code: "http-500" }, "unsubscribe")).toBe("gave up sending a newsletter removal (http-500)");
+    expect(outbox("outbox.failed", { attempts: 5, code: "lease-expired" }, null)).toBe("gave up sending a queued email or newsletter change (lease-expired)");
+    expect(outbox("outbox.capped", { cap: 3 }, "email")).toBe("held back an email: its recipient reached the day’s limit of 3");
+    expect(say("billing.job_failed", { kind: "sync", code: "stripe-500" }, null)).toBe("gave up on a billing job (sync, stripe-500)");
+  });
+
+  it("says each removal, the weekly question, billing and the second-factor reset in its own words", () => {
+    expect(say("application.removed", { status: "approved" }, ["application", "a1"])).toBe("removed an approved application for good");
+    expect(say("application.removed", { status: "declined" }, ["application", "a1"])).toBe("removed a declined application for good");
+    expect(say("application.removed", { status: "pending" }, ["application", "a1"])).toBe("removed a pending application for good");
+    expect(say("import.removed", {}, ["legacy_member", "l1"])).toBe("removed an imported member’s record for good");
+    expect(say("inbox.message-removed", { kind: "partnership" }, ["inbox", "m1"])).toBe("removed a partnership inquiry for good");
+    expect(say("inbox.message-removed", { kind: "contact" }, ["inbox", "m1"])).toBe("removed a contact message for good");
+    expect(say("weekly.question.set", { changed: true }, ["weekly_question", "2026-12-07"])).toBe("changed the weekly question for the week of 2026-12-07");
+    expect(say("weekly.question.set", {}, ["weekly_question", "2026-12-07"])).toBe("set the weekly question for the week of 2026-12-07");
+    expect(say("weekly.question.removed", { answers: 1 }, ["weekly_question", "2026-12-07"])).toBe("removed the weekly question for the week of 2026-12-07 (1 answer)");
+    expect(say("weekly.answer.removed", { week: "2026-12-07" })).toBe("removed Rosa Diaz’s weekly answer for the week of 2026-12-07");
+    expect(say("billing.tier", { from: "guest", to: "member" })).toBe("changed Rosa Diaz’s tier from Guest to Member after her payment");
+    expect(say("member.tier-source", { from: "admin", to: "payment", from_tier: "member", tier: "member", sync: true }))
+      .toBe("handed Rosa Diaz’s tier back to her payment and queued a sync from Stripe");
+    expect(say("account.second_factor_reset", { sessions_ended: 2 }, ["user", "u2"])).toBe("reset Ana Ruiz’s two-step sign-in and ended 2 sessions");
+    expect(say("member.signed-out", { for: "removal" })).toBe("signed Rosa Diaz out to remove her");
   });
 });

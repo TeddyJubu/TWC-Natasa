@@ -4,6 +4,9 @@
 
 /** One line of the Activity list: who did it (an admin's name, "The site" for the app's own jobs), what, and when. */
 export type ActivityEntry = { key: string; at: string; actor: string; text: string };
+/** Rows per "Show older activity", and how many pages the list goes back at most. */
+export const ACTIVITY_PAGE = 50;
+export const ACTIVITY_MAX_PAGES = 20;
 
 /** A name resolved at read time; null when the account, application or record is gone. */
 export type Names = (id: unknown) => string | null;
@@ -18,7 +21,10 @@ const cohort = (c: unknown) => (typeof c === "string" ? COHORTS[c] ?? c : "no");
 const num = (n: unknown) => (typeof n === "number" ? n : 0);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export type AuditRow = { kind: string; subject_type: string | null; subject_id: string | null; detail: Record<string, unknown> };
+/** `op` is the outbox row's kind (email, newsletter, unsubscribe), read now for an outbox row; null once it is gone. */
+export type AuditRow = { kind: string; subject_type: string | null; subject_id: string | null; detail: Record<string, unknown>; op?: string | null };
+const DELIVERY: Record<string, string> = { email: "an email", newsletter: "a newsletter sign-up", unsubscribe: "a newsletter removal" };
+const delivery = (op: string | null | undefined) => (op ? DELIVERY[op] ?? `a ${op}` : "a queued email or newsletter change");
 
 /** The sentence for one audit_log row; a kind it doesn't know yet is still shown, by its name. */
 export function describeAudit(row: AuditRow, names: Names): string {
@@ -45,7 +51,7 @@ export function describeAudit(row: AuditRow, names: Names): string {
       return d.to ? `put ${person(subject)} in the ${cohort(d.to)} cohort${d.from ? ` (was ${cohort(d.from)})` : ""}` : `took ${person(subject)} out of the ${cohort(d.from)} cohort`;
     case "member.signed-out": return `signed ${person(subject)} out${d.for === "removal" ? " to remove her" : ""}`;
     case "member.removed": return `removed ${names(subject) ?? "a member"} for good`;
-    case "application.removed": return `removed ${d.status === "approved" || d.status === "declined" ? `an ${d.status}` : "a pending"} application for good`;
+    case "application.removed": return `removed ${d.status === "approved" || d.status === "declined" ? `${d.status === "approved" ? "an" : "a"} ${d.status}` : "a pending"} application for good`;
     case "import.removed": return "removed an imported member’s record for good";
     case "inbox.message-removed": return `removed ${d.kind === "partnership" ? "a partnership inquiry" : "a contact message"} for good`;
     case "review.handled": return `marked ${whose(d.member)} review handled`;
@@ -55,7 +61,7 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "weekly.answer.removed": return `removed ${whose(subject)} weekly answer for the week of ${String(d.week)}`;
     case "billing.tier": return `changed ${whose(subject)} tier from ${tier(d.from)} to ${tier(d.to)} after her payment`;
     case "billing.job_failed": return `gave up on a billing job (${String(d.kind)}, ${String(d.code)})`;
-    case "outbox.failed": return `gave up sending an email (${String(d.code)})`;
+    case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;
     case "account.unverified_purged": return `removed ${plural(num(d.accounts), "account")} never confirmed in 30 days`;
