@@ -1,12 +1,18 @@
-import { Link, createFileRoute, notFound, redirect } from "@tanstack/react-router";
+import { Link, createFileRoute, notFound, redirect, useLocation } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
-import { LoadFailedPage } from "@/app/layout/StatusPages";
+import { LoadFailedPage, NotFoundPage } from "@/app/layout/StatusPages";
+import { ProfileShare } from "@/app/share/ProfileShare";
 import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { CardDeck, LexiconCard } from "@/features/directory/LexiconCard";
 import { LexiconProfile, type MonthState } from "@/features/directory/LexiconProfile";
 import { profileMonthQuery } from "@/features/directory/queries";
 import { lexiconProfileFn, meTooFn } from "@/features/lexicon/fns";
+import { GuestbookTab } from "@/features/guestbook/GuestbookTab";
+import { guestbookQuery } from "@/features/guestbook/queries";
+import { IntroduceButton } from "@/features/introductions/IntroduceButton";
+import { profileWeeklyQuery } from "@/features/weekly/queries";
+import { mondayOf } from "@/features/weekly/weekly";
 
 /**
  * /members/:slug ("rosa-diaz-12"): her Lexicon page (Nataša's spec §3), members-only (owner decision, 2026-11-24). The
@@ -38,7 +44,13 @@ export const Route = createFileRoute("/members_/$slug")({
     };
   },
   component: MemberRoute,
+  // A visitor gets the 404 every member page gives her; its Sign in comes back here.
+  notFoundComponent: MemberNotFound,
 });
+
+function MemberNotFound() {
+  return <NotFoundPage returnTo={useLocation().pathname} />;
+}
 
 /** The page, or the line that says it couldn't load (audit A-44). */
 function MemberRoute() {
@@ -52,6 +64,11 @@ function MemberPage() {
   const hasMonth = profile.tabs.some((t) => t.id === "month");
   const monthQuery = useQuery({ ...profileMonthQuery(card.slug), enabled: hasMonth });
   const month: MonthState = monthQuery.isError ? { status: "error" } : monthQuery.isSuccess ? { status: "ok", events: monthQuery.data ?? [] } : { status: "pending" };
+  // Her answer to this week's question, as the weekly read model lets this reader see it; none, no line.
+  const thisWeek = useQuery(profileWeeklyQuery(card.slug)).data?.find((a) => a.week === mondayOf());
+  // The Guestbook tab shows only when the server says this reader may see it.
+  const guestbook = useQuery(guestbookQuery(card.slug)).data;
+  const firstName = card.name.trim().split(/\s+/)[0] || card.name;
 
   return (
     <AppPage>
@@ -66,7 +83,19 @@ function MemberPage() {
 
         <div className="px-(--twc-gut) pb-16 pt-6">
           <div className="mx-auto max-w-[1100px]">
-            <LexiconProfile profile={profile} month={month} loadMeToo={(prompt) => meTooFn({ data: { slug: card.slug, prompt } })} />
+            <LexiconProfile
+              profile={profile}
+              month={month}
+              loadMeToo={(prompt) => meTooFn({ data: { slug: card.slug, prompt } })}
+              thisWeek={thisWeek}
+              guestbook={guestbook ? <GuestbookTab slug={card.slug} name={firstName} /> : undefined}
+              actions={(
+                <>
+                  <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />
+                  {!profile.own && <IntroduceButton member={{ name: card.name, catalogueNumber: card.catalogueNumber }} />}
+                </>
+              )}
+            />
           </div>
         </div>
 

@@ -9,6 +9,9 @@ import { lexMember, lexProfile } from "@/showcase/lexicon-fixtures";
 
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/directory/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown }));
+vi.mock("@/features/weekly/fns", async (orig) => ({ ...(await orig<object>()), profileWeeklyFn: async () => side.weekly }));
+vi.mock("@/features/guestbook/fns", async (orig) => ({ ...(await orig<object>()), guestbookFn: async () => side.guestbook }));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { fake } from "@/test/fake-fns";
@@ -26,6 +29,8 @@ afterEach(() => {
   cleanup();
   fake.reset();
   vi.restoreAllMocks();
+  side.weekly = [];
+  side.guestbook = null;
 });
 
 // Fictional women only: the repository is public.
@@ -105,6 +110,59 @@ describe("/members/:slug page", () => {
     show(page({ neighbors: [lexMember] }));
     const section = screen.getByRole("heading", { name: `More neighbors from ${lexProfile.card.neighborhood}` }).closest("section")!;
     expect(within(section).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/amara-singh-12");
+  });
+
+  it("offers Share on every page and Introduce me only on another member's", () => {
+    fake.results = [[]];
+    show(page());
+    const cover = screen.getByRole("main").querySelector(".lex-cover-acts") as HTMLElement;
+    expect(within(cover).getByRole("button", { name: /Share/ })).toBeTruthy();
+    expect(within(cover).getByRole("button", { name: "Introduce me" })).toBeTruthy();
+    cleanup();
+    fake.results = [[]];
+    show(page({ own: true }));
+    const own = screen.getByRole("main").querySelector(".lex-cover-acts") as HTMLElement;
+    expect(within(own).getByRole("button", { name: /Share/ })).toBeTruthy();
+    expect(within(own).queryByRole("button", { name: "Introduce me" })).toBeNull();
+  });
+
+  it("shows her answer to this week's question, and none from an earlier week", async () => {
+    const { mondayOf, addWeeks } = await import("@/features/weekly/weekly");
+    side.weekly = [{ week: addWeeks(mondayOf(), -1), question: "Last week?", answer: "Old answer", tab: "fun" }];
+    fake.results = [[]];
+    show(page());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("Old answer")).toBeNull();
+    cleanup();
+    side.weekly = [{ week: mondayOf(), question: "Best bagel in your constellation?", answer: "Kossar’s, toasted", tab: "favorites" }];
+    fake.results = [[]];
+    show(page());
+    expect(await screen.findByText("Kossar’s, toasted")).toBeTruthy();
+    expect(screen.getByText("Best bagel in your constellation?")).toBeTruthy();
+  });
+
+  it("adds the Guestbook tab only when the server lets this reader see it", async () => {
+    fake.results = [[]];
+    show(page());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole("tab", { name: "Guestbook" })).toBeNull();
+    cleanup();
+    side.guestbook = { notes: [], canWrite: false, canRemove: false };
+    fake.results = [[]];
+    show(page());
+    expect(await screen.findByRole("tab", { name: "Guestbook" })).toBeTruthy();
+  });
+
+  it("its 404 sends Sign in back to this page", () => {
+    window.history.replaceState(null, "", "/members/simone-brooks-7");
+    try {
+      const NotFoundC = Route.options.notFoundComponent as React.ComponentType;
+      renderWithQueries(<NotFoundC />);
+      expect(within(screen.getByRole("navigation", { name: "Try instead" })).getByRole("link", { name: "Sign in" }).getAttribute("href"))
+        .toBe(`/auth?next=${encodeURIComponent("/members/simone-brooks-7")}`);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("only links a safe website", () => {

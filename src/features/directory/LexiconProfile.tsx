@@ -24,6 +24,12 @@ export interface LexiconProfileProps {
   month?: MonthState;
   /** The members who share one of her favorites (Me too), loaded when the list opens. */
   loadMeToo: (prompt: PromptId) => Promise<LexiconCard[]>;
+  /** More buttons beside Say hi or Edit your lexicon (Share, Introduce me), mounted by the page. */
+  actions?: React.ReactNode;
+  /** Her answer to this week's question, when she gave one this reader may see. */
+  thisWeek?: { question: string; answer: string };
+  /** The Guestbook tab's body, given only when this reader may see her Guestbook; it follows her other pages. */
+  guestbook?: React.ReactNode;
 }
 
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -121,7 +127,7 @@ function Month({ state, tab, own, name }: { state?: MonthState; tab: ProfileTab;
   );
 }
 
-export function LexiconProfile({ profile, month, loadMeToo }: LexiconProfileProps) {
+export function LexiconProfile({ profile, month, loadMeToo, actions, thisWeek, guestbook }: LexiconProfileProps) {
   const { card, own, star, tabs, youBoth } = profile;
   const name = first(card.name);
   const work = [card.role, card.business].filter(Boolean).join(" · ");
@@ -150,6 +156,12 @@ export function LexiconProfile({ profile, month, loadMeToo }: LexiconProfileProp
           )}
           {card.currently && <p className="lex-currently"><span>Currently:</span> {card.currently}</p>}
           {promotion && <p className="lex-promo"><span>Now</span> {promotion}</p>}
+          {thisWeek && (
+            <figure className="lex-week">
+              <figcaption><span>This week</span> {thisWeek.question}</figcaption>
+              <blockquote>{thisWeek.answer}</blockquote>
+            </figure>
+          )}
           <ProfileStar star={star} own={own} />
           {profile.bio?.trim() && <p className="lex-bio">{profile.bio}</p>}
           <div className="lex-cover-acts">
@@ -163,6 +175,7 @@ export function LexiconProfile({ profile, month, loadMeToo }: LexiconProfileProp
                 Website <span aria-hidden>↗</span><span className="sr-only"> (opens in a new tab)</span>
               </a>
             )}
+            {actions}
           </div>
         </div>
       </section>
@@ -179,10 +192,11 @@ export function LexiconProfile({ profile, month, loadMeToo }: LexiconProfileProp
         </section>
       )}
 
-      {tabs.length > 0 && (
-        <Tabs defaultValue={tabs[0]!.id} className="lex-book">
+      {(tabs.length > 0 || guestbook) && (
+        <Tabs defaultValue={tabs[0]?.id ?? "guestbook"} className="lex-book">
           <TabsList aria-label={own ? "Your pages" : `${name}’s pages`} className="lex-tabs">
             {tabs.map((t) => <TabsTab key={t.id} value={t.id} className="lex-ntab">{t.label}</TabsTab>)}
+            {guestbook && <TabsTab value="guestbook" className="lex-ntab">Guestbook</TabsTab>}
           </TabsList>
           {tabs.map((t) => (
             <TabsPanel key={t.id} value={t.id} className="lex-sheet lex-page">
@@ -191,6 +205,7 @@ export function LexiconProfile({ profile, month, loadMeToo }: LexiconProfileProp
               )}
             </TabsPanel>
           ))}
+          {guestbook && <TabsPanel value="guestbook" className="lex-sheet lex-page">{guestbook}</TabsPanel>}
         </Tabs>
       )}
     </div>
