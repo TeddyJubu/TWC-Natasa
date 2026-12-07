@@ -138,8 +138,11 @@ describe("CSV export", () => {
     const { filename, csv } = adminCsv(admin(), { kind: "applications" });
     expect(filename).toMatch(/^twc-applications-\d{4}-\d{2}-\d{2}\.csv$/);
     expect(csv.startsWith("\uFEFF\"Submitted (UTC)\",\"Name\",\"Email\"")).toBe(true);
-    expect(csv).toContain(`"'=HYPERLINK(1)","c@x.test","Astoria","Bakery, Inc","pending"`);
+    expect(csv).toContain(`"'=HYPERLINK(1)","c@x.test","Astoria","Bakery, Inc","","pending"`);
     expect(csv).toContain(`"{""business"":""Bakery, Inc""}"\r\n`);
+    // The plan she chose (Tiers spec §7 step 2) is its own column, by name.
+    db.prepare("insert into applications (email, full_name, neighborhood, answers) values ('d@x.test', 'Dee', 'Astoria', ?)").run(JSON.stringify({ business: "Studio", plan: "business" }));
+    expect(adminCsv(admin(), { kind: "applications" }).csv).toContain(`"Dee","d@x.test","Astoria","Studio","Business","pending"`);
   });
 
   it("members, and nothing else", () => {

@@ -18,7 +18,7 @@ import { Locked } from "./shared";
 /** Upcoming events with her answers; applicants see what unlocks. */
 export function GatheringsList({ userId, approved, applied, declined, hoodList }: { userId: string; approved: boolean; applied: boolean; declined: boolean; hoodList: Neighborhood[] }) {
   return (
-    <Letter id="events" no={7} title="Events" subtitle={declined ? "For members of the collective" : "Save your seat at what’s coming up"}>
+    <Letter id="events" no={8} title="Events" subtitle={declined ? "For members of the collective" : "Save your seat at what’s coming up"}>
       {approved ? <Events userId={userId} hoodList={hoodList} /> : <Locked applied={applied} declined={declined} />}
     </Letter>
   );
@@ -117,7 +117,7 @@ function Ticket({ ev, plan, color, ready, busy, onChange }: {
           {ev.description && <p className="whitespace-pre-line">{ev.description}</p>}
           {/* Her answer is a state with a quiet way out; an invitation is the only button with a border. */}
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
-            {ev.rsvp ? (
+            {ev.rsvp && !ev.ticketed ? (
               <OutsideRsvpLink rsvp={ev.rsvp} title={ev.title} className={cn(secondaryButton, "shrink-0")} />
             ) : going ? (
               <>
@@ -134,9 +134,12 @@ function Ticket({ ev, plan, color, ready, busy, onChange }: {
             ) : maybe ? (
               <>
                 <Chip>Maybe</Chip>
-                {ev.full ? joinWaitlist("Join the waitlist") : seat("Going")}
+                {ev.ticketed ? null : ev.full ? joinWaitlist("Join the waitlist") : seat("Going")}
                 {cantMake}
               </>
+            ) : ev.ticketed ? (
+              // No seat and no waitlist until tickets exist (SYE-54); an answer from before keeps its way out above.
+              <span className="air-meta">Tickets open soon</span>
             ) : ev.full ? (
               joinWaitlist("Full · Join the waitlist")
             ) : (

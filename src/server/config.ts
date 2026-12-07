@@ -49,3 +49,10 @@ export function trustedOrigins(env: Env = process.env): string[] {
   if (loopback) url.hostname = loopback;
   return [...new Set([base, url.origin, DEV_URL])];
 }
+
+/**
+ * The Lexicon's "Everyone" visibility (Nataša's spec §3): off unless LEXICON_EVERYONE is "on", and while it is off a
+ * tab set to "everyone" is read as "members" (owner decision, 2026-11-24: no member's card or profile reaches anyone
+ * who is not an approved member or admin). Read at each call, so a test or a restart flips it.
+ */
+export const lexiconEveryoneOn = (env: Env = process.env) => env.LEXICON_EVERYONE === "on";

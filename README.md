@@ -96,12 +96,15 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 | `BETTER_AUTH_SECRET` | Yes | **Secret**, at least 32 characters: `openssl rand -base64 32`. Signs sessions and tokens; the server refuses to start without it (in every environment, tests included). Changing it signs everyone out. |
 | `DATA_DIR` | No | Where `twc.db` and `uploads/` live; default `./data`. |
 | `CLIENT_IP_HEADER` | No | The one request header that names the visitor's address for every rate limit; default `cf-connecting-ip`, which Cloudflare sets. Set it only if the proxy in front changes. |
+| `LEXICON_EVERYONE` | No | `on` lets a profile tab set to "Everyone" count as public. Off (unset) by default: "Everyone" is read as "All members" (owner decision 2026-11-24), and no visitor read of a member exists yet either way. |
 | `NODE_ENV` | On the server | `production`: without Cloudflare email settings, emails are skipped (not printed) and the server warns once at startup. |
 | `HOST`, `PORT` | No | Where `bun run start` listens; default `127.0.0.1:8788`. |
 | `CF_EMAIL_ACCOUNT_ID` | For email | Cloudflare account id for the Email Sending API. |
 | `CF_EMAIL_API_TOKEN` | For email | **Secret.** Cloudflare API token with email sending permission. |
 | `BEEHIIV_API_KEY`, `BEEHIIV_PUBLICATION_ID` | For the newsletter | **Secret** (the first; Beehiiv → Settings → API). The second is the publication's `pub_…` id. Both set lets the home page's letter sign-up (`POST /api/newsletter`) and an application that ticked the newsletter and email-consent boxes subscribe the person. Without them nothing is sent or recorded: the sign-up answers 503 ("We couldn't add you just now") and an application's opt-in goes nowhere — after adding them, `scripts/newsletter-backfill.ts` adds those applicants to the list without Beehiiv's confirmation email (a count without `--confirm`). |
 | `EMAIL_FROM` | No | Sender address; defaults to `info@thewomenscollective.club`. |
+| `PAYMENTS_ENABLED` | No | `true` turns membership payments on (being built: `docs/superpowers/specs/2026-12-07-membership-payments-design.md`). Unset, the site behaves as without them. In production it needs the two values below, or the server refuses to start. |
+| `MEMBERSHIP_STRIPE_SECRET_KEY`, `MEMBERSHIP_STRIPE_WEBHOOK_SECRET` | For payments | **Secret.** The club's own Stripe account (not Cal's): a restricted key (`rk_live_…` in production; `rk_test_…` in a sandbox) and the membership webhook's signing secret (`whsec_…`). `MEMBERSHIP_STRIPE_API_URL` points the client at a stand-in, for tests only; production refuses it. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google | **Secret** (the second). Both set turns on Google sign-in. In Google Cloud, allow the redirect URI `${APP_URL}/api/auth/callback/google`. |
 | `CAL_API_KEY` | For gatherings and booking | **Secret.** The Cal owner's API key. Server-only. |
 | `CAL_API_URL` | With the key | Cal's API origin, without `/v2`. On the VPS: `http://172.18.0.1:3181`. |
@@ -1122,6 +1125,70 @@ undo it:
 
 The unencrypted copies uploaded before step 5 stay in R2 until the lifecycle rule deletes them, 31 days after each
 upload; the bucket lock keeps anyone, this server included, from deleting them sooner.
+
+### Cal's images
+
+Cal's `cal-web` and `cal-api` images (about 17 GB together, the tag in `/opt/cal/.env`'s `CAL_IMAGE_TAG`) are built by
+the fork's workflow, whose artifacts last 3 days, so the server itself was their only lasting copy (P-11 rehearsal).
+`twc-natasa-cal-images` (`deploy/twc-natasa/`) keeps one off it:
+
+- **When**: the nightly backup runs it after a good night (never after a failed one). It makes an archive only when R2
+  has no whole one for the current tag (`cal-<tag>.ids.age` and its archive); retention pruning runs every time. Its
+  failure never fails the backup; the backup emails the admins ("Cal's images were not archived off-site") and the
+  next night tries again. One run at a time: a second waits for the first (`/run/lock/twc-natasa-cal-images.lock`).
+- **What**: `docker save` of both images, through `zstd -T1 -3` (or `gzip` where zstd is missing) and `age` to the backup
+  key (README "Backup"), into a scratch folder under `/var/tmp` that is removed whatever happens, then `rclone copy` to
+  `twcr2:twc-natasa-backups/cal-images/cal-<tag>.tar.zst.age` (or `.tar.gz.age`), checked, and last
+  `cal-<tag>.ids.age` (both images' ids, encrypted too, which makes the archive whole; whatever R2 has of a tag that
+  isn't whole is deleted and made again). Compression, encryption and upload run at nice 19 and idle IO; the save holds
+  `/run/lock/vps-heavy.lock` (waiting up to an hour for a deploy); `docker save`'s reading is dockerd's, at its own
+  priority, as in the rehearsal's server-to-server copy, which kept the site at 2–5 ms.
+- **Kept**: the current tag and the newest other whole one, by exact file name; every other file under `cal-images/` is
+  deleted (each tag's ids first, so an interrupted prune leaves an unwhole tag, never a stale one). These deletes are
+  the one exception to the off-site copy never deleting: `cal-images/` is outside the bucket's two rules (the lock
+  `keep-30-days` and the lifecycle `expire-31-days` both have the prefix `nightly/`, read from the bucket on
+  2026-12-07), so nothing expires the archives and the script may delete them. No bucket change is needed. Unlike
+  `nightly/`, a compromised server could delete them; the fork can still build them again.
+- **Check**: `twc-natasa-cal-images --check [TAG]` streams the tag's archive (the newest whole one when no tag is
+  given) from R2 through `age -d`, the decompressor and `tar -t`, and checks that both images' config blobs, named by
+  their ids, are in it. It loads nothing, starts nothing and writes only its list of names to a scratch folder it
+  removes, so it is safe on the live server; it ends with `PASS`.
+- **Restore**: `twc-natasa-cal-images --restore [TAG]` downloads the tag's archive, decrypts it, `docker load`s it and
+  checks both loaded image ids against the ones recorded; it ends with the `CAL_IMAGE_TAG` to set (docs/REBUILD.md
+  step 6). It needs `zstd` for a `.zst` archive and the archive's size free under `/var/tmp`.
+
+The backup unit's `TimeoutStartSec` is 3 hours, for a night that archives a new tag.
+
+**Install** (as root, after this is deployed; the backup's encryption, R2 and alert steps already done):
+
+1. **zstd.** `command -v zstd` prints `/usr/bin/zstd` (without it the archive is gzip, larger and slower). *Undo:* none.
+2. **The scripts and the unit.** Keep the installed copies, then install this commit's:
+
+   ```sh
+   TS=$(date -u +%Y%m%dT%H%M%SZ)
+   cp -p /usr/local/sbin/twc-natasa-backup /usr/local/sbin/twc-natasa-backup.before-cal-images-$TS
+   cp -p /etc/systemd/system/twc-natasa-backup.service /root/twc-natasa-backup.service.before-cal-images-$TS
+   install -m 755 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-backup /opt/twc-natasa/deploy/twc-natasa/twc-natasa-cal-images /usr/local/sbin/
+   install -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-backup.service /etc/systemd/system/
+   systemctl daemon-reload
+   ```
+
+   `twc-natasa-drift` then reports nothing for these three. *Undo:*
+   `install -m 755 /usr/local/sbin/twc-natasa-backup.before-cal-images-$TS /usr/local/sbin/twc-natasa-backup`,
+   `install -m 644 /root/twc-natasa-backup.service.before-cal-images-$TS /etc/systemd/system/twc-natasa-backup.service`,
+   `rm /usr/local/sbin/twc-natasa-cal-images`, `systemctl daemon-reload`.
+3. **The first archive**, now rather than at 04:15, detached and as low as the backup runs it:
+   `systemd-run --unit=twc-cal-images-first -p Nice=10 -p IOSchedulingClass=idle /usr/local/sbin/twc-natasa-cal-images`,
+   then `journalctl -u twc-cal-images-first -f` until it ends with `Cal's images for <tag> are in
+   twcr2:twc-natasa-backups/cal-images (<size>)`. `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsl
+   "twcr2:$TWC_OFFSITE_BUCKET/cal-images"'` lists `cal-<tag>.tar.zst.age` (or `.tar.gz.age`) and `cal-<tag>.ids.age`.
+   *Undo:* the same `bash -c` with `rclone delete "twcr2:$TWC_OFFSITE_BUCKET/cal-images"` instead of `rclone lsl`.
+4. **The check, on the live server** (it changes nothing there: no image is loaded or replaced):
+   `systemd-run --unit=twc-cal-images-check -p Nice=19 -p IOSchedulingClass=idle /usr/local/sbin/twc-natasa-cal-images --check`,
+   then `journalctl -u twc-cal-images-check -f` until it prints `ok   cal-web:<tag> sha256:… is in …`, the same for
+   `cal-api`, and `PASS cal-<tag>.tar.zst.age decrypts, unpacks and holds both images` (a few minutes of one core
+   for the decompression). `docker image inspect --format '{{.Id}}' cal-web:<tag> cal-api:<tag>` prints the same two
+   ids. *Undo:* nothing changes.
 
 ### Alerts
 

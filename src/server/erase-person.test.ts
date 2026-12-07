@@ -13,7 +13,8 @@ const ERASED = [
   "applications", "admin_notes", "logged_actions", "logged_action_events", "legacy_members", "spotlight_answers",
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
-  "newsletter_subscribers",
+  "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
+  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "guestbook_notes",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -25,6 +26,7 @@ const KEPT: Record<string, string> = {
 const NO_PERSON = [
   "catalogue_seq", "custom_form_old_slugs", "custom_forms", "event_settings", "event_spot_alerts", "events",
   "neighborhoods", "schema_migrations", "form_copy", "forms_state", "eve_proposals", "eve_sessions", "eve_usage",
+  "billing_events", "billing_reminders", "weekly_questions",
 ];
 
 const ROSA = "00000000-0000-4000-8000-000000000001";
@@ -75,7 +77,7 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into calendar_feeds (user_id, token_hash) values (?, ?)`, id, hash(`feed-${id}`));
 
   // One from her account under an old address.
-  mark(one(`insert into applications (email, full_name, user_id) values (?, 'N', ?) returning id`, `old.${email}`, id));
+  const applied = mark(one(`insert into applications (email, full_name, user_id) values (?, 'N', ?) returning id`, `old.${email}`, id));
   const action = mark(one(`insert into logged_actions (member_id, kind, action_date) values (?, 'call', '2026-01-02') returning id`, id));
   run(`insert into logged_action_events (action_id, event, kind, action_date) values (?, 'created', 'call', '2026-01-02')`, action);
 
@@ -88,6 +90,26 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into feed_loves (post_id, member_id) values (?, ?)`, post, id);
   run(`insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, 'hi')`, `reply-${id}`, post, id);
   run(`insert into admin_actions (action, member_id) values ('approved', ?)`, id);
+  run(`insert into lexicon_answers (user_id, prompt, value) values (?, 'book', '{"kind":"title","title":"Middlemarch"}')`, id);
+  run(`insert into lexicon_keys (user_id, prompt, key, shown) values (?, 'book', 'title:middlemarch', 'Middlemarch')`, id);
+  run(`insert into lexicon_tabs (user_id, tab, visibility) values (?, 'story', 'hidden')`, id);
+  // A note left on her page, and one she left on another member's: either account's deletion takes the note.
+  const pen = `pen-${id}`;
+  run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'P', ?, 1, ?, ?)`, pen, `${pen}@x.test`, AT, AT);
+  run(`insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, 'Lovely to meet you')`, id, pen);
+  run(`insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, 'Thank you for the intro')`, pen, id);
+  for (const friend of [`friend-1-${id}`, `friend-2-${id}`]) {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'F', ?, 1, ?, ?)`, friend, `${friend}@friends.test`, AT, AT);
+  }
+  run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, id, `friend-1-${id}`, `friend-2-${id}`);
+  run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, `friend-1-${id}`, id, `friend-2-${id}`);
+  // Billing (membership payments): her account and application leave these rows; what stays is Stripe's ids alone.
+  const customer = one<{ id: number }>(`insert into billing_customers (application_id, user_id, stripe_customer_id, created_at) values (?, ?, ?, 0) returning id`, applied, id, `cus_${id}`).id;
+  run(`insert into billing_setups (application_id, billing_customer_id, plan, created_at) values (?, ?, 'member_yearly', 0)`, applied, customer);
+  const job = one<{ id: number }>(`insert into billing_jobs (kind, user_id, payload, idempotency_key, next_at, created_at, updated_at) values ('cancel_now', ?, '{}', ?, 0, 0, 0) returning id`, id, `cancel:${hash(id).slice(0, 12)}`).id;
+  run(`insert into subscriptions (user_id, job_id, stripe_subscription_id, stripe_customer_id, plan, status, created_at, updated_at) values (?, ?, ?, ?, 'member_yearly', 'active', 0, 0)`, id, job, `sub_${id}`, `cus_${id}`);
+  run(`insert into weekly_questions (week, question) values ('2026-12-07', 'Best bagel?') on conflict do nothing`);
+  run(`insert into weekly_answers (week, user_id, answer) values ('2026-12-07', ?, 'Sesame')`, id);
   return marks;
 }
 
@@ -190,6 +212,26 @@ describe("erasePerson", () => {
     erasePerson(db, { userId: ROSA, email: "rosa@x.test" });
     expect(db.prepare("select topic from outbox order by topic").all().map((r) => ({ ...r })))
       .toEqual([{ topic: `decline:member:${LENA}` }, { topic: `welcome:${lenas}` }]);
+  });
+
+  it("drops the introduction mail of every introduction she is in, and no other (SYE-59)", () => {
+    const people = [ROSA, LENA, "mia-id", "zoe-id"];
+    for (const id of people) {
+      run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, `${id}@x.test`, AT, AT);
+    }
+    const intro = (by: string, a: string, b: string) => {
+      const r = one<{ id: number }>(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?) returning id`, by, a, b).id;
+      for (const to of [a, b]) {
+        run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 0, 0, 0)`, `${to}@x.test`, `introduction:${r}`);
+      }
+      return r;
+    };
+    intro(ROSA, LENA, "mia-id");
+    intro("mia-id", ROSA, "zoe-id");
+    const kept = intro(LENA, "mia-id", "zoe-id");
+    erasePerson(db, { userId: ROSA, email: `${ROSA}@x.test` });
+    expect(db.prepare("select topic from outbox order by recipient").all().map((r) => ({ ...r })))
+      .toEqual([{ topic: `introduction:${kept}` }, { topic: `introduction:${kept}` }]);
   });
 
   it("leaves another respondent's form answer that mentions her address", () => {

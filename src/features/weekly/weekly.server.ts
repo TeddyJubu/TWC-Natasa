@@ -1,0 +1,249 @@
+// Server-only: the weekly Lexicon question (Nataša's spec §5.3 and §11, task SYE-55; migration 0044). An admin sets
+// one question per week (a Monday in New York, this week or later); approved members and admins answer this week's in
+// one tap (the admin's choices) or a short line, and may change or take back the answer until the week ends. Her answer
+// is read under the Lexicon's own rule for the question's tab (canSee, lexicon.server.ts): only listed members' answers
+// are shown to others, and only to a reader who may see that tab of hers, in the feed and on her profile alike.
+import type { Ctx } from "@/server/context.server";
+import { tx, type DB } from "@/server/db";
+import { AccessError, isAdmin, requireAdmin, requireMember } from "@/server/guard";
+import { may } from "@/server/entitlements";
+import { FEATURES, lockedWording } from "@/features/membership/plans";
+import { bad, isObject, oneOf } from "@/server/validate";
+import { mediaUrl } from "@/server/media";
+import { logAudit } from "@/server/audit-log";
+import { catalogueFromSlug, memberSlug } from "@/features/members/map";
+import { conOf } from "@/features/directory/people";
+import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
+import { TABS, type Visibility } from "@/features/lexicon/prompts";
+import {
+  FEED_ANSWERS, PROFILE_ANSWERS, WEEKLY_LIMITS, WEEKLY_TABS, addWeeks, isMonday, mondayOf,
+  type AdminWeeks, type ProfileWeeklyAnswer, type WeeklyAnswerView, type WeeklyQuestion, type WeeklyTab,
+} from "./weekly";
+
+type QuestionRow = { week: string; question: string; tab: WeeklyTab; choices: string; updated_at: string };
+type OwnerRow = { id: string; full_name: string; neighborhood: string | null; avatar_path: string | null; catalogue_number: number };
+
+const LISTED = "p.status = 'approved' and p.directory_visible = 1 and p.catalogue_number is not null";
+/** How many weeks back the admin's list reaches. */
+const PAST_WEEKS = 8;
+
+const choicesOf = (json: string): string[] => {
+  try {
+    const list: unknown = JSON.parse(json);
+    return Array.isArray(list) ? list.filter((c): c is string => typeof c === "string") : [];
+  } catch {
+    return [];
+  }
+};
+const questionOf = (db: DB, week: string) =>
+  db.prepare("select week, question, tab, choices, updated_at from weekly_questions where week = ?").get(week) as QuestionRow | undefined;
+const answerCount = (db: DB, week: string) =>
+  (db.prepare("select count(*) as n from weekly_answers where week = ?").get(week) as { n: number }).n;
+
+/** The reader as the Lexicon reads her: her account, whether she is an admin, and her constellation. */
+function readerOf(db: DB, me: { id: string }, admin: boolean): Reader {
+  const row = db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined;
+  return { id: me.id, admin, con: row?.neighborhood ? conOf(row.neighborhood) : undefined };
+}
+
+/** Each owner's visibility for one tab: her own setting, or the tab's default. */
+function tabVisibility(db: DB, ids: string[], tab: WeeklyTab): Map<string, Visibility> {
+  const fallback = TABS.find((t) => t.id === tab)!.defaultVisibility;
+  const out = new Map(ids.map((id): [string, Visibility] => [id, fallback]));
+  if (!ids.length) return out;
+  const rows = db.prepare(`select user_id, visibility from lexicon_tabs where tab = ? and user_id in (${ids.map(() => "?").join(", ")})`)
+    .all(tab, ...ids) as { user_id: string; visibility: Visibility }[];
+  for (const r of rows) out.set(r.user_id, r.visibility);
+  return out;
+}
+
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f]/;
+/** One trimmed line of at most `max` characters; "" when blank. */
+function line(v: unknown, what: string, max: number): string {
+  if (typeof v !== "string") throw bad(what);
+  if (CONTROL.test(v)) throw new AccessError(`Please remove the control characters from ${what}.`, 400);
+  const t = v.trim().replace(/\s+/g, " ");
+  if ([...t].length > max) throw new AccessError(`Please keep ${what} to ${max} characters.`, 400);
+  return t;
+}
+
+// ---------- Members: this week's question ----------
+
+/** This week's question as she sees it, or null when none is set. Approved members and admins. */
+export function weeklyQuestion({ db, actor }: Ctx): WeeklyQuestion | null {
+  const me = requireMember(db, actor);
+  const q = questionOf(db, mondayOf());
+  if (!q) return null;
+  const admin = isAdmin(db, me);
+  const mine = db.prepare("select answer from weekly_answers where week = ? and user_id = ?").get(q.week, me.id) as { answer: string } | undefined;
+  const rows = db.prepare(
+    `select w.user_id as id, w.answer, w.answered_at, p.full_name, p.neighborhood, p.avatar_path, p.catalogue_number
+     from weekly_answers w join profiles p on p.id = w.user_id
+     where w.week = ? and w.user_id <> ? and ${LISTED} order by w.answered_at desc, w.user_id`,
+  ).all(q.week, me.id) as (OwnerRow & { answer: string; answered_at: string })[];
+  const reader = readerOf(db, me, admin);
+  const seen = tabVisibility(db, rows.map((r) => r.id), q.tab);
+  const answers: WeeklyAnswerView[] = rows
+    .filter((r) => canSee(reader, { id: r.id, con: r.neighborhood ? conOf(r.neighborhood) : undefined }, seen.get(r.id)!))
+    .slice(0, FEED_ANSWERS)
+    .map((r) => ({
+      slug: memberSlug({ name: r.full_name, catalogueNumber: r.catalogue_number })!,
+      name: r.full_name || "A member",
+      neighborhood: r.neighborhood ?? "",
+      image: mediaUrl("avatars", r.avatar_path),
+      answer: r.answer,
+      answeredAt: r.answered_at,
+      removable: admin,
+    }));
+  const listed = !!db.prepare(`select 1 from profiles p where p.id = ? and ${LISTED}`).get(me.id);
+  return { week: q.week, question: q.question, tab: q.tab, choices: choicesOf(q.choices), mine: mine?.answer ?? null, answers, revision: q.updated_at, listed, canAnswer: may(db, me, "weeklyAnswer") };
+}
+
+/**
+ * Her answer to this week's question: one of its choices when it has them, otherwise a short line; null or "" takes
+ * it back. Only this week's question takes answers, and only against the wording she was shown (`revision`; taking an
+ * answer back needs none). Returns the question as she now sees it.
+ */
+export function answerWeekly(c: Ctx, input: unknown): WeeklyQuestion | null {
+  const me = requireMember(c.db, c.actor);
+  // Answering is a Lexicon answer on her profile, which the guest tier doesn't have (Lexicon §8); taking one back isn't.
+  const answering = isObject(input) && typeof input.answer === "string" && input.answer.trim() !== "";
+  if (answering && !may(c.db, me, "weeklyAnswer")) throw new AccessError(lockedWording("member", FEATURES.weeklyAnswer.from, FEATURES.weeklyAnswer.label), 403, "TIER_LOCKED");
+  if (!isObject(input) || (input.answer !== null && typeof input.answer !== "string")) throw bad("answer");
+  const week = isObject(input) && typeof input.week === "string" ? input.week : undefined;
+  const q = questionOf(c.db, mondayOf());
+  // A page left open over Sunday night answers last week's question: refused, so she sees the new one.
+  if (!q || (week !== undefined && week !== q.week)) throw new AccessError("That question has closed. Here’s this week’s.", 409, "WEEK_CLOSED");
+  const answer = input.answer === null ? "" : line(input.answer, "your answer", WEEKLY_LIMITS.answer);
+  if (answer && input.revision !== q.updated_at) throw new AccessError("The question has just been reworded. Here’s the new wording.", 409, "QUESTION_CHANGED");
+  const choices = choicesOf(q.choices);
+  if (answer && choices.length && !choices.includes(answer)) throw bad("answer");
+  if (!answer) c.db.prepare("delete from weekly_answers where week = ? and user_id = ?").run(q.week, me.id);
+  else {
+    c.db.prepare(
+      `insert into weekly_answers (week, user_id, answer) values (?, ?, ?)
+       on conflict (week, user_id) do update set answer = excluded.answer, answered_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    ).run(q.week, me.id, answer);
+  }
+  return weeklyQuestion(c);
+}
+
+// ---------- Her profile ----------
+
+/**
+ * Her answers to this and past weeks' questions as this reader may see them, newest first: the read model the profile
+ * page renders. Empty for a reader who may not read members, an owner who is not listed (her own page aside), and each
+ * answer whose question's tab the reader may not see.
+ */
+export function profileWeekly({ db, actor }: Ctx, slug: string): ProfileWeeklyAnswer[] {
+  if (!actor) return [];
+  const admin = isAdmin(db, actor);
+  if (!admin && !db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(actor.id)) return [];
+  const n = catalogueFromSlug(slug);
+  if (n === null) return [];
+  const owner = db.prepare(`select id, neighborhood from profiles p where p.catalogue_number = ? and p.status = 'approved' and (p.directory_visible = 1 or p.id = ?)`)
+    .get(n, actor.id) as { id: string; neighborhood: string | null } | undefined;
+  if (!owner) return [];
+  const rows = db.prepare(
+    `select q.week, q.question, q.tab, w.answer from weekly_answers w join weekly_questions q on q.week = w.week
+     where w.user_id = ? and q.week <= ? order by q.week desc`,
+  ).all(owner.id, mondayOf()) as (QuestionRow & { answer: string })[];
+  const reader = readerOf(db, actor, admin);
+  const con = owner.neighborhood ? conOf(owner.neighborhood) : undefined;
+  const byTab = new Map(WEEKLY_TABS.map((t) => [t, tabVisibility(db, [owner.id], t).get(owner.id)!]));
+  return rows
+    .filter((r) => canSee(reader, { id: owner.id, con }, byTab.get(r.tab)!))
+    .slice(0, PROFILE_ANSWERS)
+    .map((r) => ({ week: r.week, question: r.question, answer: r.answer, tab: r.tab }));
+}
+
+// ---------- Admins ----------
+
+/** The last few weeks and every week set ahead, newest first, each with how many members answered. */
+export function adminWeeks({ db, actor }: Ctx): AdminWeeks {
+  requireAdmin(db, actor);
+  const current = mondayOf();
+  const rows = db.prepare(
+    `select q.week, q.question, q.tab, q.choices, (select count(*) from weekly_answers w where w.week = q.week) as answers
+     from weekly_questions q where q.week >= ? order by q.week desc`,
+  ).all(addWeeks(current, -PAST_WEEKS)) as (QuestionRow & { answers: number })[];
+  return {
+    current,
+    weeks: rows.map((r) => ({
+      week: r.week, question: r.question, tab: r.tab, choices: choicesOf(r.choices), answers: r.answers,
+      current: r.week === current, editable: r.week >= current && r.answers === 0,
+    })),
+  };
+}
+
+/**
+ * Sets (or rewords, before anyone has answered) the question for this week or a later Monday. Refused once a member
+ * has answered: her answer would then sit under words she never saw. One audit_log row (`weekly.question.set`).
+ */
+export function setWeeklyQuestion({ db, actor }: Ctx, input: unknown): AdminWeeks {
+  const me = requireAdmin(db, actor);
+  if (!isObject(input)) throw bad("question");
+  for (const key of Object.keys(input)) if (!["week", "question", "tab", "choices"].includes(key)) throw bad(key);
+  const week = typeof input.week === "string" && isMonday(input.week) ? input.week : null;
+  if (!week) throw new AccessError("Pick a Monday for the question’s week.", 400);
+  if (week < mondayOf()) throw new AccessError("That week has passed. Pick this week or a later one.", 400);
+  const question = line(input.question, "the question", WEEKLY_LIMITS.question);
+  if (!question) throw new AccessError("Write the question.", 400);
+  const tab = oneOf(input.tab ?? "fun", WEEKLY_TABS, "tab");
+  if (input.choices !== undefined && !Array.isArray(input.choices)) throw bad("choices");
+  const choices = ((input.choices as unknown[] | undefined) ?? []).map((v) => line(v, "each choice", WEEKLY_LIMITS.choice)).filter(Boolean);
+  if (choices.length > WEEKLY_LIMITS.choices) throw new AccessError(`Up to ${WEEKLY_LIMITS.choices} choices.`, 400);
+  if (choices.length === 1) throw new AccessError("Give at least two choices, or none for a short written answer.", 400);
+  if (new Set(choices.map((x) => x.toLowerCase())).size !== choices.length) throw new AccessError("Each choice must be different.", 400);
+  tx(db, () => {
+    const existing = questionOf(db, week);
+    if (existing && answerCount(db, week) > 0) {
+      throw new AccessError("Members have answered this week’s question already, so it can’t change.", 409, "ANSWERED");
+    }
+    db.prepare(
+      `insert into weekly_questions (week, question, tab, choices, set_by) values (?, ?, ?, ?, ?)
+       on conflict (week) do update set question = excluded.question, tab = excluded.tab, choices = excluded.choices,
+         set_by = excluded.set_by, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    ).run(week, question, tab, JSON.stringify(choices), me.id);
+    logAudit(db, { actor: me.id, kind: "weekly.question.set", subject: { type: "weekly_question", id: week }, detail: { tab, choices: choices.length, changed: !!existing } });
+  });
+  return adminWeeks({ db, actor });
+}
+
+/**
+ * Removes a week's question and every answer to it; refused without `confirm: true`, and when `answers` (the count the
+ * admin confirmed) is given and more have come in since. One audit_log row.
+ */
+export function removeWeeklyQuestion({ db, actor }: Ctx, input: unknown): AdminWeeks {
+  const me = requireAdmin(db, actor);
+  if (!isObject(input) || typeof input.week !== "string") throw bad("week");
+  if (input.confirm !== true) throw new AccessError("Confirm removing the question and its answers.", 400);
+  const week = input.week;
+  tx(db, () => {
+    if (!questionOf(db, week)) throw new AccessError("That question has been removed already.", 404);
+    const answers = answerCount(db, week);
+    if (typeof input.answers === "number" && answers > input.answers) {
+      throw new AccessError(`Members have answered since: ${answers} answers would go. Check and remove it again.`, 409, "ANSWERED");
+    }
+    db.prepare("delete from weekly_questions where week = ?").run(week);
+    logAudit(db, { actor: me.id, kind: "weekly.question.removed", subject: { type: "weekly_question", id: week }, detail: { answers } });
+  });
+  return adminWeeks({ db, actor });
+}
+
+/** Removes one member's answer to a week's question (an admin's moderation, as on the feed); refused without `confirm: true`. One audit_log row. */
+export function removeWeeklyAnswer(c: Ctx, input: unknown): WeeklyQuestion | null {
+  const me = requireAdmin(c.db, c.actor);
+  if (!isObject(input) || typeof input.week !== "string" || typeof input.slug !== "string") throw bad("answer");
+  if (input.confirm !== true) throw new AccessError("Confirm removing her answer.", 400);
+  const n = catalogueFromSlug(input.slug);
+  const owner = n === null ? undefined : c.db.prepare("select id from profiles where catalogue_number = ?").get(n) as { id: string } | undefined;
+  const week = input.week;
+  tx(c.db, () => {
+    const gone = owner && c.db.prepare("delete from weekly_answers where week = ? and user_id = ?").run(week, owner.id).changes > 0;
+    if (!gone) throw new AccessError("That answer has been removed already.", 404);
+    logAudit(c.db, { actor: me.id, kind: "weekly.answer.removed", subject: { type: "member", id: owner.id }, detail: { week } });
+  });
+  return weeklyQuestion(c);
+}
