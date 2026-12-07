@@ -1352,6 +1352,8 @@ photo pool instead of its downloads, `e2e/demo-world.ts`). The first test is the
 Lexicon answer picked for her card shows on its back and on her profile; another member turns her card, opens each tab,
 shares it, introduces her and leaves a Guestbook note she approves; a market listing added, seen on her profile and
 removed; an article written, published and read on her profile and in the feed; a weekly question an admin sets, she
-answers and another member sees; the guest tier's locked directory and composer; and a visitor's 404 on a member's page
+answers and another member sees; Bring a guest on a Coffee Connection (the stand-in Cal's third event), read the way the
+live check reads it: nothing while the guest waiver is unwritten, the form once it is written, never sent; the guest
+tier's locked directory and composer; and a visitor's 404 on a member's page
 that signs her in and back to it. Each waits on what the page reads or says, never on time, and the whole file takes
 under a minute. An admin's second factor and a member's tier are set in the database, as their own steps would.

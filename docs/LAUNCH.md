@@ -241,7 +241,12 @@ What it checks, with a screenshot of each step:
   three Lexicon answers saved, read back after a reload and put back; a market listing added, read back and removed;
   the week's question card; "View directory card" turning her card over and back; `/directory` turning another
   member's card; that member's profile, every tab; its Share dialog (the link on the site's own origin, the QR code);
-  and signing out.
+  its cover's buttons in the spec's order (Say hi, Book a coffee, Introduce me, Share) and Book a coffee's dialog,
+  closed with Cancel so nothing is sent; her badges (one to three, each once) and her Articles and socials tab when
+  she has them; the first upcoming event's Bring a guest as the server answers it (nothing while the guest waiver is
+  unwritten, or which plan has it, or the form, never sent); `/account/billing`'s words (while payments are off, that
+  they aren't open yet); `/feed` with the composer and its Looking-for posts flagged; `/calendar` naming its month,
+  with its events or its empty month and the Members' calendar card; and signing out. Every one of these reads only.
 
 The test member is an account made for the run and deleted after it, so no real member's page is touched:
 1. Sign up at `/auth` with an address you control, and confirm it.

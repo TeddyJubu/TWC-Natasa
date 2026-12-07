@@ -8,7 +8,8 @@ export type FakeCal = { origin: string; month: string; stop: () => Promise<void>
 
 const DAY = 86_400_000;
 
-export async function startFakeCal(now = Date.now()): Promise<FakeCal> {
+/** `more`: events beside the two, on the same evening (the member flows add a Coffee Connection, which takes a guest). */
+export async function startFakeCal(now = Date.now(), more: { uid: string; title: string; hours: number }[] = []): Promise<FakeCal> {
   const start = new Date(now + 3 * DAY);
   start.setUTCHours(23, 0, 0, 0);
   const event = (uid: string, title: string, hours: number) => {
@@ -20,7 +21,7 @@ export async function startFakeCal(now = Date.now()): Promise<FakeCal> {
       host: { name: "Host", username: "twc" }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [],
     };
   };
-  const events = [event("supper-club", "Supper club with a title long enough to be cut short on its chip", 0), event("reading-room", "Reading room", 1)];
+  const events = [event("supper-club", "Supper club with a title long enough to be cut short on its chip", 0), event("reading-room", "Reading room", 1), ...more.map((e) => event(e.uid, e.title, e.hours))];
   const ok = (data: unknown) => JSON.stringify({ status: "success", data });
   const server: Server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://cal.test");

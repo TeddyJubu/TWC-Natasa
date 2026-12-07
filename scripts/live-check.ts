@@ -128,6 +128,33 @@ export function publicSteps(page: Page, base: URL, site: string = base.origin): 
 }
 
 /** The signed-in walk; `r` holds the undo actions. `site` is the origin the app writes into its links (APP_URL): BASE_URL's own, except on a local try. */
+/** The cover's buttons on another member's profile, in the Lexicon spec's order (§3). */
+export const COVER_BUTTONS = ["Say hi", "Book a coffee", "Introduce me", "Share"] as const;
+
+/** Waits until `locator`'s text matches `pattern`. */
+async function expectText(locator: Locator, pattern: RegExp, message: string) {
+  await locator.page().waitForFunction(([el, source]) => new RegExp(source).test((el?.textContent ?? "").trim()), [await locator.elementHandle(), pattern.source] as const, { timeout: 15_000 })
+    .catch(() => { throw new Error(message); });
+}
+
+/**
+ * What an event page's Bring a guest shows once its reads have settled, which is the server's answer as drawn: nothing
+ * ("off": no waiver written, an event that takes no guest), "locked" (the plan that has it), "open" (the form, checked
+ * but never sent) or "invited".
+ */
+export async function bringAGuestOn(page: Page): Promise<"off" | "locked" | "open" | "invited"> {
+  await page.waitForLoadState("networkidle");
+  const section = page.getByRole("region", { name: "Bring a guest" });
+  if (!(await section.count())) return "off";
+  const form = section.getByRole("form", { name: "Invite a guest" });
+  if (await form.count()) {
+    for (const label of ["Her name", "Her email"]) check(await form.getByLabel(label, { exact: true }).count() === 1, `The guest form has no "${label}" field`);
+    check(await form.getByRole("button", { name: "Send her invitation" }).count() === 1, "The guest form has no Send her invitation button");
+    return "open";
+  }
+  return (await section.getByRole("status").count()) ? "invited" : "locked";
+}
+
 export function memberSteps(page: Page, base: URL, member: NonNullable<Config["member"]>, r: Runner, site: string = base.origin): Step[] {
   const go = (path: string) => page.goto(new URL(path, base).href, { waitUntil: "networkidle" });
   const stamp = `live-check ${new Date().toISOString().slice(0, 16)}`;
@@ -273,6 +300,83 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       await dialog.getByRole("img", { name: `QR code for ${link}` }).waitFor();
       await dialog.getByRole("button", { name: "Close" }).click();
       await dialog.waitFor({ state: "hidden" });
+    } },
+    { name: "profile: cover buttons", run: async () => {
+      const cover = page.getByRole("region").filter({ has: page.getByRole("heading", { level: 1 }) }).first();
+      if (await cover.getByRole("link", { name: "Edit your lexicon" }).count()) return "her own profile: no buttons for another member";
+      const labels = await cover.locator("a, button").evaluateAll((els) => els.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()));
+      const order = labels.map((l) => COVER_BUTTONS.find((b) => l === b || l.startsWith(`${b} to `))).filter(Boolean);
+      check(order.join(" · ") === COVER_BUTTONS.join(" · "), `The cover's buttons read ${order.join(" · ") || "nothing"}, expected ${COVER_BUTTONS.join(" · ")}`);
+      // Book a coffee opens its dialog; it is closed with Cancel, so nothing is sent.
+      await cover.getByRole("button", { name: "Book a coffee", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: /^Coffee with .+\?$/ });
+      await dialog.waitFor();
+      await dialog.getByLabel(/^A line for /).waitFor();
+      check(await dialog.getByRole("button", { name: "Ask for a coffee" }).count() === 1, "The coffee dialog has no Ask for a coffee button");
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      return order.join(" · ");
+    } },
+    { name: "profile: articles and badges", run: async () => {
+      const cover = page.getByRole("region").filter({ has: page.getByRole("heading", { level: 1 }) }).first();
+      const lists = cover.getByRole("list", { name: "Badges" });
+      let badges = 0;
+      for (const list of await lists.all()) {
+        const items = (await list.getByRole("listitem").allTextContents()).map((t) => t.trim());
+        check(items.length >= 1 && items.length <= 3 && new Set(items).size === items.length, `The cover's badges read ${items.join(", ")}: one to three, each once`);
+        badges = Math.max(badges, items.length);
+      }
+      const tab = page.getByRole("tab", { name: "Articles and socials", exact: true });
+      if (!(await tab.count())) return `${badges} badges; no Articles and socials tab`;
+      await tab.click();
+      const panel = page.getByRole("tabpanel", { name: "Articles and socials", exact: true });
+      const listed = panel.getByRole("listitem").getByRole("link");
+      const none = panel.getByText(/(hasn’t|haven’t) published an article yet/);
+      await listed.or(none).or(panel.getByText("Articles couldn’t load.")).first().waitFor();
+      check(!(await panel.getByText("Articles couldn’t load.").count()), "Her articles couldn’t load");
+      const n = await listed.count();
+      return `${badges} badges; ${n ? `${n} articles` : "no articles yet"}`;
+    } },
+    { name: "event: bring a guest", run: async () => {
+      await go("/events");
+      const first = page.getByRole("region", { name: "Upcoming events" }).getByRole("listitem").getByRole("link").first();
+      if (!(await first.count())) return "no upcoming event to open";
+      await go(new URL((await first.getAttribute("href")) ?? "", base).pathname);
+      await page.getByRole("heading", { level: 1 }).waitFor();
+      return `${new URL(page.url()).pathname}: ${await bringAGuestOn(page)}`;
+    } },
+    { name: "account: billing", run: async () => {
+      await go("/account/billing");
+      await page.getByRole("heading", { level: 1, name: "Your membership payments" }).waitFor();
+      const closed = page.getByText("Membership payments aren’t open yet. Nothing is charged.");
+      const standing = page.getByText(/^Your (membership|last payment|first payment|card is saved|plan is waiting)|^You have no membership payment/);
+      await closed.or(standing).first().waitFor();
+      if (await closed.count()) return "payments off: “Membership payments aren’t open yet. Nothing is charged.”";
+      return `payments on: “${(await standing.first().innerText()).trim()}”`;
+    } },
+    { name: "feed: composer", run: async () => {
+      await go("/feed");
+      await page.getByRole("heading", { level: 1, name: "The feed" }).waitFor();
+      const composer = page.getByRole("form", { name: "Write a post" });
+      const posts = page.locator("article.air-entry");
+      await posts.or(page.getByText(/^Nothing posted yet$/)).first().waitFor();
+      const locked = await page.locator(".twc-notice").count();
+      check(await composer.count() === 1 || locked > 0, "The feed has neither the composer nor the words that say why not");
+      const looking = page.getByRole("article", { name: /^Looking for from / });
+      const n = await looking.count();
+      if (n) check((await looking.first().locator(".twc-flag").innerText()).trim() === "Looking for", "A Looking-for post isn’t flagged Looking for");
+      return `${locked ? "composer locked" : "composer"}; ${await posts.count()} posts${n ? `, ${n} Looking for` : ", none Looking for"}`;
+    } },
+    { name: "calendar: member view", run: async () => {
+      await go("/calendar");
+      const title = page.getByRole("heading", { level: 1 });
+      await expectText(title, /^[A-Z][a-z]+, \d{4}$/, "The calendar names no month");
+      const events = page.getByRole("heading", { level: 2, name: "This month’s events" });
+      const empty = page.getByText(/^No events in /);
+      await events.or(empty).first().waitFor();
+      check(!(await page.getByText("We couldn’t load the calendar right now.").count()), "The calendar couldn’t load");
+      check(await page.getByRole("region", { name: "Members’ calendar" }).count() === 1, "No Members’ calendar card on a member’s calendar");
+      return `${(await title.innerText()).trim()}: ${(await events.count()) ? "events listed" : (await empty.first().innerText()).trim()}`;
     } },
     { name: "sign out", run: async () => {
       await go("/account");

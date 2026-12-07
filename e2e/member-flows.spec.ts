@@ -3,9 +3,9 @@
 // (scripts/live-check.ts), so CI proves that script against every build too.
 import { expect, test, type Page } from "@playwright/test";
 import { APP_ORIGIN } from "../test-built/harness";
-import { memberSteps } from "../scripts/live-check.ts";
+import { bringAGuestOn, memberSteps } from "../scripts/live-check.ts";
 import { Runner } from "../scripts/live-check-core.ts";
-import { PASSWORD, startWorld, type World } from "./demo-world";
+import { COFFEE_EVENT, PASSWORD, startWorld, type World } from "./demo-world";
 
 let world: World;
 test.describe.configure({ mode: "serial" });
@@ -192,6 +192,23 @@ test("the weekly question: an admin sets it, a member answers it in the feed, an
   const week = reader.locator("figure.lex-week");
   await expect(week).toContainText(question);
   await expect(week.locator("blockquote")).toHaveText("Tea");
+});
+
+test("Bring a guest, as the live check reads it: nothing while the waiver is unwritten, the form once an admin writes it, never sent", async ({ browser }) => {
+  const page = await as(browser, "reader");
+  world.sql("delete from guest_waiver");
+  await go(page, `/events/${COFFEE_EVENT}`);
+  await expect(page.getByRole("heading", { level: 1, name: "Coffee Connection" })).toBeVisible();
+  expect(await bringAGuestOn(page)).toBe("off");
+  world.sql("insert into guest_waiver (id, body) values (1, ?)", "Guests come as a member's friend and look after themselves.");
+  try {
+    await go(page, `/events/${COFFEE_EVENT}`);
+    await expect(page.getByRole("region", { name: "Bring a guest" })).toBeVisible();
+    expect(await bringAGuestOn(page)).toBe("open");
+    expect(world.sql("select count(*) as n from guest_invitations")).toEqual([{ n: 0 }]);
+  } finally {
+    world.sql("delete from guest_waiver");
+  }
 });
 
 test("the guest tier: the directory and the feed's composer are locked, in the words the tiers give", async ({ browser }) => {
