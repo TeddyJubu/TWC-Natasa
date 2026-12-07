@@ -46,6 +46,8 @@ export type EventAccess = {
 
 /** The most a ticket may cost, in cents ($1,000). */
 export const MAX_TICKET_CENTS = 100_000;
+/** The least a card can be charged (Stripe's minimum for USD): a ticket sold online costs at least this. */
+export const MIN_ONLINE_CENTS = 50;
 
 /** An amount typed as 30, 30.00, $30 or $12.50, in cents; null for anything else (a label such as "$15, Zelle"). */
 export function priceCents(text: string): number | null {
@@ -267,9 +269,9 @@ function checkAccess(raw: unknown): CheckResult<EventAccess | null> {
   const [memberCents, guestCents] = [priceCents(memberPrice), priceCents(guestPrice)];
   if (atDoor && online) errors.online = "Choose one: tickets sold online, or paid at the door.";
   if (online) {
-    const amount = "For tickets sold online, write an amount, such as 30 or 12.50.";
-    if (memberPrice && memberCents === null) errors.memberPrice = amount;
-    if (guestPrice && guestCents === null) errors.guestPrice = amount;
+    const amount = "For tickets sold online, write an amount of at least $0.50, such as 30 or 12.50.";
+    if (memberPrice && (memberCents === null || memberCents < MIN_ONLINE_CENTS)) errors.memberPrice = amount;
+    if (guestPrice && (guestCents === null || guestCents < MIN_ONLINE_CENTS)) errors.guestPrice = amount;
   }
   if (Object.keys(errors).length) return fail(errors);
   return { ok: true, value: {

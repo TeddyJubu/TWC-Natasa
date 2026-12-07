@@ -1841,11 +1841,13 @@ describe("who an event is for (SYE-54)", () => {
     expect(accessOf({ kind: "ticketed", memberPrice: "30", guestPrice: "$15, Zelle" })).toEqual({ kind: "ticketed", memberPrice: "$30", guestPrice: "$15, Zelle", memberCents: 3000 });
     // Sold online: every price must be an amount, a missing one means that ticket isn't sold, and it excludes the door.
     expect(checkEvent({ ...base, access: { kind: "ticketed", memberPrice: "12.5", online: true } }))
-      .toEqual({ ok: false, errors: { memberPrice: "For tickets sold online, write an amount, such as 30 or 12.50." } });
+      .toEqual({ ok: false, errors: { memberPrice: "For tickets sold online, write an amount of at least $0.50, such as 30 or 12.50." } });
     expect(checkEvent({ ...base, access: { kind: "ticketed", memberPrice: "$30", guestPrice: "$15, Zelle", online: true } }))
-      .toEqual({ ok: false, errors: { guestPrice: "For tickets sold online, write an amount, such as 30 or 12.50." } });
+      .toEqual({ ok: false, errors: { guestPrice: "For tickets sold online, write an amount of at least $0.50, such as 30 or 12.50." } });
     expect(checkEvent({ ...base, access: { kind: "ticketed", memberPrice: "$30", online: true, atDoor: true } }))
       .toEqual({ ok: false, errors: { online: "Choose one: tickets sold online, or paid at the door." } });
+    expect(checkEvent({ ...base, access: { kind: "ticketed", memberPrice: "0.49", guestPrice: "$45", online: true } }))
+      .toEqual({ ok: false, errors: { memberPrice: "For tickets sold online, write an amount of at least $0.50, such as 30 or 12.50." } });
     expect(accessOf({ kind: "ticketed", memberPrice: "$30", online: true })).toEqual({ kind: "ticketed", memberPrice: "$30", guestPrice: null, memberCents: 3000, online: true });
     expect(accessOf({ kind: "guests", memberPrice: "$30", online: true })).toEqual({ kind: "guests", memberPrice: null, guestPrice: null });
     // Stored and read back; the database refuses online beside the door, online with no amount, and cents off a ticketed event.
