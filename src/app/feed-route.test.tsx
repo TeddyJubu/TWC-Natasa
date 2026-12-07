@@ -173,7 +173,7 @@ describe("/feed", () => {
 
   describe("the weekly question", () => {
     const question = {
-      week: "2026-12-07", question: "Coffee or tea?", tab: "fun", choices: ["Coffee", "Tea"], mine: null,
+      week: "2026-12-07", question: "Coffee or tea?", tab: "fun", choices: ["Coffee", "Tea"], mine: null, revision: "r1",
       answers: [{ slug: "yuna-park-12", name: "Yuna Park", neighborhood: "Astoria", answer: "Tea", answeredAt: "2026-12-08T10:00:00.000Z", removable: false }],
     };
     const withQuestion = (q: unknown = question) => [...seed().filter(([k]) => k[0] !== "weekly"), [["weekly", "question"], q]] as [unknown[], unknown][];
@@ -190,12 +190,13 @@ describe("/feed", () => {
     });
     it("answers in one tap, and tapping her answer again takes it back", async () => {
       renderWithQueries(<Page />, withQuestion());
-      fake.results = [{ ...question, mine: "Coffee" }, null];
+      fake.results = [{ ...question, mine: "Coffee" }, { ...question, mine: null }];
       fireEvent.click(within(item()).getByRole("button", { name: "Coffee" }));
       await waitFor(() => expect(within(item()).getByRole("button", { name: "Coffee" }).getAttribute("aria-pressed")).toBe("true"));
-      expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Coffee" }]);
+      expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Coffee", revision: "r1" }]);
       fireEvent.click(within(item()).getByRole("button", { name: "Coffee" }));
-      await waitFor(() => expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: null }]));
+      await waitFor(() => expect(within(item()).getByRole("button", { name: "Coffee" }).getAttribute("aria-pressed")).toBe("false"));
+      expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: null, revision: "r1" }]);
     });
     it("takes a short line when the question has no choices", async () => {
       renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
@@ -203,7 +204,12 @@ describe("/feed", () => {
       fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Matcha, always" } });
       fireEvent.click(within(item()).getByRole("button", { name: "Answer" }));
       expect(await within(item()).findByText("“Matcha, always”")).toBeTruthy();
-      expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Matcha, always" }]);
+      expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Matcha, always", revision: "r1" }]);
+    });
+    it("says so, with Try again, when the question can't be read", async () => {
+      fake.results = [new Error("down"), new Error("down")]; // the read and its one retry
+      renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "weekly"));
+      expect(await screen.findByText("We couldn’t load this week’s question.")).toBeTruthy();
     });
     it("is not on the other filters, nor anywhere without a question", async () => {
       renderWithQueries(<Page />, withQuestion());

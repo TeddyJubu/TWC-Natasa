@@ -18,7 +18,7 @@ import {
   type AdminWeeks, type ProfileWeeklyAnswer, type WeeklyAnswerView, type WeeklyQuestion, type WeeklyTab,
 } from "./weekly";
 
-type QuestionRow = { week: string; question: string; tab: WeeklyTab; choices: string };
+type QuestionRow = { week: string; question: string; tab: WeeklyTab; choices: string; updated_at: string };
 type OwnerRow = { id: string; full_name: string; neighborhood: string | null; avatar_path: string | null; catalogue_number: number };
 
 const LISTED = "p.status = 'approved' and p.directory_visible = 1 and p.catalogue_number is not null";
@@ -34,7 +34,7 @@ const choicesOf = (json: string): string[] => {
   }
 };
 const questionOf = (db: DB, week: string) =>
-  db.prepare("select week, question, tab, choices from weekly_questions where week = ?").get(week) as QuestionRow | undefined;
+  db.prepare("select week, question, tab, choices, updated_at from weekly_questions where week = ?").get(week) as QuestionRow | undefined;
 const answerCount = (db: DB, week: string) =>
   (db.prepare("select count(*) as n from weekly_answers where week = ?").get(week) as { n: number }).n;
 
@@ -93,12 +93,13 @@ export function weeklyQuestion({ db, actor }: Ctx): WeeklyQuestion | null {
       answeredAt: r.answered_at,
       removable: admin,
     }));
-  return { week: q.week, question: q.question, tab: q.tab, choices: choicesOf(q.choices), mine: mine?.answer ?? null, answers };
+  return { week: q.week, question: q.question, tab: q.tab, choices: choicesOf(q.choices), mine: mine?.answer ?? null, answers, revision: q.updated_at };
 }
 
 /**
  * Her answer to this week's question: one of its choices when it has them, otherwise a short line; null or "" takes
- * it back. Only this week's question takes answers. Returns the question as she now sees it.
+ * it back. Only this week's question takes answers, and only against the wording she was shown (`revision`; taking an
+ * answer back needs none). Returns the question as she now sees it.
  */
 export function answerWeekly(c: Ctx, input: unknown): WeeklyQuestion | null {
   const me = requireMember(c.db, c.actor);
@@ -108,6 +109,7 @@ export function answerWeekly(c: Ctx, input: unknown): WeeklyQuestion | null {
   // A page left open over Sunday night answers last week's question: refused, so she sees the new one.
   if (!q || (week !== undefined && week !== q.week)) throw new AccessError("That question has closed. Here’s this week’s.", 409, "WEEK_CLOSED");
   const answer = input.answer === null ? "" : line(input.answer, "your answer", WEEKLY_LIMITS.answer);
+  if (answer && input.revision !== q.updated_at) throw new AccessError("The question has just been reworded. Here’s the new wording.", 409, "QUESTION_CHANGED");
   const choices = choicesOf(q.choices);
   if (answer && choices.length && !choices.includes(answer)) throw bad("answer");
   if (!answer) c.db.prepare("delete from weekly_answers where week = ? and user_id = ?").run(q.week, me.id);
@@ -202,7 +204,10 @@ export function setWeeklyQuestion({ db, actor }: Ctx, input: unknown): AdminWeek
   return adminWeeks({ db, actor });
 }
 
-/** Removes a week's question and every answer to it; refused without `confirm: true`. One audit_log row. */
+/**
+ * Removes a week's question and every answer to it; refused without `confirm: true`, and when `answers` (the count the
+ * admin confirmed) is given and more have come in since. One audit_log row.
+ */
 export function removeWeeklyQuestion({ db, actor }: Ctx, input: unknown): AdminWeeks {
   const me = requireAdmin(db, actor);
   if (!isObject(input) || typeof input.week !== "string") throw bad("week");
@@ -211,16 +216,20 @@ export function removeWeeklyQuestion({ db, actor }: Ctx, input: unknown): AdminW
   tx(db, () => {
     if (!questionOf(db, week)) throw new AccessError("That question has been removed already.", 404);
     const answers = answerCount(db, week);
+    if (typeof input.answers === "number" && answers > input.answers) {
+      throw new AccessError(`Members have answered since: ${answers} answers would go. Check and remove it again.`, 409, "ANSWERED");
+    }
     db.prepare("delete from weekly_questions where week = ?").run(week);
     logAudit(db, { actor: me.id, kind: "weekly.question.removed", subject: { type: "weekly_question", id: week }, detail: { answers } });
   });
   return adminWeeks({ db, actor });
 }
 
-/** Removes one member's answer to this week's question (an admin's moderation, as on the feed). One audit_log row. */
+/** Removes one member's answer to a week's question (an admin's moderation, as on the feed); refused without `confirm: true`. One audit_log row. */
 export function removeWeeklyAnswer(c: Ctx, input: unknown): WeeklyQuestion | null {
   const me = requireAdmin(c.db, c.actor);
   if (!isObject(input) || typeof input.week !== "string" || typeof input.slug !== "string") throw bad("answer");
+  if (input.confirm !== true) throw new AccessError("Confirm removing her answer.", 400);
   const n = catalogueFromSlug(input.slug);
   const owner = n === null ? undefined : c.db.prepare("select id from profiles where catalogue_number = ?").get(n) as { id: string } | undefined;
   const week = input.week;

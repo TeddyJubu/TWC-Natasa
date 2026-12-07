@@ -5,7 +5,7 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { askConfirm } from "@/app/layout/confirm";
-import { Letter } from "@/app/layout/app-ui";
+import { InlineError, Letter } from "@/app/layout/app-ui";
 import { cn } from "@/index";
 import { fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
@@ -15,9 +15,11 @@ import { tabLabel } from "@/features/lexicon/prompts";
 import { useAnswerWeekly, useRemoveWeeklyAnswer, weeklyQuestionQuery } from "./queries";
 import { WEEKLY_LIMITS, weekLabel, type WeeklyAnswerView, type WeeklyQuestion } from "./weekly";
 
-/** The feed's item: nothing until an admin has set this week's question. */
+/** The feed's item: nothing until an admin has set this week's question; a failed read says so, with Try again. */
 export function WeeklyFeedItem() {
-  const q = useQuery(weeklyQuestionQuery).data;
+  const query = useQuery(weeklyQuestionQuery);
+  if (query.isError) return <InlineError message="We couldn’t load this week’s question." onRetry={() => void query.refetch()} />;
+  const q = query.data;
   if (!q) return null;
   return (
     <article className="air-entry" aria-labelledby="weekly-q">
@@ -55,7 +57,7 @@ function Answer({ q, headingId, heading: H }: { q: WeeklyQuestion; headingId: st
   const [editing, setEditing] = React.useState(q.mine === null);
   const fieldId = React.useId();
   React.useEffect(() => { setDraft(q.mine ?? ""); setEditing(q.mine === null); }, [q.week, q.mine]);
-  const send = (value: string | null) => { answer.reset(); answer.mutate({ week: q.week, answer: value }); };
+  const send = (value: string | null) => { answer.reset(); answer.mutate({ week: q.week, answer: value, revision: q.revision }); };
   const tab = tabLabel(q.tab);
 
   return (
@@ -74,7 +76,7 @@ function Answer({ q, headingId, heading: H }: { q: WeeklyQuestion; headingId: st
           <input id={fieldId} className={cn(fieldClass, "min-w-0 flex-1")} value={draft} maxLength={WEEKLY_LIMITS.answer}
             onChange={(e) => setDraft(e.currentTarget.value)} placeholder="A short answer" autoComplete="off" />
           <button type="submit" disabled={answer.isPending || !draft.trim()} className={primaryButton}>{answer.isPending ? "Saving…" : "Answer"}</button>
-          {q.mine !== null && <button type="button" onClick={() => setEditing(false)} className={secondaryButton}>Cancel</button>}
+          {q.mine !== null && <button type="button" onClick={() => { setDraft(q.mine ?? ""); setEditing(false); }} className={secondaryButton}>Cancel</button>}
         </form>
       ) : (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -85,7 +87,7 @@ function Answer({ q, headingId, heading: H }: { q: WeeklyQuestion; headingId: st
       )}
       <p role="status" className="text-[13px]/[1.5] text-app-muted">
         {q.mine !== null && "Answered. "}
-        Shown on your profile and in the feed to whoever may see your {tab} tab
+        Shown on your profile and in the feed to whoever may see the “{tab}” tab of your lexicon
         (<Link to="/account" hash="lexicon" className={linkClass}>change who</Link>).
       </p>
       {answer.isError && <p role="alert" className="air-entry-err">{errorMessage(answer.error)}</p>}
@@ -95,7 +97,7 @@ function Answer({ q, headingId, heading: H }: { q: WeeklyQuestion; headingId: st
 
 /** Other members' answers she may see, newest first. */
 function Answers({ q }: { q: WeeklyQuestion }) {
-  if (!q.answers.length) return <p className="mt-3 text-[13px]/[1.5] text-app-muted">No one else has answered yet.</p>;
+  if (!q.answers.length) return <p className="mt-3 text-[13px]/[1.5] text-app-muted">No answers you can see yet.</p>;
   return (
     <ul aria-label="Members’ answers" className="mt-4 flex flex-col gap-3">
       {q.answers.map((a) => <AnswerRow key={a.slug} week={q.week} a={a} />)}

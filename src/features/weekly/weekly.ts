@@ -14,7 +14,11 @@ export const PROFILE_ANSWERS = 12;
 export type WeeklyAnswerView = { slug: string; name: string; neighborhood: string; image?: string; answer: string; answeredAt: string; removable: boolean };
 
 /** This week's question as she sees it: her own answer (`mine`) and the answers of listed members she may see. */
-export type WeeklyQuestion = { week: string; question: string; tab: WeeklyTab; choices: string[]; mine: string | null; answers: WeeklyAnswerView[] };
+export type WeeklyQuestion = {
+  week: string; question: string; tab: WeeklyTab; choices: string[]; mine: string | null; answers: WeeklyAnswerView[];
+  /** The wording's revision: an answer carries it back, so one sent against reworded text is refused. */
+  revision: string;
+};
 
 /** A week on the admin's list. `answers`: how many members answered; `editable`: no answer yet and not past. */
 export type AdminWeek = { week: string; question: string; tab: WeeklyTab; choices: string[]; answers: number; current: boolean; editable: boolean };

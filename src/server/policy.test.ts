@@ -41,7 +41,6 @@ import { lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMe
 import {
   adminWeeks, answerWeekly, profileWeekly, removeWeeklyAnswer, removeWeeklyQuestion, setWeeklyQuestion, weeklyQuestion,
 } from "@/features/weekly/weekly.server";
-import { mondayOf } from "@/features/weekly/weekly";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [A, B, C, D, E, F, G] = ["a", "b", "c", "d", "e", "f", "10"].map(id);
@@ -829,18 +828,21 @@ describe("lexicon", () => {
 // and a signed-out caller do neither, and read no profile's answers.
 describe("weekly question", () => {
   const [M, P] = [id("1e1"), id("1e2")];
-  const week = mondayOf();
+  // A fixed Wednesday, so every call here is in the same week however near Monday midnight the suite runs.
+  beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-09T15:00:00Z")); });
+  afterAll(() => vi.useRealTimers());
+  const week = "2026-12-07";
   it("only an admin sets, lists or removes a question or an answer", () => {
     for (const who of [anon(), as(M), as(P)]) {
       throwsAccess(() => setWeeklyQuestion(who, { week, question: "Best bagel?" }));
       throwsAccess(() => adminWeeks(who));
       throwsAccess(() => removeWeeklyQuestion(who, { week, confirm: true }));
-      throwsAccess(() => removeWeeklyAnswer(who, { week, slug: `m-${cat(M)}` }));
+      throwsAccess(() => removeWeeklyAnswer(who, { week, slug: `m-${cat(M)}`, confirm: true }));
     }
     setWeeklyQuestion(as(A), { week, question: "Best bagel?" });
   });
   it("an approved member answers and reads; a pending account and anon neither", () => {
-    expect(answerWeekly(as(M), { answer: "Sesame" })!.mine).toBe("Sesame");
+    expect(answerWeekly(as(M), { answer: "Sesame", revision: weeklyQuestion(as(M))!.revision })!.mine).toBe("Sesame");
     for (const who of [anon(), as(P)]) {
       throwsAccess(() => weeklyQuestion(who));
       throwsAccess(() => answerWeekly(who, { answer: "x" }));

@@ -28,12 +28,12 @@ export const adminWeeksQuery = queryOptions({
 export function useAnswerWeekly() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { week: string; answer: string | null }) => answerWeeklyFn({ data: input }),
+    mutationFn: (input: { week: string; answer: string | null; revision?: string }) => answerWeeklyFn({ data: input }),
     onSuccess: (q) => {
       qc.setQueryData(weeklyQuestionQuery.queryKey, q);
-      return qc.invalidateQueries({ queryKey: ["weekly", "profile"] });
+      return Promise.all([qc.invalidateQueries({ queryKey: ["weekly", "profile"] }), qc.invalidateQueries({ queryKey: ["weekly", "admin"] })]);
     },
-    // A closed week (409): the page shows this week's question instead.
+    // A closed week or reworded question (409): the page shows the question as it now stands.
     onError: () => qc.invalidateQueries({ queryKey: weeklyQuestionQuery.queryKey }),
   });
 }
@@ -41,11 +41,13 @@ export function useAnswerWeekly() {
 export function useRemoveWeeklyAnswer() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { week: string; slug: string }) => removeWeeklyAnswerFn({ data: input }),
+    mutationFn: (input: { week: string; slug: string }) => removeWeeklyAnswerFn({ data: { ...input, confirm: true } }),
     onSuccess: (q) => {
       qc.setQueryData(weeklyQuestionQuery.queryKey, q);
       return Promise.all([qc.invalidateQueries({ queryKey: ["weekly", "profile"] }), qc.invalidateQueries({ queryKey: ["weekly", "admin"] })]);
     },
+    // Removed already (by another admin): show the list as it now stands.
+    onError: () => qc.invalidateQueries({ queryKey: weeklyQuestionQuery.queryKey }),
   });
 }
 
@@ -57,9 +59,11 @@ function useAdminWeeksChange<I>(fn: (input: I) => Promise<AdminWeeks>) {
       qc.setQueryData(adminWeeksQuery.queryKey, weeks);
       return qc.invalidateQueries({ queryKey: ["weekly"] });
     },
+    // Refused because members answered meanwhile: the list shows the new counts.
+    onError: () => qc.invalidateQueries({ queryKey: adminWeeksQuery.queryKey }),
   });
 }
 
 export const useSetWeeklyQuestion = () => useAdminWeeksChange((input: SetWeeklyInput) => setWeeklyQuestionFn({ data: input }));
 export const useRemoveWeeklyQuestion = () =>
-  useAdminWeeksChange((week: string) => removeWeeklyQuestionFn({ data: { week, confirm: true } }));
+  useAdminWeeksChange((input: { week: string; answers: number }) => removeWeeklyQuestionFn({ data: { ...input, confirm: true } }));

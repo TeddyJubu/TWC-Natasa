@@ -8,7 +8,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { saveLexicon } from "@/features/lexicon/lexicon.server";
 import {
-  adminWeeks, answerWeekly, profileWeekly, removeWeeklyAnswer, removeWeeklyQuestion, setWeeklyQuestion, weeklyQuestion,
+  adminWeeks, answerWeekly as answerAt, profileWeekly, removeWeeklyAnswer, removeWeeklyQuestion, setWeeklyQuestion, weeklyQuestion,
 } from "./weekly.server";
 import { addWeeks, isMonday, mondayOf, weekLabel } from "./weekly";
 
@@ -26,6 +26,10 @@ function member(who: string, name: string, hood: string, listed = true) {
   run("update profiles set status = 'approved', directory_visible = ?, full_name = ?, neighborhood = ? where id = ?", listed ? 1 : 0, name, hood, who);
 }
 const slug = (who: string) => `x-${(db.prepare("select catalogue_number as n from profiles where id = ?").get(who) as { n: number }).n}`;
+/** This week's question's revision, which the page sends back with an answer. */
+const rev = () => (db.prepare("select updated_at as r from weekly_questions where week = ?").get(mondayOf()) as { r: string } | undefined)?.r;
+/** An answer as the page sends it: against the wording now shown, unless the test says otherwise. */
+const answerWeekly = (c: Ctx, input: Record<string, unknown>) => answerAt(c, { revision: rev(), ...input });
 const seen = (who: string) => weeklyQuestion(as(who))!.answers.map((a) => a.name);
 /** Runs fn with the clock at `iso`. */
 function at<T>(iso: string, fn: () => T): T {
@@ -63,6 +67,8 @@ describe("weeks", () => {
     expect([WEEK, "2026-12-08", "2026-02-30", "2026-12-7", "x"].map(isMonday)).toEqual([true, false, false, false, false]);
     expect(() => run("insert into weekly_questions (week, question) values ('2026-12-08', 'Q?')")).toThrow(/CHECK/);
     expect(() => run("insert into weekly_questions (week, question) values (?, ?)", WEEK, "two\nlines")).toThrow(/CHECK/);
+    expect(() => run("insert into weekly_questions (week, question) values ('2026-02-30', 'Q?')")).toThrow(/CHECK/); // SQLite reads it as 2 March, a Monday
+    expect(() => run("insert into weekly_questions (week, question) values (null, 'Q?')")).toThrow(/NOT NULL/);
   });
 });
 
@@ -97,6 +103,8 @@ describe("setting the question", () => {
     setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Q?" });
     answerWeekly(as(ANA), { answer: "A" });
     expect(() => removeWeeklyQuestion(as(ADMIN), { week: WEEK })).toThrow(/Confirm/);
+    // The admin confirmed none; one came in since.
+    expect(() => removeWeeklyQuestion(as(ADMIN), { week: WEEK, confirm: true, answers: 0 })).toThrow(/answered since/);
     expect(() => removeWeeklyQuestion(as(ANA), { week: WEEK, confirm: true })).toThrow();
     removeWeeklyQuestion(as(ADMIN), { week: WEEK, confirm: true });
     expect(count("select count(*) as n from weekly_answers")).toBe(0);
@@ -119,6 +127,16 @@ describe("answering", () => {
     expect(answerWeekly(as(ANA), { answer: "  Everything,   toasted " })!.mine).toBe("Everything, toasted");
     expect(() => answerWeekly(as(ANA), { answer: "x".repeat(161) })).toThrow(/160/);
     expect(() => answerWeekly(as(ANA), { answer: "a\u0007b" })).toThrow(/Invalid/);
+  });
+  it("is refused against wording that has since changed, so no answer sits under words she never saw", () => {
+    setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best bagel?" });
+    const shown = rev();
+    setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best pizza?" }); // an admin's rewording since
+    run("update weekly_questions set updated_at = '2026-12-09T15:00:01.000Z' where week = ?", WEEK); // a later moment, whatever the clock's grain
+    expect(() => answerAt(as(ANA), { answer: "Joe's", revision: shown })).toThrow(/reworded/);
+    expect(() => answerAt(as(ANA), { answer: "Joe's" })).toThrow(/reworded/);
+    expect(count("select count(*) as n from weekly_answers")).toBe(0);
+    expect(answerWeekly(as(ANA), { answer: "Joe's" })!.mine).toBe("Joe's");
   });
   it("members and admins only, and only this week's question", () => {
     expect(() => answerWeekly(as(ANA), { answer: "A" })).toThrow(/closed/); // none set
@@ -177,10 +195,22 @@ describe("who reads an answer", () => {
     expect(profileWeekly(as(BEA), slug(DORA))).toEqual([]); // not listed
     expect(profileWeekly(as(DORA), slug(DORA)).map((a) => a.answer)).toEqual(["Dora's"]); // her own page
   });
-  it("an admin removes one answer, logged; a member can't", () => {
-    expect(() => removeWeeklyAnswer(as(BEA), { week: WEEK, slug: slug(ANA) })).toThrow();
-    expect(removeWeeklyAnswer(as(ADMIN), { week: WEEK, slug: slug(ANA) })!.answers.map((a) => a.name)).not.toContain("Ana");
-    expect(() => removeWeeklyAnswer(as(ADMIN), { week: WEEK, slug: slug(ANA) })).toThrow(/removed already/);
+  it("her profile shows her newest twelve answers, never a week still to come", () => {
+    for (let i = 1; i <= 13; i++) {
+      const week = addWeeks(WEEK, -i);
+      run("insert into weekly_questions (week, question) values (?, ?)", week, `Q${i}?`);
+      run("insert into weekly_answers (week, user_id, answer) values (?, ?, ?)", week, BEA, `A${i}`);
+    }
+    run("insert into weekly_questions (week, question) values (?, 'Ahead?')", NEXT);
+    run("insert into weekly_answers (week, user_id, answer) values (?, ?, 'Too soon')", NEXT, BEA);
+    const list = profileWeekly(as(ANA), slug(BEA));
+    expect(list.map((a) => a.answer)).toEqual(["Bea's", ...Array.from({ length: 11 }, (_, i) => `A${i + 1}`)]);
+  });
+  it("an admin removes one answer, confirmed and logged; a member can't", () => {
+    expect(() => removeWeeklyAnswer(as(BEA), { week: WEEK, slug: slug(ANA), confirm: true })).toThrow();
+    expect(() => removeWeeklyAnswer(as(ADMIN), { week: WEEK, slug: slug(ANA) })).toThrow(/Confirm/);
+    expect(removeWeeklyAnswer(as(ADMIN), { week: WEEK, slug: slug(ANA), confirm: true })!.answers.map((a) => a.name)).not.toContain("Ana");
+    expect(() => removeWeeklyAnswer(as(ADMIN), { week: WEEK, slug: slug(ANA), confirm: true })).toThrow(/removed already/);
     expect(count("select count(*) as n from audit_log where kind = 'weekly.answer.removed' and subject_id = ?", ANA)).toBe(1);
   });
   it("her answers go with her account", () => {

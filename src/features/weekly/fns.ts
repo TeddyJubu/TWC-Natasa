@@ -15,7 +15,7 @@ export const weeklyQuestionFn = createServerFn().handler(async () => {
 });
 
 export const answerWeeklyFn = createServerFn({ method: "POST" })
-  .validator(pass<{ week: string; answer: string | null }>)
+  .validator(pass<{ week: string; answer: string | null; revision?: string }>)
   .handler(async ({ data }) => {
     const [{ serve }, w] = await Promise.all([import("@/server/context.server"), import("./weekly.server")]);
     return serve((c) => w.answerWeekly(c, data));
@@ -42,14 +42,14 @@ export const setWeeklyQuestionFn = createServerFn({ method: "POST" })
   });
 
 export const removeWeeklyQuestionFn = createServerFn({ method: "POST" })
-  .validator(pass<{ week: string; confirm: boolean }>)
+  .validator(pass<{ week: string; confirm: boolean; answers?: number }>)
   .handler(async ({ data }) => {
     const [{ serve }, w] = await Promise.all([import("@/server/context.server"), import("./weekly.server")]);
     return serve((c) => w.removeWeeklyQuestion(c, data));
   });
 
 export const removeWeeklyAnswerFn = createServerFn({ method: "POST" })
-  .validator(pass<{ week: string; slug: string }>)
+  .validator(pass<{ week: string; slug: string; confirm: boolean }>)
   .handler(async ({ data }) => {
     const [{ serve }, w] = await Promise.all([import("@/server/context.server"), import("./weekly.server")]);
     return serve((c) => w.removeWeeklyAnswer(c, data));

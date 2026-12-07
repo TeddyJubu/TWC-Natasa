@@ -6,7 +6,8 @@
 
 create table weekly_questions (
   -- The week's Monday, YYYY-MM-DD.
-  week text primary key check (week glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' and strftime('%w', week) = '1'),
+  week text not null primary key
+    check (week glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' and date(week) = week and strftime('%w', week) = '1'),
   question text not null check (length(trim(question)) between 1 and 160 and instr(question, char(10)) = 0),
   -- The profile tab whose visibility her answer follows (never "This month", which holds her RSVPs).
   tab text not null default 'fun' check (tab in ('story', 'business', 'looking', 'favorites', 'fun')),
@@ -14,6 +15,7 @@ create table weekly_questions (
   choices text not null default '[]'
     check (json_valid(choices) and json_type(choices) = 'array' and json_array_length(choices) <= 4),
   set_by text references "user"(id) on delete set null,
+  -- Also the question's revision: an answer sent against older wording is refused.
   updated_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
