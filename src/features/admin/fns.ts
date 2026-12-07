@@ -51,6 +51,14 @@ export const setMemberStatusFn = createServerFn({ method: "POST" })
     return serve((c) => m.setMemberStatus(c, data));
   });
 
+/** Remove an application for good (audit A-28, task M-9c); the page confirms and sends `confirm: true`. */
+export const removeApplicationFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; confirm: true }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./remove-application.server")]);
+    return serve((c) => m.removeApplication(c, data));
+  });
+
 /** Remove a member for good (audit A-28, task M-9a); the page confirms and sends `confirm: true`. */
 export const removeMemberFn = createServerFn({ method: "POST" })
   .validator(pass<{ id: string; confirm: true }>)
