@@ -69,6 +69,8 @@ describe("Activity's sentences", () => {
     expect(outbox("outbox.failed", { attempts: 5, code: "lease-expired" }, null)).toBe("gave up sending a queued email or newsletter change (lease-expired)");
     expect(outbox("outbox.capped", { cap: 3 }, "email")).toBe("held back an email: its recipient reached the day’s limit of 3");
     expect(say("billing.job_failed", { kind: "sync", code: "stripe-500" }, null)).toBe("gave up on a billing job (sync, stripe-500)");
+    expect(say("billing.cancel_requested", { subscription: 1, at: 0 })).toBe("asked to end Rosa Diaz’s membership at the end of what she has paid for");
+    expect(say("billing.cancel_withdrawn", { subscription: 1 })).toBe("kept Rosa Diaz’s membership after asking to end it");
     expect(say("billing.start_queued", { reason: "approved" })).toBe("queued the start of Rosa Diaz’s subscription (approved)");
     expect(say("billing.start_failed", { code: "invalid-request" })).toBe("couldn’t start Rosa Diaz’s subscription (invalid-request)");
     expect(say("billing.cancel-now", { subscription: 3, reason: "conduct" })).toBe("cancelled Rosa Diaz’s subscription now for breaking the Code of Conduct, with no refund");

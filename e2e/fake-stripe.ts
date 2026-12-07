@@ -137,7 +137,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     const sub: Obj = {
       id: id("sub"), object: "subscription", customer: customer.id, status: "active", default_payment_method: card.id,
       current_period_start: seconds(start), current_period_end: seconds(periodEnd), trial_end: trialEnd === null ? null : seconds(trialEnd),
-      cancel_at: null, canceled_at: null, items: { data: [{ quantity: 1, price: { ...price } }] },
+      cancel_at: null, canceled_at: null, items: { data: [{ id: id("si"), quantity: 1, price: { ...price } }] },
       discount: coupon === undefined ? null : { coupon: objects.get(String(coupon)) }, latest_invoice: null, metadata: p.metadata ?? {},
     };
     objects.set(sub.id as string, sub);
@@ -195,6 +195,17 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       }
       if (method === "POST") {
         if ("cancel_at" in p) sub.cancel_at = p.cancel_at === "" ? null : Number(p.cancel_at);
+        const change = (p.items as Obj[] | undefined)?.[0];
+        if (change) {
+          const item = (sub.items as { data: Obj[] }).data.find((i) => i.id === change.id);
+          const price = objects.get(String(change.price));
+          if (!item) return missing("subscription item");
+          if (!price || price.object !== "price") return missing("price");
+          const was = Number((item.price as Obj).unit_amount);
+          item.price = { ...price };
+          // Prorated and invoiced now, outside a trial: the fake charges the whole difference.
+          if (sub.status === "active" && p.proration_behavior === "always_invoice") invoiceFor(sub, Math.max(0, Number(price.unit_amount) - was), true);
+        }
         emit("customer.subscription.updated", sub);
         return { status: 200, body: expand(sub, p.expand) };
       }
@@ -223,6 +234,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       if (!objects.has(String(p.customer))) return missing("customer");
       const session = { id: id("bps"), object: "billing_portal.session", customer: p.customer, return_url: p.return_url, url: "" };
       session.url = `${origin}/portal/${session.id}`;
+      objects.set(session.id, session);
       return { status: 200, body: session };
     }
     if (method === "GET" && path === "/v1/prices") {

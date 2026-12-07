@@ -143,7 +143,7 @@ export type StripeInvoice = {
 export type StripeSubscription = {
   id: string; customer: string; status: "trialing" | "active" | "past_due" | "paused" | "incomplete" | "incomplete_expired" | "canceled" | "unpaid";
   current_period_start: number; current_period_end: number; trial_end: number | null; cancel_at: number | null; canceled_at: number | null;
-  items: { data: { quantity?: number; price: { id: string; lookup_key: string | null; metadata?: Record<string, string>; unit_amount?: number | null; currency?: string } }[] };
+  items: { data: { id?: string; quantity?: number; price: { id: string; lookup_key: string | null; metadata?: Record<string, string>; unit_amount?: number | null; currency?: string } }[] };
   latest_invoice: string | StripeInvoice | null; metadata: Record<string, string>;
 };
 export type StripeList<T> = { data: T[]; has_more: boolean };
@@ -189,6 +189,15 @@ export const listSubscriptions = (customer: string, o?: Options) =>
 /** Ends the subscription at `at` (milliseconds), or keeps it going with null. */
 export const setCancelAt = (id: string, at: number | null, key: string, o?: Options) =>
   stripeRequest<StripeSubscription>("POST", `/v1/subscriptions/${encodeURIComponent(id)}`, { cancel_at: at === null ? null : toStripeTime(at) }, key, o);
+
+/**
+ * Moves the subscription's one item to another price (an upgrade), prorated and invoiced now; a trial keeps its
+ * `trial_end`, so nothing is charged before it ends.
+ */
+export const changePrice = (id: string, input: { item: string; priceId: string }, key: string, o?: Options) =>
+  stripeRequest<StripeSubscription>("POST", `/v1/subscriptions/${encodeURIComponent(id)}`, {
+    items: [{ id: input.item, price: input.priceId }], proration_behavior: "always_invoice",
+  }, key, o);
 
 /** Ends the subscription now, with no proration credit. */
 export const cancelSubscription = (id: string, key: string, o?: Options) =>

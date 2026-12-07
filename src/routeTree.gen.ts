@@ -75,6 +75,7 @@ import { Route as MembersSlugRouteImport } from './routes/members_.$slug'
 import { Route as NeighborhoodsSlugRouteImport } from './routes/neighborhoods_.$slug'
 import { Route as StatusMailRouteImport } from './routes/status.mail'
 import { Route as AuthenticatedAdminAdminRouteImport } from './routes/_authenticated/_admin/admin'
+import { Route as AuthenticatedAccountBillingRouteImport } from './routes/_authenticated/account_.billing'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiBillingSetupRouteImport } from './routes/api/billing.setup'
 import { Route as ApiBillingSetupStatusRouteImport } from './routes/api/billing.setup-status'
@@ -423,6 +424,12 @@ const AuthenticatedAdminAdminRoute = AuthenticatedAdminAdminRouteImport.update({
   path: '/admin',
   getParentRoute: () => AuthenticatedAdminRouteRoute,
 } as any)
+const AuthenticatedAccountBillingRoute =
+  AuthenticatedAccountBillingRouteImport.update({
+    id: '/account_/billing',
+    path: '/account/billing',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -586,6 +593,7 @@ export interface FileRoutesByFullPath {
   '/neighborhoods/$slug': typeof NeighborhoodsSlugRoute
   '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
+  '/account/billing': typeof AuthenticatedAccountBillingRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/billing/setup': typeof ApiBillingSetupRoute
   '/api/billing/setup-status': typeof ApiBillingSetupStatusRoute
@@ -670,6 +678,7 @@ export interface FileRoutesByTo {
   '/neighborhoods/$slug': typeof NeighborhoodsSlugRoute
   '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
+  '/account/billing': typeof AuthenticatedAccountBillingRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/billing/setup': typeof ApiBillingSetupRoute
   '/api/billing/setup-status': typeof ApiBillingSetupStatusRoute
@@ -757,6 +766,7 @@ export interface FileRoutesById {
   '/neighborhoods_/$slug': typeof NeighborhoodsSlugRoute
   '/status/mail': typeof StatusMailRoute
   '/_authenticated/_admin/admin': typeof AuthenticatedAdminAdminRoute
+  '/_authenticated/account_/billing': typeof AuthenticatedAccountBillingRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/billing/setup': typeof ApiBillingSetupRoute
   '/api/billing/setup-status': typeof ApiBillingSetupStatusRoute
@@ -843,6 +853,7 @@ export interface FileRouteTypes {
     | '/neighborhoods/$slug'
     | '/status/mail'
     | '/admin'
+    | '/account/billing'
     | '/api/auth/$'
     | '/api/billing/setup'
     | '/api/billing/setup-status'
@@ -927,6 +938,7 @@ export interface FileRouteTypes {
     | '/neighborhoods/$slug'
     | '/status/mail'
     | '/admin'
+    | '/account/billing'
     | '/api/auth/$'
     | '/api/billing/setup'
     | '/api/billing/setup-status'
@@ -1013,6 +1025,7 @@ export interface FileRouteTypes {
     | '/neighborhoods_/$slug'
     | '/status/mail'
     | '/_authenticated/_admin/admin'
+    | '/_authenticated/account_/billing'
     | '/api/auth/$'
     | '/api/billing/setup'
     | '/api/billing/setup-status'
@@ -1572,6 +1585,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminAdminRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
     }
+    '/_authenticated/account_/billing': {
+      id: '/_authenticated/account_/billing'
+      path: '/account/billing'
+      fullPath: '/account/billing'
+      preLoaderRoute: typeof AuthenticatedAccountBillingRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -1736,6 +1756,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedDirectoryRoute: typeof AuthenticatedDirectoryRoute
   AuthenticatedFeedRoute: typeof AuthenticatedFeedRoute
   AuthenticatedMyArticlesRoute: typeof AuthenticatedMyArticlesRoute
+  AuthenticatedAccountBillingRoute: typeof AuthenticatedAccountBillingRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -1745,6 +1766,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDirectoryRoute: AuthenticatedDirectoryRoute,
   AuthenticatedFeedRoute: AuthenticatedFeedRoute,
   AuthenticatedMyArticlesRoute: AuthenticatedMyArticlesRoute,
+  AuthenticatedAccountBillingRoute: AuthenticatedAccountBillingRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =

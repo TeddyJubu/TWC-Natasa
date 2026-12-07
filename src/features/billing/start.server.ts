@@ -27,7 +27,7 @@ const LIVE_SQL = `(${LIVE.map((s) => `'${s}'`).join(", ")})`;
  * The plan of the application a decision on her is about: her newest approved one, else her newest open one; undefined
  * for none or a free plan.
  */
-function appliedPlan(db: DB, userId: string) {
+export function appliedPlan(db: DB, userId: string) {
   const app = db.prepare(`select answers from applications where user_id = ? and closed_as is null
     order by status = 'approved' desc, created_at desc, id desc limit 1`).get(userId) as { answers: string } | undefined;
   const plan = app ? (JSON.parse(app.answers) as { plan?: unknown }).plan : undefined;
@@ -56,6 +56,9 @@ function usableSetup(db: DB, userId: string): Setup | undefined {
       and s.saved_at > coalesce((select max(j.created_at) from billing_jobs j where j.user_id = ? and (j.kind = 'refund' or (j.kind = 'cancel_now' and json_extract(j.payload, '$.conduct') is true))), -1)
     order by s.saved_at desc, s.id desc limit 1`).get(userId, userId, plan, userId, userId) as Setup | undefined;
 }
+
+/** Whether she has a card her start would charge (the billing page's "card saved"). */
+export const hasUsableCard = (db: DB, userId: string) => !!usableSetup(db, userId);
 
 const hasLive = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${LIVE_SQL}`).get(userId);
 const approved = (db: DB, userId: string) => !!db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(userId);
