@@ -214,6 +214,14 @@ describe("/members/:slug page", () => {
     expect(await screen.findByText("Tile and light")).toBeTruthy();
   });
 
+  it("leaves Articles and socials out when the server says this reader may not see that tab", async () => {
+    side.market = { name: "Simone", own: false, admin: false, items: [] };
+    fake.results = [[]];
+    show(page({ articles: undefined }));
+    await screen.findByRole("tab", { name: "My market" });
+    expect(screen.queryByRole("tab", { name: "Articles and socials" })).toBeNull();
+  });
+
   it("puts her computed badges on the cover and her neighbors' on their cards, at most 3", async () => {
     const neighbor = { ...lexMember, key: "catalogue-41", catalogueNumber: 41, slug: "lena-cho-41", name: "Lena Cho" };
     side.badges = { [lexProfile.card.key]: ["founding", "connector", "storyteller", "star_of_the_month"], "catalogue-41": [] };

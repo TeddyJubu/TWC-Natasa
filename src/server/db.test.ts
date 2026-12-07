@@ -21,7 +21,7 @@ describe("database", () => {
 
   it("migrates a fresh database to the newest user_version, with foreign keys on", () => {
     const db = openDb(":memory:");
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(54);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(55);
     expect(one<{ foreign_keys: number }>(db, "pragma foreign_keys").foreign_keys).toBe(1);
     expect(one<{ busy_timeout?: number; timeout?: number }>(db, "pragma busy_timeout")).toEqual({ timeout: 5000 });
   });
@@ -43,7 +43,7 @@ describe("database", () => {
     for (const name of readdirSync(MIGRATIONS_DIR)) copyFileSync(join(MIGRATIONS_DIR, name), join(dir, name));
     writeFileSync(join(dir, "0055_bad.sql"), "create table half (id integer); select * from missing_table;");
     expect(() => migrate(db, dir)).toThrow(/0055_bad\.sql/);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(54);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(55);
     expect(one(db, "select name from sqlite_master where name = 'half'")).toBeUndefined();
     expect(() => migrate(db, dir)).toThrow(/0055/);
   });
@@ -88,12 +88,16 @@ describe("database", () => {
     migrate(db, upTo41);
     db.exec(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('u1', 'Ana', 'ana@x.test', 1, '2026-01-01', '2026-01-01')`);
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(54);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(55);
     expect({ ...one<Record<string, unknown>>(db, "select tier, founding, ambassador, currently, card_prompts from profiles where id = 'u1'") })
       .toEqual({ tier: "member", founding: 0, ambassador: 0, currently: "", card_prompts: "[]" });
     expect(() => db.exec("update profiles set tier = 'gold' where id = 'u1'")).toThrow(/CHECK/);
     expect(() => db.exec(`update profiles set card_prompts = '["a","b","c","d"]' where id = 'u1'`)).toThrow(/CHECK/);
     expect(() => db.exec("insert into lexicon_tabs (user_id, tab, visibility) values ('u1', 'story', 'public')")).toThrow(/CHECK/);
+    // 0055: Articles and socials has a visibility of its own; an unknown tab is still refused.
+    db.exec("insert into lexicon_tabs (user_id, tab, visibility) values ('u1', 'articles', 'hidden')");
+    expect(() => db.exec("insert into lexicon_tabs (user_id, tab, visibility) values ('u1', 'market', 'hidden')")).toThrow(/CHECK/);
+    db.exec("delete from lexicon_tabs where user_id = 'u1'");
     db.exec(`insert into lexicon_answers (user_id, prompt, value) values ('u1', 'book', '{"kind":"title","title":"X"}')`);
     db.exec("insert into lexicon_keys (user_id, prompt, key, shown) values ('u1', 'book', 'title:x', 'X')");
     db.exec(`delete from "user" where id = 'u1'`);
@@ -136,7 +140,7 @@ describe("database", () => {
     insert.run(13, "newsletter", "fe@x.test", "newsletter", "{}", "failed", 6, null, "send-failed", null);
     const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(54);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(55);
     expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before);
     expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
       .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);

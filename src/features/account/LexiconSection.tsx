@@ -30,6 +30,7 @@ const EMPTY_TAB: Record<Exclude<TabId, "month">, string> = {
   looking: "Your Looking for page is empty. Say what you’re looking for and light up a point of your star.",
   favorites: "Your Favorites page is empty. Add 3 and light up a point of your star.",
   fun: "Nothing here yet. These are just for fun, whenever you like.",
+  articles: "Add your Instagram or LinkedIn. The articles you publish show on this tab too.",
 };
 const STAR_LABELS: Record<StarPoint, string> = {
   cover: "Cover: headshot, profession, neighborhood", story: "My story: 3 answers", business: "My business: what you do, and a project or promotion",

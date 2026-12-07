@@ -73,7 +73,7 @@ export const lexUptown: LexiconCard = {
 export const lexProfile: LexiconProfile = {
   card: lexBusiness, own: false, memberSince: "2026-03-14T00:00:00Z",
   bio: "Simone designs homes and neighborhood spaces with an eye for daylight, reuse and materials that last.",
-  website: "https://example.com", star: fullStar,
+  website: "https://example.com", star: fullStar, articles: true,
   tabs: [
     { id: "story", label: "My story", answers: [
       place("live_now", "Astoria"), place("grew_up", "Novi Sad", "Serbia"),
@@ -105,7 +105,7 @@ export const lexProfile: LexiconProfile = {
 
 /** Her own page, half filled: §9's own-page empty states. */
 export const lexOwnProfile: LexiconProfile = {
-  card: { ...lexNoPhoto, back: { answers: [] } }, own: true, memberSince: "2026-10-02T00:00:00Z",
+  card: { ...lexNoPhoto, back: { answers: [] } }, own: true, memberSince: "2026-10-02T00:00:00Z", articles: true,
   star: { points: { cover: true, story: false, business: true, favorites: false, looking: false }, lit: 2, full: false },
   tabs: [
     { id: "story", label: "My story", answers: [] },
