@@ -21,9 +21,9 @@ export type Profile = {
   bio: string; looking_for: string; website: string; avatar_path: string | null; business_logo_url: string | null;
   directory_visible: boolean; public_profile: boolean; status: MembershipStatus; catalogue_number: number | null;
   member_since: string | null; card_color: CardColor; created_at: string; updated_at: string;
-  /** Admin-set (0043, ruling 6): never hers to change. */
+  /** Admin-set (0042, ruling 6): never hers to change. */
   tier: Tier; founding: boolean; ambassador: boolean;
-  /** Her "Currently" line (0043), saved through the Lexicon. */
+  /** Her "Currently" line (0042), saved through the Lexicon. */
   currently: string;
 };
 
@@ -44,7 +44,7 @@ const card = (row: ProfileRow, withLogo = false): MemberProfile =>
 
 const LISTED = "status = 'approved' and directory_visible = 1";
 
-/** Her Looking for line only where her Lexicon's Looking for tab lets this reader see it (0043). */
+/** Her Looking for line only where her Lexicon's Looking for tab lets this reader see it (0042). */
 function withLookingFor(c: Ctx, rows: ProfileRow[]): ProfileRow[] {
   const readable = lookingForReadable(c, rows);
   return rows.map((r) => (readable.has(r.id) ? r : { ...r, looking_for: "" }));
