@@ -13,8 +13,17 @@ const endLabel = (d: string) =>
   new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
 
 export function MarketTab({ slug, className, heading: H = "h2" }: { slug: string; className?: string; heading?: "h2" | "h3" }) {
-  const tab = useQuery(marketTabQuery(slug)).data;
+  const query = useQuery(marketTabQuery(slug));
   const headingId = React.useId();
+  const tab = query.data;
+  if (query.isError && tab === undefined) {
+    return (
+      <p role="alert" className={cn("text-[15px]", className)}>
+        We couldn’t load this market.{" "}
+        <button type="button" className="twc-link text-sb-blue-ink" onClick={() => void query.refetch()}>Try again</button>
+      </p>
+    );
+  }
   if (!tab) return null;
   return (
     <section aria-labelledby={headingId} className={cn("flex flex-col gap-4", className)}>
@@ -51,14 +60,23 @@ function Item({ item, admin }: { item: MarketItemView; admin: boolean }) {
 function TakeDown({ item }: { item: MarketItemView }) {
   const remove = useRemoveMarketItem();
   const [asking, setAsking] = React.useState(false);
+  // Each step replaces the button that opened it, so focus moves with it: to Keep it on asking, back to Take down after.
+  const moved = React.useRef(false);
+  const keep = React.useRef<HTMLButtonElement>(null);
+  const open = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (!moved.current) return;
+    (asking ? keep : open).current?.focus();
+  }, [asking]);
+  const step = (next: boolean) => { moved.current = true; setAsking(next); };
   const button = "twc-btn twc-btn--outline twc-btn--sm";
-  if (!asking) return <div><button type="button" className={button} onClick={() => setAsking(true)}>Take down</button></div>;
+  if (!asking) return <div><button ref={open} type="button" className={button} onClick={() => step(true)}>Take down</button></div>;
   return (
     <div role="group" aria-label={`Take down “${item.title}”`} className="flex flex-col gap-2 border-t border-sb-ink pt-3">
       <p className="text-sm">Take this listing down for good? The admins’ log records that you did.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="twc-btn twc-btn--sm" disabled={remove.isPending} onClick={() => remove.mutate(item.id)}>Take it down</button>
-        <button type="button" className={button} disabled={remove.isPending} onClick={() => { remove.reset(); setAsking(false); }}>Keep it</button>
+        <button ref={keep} type="button" className={button} disabled={remove.isPending} onClick={() => { remove.reset(); step(false); }}>Keep it</button>
       </div>
       {remove.isError && <p role="alert" className="text-sm text-danger">We couldn’t take it down. Try again.</p>}
     </div>

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
+import { AccessError } from "@/server/guard";
 import type { Ctx } from "@/server/context.server";
 import { MARKET_ITEMS } from "@/features/membership/plans";
 import { deleteMarketItem, marketTab, ownMarket, removeMarketItem, saveMarketItem, setMarketVisibility } from "./market.server";
@@ -76,6 +77,11 @@ describe("who reads a member's market", () => {
     expect(titles(BEA, ANA)).toEqual(["15% off a first session"]);
     expect(tab(ANA, ANA)!.items.map((i) => [i.title, i.expired ?? false])).toEqual([["15% off a first session", false], ["Free consult", true]]);
   });
+  it("is no tab at all to others when her only listing is an offer that has ended, and still hers", () => {
+    add(BEA, { kind: "offer", title: "Free consult", endsOn: "2026-12-08" });
+    expect([tab(ANA, BEA), tab(ADMIN, BEA)]).toEqual([null, null]);
+    expect(tab(BEA, BEA)!.items).toEqual([expect.objectContaining({ title: "Free consult", expired: true })]);
+  });
   it("flags admin tools only for an admin reading someone else's", () => {
     add(ANA, {});
     expect([tab(ADMIN, ANA)!.admin, tab(BEA, ANA)!.admin, tab(ANA, ANA)!.admin]).toEqual([true, false, false]);
@@ -104,9 +110,13 @@ describe("what a tier allows", () => {
 describe("a listing", () => {
   it("is refused to a signed-out or pending caller", () => {
     for (const who of [null, PEN]) {
-      expect(() => add(who as string, {})).toThrow();
-      expect(() => ownMarket(as(who))).toThrow();
+      expect(() => add(who as string, {})).toThrow(AccessError);
+      expect(() => ownMarket(as(who))).toThrow(AccessError);
     }
+  });
+  it("keeps a real date in the database whatever the code lets through", () => {
+    expect(() => run(`insert into market_items (user_id, kind, title, ends_on) values (?, 'offer', 'x', '2027-02-30')`, ANA)).toThrow(/CHECK/);
+    expect(() => run(`insert into market_items (user_id, kind, title, ends_on) values (?, 'give', 'x', '2027-02-01')`, ANA)).toThrow(/CHECK/);
   });
   it("holds a price only for sale and an end date only as an offer, within its limits", () => {
     expect(() => add(ANA, { kind: "give", price: "$5" })).toThrow(/for sale/);
@@ -131,7 +141,7 @@ describe("a listing", () => {
 describe("an admin's take-down", () => {
   it("only an admin, only confirmed, logged with ids only", () => {
     const item = add(ANA, {}).items[0]!;
-    expect(() => removeMarketItem(as(BEA), { id: item.id, confirm: true })).toThrow();
+    expect(() => removeMarketItem(as(BEA), { id: item.id, confirm: true })).toThrow(AccessError);
     expect(() => removeMarketItem(as(ADMIN), { id: item.id })).toThrow(/confirmation/);
     expect(removeMarketItem(as(ADMIN), { id: item.id, confirm: true })).toEqual({ removed: true });
     expect(ownMarket(as(ANA)).items).toEqual([]);

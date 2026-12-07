@@ -39,6 +39,7 @@ export function useRemoveMarketItem() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => removeMarketItemFn({ data: { id, confirm: true } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["market"] }),
+    // Settled, not only on success: a listing someone else already removed answers 404, and the tab drops it too.
+    onSettled: () => qc.invalidateQueries({ queryKey: ["market"] }),
   });
 }

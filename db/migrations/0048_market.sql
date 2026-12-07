@@ -15,7 +15,7 @@ create table market_items (
   title text not null check (length(title) between 1 and 80),
   details text not null default '' check (length(details) <= 500),
   price text not null default '' check (length(price) <= 40 and (kind = 'sell' or price = '')),
-  ends_on text check (ends_on is null or (kind = 'offer' and ends_on glob '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]')),
+  ends_on text check (ends_on is null or (kind = 'offer' and date(ends_on) is ends_on)),
   created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );

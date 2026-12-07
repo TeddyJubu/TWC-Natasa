@@ -71,7 +71,7 @@ function Market({ userId, items, visibility, limit }: { userId: string; items: M
               </div>
               <div className="flex gap-2">
                 <button type="button" className={secondaryButton} onClick={() => setEditing(formOf(item))} disabled={editing !== null}>Change</button>
-                <button type="button" className={secondaryButton} onClick={() => void drop(item)} disabled={remove.isPending}>Remove</button>
+                <button type="button" className={secondaryButton} onClick={() => void drop(item)} disabled={remove.isPending || editing !== null}>Remove</button>
               </div>
             </li>
           ))}
@@ -91,9 +91,14 @@ function ItemForm({ userId, start, onDone }: { userId: string; start: MarketItem
   const save = useSaveMarketItem(userId);
   const [draft, setDraft] = React.useState(start);
   const ids = { kind: React.useId(), title: React.useId(), details: React.useId(), price: React.useId(), ends: React.useId() };
-  useUnsavedGuard(!same(draft, start), "your listing");
+  const dirty = !same(draft, start);
+  useUnsavedGuard(dirty, "your listing");
   const set = (patch: Partial<MarketItemInput>) => { save.reset(); setDraft((d) => ({ ...d, ...patch })); };
   const setKind = (kind: MarketKind) => set({ kind, ...(kind !== "sell" && { price: "" }), ...(kind !== "offer" && { endsOn: "" }) });
+  async function cancel() {
+    if (dirty && !(await askConfirm("Discard your changes to this listing?", "Discard", true, "Keep editing"))) return;
+    onDone();
+  }
   function submit(e: React.FormEvent) {
     e.preventDefault();
     save.mutate({ ...draft, endsOn: draft.endsOn || null }, { onSuccess: onDone });
@@ -133,7 +138,7 @@ function ItemForm({ userId, start, onDone }: { userId: string; start: MarketItem
       {save.isError && <p role="alert" className="text-sm text-danger">{errorMessage(save.error)}</p>}
       <div className="flex flex-wrap gap-2">
         <button type="submit" className={primaryButton} disabled={save.isPending || !draft.title.trim()}>{save.isPending ? "Saving…" : "Save listing"}</button>
-        <button type="button" className={secondaryButton} onClick={onDone} disabled={save.isPending}>Cancel</button>
+        <button type="button" className={secondaryButton} onClick={() => void cancel()} disabled={save.isPending}>Cancel</button>
       </div>
     </form>
   );
