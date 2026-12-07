@@ -33,7 +33,8 @@ beforeEach(() => {
   db = openDb(":memory:");
   member(ADMIN, "Admin Person", "Astoria", false);
   run("insert into user_roles (user_id, role) values (?, 'admin')", ADMIN);
-  member(ANA, "Ana Petrović", "Astoria");   // Western Queens
+  member(ANA, "Ana Petrović", "Astoria");   // Western Queens; Business, so her offers are allowed
+  run("update profiles set tier = 'business' where id = ?", ANA);
   member(BEA, "Bea Gomez", "Sunnyside");    // Western Queens
   member(CORA, "Cora Lee", "Greenpoint");   // North Brooklyn
   member(DORA, "Dora Quiet", "Astoria", false);
@@ -78,6 +79,7 @@ describe("who reads a member's market", () => {
     expect(tab(ANA, ANA)!.items.map((i) => [i.title, i.expired ?? false])).toEqual([["15% off a first session", false], ["Free consult", true]]);
   });
   it("is no tab at all to others when her only listing is an offer that has ended, and still hers", () => {
+    run("update profiles set tier = 'business' where id = ?", BEA);
     add(BEA, { kind: "offer", title: "Free consult", endsOn: "2026-12-08" });
     expect([tab(ANA, BEA), tab(ADMIN, BEA)]).toEqual([null, null]);
     expect(tab(BEA, BEA)!.items).toEqual([expect.objectContaining({ title: "Free consult", expired: true })]);
@@ -92,9 +94,19 @@ describe("what a tier allows", () => {
   it("a Guest has no market: she can't add, and nobody reads one, hers included", () => {
     add(ANA, {});
     run("update profiles set tier = 'guest' where id = ?", ANA);
-    expect(() => add(ANA, { title: "Another" })).toThrow(/Member and Business/);
+    expect(() => add(ANA, { title: "Another" })).toThrow(/comes with Member/);
     expect([tab(BEA, ANA), tab(ANA, ANA)]).toEqual([null, null]);
     expect(ownMarket(as(ANA)).limit).toBe(0);
+  });
+  it("offers are Business's (and Nonprofit's): a Member sells, swaps and gives, and an offer kept from before is hers alone", () => {
+    expect(() => add(BEA, { kind: "offer", title: "10% off" })).toThrow(/comes with Business/);
+    expect(add(BEA, { kind: "sell", title: "Lamp", price: "$10" }).offers).toBe(false);
+    run("update profiles set tier = 'nonprofit' where id = ?", BEA);
+    expect(add(BEA, { kind: "offer", title: "10% off" }).offers).toBe(true);
+    expect(titles(ANA, BEA)).toEqual(["Lamp", "10% off"]);
+    run("update profiles set tier = 'member' where id = ?", BEA);
+    expect(titles(ANA, BEA)).toEqual(["Lamp"]);
+    expect(titles(BEA, BEA)).toEqual(["Lamp", "10% off"]);
   });
   it("every paid tier keeps MARKET_ITEMS listings, and no more", () => {
     for (const tier of ["member", "business", "nonprofit"] as const) {

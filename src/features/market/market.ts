@@ -14,7 +14,7 @@ export type MarketItemView = {
 /** A profile's My market tab: null whenever the reader may not see it. */
 export type MarketTab = { name: string; own: boolean; admin: boolean; items: MarketItemView[] };
 
-/** Her own market on /account. `limit` is her tier's (0: her tier has no market). */
-export type OwnMarket = { items: MarketItemView[]; visibility: Visibility; limit: number };
+/** Her own market on /account. `limit` is her tier's (0: her tier has no market); `offers`: her tier may post offers (Business). */
+export type OwnMarket = { items: MarketItemView[]; visibility: Visibility; limit: number; offers: boolean };
 
 export type MarketItemInput = { id?: number; kind: MarketKind; title: string; details?: string; price?: string; endsOn?: string | null };

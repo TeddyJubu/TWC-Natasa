@@ -14,7 +14,8 @@ import { catalogueFromSlug } from "@/features/members/map";
 import { conOf } from "@/features/directory/people";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
 import { VISIBILITIES, type Tier, type Visibility } from "@/features/lexicon/prompts";
-import { MARKET_ITEMS } from "@/features/membership/plans";
+import { MARKET_ITEMS, tierHas } from "@/features/membership/plans";
+import { may, requireFeature } from "@/server/entitlements";
 import { MARKET_KINDS, MARKET_LIMITS, type MarketItemView, type MarketKind, type MarketTab, type OwnMarket } from "./market";
 
 type ItemRow = { id: number; user_id: string; kind: MarketKind; title: string; details: string; price: string; ends_on: string | null };
@@ -61,21 +62,28 @@ export function marketTab(c: Ctx, slug: string, now = new Date()): MarketTab | n
   const own = owner.id === reader.id;
   if (!canSee(reader, { id: owner.id, con: owner.neighborhood ? conOf(owner.neighborhood) : undefined }, owner.market_visibility)) return null;
   const day = today(now);
-  const items = itemsOf(c.db, owner.id).filter((r) => own || r.ends_on === null || r.ends_on >= day).map((r) => view(r, day, own));
+  // Offers are Business's (entitlements, "marketOffers"): one kept from before a change of tier is hers alone.
+  const offers = tierHas(owner.tier, "marketOffers");
+  const items = itemsOf(c.db, owner.id)
+    .filter((r) => own || ((r.kind !== "offer" || offers) && (r.ends_on === null || r.ends_on >= day)))
+    .map((r) => view(r, day, own));
   if (!items.length && !own) return null;
   return { name: firstName(owner.full_name), own, admin: reader.admin && !own, items };
 }
 
-function ownOf(db: DB, id: string, now: Date): OwnMarket {
-  const row = db.prepare("select tier, market_visibility from profiles where id = ?").get(id) as Pick<OwnerRow, "tier" | "market_visibility"> | undefined;
+function ownOf(c: Ctx, id: string, now: Date): OwnMarket {
+  const row = c.db.prepare("select tier, market_visibility from profiles where id = ?").get(id) as Pick<OwnerRow, "tier" | "market_visibility"> | undefined;
   if (!row) throw new AccessError("We couldn’t find your profile.", 404);
   const day = today(now);
-  return { items: itemsOf(db, id).map((r) => view(r, day, true)), visibility: row.market_visibility, limit: MARKET_ITEMS[row.tier] };
+  return {
+    items: itemsOf(c.db, id).map((r) => view(r, day, true)), visibility: row.market_visibility,
+    limit: may(c.db, c.actor, "marketSell") ? MARKET_ITEMS[row.tier] || MARKET_ITEMS.member : 0, offers: may(c.db, c.actor, "marketOffers"),
+  };
 }
 
 /** Her own listings, who reads the tab and her tier's limit: approved members and admins, her own only. */
 export function ownMarket(c: Ctx, now = new Date()): OwnMarket {
-  return ownOf(c.db, requireMember(c.db, c.actor).id, now);
+  return ownOf(c, requireMember(c.db, c.actor).id, now);
 }
 
 // eslint-disable-next-line no-control-regex
@@ -101,9 +109,10 @@ function date(v: unknown): string | null {
  * a new listing past her tier's MARKET_ITEMS is refused, and a Guest has none.
  */
 export function saveMarketItem(c: Ctx, input: unknown, now = new Date()): OwnMarket {
-  const me = requireMember(c.db, c.actor);
   if (!isObject(input)) throw bad("listing");
   const kind = oneOf(input.kind, MARKET_KINDS, "kind");
+  // Selling, swapping and giving are Member's and up; her own offers are Business's (Tiers §2, src/server/entitlements.ts).
+  const me = requireFeature(c.db, c.actor, kind === "offer" ? "marketOffers" : "marketSell");
   const title = text(input.title, "title", MARKET_LIMITS.title);
   if (!title) throw new AccessError("Give it a title.", 400);
   const details = text(input.details, "details", MARKET_LIMITS.details, true);
@@ -112,9 +121,8 @@ export function saveMarketItem(c: Ctx, input: unknown, now = new Date()): OwnMar
   const endsOn = date(input.endsOn);
   if (endsOn && kind !== "offer") throw new AccessError("Only an offer has an end date.", 400);
   tx(c.db, () => {
-    const tier = (c.db.prepare("select tier from profiles where id = ?").get(me.id) as { tier: Tier } | undefined)?.tier ?? "guest";
-    const limit = MARKET_ITEMS[tier];
-    if (limit === 0) throw new AccessError("My market comes with Member and Business membership.", 403);
+    const tier = (c.db.prepare("select tier from profiles where id = ?").get(me.id) as { tier: Tier } | undefined)?.tier ?? "member";
+    const limit = MARKET_ITEMS[tier] || MARKET_ITEMS.member;
     if (input.id === undefined) {
       const count = (c.db.prepare("select count(*) as n from market_items where user_id = ?").get(me.id) as { n: number }).n;
       if (count >= limit) throw new AccessError(`You can keep ${limit} listings. Remove one to add another.`, 409, "LIMIT");
@@ -129,7 +137,7 @@ export function saveMarketItem(c: Ctx, input: unknown, now = new Date()): OwnMar
     ).run(kind, title, details, price, endsOn, input.id, me.id).changes;
     if (!changed) throw new AccessError("We couldn’t find that listing.", 404);
   });
-  return ownOf(c.db, me.id, now);
+  return ownOf(c, me.id, now);
 }
 
 /** Removes one of her listings. */
@@ -140,7 +148,7 @@ export function deleteMarketItem(c: Ctx, input: unknown, now = new Date()): OwnM
   if (!c.db.prepare("delete from market_items where id = ? and user_id = ?").run(id, me.id).changes) {
     throw new AccessError("We couldn’t find that listing.", 404);
   }
-  return ownOf(c.db, me.id, now);
+  return ownOf(c, me.id, now);
 }
 
 /** Who may read her My market tab. */
@@ -148,7 +156,7 @@ export function setMarketVisibility(c: Ctx, input: unknown, now = new Date()): O
   const me = requireMember(c.db, c.actor);
   const visibility = oneOf(isObject(input) ? input.visibility : undefined, VISIBILITIES, "visibility");
   c.db.prepare("update profiles set market_visibility = ? where id = ?").run(visibility, me.id);
-  return ownOf(c.db, me.id, now);
+  return ownOf(c, me.id, now);
 }
 
 /** Admins: takes a member's listing down, confirmed, with one `market.item-removed` audit_log row (ids only). */

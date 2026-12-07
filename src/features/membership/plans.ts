@@ -1,6 +1,7 @@
 // Membership tiers and prices (Nataša's Tiers spec, 2026-12-07, §1, §4 and §5): the one place a price lives, so a change
 // (the spec leaves $25/$45 or $20/$40 open) is one edit here. Phase 1 states them; nothing is charged and there is no
 // checkout. Read by /membership (`Arches`, the tables), the join form's plan step and the admin's Applications card.
+import type { Tier } from "@/features/lexicon/prompts";
 
 /** The day paid membership starts. Nothing is charged before it. */
 export const PAID_FROM = "1 January 2027";
@@ -44,3 +45,80 @@ export const NONPROFIT_NOTE = `Nonprofit? Choose Business and tell us about your
 export const isPlan = (v: unknown): v is PlanId => PLANS.some((p) => p.id === v);
 export const isAppliedPlan = (v: unknown): v is AppliedPlan => isPlan(v) && v !== "guest";
 export const planName = (v: unknown): string | undefined => PLANS.find((p) => p.id === v)?.name;
+
+// ---------- What each tier gets (the Tiers spec §1–§3 and the Lexicon spec §8) ----------
+// The one table every gate reads: src/server/entitlements.ts answers from it for a member's stored tier and status,
+// and the UI words a locked feature from it. A feature not named here is not gated by tier.
+
+/** A stored tier's benefits: Nonprofit "gets Business benefits" (Tiers §1). */
+export type Benefits = "guest" | "member" | "business";
+export const BENEFITS: Readonly<Record<Tier, Benefits>> = { guest: "guest", member: "member", business: "business", nonprofit: "business" };
+/** The benefits a stored tier value gets; an unknown value gets the smallest, Guest's. */
+export const benefitsOf = (tier: unknown): Benefits => (typeof tier === "string" && tier in BENEFITS ? BENEFITS[tier as Tier] : "guest");
+
+export const FEATURE_IDS = [
+  "guestbook", "meToo", "introductions", "share", "weeklyAnswer", "articles", "featuredArticles", "feedPosts", "marketSell",
+  "marketOffers", "directory", "citywideDirectory", "fullProfile", "goldRibbon", "firstInSearch", "leadForm", "profileStats",
+  "allConstellationZoom", "bringGuest", "speakHostPitch", "mondayHighlightsGuaranteed",
+] as const;
+export type Feature = (typeof FEATURE_IDS)[number];
+
+/** Each gated feature: the smallest benefits that have it, its name as the spec words it, and the spec line. */
+export const FEATURES: Readonly<Record<Feature, { from: Exclude<Benefits, "guest">; label: string; spec: string }>> = {
+  guestbook: { from: "member", label: "Guestbook", spec: "Lexicon §8 Extras (Member: “Me too, Guestbook, Introduce me, QR code”); ruling 4" },
+  meToo: { from: "member", label: "Me too", spec: "Lexicon §8 Extras" },
+  introductions: { from: "member", label: "Introduce me", spec: "Lexicon §8 Extras" },
+  share: { from: "member", label: "Share (link and QR code)", spec: "Lexicon §8 Extras (QR code); §3 “Share (link and QR code)”" },
+  weeklyAnswer: { from: "member", label: "This week’s question", spec: "Lexicon §8 Profile tabs (Guest: “Cover only”); §5.3" },
+  articles: { from: "member", label: "Articles with a shareable link", spec: "Tiers §2 Articles (Guest: No); Lexicon §8 Articles" },
+  featuredArticles: { from: "business", label: "An article featured in the newsletter each quarter", spec: "Tiers §2 Articles (Business)" },
+  feedPosts: { from: "member", label: "News feed posts", spec: "Tiers §2 News feed posts (Guest: No)" },
+  marketSell: { from: "member", label: "Sell in the Market", spec: "Tiers §2 Perks and Market (Member: “can sell in the Market”)" },
+  marketOffers: { from: "business", label: "Post your own offers", spec: "Tiers §2 Perks and Market (Business: “Can post her own offers”)" },
+  directory: { from: "member", label: "Directory and chat rooms", spec: "Tiers §2 Directory and chat rooms (Guest: No; Member: her constellation)" },
+  citywideDirectory: { from: "business", label: "See all constellations", spec: "Tiers §2 Directory (Business: “All constellations, citywide search”); §6 Upgrade to Business" },
+  fullProfile: { from: "member", label: "Full profile and card", spec: "Tiers §2 Profile; Lexicon §8 Card and Profile tabs (Guest: basic card, cover only)" },
+  goldRibbon: { from: "business", label: "Gold ribbon", spec: "Tiers §2 Profile (Business); Lexicon §8 Card" },
+  firstInSearch: { from: "business", label: "Placed first in search", spec: "Tiers §2 Profile (Business); Lexicon §8 Card" },
+  leadForm: { from: "business", label: "Lead form", spec: "Tiers §2 Profile (Business); Lexicon §8 Extras" },
+  profileStats: { from: "business", label: "Profile views and clicks", spec: "Tiers §2 Profile (“profile stats”); Lexicon §8 Extras" },
+  allConstellationZoom: { from: "business", label: "All-Constellation Zoom", spec: "Tiers §2 Constellation Zoom; §3 (Business only)" },
+  bringGuest: { from: "member", label: "Bring a guest", spec: "Tiers §2 Bring a guest (Guest: No); §6" },
+  speakHostPitch: { from: "member", label: "Speak, host or pitch an idea", spec: "Tiers §2 (Guest: No; Member: can apply; Business: priority)" },
+  mondayHighlightsGuaranteed: { from: "business", label: "A guaranteed Monday Highlights spotlight", spec: "Tiers §2 Monday Highlights (Business)" },
+};
+
+export const LIMIT_IDS = ["introductionsPerDay", "articlesPerMonth", "featuredArticlesPerQuarter", "freeWorkshopTicketsPerYear", "headshotRefreshesPerYear"] as const;
+export type Limit = (typeof LIMIT_IDS)[number];
+
+/**
+ * Each counted allowance by benefits. The spec names every number but introductions': five a day is the abuse limit
+ * "Introduce me" shipped with (SYE-59), the same for every tier that has the feature.
+ */
+export const LIMITS: Readonly<Record<Limit, Readonly<Record<Benefits, number>>>> = {
+  introductionsPerDay: { guest: 0, member: 5, business: 5 },
+  articlesPerMonth: { guest: 0, member: 1, business: 3 },
+  featuredArticlesPerQuarter: { guest: 0, member: 0, business: 1 },
+  freeWorkshopTicketsPerYear: { guest: 0, member: 0, business: 4 },
+  headshotRefreshesPerYear: { guest: 0, member: 0, business: 1 },
+};
+
+const RANK: Readonly<Record<Benefits, number>> = { guest: 0, member: 1, business: 2 };
+/** Whether a stored tier's benefits include a feature. */
+export const tierHas = (tier: unknown, feature: Feature): boolean => RANK[benefitsOf(tier)] >= RANK[FEATURES[feature].from];
+
+/** What a signed-in account may do, for the UI: `null` limits are unlimited (admins). */
+export type Entitlements = {
+  /** "admin": not limited; "none": not an approved member (pending, declined, or no profile): nothing gated. */
+  standing: "admin" | "member" | "none";
+  tier?: Tier;
+  benefits?: Benefits;
+  features: Record<Feature, { allowed: boolean; needs: Exclude<Benefits, "guest">; label: string; locked?: string }>;
+  limits: Record<Limit, number | null>;
+};
+
+/** How the UI words a locked feature: the plan that has it and the spec's button for it (Tiers §6). */
+export function lockedWording(standing: Entitlements["standing"], needs: Exclude<Benefits, "guest">, label: string): string {
+  if (standing === "none") return `${label} unlocks once you’re welcomed in.`;
+  return needs === "business" ? `${label} comes with Business. Upgrade to Business.` : `${label} comes with Member. Become a Member.`;
+}

@@ -28,14 +28,14 @@ export function MarketSection({ userId, locked }: { userId: string; locked?: Rea
   if (locked) return <Letter id="market" title="Your market" subtitle={subtitle}>{locked}</Letter>;
   return (
     <Letter id="market" rule title="Your market" subtitle={subtitle}>
-      {own.data ? <Market userId={userId} items={own.data.items} visibility={own.data.visibility} limit={own.data.limit} />
+      {own.data ? <Market userId={userId} items={own.data.items} visibility={own.data.visibility} limit={own.data.limit} offers={own.data.offers} />
         : own.isError ? <InlineError message={errorMessage(own.error)} onRetry={() => void own.refetch()} />
         : <p className="pt-5 text-sm text-app-muted">Loading your market…</p>}
     </Letter>
   );
 }
 
-function Market({ userId, items, visibility, limit }: { userId: string; items: MarketItemView[]; visibility: Visibility; limit: number }) {
+function Market({ userId, items, visibility, limit, offers }: { userId: string; items: MarketItemView[]; visibility: Visibility; limit: number; offers: boolean }) {
   const setVisibility = useSetMarketVisibility(userId);
   const remove = useDeleteMarketItem(userId);
   const [editing, setEditing] = React.useState<MarketItemInput | null>(null);
@@ -56,7 +56,9 @@ function Market({ userId, items, visibility, limit }: { userId: string; items: M
           onValueChange={(v) => { setVisibility.reset(); setVisibility.mutate(v as Visibility); }}>
           {VISIBILITIES.map((v) => <option key={v} value={v}>{seenBy(v)}</option>)}
         </SelectControl>
-        <p className="text-xs text-app-muted">Member offers are for members only, whoever sees the rest.</p>
+        <p className="text-xs text-app-muted">
+          {offers ? "Member offers are for members only, whoever sees the rest." : "Posting your own offers for members comes with Business."}
+        </p>
         {setVisibility.isError && <p role="alert" className="text-sm text-danger">{errorMessage(setVisibility.error)}</p>}
       </div>
       {items.length > 0 ? (
@@ -78,7 +80,7 @@ function Market({ userId, items, visibility, limit }: { userId: string; items: M
         </ul>
       ) : !editing && <p className="air-empty text-sm">Your market is empty. Add something to sell, swap or give away, or an offer for members.</p>}
       {remove.isError && <p role="alert" className="text-sm text-danger">{errorMessage(remove.error)}</p>}
-      {editing ? <ItemForm userId={userId} start={editing} onDone={() => setEditing(null)} />
+      {editing ? <ItemForm userId={userId} start={editing} offers={offers} onDone={() => setEditing(null)} />
         : items.length < limit
           ? <div><button type="button" className={primaryButton} onClick={() => setEditing(EMPTY)}>Add a listing</button></div>
           : <p className="text-sm text-app-muted">You have {limit} listings, the most you can keep. Remove one to add another.</p>}
@@ -87,7 +89,7 @@ function Market({ userId, items, visibility, limit }: { userId: string; items: M
   );
 }
 
-function ItemForm({ userId, start, onDone }: { userId: string; start: MarketItemInput; onDone: () => void }) {
+function ItemForm({ userId, start, offers, onDone }: { userId: string; start: MarketItemInput; offers: boolean; onDone: () => void }) {
   const save = useSaveMarketItem(userId);
   const [draft, setDraft] = React.useState(start);
   const ids = { kind: React.useId(), title: React.useId(), details: React.useId(), price: React.useId(), ends: React.useId() };
@@ -108,7 +110,7 @@ function ItemForm({ userId, start, onDone }: { userId: string; start: MarketItem
       <div className="grid max-w-sm gap-1">
         <label htmlFor={ids.kind} className="air-lbl">What it is</label>
         <SelectControl id={ids.kind} value={draft.kind} className={fieldClass} onValueChange={(v) => setKind(v as MarketKind)}>
-          {MARKET_KINDS.map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
+          {MARKET_KINDS.filter((k) => offers || k !== "offer" || start.kind === "offer").map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
         </SelectControl>
       </div>
       <div className="grid gap-1">
