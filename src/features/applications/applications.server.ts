@@ -12,6 +12,7 @@ import { checkApplication, type ApplicationInput } from "./schema";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { payPath, payToken } from "@/features/billing/pay-link.server";
+import { periodOffers } from "@/features/billing/price.server";
 import { isAppliedPlan } from "@/features/membership/plans";
 
 export type Applicant = { email: string; fullName: string };
@@ -76,7 +77,7 @@ export function alertApplication(db: DB, { fullName }: Pick<Stored, "fullName">)
  * /join/thanks: no review time, price or payment) and the Create account link. No admin links. Never throws: the row is
  * already stored.
  */
-export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: string): void {
+export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: string, offers: string[] = []): void {
   const hi = firstName(fullName);
   const text = [
     `Hi ${hi},`, "",
@@ -88,6 +89,8 @@ export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: st
     signupUrl(), "",
     // Membership payments (slice B3): step 5's link, for a card not saved yet. Nothing is charged until she is approved.
     ...(pay ? ["Finish your payment details: save your card for your plan. Nothing is charged until you're approved, and never before 1 January 2027.", `${appUrl()}${pay}`, ""] : []),
+    // What she would actually pay, where it differs from the list price (the first-year coupon, the founding free year).
+    ...(pay && offers.length ? ["What you'll pay:", ...offers, ""] : []),
     confirmFooter("membership application"),
   ].join("\n");
   confirmSubmitter(db, { to: email, subject: "We got your application", text }, "[application]");
@@ -173,7 +176,7 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
       const row = c.db.prepare("select id, answers, user_id, created_at from applications where id = ?").get(stored.id!) as Sent;
       optInApplicant(c.db, stored);
       alertApplication(c.db, stored);
-      confirmApplication(c.db, stored, payLinkFor(row));
+      confirmApplication(c.db, stored, payLinkFor(row), payOffers(c.db, row));
       return payAnswer(c, row);
     });
   });
@@ -185,6 +188,14 @@ type Sent = { id: string; answers: string; user_id: string | null; created_at: s
  * Step 5's link (membership payments slice B3): for a paid plan while PAYMENTS_ENABLED, valid 30 days from the
  * application, so every copy of it (the answer, a replay's, the email's) is the same link. Nothing otherwise.
  */
+/** "Yearly: $100 for your first year, then $250 a year", for each period of her plan where her price differs. */
+function payOffers(db: DB, row: Sent): string[] {
+  const plan = (JSON.parse(row.answers) as Record<string, unknown>).plan;
+  if (!paymentsEnabled() || !isAppliedPlan(plan)) return [];
+  const offers = periodOffers(db, row.user_id, plan);
+  return [["Monthly", offers.month], ["Yearly", offers.year]].flatMap(([period, wording]) => (wording ? [`${period}: ${wording}`] : []));
+}
+
 export function payLinkFor(row: Sent): string | undefined {
   const plan = (JSON.parse(row.answers) as Record<string, unknown>).plan;
   return paymentsEnabled() && isAppliedPlan(plan) ? payPath(payToken(row.id, plan, Date.parse(row.created_at))) : undefined;

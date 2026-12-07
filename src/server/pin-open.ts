@@ -28,6 +28,8 @@ export const PUBLIC_FNS = new Set([
   "src/features/member-links/fns.ts--openReviewFn",
   "src/features/member-links/fns.ts--openSpotlightFn",
   "src/features/applications/fns.ts--applicantFn",
+  // Step 5's page (/join/pay): what her plan costs her; the signed link in its input is the credential.
+  "src/features/billing/fns.ts--payQuoteFn",
   // A member's invited guest (SYE-70) has no PIN: her emailed link is the credential.
   "src/features/guest-invites/fns.ts--openGuestInviteFn",
   "src/features/guest-invites/fns.ts--acceptGuestInviteFn",

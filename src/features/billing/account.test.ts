@@ -7,13 +7,14 @@ import { startFakeStripe, stripeSignature, type FakeStripe } from "../../../e2e/
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { reviewApplication } from "@/features/admin/admin.server";
+import { queueApprovalEmail } from "@/features/admin/approval-email.server";
 import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 import { runBillingJobs } from "./jobs.server";
 import { payToken } from "./pay-link.server";
 import { FOUNDING_TRIAL_END, PAID_FROM, PLANS } from "./plans";
 import { billingPortal, billingView, cancelMembership, keepMembership, upgradeToBusiness } from "./account.server";
-import { startSetup } from "./setup.server";
+import { payQuote, startSetup } from "./setup.server";
 import { stripeWebhook } from "./webhook.server";
 
 const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
@@ -156,6 +157,55 @@ describe("ending and keeping her membership", () => {
     fake.failNext(503);
     await expect(cancelMembership(as(ROSA), env)).rejects.toMatchObject({ status: 503, code: "PAYMENT_UNAVAILABLE" });
     expect(sub().cancel_at).toBeNull();
+  });
+});
+
+describe("what she will actually pay (SYE-98)", () => {
+  const cohort = (c: string | null) => run("update profiles set founding_cohort = ? where id = ?", c, ROSA);
+  const welcome = () => {
+    queueApprovalEmail(db, application);
+    return one<{ body: string } | undefined>("select body from outbox where topic like 'welcome:%'")?.body ?? "";
+  };
+
+  it("the first-year coupon: $100 for her first year, then $250 a year, until that first year is charged", async () => {
+    cohort("registered_2026");
+    expect(payQuote(db, { t: payToken(application, "member", Date.now()) }, env)).toEqual({ month: null, year: "$100 for your first year, then $250 a year" });
+    await saveCard("year");
+    approve();
+    expect(welcome()).toContain("Your membership: $100 for your first year, then $250 a year.");
+    await settle();
+    expect(view().price).toBe("$100 for your first year, then $250 a year");
+    fake.bill(String(sub().id));
+    await settle();
+    expect(one<{ latest_paid_cents: number }>("select latest_paid_cents from subscriptions").latest_paid_cents).toBe(10000);
+    expect(view().price).toBe("$250 a year");
+  });
+
+  it("the founding cohorts: free until 1 January 2028, then the plan's price", async () => {
+    cohort("nb50");
+    expect(payQuote(db, { t: payToken(application, "member", Date.now()) }, env)).toEqual({
+      month: "Free until January 1, 2028, then $25 a month", year: "Free until January 1, 2028, then $250 a year",
+    });
+    await saveCard("month");
+    approve();
+    expect(welcome()).toContain("Your membership: Free until January 1, 2028, then $25 a month.");
+    await settle();
+    expect(view().price).toBe("Free until January 1, 2028, then $25 a month");
+  });
+
+  it("neither: the price alone, as before, on the page, the quote and the welcome", async () => {
+    expect(payQuote(db, { t: payToken(application, "member", Date.now()) }, env)).toEqual({ month: null, year: null });
+    await member("year");
+    expect(welcome()).not.toContain("Your membership:");
+    expect(view().price).toBe("$250 a year");
+  });
+
+  it("a coupon used on an earlier subscription is not quoted again", async () => {
+    cohort("registered_2026");
+    run("update profiles set first_year_used_at = ? where id = ?", "2026-06-01T00:00:00.000Z", ROSA);
+    expect(payQuote(db, { t: payToken(application, "member", Date.now()) }, env).year).toBeNull();
+    await member("year");
+    expect(view().price).toBe("$250 a year");
   });
 });
 

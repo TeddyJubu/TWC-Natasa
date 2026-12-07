@@ -11,6 +11,7 @@ import { createCustomer, createSetupCheckout, paymentsEnabled } from "@/server/s
 import { isObject } from "@/server/validate";
 import { planFor, type Cohort, type Period, type PlanKey } from "./plans";
 import { payPath, readPayToken } from "./pay-link.server";
+import { periodOffers } from "./price.server";
 import { startIfOwed } from "./start.server";
 
 type Env = Record<string, string | undefined>;
@@ -39,6 +40,16 @@ function customerRow(db: DB, applicationId: string, userId: string | null, now: 
     db.prepare("insert into billing_customers (application_id, created_at) values (?, ?) on conflict (application_id) do nothing").run(applicationId, now);
     return db.prepare("select id, stripe_customer_id from billing_customers where application_id = ?").get(applicationId) as { id: number; stripe_customer_id: string | null };
   });
+}
+
+/** Step 5's quote (`payQuoteFn`): her link's plan per period, worded where her price differs from the list; else nulls. */
+export function payQuote(db: DB, input: unknown, env: Env = process.env, now = Date.now()): Record<Period, string | null> {
+  const none = { month: null, year: null };
+  if (!paymentsEnabled(env) || !isObject(input)) return none;
+  const link = readPayToken(input.t, now);
+  if (!link) return none;
+  const app = db.prepare("select user_id from applications where id = ?").get(link.applicationId) as { user_id: string | null } | undefined;
+  return app ? periodOffers(db, app.user_id, link.plan, now) : none;
 }
 
 /**
