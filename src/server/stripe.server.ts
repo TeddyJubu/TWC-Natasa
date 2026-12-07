@@ -29,7 +29,7 @@ export function stripeConfig(env: Env = process.env): StripeConfig | null {
 /** Fixed codes, never Stripe's message. */
 export type StripeErrorCode =
   | "not-configured" | "timeout" | "network" | "card-declined" | "invalid-request" | "idempotency-conflict"
-  | "conflict" | "auth" | "rate-limited" | "unavailable" | "bad-answer";
+  | "conflict" | "auth" | "rate-limited" | "unavailable" | "bad-answer" | "disabled";
 export type StripeResult<T> = { ok: true; data: T } | { ok: false; code: StripeErrorCode; status: number };
 
 /** Whether the same call, sent again with the same idempotency key, can succeed. */
@@ -71,10 +71,13 @@ export function formEncode(params: Params, out = new URLSearchParams(), prefix =
 type Options = { env?: Env; fetch?: typeof fetch };
 
 /**
- * One call to Stripe. A write (POST or DELETE) must carry an idempotency key; a read must not. Resolves, never rejects.
+ * One call to Stripe, only while PAYMENTS_ENABLED (`disabled` otherwise, sending nothing). A write (POST or DELETE)
+ * must carry a non-blank idempotency key and a read none: breaking that is a bug in the caller, and throws. Otherwise it
+ * resolves, never rejects: every failure is a fixed code.
  */
 export async function stripeRequest<T>(method: "GET" | "POST" | "DELETE", path: string, params: Params = {}, idempotencyKey?: string, { env = process.env, fetch: send = fetch }: Options = {}): Promise<StripeResult<T>> {
-  if ((method === "GET") !== (idempotencyKey === undefined)) throw new Error("stripeRequest: a write needs an idempotency key, and a read takes none");
+  if (method === "GET" ? idempotencyKey !== undefined : !idempotencyKey?.trim()) throw new Error("stripeRequest: a write needs an idempotency key, and a read takes none");
+  if (!paymentsEnabled(env)) return { ok: false, code: "disabled", status: 0 };
   const config = stripeConfig(env);
   if (!config) return { ok: false, code: "not-configured", status: 0 };
   const body = formEncode(params).toString();
@@ -86,14 +89,21 @@ export async function stripeRequest<T>(method: "GET" | "POST" | "DELETE", path: 
     console.warn(`[stripe] request failed: ${status || "-"} ${code}`);
     return { ok: false, code, status };
   };
+  const noAnswer = (error: unknown) => fail((error as Error)?.name === "TimeoutError" ? "timeout" : "network", 0);
+  const signal = AbortSignal.timeout(STRIPE_TIMEOUT_MS);
   let answer: Response;
+  try {
+    answer = await send(url, { method, headers, body: method === "GET" ? undefined : body, signal });
+  } catch (error) {
+    return noAnswer(error);
+  }
   let data: unknown;
   try {
-    const signal = AbortSignal.timeout(STRIPE_TIMEOUT_MS);
-    answer = await send(url, { method, headers, body: method === "GET" ? undefined : body, signal });
     data = await answer.json();
   } catch (error) {
-    return fail((error as Error)?.name === "TimeoutError" ? "timeout" : "network", 0);
+    // The body cut off is no answer; a body that isn't JSON keeps the answer's status.
+    if ((error as Error)?.name === "TimeoutError" || (error as Error)?.name === "AbortError") return noAnswer(error);
+    return fail(answer.ok ? "bad-answer" : codeFor(answer.status, undefined), answer.status);
   }
   if (!answer.ok) return fail(codeFor(answer.status, (data as { error?: { type?: unknown } })?.error?.type), answer.status);
   if (!data || typeof data !== "object") return fail("bad-answer", answer.status);

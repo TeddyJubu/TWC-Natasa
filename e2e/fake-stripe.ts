@@ -202,8 +202,10 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     if (method === "POST" && path === "/v1/refunds") {
       const invoice = [...objects.values()].find((o) => o.object === "invoice" && o.payment_intent === p.payment_intent && o.payment_intent !== null);
       if (!invoice) return missing("payment_intent");
-      const amount = Number(p.amount ?? invoice.amount_paid);
-      if (!(amount > 0) || amount > Number(invoice.amount_paid)) return error(400, "invalid_request_error", "amount is more than was paid");
+      const left = Number(invoice.amount_paid) - Number(invoice.amount_refunded ?? 0);
+      const amount = Number(p.amount ?? left);
+      if (!(amount > 0) || amount > left) return error(400, "invalid_request_error", "amount is more than is left to refund");
+      invoice.amount_refunded = Number(invoice.amount_refunded ?? 0) + amount;
       const refund = { id: id("re"), object: "refund", status: "succeeded", amount, payment_intent: p.payment_intent };
       objects.set(refund.id, refund);
       emit("charge.refunded", { id: id("ch"), object: "charge", payment_intent: p.payment_intent, amount_refunded: amount });
@@ -285,7 +287,12 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     if (answer.status < 500) seen.set(idem, { fingerprint, answer });
     return send(res, answer);
   }
-  const server: Server = createServer((req, res) => void handle(req, res));
+  const server: Server = createServer((req, res) => {
+    handle(req, res).catch(() => {
+      if (!res.headersSent) send(res, error(500, "api_error", "fake-stripe failed"));
+      else res.end();
+    });
+  });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 

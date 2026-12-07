@@ -2,8 +2,8 @@
 -- Membership payments, slice B1 (docs/superpowers/specs/2026-12-07-membership-payments-design.md, "Data model"; SYE-57):
 -- where the club's Stripe subscriptions are mirrored, and what on the member only the server sets. Nothing writes here
 -- until PAYMENTS_ENABLED and the slices after this one; this file keeps integrity. Times are milliseconds since the
--- epoch, like the outbox's. No address or name is kept: billing is tied to an application, then to an account, and
--- otherwise holds only Stripe's ids, so a deleted account leaves rows that name no one (`on delete set null`).
+-- epoch, like the outbox's; the two dates on `profiles` are ISO text, like every other date there. No address or
+-- name is kept: billing is tied to an application, then to an account, and otherwise holds only Stripe's ids, so a deleted account leaves rows that name no one (`on delete set null`).
 -- The plan keys below are PLAN_KEYS in src/features/billing/plans.ts (plans.test.ts compares them).
 
 -- Set only by the server: an admin behind requireAdmin (with a logAudit row) or Stripe's signed events.
@@ -17,17 +17,17 @@ create table billing_customers (
   id integer primary key,
   application_id text unique references applications(id) on delete set null,
   user_id text unique references "user"(id) on delete set null,
-  stripe_customer_id text unique check (stripe_customer_id is null or (length(stripe_customer_id) <= 255 and stripe_customer_id glob 'cus_*')),
+  stripe_customer_id text unique check (stripe_customer_id is null or (length(stripe_customer_id) <= 255 and stripe_customer_id glob 'cus_?*')),
   created_at integer not null
 );
 
 -- A card saved on Stripe's Checkout (setup mode) for the plan she chose; her newest saved one is the one charged.
 create table billing_setups (
   id integer primary key,
-  application_id text references applications(id) on delete cascade,
+  application_id text not null references applications(id) on delete cascade,
   billing_customer_id integer not null references billing_customers(id) on delete cascade,
-  checkout_session_id text unique check (checkout_session_id is null or (length(checkout_session_id) <= 255 and checkout_session_id glob 'cs_*')),
-  payment_method_id text check (payment_method_id is null or (length(payment_method_id) <= 255 and payment_method_id glob 'pm_*')),
+  checkout_session_id text unique check (checkout_session_id is null or (length(checkout_session_id) <= 255 and checkout_session_id glob 'cs_?*')),
+  payment_method_id text check (payment_method_id is null or (length(payment_method_id) <= 255 and payment_method_id glob 'pm_?*')),
   plan text not null check (plan in ('member_monthly', 'member_yearly', 'business_monthly', 'business_yearly', 'nonprofit_yearly', 'founder_business_monthly', 'founder_business_yearly')),
   saved_at integer,
   superseded_at integer,
@@ -63,8 +63,8 @@ create table subscriptions (
   id integer primary key,
   user_id text references "user"(id) on delete set null,
   job_id integer references billing_jobs(id) on delete set null,
-  stripe_subscription_id text unique check (stripe_subscription_id is null or (length(stripe_subscription_id) <= 255 and stripe_subscription_id glob 'sub_*')),
-  stripe_customer_id text not null check (length(stripe_customer_id) <= 255 and stripe_customer_id glob 'cus_*'),
+  stripe_subscription_id text unique check (stripe_subscription_id is null or (length(stripe_subscription_id) <= 255 and stripe_subscription_id glob 'sub_?*')),
+  stripe_customer_id text not null check (length(stripe_customer_id) <= 255 and stripe_customer_id glob 'cus_?*'),
   plan text not null check (plan in ('member_monthly', 'member_yearly', 'business_monthly', 'business_yearly', 'nonprofit_yearly', 'founder_business_monthly', 'founder_business_yearly')),
   status text not null check (status in ('starting', 'start_failed', 'trialing', 'active', 'past_due', 'paused', 'incomplete', 'incomplete_expired', 'canceled', 'unpaid')),
   current_period_start integer,
@@ -73,7 +73,7 @@ create table subscriptions (
   minimum_until integer,
   cancel_at integer,
   canceled_at integer,
-  latest_invoice_id text check (latest_invoice_id is null or (length(latest_invoice_id) <= 255 and latest_invoice_id glob 'in_*')),
+  latest_invoice_id text check (latest_invoice_id is null or (length(latest_invoice_id) <= 255 and latest_invoice_id glob 'in_?*')),
   latest_paid_at integer,
   latest_paid_cents integer check (latest_paid_cents is null or latest_paid_cents >= 0),
   claimed_at integer,
@@ -89,7 +89,7 @@ create index subscriptions_customer on subscriptions (stripe_customer_id);
 
 -- Stripe's events as received: the webhook's idempotency record, by event id. Rows older than 90 days are removed.
 create table billing_events (
-  stripe_event_id text primary key check (length(stripe_event_id) <= 255 and stripe_event_id glob 'evt_*'),
+  stripe_event_id text primary key check (length(stripe_event_id) <= 255 and stripe_event_id glob 'evt_?*'),
   type text not null check (length(type) between 1 and 100),
   object_id text check (object_id is null or length(object_id) <= 255),
   received_at integer not null,

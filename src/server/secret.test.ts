@@ -40,13 +40,19 @@ describe("checkProductionEnv", () => {
       ["a test key", { [KEY]: "rk_test_abc" }, /rk_live_/],
       ["an unrestricted secret key", { [KEY]: "sk_live_abc" }, /rk_live_/],
       ["no webhook secret", { [HOOK]: "" }, /whsec_/],
-      ["the stand-in's address", { MEMBERSHIP_STRIPE_API_URL: "http://127.0.0.1:9" }, /MEMBERSHIP_STRIPE_API_URL/],
     ])("refuses to start with %s", (_, change, message) => {
       expect(() => checkProductionEnv({ ...base, ...live, ...change }, vi.fn())).toThrow(message);
     });
 
     it("asks nothing of Stripe while payments are off", () => {
       expect(() => checkProductionEnv({ ...base, PAYMENTS_ENABLED: "false" }, vi.fn())).not.toThrow();
+    });
+
+    it("refuses the stand-in's address, payments on or off, and ignores a blank one", () => {
+      for (const PAYMENTS_ENABLED of ["true", "false"]) {
+        expect(() => checkProductionEnv({ ...base, ...live, PAYMENTS_ENABLED, MEMBERSHIP_STRIPE_API_URL: "http://127.0.0.1:9" }, vi.fn())).toThrow(/MEMBERSHIP_STRIPE_API_URL/);
+      }
+      expect(() => checkProductionEnv({ ...base, ...live, MEMBERSHIP_STRIPE_API_URL: " " }, vi.fn())).not.toThrow();
     });
   });
 

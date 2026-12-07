@@ -14,7 +14,7 @@ type Env = Record<string, string | undefined>;
  * trusts only that origin and every email link uses it (the localhost fallback would fail every sign-in), and one
  * warning when Cloudflare email isn't set up, since then no verification email goes out and nobody can finish
  * signing up. With PAYMENTS_ENABLED, a startup error unless the Stripe key is a restricted live one, the webhook secret
- * is set and no test API address is. Outside production it does nothing.
+ * is set; and, payments on or off, no test Stripe address. Outside production it does nothing.
  */
 export function checkProductionEnv(env: Env = process.env, warn: (message: string) => void = console.warn): void {
   if (env.NODE_ENV !== "production") return;
@@ -35,8 +35,8 @@ export function checkProductionEnv(env: Env = process.env, warn: (message: strin
     if (!env.MEMBERSHIP_STRIPE_WEBHOOK_SECRET?.trim().startsWith("whsec_")) {
       throw new Error("PAYMENTS_ENABLED needs MEMBERSHIP_STRIPE_WEBHOOK_SECRET (whsec_…) in production.");
     }
-    if (env.MEMBERSHIP_STRIPE_API_URL) throw new Error("MEMBERSHIP_STRIPE_API_URL is for tests only: unset it in production.");
   }
+  if (env.MEMBERSHIP_STRIPE_API_URL?.trim()) throw new Error("MEMBERSHIP_STRIPE_API_URL is for tests only: unset it in production.");
   if (!env.CF_EMAIL_ACCOUNT_ID || !env.CF_EMAIL_API_TOKEN) {
     warn("[email] CF_EMAIL_ACCOUNT_ID / CF_EMAIL_API_TOKEN aren't set: no email is sent, so nobody can confirm a new account.");
   }

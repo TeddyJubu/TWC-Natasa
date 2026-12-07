@@ -13,8 +13,9 @@
 // - `admin_actions`, `audit_log`: the admins' record of what they did, ids only, never an address (A-67).
 // - `failed_attempts`: hashes, never the address, gone when their window ends (minutes).
 // - `eve_*`: admins' own rows; an admin is never erased (it throws), by id or by address.
-// Outside the app: Cal's own record of the events she signed up for, Eve's conversations (ended within 30 days) and
-// the backups (30 days), which the account page names.
+// Outside the app: Cal's own record of the events she signed up for, Eve's conversations (ended within 30 days), the
+// backups (30 days), which the account page names, and once payments are on her Customer at Stripe, which holds her
+// address: whether it is deleted or kept for the accounts is the owner's decision 15 in the payments design.
 import { rmSync } from "node:fs";
 import { beehiivConfigured } from "./beehiiv.ts";
 import type { DB } from "./db.ts";
