@@ -896,7 +896,7 @@ To turn it on, as root:
 `eve/evals/club/` checks that Eve answers from the app's reads and says so when the app doesn't record something:
 one eval per kind of answer, with every tool stubbed with records shaped like the app's reads, so no app and no
 member data are involved. They call the real model, so they are not part of CI. To run them on a developer machine:
-`cd eve && ANTHROPIC_API_KEY=… node_modules/.bin/eve eval club` (`--list` names them without running). Only
+export the Anthropic key in the shell, then `cd eve && node_modules/.bin/eve eval club` (`--list` names them without running). Only
 `eve dev`'s own loopback caller may stub tools (`localDev()` in `eve/agent/channels/eve.ts`); under `eve start`, which
 the server runs, every request still needs the app's token.
 
