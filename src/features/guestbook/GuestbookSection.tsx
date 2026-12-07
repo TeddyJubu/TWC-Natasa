@@ -14,7 +14,7 @@ export function GuestbookSection({ userId, approved, applied, no }: { userId: st
   const state = useQuery({ ...ownGuestbookQuery(userId), enabled: approved });
   const decide = useDecideGuestbookNote(userId);
   const visibility = useSetGuestbookVisibility(userId);
-  const own = state.data;
+  const own = approved ? state.data : undefined;
 
   const list = (title: string, notes: GuestbookNote[], actions: { label: string; decision: GuestbookDecision; main?: boolean }[]) => notes.length > 0 && (
     <div className="grid gap-3">
@@ -42,7 +42,7 @@ export function GuestbookSection({ userId, approved, applied, no }: { userId: st
     <Letter id="guestbook" no={no} title="Guestbook" subtitle="Notes other members leave on your page show only after you approve them.">
       {!approved && <Locked applied={applied} declined={false} />}
       {approved && state.isPending && <p className="text-sm text-app-muted">Loading your Guestbook…</p>}
-      {state.isError && <InlineError message="We couldn’t load your Guestbook." onRetry={() => void state.refetch()} />}
+      {approved && state.isError && <InlineError message="We couldn’t load your Guestbook." onRetry={() => void state.refetch()} />}
       {own && !own.open && <p className="text-sm text-app-muted">The Guestbook comes with a paid membership.</p>}
       {own && own.open && (
         <div className="grid gap-5">
