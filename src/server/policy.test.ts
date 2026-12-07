@@ -37,6 +37,7 @@ import { adminFormsState, publicFormState, setMembershipFormOpen } from "@/featu
 import { calendarFeedResponse, calendarFeedState, mintCalendarFeed, turnOffCalendarFeed } from "@/features/calendar-feed/calendar-feed.server";
 import { adminFormCopy, publicFormCopy, saveFormCopy } from "@/features/form-copy/copy.server";
 import { TINY } from "@/test/images";
+import { introduce } from "@/features/introductions/introductions.server";
 import { lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, tabVisibleTo } from "@/features/lexicon/lexicon.server";
 import {
   adminWeeks, answerWeekly, profileWeekly, removeWeeklyAnswer, removeWeeklyQuestion, setWeeklyQuestion, weeklyQuestion,
@@ -858,13 +859,34 @@ describe("weekly question", () => {
   });
 });
 
+// "Introduce me" (0046): only approved members and admins introduce, only listed members are introduced.
+describe("introductions", () => {
+  const [X, Y, Z] = [id("2e1"), id("2e2"), id("2e3")];
+  beforeAll(() => {
+    for (const [who, mail] of [[X, "intro-x@x.test"], [Y, "intro-y@x.test"], [Z, "intro-z@x.test"]] as const) {
+      addUser(who, mail);
+      run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Intro' where id = ?", who);
+    }
+  });
+  it("refuses anon and a pending member before anything is stored or sent", () => {
+    const before = get<{ n: number }>("select count(*) as n from outbox").n;
+    for (const who of [anon(), as(C)]) throwsAccess(() => introduce(who, { a: cat(Y), b: cat(Z) }));
+    expect(get<{ n: number }>("select count(*) as n from referrals").n).toBe(0);
+    expect(get<{ n: number }>("select count(*) as n from outbox").n).toBe(before);
+  });
+  it("lets an approved member introduce two listed members", () => {
+    expect(introduce(as(X), { a: cat(Y), b: cat(Z) })).toEqual({ sent: true });
+    expect(get<{ n: number }>("select count(*) as n from referrals where introducer_id = ?", X).n).toBe(1);
+  });
+});
+
 /** Every server function the browser can call, by export name. */
 async function serverFunctionNames(): Promise<string[]> {
   const modules = await Promise.all([
     import("@/features/auth/fns"), import("@/features/members/fns"), import("@/features/events/fns"),
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
-    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/weekly/fns"),
+    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }
