@@ -110,7 +110,7 @@ function ItemForm({ userId, start, offers, onDone }: { userId: string; start: Ma
       <div className="grid max-w-sm gap-1">
         <label htmlFor={ids.kind} className="air-lbl">What it is</label>
         <SelectControl id={ids.kind} value={draft.kind} className={fieldClass} onValueChange={(v) => setKind(v as MarketKind)}>
-          {MARKET_KINDS.filter((k) => offers || k !== "offer").map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
+          {MARKET_KINDS.filter((k) => offers || k !== "offer" || draft.kind === "offer").map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
         </SelectControl>
       </div>
       <div className="grid gap-1">
