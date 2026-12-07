@@ -19,8 +19,9 @@ const shortMonthYear = (iso: string | null) =>
  * Specialty, role · business, and only the facts she or an admin set, each dropped when it is missing. Before approval
  * it says where her application stands instead.
  */
-export function AccountHeader({ userId, profile, avatar, onPreview }: {
-  userId: string; profile: Profile; avatar?: string; onPreview: () => void;
+/** `applied`: she has an application on file, so a pending account is waiting on a review rather than on her. */
+export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
+  userId: string; profile: Profile; avatar?: string; onPreview: () => void; applied: boolean;
 }) {
   const upload = useUploadAvatar(userId);
   const approved = profile.status === "approved";
@@ -68,7 +69,7 @@ export function AccountHeader({ userId, profile, avatar, onPreview }: {
           {(profile.specialty.trim() || work) && <p className="air-role">{[profile.specialty.trim(), work].filter(Boolean).join(" · ")}</p>}
         </div>
         <div className="air-phead-tags">
-          <span className="twc-flag">{approved ? "Verified member" : declined ? "Application not approved" : "Application under review"}</span>
+          <span className="twc-flag">{approved ? "Verified member" : declined ? "Application not approved" : applied ? "Application under review" : "No application yet"}</span>
           {/* A declined account has no card to show anyone, so nothing to preview. */}
           {!declined && (
             <button type="button" onClick={onPreview} className={secondaryButton}>

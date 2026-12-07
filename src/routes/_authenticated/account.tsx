@@ -160,7 +160,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
     return (
       <main id="main" tabIndex={-1} className="air-sec outline-none">
         {children}
-        <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} />
+        <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} applied={applied} />
         <div className="air-grid">
           {admin && (
             <Letter id="calendar-feed" no={1} title="Members’ calendar" subtitle="Our events in your own calendar app">
@@ -176,7 +176,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   return (
     <main id="main" tabIndex={-1} className="air-sec outline-none">
       {children}
-      <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} />
+      <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} applied={applied} />
       {approved && !profile.directory_visible && <YoureIn userId={userId} />}
       <div className="air-grid">
         {/* Visibility first: turning it on is the step that makes her findable. */}
@@ -184,7 +184,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <WhereCard editor={editor} userId={userId} hood={profile.neighborhood || null} approved={approved} avatar={avatar} hoodList={hoodList} />
         <DirectoryCard editor={editor} userId={userId} logoPath={profile.business_logo_url} logoUrl={logoUrl} hoodList={hoodList} />
         <WordsCard editor={editor} />
-        <MembershipCard profile={profile} />
+        <MembershipCard profile={profile} applied={applied} />
         <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
         <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
         <Letter id="calendar-feed" no={8} title="Members’ calendar" subtitle="Our events in your own calendar app">
