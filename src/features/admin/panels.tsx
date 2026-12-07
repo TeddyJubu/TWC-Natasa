@@ -28,6 +28,7 @@ import { useRemoveImportedMember, useSetStanding, type StandingChange } from "./
 import { adminRegistered2026Query, adminStandingsQuery, type BillingStanding } from "./queries";
 import { COHORTS, type Cohort } from "@/features/billing/plans";
 import { useSetMemberTier } from "@/features/lexicon/queries";
+import { ArticleLimitLift } from "@/features/articles/ArticleLimitLift";
 import { TIERS, type Tier } from "@/features/lexicon/prompts";
 import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
@@ -929,6 +930,7 @@ function MemberDetails({ member, name, app, actions, reviews }: {
       </form>
       <MemberTier member={member} name={name} />
       <MemberStanding id={member.id} name={name} />
+      {!member.admin && member.status === "approved" && <ArticleLimitLift memberId={member.id} name={name} className="border-t border-app-rule px-3.5 py-3.5" />}
       <div className="border-t border-app-rule px-3.5 py-3.5">
         <LoggedActions subject={{ memberId: member.id }} name={name} actions={actions} />
       </div>
