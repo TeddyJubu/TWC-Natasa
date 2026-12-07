@@ -258,7 +258,7 @@ describe("the seat", () => {
   it("writes her Cal answer Going after payment, and tells her, a guest with her link to change it", async () => {
     const ticket = await paid();
     await work();
-    expect(seat).toHaveBeenCalledWith(db, "panel", { name: "Vera Visitor", email: "vera@x.test" }, true);
+    expect(seat).toHaveBeenCalledWith(db, "panel", { name: "Vera Visitor", email: "vera@x.test" }, true, true);
     expect(tickets()[0]).toMatchObject({ status: "seated" });
     expect(ticketStatus(db, ticket)).toBe("confirmed");
     const [mail] = outbox();
@@ -315,6 +315,13 @@ describe("the seat", () => {
     expect(tickets().map((t) => [t.status, t.refund_reason])).toEqual([["refunding", "seat_failed"], ["refunding", "seat_failed"]]);
     expect(outbox().filter((m) => m.recipient === "ada@x.test")).toHaveLength(1);
     seat.mockReset();
+  });
+
+  it("treats a signed-in Guest-tier buyer's address as her own: guest price and link, but never the typed-address guard", async () => {
+    await paid({ id: GUESTY, email: "gina@x.test" });
+    await work();
+    expect(seat).toHaveBeenCalledWith(db, "panel", { name: "Gina", email: "gina@x.test" }, true, false);
+    expect(tickets()[0]).toMatchObject({ kind: "guest", status: "seated" });
   });
 
   it("sends nothing to an address erased while Cal was writing her seat", async () => {

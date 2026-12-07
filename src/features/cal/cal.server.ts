@@ -1221,18 +1221,18 @@ export async function rsvpAnswer(eventId: string, email: string): Promise<RsvpSt
 
 /**
  * A paid ticket's seat: her Cal answer Going, written as an admin's is (Cal answers by email, so writing it again is
- * the same answer). A guest is sent her link to change it, as any guest is. A guest's address was only typed, so an
- * answer already there is never overwritten: Going is her seat already written, anything else is 409 `RSVP_TAKEN`.
+ * the same answer). A guest is sent her link to change it, as any guest is. An address that was only typed (`typed`, a
+ * buyer with no account) never overwrites an answer already there: Going is her seat already written, anything else is 409 `RSVP_TAKEN`.
  * Throws Cal's refusal: a full, cancelled or ended event is a 4xx the ticket can't wait out.
  */
-export async function seatTicket(db: DB, eventId: string, who: { name: string; email: string }, guest: boolean): Promise<RawEvent> {
+export async function seatTicket(db: DB, eventId: string, who: { name: string; email: string }, guest: boolean, typed = guest): Promise<RawEvent> {
   const uid = uidOf(eventId);
   const acc = account();
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch((error: unknown) => {
     throw toCalError(error);
   });
   if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
-  if (guest) {
+  if (typed) {
     const answer = await rsvpAnswer(uid, who.email);
     if (answer && answer !== "GOING") throw new CalError("This address has already answered for this event.", 409, "RSVP_TAKEN");
     if (answer === "GOING") return event;

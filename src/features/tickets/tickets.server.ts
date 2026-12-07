@@ -237,7 +237,8 @@ async function seat(db: DB, row: Row, deps: Deps, now: number) {
   if (!row.email || !row.name) return tx(db, () => toRefund(db, row, "seat_failed", "erased", now));
   let event: RawEvent;
   try {
-    event = await deps.seat(db, row.event_uid, { name: row.name, email: row.email }, row.kind === "guest");
+    // Only a visitor's address was typed; a signed-in buyer's is her account's own, whatever price she paid.
+    event = await deps.seat(db, row.event_uid, { name: row.name, email: row.email }, row.kind === "guest", !row.user_id);
   } catch (error) {
     const failure = error instanceof CalError ? error : new CalError("The calendar is unavailable.", 503, "UNAVAILABLE");
     const code = failure.code ?? "refused";
