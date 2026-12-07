@@ -11,6 +11,7 @@ import { erasePerson } from "@/server/erase-person";
 import { LIMITS } from "@/features/membership/plans";
 import { lexiconProfile, ownLexicon, saveLexicon } from "@/features/lexicon/lexicon.server";
 import { LIMITS as FIELD, type LexiconPatch } from "@/features/lexicon/prompts";
+import { BIO_MAX } from "./help";
 import { draftFor, helperState, helpRequest, MAX_HELP_REQUEST, youBothSummary } from "./lexicon-ai.server";
 
 const ai = vi.hoisted(() => ({ on: false, prompts: [] as string[], reply: "" as string | Error }));
@@ -127,7 +128,7 @@ describe("Help me write it", () => {
   });
 
   it("refuses another field, no notes, notes over 500 characters and a body that isn't JSON", async () => {
-    for (const body of [{ prompt: "spot", notes: "x" }, { prompt: "what_i_do", notes: "  " }, { prompt: "what_i_do", notes: "x".repeat(501) }, { prompt: "what_i_do" }, "not json"]) {
+    for (const body of [{ prompt: "spot", notes: "x" }, { prompt: "full_name", notes: "x" }, { prompt: "what_i_do", notes: "  " }, { prompt: "what_i_do", notes: "x".repeat(501) }, { prompt: "what_i_do" }, "not json"]) {
       expect((await helpRequest(as(ANA), post(body))).status).toBe(400);
     }
     expect(ai.prompts).toEqual([]);
@@ -144,6 +145,10 @@ describe("Help me write it", () => {
     expect(draft).not.toMatch(/[<>*\n]/);
     expect(body!.left).toBe(LIMITS.aiDraftsPerDay.member - 1);
     expect(ownLexicon(as(ANA))).toEqual(before);
+    ai.reply = "I make bread. ".repeat(60);
+    const bio = await draftFor(as(ANA), { prompt: "bio", notes: "sourdough, astoria, neighbours" });
+    expect([...bio.draft].length).toBeLessThanOrEqual(BIO_MAX);
+    expect(ai.prompts.at(-1)).toContain("what brought you to the collective");
     ai.reply = "First. ".repeat(200);
     const story = await draftFor(as(ANA), { prompt: "business_story", notes: "started in my kitchen" });
     expect([...story.draft].length).toBeLessThanOrEqual(FIELD.story);

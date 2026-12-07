@@ -13,6 +13,8 @@ import type { IconName } from "@/app/layout/icons";
 import { Toggle } from "@/app/layout/app-ui";
 import { EditButton, Field, Letter } from "@/app/layout/app-ui";
 import { PROFILE_FORM, errorMessage, fieldId, monthYear, type ProfileEditor } from "./helpers";
+import { HelpMeWrite } from "@/features/lexicon-ai/HelpMeWrite";
+import { helperStateQuery } from "@/features/lexicon-ai/queries";
 
 type TextRow = {
   key: "full_name" | "role_title" | "business" | "specialty" | "website"; label: string; icon?: IconName; empty: string; max: number;
@@ -122,8 +124,10 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
 }
 
 /** Bio and who she'd like to meet: her words large, the ask beside them. */
-export function WordsCard({ editor }: { editor: ProfileEditor }) {
+export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: string }) {
   const { card, set } = editor;
+  // "Help me write it" for her bio (SYE-94), only while the server says the helper is on for her.
+  const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
   const editing = editor.isEditing("words");
   return (
     <Letter span={7} no={4} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
@@ -134,6 +138,7 @@ export function WordsCard({ editor }: { editor: ProfileEditor }) {
               <label htmlFor={fieldId("bio")} className="air-lbl">Bio</label>
               <textarea id={fieldId("bio")} form={PROFILE_FORM} value={card.bio} maxLength={400} rows={5} aria-describedby="account-bio-count" className={fieldClass} onChange={(e) => set({ bio: e.currentTarget.value })} />
               <p id="account-bio-count" className="mt-1.5 text-right text-xs text-app-muted tabular-nums">{card.bio.length} of 400 characters</p>
+              {helper && <HelpMeWrite prompt="bio" left={helper.left} current={card.bio} onUse={(bio) => set({ bio })} />}
             </>
           ) : (
             <>

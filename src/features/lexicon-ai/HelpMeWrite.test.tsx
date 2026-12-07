@@ -21,7 +21,7 @@ it("starts from the field's text, sends her notes and hands back her edit of the
   postApi.mockResolvedValue({ draft: "I throw stoneware pots in Astoria.", left: 2 });
   const onUse = open();
   expect(screen.getByText(/3 drafts left today/)).toBeTruthy();
-  expect(screen.getByText(/nothing is saved until you save your lexicon/)).toBeTruthy();
+  expect(screen.getByText(/nothing is saved until you save\./)).toBeTruthy();
   const notes = screen.getByLabelText("Your notes") as HTMLTextAreaElement;
   expect(notes.value).toBe("pots");
   fireEvent.change(notes, { target: { value: "pots, stoneware, astoria" } });

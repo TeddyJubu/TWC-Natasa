@@ -21,10 +21,12 @@ and only when a call is made; no page's JavaScript carries them, and the browser
 ## Help me write it (§10.4)
 
 - **Where:** on /account's Lexicon editor, beside "What do you do, in one line?" (`what_i_do`, 160 characters) and "How
-  your business started, in 3 sentences" (`business_story`, 600 characters), the spec's "business description and story".
+  your business started, in 3 sentences" (`business_story`, 600 characters), the spec's "business description and story";
+  and beside her bio in /account's "In your words" card (`bio`, 400 characters, the Captain's ruling 2026-12-07). Nothing
+  else gets it.
 - **Flow:** she opens the dialog and writes a few words (up to 500 characters; the field's current text is offered as a
   start). `POST /api/lexicon/help` returns a draft cut to that field's limit, which she edits in the dialog. "Use this
-  draft" puts it into the field. Nothing is saved until she presses the editor's own Save, so the model never saves anything.
+  draft" puts it into the field. Nothing is saved until she presses the editor's or the profile's own Save, so the model never saves anything.
 - **Who:** `requireFeature(helpMeWrite)` (Member and up; Guest is locked, as her tabs are), with the switch on (404 off).
 - **Limits:** `LIMITS.aiDraftsPerDay`: Member 5, Business 10, Guest 0, admins unlimited, counted over the last 24 hours
   from `audit_log` rows of kind `ai.draft`, which are written before the call. A failed call still counts: a call that

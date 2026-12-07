@@ -651,7 +651,7 @@ describe("/account", () => {
       expect(ids.indexOf("weekly")).toBe(ids.indexOf("lexicon") + 1);
       expect(await screen.findByText("No question this week. A new one comes on Mondays.")).toBeTruthy();
     });
-    it("offers Help me write it beside her business description and story only while the server says it is on", async () => {
+    it("offers Help me write it beside her business description, story and bio only while the server says it is on", async () => {
       renderAccount();
       const lexicon = document.getElementById("lexicon")!;
       await waitFor(() => expect(lexicon.querySelectorAll("summary").length).toBeGreaterThan(0));
@@ -665,6 +665,8 @@ describe("/account", () => {
         const on = document.getElementById("lexicon")!;
         const buttons = await within(on).findAllByRole("button", { name: /Help me write it/, hidden: true });
         expect(buttons.map((b) => b.textContent)).toEqual(["Help me write it: What do you do, in one line?", "Help me write it: How your business started, in 3 sentences"]);
+        fireEvent.click(button("Edit in your words"));
+        expect(await screen.findByRole("button", { name: /Help me write it.*Your bio/, hidden: true })).toBeTruthy();
       } finally {
         helper.state = null;
       }

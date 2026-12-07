@@ -13,9 +13,9 @@ import { requireMember, requireSession } from "@/server/guard";
 import { checkSize, HttpError, rateLimit, respond } from "@/server/request";
 import { bad, isObject } from "@/server/validate";
 import type { Limit } from "@/features/membership/plans";
-import { LIMITS, PROMPTS, type YouBoth } from "@/features/lexicon/prompts";
+import type { YouBoth } from "@/features/lexicon/prompts";
 import { youBothFacts } from "@/features/lexicon/lexicon.server";
-import { isHelpPrompt, NOTES_MAX, type Draft, type HelpPrompt, type HelperState } from "./help";
+import { HELP_FIELDS, isHelpPrompt, NOTES_MAX, type Draft, type HelpPrompt, type HelperState } from "./help";
 import { DRAFT_KIND, factsHash, leftToday, SUMMARY_KIND, SUMMARY_MIN_FACTS } from "./summary.server";
 
 /** The JSON body: a prompt id and up to 500 characters of notes. */
@@ -38,9 +38,10 @@ function reserve(c: Ctx, id: string, kind: string, limit: Limit, detail: Record<
   });
 }
 
-const FIELD: Record<HelpPrompt, { what: string; max: number; oneLine: boolean; tokens: number }> = {
-  what_i_do: { what: `one line, at most ${LIMITS.line} characters, saying what she does`, max: LIMITS.line, oneLine: true, tokens: 120 },
-  business_story: { what: `how her business started, in three sentences, at most ${LIMITS.story} characters`, max: LIMITS.story, oneLine: false, tokens: 400 },
+const ASK: Record<HelpPrompt, { what: string; tokens: number }> = {
+  what_i_do: { what: `one line, at most ${HELP_FIELDS.what_i_do.max} characters, saying what she does`, tokens: 120 },
+  business_story: { what: `how her business started, in three sentences, at most ${HELP_FIELDS.business_story.max} characters`, tokens: 400 },
+  bio: { what: `a short, warm bio of at most ${HELP_FIELDS.bio.max} characters: what she makes, who she makes it for, and what brought her to the collective`, tokens: 280 },
 };
 
 const DRAFT_SYSTEM = [
@@ -68,13 +69,13 @@ export async function draftFor(c: Ctx, input: unknown): Promise<Draft> {
   if (!notes || /[\u0000-\u0008\u000b-\u001f\u007f]/.test(notes)) throw bad("notes");
   if ([...notes].length > NOTES_MAX) throw new HttpError(`Please keep your notes to ${NOTES_MAX} characters.`, 400);
   if (!draftLimit(me.id)) throw new HttpError("That’s a lot of drafts at once. Please wait a few minutes.", 429);
-  const field = FIELD[input.prompt];
+  const field = { ...HELP_FIELDS[input.prompt], ...ASK[input.prompt] };
   if (!reserve(c, me.id, DRAFT_KIND, "aiDraftsPerDay", { prompt: input.prompt })) {
     throw new HttpError("You’ve used today’s drafts. Write it in your own words, or try again tomorrow.", 429);
   }
   const raw = await askModel(model, {
     system: DRAFT_SYSTEM,
-    prompt: `Write ${field.what}, for the question “${PROMPTS[input.prompt].label}”.\n\nHer notes:\n${notes}`,
+    prompt: `Write ${field.what}, for the question “${field.label}”.\n\nHer notes:\n${notes}`,
     maxOutputTokens: field.tokens, timeoutMs: DRAFT_TIMEOUT_MS,
   });
   const draft = raw === null ? "" : plainText(raw, field.max, field.oneLine);

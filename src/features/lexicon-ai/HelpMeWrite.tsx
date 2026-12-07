@@ -1,6 +1,6 @@
 // "Help me write it" (Nataša's Lexicon spec §10.4; SYE-94): a button beside her business description and story on the
-// Lexicon editor, and its dialog. She writes a few words; the server returns a draft cut to the field's limit, which she
-// edits here and puts into the field herself. Nothing is saved until she saves the editor. Rendered only while the
+// Lexicon editor and beside her bio in the Profile card, and its dialog. She writes a few words; the server returns a draft cut to the field's limit, which she
+// edits here and puts into the field herself. Nothing is saved until she saves the editor or her profile. Rendered only while the
 // server says the helper is on for her (`helperStateQuery`).
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -8,10 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { cn } from "@/index";
 import { postApi } from "@/app/api";
 import { fieldClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
-import { LIMITS, PROMPTS } from "@/features/lexicon/prompts";
-import { NOTES_MAX, type Draft, type HelpPrompt } from "./help";
-
-const MAX: Record<HelpPrompt, number> = { what_i_do: LIMITS.line, business_story: LIMITS.story };
+import { HELP_FIELDS, NOTES_MAX, type Draft, type HelpPrompt } from "./help";
 const leftLine = (left: number | null) => (left === null ? "" : left === 1 ? "1 draft left today." : `${left} drafts left today.`);
 
 export function HelpMeWrite({ prompt, current, left, onUse }: {
@@ -26,7 +23,7 @@ export function HelpMeWrite({ prompt, current, left, onUse }: {
   return (
     <>
       <button type="button" className={cn("air-link justify-self-start text-sm", ring)} onClick={() => setOpen(true)}>
-        Help me write it<span className="sr-only">: {PROMPTS[prompt].label}</span>
+        Help me write it<span className="sr-only">: {HELP_FIELDS[prompt].label}</span>
       </button>
       {open && <HelpDialog prompt={prompt} current={current} left={left} onUse={(t) => { onUse(t); setOpen(false); }} onClose={() => setOpen(false)} />}
     </>
@@ -44,13 +41,13 @@ function HelpDialog({ prompt, current, left, onUse, onClose }: {
   });
   const remaining = write.data ? write.data.left : left;
   const ids = { notes: React.useId(), count: React.useId(), draft: React.useId(), draftCount: React.useId() };
-  const max = MAX[prompt];
+  const { max, oneLine } = HELP_FIELDS[prompt];
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(560px,calc(100vw-32px))] overflow-y-auto rounded-lg bg-sb-paper p-6 text-left text-sb-ink shadow-xl backdrop:bg-black/50">
         <DialogTitle className="font-serif text-3xl">Help me write it</DialogTitle>
         <DialogDescription className="mt-2 text-[15px]/[1.5] text-app-muted">
-          {PROMPTS[prompt].label} Give us a few rough notes and we’ll suggest a draft. You edit it, and nothing is saved until you save your lexicon. Only your notes are sent to the writing helper.
+          {HELP_FIELDS[prompt].label} Give us a few rough notes and we’ll suggest a draft. You edit it, and nothing is saved until you save. Only your notes are sent to the writing helper.
         </DialogDescription>
         <form className="mt-4 grid gap-4" onSubmit={(e) => { e.preventDefault(); if (!write.isPending && notes.trim()) write.mutate(); }}>
           <div className="grid gap-1.5">
@@ -73,13 +70,13 @@ function HelpDialog({ prompt, current, left, onUse, onClose }: {
           <div className="mt-4 grid gap-1.5 border-t border-app-rule pt-4">
             <label htmlFor={ids.draft} className="air-lbl">Your draft</label>
             <textarea
-              id={ids.draft} value={draft} maxLength={max} rows={prompt === "business_story" ? 6 : 2} aria-describedby={ids.draftCount} className={fieldClass}
+              id={ids.draft} value={draft} maxLength={max} rows={oneLine ? 2 : 6} aria-describedby={ids.draftCount} className={fieldClass}
               onChange={(e) => setDraft(e.currentTarget.value)}
             />
             <p id={ids.draftCount} className="text-right text-xs text-app-muted tabular-nums">{[...draft].length} of {max} characters</p>
             <div className="mt-2 flex flex-wrap justify-end gap-2.5">
               <DialogClose className={secondaryButton}>Cancel</DialogClose>
-              <button type="button" className={primaryButton} disabled={!draft.trim()} onClick={() => onUse(prompt === "what_i_do" ? draft.replace(/\s+/g, " ").trim() : draft.trim())}>Use this draft</button>
+              <button type="button" className={primaryButton} disabled={!draft.trim()} onClick={() => onUse(oneLine ? draft.replace(/\s+/g, " ").trim() : draft.trim())}>Use this draft</button>
             </div>
           </div>
         )}
