@@ -66,6 +66,7 @@ function FeedPage() {
               <span className="twc-eyebrow">{area ? area.name : "Members"} · {today}</span>
               <h1>The <i>feed</i></h1>
               <p className="twc-lede">News, asks, offers and events from members across Brooklyn, Queens and Manhattan.</p>
+              {member && <p className="mt-5"><Link to="/my-articles" className="twc-btn twc-btn--outline twc-btn--sm">Write an article</Link></p>}
             </div>
             {head && <p className="air-feed-note"><span aria-hidden className="air-dot" />{head.week ? `${head.week} new this week` : "Quiet this week"}</p>}
           </section>

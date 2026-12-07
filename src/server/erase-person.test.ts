@@ -13,7 +13,7 @@ const ERASED = [
   "applications", "admin_notes", "logged_actions", "logged_action_events", "legacy_members", "spotlight_answers",
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
-  "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs",
+  "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "articles", "article_lifts",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -91,6 +91,9 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into lexicon_answers (user_id, prompt, value) values (?, 'book', '{"kind":"title","title":"Middlemarch"}')`, id);
   run(`insert into lexicon_keys (user_id, prompt, key, shown) values (?, 'book', 'title:middlemarch', 'Middlemarch')`, id);
   run(`insert into lexicon_tabs (user_id, tab, visibility) values (?, 'story', 'hidden')`, id);
+  const article = mark(one(`insert into articles (id, author_id, slug, title, body) values (?, ?, ?, 'Hers', 'Words') returning id`, `article-${id}`, id, `hers-${id}`));
+  run(`insert into feed_posts (id, author_id, kind, body, article_id) values (?, ?, 'update', 'Hers', ?)`, `apost-${id}`, id, article);
+  run(`insert into article_lifts (member_id, month) values (?, '2026-12')`, id);
   return marks;
 }
 

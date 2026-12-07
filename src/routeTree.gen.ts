@@ -46,8 +46,10 @@ import { Route as AuthenticatedAccountRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticated/calendar'
 import { Route as AuthenticatedDirectoryRouteImport } from './routes/_authenticated/directory'
 import { Route as AuthenticatedFeedRouteImport } from './routes/_authenticated/feed'
+import { Route as AuthenticatedMyArticlesRouteImport } from './routes/_authenticated/my-articles'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiApplicationsRouteImport } from './routes/api/applications'
+import { Route as ApiArticlesRouteImport } from './routes/api/articles'
 import { Route as ApiBookRouteImport } from './routes/api/book'
 import { Route as ApiConfirmEmailRouteImport } from './routes/api/confirm-email'
 import { Route as ApiContactRouteImport } from './routes/api/contact'
@@ -60,6 +62,7 @@ import { Route as ApiNewsletterRouteImport } from './routes/api/newsletter'
 import { Route as ApiPartnershipsRouteImport } from './routes/api/partnerships'
 import { Route as ApiReviewRouteImport } from './routes/api/review'
 import { Route as ApiSpotlightRouteImport } from './routes/api/spotlight'
+import { Route as ArticlesSlugRouteImport } from './routes/articles_.$slug'
 import { Route as BookEventTypeRouteImport } from './routes/book_.$eventType'
 import { Route as BookingUidRouteImport } from './routes/booking.$uid'
 import { Route as EmbedEventsRouteImport } from './routes/embed.events'
@@ -271,6 +274,11 @@ const AuthenticatedFeedRoute = AuthenticatedFeedRouteImport.update({
   path: '/feed',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedMyArticlesRoute = AuthenticatedMyArticlesRouteImport.update({
+  id: '/my-articles',
+  path: '/my-articles',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const ApiSplatRoute = ApiSplatRouteImport.update({
   id: '/api/$',
   path: '/api/$',
@@ -279,6 +287,11 @@ const ApiSplatRoute = ApiSplatRouteImport.update({
 const ApiApplicationsRoute = ApiApplicationsRouteImport.update({
   id: '/api/applications',
   path: '/api/applications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiArticlesRoute = ApiArticlesRouteImport.update({
+  id: '/api/articles',
+  path: '/api/articles',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiBookRoute = ApiBookRouteImport.update({
@@ -339,6 +352,11 @@ const ApiReviewRoute = ApiReviewRouteImport.update({
 const ApiSpotlightRoute = ApiSpotlightRouteImport.update({
   id: '/api/spotlight',
   path: '/api/spotlight',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArticlesSlugRoute = ArticlesSlugRouteImport.update({
+  id: '/articles_/$slug',
+  path: '/articles/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BookEventTypeRoute = BookEventTypeRouteImport.update({
@@ -515,8 +533,10 @@ export interface FileRoutesByFullPath {
   '/calendar': typeof AuthenticatedCalendarRoute
   '/directory': typeof AuthenticatedDirectoryRoute
   '/feed': typeof AuthenticatedFeedRoute
+  '/my-articles': typeof AuthenticatedMyArticlesRoute
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
+  '/api/articles': typeof ApiArticlesRoute
   '/api/book': typeof ApiBookRoute
   '/api/confirm-email': typeof ApiConfirmEmailRoute
   '/api/contact': typeof ApiContactRoute
@@ -529,6 +549,7 @@ export interface FileRoutesByFullPath {
   '/api/partnerships': typeof ApiPartnershipsRoute
   '/api/review': typeof ApiReviewRoute
   '/api/spotlight': typeof ApiSpotlightRoute
+  '/articles/$slug': typeof ArticlesSlugRoute
   '/book/$eventType': typeof BookEventTypeRoute
   '/booking/$uid': typeof BookingUidRoute
   '/embed/events': typeof EmbedEventsRoute
@@ -592,8 +613,10 @@ export interface FileRoutesByTo {
   '/calendar': typeof AuthenticatedCalendarRoute
   '/directory': typeof AuthenticatedDirectoryRoute
   '/feed': typeof AuthenticatedFeedRoute
+  '/my-articles': typeof AuthenticatedMyArticlesRoute
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
+  '/api/articles': typeof ApiArticlesRoute
   '/api/book': typeof ApiBookRoute
   '/api/confirm-email': typeof ApiConfirmEmailRoute
   '/api/contact': typeof ApiContactRoute
@@ -606,6 +629,7 @@ export interface FileRoutesByTo {
   '/api/partnerships': typeof ApiPartnershipsRoute
   '/api/review': typeof ApiReviewRoute
   '/api/spotlight': typeof ApiSpotlightRoute
+  '/articles/$slug': typeof ArticlesSlugRoute
   '/book/$eventType': typeof BookEventTypeRoute
   '/booking/$uid': typeof BookingUidRoute
   '/embed/events': typeof EmbedEventsRoute
@@ -672,8 +696,10 @@ export interface FileRoutesById {
   '/_authenticated/calendar': typeof AuthenticatedCalendarRoute
   '/_authenticated/directory': typeof AuthenticatedDirectoryRoute
   '/_authenticated/feed': typeof AuthenticatedFeedRoute
+  '/_authenticated/my-articles': typeof AuthenticatedMyArticlesRoute
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
+  '/api/articles': typeof ApiArticlesRoute
   '/api/book': typeof ApiBookRoute
   '/api/confirm-email': typeof ApiConfirmEmailRoute
   '/api/contact': typeof ApiContactRoute
@@ -686,6 +712,7 @@ export interface FileRoutesById {
   '/api/partnerships': typeof ApiPartnershipsRoute
   '/api/review': typeof ApiReviewRoute
   '/api/spotlight': typeof ApiSpotlightRoute
+  '/articles_/$slug': typeof ArticlesSlugRoute
   '/book_/$eventType': typeof BookEventTypeRoute
   '/booking/$uid': typeof BookingUidRoute
   '/embed/events': typeof EmbedEventsRoute
@@ -751,8 +778,10 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/directory'
     | '/feed'
+    | '/my-articles'
     | '/api/$'
     | '/api/applications'
+    | '/api/articles'
     | '/api/book'
     | '/api/confirm-email'
     | '/api/contact'
@@ -765,6 +794,7 @@ export interface FileRouteTypes {
     | '/api/partnerships'
     | '/api/review'
     | '/api/spotlight'
+    | '/articles/$slug'
     | '/book/$eventType'
     | '/booking/$uid'
     | '/embed/events'
@@ -828,8 +858,10 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/directory'
     | '/feed'
+    | '/my-articles'
     | '/api/$'
     | '/api/applications'
+    | '/api/articles'
     | '/api/book'
     | '/api/confirm-email'
     | '/api/contact'
@@ -842,6 +874,7 @@ export interface FileRouteTypes {
     | '/api/partnerships'
     | '/api/review'
     | '/api/spotlight'
+    | '/articles/$slug'
     | '/book/$eventType'
     | '/booking/$uid'
     | '/embed/events'
@@ -907,8 +940,10 @@ export interface FileRouteTypes {
     | '/_authenticated/calendar'
     | '/_authenticated/directory'
     | '/_authenticated/feed'
+    | '/_authenticated/my-articles'
     | '/api/$'
     | '/api/applications'
+    | '/api/articles'
     | '/api/book'
     | '/api/confirm-email'
     | '/api/contact'
@@ -921,6 +956,7 @@ export interface FileRouteTypes {
     | '/api/partnerships'
     | '/api/review'
     | '/api/spotlight'
+    | '/articles_/$slug'
     | '/book_/$eventType'
     | '/booking/$uid'
     | '/embed/events'
@@ -984,6 +1020,7 @@ export interface RootRouteChildren {
   DotwellKnownSecurityDottxtRoute: typeof DotwellKnownSecurityDottxtRoute
   ApiSplatRoute: typeof ApiSplatRoute
   ApiApplicationsRoute: typeof ApiApplicationsRoute
+  ApiArticlesRoute: typeof ApiArticlesRoute
   ApiBookRoute: typeof ApiBookRoute
   ApiConfirmEmailRoute: typeof ApiConfirmEmailRoute
   ApiContactRoute: typeof ApiContactRoute
@@ -996,6 +1033,7 @@ export interface RootRouteChildren {
   ApiPartnershipsRoute: typeof ApiPartnershipsRoute
   ApiReviewRoute: typeof ApiReviewRoute
   ApiSpotlightRoute: typeof ApiSpotlightRoute
+  ArticlesSlugRoute: typeof ArticlesSlugRoute
   BookEventTypeRoute: typeof BookEventTypeRoute
   BookingUidRoute: typeof BookingUidRoute
   EmbedEventsRoute: typeof EmbedEventsRoute
@@ -1279,6 +1317,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedFeedRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/my-articles': {
+      id: '/_authenticated/my-articles'
+      path: '/my-articles'
+      fullPath: '/my-articles'
+      preLoaderRoute: typeof AuthenticatedMyArticlesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/api/$': {
       id: '/api/$'
       path: '/api/$'
@@ -1291,6 +1336,13 @@ declare module '@tanstack/react-router' {
       path: '/api/applications'
       fullPath: '/api/applications'
       preLoaderRoute: typeof ApiApplicationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/articles': {
+      id: '/api/articles'
+      path: '/api/articles'
+      fullPath: '/api/articles'
+      preLoaderRoute: typeof ApiArticlesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/book': {
@@ -1375,6 +1427,13 @@ declare module '@tanstack/react-router' {
       path: '/api/spotlight'
       fullPath: '/api/spotlight'
       preLoaderRoute: typeof ApiSpotlightRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/articles_/$slug': {
+      id: '/articles_/$slug'
+      path: '/articles/$slug'
+      fullPath: '/articles/$slug'
+      preLoaderRoute: typeof ArticlesSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/book_/$eventType': {
@@ -1596,6 +1655,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedCalendarRoute: typeof AuthenticatedCalendarRoute
   AuthenticatedDirectoryRoute: typeof AuthenticatedDirectoryRoute
   AuthenticatedFeedRoute: typeof AuthenticatedFeedRoute
+  AuthenticatedMyArticlesRoute: typeof AuthenticatedMyArticlesRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -1604,6 +1664,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCalendarRoute: AuthenticatedCalendarRoute,
   AuthenticatedDirectoryRoute: AuthenticatedDirectoryRoute,
   AuthenticatedFeedRoute: AuthenticatedFeedRoute,
+  AuthenticatedMyArticlesRoute: AuthenticatedMyArticlesRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
@@ -1644,6 +1705,7 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownSecurityDottxtRoute: DotwellKnownSecurityDottxtRoute,
   ApiSplatRoute: ApiSplatRoute,
   ApiApplicationsRoute: ApiApplicationsRoute,
+  ApiArticlesRoute: ApiArticlesRoute,
   ApiBookRoute: ApiBookRoute,
   ApiConfirmEmailRoute: ApiConfirmEmailRoute,
   ApiContactRoute: ApiContactRoute,
@@ -1656,6 +1718,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPartnershipsRoute: ApiPartnershipsRoute,
   ApiReviewRoute: ApiReviewRoute,
   ApiSpotlightRoute: ApiSpotlightRoute,
+  ArticlesSlugRoute: ArticlesSlugRoute,
   BookEventTypeRoute: BookEventTypeRoute,
   BookingUidRoute: BookingUidRoute,
   EmbedEventsRoute: EmbedEventsRoute,

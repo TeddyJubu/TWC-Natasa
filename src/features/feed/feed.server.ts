@@ -10,6 +10,7 @@ import { canSeeAvatarFolder, checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, 
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { memberSlug } from "@/features/members/map";
+import { excerptOf } from "@/features/articles/format";
 import { FEED_FILTERS, FEED_KINDS, MAX_ALT, MAX_PHOTOS, MAX_POST, MAX_REPLY, type FeedKind } from "./kinds";
 
 export type { FeedFilter, FeedKind } from "./kinds";
@@ -23,6 +24,8 @@ export type FeedReply = { id: string; author: FeedAuthor; body: string; createdA
 export type PostLoves = { loves: number; loved: boolean; lovedBy: string[] };
 export type FeedPost = PostLoves & {
   id: string; kind: FeedKind; body: string; createdAt: string; author: FeedAuthor; photos: FeedPhoto[]; replies: FeedReply[]; canDelete: boolean;
+  /** A member's new article (SYE-61): the post points at it, shown only while it is published. */
+  article?: { slug: string; title: string; excerpt: string };
 };
 /** `next` is the cursor for older posts (null at the end). `week`: posts in the last seven days; `mine`: her own tally. */
 export type FeedPage = { posts: FeedPost[]; next: string | null; neighborhood: string | null; week: number; mine: { posts: number; loves: number } };
@@ -31,7 +34,7 @@ type AuthorRow = {
   author_id: string; full_name: string; role_title: string; business: string; neighborhood: string | null; avatar_path: string | null;
   directory_visible: number; status: string; catalogue_number: number | null;
 };
-type PostRow = AuthorRow & { id: string; kind: FeedKind; body: string; photos: string; created_at: string };
+type PostRow = AuthorRow & { id: string; kind: FeedKind; body: string; photos: string; created_at: string; article_slug: string | null; article_title: string | null; article_body: string | null };
 type ReplyRow = AuthorRow & { id: string; body: string; created_at: string };
 
 const AUTHOR = "a.full_name, a.role_title, a.business, a.neighborhood, a.avatar_path, a.directory_visible, a.status, a.catalogue_number";
@@ -122,14 +125,16 @@ export function feed(c: Ctx, input: unknown): FeedPage {
   const admin = isAdmin(db, me);
   const hood = (db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined)?.neighborhood ?? null;
 
-  const where = [ACTIVE];
+  // An article's post shows only while the article is published (SYE-61).
+  const where = [ACTIVE, "(p.article_id is null or ar.status = 'published')"];
   const args: (string | number)[] = [];
   if (cursor) { where.push("(p.created_at, p.id) < (?, ?)"); args.push(...cursor); }
   if (filter === "hood") { where.push(hood ? "a.neighborhood = ?" : "0"); if (hood) args.push(hood); }
   if (filter === "asks") where.push("p.kind in ('ask', 'offer')");
   if (filter === "gatherings") where.push("p.kind = 'gathering'");
   const rows = db.prepare(
-    `select p.id, p.kind, p.body, p.photos, p.created_at, p.author_id, ${AUTHOR} from feed_posts p join profiles a on a.id = p.author_id
+    `select p.id, p.kind, p.body, p.photos, p.created_at, p.author_id, ar.slug as article_slug, ar.title as article_title, ar.body as article_body, ${AUTHOR}
+     from feed_posts p join profiles a on a.id = p.author_id left join articles ar on ar.id = p.article_id
      where ${where.join(" and ")} order by p.created_at desc, p.id desc limit ${PAGE + 1}`,
   ).all(...args) as PostRow[];
   const page = rows.slice(0, PAGE);
@@ -146,6 +151,7 @@ export function feed(c: Ctx, input: unknown): FeedPage {
     ...loves.get(r.id)!,
     replies: replies.get(r.id)!,
     canDelete: admin || r.author_id === me.id,
+    ...(r.article_slug ? { article: { slug: r.article_slug, title: r.article_title!, excerpt: excerptOf(r.article_body!) } } : {}),
   }));
 
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();

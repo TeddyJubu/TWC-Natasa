@@ -34,7 +34,8 @@ function Name({ author }: { author: FeedAuthor }) {
 const When = ({ iso }: { iso: string }) => <time dateTime={iso} title={postedAt(iso)}>{postedAgo(iso)}</time>;
 
 export function FeedPost({ post }: { post: Post }) {
-  const kind = KINDS[post.kind];
+  // A new article (SYE-61) reads as one, whatever kind its post is stored as.
+  const kind = post.article ? { ...KINDS[post.kind], label: "Article" } : KINDS[post.kind];
   const love = useLove(post.id);
   const remove = useDeletePost(post.id);
   const [replying, setReplying] = React.useState(false);
@@ -83,7 +84,12 @@ export function FeedPost({ post }: { post: Post }) {
         )}
       </header>
       {remove.isError && <p role="alert" className="air-entry-err">{errorMessage(remove.error)}</p>}
-      {post.body && <p className="air-entry-b">{post.body}</p>}
+      {post.article ? (
+        <div className="air-entry-b flex flex-col gap-1">
+          <Link to="/articles/$slug" params={{ slug: post.article.slug }} className={cn("twc-link font-serif text-2xl leading-tight", ring)}>{post.article.title}</Link>
+          {post.article.excerpt && <p>{post.article.excerpt}</p>}
+        </div>
+      ) : post.body && <p className="air-entry-b">{post.body}</p>}
       {post.photos.length > 0 && <Photos post={post} />}
       {loves > 0 && <p className="air-entry-loved">{lovedLine(loves, loved, post.lovedBy)}</p>}
       <footer className="air-entry-act">

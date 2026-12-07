@@ -38,6 +38,9 @@ import { calendarFeedResponse, calendarFeedState, mintCalendarFeed, turnOffCalen
 import { adminFormCopy, publicFormCopy, saveFormCopy } from "@/features/form-copy/copy.server";
 import { TINY } from "@/test/images";
 import { lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, tabVisibleTo } from "@/features/lexicon/lexicon.server";
+import {
+  liftArticleLimit, memberArticles, myArticles, publishArticle, readArticle, removeArticle, saveArticle, unpublishArticle,
+} from "@/features/articles/articles.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [A, B, C, D, E, F, G] = ["a", "b", "c", "d", "e", "f", "10"].map(id);
@@ -821,13 +824,53 @@ describe("lexicon", () => {
   });
 });
 
+describe("articles", () => {
+  const [W, Q, R] = [id("a71"), id("a72"), id("a73")];
+  let article = { id: "", slug: "" };
+  beforeAll(() => {
+    addUser(W, "writer@x.test");
+    addUser(Q, "writer-pending@x.test");
+    addUser(R, "reader@x.test");
+    run("update profiles set status = 'approved' where id = ?", R);
+    run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Wren' where id = ?", W);
+    article = saveArticle(as(W), { title: "On bread", body: "Words of hers." });
+  });
+  it("anon and a pending account write, publish and list nothing, and read no draft or words", () => {
+    for (const who of [anon(), as(Q)]) {
+      throwsAccess(() => saveArticle(who, { title: "x", body: "y" }));
+      throwsAccess(() => myArticles(who));
+      throwsAccess(() => publishArticle(who, { id: article.id }));
+      throwsAccess(() => unpublishArticle(who, { id: article.id }));
+      expect(readArticle(who, article.slug)).toBeNull();
+    }
+    publishArticle(as(W), { id: article.id });
+    for (const who of [anon(), as(Q)]) {
+      expect(readArticle(who, article.slug)).toEqual({ signIn: true });
+      expect(memberArticles(who, { slug: `wren-${cat(W)}` })).toEqual([]);
+    }
+  });
+  it("a member reads another's published article and tab but changes none of it; only an admin removes or lifts", () => {
+    expect(readArticle(as(R), article.slug)).toMatchObject({ article: { body: "Words of hers.", mine: false, admin: false } });
+    expect(memberArticles(as(R), { slug: `wren-${cat(W)}` }).map((a) => a.title)).toEqual(["On bread"]);
+    expect(() => saveArticle(as(R), { id: article.id, title: "Mine", body: "x" })).toThrow(/isn’t there/);
+    expect(() => unpublishArticle(as(R), { id: article.id })).toThrow(/isn’t there/);
+    for (const who of [anon(), as(Q), as(R), as(W)]) {
+      throwsAccess(() => removeArticle(who, { id: article.id }));
+      throwsAccess(() => liftArticleLimit(who, { memberId: W }));
+    }
+    expect(liftArticleLimit(as(A), { memberId: W }).limit).toBeNull();
+    removeArticle(as(A), { id: article.id });
+    expect(readArticle(as(W), article.slug)).toBeNull();
+  });
+});
+
 /** Every server function the browser can call, by export name. */
 async function serverFunctionNames(): Promise<string[]> {
   const modules = await Promise.all([
     import("@/features/auth/fns"), import("@/features/members/fns"), import("@/features/events/fns"),
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
-    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"),
+    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/articles/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }
