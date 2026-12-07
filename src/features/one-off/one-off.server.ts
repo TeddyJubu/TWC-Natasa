@@ -174,7 +174,10 @@ function refundedInStripe(db: DB, purposes: Purposes, charge: Record<string, unk
  * told and its purpose's `release` runs. In part, it stands. A row already being refunded is the worker's to finish.
  */
 function refundSeen(db: DB, purpose: Purpose, row: OneOffRow, refunded: number, now: number, early = false): boolean {
-  if (refunded <= row.refunded_cents) return false;
+  // A new event (each is applied once) with the same full total on a row whose refund wasn't confirmed is the admins'
+  // replacement refund, as the alert asks: it is checked against Stripe again rather than dropped.
+  const retry = row.status === "refund_failed" && refunded >= row.cents;
+  if (refunded <= row.refunded_cents && !retry) return false;
   // A row being refunded has its own refund in flight, which this total may be (Stripe tells of a pending one too): it is
   // the worker's to confirm by the refund's own status, never taken as done from the charge. Only a total seen before the
   // payment was recorded (`early`) can't be the worker's.
