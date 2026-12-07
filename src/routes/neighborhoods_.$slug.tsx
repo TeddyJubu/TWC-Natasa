@@ -152,7 +152,7 @@ function Members({ hood }: { hood: Neighborhood }) {
   if (!member) return null;
   // Her constellation's ambassadors first, on the slightly bigger card (spec §2), then Business and Nonprofit (placed first, §8), then catalogue order.
   const rank = (c: { ambassador: boolean; tier: string }) => (c.ambassador ? 0 : tierHas(c.tier, "firstInSearch") ? 1 : 2);
-  const here = (cards.data ?? []).filter((c) => c.neighborhood === hood.name).sort((a, b) => rank(a) - rank(b));
+  const here = (cards.data ?? []).filter((c) => c.neighborhood === hood.name).sort((a, b) => rank(a) - rank(b) || a.catalogueNumber - b.catalogueNumber);
   const seat = seatOpen(hood.name);
   const showSeat = seat.open && !here.some((c) => c.ambassador);
   return (

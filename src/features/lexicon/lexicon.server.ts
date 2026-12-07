@@ -326,7 +326,7 @@ function place(v: unknown, what: string): Place | null {
 /** A stored answer from what the editor sent, or null when it says nothing (which clears the answer). */
 /** A whole https address with a host and no spaces or credentials: what a social link may be. */
 function isHttps(s: string): boolean {
-  if (/\s/.test(s)) return false;
+  if (/\s/.test(s) || !/^https:\/\/[^/]/i.test(s)) return false;
   try {
     const u = new URL(s);
     return u.protocol === "https:" && !!u.hostname && !u.username && !u.password;

@@ -213,7 +213,7 @@ describe("the profile star (§6)", () => {
 
 describe("her socials (spec §3, Articles and socials)", () => {
   it("takes only a full https link, and keeps them off My business and the card", () => {
-    for (const url of ["http://www.instagram.com/bea", "instagram.com/bea", "javascript:alert(1)", "https://user:pw@example.com", "https://exa mple.com"]) {
+    for (const url of ["http://www.instagram.com/bea", "instagram.com/bea", "javascript:alert(1)", "https://user:pw@example.com", "https://exa mple.com", "https:/www.instagram.com/bea", "https:www.instagram.com/bea"]) {
       expect(() => save(BEA, { answers: { instagram: { kind: "link", url } } })).toThrow();
     }
     save(BEA, { answers: { instagram: { kind: "link", url: " https://www.instagram.com/bea " }, linkedin: { kind: "link", url: "https://www.linkedin.com/in/bea" } }, cardPrompts: ["instagram"] });
