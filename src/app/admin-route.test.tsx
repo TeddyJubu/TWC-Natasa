@@ -121,7 +121,7 @@ describe("_admin guard", () => {
 });
 
 const FETCH = Symbol("fetch");
-type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "review-history" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts" | "decision-mails" | "standings" | "registered-2026";
+type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "review-history" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts" | "decision-mails" | "standings" | "registered-2026" | "activity";
 /** The sidebar's counts (adminCountsFn, audit A-44) as the server would give them for these lists: the server's own
  *  rule is tested in admin.server.test.ts; a list left to fetch counts nothing here. */
 const countsOf = (d: Record<string, unknown>) => {
@@ -139,10 +139,10 @@ const formsState = [
 ];
 /** Seeds every admin read (empty lists, plus `members`) unless overridden; FETCH leaves that read to the queued fake results. */
 function renderAdmin(over: Partial<Record<AdminKey, unknown>> = {}, extra: [unknown[], unknown][] = [], Component: React.ComponentType = AllPanels) {
-  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, standings: {}, "registered-2026": [], counts: undefined, ...over };
+  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, standings: {}, "registered-2026": [], activity: { entries: [], total: 0 }, counts: undefined, ...over };
   if (data.counts === undefined) data.counts = countsOf(data);
-  // "review-history" is the members' review history, read under ["admin", "reviews", "history"].
-  const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [k === "review-history" ? ["admin", "reviews", "history"] : ["admin", k], v] as [unknown[], unknown]);
+  // "review-history" is the members' review history, read under ["admin", "reviews", "history"]; "activity", Activity's first page.
+  const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [k === "review-history" ? ["admin", "reviews", "history"] : k === "activity" ? ["admin", "actions", "activity", { query: "", pages: 1 }] : ["admin", k], v] as [unknown[], unknown]);
   return renderWithQueries(<Component />, [...seed, ...extra]);
 }
 const renderForms = (over: Partial<Record<AdminKey, unknown>> = {}) => renderAdmin(over, [], FormsPage);
@@ -268,8 +268,11 @@ describe("/admin", () => {
       expect(within(nav).getByRole("link", { name: /^People/ }).getAttribute("aria-current")).toBe("page");
       expect(within(nav).getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBeNull();
       cleanup();
-      renderAdmin({}, [], sectionPage("activity"));
+      renderAdmin({}, [], sectionPage("reviews"));
       expect(screen.queryByRole("searchbox")).toBeNull();
+      cleanup();
+      renderAdmin({}, [], sectionPage("activity"));
+      expect(screen.getByRole("searchbox", { name: "Search admin activity" })).toBeTruthy();
     });
 
     it("an unknown section is a 404", () => {
@@ -451,7 +454,7 @@ describe("/admin", () => {
       fireEvent.change(within(apps).getByLabelText(/Add a note about Pia Baker/), { target: { value: "Wants May salon" } });
       fireEvent.click(within(apps).getByRole("button", { name: "Add note" }));
       await settle();
-      expect(fake.calls).toEqual([["addNoteFn", { applicationId: "a1", body: "Wants May salon" }], ["adminNotesFn"], ["adminActionsFn"]]);
+      expect(fake.calls).toEqual([["addNoteFn", { applicationId: "a1", body: "Wants May salon" }], ["adminNotesFn"], ["adminActivityFn", { query: "", pages: 1 }]]);
     });
 
     it("Download CSV asks the server for that card's export", async () => {
@@ -765,15 +768,22 @@ describe("/admin", () => {
       expect(within(card("All members")).getByRole("region", { name: "Member reviews from Rosa Diaz" }).textContent).not.toMatch(/No review answered yet/);
     });
 
-    it("lists who did what, newest first, and names removed people plainly", () => {
-      renderAdmin({ actions: [
-        { id: 2, action: "neighborhood", application_id: null, member_id: "u1", detail: "Astoria", created_at: "2026-11-02T10:00:00Z", actor_name: "Natasa", subject_name: "Rosa Diaz" },
-        { id: 1, action: "approved", application_id: "gone", member_id: null, detail: "", created_at: "2026-11-01T10:00:00Z", actor_name: null, subject_name: null },
-      ] });
-      expect(within(card("Admin activity")).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-        "Natasa set Rosa Diaz’s neighborhood to Astoria · Nov 2, 2026",
-        "A removed admin approved a removed application · Nov 1, 2026",
+    it("lists who did what, newest first, as the server says it, and shows older activity on request (SYE-68)", async () => {
+      const entry = (n: number, actor: string, text: string, at: string) => ({ key: `l${n}`, at, actor, text });
+      renderAdmin({ activity: { entries: [
+        entry(2, "Natasa", "put Rosa Diaz in the North Brooklyn Founding 50 cohort", "2026-11-02T10:00:00Z"),
+        entry(1, "The site", "removed 2 accounts never confirmed in 30 days", "2026-11-01T10:00:00Z"),
+      ], total: 3 } });
+      const activity = card("Admin activity");
+      expect(within(activity).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+        "Natasa put Rosa Diaz in the North Brooklyn Founding 50 cohort · Nov 2, 2026",
+        "The site removed 2 accounts never confirmed in 30 days · Nov 1, 2026",
       ]);
+      expect(activity.textContent).toContain("2 of 3 shown");
+      fake.results = [{ entries: [], total: 3 }];
+      fireEvent.click(within(activity).getByRole("button", { name: "Show older activity" }));
+      await settle();
+      expect(fake.calls).toEqual([["adminActivityFn", { query: "", pages: 2 }]]);
     });
   });
 

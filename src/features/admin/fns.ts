@@ -169,10 +169,13 @@ export const decisionMailsFn = createServerFn().handler(async () => {
   return serve(m.decisionMails);
 });
 
-export const adminActionsFn = createServerFn().handler(async () => {
-  const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
-  return serve(m.adminActions);
-});
+/** /admin's Activity (SYE-68): admin_actions and audit_log in one list, newest first, searched and paged on the server. */
+export const adminActivityFn = createServerFn()
+  .validator(pass<{ query: string; pages: number }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./activity.server")]);
+    return serve((c) => m.adminActivity(c, data));
+  });
 
 /** A POST so the export never sits in a GET cache or history; the browser saves the returned text as a file. */
 export const adminCsvFn = createServerFn({ method: "POST" })

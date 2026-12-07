@@ -14,7 +14,7 @@ import { toneFor } from "@/features/neighborhoods/tone";
 import { useNeighborhoods } from "@/features/neighborhoods/queries";
 import { pickerNames } from "@/features/neighborhoods/options";
 import {
-  adminActionsQuery, adminApplicationsQuery, adminBookingsQuery, adminInboxQuery, adminLoggedActionsQuery,
+  adminActivityQuery, adminApplicationsQuery, adminBookingsQuery, adminInboxQuery, adminLoggedActionsQuery,
   adminImportedMembersQuery, adminMembersQuery, adminNeighborhoodsQuery, adminNewsletterQuery, adminNotesQuery, decisionMailsQuery,
   type AdminApplication, type AdminBooking, type AdminMember, type AdminNeighborhood, type AdminNote,
   type ImportedMember, type InboxMessage, type LoggedAction, type MailState,
@@ -37,7 +37,7 @@ import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations"
 import { conOf, conOfApplication } from "@/features/directory/people";
 import { PLANS, isAppliedPlan, planName } from "@/features/membership/plans";
 import {
-  applicationOrigin, checkLogo, describeAction, DUPLICATE_TEXT, formatAnswers, formatDate, formatDay, humanizeKey,
+  applicationOrigin, checkLogo, DUPLICATE_TEXT, formatAnswers, formatDate, formatDay, humanizeKey,
   LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, matchesSearch, newestByUser, newsletterLabel, subscriberConsentLabel,
   isWaiting, reviewerName, answerTitle, FORM_TABS, NO_NAME, type AnswerEntry, type FormTab, type LoggedActionKind,
 } from "./format";
@@ -310,13 +310,13 @@ function FilterSelect({ id, label, value, options, onChange }: { id: string; lab
 }
 
 /** A section page's search box (CRM-041): filters its card as she types. `label` names what it searches. */
-export function AdminSearch({ value, onChange, label = "Search" }: { value: string; onChange: (value: string) => void; label?: string }) {
+export function AdminSearch({ value, onChange, label = "Search", hint = "Name, email or business" }: { value: string; onChange: (value: string) => void; label?: string; hint?: string }) {
   return (
     <div role="search" className="flex flex-col gap-1.5">
       <label htmlFor="admin-search" className="text-sm font-medium text-ink">{label}</label>
       <input id="admin-search" type="search" value={value} onChange={(e) => onChange(e.currentTarget.value)} autoComplete="off"
         aria-describedby="admin-search-hint" className={cn(fieldClass, "max-w-120")} />
-      <p id="admin-search-hint" className="twc-hint">Name, email or business</p>
+      <p id="admin-search-hint" className="twc-hint">{hint}</p>
     </div>
   );
 }
@@ -1148,21 +1148,33 @@ export function NewsletterPanel({ query = "" }: { query?: string }) {
 // ---------- Admin activity (0007) ----------
 
 /** Who approved, declined, noted or moved whom: the newest 100, newest first. Read-only, like the table. */
-export function ActivityPanel() {
-  const actions = useQuery(adminActionsQuery);
-  const list = actions.data ?? [];
+/**
+ * Everything recorded, newest first (SYE-68): admins' decisions, notes and neighborhood changes (admin_actions) and every
+ * logAudit row (tier, cohort, removals, the site's own jobs), one sentence each, searched and paged on the server.
+ */
+export function ActivityPanel({ query = "" }: { query?: string }) {
+  const [pages, setPages] = React.useState(1);
+  React.useEffect(() => setPages(1), [query]);
+  const activity = useQuery(adminActivityQuery(query.trim(), pages));
+  const list = activity.data?.entries ?? [];
+  const total = activity.data?.total ?? 0;
   return (
-    <Card id="activity" title="Admin activity" subtitle="The newest approvals, declines, notes and neighborhood changes">
-      <QueryGate query={actions} what="admin activity">
-        {list.length === 0 ? <Empty>Nothing recorded yet.</Empty> : (
+    <Card id="activity" title="Admin activity" subtitle={activity.data ? `${shownOf(list.length, total)}${total} recorded ${total === 1 ? "action" : "actions"}` : "Everything admins and the site have recorded"}>
+      <QueryGate query={activity} what="admin activity">
+        {list.length === 0 ? <Empty>{query.trim() ? "No recorded action matches." : "Nothing recorded yet."}</Empty> : (
           <ol className="flex flex-col">
             {list.map((a) => (
-              <li key={a.id} className={cn(pad, "border-b border-app-rule py-3 text-sm break-words text-ink last:border-0")}>
-                <span className="font-medium">{a.actor_name ?? "A removed admin"}</span> {describeAction(a)}
-                <span className={meta}> · {formatDate(a.created_at)}</span>
+              <li key={a.key} className={cn(pad, "border-b border-app-rule py-3 text-sm break-words text-ink last:border-0")}>
+                <span className="font-medium">{a.actor}</span> {a.text}
+                <span className={meta}> · {formatDate(a.at)}</span>
               </li>
             ))}
           </ol>
+        )}
+        {list.length < total && (
+          <div className={cn(pad, "py-4")}>
+            <button type="button" className={secondaryButton} disabled={activity.isFetching} onClick={() => setPages((p) => p + 1)}>Show older activity</button>
+          </div>
         )}
       </QueryGate>
     </Card>

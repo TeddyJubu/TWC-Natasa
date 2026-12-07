@@ -1,0 +1,65 @@
+// What /admin's Activity says about each recorded action: one plain sentence per admin_actions or audit_log row
+// (SYE-68; admin_actions' own sentences are describeAction's in format.ts). Pure, so the server builds the sentences it
+// searches and pages, and tests read them directly.
+
+/** One line of the Activity list: who did it (an admin's name, "The site" for the app's own jobs), what, and when. */
+export type ActivityEntry = { key: string; at: string; actor: string; text: string };
+
+/** A name resolved at read time; null when the account, application or record is gone. */
+export type Names = (id: unknown) => string | null;
+
+const TIERS: Record<string, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
+const COHORTS: Record<string, string> = {
+  nb50: "North Brooklyn Founding 50", wq12: "first 12 Western Queens", registered_2026: "registered-by-2026",
+};
+export const REMOVED_ACCOUNT = "a removed account";
+const tier = (t: unknown) => (typeof t === "string" ? TIERS[t] ?? t : "an unknown tier");
+const cohort = (c: unknown) => (typeof c === "string" ? COHORTS[c] ?? c : "no");
+const num = (n: unknown) => (typeof n === "number" ? n : 0);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export type AuditRow = { kind: string; subject_type: string | null; subject_id: string | null; detail: Record<string, unknown> };
+
+/** The sentence for one audit_log row; a kind it doesn't know yet is still shown, by its name. */
+export function describeAudit(row: AuditRow, names: Names): string {
+  const d = row.detail;
+  const person = (id: unknown) => names(id) ?? REMOVED_ACCOUNT;
+  const whose = (id: unknown) => `${person(id)}’s`;
+  const subject = row.subject_type === "member" || row.subject_type === "user" ? row.subject_id : undefined;
+  switch (row.kind) {
+    case "member.tier": {
+      const parts: string[] = [];
+      if (d.from_tier !== d.tier) parts.push(`changed ${whose(subject)} tier from ${tier(d.from_tier)} to ${tier(d.tier)}`);
+      if (d.from_founding !== d.founding) parts.push(d.founding ? `marked ${person(subject)} a founding member` : `took ${whose(subject)} founding mark off`);
+      if (d.from_ambassador !== d.ambassador) parts.push(d.ambassador ? `made ${person(subject)} an ambassador` : `took ${whose(subject)} ambassador mark off`);
+      if (d.tier_source === "admin") parts.push("took her tier over from payment");
+      return parts.length ? parts.join("; ") : `saved ${whose(subject)} tier unchanged`;
+    }
+    case "member.tier-source":
+      return d.to === "payment"
+        ? `handed ${whose(subject)} tier back to her payment${d.tier === "guest" ? `, so with no live subscription she went from ${tier(d.from_tier)} to Guest` : ""}${d.sync ? " and queued a sync from Stripe" : ""}`
+        : `took ${whose(subject)} tier over from her payment`;
+    case "member.nonprofit-verified": return `verified ${whose(subject)} nonprofit status`;
+    case "member.nonprofit-unverified": return `cleared ${whose(subject)} nonprofit verification`;
+    case "member.cohort":
+      return d.to ? `put ${person(subject)} in the ${cohort(d.to)} cohort${d.from ? ` (was ${cohort(d.from)})` : ""}` : `took ${person(subject)} out of the ${cohort(d.from)} cohort`;
+    case "member.signed-out": return `signed ${person(subject)} out${d.for === "removal" ? " to remove her" : ""}`;
+    case "member.removed": return `removed ${names(subject) ?? "a member"} for good`;
+    case "application.removed": return `removed ${d.status === "approved" || d.status === "declined" ? `an ${d.status}` : "a pending"} application for good`;
+    case "import.removed": return "removed an imported member’s record for good";
+    case "inbox.message-removed": return `removed ${d.kind === "partnership" ? "a partnership inquiry" : "a contact message"} for good`;
+    case "review.handled": return `marked ${whose(d.member)} review handled`;
+    case "guestbook.remove": return `removed a guestbook note from ${person(d.writer)} to ${person(d.owner)}`;
+    case "weekly.question.set": return `${d.changed ? "changed" : "set"} the weekly question for the week of ${row.subject_id}`;
+    case "weekly.question.removed": return `removed the weekly question for the week of ${row.subject_id} (${plural(num(d.answers), "answer")})`;
+    case "weekly.answer.removed": return `removed ${whose(subject)} weekly answer for the week of ${String(d.week)}`;
+    case "billing.tier": return `changed ${whose(subject)} tier from ${tier(d.from)} to ${tier(d.to)} after her payment`;
+    case "billing.job_failed": return `gave up on a billing job (${String(d.kind)}, ${String(d.code)})`;
+    case "outbox.failed": return `gave up sending an email (${String(d.code)})`;
+    case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
+    case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;
+    case "account.unverified_purged": return `removed ${plural(num(d.accounts), "account")} never confirmed in 30 days`;
+    case "account.second_factor_reset": return `reset ${whose(subject)} two-step sign-in and ended ${plural(num(d.sessions_ended), "session")}`;
+    default: return `recorded “${row.kind}”${row.subject_type ? ` on a ${row.subject_type.replace(/_/g, " ")}` : ""}`;
+  }
+}
