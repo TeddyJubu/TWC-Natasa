@@ -55,8 +55,9 @@ ticket to an event that is cancelled. The site never sees a card.
   - When an amount is set, the page shows the amount formatted from cents (`$30`, `$12.50`).
   - When it isn't, the page shows the text, as today.
   - So every event saved under #159 or #187 reads the same after the migration.
-  - The editor's two price fields become amount fields that accept `30` or `30.00` (whole dollars or cents). Saving one
-    writes both the cents and the formatted text, so the old readers keep working.
+  - The editor's two price fields accept an amount (`30`, `30.00`, `$30`, `$12.50`), saved as cents with its label written
+    from them (`$30`, `$12.50`), so the old readers keep working. Other text is still allowed, as a label with no cents,
+    unless the event sells online: then every price given must be an amount.
   - The free text is dropped in a later migration, once nothing reads it.
 - **What a ticketed event does**, from its settings:
 
@@ -225,7 +226,8 @@ the event was cancelled". Rows hold ids and amounts, never an address.
 - **Checkout spam** (Stripe objects, cost): 10 per IP per 10 minutes, and one open ticket per address per event.
 - **The address list:** the visitor's address is held only on her ticket, nulled 30 days after the event and on
   erasure.
-- **Off:** the route answers 404 while payments are off, and the editor doesn't offer "Sell online".
+- **Off:** the route answers 404 while payments are off. The editor's "Sell tickets online" switch is there either way and
+  says that the page keeps "Tickets open soon" until card payments are on.
 
 ## Slices
 
