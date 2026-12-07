@@ -36,13 +36,13 @@ function CoffeeDialog({ member, onClose }: { member: { name: string; catalogueNu
         <DialogTitle className="font-serif text-3xl">Coffee with {name}?</DialogTitle>
         {send.isSuccess ? (
           <>
-            <p role="status" className="mt-3 text-[15px]/[1.5]">Sent. We emailed {name} your note and your profile; she’ll write to you to say yes or find a time.</p>
+            <p role="status" className="mt-3 text-[15px]/[1.5]">Sent. We emailed {name} your name and your note; she’ll write to you to say yes or find a time.</p>
             <div className="mt-6 flex justify-end"><DialogClose className={primaryButton}>Done</DialogClose></div>
           </>
         ) : (
           <form className="mt-3 grid gap-4" onSubmit={(e) => { e.preventDefault(); if (!send.isPending) send.mutate(); }}>
             <DialogDescription className="text-[15px]/[1.5] text-app-muted">
-              We’ll email {name} your name, your profile and your email address, so she can reply to you directly. Her address stays private.
+              We’ll email {name} your name and your email address, so she can reply to you directly, with a link to your profile when she can open it. Her address stays private.
             </DialogDescription>
             <div className="grid gap-1.5">
               <label htmlFor={ids.note} className="air-lbl">A line for {name} (optional)</label>

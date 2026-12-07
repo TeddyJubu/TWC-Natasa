@@ -327,7 +327,7 @@ export function EventAccessFacts({ event, visitor }: { event: Pick<CalEvent, "ac
           <React.Fragment key={who}><dt className="font-medium">{who}</dt><dd>{what}</dd></React.Fragment>
         ))}
       </dl>
-      {access.kind === "ticketed" && <p className="text-sm">{access.atDoor ? "Pay at the door." : "Tickets open soon."}</p>}
+      {access.kind === "ticketed" && !access.online && <p className="text-sm">{access.atDoor ? "Pay at the door." : "Tickets open soon."}</p>}
       {visitor && access.kind === "members" && <div><JoinButton>Join to attend</JoinButton></div>}
     </div>
   );

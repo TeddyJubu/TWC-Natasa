@@ -1,14 +1,15 @@
 // Server-only: Book a coffee (Nataša's Lexicon spec §3 cover buttons, §9 "Find out what you share. Book a coffee.";
 // task SYE-84). From another member's profile, a member asks her for a coffee: one email to that member through the
 // outbox (topic `coffee:<id>`, set aside from her other mail's count like an introduction), with the asker's name,
-// profile link, optional short line and her address to reply to, which the dialog tells her is shared. One
+// optional short line and her address to reply to, which the dialog tells her is shared, and the asker's profile link
+// only when the member can open it (the asker listed and the member's tier reading the directory, `profileOpensFor`). One
 // `coffee_requests` row (ids and the time) counts the asker's daily allowance (LIMITS.coffeeRequestsPerDay; admins
 // none) and the pair's one request per PAIR_DAYS. Only members whose tier has `bookCoffee` ask, only listed members are
 // asked, and both rows and mail go with either account (erasePerson).
 import type { Ctx } from "@/server/context.server";
 import { tx } from "@/server/db";
 import { AccessError } from "@/server/guard";
-import { allowance, requireFeature } from "@/server/entitlements";
+import { allowance, readsDirectory, requireFeature } from "@/server/entitlements";
 import { logAudit } from "@/server/audit-log";
 import { appUrl } from "@/server/email";
 import { enqueueEmail } from "@/server/outbox";
@@ -29,8 +30,18 @@ const listed = (c: Ctx, n: number) => c.db.prepare(
 
 const clip = (s: string, max: number) => ([...s].length <= max ? s : `${[...s].slice(0, max - 1).join("")}…`);
 
-/** The email she gets: who asks, her profile, her line, and the address to reply to. */
-export function coffeeEmail(from: Member, to: Member, note: string) {
+/**
+ * Whether `reader` can open `owner`'s member page: the owner listed (approved, in the directory, with a number) and the
+ * reader's tier reading the directory, as /members/:slug decides. An email links a profile only then, never to a 404.
+ */
+export function profileOpensFor(c: Ctx, owner: { id: string }, reader: { id: string; email: string }): boolean {
+  const row = c.db.prepare("select status, directory_visible, catalogue_number from profiles where id = ?").get(owner.id) as
+    { status: string; directory_visible: number; catalogue_number: number | null } | undefined;
+  return !!row && row.status === "approved" && row.directory_visible === 1 && row.catalogue_number !== null && readsDirectory(c.db, reader);
+}
+
+/** The email she gets: who asks, her line, the address to reply to, and her profile when `withProfile` (she can open it). */
+export function coffeeEmail(from: Member, to: Member, note: string, withProfile: boolean) {
   const who = oneLine(from.full_name) || "A member";
   const link = `${appUrl()}/members/${memberSlug({ name: from.full_name, catalogueNumber: from.catalogue_number })}`;
   return {
@@ -39,7 +50,7 @@ export function coffeeEmail(from: Member, to: Member, note: string) {
       `Hi ${firstName(to.full_name)},`,
       `${who}, a fellow member of The Women's Collective, would like to meet you for a coffee.`,
       ...(note ? [`“${note}”`] : []),
-      `Her profile: ${link}`,
+      ...(withProfile ? [`Her profile: ${link}`] : []),
       `To say yes or suggest a time, write to her at ${from.email}. She asked us to share her address with you; yours stays private until you reply.`,
       "The Women's Collective\n",
     ].join("\n\n"),
@@ -76,7 +87,7 @@ export function bookCoffee(c: Ctx, input: unknown, now = Date.now()): { sent: tr
     if (pair) throw new AccessError(`You asked ${firstName(to.full_name)} for a coffee recently. Give her time to reply.`, 409, "ASKED_RECENTLY");
     const row = c.db.prepare("insert into coffee_requests (requester_id, member_id, created_at) values (?, ?, ?) returning id")
       .get(me.id, to.id, new Date(now).toISOString()) as { id: number };
-    enqueueEmail(c.db, { to: to.email, ...coffeeEmail(from, to, note), topic: `coffee:${row.id}` }, now);
+    enqueueEmail(c.db, { to: to.email, ...coffeeEmail(from, to, note, profileOpensFor(c, from, to)), topic: `coffee:${row.id}` }, now);
     logAudit(c.db, { actor: me.id, kind: "coffee.requested", subject: { type: "coffee_request", id: String(row.id) }, detail: { member: to.id } });
   });
   return { sent: true };

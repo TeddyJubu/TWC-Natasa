@@ -12,6 +12,7 @@
     "start": "node --env-file-if-exists=.env.local server.mjs",
     "lint": "node --experimental-strip-types scripts/lint.ts",
     "test": "vitest run",
+    "test:slow": "TWC_SLOW_FNS=60 vitest run",
     "test:built": "vitest run --config vitest.built.config.ts",
     "test:cal-contract": "vitest run --config vitest.cal-contract.config.ts",
     "test:e2e": "playwright test",

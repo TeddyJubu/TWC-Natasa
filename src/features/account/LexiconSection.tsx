@@ -30,6 +30,7 @@ const EMPTY_TAB: Record<Exclude<TabId, "month">, string> = {
   looking: "Your Looking for page is empty. Say what you’re looking for and light up a point of your star.",
   favorites: "Your Favorites page is empty. Add 3 and light up a point of your star.",
   fun: "Nothing here yet. These are just for fun, whenever you like.",
+  articles: "Add your Instagram or LinkedIn. The articles you publish show on this tab too.",
 };
 const STAR_LABELS: Record<StarPoint, string> = {
   cover: "Cover: headshot, profession, neighborhood", story: "My story: 3 answers", business: "My business: what you do, and a project or promotion",
@@ -135,6 +136,11 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
                 </SelectControl>
               </div>
             </div>
+            {tab.id === "articles" && (
+              <p className="text-sm text-app-muted">
+                This covers the list of your articles on your profile and your Instagram and LinkedIn. An article you publish also has its own link and is posted to the feed.
+              </p>
+            )}
             {tab.id === "month"
               ? <p className="text-sm text-app-muted">The events you’re going to, from your RSVPs.</p>
               : !answered && <p className="air-empty text-sm">{EMPTY_TAB[tab.id]}</p>}

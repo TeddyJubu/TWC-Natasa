@@ -78,6 +78,17 @@ describe("a coffee request", () => {
     expect(log).toEqual([{ actor_id: CORA, kind: "coffee.requested", subject_type: "coffee_request", detail: JSON.stringify({ member: ANA }) }]);
     expect(JSON.stringify(log)).not.toContain("ceramics");
   });
+  it("links the asker's profile only when the member can open it: never from an unlisted asker, never to a Guest", () => {
+    bookCoffee(as(DORA), { member: num(ANA) });
+    bookCoffee(as(CORA), { member: num(GIA) });
+    const [fromUnlisted, toGuest] = mails();
+    for (const m of [fromUnlisted!, toGuest!]) {
+      expect(m.body).not.toContain("/members/");
+      expect(m.body).not.toContain("Her profile");
+    }
+    expect(fromUnlisted!.body).toContain(`${DORA}@x.test`);
+    expect(toGuest!.body).toContain(`${CORA}@x.test`);
+  });
   it("leaves the note out when there is none", () => {
     bookCoffee(as(CORA), { member: num(ANA) });
     expect(mails()[0]!.body).not.toContain("“");
