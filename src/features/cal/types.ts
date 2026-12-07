@@ -24,7 +24,25 @@ export type CalEvent = {
   mode?: EventMode | null;
   /** The call's link or dial-in, only in an approved member's or admin's copy. */
   joinDetails?: string | null;
+  /** Who it's for, as an admin set it (SYE-54); null or absent: not said, and visitors RSVP as guests as before. */
+  access?: EventAccess | null;
 };
+/**
+ * Who an event is for (membership spec §3): included for members of its constellation, open to guests through the
+ * guest RSVP, or ticketed. Prices are the admin's own words ("$30"), never worked out here; a blank one is not shown.
+ */
+export const EVENT_ACCESS = ["members", "guests", "ticketed"] as const;
+export type EventAccessKind = (typeof EVENT_ACCESS)[number];
+export type EventAccess = { kind: EventAccessKind; memberPrice: string | null; guestPrice: string | null };
+export const EVENT_ACCESS_LABEL: Record<EventAccessKind, string> = {
+  members: "Included for members of its constellation",
+  guests: "Open to guests",
+  ticketed: "Ticketed",
+};
+/** A list's one word on who an event is for. */
+export const ACCESS_TAG: Record<EventAccessKind, string> = { members: "Included for members", guests: "Guests welcome", ticketed: "Ticketed" };
+/** Visitors answer here only when the event is open to guests, or says nothing about who it is for. */
+export const guestsWelcome = (access: EventAccess | null | undefined) => !access || access.kind === "guests";
 // Call providers' hosts: one of these anywhere in the text is a call, even without a path ("meet.google.com, code 1234").
 // The host must end there: "daily.co.uk" or "webex.com.au" is somebody's own site, not the provider.
 export const CALL_HOST = /(?:^|[^a-z0-9])(zoom\.us|zoom\.com|meet\.google\.com|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|jit\.si|gotomeeting\.com|gotomeet\.me|bluejeans\.com|daily\.co|discord\.gg|skype\.com)(?![a-z0-9-]|\.[a-z0-9])/i;
@@ -102,7 +120,7 @@ export type GuestRsvpView = {
 };
 /** `emailed`: a confirmation with her own link is on its way (task E-15b); `joining`: it says how to join. */
 export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; emailed?: boolean; joining?: boolean };
-export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE" | "ENDED";
+export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE" | "ENDED" | "NOT_FOR_GUESTS";
 /** A signed-in member's own answer for one event, and whether she is waiting for a place (event_waitlist, 0021). */
 export type MemberEventRsvp = { status: RsvpStatus | null; plusOnes: number; waitlisted: boolean };
 /** One person waiting for a place at a full event, for the admin only. */
@@ -207,6 +225,23 @@ function checkOutsideRsvp(raw: unknown): CheckResult<OutsideRsvp | null> {
   return { ok: true, value: { place, url: link.url, lumaId } };
 }
 
+const PRICE_MAX = 40;
+function checkAccess(raw: unknown): CheckResult<EventAccess | null> {
+  if (raw === null) return { ok: true, value: null };
+  const input = record(raw) ?? {};
+  const kind = input.kind as EventAccessKind;
+  if (!EVENT_ACCESS.includes(kind)) return fail({ access: "Please choose who it’s for." });
+  if (kind !== "ticketed") return { ok: true, value: { kind, memberPrice: null, guestPrice: null } };
+  const memberPrice = text(input.memberPrice);
+  const guestPrice = text(input.guestPrice);
+  const errors: Record<string, string> = {};
+  if (memberPrice.length > PRICE_MAX) errors.memberPrice = `Please keep the price under ${PRICE_MAX} characters.`;
+  if (guestPrice.length > PRICE_MAX) errors.guestPrice = `Please keep the price under ${PRICE_MAX} characters.`;
+  if (!memberPrice && !guestPrice) errors.memberPrice = "Add the member price, the guest price or both.";
+  if (Object.keys(errors).length) return fail(errors);
+  return { ok: true, value: { kind, memberPrice: memberPrice || null, guestPrice: guestPrice || null } };
+}
+
 export type EventInput = {
   title: string; slug?: string; description: string | null; category: string | null; coverImageUrl: string | null;
   startTime: string; endTime: string; timeZone: string; location: string | null; capacity: number | null;
@@ -220,6 +255,8 @@ export type EventInput = {
    */
   mode?: EventMode;
   joinDetails?: string | null;
+  /** Who it's for. Left out keeps what is stored; null says nothing. */
+  access?: EventAccess | null;
 };
 
 /** The event editor's rules, checked again on the server. Capacity against the Going count is Cal's check (a 400). */
@@ -266,6 +303,8 @@ export function checkEvent(raw: unknown): CheckResult<EventInput> {
   if (!EVENT_VISIBILITIES.includes(visibility)) errors.visibility = "Please choose who can see it.";
   const rsvp = input.rsvp === undefined ? undefined : checkOutsideRsvp(input.rsvp);
   if (rsvp && !rsvp.ok) Object.assign(errors, rsvp.errors);
+  const access = input.access === undefined ? undefined : checkAccess(input.access);
+  if (access && !access.ok) Object.assign(errors, access.errors);
   if (Object.keys(errors).length) return fail(errors);
   return {
     ok: true,
@@ -275,6 +314,7 @@ export function checkEvent(raw: unknown): CheckResult<EventInput> {
       timeZone, location: modeGiven ? (mode === "online" ? "Online" : location || null) : location || null, capacity, visibility,
       showAttendees: input.showAttendees !== false,
       ...(rsvp?.ok ? { rsvp: rsvp.value } : {}),
+      ...(access?.ok ? { access: access.value } : {}),
       ...(modeGiven ? { mode, joinDetails: joinDetails || null } : {}),
     },
   };

@@ -1,6 +1,6 @@
-// Server-only: what we keep about a Cal event that Cal has no field for (event_settings, 0023, 0024, 0026, 0034 and 0037).
+// Server-only: what we keep about a Cal event that Cal has no field for (event_settings, 0023, 0024, 0026, 0034, 0037 and 0042).
 import type { DB } from "@/server/db";
-import { outsideLink, type EventMode, type OutsideRsvp } from "./types";
+import { outsideLink, type EventAccess, type EventAccessKind, type EventMode, type OutsideRsvp } from "./types";
 
 /** How people come, as an admin saved it (0037, E-9). The address is Cal's location. */
 export type KeptPlace = { mode: EventMode; joinDetails: string | null };
@@ -85,4 +85,17 @@ export function setOutsideRsvp(db: DB, uid: string, rsvp: OutsideRsvp | null): v
     `insert into event_settings (event_uid, rsvp_url, luma_id) values (?, ?, ?)
      on conflict (event_uid) do update set rsvp_url = excluded.rsvp_url, luma_id = excluded.luma_id, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
   ).run(uid, rsvp?.url ?? null, rsvp?.lumaId ?? null);
+}
+
+/** Who each event is for, as an admin set it (SYE-54), in one read. */
+export const eventAccess = (db: DB): ReadonlyMap<string, EventAccess> =>
+  new Map((db.prepare("select event_uid, access, member_price, guest_price from event_settings where access is not null").all() as { event_uid: string; access: EventAccessKind; member_price: string | null; guest_price: string | null }[])
+    .map((r) => [r.event_uid, { kind: r.access, memberPrice: r.access === "ticketed" ? r.member_price : null, guestPrice: r.access === "ticketed" ? r.guest_price : null }]));
+
+export function setAccess(db: DB, uid: string, access: EventAccess | null): void {
+  const ticketed = access?.kind === "ticketed";
+  db.prepare(
+    `insert into event_settings (event_uid, access, member_price, guest_price) values (?, ?, ?, ?)
+     on conflict (event_uid) do update set access = excluded.access, member_price = excluded.member_price, guest_price = excluded.guest_price, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+  ).run(uid, access?.kind ?? null, ticketed ? access.memberPrice : null, ticketed ? access.guestPrice : null);
 }

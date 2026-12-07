@@ -2,10 +2,10 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
-import { eventField, placeName } from "@/app/canvas/program";
-import { Icon } from "@/app/layout/twc";
+import { constellationName, eventField, placeName } from "@/app/canvas/program";
+import { Icon, JoinButton } from "@/app/layout/twc";
 import { isEnded, isFull, kindClass, locationKind, mapSearchUrl, spotsLeft, type GatheringsView } from "./event-state";
-import { RSVP_PLACE_NAME, type CalEvent, type EventMode } from "./types";
+import { ACCESS_TAG, RSVP_PLACE_NAME, type CalEvent, type EventMode } from "./types";
 import { CancelledBadge, CategoryChip, DateTimeText, EndedBadge, StatusBadge } from "./ui";
 import { linkIn } from "./link-in";
 import { useToast } from "./use-toast";
@@ -155,10 +155,11 @@ export function EventList({ events, business, going }: { events: CalEvent[]; bus
                 {e.title}
               </Link>
             </h3>
-            {(e.category || e.status === "CANCELLED" || isEnded(e) || isFull(e) || spotsLeft(e) !== null || elsewhere || going?.has(e.uid)) && (
+            {(e.category || e.access || e.status === "CANCELLED" || isEnded(e) || isFull(e) || spotsLeft(e) !== null || elsewhere || going?.has(e.uid)) && (
               <div className="twc-ev__tags">
                 {going?.has(e.uid) && <span className="twc-chip bg-sb-ink text-sb-paper">You’re going</span>}
                 {e.category && <CategoryChip category={e.category} />}
+                {e.access && <span className="twc-chip twc-chip--ring">{ACCESS_TAG[e.access.kind]}</span>}
                 <EventStatus event={e} />
                 {elsewhere && <span className="twc-chip twc-chip--ring">{`RSVP on ${RSVP_PLACE_NAME[elsewhere.place]}`}</span>}
                 <SpotsLeft event={e} />
@@ -296,6 +297,37 @@ export function EventLocation({ location, map = false, mode, join = false }: { l
         </a>
       ) : location}
     </span>
+  );
+}
+
+/**
+ * Who an event is for, in the membership spec's words (§3, members and guests), with the one way in for a visitor:
+ * "Join to attend" for a members' event, prices and "Tickets open soon" for a ticketed one (no checkout yet, so no
+ * button), and for one open to guests the guest RSVP below. A price is the admin's own words, and a blank one is left out.
+ */
+export function EventAccessFacts({ event, visitor }: { event: Pick<CalEvent, "access" | "title" | "location" | "mode">; visitor: boolean }) {
+  const access = event.access;
+  if (!access) return null;
+  const con = constellationName(event);
+  const rows: [string, string][] = access.kind === "members"
+    ? [["Members", con ? `Included, ${con} constellation` : "Included"], ["Guests", "Members only"]]
+    : access.kind === "guests"
+      ? [["Members", "Included"], ["Guests", "Come as a guest"]]
+      : [
+        ...(access.memberPrice ? [["Members", `Member price ${access.memberPrice}`] as [string, string]] : []),
+        ...(access.guestPrice ? [["Guests", `Guest price ${access.guestPrice}`] as [string, string]] : []),
+      ];
+  return (
+    <div className="flex flex-col gap-3">
+      <span className="twc-eyebrow text-sb-ink">Who it’s for</span>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+        {rows.map(([who, what]) => (
+          <React.Fragment key={who}><dt className="font-medium">{who}</dt><dd>{what}</dd></React.Fragment>
+        ))}
+      </dl>
+      {access.kind === "ticketed" && <p className="text-sm">Tickets open soon.</p>}
+      {visitor && access.kind === "members" && <div><JoinButton>Join to attend</JoinButton></div>}
+    </div>
   );
 }
 

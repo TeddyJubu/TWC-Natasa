@@ -8,13 +8,13 @@ import { cn } from "@/index";
 import { Refusal } from "@/app/refusal";
 import { setRsvpFn } from "@/features/events/fns";
 import { isEnded, isFull } from "./event-state";
-import { CapacityBar, EventLocation } from "./events-ui";
+import { CapacityBar, EventAccessFacts, EventLocation } from "./events-ui";
 import { setMemberWaitlistFn } from "./fns";
 import {
   eventOf, forgetCount, forgetEndedRsvps, forgetRsvp, invalidateCal, noteForgotten, joinWaitlist, keepUntil, lastRsvp, memberEventRsvpQuery, refreshKeep,
   askForLink, rememberWaitlist, sendRsvp, storedRsvp, storeRsvp, waitlistedHere, type LastRsvp,
 } from "./queries";
-import { checkRsvp, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
+import { checkRsvp, guestsWelcome, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
 import { AddToCalendar, FormField, OutsideRsvpLink } from "./ui";
 
 const STATUS_LABEL: Record<RsvpStatus, string> = { GOING: "Going", MAYBE: "Maybe", NOT_GOING: "Can’t go" };
@@ -303,9 +303,12 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
     <aside ref={panel} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card flex flex-col gap-5 self-start bg-sb-cream outline-none lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
       <h2 id="rsvp-title" className="twc-h3">{event.status === "CANCELLED" ? "Cancelled" : isEnded(event) ? "Ended" : "Are you coming?"}</h2>
       {event.status !== "CANCELLED" && !isEnded(event) && <CapacityBar event={event} />}
+      {!closed && <EventAccessFacts event={event} visitor={!checking && !(member && !business)} />}
       {/* Members answer through her account on the club's own calendar; another business's event takes the form. */}
       {closed ? <p>{closed}</p> : event.rsvp ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />
         : checking ? <p role="status" className="text-sm">Loading…</p> : member && !business ? <MemberRsvp event={event} />
+        // A members' or ticketed event has no guest form (SYE-54): the facts above are her way in.
+        : !guestsWelcome(event.access) ? (signedIn === false && !business ? <p className="text-sm">Member? <Link to="/auth" search={{ next: `/events/${event.slug}` }} className="twc-link">Log in</Link> to answer.</p> : null)
         : <GuestRsvp event={event} business={business} memberHint={signedIn === false && !business} />}
     </aside>
   );
