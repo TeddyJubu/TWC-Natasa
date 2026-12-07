@@ -204,7 +204,8 @@ function refundedInStripe(db: DB, charge: Record<string, unknown>, now: number):
     return true;
   }
   tx(db, () => {
-    db.prepare("update event_tickets set status = 'refunded', refund_reason = case when status = 'refund_failed' then refund_reason else 'dashboard' end, refunded_at = ?, tries = 0, next_at = ?, lease_until = null, last_error = null where id = ?")
+    // Its lease is kept: a seat being written right now is written first, and the release that follows undoes it.
+    db.prepare("update event_tickets set status = 'refunded', refund_reason = case when status = 'refund_failed' then refund_reason else 'dashboard' end, refunded_at = ?, tries = 0, next_at = ?, last_error = null where id = ?")
       .run(now, now, row.id);
     logAudit(db, { actor: null, kind: "ticket.refunded", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, reason: row.status === "refund_failed" ? row.refund_reason : "dashboard" } });
     refundedMail(db, { ...row, refund_reason: row.status === "refund_failed" ? row.refund_reason : "dashboard" }, now);

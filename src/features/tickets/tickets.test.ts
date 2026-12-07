@@ -7,7 +7,7 @@ import { openDb, type DB } from "@/server/db";
 import { CalError, type RawEvent } from "@/features/cal/cal.server";
 import { setAccess } from "@/features/cal/event-settings.server";
 import { stripeWebhook } from "@/features/billing/webhook.server";
-import { CHECKOUT_MS, EXPIRY_MARGIN_MS, REFUND_CHECK_FOR_MS, REFUND_CHECK_MS, TICKET_MAX_TRIES, TICKET_RETRY_MS, adminRefundTicket, adminTickets, openTicketCheckout, runTicketWork, ticketPrice, ticketStatus } from "./tickets.server";
+import { CHECKOUT_MS, TICKET_LEASE_MS, EXPIRY_MARGIN_MS, REFUND_CHECK_FOR_MS, REFUND_CHECK_MS, TICKET_MAX_TRIES, TICKET_RETRY_MS, adminRefundTicket, adminTickets, openTicketCheckout, runTicketWork, ticketPrice, ticketStatus } from "./tickets.server";
 import { refundEventTickets } from "./queue.server";
 
 const fresh = vi.hoisted(() => ({ event: null as unknown, answer: null as string | null, read: () => {} }));
@@ -430,6 +430,26 @@ describe("refunds after the seat (slice T3)", () => {
     await run();
     expect(release.mock.calls).toEqual([["panel", "rosa@x.test"]]);
     expect(audit()).toEqual(["ticket.paid", "ticket.seated", "ticket.refunded"]);
+  });
+
+  it("gives back a seat only after a seat being written as the dashboard refund lands, never before it", async () => {
+    const { ticket } = await buy(rosa);
+    fake.complete(sessionOf(ticket));
+    await deliver();
+    seat.mockImplementationOnce(async () => {
+      dashboardRefund(3000);
+      await deliver();
+      await run();
+      expect(release).not.toHaveBeenCalled();
+      return fresh.event as RawEvent;
+    });
+    await run();
+    await run();
+    expect(release).not.toHaveBeenCalled();
+    clock += TICKET_LEASE_MS;
+    await run();
+    expect(release.mock.calls).toEqual([["panel", "rosa@x.test"]]);
+    expect(tickets()[0]).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
   });
 
   it("leaves a ticket partly refunded in the dashboard standing, logged, with her seat", async () => {
