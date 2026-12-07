@@ -12,8 +12,8 @@ export const SYNCED_EVENTS = [
 /** A card saved on step 5's Checkout (setup mode), recorded from the signed event. */
 export const SETUP_EVENTS = ["setup_intent.succeeded"] as const;
 
-/** An event ticket's payment mode Checkout, paid or expired (`isTicketEvent`, tickets T2). */
-export const TICKET_EVENTS = ["checkout.session.completed", "checkout.session.expired"] as const;
+/** An event ticket's payment mode Checkout, paid or expired (tickets T2), and a refund made in Stripe's dashboard (T3) (`isTicketEvent`). */
+export const TICKET_EVENTS = ["checkout.session.completed", "checkout.session.expired", "charge.refunded"] as const;
 
 /** Every event the webhook endpoint must send: the code acts on each of these, and stores and ignores any other. */
 export const WEBHOOK_EVENTS: readonly string[] = [...SYNCED_EVENTS, ...SETUP_EVENTS, ...TICKET_EVENTS];

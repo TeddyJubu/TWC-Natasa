@@ -40,8 +40,9 @@ describe("docs/STRIPE-SETUP.md", () => {
     const listed = [...hook.matchAll(/^ {3}- `([\w.]+)`$/gm)].map((m) => m[1]);
     expect(listed).toEqual([...WEBHOOK_EVENTS]);
     expect(new Set(listed)).toEqual(new Set([...SYNCED, "setup_intent.succeeded", ...TICKET_EVENTS]));
-    const ticket = { mode: "payment", metadata: { ticket: "t".repeat(16) } };
-    for (const type of TICKET_EVENTS) expect(isTicketEvent({ id: "evt_1", type, data: { object: ticket } } as Parameters<typeof isTicketEvent>[0]), type).toBe(true);
+    const ticket = { mode: "payment", metadata: { ticket: "t".repeat(16) }, payment_intent: "pi_1" };
+    const db = {} as Parameters<typeof isTicketEvent>[1];
+    for (const type of TICKET_EVENTS) expect(isTicketEvent({ id: "evt_1", type, data: { object: ticket } } as Parameters<typeof isTicketEvent>[0], db), type).toBe(true);
     expect(hook).toContain(`followed by \`${WEBHOOK_PATH}\``);
     expect(hook).toContain(`**API version:** \`${STRIPE_VERSION}\``);
     expect(readFileSync("src/routeTree.gen.ts", "utf8")).toContain(`'${WEBHOOK_PATH}'`);
