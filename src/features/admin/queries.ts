@@ -1,7 +1,7 @@
 // Admin reads (§2.7): server functions that start with requireAdmin.
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import {
-  adminActionsFn, adminApplicationsFn, adminBookingsFn, adminCountsFn, adminImportedMembersFn, adminInboxFn, adminLoggedActionsFn,
+  adminActivityFn, adminApplicationsFn, adminBookingsFn, adminCountsFn, adminImportedMembersFn, adminInboxFn, adminLoggedActionsFn,
   adminMembersFn, adminNeighborhoodsFn, adminNewsletterSubscribersFn, adminNotesFn, adminRegistered2026Fn, adminStandingsFn, decisionMailsFn,
 } from "./fns";
 export type { BillingStanding, Registered2026 } from "./standing.server";
@@ -66,10 +66,14 @@ export const decisionMailsQuery = queryOptions({
   refetchInterval: 30_000,
 });
 
-/** The newest 100 admin actions (0007): approvals, declines, notes and neighborhood changes, newest first. */
-export const adminActionsQuery = queryOptions({
-  queryKey: ["admin", "actions"],
-  queryFn: () => adminActionsFn(),
+/**
+ * Activity (SYE-68): every admin_actions and audit_log row, newest first, the first `pages` pages of those matching
+ * `query`. Under ["admin", "actions"], so every write that records an action refreshes it.
+ */
+export const adminActivityQuery = (query: string, pages: number) => queryOptions({
+  queryKey: ["admin", "actions", "activity", { query, pages }],
+  queryFn: () => adminActivityFn({ data: { query, pages } }),
+  placeholderData: keepPreviousData,
 });
 
 /** Logged actions done outside the app (0009 / CRM-057): every subject, including soft-removed. */

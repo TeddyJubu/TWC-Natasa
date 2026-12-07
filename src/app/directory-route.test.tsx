@@ -67,6 +67,14 @@ describe("/directory", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
   });
 
+  it("on the guest tier: the locked line and no card, even with cards in the cache", () => {
+    const locked = "Directory and chat rooms come with Member. Become a Member.";
+    renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: true, admin: false, locked: { directory: locked } }], ...seed.slice(1)]);
+    expect(screen.getByText(locked)).toBeTruthy();
+    expect(screen.queryByRole("list", { name: /Members, page/ })).toBeNull();
+    expect(screen.queryByText("Lucía Ferreira")).toBeNull();
+  });
+
   it("puts Business members first", () => {
     const withBusiness = [...seed.slice(0, 2), [["lexicon", "directory"], [...MEMBERS, member(40, "Bea Business", "Astoria", { tier: "business" })]]] as [unknown[], unknown][];
     renderWithQueries(<Page />, withBusiness);

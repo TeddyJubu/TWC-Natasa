@@ -290,7 +290,7 @@ describe("describeAction", () => {
     expect(d("neighborhood", { detail: "Astoria" })).toBe("set Nia’s neighborhood to Astoria");
     expect(d("neighborhood")).toBe("cleared Nia’s neighborhood");
     expect(d("approved", { application_id: "x", subject_name: null })).toBe("approved a removed application");
-    expect(d("neighborhood", { subject_name: null, detail: "Astoria" })).toBe("set a removed member’s neighborhood to Astoria");
+    expect(d("neighborhood", { subject_name: null, detail: "Astoria" })).toBe("set a removed account’s neighborhood to Astoria");
   });
 });
 

@@ -1,0 +1,50 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { postApi } from "@/app/api";
+import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
+import { photoProblem } from "@/features/feed/mutations";
+import { liftArticleLimitFn, publishArticleFn, removeArticleFn, unpublishArticleFn } from "./fns";
+import type { ArticleSummary } from "./format";
+
+export type ArticleDraft = { id?: string; title: string; body: string; cover?: File | null; removeCover?: boolean };
+
+/** A picked cover, upright and at most 2048px a side, checked as the server checks it. */
+export async function prepareCover(file: File): Promise<{ file?: File; problem?: string }> {
+  const ready = await resizeImage(file, FEED_RESIZE);
+  const problem = photoProblem(ready);
+  return problem ? { problem } : { file: ready };
+}
+
+const refresh = (qc: ReturnType<typeof useQueryClient>) => Promise.all([qc.invalidateQueries({ queryKey: ["articles"] }), qc.invalidateQueries({ queryKey: ["feed"] })]);
+
+export function useSaveArticle() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (draft: ArticleDraft) => {
+      const form = new FormData();
+      if (draft.id) form.set("id", draft.id);
+      form.set("title", draft.title);
+      form.set("body", draft.body);
+      if (draft.cover) form.set("cover", draft.cover);
+      if (draft.removeCover) form.set("removeCover", "on");
+      return postApi<ArticleSummary & { body: string }>("/api/articles", form);
+    },
+    onSuccess: () => refresh(qc),
+  });
+}
+
+export function usePublishArticle() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, on }: { id: string; on: boolean }) => (on ? publishArticleFn : unpublishArticleFn)({ data: { id } }),
+    onSettled: () => refresh(qc),
+  });
+}
+
+export function useRemoveArticle() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id: string) => removeArticleFn({ data: { id } }), onSettled: () => refresh(qc) });
+}
+
+export function useLiftArticleLimit() {
+  return useMutation({ mutationFn: (memberId: string) => liftArticleLimitFn({ data: { memberId } }) });
+}

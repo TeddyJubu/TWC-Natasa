@@ -38,9 +38,12 @@ export function requireFeature(db: DB, actor: Actor, feature: Feature): SignedIn
   const me = requireSession(actor);
   const s = standingOf(db, me);
   if (s.kind === "none") throw new AccessError("Members only.");
-  if (!allows(s, feature)) throw new AccessError(lockedWording("member", FEATURES[feature].from, FEATURES[feature].label), 403, "TIER_LOCKED");
+  if (!allows(s, feature)) throw new AccessError(lockedWording("member", feature), 403, "TIER_LOCKED");
   return me;
 }
+
+/** Reading other members (cards, profiles and their tabs): Tiers §2 "Directory and chat rooms", not on the guest tier. */
+export const readsDirectory = (db: DB, actor: Actor): boolean => may(db, actor, "directory");
 
 /** The read model: every feature and allowance as she has it, with a locked feature worded as the UI shows it. */
 export function entitlements(db: DB, actor: Actor): Entitlements {
@@ -49,7 +52,7 @@ export function entitlements(db: DB, actor: Actor): Entitlements {
   const features = Object.fromEntries(FEATURE_IDS.map((f) => {
     const { from: needs, label } = FEATURES[f];
     const allowed = allows(s, f);
-    return [f, { allowed, needs, label, ...(!allowed && { locked: lockedWording(standing, needs, label) }) }];
+    return [f, { allowed, needs, label, ...(!allowed && { locked: lockedWording(standing, f) }) }];
   })) as Entitlements["features"];
   const limits = Object.fromEntries(LIMIT_IDS.map((l) => [l, s.kind === "admin" ? null : s.kind === "member" ? LIMITS[l][s.benefits] : 0])) as Entitlements["limits"];
   return { standing, ...(s.kind === "member" && { tier: s.tier, benefits: s.benefits }), features, limits };
