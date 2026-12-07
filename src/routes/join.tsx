@@ -118,9 +118,10 @@ function JoinPage() {
                 // ponytail: pre-launch an applicant only needs to apply, so no login step; the thank-you is its own page.
                 // Her email rides in the history entry's state (handoff.ts), never the URL, for the thanks page's login button.
                 // A paid plan while payments are on goes on to step 5, saving a card (membership payments slice B3).
-                onSent={(email, pay) => {
-                  const t = pay ? new URL(pay, window.location.origin).searchParams.get("t") : null;
-                  const state = email ? { state: { applicantEmail: email } } : {};
+                // Signed out, the link goes only to her inbox, and the thanks page says so.
+                onSent={(email, answer) => {
+                  const t = answer?.pay ? new URL(answer.pay, window.location.origin).searchParams.get("t") : null;
+                  const state = { state: { ...(email ? { applicantEmail: email } : {}), ...(answer?.emailed ? { payLinkEmailed: true } : {}) } };
                   void (t ? navigate({ to: "/join/pay", search: { t }, ...state }) : navigate({ to: "/join/thanks", ...state }));
                 }}
               />

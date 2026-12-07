@@ -96,7 +96,7 @@ sequenceDiagram
   participant S as Stripe
   B->>A: Join step 5, /join/pay (application stored, plan chosen; monthly or yearly)
   A->>S: Customer + Checkout Session (mode=setup)
-  A-->>B: the session's URL; the page sets location (a form's 303 there would meet form-action 'self')
+  A-->>B: the session's URL; the page sets location (a form's 303 there would be blocked by form-action 'self')
   B->>S: enters card (3-D Secure if asked)
   S-->>B: back to /join/thanks?setup=<session>
   S->>A: webhook setup_intent.succeeded (signed: the card and the setup)

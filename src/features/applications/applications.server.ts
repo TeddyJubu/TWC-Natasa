@@ -157,10 +157,7 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
   return respond(async () => {
     checkSize(request, 64 * 1024);
     const key = idempotencyKey(request.headers);
-    if (replayed(c.db, key)) {
-      const first = c.db.prepare("select id, answers from applications where idempotency_key = ?").get(key!) as { id: string; answers: string };
-      return payAnswer(payLinkFor(first.id, JSON.parse(first.answers) as Record<string, unknown>));
-    }
+    if (replayed(c.db, key)) return firstAnswer(c, key!);
     if (!allow(clientIp(request.headers))) throw new HttpError("Too many applications from here. Please try again later.", 429);
     let input: unknown;
     try {
@@ -169,24 +166,40 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
       throw bad("application");
     }
     // The application and its mails are one transaction: the request answers once they are stored, before any send.
-    const pay = tx(c.db, () => {
+    return tx(c.db, () => {
       const stored = submitApplication(c, input, key);
-      if (!stored) return undefined;
-      const link = payLinkFor(stored.id!, stored.answers);
+      // A concurrent retry that lost the insert is answered as the first send was.
+      if (!stored) return key && replayed(c.db, key) ? firstAnswer(c, key) : undefined;
+      const row = c.db.prepare("select id, answers, user_id, created_at from applications where id = ?").get(stored.id!) as Sent;
       optInApplicant(c.db, stored);
       alertApplication(c.db, stored);
-      confirmApplication(c.db, stored, link);
-      return link;
+      confirmApplication(c.db, stored, payLinkFor(row));
+      return payAnswer(c, row);
     });
-    return payAnswer(pay);
   });
 }
 
+type Sent = { id: string; answers: string; user_id: string | null; created_at: string };
+
 /**
- * Step 5's link (membership payments slice B3): for a paid plan while PAYMENTS_ENABLED, where /join goes next to save
- * a card. Nothing otherwise, and the answer stays the 204 it always was.
+ * Step 5's link (membership payments slice B3): for a paid plan while PAYMENTS_ENABLED, valid 30 days from the
+ * application, so every copy of it (the answer, a replay's, the email's) is the same link. Nothing otherwise.
  */
-export function payLinkFor(id: string, answers: Record<string, unknown>): string | undefined {
-  return paymentsEnabled() && isAppliedPlan(answers.plan) ? payPath(payToken(id, answers.plan)) : undefined;
+export function payLinkFor(row: Sent): string | undefined {
+  const plan = (JSON.parse(row.answers) as Record<string, unknown>).plan;
+  return paymentsEnabled() && isAppliedPlan(plan) ? payPath(payToken(row.id, plan, Date.parse(row.created_at))) : undefined;
 }
-const payAnswer = (pay: string | undefined) => (pay ? { pay } : undefined);
+
+/**
+ * What /join is answered: the link itself only when the application was sent from her signed-in account, so /join goes
+ * on to step 5. Signed out, anyone can type any address, so the link goes only to the address applied with (the
+ * thank-you email) and the answer says so: a card is never saved on an application by someone who doesn't hold its
+ * address or its account. Nothing for a free plan or while payments are off: the 204 it always was.
+ */
+function payAnswer(c: Ctx, row: Sent): { pay: string } | { emailed: true } | undefined {
+  const link = payLinkFor(row);
+  if (!link) return undefined;
+  return row.user_id && row.user_id === c.actor?.id ? { pay: link } : { emailed: true };
+}
+const firstAnswer = (c: Ctx, key: string) =>
+  payAnswer(c, c.db.prepare("select id, answers, user_id, created_at from applications where idempotency_key = ?").get(key) as Sent);

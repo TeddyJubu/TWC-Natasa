@@ -37,7 +37,7 @@ export interface ApplicationFormProps {
    * applied with, and step 5's link when the server sent one (a paid plan while payments are on). The honeypot is sent
    * with the rest; the server decides, and thanks a bot like anyone.
    */
-  onSent?: (email: string, pay?: string) => void;
+  onSent?: (email: string, answer?: SendAnswer) => void;
   /** The area she chose: its neighborhoods and its question. */
   area: Area;
   /** The plan she chose on the step before (member or business); sent with her answers. */
@@ -86,7 +86,7 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area, pla
     keys.current.set(address, minted);
     return minted;
   };
-  const sent = (email: string, pay?: string) => (onSent ? onSent(email, pay) : setStatus("sent"));
+  const sent = (email: string, answer?: SendAnswer) => (onSent ? onSent(email, answer) : setStatus("sent"));
 
   // Submit and Retry both land here, so every attempt re-reads the current answers and re-runs validation.
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -121,7 +121,7 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area, pla
     }
     // A filled hidden field is thrown away by the server, so a person whose browser filled it keeps her draft.
     if (!application.honeypot) clearDrafts();
-    sent(application.email, answer?.pay);
+    sent(application.email, answer ?? undefined);
   };
 
   const onEdit = (form: HTMLFormElement) => {

@@ -25,7 +25,7 @@ export function readPayToken(token: unknown, now = Date.now()): { applicationId:
   const expected = Buffer.from(sign(`${applicationId}.${plan}.${expiry}`));
   const given = Buffer.from(signature);
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
-  if (Number(expiry) * 1000 < now) return null;
+  if (Number(expiry) * 1000 <= now) return null;
   return { applicationId, plan };
 }
 

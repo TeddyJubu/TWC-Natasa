@@ -4,8 +4,11 @@ import { postApi } from "@/app/api";
 
 /** One send of the form: its answers and the draft's key, the same on every attempt (audit A-26). */
 export type ApplicationSend = { application: ApplicationInput; key: string };
-/** The server's answer: step 5's link (`/join/pay?t=…`) for a paid plan while payments are on, else nothing. */
-export type SendAnswer = { pay?: string } | undefined;
+/**
+ * The server's answer for a paid plan while payments are on: step 5's link (`/join/pay?t=…`) when she sent it signed in,
+ * else `emailed` (the link went only to the address applied with). Nothing otherwise.
+ */
+export type SendAnswer = { pay?: string; emailed?: boolean } | undefined;
 
 /**
  * Saves the application; the server links it to the signed-in applicant when there is one (§2.6), and answers a

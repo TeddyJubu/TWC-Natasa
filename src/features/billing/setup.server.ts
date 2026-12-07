@@ -4,6 +4,7 @@
 // in its transaction), never from the redirect back. Billing is tied to the application until an account claims it
 // (`claimBilling`, from claimForAccount), then to the account; no address is stored here, only Stripe's ids.
 import { tx, type DB } from "@/server/db";
+import { claimBilling } from "./claim-billing";
 import { appUrl } from "@/server/config";
 import { HttpError } from "@/server/request";
 import { createCustomer, createSetupCheckout, paymentsEnabled } from "@/server/stripe.server";
@@ -106,7 +107,25 @@ export function recordSetup(db: DB, intent: Intent, savedAt = Date.now(), now = 
     db.prepare("update billing_setups set superseded_at = ? where billing_customer_id = ? and id <> ? and saved_at is not null and superseded_at is null")
       .run(now, row.billing_customer_id, row.id);
   }
+  // Her account takes the customer of her newest card, so a Checkout left open on another of her customers still counts.
+  const owner = db.prepare(`select coalesce(c.user_id, a.user_id) as user_id from billing_setups s join billing_customers c on c.id = s.billing_customer_id
+    left join applications a on a.id = s.application_id where s.id = ?`).get(row.id) as { user_id: string | null };
+  if (owner.user_id) claimBilling(db, owner.user_id, now);
   return true;
+}
+
+/**
+ * Before an application is removed (its setups go with it): a customer whose current card was on it gets back its
+ * newest other saved card, so the applications that stay keep the card she chose last for them.
+ */
+export function releaseSetups(db: DB, applicationId: string): void {
+  const customers = db.prepare(`select distinct billing_customer_id as id from billing_setups
+    where application_id = ? and saved_at is not null and superseded_at is null`).all(applicationId) as { id: number }[];
+  db.prepare("delete from billing_setups where application_id = ?").run(applicationId);
+  for (const { id } of customers) {
+    db.prepare(`update billing_setups set superseded_at = null where id = (select id from billing_setups
+      where billing_customer_id = ? and saved_at is not null order by saved_at desc, id desc limit 1)`).run(id);
+  }
 }
 
 /** What the return page may say about a Checkout session: saved once the webhook has recorded it. */

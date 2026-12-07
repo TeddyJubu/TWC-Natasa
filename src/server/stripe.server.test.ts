@@ -204,8 +204,9 @@ describe("the stand-in's events", () => {
     await fake.resend(fake.events[0].id);
     expect(await fake.settle()).toEqual([200, 200, 200]);
     expect(got).toHaveLength(3);
-    expect(got[0].body).toBe(got[2].body);
-    expect(got[0].signature).toBe(stripeSignature(fake.webhookSecret, got[0].body, 1_800_000_000));
+    const first = JSON.stringify(fake.events[0]);
+    expect(got.filter(({ body }) => body === first)).toHaveLength(2);
+    expect(got.find(({ body }) => body === first)?.signature).toBe(stripeSignature(fake.webhookSecret, first, 1_800_000_000));
     await new Promise((r) => hook.close(r));
   });
 });

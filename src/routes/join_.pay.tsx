@@ -30,8 +30,8 @@ const OPTIONS: Record<AppliedPlan, { value: string; label: string }[]> = {
     { value: "year", label: `Yearly, ${usd(PRICE.member.year)} a year` },
   ],
   business: [
-    { value: "month", label: `Monthly, ${usd(PRICE.business.month)} a month` },
-    { value: "year", label: `Yearly, ${usd(PRICE.business.year)} a year` },
+    { value: "month", label: `Monthly, ${usd(PRICE.business.month)} a month (founding members ${usd(PRICE.founderBusiness.month)})` },
+    { value: "year", label: `Yearly, ${usd(PRICE.business.year)} a year (founding members ${usd(PRICE.founderBusiness.year)})` },
   ],
 };
 
@@ -68,7 +68,7 @@ function JoinPay() {
         <button type="submit" className="twc-btn self-start" disabled={sending}>
           {sending ? "Opening Stripe…" : "Save my card on Stripe"} <Icon name="arrow" className="twc-arrow" />
         </button>
-        <Link to="/join/thanks" className="twc-inlink self-start">Do this later: the link is in your thank-you email</Link>
+        <Link to="/join/thanks" state={(prev) => ({ ...prev })} className="twc-inlink self-start">Do this later: the link is in your thank-you email</Link>
       </form>
     </StatusPage>
   );
