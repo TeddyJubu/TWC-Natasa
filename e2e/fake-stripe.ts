@@ -87,9 +87,9 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
 
   for (const plan of PLAN_KEYS) {
     const { cents, period } = PLANS[plan];
-    objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", lookup_key: plan, metadata: { plan }, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period } });
+    objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", lookup_key: plan, metadata: { plan }, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period, usage_type: "licensed" } });
   }
-  objects.set(FIRST_YEAR_COUPON, { id: FIRST_YEAR_COUPON, object: "coupon", amount_off: FIRST_YEAR_COUPON_CENTS, currency: "usd", duration: "once", valid: true });
+  objects.set(FIRST_YEAR_COUPON, { id: FIRST_YEAR_COUPON, object: "coupon", amount_off: FIRST_YEAR_COUPON_CENTS, currency: "usd", duration: "once", valid: true, max_redemptions: null, redeem_by: null, applies_to: null });
   // The account as docs/STRIPE-SETUP.md sets it up: one webhook endpoint and the portal's default configuration.
   const site = options.site ?? "https://club.test";
   objects.set("we_club", { id: "we_club", object: "webhook_endpoint", url: `${site}${WEBHOOK_PATH}`, status: "enabled", enabled_events: [...WEBHOOK_EVENTS], api_version: "2025-02-24.acacia" });
@@ -259,6 +259,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       if (invoice?.object !== "invoice") return missing("invoice");
       if (invoice.status !== "open") return error(400, "invalid_request_error", "You can only void an open invoice");
       invoice.status = "void";
+      emit("invoice.voided", invoice);
       return { status: 200, body: invoice };
     }
     if (method === "GET" && (m = path.match(/^\/v1\/invoices\/(\w+)$/))) {

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startFakeStripe, type FakeStripe } from "../../../e2e/fake-stripe";
 import { checkStripeAccount } from "./contract.server";
 import { PLAN_KEYS } from "./plans";
+import { WEBHOOK_EVENTS } from "./stripe-account";
 
 const CONTRACT = ["MEMBERSHIP", "STRIPE", "CONTRACT", "KEY"].join("_");
 const SITE = "https://club.test";
@@ -24,10 +25,12 @@ describe("checkStripeAccount", () => {
 
   it("fails a price at the wrong amount, interval or plan, or missing", async () => {
     Object.assign(fake.objects.get("price_member_monthly")!, { unit_amount: 2000 });
-    Object.assign(fake.objects.get("price_business_yearly")!, { recurring: { interval: "month" }, metadata: {} });
+    Object.assign(fake.objects.get("price_business_yearly")!, { recurring: { interval: "month", usage_type: "licensed" }, metadata: {} });
     fake.objects.delete("price_nonprofit_yearly");
+    Object.assign(fake.objects.get("price_member_yearly")!, { recurring: { interval: "year", usage_type: "metered" } });
     expect(await failed()).toEqual([
       "price member_monthly: amount $20, should be $25",
+      "price member_yearly: usage type metered, should be licensed (a flat fee, not metered)",
       "price business_yearly: interval 1 month, should be every year; metadata.plan is missing, should be business_yearly",
       "price nonprofit_yearly: no active price has this lookup key",
     ]);
@@ -35,15 +38,24 @@ describe("checkStripeAccount", () => {
 
   it("fails a webhook missing an event, on another version or address, and a portal that can cancel", async () => {
     const hook = fake.objects.get("we_club")!;
-    Object.assign(hook, { enabled_events: (hook.enabled_events as string[]).filter((e) => e !== "invoice.payment_action_required"), api_version: "2025-09-30.clover" });
+    Object.assign(hook, { enabled_events: [...(hook.enabled_events as string[]).filter((e) => e !== "invoice.payment_action_required"), "charge.succeeded"], api_version: "2025-09-30.clover" });
     const portal = fake.objects.get("bpc_club")!;
-    Object.assign(portal, { features: { ...(portal.features as object), subscription_cancel: { enabled: true } }, default_return_url: `${SITE}/account` });
+    Object.assign(portal, { features: { ...(portal.features as object), customer_update: { enabled: true }, subscription_cancel: { enabled: true } }, default_return_url: `${SITE}/account` });
     expect(await failed()).toEqual([
-      "webhook endpoint: missing events: invoice.payment_action_required; API version 2025-09-30.clover, should be 2025-02-24.acacia",
-      `customer portal: cancellation should be off (ours enforces the minimum); return URL ${SITE}/account, should be ${SITE}/account/billing`,
+      "webhook endpoint: missing events: invoice.payment_action_required; events not in the guide: charge.succeeded; API version 2025-09-30.clover, should be 2025-02-24.acacia",
+      `customer portal: customer information editing should be off; cancellation should be off (ours enforces the minimum); return URL ${SITE}/account, should be ${SITE}/account/billing`,
     ]);
     expect(await checkStripeAccount(fake.key, "https://elsewhere.test", fake.origin).then((r) => r.find((x) => x.check === "webhook endpoint")?.detail))
       .toBe("none sends to https://elsewhere.test/api/stripe/webhook");
+  });
+
+  it("fails a webhook sending every event, and a coupon limited to some products, a number of uses or a date", async () => {
+    Object.assign(fake.objects.get("we_club")!, { enabled_events: ["*"] });
+    Object.assign(fake.objects.get("first_year_2027")!, { applies_to: { products: ["prod_business"] }, max_redemptions: 50, redeem_by: 1_800_000_000 });
+    expect(await failed()).toEqual([
+      "coupon first_year_2027: limited to some products, should apply to any; has a redemption limit, should have none; has an end date, should have none",
+      `webhook endpoint: missing events: ${WEBHOOK_EVENTS.join(", ")}; events not in the guide: *`,
+    ]);
   });
 
   it("fails a secret key and a coupon that isn't there, and reports a key Stripe refuses", async () => {

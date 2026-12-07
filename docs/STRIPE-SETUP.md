@@ -26,7 +26,8 @@ code needs. If the club's prices change, the code changes first and this page wi
 Under **Product catalog → Add product**, create four products: **Member**, **Business**, **Nonprofit** and **Founder
 Business**. Give each product its prices below. For each price:
 
-1. Choose **Recurring**, currency **USD**, the amount and the billing period ("every") from the table.
+1. Choose **Recurring** with a flat price (not usage-based or metered), currency **USD**, the amount and the billing
+   period ("every") from the table.
 2. Open **Advanced** (or "More options") and set the **Lookup key** to the key in the table, exactly as written.
 3. Under **Metadata**, add one entry: key `plan`, value the same lookup key.
 
@@ -89,6 +90,7 @@ changed, or an event ticket was paid for. Under **Developers → Webhooks → Ad
    - `invoice.paid`
    - `invoice.payment_failed`
    - `invoice.payment_action_required`
+   - `invoice.voided`
    - `setup_intent.succeeded`
    - `checkout.session.completed`
    - `checkout.session.expired`
@@ -156,9 +158,10 @@ needed: no Stripe script runs on the site's pages.
 ## Check the account
 
 `scripts/stripe-contract.ts` reads the account through the read-only key and prints one PASS or FAIL line for the
-key, each price (amount, currency, interval, `plan` metadata, one active price per lookup key), the coupon, the webhook
-endpoint (address, status, events, API version) and the portal (card and invoices on, cancelling, switching plans and
-pausing off, return page). It prints no key or id, exits 1 when any line fails, and runs on a live key only with
+key, each price (amount, currency, interval, flat rather than metered, `plan` metadata, one active price per lookup key),
+the coupon (amount, once, no product, use or date limits), the webhook endpoint (address, status, exactly the events of
+step 5, API version) and the portal (card and invoices on; customer information, cancelling, switching plans and
+pausing off; return page). It prints no key or id, exits 1 when any line fails, and runs on a live key only with
 `--live`:
 
 ```sh

@@ -8,8 +8,8 @@ import { PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-accou
 
 export type ContractRow = { check: string; ok: boolean; detail: string };
 
-type Price = { id: string; lookup_key: string | null; active: boolean; unit_amount: number | null; currency: string; metadata?: Record<string, string>; recurring: { interval: string; interval_count?: number } | null };
-type Coupon = { id: string; amount_off: number | null; percent_off?: number | null; currency: string | null; duration: string; valid: boolean };
+type Price = { id: string; lookup_key: string | null; active: boolean; unit_amount: number | null; currency: string; metadata?: Record<string, string>; recurring: { interval: string; interval_count?: number; usage_type?: string } | null };
+type Coupon = { id: string; amount_off: number | null; percent_off?: number | null; currency: string | null; duration: string; valid: boolean; max_redemptions?: number | null; redeem_by?: number | null; applies_to?: { products?: string[] } | null };
 type Endpoint = { id: string; url: string; status: string; enabled_events: string[]; api_version: string | null };
 type Feature = { enabled: boolean };
 type Portal = { id: string; active: boolean; is_default: boolean; default_return_url: string | null; features: Record<string, Feature | undefined> };
@@ -39,26 +39,32 @@ export async function checkStripeAccount(key: string, site: string, api?: string
       ...(p.unit_amount !== want.cents ? [`amount ${p.unit_amount === null ? "none" : money(p.unit_amount)}, should be ${money(want.cents)}`] : []),
       ...(p.currency !== "usd" ? [`currency ${p.currency}, should be usd`] : []),
       ...(p.recurring?.interval !== want.period || (p.recurring.interval_count ?? 1) !== 1 ? [`interval ${p.recurring ? `${p.recurring.interval_count ?? 1} ${p.recurring.interval}` : "none (one-time)"}, should be every ${want.period}`] : []),
+      ...(p.recurring && p.recurring.usage_type !== "licensed" ? [`usage type ${p.recurring.usage_type ?? "missing"}, should be licensed (a flat fee, not metered)`] : []),
       ...(p.metadata?.plan !== plan ? [`metadata.plan is ${p.metadata?.plan ?? "missing"}, should be ${plan}`] : []),
     ];
     rows.push(row(`price ${plan}`, problems, `${money(want.cents)} a ${want.period}`));
   }
 
-  const coupon = await get<Coupon>(`/v1/coupons/${FIRST_YEAR_COUPON}`);
+  const coupon = await get<Coupon>(`/v1/coupons/${FIRST_YEAR_COUPON}`, { expand: ["applies_to"] });
   rows.push(row(`coupon ${FIRST_YEAR_COUPON}`, !coupon.ok ? [`not found (${coupon.code})`] : [
     ...(coupon.data.amount_off !== FIRST_YEAR_COUPON_CENTS ? [`amount off ${coupon.data.amount_off === null ? "none" : money(coupon.data.amount_off)}, should be ${money(FIRST_YEAR_COUPON_CENTS)}`] : []),
     ...(coupon.data.currency !== "usd" ? ["currency should be usd"] : []),
     ...(coupon.data.duration !== "once" ? [`duration ${coupon.data.duration}, should be once`] : []),
     ...(!coupon.data.valid ? ["not valid (expired or used up)"] : []),
+    ...(coupon.data.applies_to?.products?.length ? ["limited to some products, should apply to any"] : []),
+    ...(coupon.data.max_redemptions != null ? ["has a redemption limit, should have none"] : []),
+    ...(coupon.data.redeem_by != null ? ["has an end date, should have none"] : []),
   ], `${money(FIRST_YEAR_COUPON_CENTS)} off, once`));
 
   const url = `${site.replace(/\/+$/, "")}${WEBHOOK_PATH}`;
   const endpoints = await get<StripeList<Endpoint>>("/v1/webhook_endpoints", { limit: 100 });
   const endpoint = endpoints.ok ? endpoints.data.data.find((e) => e.url === url) : undefined;
-  const missing = endpoint && !endpoint.enabled_events.includes("*") ? WEBHOOK_EVENTS.filter((e) => !endpoint.enabled_events.includes(e)) : [];
+  const missing = endpoint ? WEBHOOK_EVENTS.filter((e) => !endpoint.enabled_events.includes(e)) : [];
+  const extra = endpoint ? endpoint.enabled_events.filter((e) => !WEBHOOK_EVENTS.includes(e)) : [];
   rows.push(row("webhook endpoint", !endpoints.ok ? [`couldn't read webhook endpoints (${endpoints.code})`] : !endpoint ? [`none sends to ${url}`] : [
     ...(endpoint.status !== "enabled" ? [`status ${endpoint.status}`] : []),
     ...(missing.length ? [`missing events: ${missing.join(", ")}`] : []),
+    ...(extra.length ? [`events not in the guide: ${extra.join(", ")}`] : []),
     ...(endpoint.api_version !== STRIPE_VERSION ? [`API version ${endpoint.api_version ?? "the account's default"}, should be ${STRIPE_VERSION}`] : []),
   ], `${url}, ${WEBHOOK_EVENTS.length} events, ${STRIPE_VERSION}`));
 
@@ -69,6 +75,7 @@ export async function checkStripeAccount(key: string, site: string, api?: string
     ...(!portal.active ? ["not active"] : []),
     ...(!on("payment_method_update") ? ["card updates should be on"] : []),
     ...(!on("invoice_history") ? ["invoice history should be on"] : []),
+    ...(on("customer_update") ? ["customer information editing should be off"] : []),
     ...(on("subscription_cancel") ? ["cancellation should be off (ours enforces the minimum)"] : []),
     ...(on("subscription_update") ? ["plan switching should be off"] : []),
     ...(on("subscription_pause") ? ["pausing should be off"] : []),

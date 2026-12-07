@@ -9,7 +9,7 @@ import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { requireSession } from "@/server/guard";
-import { enqueueEmail } from "@/server/outbox";
+import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { HttpError, rateLimit } from "@/server/request";
 import { changePrice, createPortalSession, paymentsEnabled, pricesByLookupKey, retrieveSubscription, setCancelAt, voidInvoice, type StripeSubscription } from "@/server/stripe.server";
 import { payPath, payToken } from "./pay-link.server";
@@ -212,6 +212,7 @@ export async function upgradeToBusiness(c: Ctx, env: Env = process.env): Promise
   if (current.data.pending_update && typeof open === "object" && open?.status === "open") {
     const voided = await voidInvoice(open.id, `upgrade-void:${open.id}`, { env });
     if (!voided.ok) throw UNAVAILABLE();
+    retireEmails(c.db, `payment:${open.id.slice(0, 100)}`);
   }
   const done = await changePrice(sub.stripe_subscription_id, { item: item.id, priceId: price.id }, `upgrade:${sub.id}:${plan}:${tries}`, { env });
   if (!done.ok) throw UNAVAILABLE();

@@ -200,6 +200,14 @@ describe("the portal and Business", () => {
     await settle();
     const upgrades = [...fake.objects.values()].filter((o) => o.object === "invoice" && o.amount_due === PLANS.business_yearly.cents - PLANS.member_yearly.cents);
     expect(upgrades.map((i) => i.status)).toEqual(["void", "void", "paid"]);
+    const topics = upgrades.map((i) => `payment:${String(i.id)}`);
+    expect(db.prepare(`select topic from outbox where topic in (${topics.map(() => "?").join(", ")})`).all(...topics)).toEqual([]);
+    for (const e of fake.events.filter((e) => e.type === "invoice.payment_failed" && topics.includes(`payment:${String(e.data.object.id)}`))) {
+      run("delete from billing_events where stripe_event_id = ?", e.id);
+      await fake.resend(e.id);
+    }
+    await settle();
+    expect(db.prepare(`select topic from outbox where topic in (${topics.map(() => "?").join(", ")})`).all(...topics)).toEqual([]);
     expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("business_yearly");
     expect(sub().pending_update).toBeUndefined();
     expect(tier().tier).toBe("business");
