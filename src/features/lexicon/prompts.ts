@@ -57,6 +57,8 @@ export type PromptId =
 
 export type Prompt = {
   tab: TabId; label: string; kind: AnswerKind;
+  /** Her answer's short lead on the card's back (spec §2: "Grew up in Belgrade", "Reading …", "Best coffee: Ovenly"). */
+  card: string;
   /** ★: one of the five asked at sign-up (the fifth is the cover: headshot, name, profession, neighborhood). */
   required?: true;
   /** A favorite with a "Me too" button. */
@@ -67,36 +69,36 @@ export type Prompt = {
 };
 
 export const PROMPTS: Record<PromptId, Prompt> = {
-  live_now: { tab: "story", label: "Where do you live now?", kind: "place", required: true, both: (s) => `live in ${s}`, placeholder: "e.g. Astoria" },
-  grew_up: { tab: "story", label: "Where did you grow up?", kind: "place", both: (s) => `grew up in ${s}`, placeholder: "e.g. Belgrade" },
-  lived_elsewhere: { tab: "story", label: "Where else have you lived?", kind: "places", both: (s) => `have lived in ${s}` },
-  school: { tab: "story", label: "School or what you studied", kind: "name", both: (s) => `studied at ${s}` },
-  first_job: { tab: "story", label: "Your first job", kind: "line" },
-  business_story: { tab: "story", label: "How your business started, in 3 sentences", kind: "story" },
-  friends_word: { tab: "story", label: "The word your friends use for you", kind: "name" },
-  what_i_do: { tab: "business", label: "What do you do, in one line?", kind: "line", required: true },
-  services: { tab: "business", label: "Services or products", kind: "list" },
-  promotion: { tab: "business", label: "Your current promotion", kind: "promotion" },
-  project: { tab: "business", label: "A project you’re working on", kind: "line" },
-  can_help: { tab: "business", label: "“I can help with…”", kind: "list" },
+  live_now: { tab: "story", card: "Lives in", label: "Where do you live now?", kind: "place", required: true, both: (s) => `live in ${s}`, placeholder: "e.g. Astoria" },
+  grew_up: { tab: "story", card: "Grew up in", label: "Where did you grow up?", kind: "place", both: (s) => `grew up in ${s}`, placeholder: "e.g. Belgrade" },
+  lived_elsewhere: { tab: "story", card: "Has lived in", label: "Where else have you lived?", kind: "places", both: (s) => `have lived in ${s}` },
+  school: { tab: "story", card: "Studied", label: "School or what you studied", kind: "name", both: (s) => `studied at ${s}` },
+  first_job: { tab: "story", card: "First job", label: "Your first job", kind: "line" },
+  business_story: { tab: "story", card: "How it started", label: "How your business started, in 3 sentences", kind: "story" },
+  friends_word: { tab: "story", card: "Friends call her", label: "The word your friends use for you", kind: "name" },
+  what_i_do: { tab: "business", card: "Does", label: "What do you do, in one line?", kind: "line", required: true },
+  services: { tab: "business", card: "Offers", label: "Services or products", kind: "list" },
+  promotion: { tab: "business", card: "Now", label: "Your current promotion", kind: "promotion" },
+  project: { tab: "business", card: "Working on", label: "A project you’re working on", kind: "line" },
+  can_help: { tab: "business", card: "Can help with", label: "“I can help with…”", kind: "list" },
   // Her socials (spec §3 "Articles and socials"): an https link each, read with My business's visibility and shown on
   // the profile's Articles and socials tab, never in My business itself nor on the card.
-  instagram: { tab: "business", label: "Instagram", kind: "link", placeholder: "https://www.instagram.com/…" },
-  linkedin: { tab: "business", label: "LinkedIn", kind: "link", placeholder: "https://www.linkedin.com/in/…" },
-  looking_for: { tab: "looking", label: "What are you looking for right now?", kind: "line", required: true },
-  community_question: { tab: "looking", label: "A question you’re asking the community", kind: "line" },
-  spot: { tab: "favorites", label: "Your favorite neighborhood spot", kind: "name", required: true, meToo: true, both: (s) => `love ${s}`, placeholder: "e.g. Café Grumpy" },
-  book: { tab: "favorites", label: "Book on your nightstand", kind: "title", meToo: true, both: (s) => `are reading ${s}` },
-  screen: { tab: "favorites", label: "Movie or series you love", kind: "title", meToo: true, both: (s) => `love ${s}` },
-  podcast: { tab: "favorites", label: "Podcast", kind: "title", meToo: true, both: (s) => `listen to ${s}` },
-  song: { tab: "favorites", label: "Song on repeat", kind: "title", meToo: true, both: (s) => `have ${s} on repeat` },
-  dream_trip: { tab: "favorites", label: "Dream trip", kind: "place", meToo: true, both: (s) => `dream of ${s}` },
-  motto: { tab: "favorites", label: "Your motto", kind: "line" },
-  coffee_or_tea: { tab: "fun", label: "Morning coffee or tea?", kind: "choice" },
-  best_advice: { tab: "fun", label: "Best advice you’ve been given", kind: "line" },
-  want_to_learn: { tab: "fun", label: "Something you’d love to learn", kind: "name", both: (s) => `want to learn ${s}` },
-  hidden_talent: { tab: "fun", label: "Your hidden talent", kind: "name" },
-  recharge: { tab: "fun", label: "How you recharge", kind: "name", both: (s) => `recharge with ${s}` },
+  instagram: { tab: "business", card: "Instagram", label: "Instagram", kind: "link", placeholder: "https://www.instagram.com/…" },
+  linkedin: { tab: "business", card: "LinkedIn", label: "LinkedIn", kind: "link", placeholder: "https://www.linkedin.com/in/…" },
+  looking_for: { tab: "looking", card: "Looking for", label: "What are you looking for right now?", kind: "line", required: true },
+  community_question: { tab: "looking", card: "Asking", label: "A question you’re asking the community", kind: "line" },
+  spot: { tab: "favorites", card: "Favorite spot", label: "Your favorite neighborhood spot", kind: "name", required: true, meToo: true, both: (s) => `love ${s}`, placeholder: "e.g. Café Grumpy" },
+  book: { tab: "favorites", card: "Reading", label: "Book on your nightstand", kind: "title", meToo: true, both: (s) => `are reading ${s}` },
+  screen: { tab: "favorites", card: "Loves watching", label: "Movie or series you love", kind: "title", meToo: true, both: (s) => `love ${s}` },
+  podcast: { tab: "favorites", card: "Listens to", label: "Podcast", kind: "title", meToo: true, both: (s) => `listen to ${s}` },
+  song: { tab: "favorites", card: "On repeat", label: "Song on repeat", kind: "title", meToo: true, both: (s) => `have ${s} on repeat` },
+  dream_trip: { tab: "favorites", card: "Dream trip", label: "Dream trip", kind: "place", meToo: true, both: (s) => `dream of ${s}` },
+  motto: { tab: "favorites", card: "Motto", label: "Your motto", kind: "line", meToo: true },
+  coffee_or_tea: { tab: "fun", card: "Coffee or tea", label: "Morning coffee or tea?", kind: "choice" },
+  best_advice: { tab: "fun", card: "Best advice", label: "Best advice you’ve been given", kind: "line" },
+  want_to_learn: { tab: "fun", card: "Wants to learn", label: "Something you’d love to learn", kind: "name", both: (s) => `want to learn ${s}` },
+  hidden_talent: { tab: "fun", card: "Hidden talent", label: "Your hidden talent", kind: "name" },
+  recharge: { tab: "fun", card: "Recharges with", label: "How you recharge", kind: "name", both: (s) => `recharge with ${s}` },
 };
 
 /** Catalogue order: tab by tab, ★ prompts first within each. */
@@ -156,6 +158,8 @@ export type LexiconCard = {
   tier: Tier; founding: boolean; ambassador: boolean;
   starFull: boolean;
   back: { answers: AnswerView[]; lookingFor?: string; promotion?: string };
+  /** The Guest tier's basic card (§8: photo, name, business): no back, no Currently. */
+  basic?: true;
 };
 
 export type ProfileTab = { id: TabId; label: string; answers: AnswerView[] };

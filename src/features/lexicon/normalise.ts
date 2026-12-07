@@ -39,6 +39,7 @@ export function matchKeys(prompt: PromptId, value: AnswerValue): MatchKey[] {
     case "places": keys = value.places.flatMap(placeKeys); break;
     case "name": keys = [{ key: `name:${normalise(value.name)}`, shown: value.name.trim() }]; break;
     case "title": keys = [{ key: `title:${normalise(value.title)}`, shown: value.title.trim() }]; break;
+    case "line": keys = [{ key: `line:${normalise(value.text)}`, shown: value.text.trim() }]; break;
     default: keys = [];
   }
   const seen = new Set<string>();

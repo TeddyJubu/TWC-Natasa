@@ -15,7 +15,8 @@
 // for the address waits behind it, so a retried deletion never removes it. A confirmation to an address someone typed into a public form
 // has the topic CONFIRMATION: it counts towards her day's cap, but other mail to her never counts it, so a stranger's
 // form posts can't use up what her event mails are allowed. An introduction (topic `introduction:<id>`, SYE-59) is the same:
-// other members' introductions count towards her day's cap, never towards her other mail's.
+// other members' introductions count towards her day's cap, never towards her other mail's, and so does a member's
+// guest invitation (topic `guest-invite:<id>`, SYE-70), and a coffee request (topic `coffee:<id>`, SYE-84).
 import { logAudit } from "./audit-log";
 import { sendSubscription, sendUnsubscribe, type SubscriptionRequest } from "./beehiiv";
 import { tx, type DB } from "./db";
@@ -56,9 +57,9 @@ const normalized = (address: string) => address.trim().toLowerCase();
 
 /** The topic of a submitter's confirmation (notify.ts): outside the day's cap for her other mail. */
 export const CONFIRMATION = "confirmation";
-/** Mail sent at someone else's word (a confirmation, an introduction): capped, but never counted against her other mail. */
-const SET_ASIDE = `(topic = '${CONFIRMATION}' or topic like 'introduction:%')`;
-const setAside = (topic: string | null) => topic === CONFIRMATION || !!topic?.startsWith("introduction:");
+/** Mail sent at someone else's word (a confirmation, an introduction, a guest invitation, a coffee request): capped, but never counted against her other mail. */
+const SET_ASIDE = `(topic = '${CONFIRMATION}' or topic like 'introduction:%' or topic like 'guest-invite:%' or topic like 'coffee:%')`;
+const setAside = (topic: string | null) => topic === CONFIRMATION || ["introduction:", "guest-invite:", "coffee:"].some((p) => !!topic?.startsWith(p));
 /** A row's waiting and in-flight status, by kind. */
 const WAITING = "case kind when 'email' then 'pending' when 'newsletter' then 'queued' else 'erase_queued' end";
 const IN_FLIGHT = "case kind when 'email' then 'sending' when 'newsletter' then 'posting' else 'erasing' end";

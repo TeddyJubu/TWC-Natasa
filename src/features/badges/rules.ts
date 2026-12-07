@@ -1,7 +1,7 @@
 // The Lexicon's badges (Nataša's spec "Member Card & Profile Design — The Lexicon", §7, task SYE-64), as washi-tape
 // stickers on her card and profile. Client-safe: the catalogue and the pure rule. Every §7 badge is here: each is
 // computed from a fact the app stores, or, where the fact lives outside the app, awarded by an admin who knows it
-// (AWARDED, migration 0059's member_badges), so no member is ever given one by guess.
+// (AWARDED, the member_badges table), so no member is ever given one by guess.
 
 /** §7's badges, in the spec's order (which is also the order stickers are shown in). */
 export const BADGES = {

@@ -71,6 +71,8 @@ describe("Activity's sentences", () => {
     expect(outbox("outbox.failed", { attempts: 5, code: "lease-expired" }, null)).toBe("gave up sending a queued email or newsletter change (lease-expired)");
     expect(outbox("outbox.capped", { cap: 3 }, "email")).toBe("held back an email: its recipient reached the day’s limit of 3");
     expect(say("billing.job_failed", { kind: "sync", code: "stripe-500" }, null)).toBe("gave up on a billing job (sync, stripe-500)");
+    expect(say("billing.cancel_requested", { subscription: 1, at: 0 })).toBe("asked to end Rosa Diaz’s membership at the end of what she has paid for");
+    expect(say("billing.cancel_withdrawn", { subscription: 1 })).toBe("kept Rosa Diaz’s membership after asking to end it");
     expect(say("billing.start_queued", { reason: "approved" })).toBe("queued the start of Rosa Diaz’s subscription (approved)");
     expect(say("billing.start_failed", { code: "invalid-request" })).toBe("couldn’t start Rosa Diaz’s subscription (invalid-request)");
     expect(say("billing.cancel-now", { subscription: 3, reason: "conduct" })).toBe("cancelled Rosa Diaz’s subscription now for breaking the Code of Conduct, with no refund");
@@ -86,6 +88,15 @@ describe("Activity's sentences", () => {
     expect(say("import.removed", {}, ["legacy_member", "l1"])).toBe("removed an imported member’s record for good");
     expect(say("inbox.message-removed", { kind: "partnership" }, ["inbox", "m1"])).toBe("removed a partnership inquiry for good");
     expect(say("inbox.message-removed", { kind: "contact" }, ["inbox", "m1"])).toBe("removed a contact message for good");
+    expect(say("highlight.picked", { week: "2026-12-14", replaced: null })).toBe("picked Rosa Diaz for Monday Highlights on 2026-12-14");
+    expect(say("highlight.picked", { week: "2026-12-14", replaced: "u2" })).toBe("picked Rosa Diaz for Monday Highlights on 2026-12-14, in place of Ana Ruiz");
+    expect(say("highlight.cleared", { week: "2026-12-14" })).toBe("took back Rosa Diaz’s Monday Highlights pick for 2026-12-14");
+    expect(say("coffee.requested", { member: "u2" }, ["coffee_request", "7"])).toBe("asked Ana Ruiz for a coffee");
+    expect(say("guest.invited", { event: "e1" }, ["guest_invitation", "g1"])).toBe("invited a guest to an event");
+    expect(say("guest.withdrawn", { event: "e1" }, ["guest_invitation", "g1"])).toBe("withdrew a guest invitation to an event");
+    expect(say("guest.accepted", { event: "e1", member: "u1" }, ["guest_invitation", "g1"])).toBe("recorded a guest of Rosa Diaz accepting her invitation to an event");
+    expect(say("guest-waiver.saved", { on: true }, null)).toBe("saved the guest waiver");
+    expect(say("guest-waiver.saved", { on: false }, null)).toBe("cleared the guest waiver");
     expect(say("weekly.question.set", { changed: true }, ["weekly_question", "2026-12-07"])).toBe("changed the weekly question for the week of 2026-12-07");
     expect(say("weekly.question.set", {}, ["weekly_question", "2026-12-07"])).toBe("set the weekly question for the week of 2026-12-07");
     expect(say("weekly.question.removed", { answers: 1 }, ["weekly_question", "2026-12-07"])).toBe("removed the weekly question for the week of 2026-12-07 (1 answer)");
