@@ -148,9 +148,11 @@ export function canSeeAvatarFolder(db: DB, actor: Actor, ownerId: string): boole
 export const canSeeFeedFolder = (db: DB, actor: Actor, authorId: string): boolean =>
   (isMember(db, actor?.id) || isAdmin(db, actor)) && (isMember(db, authorId) || isAdmin(db, authorId));
 
+/** An article's cover is named `<author>/article-…` (articles.server.ts); one no article names any more is no one's. */
+const isArticleCover = (name: string) => /^[^/]+\/article-/.test(name);
 const canSeeArticleCover = (db: DB, actor: Actor, name: string): boolean => {
   const row = db.prepare("select author_id, status from articles where cover = ?").get(name) as { author_id: string; status: string } | undefined;
-  return !row || row.status === "published" || row.author_id === actor?.id || isAdmin(db, actor);
+  return !!row && (row.status === "published" || row.author_id === actor?.id || isAdmin(db, actor));
 };
 
 export const notFound = () => new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" } });
@@ -174,7 +176,8 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
   if (file && bucket === "avatars" && !canSeeAvatarFolder(db, actor, rest[0])) file = null;
   if (file && bucket === "feed" && !canSeeFeedFolder(db, actor, rest[0])) file = null;
   // An article's cover (SYE-61) shows only while it is published, except to its author and admins.
-  if (file && bucket === "feed" && !canSeeArticleCover(db, actor, rest.join("/"))) file = null;
+  const cover = bucket === "feed" && isArticleCover(rest.join("/"));
+  if (file && cover && !canSeeArticleCover(db, actor, rest.join("/"))) file = null;
   // Only neighborhood logos are for anyone; every member file is private.
   const open = bucket === "neighborhood-logos";
   if (!file) return notFound();
@@ -186,7 +189,8 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
   }
   const mtime = Math.floor(stat.mtimeMs);
   const cache = {
-    "Cache-Control": open ? "public, max-age=60" : "private, max-age=3600",
+    // A cover goes dark the moment its article is unpublished: no browser keeps one.
+    "Cache-Control": open ? "public, max-age=60" : cover ? "private, no-store" : "private, max-age=3600",
     ETag: `W/"${stat.size.toString(16)}-${mtime.toString(16)}-${stat.ino.toString(16)}"`,
     "Last-Modified": new Date(mtime).toUTCString(),
   };

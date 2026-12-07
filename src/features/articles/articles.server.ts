@@ -165,8 +165,9 @@ export function liftArticleLimit(c: Ctx, input: unknown): Allowance {
   if (!authorOf(c.db, memberId)) throw new AccessError("That member isn’t there.", 404);
   const month = monthOf();
   tx(c.db, () => {
-    c.db.prepare("insert into article_lifts (member_id, month, lifted_by) values (?, ?, ?) on conflict do nothing").run(memberId, month, admin.id);
-    logAudit(c.db, { actor: admin.id, kind: "article.limit-lifted", subject: { type: "member", id: memberId }, detail: { month } });
+    const made = c.db.prepare("insert into article_lifts (member_id, month, lifted_by) values (?, ?, ?) on conflict do nothing").run(memberId, month, admin.id);
+    // Logged once: lifting a month already lifted changes nothing.
+    if (made.changes) logAudit(c.db, { actor: admin.id, kind: "article.limit-lifted", subject: { type: "member", id: memberId }, detail: { month } });
   });
   return allowance(c.db, memberId, month);
 }

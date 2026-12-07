@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
-import { mediaFile } from "@/server/media";
+import { mediaFile, writeMedia } from "@/server/media";
 import { TINY } from "@/test/images";
 import { deletePost, feed, love } from "@/features/feed/feed.server";
 import { serveMedia } from "@/server/media";
@@ -111,6 +111,7 @@ describe("publishing", () => {
     expect(() => liftArticleLimit(as(BEA), { memberId: CARA })).toThrow(/admins only/i);
     expect(liftArticleLimit(as(ADMIN), { memberId: CARA })).toMatchObject({ limit: null });
     publishArticle(as(CARA), { id: myArticles(as(CARA)).articles[0].id });
+    liftArticleLimit(as(ADMIN), { memberId: CARA });
     expect((db.prepare("select count(*) as n from audit_log where kind = 'article.limit-lifted' and subject_id = ?").get(CARA) as { n: number }).n).toBe(1);
     run("update profiles set tier = 'member' where id = ?", CARA);
   });
@@ -138,6 +139,10 @@ describe("its feed post and cover while it is down", () => {
     const cover = (db.prepare("select cover from articles where id = ?").get(a.id) as { cover: string }).cover;
     const media = (who: string) => serveMedia(db, as(who).actor, `/media/feed/${cover}`).status;
     expect(media(CARA)).toBe(200);
+    expect(serveMedia(db, as(CARA).actor, `/media/feed/${cover}`).headers.get("Cache-Control")).toBe("private, no-store");
+    // A cover file no article names any more is no one's.
+    writeMedia("feed", `${BEA}/article-gone-1.png`, TINY.png);
+    expect(serveMedia(db, as(CARA).actor, `/media/feed/${BEA}/article-gone-1.png`).status).toBe(404);
     unpublishArticle(as(BEA), { id: a.id });
     expect(feed(as(BEA), {}).mine.posts).toBe(0);
     expect(feed(as(CARA), {}).week).toBe(0);
