@@ -3,8 +3,8 @@
 // deciding transaction and queues a `start_subscription` job, or voids her waiting starts and queues `cancel_now`.
 // The worker's start (`startSubscription`) first claims, in one `tx()`, a `subscriptions` row in status `starting`
 // (the partial unique index makes it the one start per member), and only then calls Stripe with the key
-// `start:<row id>` and the row id in the subscription's metadata, so a retry resumes the same start and a crash between
-// the call and its record is found again by listing her customer's subscriptions. The first charge is never before
+// `start:<row id>:<setup id>` and the row id in the subscription's metadata, so a retry resumes the same start and a
+// crash between the call and its record is found again by listing her customer's subscriptions. The first charge is never before
 // 1 January 2027, the founding cohorts' never before 1 January 2028; the first-year coupon is used once per person.
 import { logAudit } from "@/server/audit-log";
 import { appUrl } from "@/server/config";
@@ -123,6 +123,12 @@ const addMonths = (ms: number, months: number) => {
 
 type Claimed = { row: number; resumed: false | { customer: string }; userId: string; setup: Setup | undefined; cohort: Cohort | null; coupon: boolean };
 
+/** Whether her start gets the first-year coupon: Member yearly, registered in 2026, never used. */
+function couponFor(db: DB, userId: string, plan: PlanKey | undefined): boolean {
+  const p = db.prepare("select founding_cohort, first_year_used_at from profiles where id = ?").get(userId) as { founding_cohort: Cohort | null; first_year_used_at: string | null };
+  return plan === "member_yearly" && p.founding_cohort === "registered_2026" && !p.first_year_used_at;
+}
+
 /** The claim before Stripe is called: one `starting` row per member, or this job's own from an earlier try. */
 function claimStart(db: DB, job: Job, now: number): Claimed | "nothing" {
   return tx(db, () => {
@@ -133,8 +139,8 @@ function claimStart(db: DB, job: Job, now: number): Claimed | "nothing" {
     const mine = db.prepare("select id, stripe_customer_id from subscriptions where job_id = ? and status = 'starting'").get(job.id) as { id: number; stripe_customer_id: string } | undefined;
     // No card to charge now: nothing to start, but a claim of its own is still checked at Stripe, then released.
     if (!setup && !mine) return "nothing";
-    const profile = db.prepare("select founding_cohort, first_year_used_at from profiles where id = ?").get(userId) as { founding_cohort: Cohort | null; first_year_used_at: string | null };
-    const coupon = setup?.plan === "member_yearly" && profile.founding_cohort === "registered_2026" && !profile.first_year_used_at;
+    const profile = db.prepare("select founding_cohort from profiles where id = ?").get(userId) as { founding_cohort: Cohort | null };
+    const coupon = couponFor(db, userId, setup?.plan);
     if (mine) {
       db.prepare("update subscriptions set claimed_at = ?, updated_at = ? where id = ?").run(now, now, mine.id);
       return { row: mine.id, resumed: { customer: mine.stripe_customer_id }, userId, setup, cohort: profile.founding_cohort, coupon };
@@ -187,8 +193,9 @@ const hasDiscount = (sub: StripeSubscription) => {
 
 /** The `start_subscription` job. */
 export async function startSubscription(db: DB, job: Job, now = Date.now()): Promise<JobResult> {
-  const claimed = claimStart(db, job, now);
-  if (claimed === "nothing") return { done: true };
+  const first = claimStart(db, job, now);
+  if (first === "nothing") return { done: true };
+  let claimed = first;
   const last = (code: string, retry: boolean) => {
     if (!retry || job.tries >= MAX_TRIES) giveUp(db, claimed, code, Date.now());
     return fail(code, retry);
@@ -205,11 +212,14 @@ export async function startSubscription(db: DB, job: Job, now = Date.now()): Pro
       return { done: true };
     }
   }
-  const setup = claimed.setup;
-  if (!setup) {
-    db.prepare("update subscriptions set status = 'start_failed', claimed_at = null, updated_at = ? where id = ? and status = 'starting' and stripe_subscription_id is null").run(Date.now(), claimed.row);
-    return { done: true };
-  }
+  // No card when claimed: one saved while Stripe was asked goes now; with none, the claim is released.
+  const setup = claimed.setup ?? tx(db, () => {
+    const found = approved(db, claimed.userId) ? usableSetup(db, claimed.userId) : undefined;
+    if (!found) db.prepare("update subscriptions set status = 'start_failed', claimed_at = null, updated_at = ? where id = ? and status = 'starting' and stripe_subscription_id is null").run(Date.now(), claimed.row);
+    return found;
+  });
+  if (!setup) return { done: true };
+  if (!claimed.setup) claimed = { ...claimed, setup, coupon: couponFor(db, claimed.userId, setup.plan) };
   const prices = await pricesByLookupKey([setup.plan]);
   if (!prices.ok) return last(prices.code, retryable(prices.code));
   const price = prices.data.data.find((p) => p.lookup_key === setup.plan);
