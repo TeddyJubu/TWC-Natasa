@@ -37,7 +37,7 @@ as run artifacts for 3 days only, and the nightly backup doesn't hold them. Step
 Ubuntu 24.04. Then:
 
 ```sh
-apt-get update && apt-get install -y git sqlite3 curl jq rclone age unzip docker.io docker-compose-v2
+apt-get update && apt-get install -y git sqlite3 curl jq rclone age zstd unzip docker.io docker-compose-v2
 ```
 
 The owner's `/opt/nbwc` stack (Caddy and the Docker network whose gateway is `172.18.0.1`, the address the app and Cal
@@ -126,22 +126,28 @@ alert and drift scripts, Cal's `/opt/cal/compose.yaml` and the apex coming-soon 
 ## 6. Cal, empty
 
 Load Cal's images, set their tag as `CAL_IMAGE_TAG` in `/opt/cal/.env`, and start it (README "Cal scheduling"). The
-images come from one of three places, the first that works:
+images come from one of four places, the first that works:
 
-1. **The workflow's artifacts**, when its last run (fork `TeddyJubu/cal-scheduling`, workflow "TWC VPS images", branch
+1. **The R2 archive**, where the nightly backup keeps the current and the previous tag's (README "Cal's images"):
+   `twc-natasa-cal-images --restore` (the newest tag; `--restore <tag>` for another). It downloads the archive to
+   `/var/tmp` (its size free there), decrypts it with the backup key from step 4, `docker load`s both images, checks
+   each loaded image id against the one recorded with the archive (`ok   cal-web:<tag> sha256:…`) and ends with the tag to set
+   as `CAL_IMAGE_TAG`. To list what R2 holds: `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsl
+   "twcr2:$TWC_OFFSITE_BUCKET/cal-images"'`.
+2. **The workflow's artifacts**, when its last run (fork `TeddyJubu/cal-scheduling`, workflow "TWC VPS images", branch
    `deploy/twc-vps`) is less than 3 days old: download `cal-web` and `cal-api` (`gh run download <run> -n cal-web -n cal-api`
    on any machine with GitHub access; it puts each in a folder of its own, `cal-web/` and `cal-api/`), copy
    `cal-web/cal-web.tar.zst` and `cal-api/cal-api.tar.zst` to the server, and there
    `zstd -dc cal-web.tar.zst | docker load` and the same for `cal-api`. The tag is the run's commit.
-2. **The old server, while it still answers**, server to server (17 GB; never through a laptop). On the new server make a
+3. **The old server, while it still answers**, server to server (17 GB; never through a laptop). On the new server make a
    key used only for this (`ssh-keygen -t ed25519 -N '' -f /root/cal-copy`); on the old server keep a copy of
    `/root/.ssh/authorized_keys`, then add the key on a line of its own (`printf '\n%s\n' …`: the file may not end in a newline) as `from="<new server's address>",restrict,command="nice -n19 ionice -c3 docker save cal-web:<tag> cal-api:<tag> | zstd -T1 -3" <key>`.
    Then on the new server, detached so a dropped session doesn't stop it:
    `setsid nohup sh -c 'ssh -i /root/cal-copy root@<old server> | zstd -d | docker load > /root/cal-copy.log 2>&1' &`
    (about 12 minutes; the old server's load rises from the disk reads, its pages stay fast). Afterwards put the copy of
    `authorized_keys` back on the old server and delete `/root/cal-copy*`.
-3. **Build them again**: a push to the fork's `deploy/twc-vps` branch runs the workflow (about 13 minutes, when the fork's
-   Actions run; a re-run of an old run can sit queued), then as in 1.
+4. **Build them again**: a push to the fork's `deploy/twc-vps` branch runs the workflow (about 13 minutes, when the fork's
+   Actions run; a re-run of an old run can sit queued), then as in 2.
 
 Without the images the site, the restore and Eve still come back; Cal's web and API (RSVPs, the event pages' Cal data)
 wait for them, and step 7's block stops at its `docker compose -p cal start web api` line with `$s` kept, so run that

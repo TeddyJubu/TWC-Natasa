@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Cal's two images off the server (twc-natasa-backup runs it after a good night; README "Cal's images"). The cal-web and
+# cal-api images for /opt/cal/.env's CAL_IMAGE_TAG are built by the fork's workflow, whose artifacts last 3 days, so
+# without this a lost server loses them (P-11 rehearsal). Once per tag: `docker save` of both, compressed (zstd, or gzip
+# where zstd is missing) and encrypted with age to the backup key (/etc/twc-natasa/backup.key, like the nightly copies),
+# uploaded to R2 as twcr2:<bucket>/cal-images/cal-<tag>.tar.zst.age, then cal-<tag>.ids.age, the two images' ids, also
+# encrypted, written last: a tag counts as archived only with both. cal-images/ is outside the bucket's lock and lifecycle
+# rules (both are nightly/ only), so nothing expires it and this script keeps it: the current tag and the one before.
+# One run at a time (its own lock, held throughout); the save itself also takes the VPS's one heavy-job lock. Compression,
+# encryption and upload run at nice 19 and idle IO (dockerd itself reads the images for docker save, at its own
+# priority). The archive is made in a scratch folder that is always removed.
+#   twc-natasa-cal-images                archive the current tag, unless R2 has a whole archive for it, then prune
+#   twc-natasa-cal-images --check [TAG]  read a tag's archive from R2 (default: the newest) through age, the decompressor
+#                                        and tar, and check both image ids are in it; loads nothing, changes nothing
+#   twc-natasa-cal-images --restore [TAG]
+#                                        download a tag's archive (default: the newest), decrypt it, docker load it and
+#                                        check both loaded image ids against its ids file (docs/REBUILD.md step 6)
+# Credentials: only /etc/twc-natasa/offsite.env. Exits non-zero on any failure.
+set -Eeuo pipefail
+
+readonly OFFSITE_ENV=${TWC_OFFSITE_ENV:-/etc/twc-natasa/offsite.env} KEY=${TWC_BACKUP_KEY:-/etc/twc-natasa/backup.key}
+readonly CAL_ENV=${TWC_CAL_ENV:-/opt/cal/.env} WORK_ROOT=${TWC_WORK_ROOT:-/var/tmp} LOCK_DIR=${TWC_LOCK_DIR:-/run/lock}
+readonly LOCK_WAIT=${TWC_LOCK_WAIT:-3600} ZSTD=${TWC_ZSTD:-zstd}
+readonly IMAGES=(cal-web cal-api) PACKS=(zst gz)
+trap 'echo "Cal images FAILED at: $BASH_COMMAND" >&2' ERR
+umask 077
+
+usage() { echo "usage: twc-natasa-cal-images [--check [TAG] | --restore [TAG]]" >&2; exit 2; }
+mode=archive
+case ${1:-} in
+  --check|--restore) mode=${1#--}; [[ $# -le 2 ]] || usage ;;
+  "") ;;
+  *) usage ;;
+esac
+
+[[ -r $OFFSITE_ENV ]] || { echo "can't read $OFFSITE_ENV" >&2; exit 1; }
+set -a; . "$OFFSITE_ENV"; set +a
+: "${TWC_OFFSITE_BUCKET:?TWC_OFFSITE_BUCKET is missing from $OFFSITE_ENV}"
+[[ -r $KEY ]] || { echo "can't read the backup key $KEY" >&2; exit 1; }
+readonly REMOTE="twcr2:$TWC_OFFSITE_BUCKET/cal-images"
+# --s3-no-head: the bucket is locked, and R2 answers the check rclone makes after an upload with 501 (README "Backup").
+readonly R2=(--s3-no-check-bucket --s3-no-head --retries 3)
+valid_tag() { [[ $1 =~ ^[A-Za-z0-9_.-]+$ ]]; }
+# R2's file names, newest first. (No pipe here ends in head or grep -q, which can fail under pipefail.)
+listing() { rclone lsf "$REMOTE" --files-only --format tp --s3-no-check-bucket | sort -r | cut -d ';' -f 2-; }
+# The archive R2 holds for a tag in `files`, when it holds a whole one (an archive and its ids); else nothing.
+whole() {
+  local ext
+  grep -qxF "cal-$1.ids.age" <<< "$files" || return 0
+  for ext in "${PACKS[@]}"; do
+    if grep -qxF "cal-$1.tar.$ext.age" <<< "$files"; then echo "cal-$1.tar.$ext.age"; return 0; fi
+  done
+}
+# The newest tag with a whole archive in `files`, other than $1.
+newest_whole() {
+  local f t
+  while IFS= read -r f; do
+    [[ $f == cal-*.ids.age ]] || continue
+    t=${f#cal-}; t=${t%.ids.age}
+    if [[ $t != "${1:-}" && -n $(whole "$t") ]]; then echo "$t"; return 0; fi
+  done <<< "$files"
+  return 0
+}
+# A decrypted ids file names exactly the two images of the tag, each once, with an id.
+check_ids() {
+  local lines
+  lines=$(awk -v tag="$2" '$1 == "cal-web:" tag && $2 ~ /^sha256:[^ ]+$/ && NF == 2 { w++ } $1 == "cal-api:" tag && $2 ~ /^sha256:[^ ]+$/ && NF == 2 { a++ } END { print (NR == 2 && w == 1 && a == 1) ? "ok" : "bad" }' "$1")
+  [[ $lines == ok ]] || { echo "the ids file for $2 doesn't name exactly cal-web:$2 and cal-api:$2" >&2; exit 1; }
+}
+unpacker() { case $1 in *.zst.age) echo "$ZSTD" ;; *) echo gzip ;; esac; }
+need_unpacker() {
+  command -v "$(unpacker "$1")" > /dev/null || { echo "$1 needs $(unpacker "$1") to unpack: apt-get install -y zstd" >&2; exit 1; }
+}
+
+work=
+cleanup() { if [[ -n $work ]]; then rm -rf "$work"; fi; }
+trap cleanup EXIT
+work=$(mktemp -d "$WORK_ROOT/twc-cal-images.XXXXXX")
+
+if [[ $mode != archive ]]; then
+  files=$(listing)
+  tag=${2:-$(newest_whole "")}
+  [[ -n $tag ]] || { echo "no whole Cal image archive in $REMOTE" >&2; exit 1; }
+  valid_tag "$tag" || usage
+  archive=$(whole "$tag")
+  [[ -n $archive ]] || { echo "$REMOTE has no whole archive for $tag (cal-$tag.ids.age and cal-$tag.tar.zst.age or .tar.gz.age)" >&2; exit 1; }
+  need_unpacker "$archive"
+  rclone copy "$REMOTE" "$work" --include "cal-$tag.ids.age" "${R2[@]}"
+  age -d -i "$KEY" -o "$work/ids" "$work/cal-$tag.ids.age"
+  check_ids "$work/ids" "$tag"
+  if [[ $mode == check ]]; then
+    # Streamed: nothing lands on disk but tar's list of names, and nothing is loaded.
+    rclone cat "$REMOTE/$archive" --s3-no-check-bucket | age -d -i "$KEY" | "$(unpacker "$archive")" -dc | tar -tf - | sed 's#^\./##' > "$work/names"
+    while read -r ref id; do
+      hex=${id#sha256:}
+      grep -qxF -e "blobs/sha256/$hex" -e "$hex.json" "$work/names" || { echo "$archive does not hold $ref ($id)" >&2; exit 1; }
+      echo "ok   $ref $id is in $archive"
+    done < "$work/ids"
+    echo "PASS $archive decrypts, unpacks and holds both images"
+    exit 0
+  fi
+  rclone copy "$REMOTE" "$work" --include "$archive" "${R2[@]}"
+  age -d -i "$KEY" "$work/$archive" | "$(unpacker "$archive")" -dc | docker load
+  while read -r ref id; do
+    got=$(docker image inspect --format '{{.Id}}' "$ref")
+    [[ $got == "$id" ]] || { echo "$ref loaded as $got, but the archive recorded $id" >&2; exit 1; }
+    echo "ok   $ref $id"
+  done < "$work/ids"
+  echo "restored Cal's images for $tag; set CAL_IMAGE_TAG=$tag in $CAL_ENV"
+  exit 0
+fi
+
+# The tag read as data, never sourced: /opt/cal/.env holds Cal's secrets.
+tag=$(sed -n 's/^[[:space:]]*CAL_IMAGE_TAG[[:space:]]*=[[:space:]]*//p' "$CAL_ENV" | tail -n 1)
+tag=${tag%\"}; tag=${tag#\"}
+valid_tag "$tag" || { echo "no valid CAL_IMAGE_TAG in $CAL_ENV" >&2; exit 1; }
+refs=("${IMAGES[@]/%/:$tag}")
+
+# One run at a time, from the listing to the last delete: a second run waits, then finds the archive whole.
+exec 9>"$LOCK_DIR/twc-natasa-cal-images.lock"
+flock -w "$LOCK_WAIT" 9 || { echo "another twc-natasa-cal-images ran for $LOCK_WAIT s" >&2; exit 1; }
+
+files=$(listing)
+if [[ -n $(whole "$tag") ]]; then
+  echo "Cal's images for $tag are already in $REMOTE"
+else
+  recipient=$(age-keygen -y "$KEY")
+  for ref in "${refs[@]}"; do docker image inspect --format '{{.Id}}' "$ref" > /dev/null; done
+  # Whatever R2 has of this tag is not whole: it goes, ids first (age's output differs on every run, so a part is
+  # never reused).
+  for f in "cal-$tag.ids.age" "cal-$tag.tar.zst.age" "cal-$tag.tar.gz.age"; do
+    if grep -qxF "$f" <<< "$files"; then rclone deletefile "$REMOTE/$f" --s3-no-check-bucket; fi
+  done
+  exec 8>"$LOCK_DIR/vps-heavy.lock"
+  flock -w "$LOCK_WAIT" 8 || { echo "VPS busy for $LOCK_WAIT s; Cal's images wait for the next night" >&2; exit 1; }
+  if command -v "$ZSTD" > /dev/null; then pack=("$ZSTD" -q -T1 -3) ext=zst; else pack=(gzip -6) ext=gz; fi
+  archive="cal-$tag.tar.$ext.age"
+  docker save "${refs[@]}" | nice -n 19 ionice -c 3 "${pack[@]}" | nice -n 19 ionice -c 3 age -e -r "$recipient" -o "$work/$archive"
+  for ref in "${refs[@]}"; do printf '%s %s\n' "$ref" "$(docker image inspect --format '{{.Id}}' "$ref")"; done > "$work/ids"
+  exec 8>&-
+  age -e -r "$recipient" -o "$work/cal-$tag.ids.age" "$work/ids"
+  # The archive, checked, then the ids that make it whole.
+  for f in "$archive" "cal-$tag.ids.age"; do
+    nice -n 19 ionice -c 3 rclone copy "$work" "$REMOTE" --include "$f" --checksum --immutable "${R2[@]}"
+    rclone check "$work" "$REMOTE" --include "$f" --one-way --s3-no-check-bucket
+  done
+  echo "Cal's images for $tag are in $REMOTE ($(du -h "$work/$archive" | cut -f 1))"
+  files=$(listing)
+fi
+
+# Kept: the current tag's and the newest other whole archive's ids and the one archive whole() names, by exact name. Everything else goes, ids first.
+keep=$(newest_whole "$tag")
+kept=$(for t in "$tag" ${keep:+"$keep"}; do printf '%s\n' "cal-$t.ids.age" "$(whole "$t")"; done)
+while IFS= read -r f; do
+  [[ -z $f ]] && continue
+  if grep -qxF -- "$f" <<< "$kept"; then continue; fi
+  rclone deletefile "$REMOTE/$f" --s3-no-check-bucket
+  echo "removed $f (kept: $tag${keep:+ and $keep})"
+done < <(grep '\.ids\.age$' <<< "$files"; grep -v '\.ids\.age$' <<< "$files")
