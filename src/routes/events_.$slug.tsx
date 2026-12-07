@@ -15,6 +15,7 @@ import { ticketsSoon, type CalEventDetail } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
 import type { viewerFn } from "@/features/auth/fns";
 import { gatheringsLd } from "@/features/events/structured-data";
+import { BringAGuest } from "@/features/guest-invites/BringAGuest";
 import { viewerQuery } from "@/features/members/queries";
 import { siteUrl } from "@/app/site-url";
 
@@ -131,7 +132,12 @@ function GatheringPage() {
                 <AttendeeList names={event.attendees} />
                 <div><ShareButton title={event.title} path={`/events/${encodeURIComponent(event.slug)}`} /></div>
               </div>
-              <RsvpPanel event={event} business={business} member={member} checking={!who && viewer.isPending} signedIn={who?.signedIn} />
+              {/* Bring a guest (SYE-70) sits under the answer it goes with and sticks with it, so the panel never slides over it;
+                  it draws nothing unless the server offers it, so a visitor never asks. */}
+              <div className="flex min-w-0 flex-col gap-6 self-start lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
+                <RsvpPanel event={event} business={business} member={member} checking={!who && viewer.isPending} signedIn={who?.signedIn} />
+                {who?.signedIn && <BringAGuest eventUid={event.uid} />}
+              </div>
             </div>
           </>
         )}

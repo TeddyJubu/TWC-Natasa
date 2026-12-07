@@ -1901,8 +1901,10 @@ describe("who an event is for (SYE-54)", () => {
       expect(calls.filter((c) => c.method === "POST")).toHaveLength(writes);
     }
     // Cal saying she has already answered is her seat already written; Cal refusing the key is not.
-    answer = (c) => (c.method === "POST" ? new Response('{"message":"RSVP exists"}', { status: 409 }) : eventsApi(events)(c));
+    answer = (c) => rsvpsOf("GOING")(c) ?? (c.method === "POST" ? new Response('{"message":"RSVP exists"}', { status: 409 }) : eventsApi(events)(c));
     expect((await seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, false)).uid).toBe("open");
+    answer = (c) => rsvpsOf("MAYBE")(c) ?? (c.method === "POST" ? new Response('{"message":"RSVP exists"}', { status: 409 }) : eventsApi(events)(c));
+    await expect(seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, false)).rejects.toMatchObject({ status: 409, code: "RSVP_TAKEN" });
     answer = (c) => (c.method === "POST" ? new Response("{}", { status: 403 }) : eventsApi(events)(c));
     const quietly = vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, false)).rejects.toMatchObject({ code: "FORBIDDEN" });

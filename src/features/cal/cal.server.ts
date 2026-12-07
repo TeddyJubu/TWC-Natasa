@@ -1238,9 +1238,12 @@ export async function seatTicket(db: DB, eventId: string, who: { name: string; e
     if (answer === "GOING") return event;
   }
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING" } }).catch((error: unknown) => {
-    // Cal saying she has already answered is her seat already written (a retry after a lost answer).
+    // Cal saying she has already answered is her seat only when that answer is Going (a retry after a lost answer).
     const failure = toCalError(error);
     if (failure.code !== "RSVP_EXISTS") throw failure;
+    return rsvpAnswer(uid, who.email).then((answer) => {
+      if (answer !== "GOING") throw new CalError("This address has already answered for this event.", 409, "RSVP_TAKEN");
+    });
   });
   invalidate(acc);
   tx(db, () => leaveWaitlist(db, uid, who.email));

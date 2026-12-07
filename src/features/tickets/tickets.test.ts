@@ -212,6 +212,19 @@ describe("paying", () => {
     expect(outbox()[0]!.body).not.toContain("vera@x.test");
   });
 
+  it("takes a late payment as her ticket when the page she opened after it has run out, before Stripe says so", async () => {
+    const first = await buy();
+    clock += CHECKOUT_MS + EXPIRY_MARGIN_MS;
+    const second = await buy();
+    clock += CHECKOUT_MS + EXPIRY_MARGIN_MS;
+    fake.complete(sessionOf(first.ticket));
+    await deliver();
+    expect(tickets()).toEqual([
+      expect.objectContaining({ id: first.ticket, status: "paid", refund_reason: null }),
+      expect.objectContaining({ id: second.ticket, status: "expired" }),
+    ]);
+  });
+
   it("refunds a payment that lands after its page expired and she opened another, and keeps the other", async () => {
     const first = await buy();
     clock += CHECKOUT_MS + EXPIRY_MARGIN_MS;

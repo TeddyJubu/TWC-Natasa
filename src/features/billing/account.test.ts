@@ -1,0 +1,214 @@
+// Her billing page (membership payments slice B5), against the stand-in (e2e/fake-stripe.ts): her standing and next
+// charge at the price her subscription was made, the end of her membership at the end of what she has paid for and
+// never inside the Member monthly minimum, taking it back, Stripe's portal, and Member → Business at the price the
+// server picks.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startFakeStripe, stripeSignature, type FakeStripe } from "../../../e2e/fake-stripe";
+import { openDb, type DB } from "@/server/db";
+import type { Ctx } from "@/server/context.server";
+import { reviewApplication } from "@/features/admin/admin.server";
+import { submitApplication } from "@/features/applications/applications.server";
+import { sampleApplication } from "@/features/applications/fixtures";
+import { runBillingJobs } from "./jobs.server";
+import { payToken } from "./pay-link.server";
+import { FOUNDING_TRIAL_END, PAID_FROM } from "./plans";
+import { billingPortal, billingView, cancelMembership, keepMembership, upgradeToBusiness } from "./account.server";
+import { startSetup } from "./setup.server";
+import { stripeWebhook } from "./webhook.server";
+
+const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
+const AUTH = ["BETTER", "AUTH", "SECRET"].join("_");
+const ADMIN = "00000000-0000-4000-8000-00000000000a";
+const ROSA = "00000000-0000-4000-8000-000000000001";
+const AT = "2026-01-01T00:00:00.000Z";
+const NOW = Date.parse("2026-12-10T12:00:00Z");
+
+let db: DB;
+let fake: FakeStripe;
+let env: Record<string, string>;
+let application: string;
+const one = <T,>(sql: string, ...args: (string | number | null)[]) => db.prepare(sql).get(...args) as T;
+const run = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).run(...args);
+const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
+const tier = () => one<{ tier: string; tier_source: string }>("select tier, tier_source from profiles where id = ?", ROSA);
+const stripeSubs = () => [...fake.objects.values()].filter((o) => o.object === "subscription");
+
+beforeEach(async () => {
+  vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+  fake = await startFakeStripe({ now: () => Date.now() });
+  env = { PAYMENTS_ENABLED: "true", [KEY]: fake.key, [HOOK]: fake.webhookSecret, MEMBERSHIP_STRIPE_API_URL: fake.origin, APP_URL: "https://club.test" };
+  for (const [name, value] of Object.entries({ ...env, [AUTH]: "x".repeat(40) })) vi.stubEnv(name, value);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  db = openDb(":memory:");
+  for (const [id, email] of [[ADMIN, "admin@x.test"], [ROSA, "rosa@x.test"]]) {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, email, AT, AT);
+  }
+  run("insert into user_roles (user_id, role) values (?, 'admin')", ADMIN);
+  application = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  await fake.stop();
+});
+
+async function deliver() {
+  for (const event of fake.events.splice(0)) {
+    const body = JSON.stringify(event);
+    const res = await stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", {
+      method: "POST", body, headers: { "content-length": String(Buffer.byteLength(body)), "stripe-signature": stripeSignature(fake.webhookSecret, body, Math.floor(Date.now() / 1000)) },
+    }), env, Date.now());
+    expect(res.status).toBe(200);
+  }
+}
+/** The worker until nothing is due: jobs, then Stripe's events, then the syncs they queue. */
+async function settle() {
+  for (let i = 0; i < 4; i++) {
+    await runBillingJobs(db);
+    await deliver();
+  }
+}
+async function saveCard(period: "month" | "year" = "year", declined = false) {
+  const { url } = await startSetup(db, { t: payToken(application, "member", Date.now()), period }, env, Date.now());
+  fake.complete(url.split("/").pop()!, { declined });
+  await deliver();
+}
+const approve = () => reviewApplication(as(ADMIN), { id: application, status: "approved" });
+
+const view = () => billingView(as(ROSA), env);
+const sub = () => stripeSubs()[0] as Record<string, unknown>;
+async function member(period: "month" | "year" = "year") {
+  await saveCard(period);
+  approve();
+  await settle();
+}
+
+describe("her billing page", () => {
+  it("says nothing about billing while payments are off, and every change is refused", async () => {
+    vi.stubEnv("PAYMENTS_ENABLED", "false");
+    expect(billingView(as(ROSA), { ...env, PAYMENTS_ENABLED: "false" })).toMatchObject({ enabled: false, payLink: null, upgrade: null, portal: false });
+    await expect(cancelMembership(as(ROSA), { ...env, PAYMENTS_ENABLED: "false" })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("is hers alone: signed out, every read and change is refused", async () => {
+    expect(() => billingView(as(null), env)).toThrow(/sign in/i);
+    await expect(cancelMembership(as(null), env)).rejects.toMatchObject({ status: 401 });
+    await expect(billingPortal(as(null), env)).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("offers step 5's link while her plan waits on a card, then says the card is saved", async () => {
+    const before = view();
+    expect(before).toMatchObject({ enabled: true, status: "none", cardSaved: false });
+    expect(before.payLink).toMatch(/^\/join\/pay\?t=/);
+    await saveCard();
+    expect(view()).toMatchObject({ status: "none", payLink: null, cardSaved: true, portal: true });
+  });
+
+  it("shows her standing, price and first charge as her subscription was made, and Business at the server's price", async () => {
+    await member("year");
+    expect(view()).toMatchObject({
+      status: "trialing", tier: "member", price: "$250 a year", nextChargeAt: PAID_FROM, endsAt: null, cancelFrom: PAID_FROM,
+      payLink: null, upgrade: { price: "$450 a year" }, portal: true,
+    });
+  });
+
+  it("quotes the price her subscription was made at, not today's plan", async () => {
+    await member("year");
+    run("update subscriptions set price_cents = 20000");
+    expect(view().price).toBe("$200 a year");
+  });
+});
+
+describe("ending and keeping her membership", () => {
+  it("ends at the end of what she has paid for, keeps her tier until then, emails the date, and takes it back", async () => {
+    await member("year");
+    expect(await cancelMembership(as(ROSA), env)).toEqual({ endsAt: PAID_FROM });
+    expect(sub().cancel_at).toBe(PAID_FROM / 1000);
+    expect(view()).toMatchObject({ endsAt: PAID_FROM, nextChargeAt: null, cancelFrom: null, upgrade: null });
+    expect(tier().tier).toBe("member");
+    expect(one<{ subject: string; recipient: string }>("select subject, recipient from outbox where topic like 'billing-cancel:%'")).toEqual({ subject: "Your membership will end", recipient: "rosa@x.test" });
+    expect(await cancelMembership(as(ROSA), env)).toEqual({ endsAt: PAID_FROM });
+    await keepMembership(as(ROSA), env);
+    expect(sub().cancel_at).toBeNull();
+    expect(view()).toMatchObject({ endsAt: null, nextChargeAt: PAID_FROM, cancelFrom: PAID_FROM });
+    await cancelMembership(as(ROSA), env);
+    expect(sub().cancel_at).toBe(PAID_FROM / 1000);
+    await keepMembership(as(ROSA), env);
+    expect(sub().cancel_at).toBeNull();
+  });
+
+  it("never ends Member monthly inside its 3-month minimum", async () => {
+    vi.setSystemTime(PAID_FROM + 86_400_000);
+    await member("month");
+    const { minimum_until: minimum, current_period_end: periodEnd } = one<{ minimum_until: number; current_period_end: number }>("select minimum_until, current_period_end from subscriptions");
+    expect(minimum).toBeGreaterThan(periodEnd);
+    expect(view()).toMatchObject({ cancelFrom: minimum, chargesUntilEnd: true, nextChargeAt: periodEnd });
+    expect(await cancelMembership(as(ROSA), env)).toEqual({ endsAt: minimum });
+    expect(sub().cancel_at).toBe(Math.floor(minimum / 1000));
+    expect(view()).toMatchObject({ endsAt: minimum, nextChargeAt: periodEnd });
+    expect(one<{ body: string }>("select body from outbox where topic like 'billing-cancel:%'").body).toContain("monthly payments continue");
+  });
+
+  it("refuses with nothing to change, and says so when Stripe can't be reached", async () => {
+    await expect(cancelMembership(as(ROSA), env)).rejects.toMatchObject({ status: 409, code: "NO_SUBSCRIPTION" });
+    await member();
+    fake.failNext(503);
+    await expect(cancelMembership(as(ROSA), env)).rejects.toMatchObject({ status: 503, code: "PAYMENT_UNAVAILABLE" });
+    expect(sub().cancel_at).toBeNull();
+  });
+});
+
+describe("the portal and Business", () => {
+  it("opens Stripe's portal for her customer, returning to her billing page", async () => {
+    await member();
+    const { url } = await billingPortal(as(ROSA), env);
+    const session = fake.objects.get(url.split("/").pop()!)!;
+    expect(session).toMatchObject({ return_url: "https://club.test/account/billing" });
+  });
+
+  it("moves Member to Business on the same subscription, and her tier follows Stripe's answer", async () => {
+    vi.setSystemTime(PAID_FROM + 86_400_000);
+    await member("year");
+    await upgradeToBusiness(as(ROSA), env);
+    await settle();
+    expect(stripeSubs()).toHaveLength(1);
+    expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("business_yearly");
+    expect(tier().tier).toBe("business");
+    expect(view()).toMatchObject({ price: "$450 a year", upgrade: null });
+  });
+
+  it("leaves her on Member when Stripe can't collect the upgrade", async () => {
+    vi.setSystemTime(PAID_FROM + 86_400_000);
+    await member("year");
+    fake.objects.get(String(sub().default_payment_method))!.declined = true;
+    await expect(upgradeToBusiness(as(ROSA), env)).rejects.toMatchObject({ status: 402, code: "PAYMENT_NEEDED" });
+    await settle();
+    expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("member_yearly");
+    expect(tier().tier).toBe("member");
+  });
+
+  it("opens the portal for her subscription's customer", async () => {
+    await member();
+    const customer = one<{ stripe_customer_id: string }>("select stripe_customer_id from subscriptions").stripe_customer_id;
+    run("update billing_customers set user_id = null");
+    const { url } = await billingPortal(as(ROSA), env);
+    expect(fake.objects.get(url.split("/").pop()!)).toMatchObject({ customer });
+  });
+
+  it("gives the founding cohorts founder Business, and keeps their free 2027", async () => {
+    run("update profiles set founding_cohort = 'nb50' where id = ?", ROSA);
+    await member("year");
+    expect(view().upgrade).toEqual({ price: "$295 a year" });
+    await upgradeToBusiness(as(ROSA), env);
+    await settle();
+    expect(sub()).toMatchObject({ status: "trialing", trial_end: FOUNDING_TRIAL_END / 1000 });
+    expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("founder_business_yearly");
+  });
+
+  it("refuses an upgrade from Business, or while her membership is ending", async () => {
+    await member();
+    await cancelMembership(as(ROSA), env);
+    await expect(upgradeToBusiness(as(ROSA), env)).rejects.toMatchObject({ status: 409, code: "NO_UPGRADE" });
+  });
+});

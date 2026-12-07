@@ -1,0 +1,217 @@
+// Server-only: her own billing page, /account/billing (membership payments slice B5, SYE-57). What she reads is her
+// subscription as last synced from Stripe and the price it was made at (`subscriptionPrice`, never PLANS for a
+// subscription she has); what she can do is ask for the end of her membership at the end of what she has paid for (and
+// never inside the Member monthly minimum), take that back, open Stripe's portal for her card and invoices, and move
+// Member up to Business (the founder price when her cohort has it, chosen here). Nothing here takes a tier, a price, an
+// amount or a plan from the browser, and her tier still follows only Stripe's answer, through `applySubscription`.
+import { logAudit } from "@/server/audit-log";
+import { appUrl } from "@/server/config";
+import { tx, type DB } from "@/server/db";
+import type { Ctx } from "@/server/context.server";
+import { requireSession } from "@/server/guard";
+import { enqueueEmail } from "@/server/outbox";
+import { HttpError, rateLimit } from "@/server/request";
+import { changePrice, createPortalSession, paymentsEnabled, pricesByLookupKey, retrieveSubscription, setCancelAt, type StripeSubscription } from "@/server/stripe.server";
+import { payPath, payToken } from "./pay-link.server";
+import { PLANS, POLICY, isPlanKey, planFor, type Cohort, type PlanKey, type Tier } from "./plans";
+import { formatPrice } from "./price";
+import { subscriptionPrice } from "./price.server";
+import { appliedPlan, hasUsableCard } from "./start.server";
+import type { BillingStatus, BillingView } from "./billing-view";
+import { LIVE, applySubscription } from "./sync.server";
+
+type Env = Record<string, string | undefined>;
+const LIVE_SQL = `(${LIVE.map((s) => `'${s}'`).join(", ")})`;
+/** The statuses in which she holds a subscription she can end, keep or upgrade. */
+const STANDING = ["trialing", "active", "past_due"] as const;
+
+
+type Sub = {
+  id: number; stripe_subscription_id: string | null; stripe_customer_id: string; plan: PlanKey; status: string;
+  current_period_end: number | null; trial_end: number | null; cancel_at: number | null; minimum_until: number | null;
+};
+
+const mine = (db: DB, userId: string) => db.prepare(`select id, stripe_subscription_id, stripe_customer_id, plan, status, current_period_end, trial_end,
+  cancel_at, minimum_until from subscriptions where user_id = ? and status in ${LIVE_SQL} order by id desc limit 1`).get(userId) as Sub | undefined;
+
+const standing = (db: DB, userId: string) => db.prepare("select status, tier, founding_cohort, nonprofit_verified_at from profiles where id = ?").get(userId) as
+  { status: string; tier: Tier; founding_cohort: Cohort | null; nonprofit_verified_at: string | null } | undefined;
+
+/** The end she can ask for now: the period's end (a trial's end while trialing), never inside the minimum. */
+const earliestEnd = (sub: Sub) => {
+  const periodEnd = sub.status === "trialing" ? sub.trial_end ?? sub.current_period_end : sub.current_period_end;
+  return periodEnd === null ? null : Math.max(periodEnd, sub.minimum_until ?? 0);
+};
+
+/** Her next charge: a trial's end, else the period's end; none once her membership ends by then. */
+const nextCharge = (sub: Sub) => {
+  const at = sub.status === "trialing" ? sub.trial_end ?? sub.current_period_end : sub.current_period_end;
+  return at !== null && (sub.cancel_at === null || sub.cancel_at > at) ? at : null;
+};
+
+/** Whether ending at `at` still leaves charges before then (the Member monthly minimum reaches past this period). */
+const chargesBefore = (sub: Sub, at: number) => {
+  const next = nextCharge({ ...sub, cancel_at: at });
+  return next !== null && next < at;
+};
+
+/**
+ * How many times this has happened to the subscription: a new generation for Stripe's idempotency key, so asking to
+ * end again after keeping it is a new request, not the first one replayed.
+ */
+const times = (db: DB, kind: string, sub: number) =>
+  (db.prepare("select count(*) as n from audit_log where kind = ? and json_extract(detail, '$.subscription') = ?").get(kind, sub) as { n: number }).n;
+
+/** Business for her, at the period she pays now; null when she isn't on Member or has no such plan. */
+function upgradePlan(db: DB, userId: string, sub: Sub | undefined): PlanKey | null {
+  if (!sub?.stripe_subscription_id || !(STANDING as readonly string[]).includes(sub.status) || sub.cancel_at !== null) return null;
+  if (PLANS[sub.plan].tier !== "member") return null;
+  const p = standing(db, userId);
+  return planFor("business", PLANS[sub.plan].period, { cohort: p?.founding_cohort ?? null, nonprofitVerified: !!p?.nonprofit_verified_at });
+}
+
+/** Her billing page, from what is stored: no call to Stripe. */
+export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Date.now()): BillingView {
+  const me = requireSession(actor);
+  const p = standing(db, me.id);
+  const off: BillingView = { enabled: false, status: "none", tier: p?.tier ?? "guest", price: null, nextChargeAt: null, endsAt: null, cancelFrom: null, chargesUntilEnd: false, payLink: null, cardSaved: false, upgrade: null, portal: false };
+  if (!paymentsEnabled(env) || !p) return off;
+  const sub = mine(db, me.id);
+  const price = subscriptionPrice(db, me.id);
+  const holding = !!sub?.stripe_subscription_id && (STANDING as readonly string[]).includes(sub.status);
+  const applied = appliedPlan(db, me.id);
+  const card = !sub && p.status !== "declined" && applied ? hasUsableCard(db, me.id) : false;
+  let payLink: string | null = null;
+  if (!sub && p.status !== "declined" && applied && !card) {
+    // The application her start would follow (appliedPlan's), with its own plan in the link.
+    const app = db.prepare(`select id, answers from applications where user_id = ? and closed_as is null and status <> 'declined'
+      order by status = 'approved' desc, created_at desc, id desc limit 1`).get(me.id) as { id: string; answers: string } | undefined;
+    const plan = app ? (JSON.parse(app.answers) as { plan?: unknown }).plan : undefined;
+    if (app && plan === applied) payLink = payPath(payToken(app.id, applied, now));
+  }
+  const up = upgradePlan(db, me.id, sub);
+  const cancelFrom = holding && sub!.cancel_at === null ? earliestEnd(sub!) : null;
+  return {
+    enabled: true,
+    status: sub ? (sub.status as BillingStatus) : "none",
+    tier: p.tier,
+    price: price && sub && price.plan === sub.plan ? formatPrice(price) : null,
+    nextChargeAt: holding ? nextCharge(sub!) : null,
+    endsAt: holding ? sub!.cancel_at : null,
+    cancelFrom,
+    payLink,
+    cardSaved: card,
+    upgrade: up ? { price: formatPrice({ cents: PLANS[up].cents, currency: "usd", period: PLANS[up].period }) } : null,
+    portal: !!(db.prepare("select 1 from subscriptions where user_id = ? and stripe_subscription_id is not null").get(me.id)
+      ?? db.prepare("select 1 from billing_customers where user_id = ? and stripe_customer_id is not null").get(me.id)),
+    chargesUntilEnd: cancelFrom !== null && chargesBefore(sub!, cancelFrom),
+  };
+}
+
+const UNAVAILABLE = () => new HttpError("We couldn’t reach our payment provider just now. Please try again in a few minutes.", 503, "PAYMENT_UNAVAILABLE");
+const NOTHING = () => new HttpError("There’s no membership payment to change here.", 409, "NO_SUBSCRIPTION");
+
+/** 10 billing changes or portal openings per member per 10 minutes: each one calls Stripe. */
+const allow = rateLimit(10, 10 * 60 * 1000);
+
+/** Her live subscription she may act on, or a refusal: payments on, signed in, at Stripe, not already ending. */
+function actOn(c: Ctx, env: Env): { userId: string; sub: Sub & { stripe_subscription_id: string } } {
+  const me = requireSession(c.actor);
+  if (!paymentsEnabled(env)) throw new HttpError("Payments aren’t open yet.", 404);
+  if (!allow(me.id)) throw new HttpError("Too many changes in a short time. Please try again in a few minutes.", 429);
+  const sub = mine(c.db, me.id);
+  if (!sub?.stripe_subscription_id || !(STANDING as readonly string[]).includes(sub.status)) throw NOTHING();
+  return { userId: me.id, sub: sub as Sub & { stripe_subscription_id: string } };
+}
+
+const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
+
+/** Stripe's answer, stored through the one function that sets a tier from payment, with her own record of the change. */
+function record(db: DB, userId: string, sub: StripeSubscription, kind: string, detail: Record<string, string | number | null>, email?: { subject: string; text: string; topic: string }) {
+  tx(db, () => {
+    applySubscription(db, sub);
+    logAudit(db, { actor: userId, kind, subject: { type: "member", id: userId }, detail });
+    if (email) {
+      const to = (db.prepare(`select email from "user" where id = ?`).get(userId) as { email: string } | undefined)?.email;
+      if (to) enqueueEmail(db, { to, ...email });
+    }
+  });
+}
+
+/**
+ * "Cancel membership": Stripe's `cancel_at` at the end of what she has paid for, never inside the Member monthly
+ * minimum. She keeps her tier until then; an email confirms the date. Returns that date.
+ */
+export async function cancelMembership(c: Ctx, env: Env = process.env): Promise<{ endsAt: number }> {
+  const { userId, sub } = actOn(c, env);
+  if (sub.cancel_at !== null) return { endsAt: sub.cancel_at };
+  const at = earliestEnd(sub);
+  if (at === null) throw NOTHING();
+  const done = await setCancelAt(sub.stripe_subscription_id, at, `cancel-at:${sub.id}:${times(c.db, "billing.cancel_withdrawn", sub.id)}:${at}`, { env });
+  if (!done.ok) throw UNAVAILABLE();
+  record(c.db, userId, done.data, "billing.cancel_requested", { subscription: sub.id, at }, {
+    topic: `billing-cancel:${sub.id}`,
+    subject: "Your membership will end",
+    text: [
+      chargesBefore(sub, at)
+        ? `You asked to end your membership. Your plan has a minimum term, so your monthly payments continue until it ends on ${day(at)}, and nothing is charged after that.`
+        : `You asked to end your membership. It stays active until ${day(at)}, and nothing more is charged.`,
+      "", `Changed your mind? Choose "Keep my membership" before then: ${appUrl(env)}/account/billing`,
+      "", `Questions? Write to ${POLICY.cancelAddress}.`,
+    ].join("\n"),
+  });
+  return { endsAt: at };
+}
+
+/** "Keep my membership": takes back her request to end, before the end comes. */
+export async function keepMembership(c: Ctx, env: Env = process.env): Promise<{ kept: true }> {
+  const { userId, sub } = actOn(c, env);
+  if (sub.cancel_at === null) return { kept: true };
+  const done = await setCancelAt(sub.stripe_subscription_id, null, `keep:${sub.id}:${times(c.db, "billing.cancel_requested", sub.id)}`, { env });
+  if (!done.ok) throw UNAVAILABLE();
+  record(c.db, userId, done.data, "billing.cancel_withdrawn", { subscription: sub.id });
+  return { kept: true };
+}
+
+/** Stripe's customer portal for her card and invoices (cancellation is off there), returning to her billing page. */
+export async function billingPortal(c: Ctx, env: Env = process.env, now = Date.now()): Promise<{ url: string }> {
+  const me = requireSession(c.actor);
+  if (!paymentsEnabled(env)) throw new HttpError("Payments aren’t open yet.", 404);
+  if (!allow(me.id)) throw new HttpError("Too many changes in a short time. Please try again in a few minutes.", 429);
+  // Her subscription's customer (its card and invoices), else her account's.
+  const customer = (c.db.prepare(`select stripe_customer_id from subscriptions where user_id = ? and stripe_subscription_id is not null
+    order by status in ${LIVE_SQL} desc, id desc limit 1`).get(me.id)
+    ?? c.db.prepare("select stripe_customer_id from billing_customers where user_id = ? and stripe_customer_id is not null").get(me.id)) as { stripe_customer_id: string } | undefined;
+  if (!customer) throw NOTHING();
+  const made = await createPortalSession({ customer: customer.stripe_customer_id, returnUrl: `${appUrl(env)}/account/billing` },
+    `portal:${me.id}:${Math.floor(now / 60_000)}`, { env });
+  if (!made.ok) throw UNAVAILABLE();
+  return { url: made.data.url };
+}
+
+/**
+ * Member → Business: the same subscription moves to Business at the period she pays now (founder Business for the
+ * founding cohorts, chosen here), prorated and charged now; a trial keeps its end, so 2027 stays free for the founding
+ * cohorts. Her tier follows Stripe's answer.
+ */
+export async function upgradeToBusiness(c: Ctx, env: Env = process.env): Promise<{ upgraded: true }> {
+  const { userId, sub } = actOn(c, env);
+  const plan = upgradePlan(c.db, userId, sub);
+  if (!plan) throw new HttpError("Your membership can’t move to Business from here. Write to us and we’ll help.", 409, "NO_UPGRADE");
+  const current = await retrieveSubscription(sub.stripe_subscription_id, { env });
+  if (!current.ok) throw UNAVAILABLE();
+  const item = current.data.items.data[0];
+  if (!item?.id || !isPlanKey(item.price.lookup_key) || PLANS[item.price.lookup_key].tier !== "member") throw NOTHING();
+  const prices = await pricesByLookupKey([plan], { env });
+  const price = prices.ok ? prices.data.data.find((p) => p.lookup_key === plan) : undefined;
+  if (!price) throw UNAVAILABLE();
+  const done = await changePrice(sub.stripe_subscription_id, { item: item.id, priceId: price.id }, `upgrade:${sub.id}:${plan}`, { env });
+  if (!done.ok) throw UNAVAILABLE();
+  if (done.data.pending_update) {
+    // Stripe couldn't take the prorated payment: the change waits on it, and she stays on Member.
+    record(c.db, userId, done.data, "billing.upgrade_pending", { subscription: sub.id, from: sub.plan, to: plan });
+    throw new HttpError("Your card couldn’t be charged for the move to Business, so you stay on Member for now. Pay it from the link Stripe emails you, or update your card under Card and invoices and try again.", 402, "PAYMENT_NEEDED");
+  }
+  record(c.db, userId, done.data, "billing.upgraded", { subscription: sub.id, from: sub.plan, to: plan });
+  return { upgraded: true };
+}

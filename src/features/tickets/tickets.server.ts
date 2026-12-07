@@ -1,7 +1,7 @@
 // Server-only: tickets sold online (SYE-79, docs/superpowers/specs/2026-12-07-event-tickets-design.md). A visitor or a
 // member buys one ticket on Stripe's Checkout (payment mode) at the price the server chose; her Cal RSVP is written
 // only once Stripe's signed event says she paid; a ticket that can't become a seat is refunded in full. The ticket row
-// is its own work queue (migration 0057). Stripe is reached only through src/server/stripe.server.ts; nothing here
+// is its own work queue (migration 0058). Stripe is reached only through src/server/stripe.server.ts; nothing here
 // runs while PAYMENTS_ENABLED is off.
 import { randomUUID } from "node:crypto";
 import { logAudit } from "@/server/audit-log";
@@ -171,6 +171,8 @@ export function applyTicketEvent(db: DB, event: StripeEvent, now = Date.now()): 
   logAudit(db, { actor: null, kind: "ticket.paid", subject: { type: "event", id: row.event_uid }, detail: { ticket: id, cents: row.cents } });
   // Paid late, after its page had expired and she opened another that holds her place: the money is recorded and
   // refunded in full, never a second seat (and never a second live ticket, which the database refuses).
+  // A page whose 30 minutes are up holds nothing, whether or not Stripe's own expiry has arrived yet.
+  db.prepare("update event_tickets set status = 'expired' where event_uid = ? and status = 'open' and expires_at <= ? and id <> ?").run(row.event_uid, now, id);
   const other = row.email && db.prepare("select 1 from event_tickets where event_uid = ? and email = ? and id <> ? and status in ('open', 'paid', 'seated')").get(row.event_uid, row.email, id);
   if (other) {
     db.prepare("update event_tickets set status = 'refunding', refund_reason = 'duplicate', payment_intent_id = ?, paid_at = ?, next_at = ?, tries = 0, lease_until = null where id = ?").run(intent, now, now, id);
