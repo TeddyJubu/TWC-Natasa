@@ -10,7 +10,8 @@ import { errorMessage } from "@/features/account/helpers";
 import { LEAD_MAX } from "./types";
 import { leadFormQuery, recordView, useSendLead } from "./queries";
 
-export function LeadForm({ slug }: { slug: string }) {
+/** `heading`: the level its title takes where it is mounted (h2 standing on its own under the profile). */
+export function LeadForm({ slug, heading: H = "h3" }: { slug: string; heading?: "h2" | "h3" }) {
   const state = useQuery(leadFormQuery(slug));
   const send = useSendLead(slug);
   const [message, setMessage] = React.useState("");
@@ -30,7 +31,7 @@ export function LeadForm({ slug }: { slug: string }) {
 
   return (
     <section aria-labelledby={`${id}-h`} className="grid gap-3 rounded-air-md border border-ink/15 p-4">
-      <h3 id={`${id}-h`} className="font-serif text-2xl">Work with {form.to}</h3>
+      <H id={`${id}-h`} className="font-serif text-2xl">Work with {form.to}</H>
       {sent ? (
         <div className="grid gap-2">
           <p role="status">Sent. {form.to} will find your message on her account page; she gets no email address of yours.</p>
