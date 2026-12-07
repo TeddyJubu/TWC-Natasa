@@ -15,8 +15,9 @@
  * It changes only what it puts back: three Lexicon answers are saved and restored, one market listing is added and
  * removed; on a failure the undo still runs, and results.json says whether it did. Never prints a cookie or password.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { PLANS, PRICE, usd } from "../src/features/membership/plans.ts";
 
@@ -241,14 +242,30 @@ export function publicSteps(page: Page, base: URL): Step[] {
       return `${n} upcoming`;
     } },
     { name: "events: one of each access kind", run: async () => {
+      // One event that isn't cancelled (a cancelled one's page has no access facts) per kind, paging with Show more
+      // until every kind is found or the list ends.
       const items = page.getByRole("region", { name: "Upcoming events" }).getByRole("listitem");
+      const found = new Map<string, string>();
+      for (;;) {
+        for (const a of ACCESS_CHECKS) {
+          if (found.has(a.kind)) continue;
+          const item = items.filter({ hasText: a.tag }).filter({ hasNot: page.getByText("Cancelled", { exact: true }) }).first();
+          if (await item.count()) found.set(a.kind, (await item.getByRole("heading").getByRole("link").getAttribute("href")) ?? "");
+        }
+        const more = page.getByRole("button", { name: "Show more" });
+        if (found.size === ACCESS_CHECKS.length || !(await more.count())) break;
+        const shown = await items.count();
+        await more.click();
+        for (let t = 0; (await items.count()) <= shown; t++) {
+          check(t < 60, "Show more added no events");
+          await page.waitForTimeout(250);
+        }
+      }
       const seen: string[] = [];
       for (const a of ACCESS_CHECKS) {
-        await go("/events");
-        const item = items.filter({ hasText: a.tag }).first();
-        if (!(await item.count())) continue;
-        await item.getByRole("heading").getByRole("link").click();
-        await page.waitForURL((u) => u.pathname.startsWith("/events/"));
+        const href = found.get(a.kind);
+        if (!href) continue;
+        await go(href);
         const aside = page.getByRole("complementary", { name: "Are you coming?" });
         await aside.getByText("Who it’s for").waitFor();
         await aside.getByText(a.detail).first().waitFor();
@@ -259,8 +276,7 @@ export function publicSteps(page: Page, base: URL): Step[] {
   ];
 }
 
-/** The signed-in walk; \`r\` holds the undo actions. */
-/** `site` is the origin the app writes into its links (APP_URL): BASE_URL's own, except on a local try. */
+/** The signed-in walk; \`r\` holds the undo actions. `site` is the origin the app writes into its links (APP_URL): BASE_URL's own, except on a local try. */
 export function memberSteps(page: Page, base: URL, member: NonNullable<Config["member"]>, r: Runner, site: string = base.origin): Step[] {
   const go = (path: string) => page.goto(new URL(path, base).href, { waitUntil: "networkidle" });
   const stamp = `live-check ${new Date().toISOString().slice(0, 16)}`;
@@ -278,7 +294,13 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
   };
   const readLexicon = async () => Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, await field(l).inputValue()] as const)));
   const market = () => page.getByRole("region", { name: "Your market" });
+  /** Waits for her market to load (its "N of M listings" line), so a listing missing from it means gone, not unread. */
+  const marketLoaded = () => market().getByText(/^\d+ of \d+ listings\./).waitFor().catch(() => {
+    throw new Error("Her market did not load on /account");
+  });
   const removeListing = async (title: string) => {
+    if (!page.url().endsWith("/account")) await go("/account");
+    await marketLoaded();
     const row = market().getByRole("list", { name: "Your listings" }).getByRole("listitem").filter({ hasText: title });
     if (!(await row.count())) return;
     await row.getByRole("button", { name: "Remove" }).click();
@@ -349,6 +371,7 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       await market().getByRole("list", { name: "Your listings" }).getByRole("listitem").filter({ hasText: title }).waitFor();
       await r.undoNow();
       await page.reload({ waitUntil: "networkidle" });
+      await marketLoaded();
       check(await market().getByText(title).count() === 0, "The listing is still there after Remove");
     } },
     { name: "account: weekly question", run: async () => {
@@ -454,4 +477,12 @@ async function sendOrigin(context: BrowserContext, base: URL, origin: string) {
   });
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+/** Whether this file is the one node was asked to run (not imported by the tests), from any path, spaces and links included. */
+const isMain = () => {
+  try {
+    return !!process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+};
+if (isMain()) await main();

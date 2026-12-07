@@ -126,3 +126,21 @@ describe("the facts the walk expects", () => {
     for (const l of LEXICON_FIELDS) expect(prompts).toContain(l.replace(/^★ /, ""));
   });
 });
+
+describe("the command", () => {
+  it("runs main when started from a path with a space (through a link), and stops with code 2 when BASE_URL is missing", async () => {
+    const { mkdtempSync, rmSync, symlinkSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join, resolve } = await import("node:path");
+    const { spawnSync } = await import("node:child_process");
+    const dir = mkdtempSync(join(tmpdir(), "live check "));
+    try {
+      symlinkSync(resolve("scripts/live-check.ts"), join(dir, "live-check.ts"));
+      const run = spawnSync(process.execPath, ["--experimental-strip-types", "--no-warnings", join(dir, "live-check.ts")], { env: { PATH: process.env.PATH }, encoding: "utf8" });
+      expect(run.stderr).toContain("Set BASE_URL");
+      expect(run.status).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
