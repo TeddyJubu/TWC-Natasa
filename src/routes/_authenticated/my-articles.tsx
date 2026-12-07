@@ -19,7 +19,8 @@ import { myArticlesQuery } from "@/features/articles/queries";
 type Search = { edit?: string };
 
 export const Route = createFileRoute("/_authenticated/my-articles")({
-  validateSearch: (raw: Record<string, unknown>): Search => (typeof raw.edit === "string" && raw.edit ? { edit: raw.edit } : {}),
+  // A bad value comes back undefined, so the router drops it (audit A-43).
+  validateSearch: (raw: Record<string, unknown>): Search => ({ edit: typeof raw.edit === "string" && raw.edit && raw.edit.length <= 64 ? raw.edit : undefined }),
   head: () => ({ meta: [{ title: "My articles — The Women’s Collective" }, { name: "robots", content: "noindex" }] }),
   component: MyArticlesPage,
 });
