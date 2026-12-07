@@ -233,11 +233,13 @@ const seats = (n: number | null) => (n === null ? "One booking per slot" : `${pl
 const row = (label: string, before: string | undefined | false | null, after: string): CardRow => ({ label, ...(typeof before === "string" ? { before } : {}), after });
 
 /** Who an event is for, as the editor and the event page word it (SYE-54, SYE-69): prices as typed, never worked out. */
-const accessText = (a: EventAccess | null | undefined): string => {
+const accessText = ({ access: a, rsvp }: EventView): string => {
   if (!a) return "Not said";
   if (a.kind !== "ticketed") return EVENT_ACCESS_LABEL[a.kind];
   const prices = [a.memberPrice && `member price ${a.memberPrice}`, a.guestPrice && `guest price ${a.guestPrice}`].filter(Boolean).join(", ");
-  return `Ticketed${prices ? `: ${prices}` : ""}${a.atDoor ? ", paid at the door (members and guests RSVP here)" : " (tickets open soon: nobody RSVPs)"}`;
+  // Paid at the door keeps the event's RSVPs where they are: an outside RSVP link stays the way in (RsvpPanel).
+  const answers = rsvp ? `RSVPs on ${RSVP_PLACE_NAME[rsvp.place]}` : "members and guests RSVP here";
+  return `Ticketed${prices ? `: ${prices}` : ""}${a.atDoor ? `, paid at the door (${answers})` : " (tickets open soon: nobody RSVPs)"}`;
 };
 
 /** An event's fields as a card shows them, each with the input keys that set it. */
@@ -253,7 +255,7 @@ const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => stri
   { keys: ["slug"], label: "Web address", value: (e) => (e.slug ? `/events/${e.slug}` : "Made from the title") },
   { keys: ["rsvp"], label: "RSVPs", value: (e) => (e.rsvp ? `${RSVP_PLACE_NAME[e.rsvp.place]}: ${e.rsvp.url}${e.rsvp.lumaId ? ` (${e.rsvp.lumaId})` : ""}` : "On this site") },
   { keys: ["showAttendees"], label: "Shows who’s coming", value: (e) => yesNo(e.showAttendees) },
-  { keys: ["access"], label: "Who it’s for", value: (e) => accessText(e.access) },
+  { keys: ["access"], label: "Who it’s for", value: accessText },
   { keys: ["description"], label: "Description", value: (e) => e.description ?? "None", onlyIfSet: (e) => !!e.description },
   { keys: ["coverImageUrl"], label: "Cover image", value: (e) => e.coverImageUrl ?? "None", onlyIfSet: (e) => !!e.coverImageUrl },
 ];

@@ -58,12 +58,13 @@ const lifted = (db: DB, memberId: string, month: string) => !!db.prepare("select
 /**
  * Her allowance this month: articles first published this month, against her tier's `articlesPerMonth` (the one
  * entitlements table, src/server/entitlements.ts), or none once an admin lifted it. `member` is the account it is
- * for (her own session, or her account as an admin looks at it).
+ * for (her own session, or her account as an admin looks at it). `tierLimit` replaces her session's allowance with one
+ * read elsewhere: Eve's answer about a member takes her stored tier's (`entitlementsOf`), never an admin role's.
  */
-export function allowance(db: DB, member: SignedIn, month = monthOf()): Allowance {
+export function allowance(db: DB, member: SignedIn, month = monthOf(), tierLimit?: number | null): Allowance {
   const used = (db.prepare("select count(*) as n from articles where author_id = ? and first_published_month = ?").get(member.id, month) as { n: number }).n;
   if (lifted(db, member.id, month)) return { month, used, limit: null };
-  const limit = tierAllowance(db, member, "articlesPerMonth");
+  const limit = tierLimit === undefined ? tierAllowance(db, member, "articlesPerMonth") : tierLimit ?? Infinity;
   return { month, used, limit: Number.isFinite(limit) ? limit : null };
 }
 

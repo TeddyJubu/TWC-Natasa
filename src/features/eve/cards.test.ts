@@ -555,6 +555,9 @@ describe("events and appointments", () => {
     const soon = await cardFor("update_event", { uid: "e1", version: 1, event: { access: { kind: "ticketed", memberPrice: "$20", guestPrice: null } } });
     expect(soon.rows).toEqual([{ label: "Who it’s for", before: "Ticketed: member price $20, guest price $35, paid at the door (members and guests RSVP here)", after: "Ticketed: member price $20 (tickets open soon: nobody RSVPs)" }]);
     await expect(propose(ctx(), "update_event", { uid: "e1", version: 1, event: { access: { kind: "ticketed", memberPrice: "", guestPrice: "" } } })).rejects.toThrow();
+    // An event whose RSVPs are on Luma keeps them there when it is paid at the door: the card says so, never "here".
+    const outside = await cardFor("update_event", { uid: "e1", version: 1, event: { rsvp: { place: "luma", url: "https://luma.com/supper", lumaId: null }, access } });
+    expect(outside.rows).toContainEqual(expect.objectContaining({ label: "Who it’s for", after: "Ticketed: member price $20, guest price $35, paid at the door (RSVPs on Luma)" }));
   });
 
   it("a guest who withdraws while a move is confirmed is not sent its new place", async () => {

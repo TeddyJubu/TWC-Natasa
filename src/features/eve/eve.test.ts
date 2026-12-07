@@ -308,8 +308,12 @@ describe("Eve's reads of the club's newer records", () => {
     expect(standing.standing).toMatchObject({ tier: "nonprofit", tierSource: "admin", cohort: "registered_2026", nonprofitVerifiedAt: null });
     expect(standing.entitlements).toMatchObject({ standing: "member", tier: "nonprofit", benefits: "business", limits: { articlesPerMonth: 3 }, features: { marketOffers: { allowed: true } } });
     expect(standing.articlesThisMonth).toMatchObject({ used: 0, limit: 3 });
-    // An admin's own account reads as the member she is, never as unlimited.
+    // An admin's own account reads as the member she is, never as unlimited: her entitlements and her article allowance.
     expect((await run("get_member_standing", { id: ADMIN }) as { entitlements: { standing: string } }).entitlements.standing).toBe("none");
+    db.prepare("update profiles set status = 'approved', tier = 'member' where id = ?").run(ADMIN);
+    expect(await run("get_member_standing", { id: ADMIN })).toMatchObject({ entitlements: { standing: "member", limits: { articlesPerMonth: 1 } }, articlesThisMonth: { limit: 1 } });
+    // /membership's published perks are in the answer, word for word.
+    expect(JSON.stringify(await run("get_plans"))).toContain("15% off Collective Services");
     await expect(run("get_member_standing", { id: "nobody" })).rejects.toMatchObject({ status: 404 });
   });
 
@@ -337,6 +341,8 @@ describe("Eve's reads of the club's newer records", () => {
     expect(await run("get_member_profile", { id: MEMBER })).toMatchObject({ card: expect.any(Object), own: false });
     expect(await run("get_member_market", { id: MEMBER })).toEqual({ shown: false });
     expect(await run("list_member_articles", { id: MEMBER })).toEqual([]);
+    db.prepare("update profiles set directory_visible = 0 where id = ?").run(MEMBER);
+    expect(await run("list_member_articles", { id: MEMBER })).toEqual({ shown: false });
     expect(await run("get_article", { slug: "no-such-article" })).toEqual({ shown: false });
   });
 });

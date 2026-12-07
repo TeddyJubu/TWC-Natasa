@@ -24,6 +24,7 @@ import { guestbook } from "@/features/guestbook/guestbook.server";
 import { lexiconProfile } from "@/features/lexicon/lexicon.server";
 import { marketTab } from "@/features/market/market.server";
 import { BENEFITS, FEATURES, LIMITS, MARKET_ITEMS, PAID_FROM, PLANS, PRICE, NONPROFIT_NOTE } from "@/features/membership/plans";
+import { EVENTS, FOUNDING, INCLUDES, PAYMENT } from "@/features/membership/tiers-spec";
 import { adminWeeks } from "@/features/weekly/weekly.server";
 import { entitlementsOf } from "@/server/entitlements";
 import { memberSlug } from "@/features/members/map";
@@ -92,6 +93,11 @@ function plans(c: Ctx) {
   return {
     paidFrom: PAID_FROM, plans: PLANS, nonprofit: NONPROFIT_NOTE, prices: PRICE, benefitsOfTier: BENEFITS, marketItemsByTier: MARKET_ITEMS,
     features: Object.entries(FEATURES).map(([id, f]) => ({ id, label: f.label, from: f.from })), limits: LIMITS,
+    // /membership's own tables and lists, word for word: what each tier includes (Guest, Member, Business), events
+    // (Members, Guests), founding terms and payment rules.
+    includes: INCLUDES.map(([what, guest, member, business]) => ({ what, guest, member, business })),
+    events: EVENTS.map(([event, members, guests]) => ({ event, members, guests })),
+    founding: FOUNDING, paymentRules: PAYMENT,
   };
 }
 
@@ -100,7 +106,8 @@ function memberStanding(c: Ctx, input: unknown) {
   const id = isObject(input) && typeof input.id === "string" ? input.id : "";
   const standing = adminStandings(c)[id];
   if (!standing) throw new AccessError("That member wasn’t found.", 404);
-  return { id, standing, entitlements: entitlementsOf(c.db, id), articlesThisMonth: articleAllowance(c.db, { id, email: "" }) };
+  const entitlements = entitlementsOf(c.db, id);
+  return { id, standing, entitlements, articlesThisMonth: articleAllowance(c.db, { id, email: "" }, undefined, entitlements.limits.articlesPerMonth) };
 }
 
 /** The badge rules as the app computes them, and the ones it never shows because nothing records them. */
@@ -212,7 +219,11 @@ const OPERATIONS: Record<string, EveOperation> = {
   get_member_profile: read("members", "Read a member's Lexicon profile page", `{ id }`, onPage(lexiconProfile)),
   get_member_guestbook: read("members", "Read a member's Guestbook", `{ id }`, onPage(guestbook)),
   get_member_market: read("members", "Read a member's market listings", `{ id }`, onPage(marketTab)),
-  list_member_articles: read("members", "List a member's published articles", `{ id }`, (c, i) => memberArticles(c, { slug: pageOf(c, i) })),
+  // Only from a page the site shows an admin: an unlisted member's articles are on no page of hers.
+  list_member_articles: read("members", "List a member's published articles", `{ id }`, (c, i) => {
+    const slug = pageOf(c, i);
+    return lexiconProfile(c, slug) ? memberArticles(c, { slug }) : { shown: false };
+  }),
   get_article: read("members", "Read one article", `{ slug } (the article's own slug, as list_member_articles gives it)`, (c, i) => {
     requireAdmin(c.db, c.actor);
     return readArticle(c, isObject(i) ? i.slug : undefined) ?? { shown: false };
