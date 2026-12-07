@@ -15,10 +15,11 @@ import { useButtonSparkles } from "@/app/layout/sparkles";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
 
 /** The signed-in pages on this frame. */
-export type AirPage = "/account" | "/feed" | "/directory" | "/calendar";
+/** Where she is; "/members" is a member's profile page, which no nav link names. */
+export type AirPage = "/account" | "/feed" | "/directory" | "/calendar" | "/members";
 
 /** The canvas's member nav (Directory for members and admins only). Rooms and Upgrade are left out: there is no chat and no paid tier behind them. */
-const NAV: { to: AirPage; label: string }[] = [
+const NAV: { to: Exclude<AirPage, "/members">; label: string }[] = [
   { to: "/feed", label: "Feed" },
   { to: "/directory", label: "Directory" },
   { to: "/calendar", label: "Calendar" },
