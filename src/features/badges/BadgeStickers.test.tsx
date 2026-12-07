@@ -1,0 +1,36 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { contrast } from "@/test/contrast";
+import { BadgeStickers } from "./BadgeStickers";
+
+afterEach(cleanup);
+
+describe("BadgeStickers", () => {
+  it("is a labelled list of washi stickers, in the order given, with each rule as its tooltip", () => {
+    render(<BadgeStickers badges={["founding", "ambassador", "star_of_the_month"]} />);
+    const items = within(screen.getByRole("list", { name: "Badges" })).getAllByRole("listitem");
+    expect(items.map((li) => li.textContent)).toEqual(["Founding Member", "Ambassador", "Star of the Month"]);
+    expect(items[0].getAttribute("title")).toBe("An admin marks her as one of the founding cohort.");
+    expect(items.map((li) => li.className.match(/bg-sb-(butter|blush|ev-mint)/)?.[1])).toEqual(["butter", "blush", "ev-mint"]);
+    for (const li of items) expect(li.className).toContain("text-sb-ink");
+  });
+  it("shows at most `max`, and nothing at all for none", () => {
+    render(<BadgeStickers badges={["founding", "ambassador", "star_of_the_month"]} max={2} className="absolute" />);
+    const list = screen.getByRole("list", { name: "Badges" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(list.className).toContain("absolute");
+    cleanup();
+    const { container } = render(<BadgeStickers badges={[]} />);
+    expect(container.innerHTML).toBe("");
+    cleanup();
+    expect(render(<BadgeStickers badges={["founding"]} max={0} />).container.innerHTML).toBe("");
+  });
+  it("drops an id it doesn't know instead of drawing a blank sticker", () => {
+    render(<BadgeStickers badges={["connector" as never, "founding"]} />);
+    expect(within(screen.getByRole("list", { name: "Badges" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Founding Member"]);
+  });
+  it("keeps ink text at AA on every tape colour", () => {
+    for (const tape of ["#faf3bf", "#f6cad5", "#bfe8c6"]) expect(contrast("#151414", tape)).toBeGreaterThan(4.5);
+  });
+});
