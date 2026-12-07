@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { describe, expect, it } from "vitest";
 import { MAX_BODY, UPLOAD_LIMITS } from "@/server/edge";
+import { NEW, pageRows } from "../../scripts/smoke-cutover";
 
 // deploy/caddy/ holds copies of the rules pasted into the server's shared Caddyfile (O-8: A-02, A-05, A-40, A-59), so a
 // rebuilt server gets them back. This checks the copies' shape and the README's pointers, never the server's file.
@@ -85,14 +86,34 @@ describe("the site blocks as the server has them (README \"Drift check\" compare
     });
   }
 
-  it("thewomenscollective.club: the apex's whole block as the server has it, coming-soon only", () => {
+  it("thewomenscollective.club: the apex's whole block, forwarding to the app and serving no file", () => {
     const text = read("thewomenscollective.club.caddy");
     expect(text.startsWith("thewomenscollective.club {\n")).toBe(true);
     expect(text.endsWith("\n}\n")).toBe(true);
     expect(text.split("\n").filter((line) => line === "}")).toHaveLength(1);
     const apex = block("thewomenscollective.club");
-    expect(apex).toEqual(expect.arrayContaining(["\troot * /srv", "\tfile_server", "\tredir @elsewhere / 302"]));
-    expect(apex.filter((line) => /^\s*(reverse_proxy|php_fastcgi|import)\b/.test(line)), "static files only").toEqual([]);
+    expect(apex.filter((line) => /^\s*(root|file_server|try_files|reverse_proxy|php_fastcgi|import)\b/.test(line)), "no file and no proxy").toEqual([]);
+    expect(apex).toContain('\t\tStrict-Transport-Security "max-age=31536000"');
+    expect(apex.join("\n")).not.toMatch(/unsafe-inline|includeSubDomains|preload|X-Robots-Tag/i);
+    // The catch-all is the last redirect and keeps path and query; what it skips is answered 404.
+    const redirs = apex.filter((line) => line.startsWith("\tredir "));
+    expect(redirs.at(-1)).toBe(`\tredir @elsewhere ${NEW}{uri} 301`);
+    expect(apex).toContain("\t@gone path /404 /404.html /assets/img/directory /assets/img/directory/*");
+    expect(apex).toContain("\t@elsewhere not path /404 /404.html /assets/img/directory /assets/img/directory/*");
+  });
+
+  it("thewomenscollective.club: every old page of migration/redirects.md, tidy and .html, is one 301 to its page on the app", () => {
+    const apex = block("thewomenscollective.club");
+    const paths = new Map(apex.flatMap((line) => [...line.matchAll(/^\t@(\w+) path (.+)$/g)]).map((m) => [m[1], m[2].split(" ")]));
+    const to = new Map<string, string>();
+    for (const line of apex) {
+      const m = /^\tredir @(\w+) (\S+) (\d+)$/.exec(line);
+      if (m) for (const p of paths.get(m[1]) ?? []) to.set(p, `${m[2]} ${m[3]}`);
+    }
+    const rows = pageRows(readFileSync("migration/redirects.md", "utf8"));
+    expect(rows).toHaveLength(12);
+    for (const [tidy, html, path] of rows) for (const p of [tidy, html]) expect(to.get(p), p).toBe(`${NEW}${path} 301`);
+    expect(to.get("/")).toBe(`${NEW}/ 301`);
   });
 
   it("lets the app's own body limits apply: the app block's max_size is at least the largest, and not far over it", () => {

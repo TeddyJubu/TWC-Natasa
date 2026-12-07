@@ -1,49 +1,54 @@
 thewomenscollective.club {
-	# Coming soon only (owner's request, 2026-11-29): the apex serves just the coming-soon page
-	# at / (twc-natasa deploy/apex-coming-soon) and the files it loads. Every other address —
-	# the old site's pages, /f/<slug> forms, /apply, /login, /members/* — forwards to / with a
-	# 302, so nothing dead-ends and nothing leads into the unlaunched app on new.*. 302, not 301,
-	# because some of these addresses will come back at launch. The old pages and the forms
-	# service routes are archived in archive/site-before-coming-soon-only-*.tar.gz and
-	# Caddyfile.bak.before-coming-soon-only-*.
-	root * /srv
-	encode zstd gzip
-	file_server
-
+	# Launch (docs/LAUNCH.md step 4b, the owner's pick): the apex serves no page and no file. Every address
+	# forwards to its page on the app at new.thewomenscollective.club, which stays the site's address: the old
+	# site's pages by migration/redirects.md (one hop, query dropped), everything else to the same path and query.
+	# The coming-soon page (deploy/apex-coming-soon) stays in /srv, unserved, for the undo.
 	header {
-		# Drop X-Robots-Tag when the site is ready to be indexed.
-		X-Robots-Tag "noindex, nofollow"
+		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
-		Permissions-Policy "geolocation=(), microphone=(), camera=(), interest-cohort=()"
-		X-Frame-Options SAMEORIGIN
-		# Cloudflare Web Analytics (owner's request, 2026-11-29): Cloudflare injects its beacon script from
-		# static.cloudflareinsights.com and it reports to cloudflareinsights.com; nothing else leaves the origin.
-		Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; img-src 'self' data:; media-src 'self'; form-action 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 	}
 
-	# HTML always revalidates; site.css and site.js are linked with ?v=<date>, bumped on each edit.
-	@html path / /constellations/ *.html
-	header @html Cache-Control "public, max-age=0, must-revalidate"
-	header /assets/* Cache-Control "public, max-age=31536000, immutable"
+	# The old site's pages (migration/redirects.md "Pages").
+	@old_about path /about /about.html
+	redir @old_about https://new.thewomenscollective.club/about 301
+	@old_contact path /contact /contact.html /message-sent /message-sent.html /thanks-contact /thanks-contact.html /thanks-newsletter /thanks-newsletter.html /subscribed /subscribed.html
+	redir @old_contact https://new.thewomenscollective.club/contact 301
+	@old_directory path /directory /directory.html
+	redir @old_directory https://new.thewomenscollective.club/members 301
+	@old_events path /events /events.html
+	redir @old_events https://new.thewomenscollective.club/gatherings 301
+	@old_fellowship path /fellowship /fellowship.html
+	redir @old_fellowship https://new.thewomenscollective.club/fellowship 301
+	@old_partnerships path /partnerships /partnerships.html /thanks-partnership /thanks-partnership.html
+	redir @old_partnerships https://new.thewomenscollective.club/partnerships 301
+	@old_editing path /editing /editing.html
+	redir @old_editing https://new.thewomenscollective.club/account 301
 
-	# SITE-118/167: old directory portraits under /assets/img/directory/ stay on disk but
-	# must not be fetchable. 404 — never invent stand-in photos.
-	@old_directory_img path /assets/img/directory /assets/img/directory/*
-	error @old_directory_img 404
+	# The home page and the coming-soon pages go to the app's.
+	@home path / /index.html
+	redir @home https://new.thewomenscollective.club/ 301
+	@constellations path /constellations /constellations/
+	redir @constellations https://new.thewomenscollective.club/constellations 301
 
-	# Anything that is not / or a file on disk goes to the coming-soon page.
-	@elsewhere {
-		not path / /constellations /constellations/
-		not file {path}
-	}
-	redir @elsewhere / 302
+	# Application and sign-in URLs (migration/redirects.md): 302 where the owner may still change them.
+	@apply path /apply /apply.html
+	redir @apply https://new.thewomenscollective.club/join 301
+	@signin path /login /login.html /forgot-password /forgot-password.html /set-password /set-password.html
+	redir @signin https://new.thewomenscollective.club/auth 302
+	@oldmembers path /members /members/*
+	redir @oldmembers https://new.thewomenscollective.club/members 302
+	@nologin path /apply-thank-you /apply-thank-you.html
+	redir @nologin https://new.thewomenscollective.club/ 302
 
-	# /constellations/ (2026-11-29) is the constellations page; without the slash it goes there, not home.
-	redir /constellations /constellations/ 302
+	# Retired: the old 404 page, and the old directory portraits (SITE-118/167; never a stand-in photo).
+	@gone path /404 /404.html /assets/img/directory /assets/img/directory/*
+	error @gone 404
 
-	# /index.html is the same page; one canonical address.
-	redir /index.html / 302
+	# Everything else, /privacy, /terms, /code-of-conduct and /f/<slug> included: the same path and query on the app.
+	@elsewhere not path /404 /404.html /assets/img/directory /assets/img/directory/*
+	redir @elsewhere https://new.thewomenscollective.club{uri} 301
 
 	handle_errors {
 		respond "{err.status_code} {err.status_text}" {err.status_code}

@@ -11,6 +11,10 @@ Source of truth for the `vps-cutover` workstream (SITE-100, SITE-162, SITE-164).
 - Page redirects are `GET`/`HEAD` only. A `301` turns a `POST` into a `GET` and drops the body, so a form opened before the cutover (contact, newsletter, `/join`, `/review`) still posts to the old service and is stored (SITE-078/168, CRM-175).
 - Query strings are dropped (`?form=…` on the thank-you pages carried nothing the new pages use).
 - Apex `/` is **not** redirected: it stays the coming-soon page (BRIEF decision 1). `/index.html` → `/` (same page, one canonical form).
+- **At launch** (`docs/LAUNCH.md` step 3, the owner's pick) the apex serves no page: `deploy/caddy/thewomenscollective.club.caddy`
+  sends these rows to the same targets, `/` and `/index.html` to `https://new.thewomenscollective.club/`, `/apply-thank-you`
+  there with a 302, and every other address (the legal pages and `/f/<slug>` included) to the same path and query on
+  `new.*`, any method. `scripts/smoke-cutover.ts` checks that state.
 - The legacy files are archived on the VPS, never deleted (BRIEF decision 2).
 
 ## Pages

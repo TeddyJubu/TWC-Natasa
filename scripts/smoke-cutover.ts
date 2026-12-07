@@ -40,8 +40,11 @@ export function checks(md: string, formSlug?: string): Check[] {
     [tidy, html].map((p) => ({ host: APEX, path: p, ...to(NEW + path) })),
   );
   list.push(
-    { host: APEX, path: "/", status: 200 },
-    { host: APEX, path: "/index.html", ...to("/") },
+    // At launch (docs/LAUNCH.md step 4b) the apex serves no page: its home and everything else forward to the app.
+    { host: APEX, path: "/", ...to(`${NEW}/`) },
+    { host: APEX, path: "/index.html", ...to(`${NEW}/`) },
+    { host: APEX, path: "/privacy", ...to(`${NEW}/privacy`) },
+    { host: APEX, path: "/f/smoke-not-a-form?x=1", ...to(`${NEW}/f/smoke-not-a-form?x=1`) }, // path and query kept
     { host: APEX, path: "/about.html?form=x", ...to(`${NEW}/about`) }, // query dropped
     { host: APEX, path: "/404", status: 404 },
     { host: APEX, path: "/404.html", status: 404 },
@@ -51,7 +54,7 @@ export function checks(md: string, formSlug?: string): Check[] {
     { host: APEX, path: "/apply.html", ...to(`${NEW}/join`) },
     { host: APEX, path: "/login", ...to(`${NEW}/auth`, 302) },
     { host: APEX, path: "/members/old-page", ...to(`${NEW}/members`, 302) },
-    { host: APEX, path: "/apply-thank-you", ...to("/", 302) },
+    { host: APEX, path: "/apply-thank-you", ...to(`${NEW}/`, 302) },
     { host: "join.thewomenscollective.club", path: "/join", ...to(`${NEW}/join`) },
     { host: "members.thewomenscollective.club", path: "/join", ...to(`${NEW}/join`) },
     { host: "members.thewomenscollective.club", path: `/review?t=${BAD_TOKEN}`, ...to(`${NEW}/review?t=${BAD_TOKEN}`) },

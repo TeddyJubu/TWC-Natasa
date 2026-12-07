@@ -27,7 +27,7 @@ Hosts: the app `new.thewomenscollective.club`, the apex `thewomenscollective.clu
 | `/calendar.ics` is `private, max-age=300` (only the browser that entered the PIN keeps it) | `src/features/calendar-feed/calendar-feed.server.ts` | Runtime: `public, max-age=300`. |
 | Event covers are `private, max-age=3600` | `src/server/covers.ts` | Runtime: `public, max-age=60` for a listed event. |
 | A production start refuses while demo members exist and `SITE_PIN` is unset | `checkDemoBeforeLaunch`, `src/server/demo-seed.ts` | Step 2 removes them, so the restart in step 4 starts. |
-| `X-Robots-Tag: noindex, nofollow` and doubled security headers on the app host; `X-Robots-Tag` on the apex | Caddy (`/opt/nbwc/Caddyfile`; both blocks are tracked: `deploy/caddy/new.thewomenscollective.club.caddy` and, since 2026-12-07, the apex's `deploy/caddy/thewomenscollective.club.caddy`) | Step 3: merge "launch day: drop the PIN-era Caddy headers" (TeddyJubu/TWC-Natasa#145, with the apex line), install both blocks. |
+| `X-Robots-Tag: noindex, nofollow` and doubled security headers on the app host; `X-Robots-Tag` on the apex | Caddy (`/opt/nbwc/Caddyfile`; both blocks are tracked: `deploy/caddy/new.thewomenscollective.club.caddy` and, since 2026-12-07, the apex's `deploy/caddy/thewomenscollective.club.caddy`) | Step 3: merge "launch day: drop the PIN-era Caddy headers" (TeddyJubu/TWC-Natasa#145) and "launch day: the apex forwards to the app" (APEX_PR), install both blocks. |
 | The 404 and error pages' links load from the server | `src/app/layout/StatusPages.tsx` | Kept: a full load there is harmless. |
 
 Not tied to the PIN, so unchanged at launch: `robots.txt`, `llms.txt` and `llms-full.txt` (`src/server/site-text/`,
@@ -53,19 +53,18 @@ already the public texts), `sitemap.xml`, custom forms' `noindex` (`/f/<slug>`, 
       `twc-natasa-alert "Test alert" "Testing the TWC alert email."` reaches the admins.
 - [ ] **Restore drill passed on** `2026-12-07` (on that night's backup; within the last 7 days on launch day, else run it again and
       write the new date here): `twc-natasa-restore-drill` printed `PASS restore drill`.
-- [ ] **HSTS on the apex** (open, the owner's call): the app host sends `strict-transport-security: max-age=31536000`, the apex
-      sends none, and Cloudflare's HSTS setting is off. Decide whether the apex block gets the same header (it is tracked, so
-      in a pull request) before launch; `curl -sI https://thewomenscollective.club/ | grep -ci strict-transport-security`
-      prints `1` once it does.
+- [ ] **HSTS on the apex**: the app host sends `strict-transport-security: max-age=31536000`; the apex sends none today, and
+      Cloudflare's HSTS setting is off. The launch block (APEX_PR, step 3) adds the same header (max-age only, no
+      `includeSubDomains` or `preload`); step 3d checks it.
 - [x] **Uptime monitors** (Better Stack): 5355504 on `https://new.thewomenscollective.club/healthz`, and 5366539 on
       `https://new.thewomenscollective.club/status/mail` (keyword `ok`; it answers 503 `stuck` when mail is stuck).
 - [ ] **Caddy matches the repository**: `systemctl start twc-natasa-drift.service` reports no `differs` line for the TWC blocks.
-- [ ] **The smoke check passes behind the PIN**: `cd /opt/twc-natasa-releases/current && bash -c 'read -rsp "PIN: " SMOKE_PIN && export SMOKE_PIN && exec bun scripts/smoke-cutover.ts'` (type the PIN at the silent prompt, so it stays out of the shell history and the process list, and it goes when that shell ends). While the apex is the coming-soon page, only its 33 rows may fail (next item).
-- [ ] **Owner decided** whether the apex `/` keeps the coming-soon page (if it does, its links go straight to the `new.*` paths).
-      Either way, the apex block today forwards every other address to `/` with a 302 ("Coming soon only", 2026-11-29). Until the
-      old-site redirects (`migration/caddy-twc-redirects.caddy`) are back in that block, `smoke-cutover` fails its 33 apex rows
-      (the old pages, `/index.html`, `/404`, the old portraits, `/apply`, `/login`, `/members/*`) with `302 /`. No step here
-      puts them back yet: write that step, with its undo, before step 1.
+- [ ] **The smoke check passes behind the PIN**: `cd /opt/twc-natasa-releases/current && bash -c 'read -rsp "PIN: " SMOKE_PIN && export SMOKE_PIN && exec bun scripts/smoke-cutover.ts'` (type the PIN at the silent prompt, so it stays out of the shell history and the process list, and it goes when that shell ends). While the apex is the coming-soon page, only its 37 rows may fail (next item); they pass after step 3.
+- [ ] **Owner decided** what the apex does at launch. This runbook is written for: the apex and every old page forward to their
+      page on `new.*`, which stays the site's address (APEX_PR, installed in step 3). Today the apex block is "Coming soon
+      only" (2026-11-29) and forwards every address but `/` to `/` with a 302, so `smoke-cutover` fails its 37 apex rows (the
+      old pages, `/`, `/index.html`, `/404`, the old portraits, `/apply`, `/login`, `/members/*`, `/apply-thank-you`, `/privacy`,
+      `/f/<slug>`) until step 3.
 - [ ] **The visitor's address reaches the app** (`CLIENT_IP_HEADER`, the per-IP limits): `sqlite3 -readonly /var/lib/twc-natasa/data/twc.db "select count(*), coalesce(sum(ipAddress is null or ipAddress in ('', 'unknown')), 0) from session"`
       prints `0` as its second number, and a request that skips Cloudflare is refused:
       `curl -s -o /dev/null -w '%{http_code}\n' --resolve new.thewomenscollective.club:443:<the server's address> https://new.thewomenscollective.club/healthz` gives `403`.
@@ -104,25 +103,27 @@ catalogue numbers if no real member was numbered after them (README "Demo data";
 `sqlite3 /var/lib/twc-natasa/data/twc.db "select count(*) from \"user\" where email like '%@demo.twc.invalid'"` prints `0`.
 **Undo:** never copy the snapshot over the live database: `/join` and the other forms stay open behind the PIN, so it would drop every real application, message and sign-up since step 1. Demo members are only needed behind the PIN; if you go back behind it and want them again, seed them anew as README "Demo data" says (`scripts/seed-demo.ts --confirm`, which refuses while any demo row is left). The snapshot is for undoing a removal that went wrong: read what you need from it with `sqlite3`, row by row. A folder removed by mistake comes back from the uploads archive alone: `tar -xzf /var/backups/twc-natasa/pre-launch-uploads-$TS.tgz -C /var/lib/twc-natasa/data uploads/<bucket>/<id>`, then `chown -R www-data: /var/lib/twc-natasa/data/uploads/<bucket>/<id>`.
 
-## 3. Caddy: the app host's headers, and the apex's noindex
+## 3. Caddy: the app host's headers, and the apex forwards to the app
 
 Do this right before step 4: until the PIN comes off, the PIN page already says `noindex` itself. The app block's change
 is its own pull request, "launch day: drop the PIN-era Caddy headers" (TeddyJubu/TWC-Natasa#145), merged only now: the
 nightly drift check compares the server's block with main, so merged earlier it would report the block as differing
 every night. It drops the block's `header { … }`: `X-Robots-Tag "noindex, nofollow"` goes, and the app's own tested
-`X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` are no longer doubled. The apex block is tracked too
-(`deploy/caddy/thewomenscollective.club.caddy`, since 2026-12-07, so the drift check reads it): its `X-Robots-Tag` line goes
-in the same pull request, so that the server and main agree after step 3. If #145 doesn't delete it yet, add that before
-merging.
+`X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` are no longer doubled. The apex block's change is
+its own pull request too, "launch day: the apex forwards to the app" (APEX_PR), for the same reason (the apex block is
+tracked, `deploy/caddy/thewomenscollective.club.caddy`): the coming-soon page goes, the apex serves no file, and every
+address forwards to its page on `new.*` (the old site's pages by `migration/redirects.md`, everything else to the same
+path and query), with HSTS and no `X-Robots-Tag`. The two touch different files, so they merge in either order.
 
-**3a. Merge the pull request and wait for the deploy.** Merge TeddyJubu/TWC-Natasa#145, then wait for
+**3a. Merge the pull requests and wait for the deploy.** Merge TeddyJubu/TWC-Natasa#145 and APEX_PR, then wait for
 `twc-natasa-deploy.timer` to deploy it (or start `twc-natasa-deploy.service`).
 *Check:* `grep -cE '^[[:space:]]*X-Robots-Tag[[:space:]]' /opt/twc-natasa/deploy/caddy/new.thewomenscollective.club.caddy /opt/twc-natasa/deploy/caddy/thewomenscollective.club.caddy`
-prints `0` for each (a comment naming the header doesn't count), and
+prints `0` for each (a comment naming the header doesn't count), `grep -c 'redir @elsewhere' /opt/twc-natasa/deploy/caddy/thewomenscollective.club.caddy`
+prints `1`, and
 `curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/healthz` gives `200`.
 *Undo:* revert the pull request on GitHub; the next deploy brings the `header { … }` block back into the checkout.
 
-**3b. Install the block, with an undo copy.**
+**3b. Install the two blocks, with an undo copy.**
 
 ```sh
 cp -p /opt/nbwc/Caddyfile /opt/nbwc/Caddyfile.before-launch-caddy-$TS
@@ -130,10 +131,10 @@ cp -p /opt/nbwc/Caddyfile /opt/nbwc/Caddyfile.before-launch-caddy-$TS
 
 In `/opt/nbwc/Caddyfile`, replace the `new.thewomenscollective.club { … }` block with
 `/opt/twc-natasa/deploy/caddy/new.thewomenscollective.club.caddy` (only that block; the file is shared with other
-projects), and the `thewomenscollective.club { … }` block with `/opt/twc-natasa/deploy/caddy/thewomenscollective.club.caddy`,
-whose only change is the deleted `X-Robots-Tag` line, so the coming-soon page and the redirects stop carrying `noindex`.
+projects), and the `thewomenscollective.club { … }` block with `/opt/twc-natasa/deploy/caddy/thewomenscollective.club.caddy`
+(the whole block: the coming-soon one is replaced, not edited). The coming-soon files stay in `/opt/nbwc/site`, unserved.
 *Check:* `diff /opt/nbwc/Caddyfile.before-launch-caddy-$TS /opt/nbwc/Caddyfile` shows only the app block's `header { … }`
-lines and its comment, and the apex's `X-Robots-Tag` line.
+lines and its comment, and the apex block replaced as a whole.
 *Undo:* `cp -p /opt/nbwc/Caddyfile.before-launch-caddy-$TS /opt/nbwc/Caddyfile`.
 
 **3c. Validate.** `caddy validate --config /opt/nbwc/Caddyfile`.
@@ -141,7 +142,8 @@ lines and its comment, and the apex's `X-Robots-Tag` line.
 
 **3d. Reload Caddy** as for any block change (README "Hosting and deploy").
 *Check:* `curl -sI https://new.thewomenscollective.club/healthz | grep -ci x-robots-tag` and
-`curl -sI https://thewomenscollective.club/ | grep -ci x-robots-tag` both print `0`, and
+`curl -sI https://thewomenscollective.club/ | grep -ci x-robots-tag` both print `0`; `curl -sI https://thewomenscollective.club/about.html`
+gives `301` with `location: https://new.thewomenscollective.club/about` and `strict-transport-security: max-age=31536000`; and
 `curl -sI https://new.thewomenscollective.club/healthz | grep -ci '^permissions-policy'` prints `1`. That one is the app's
 (`camera=(), microphone=(), geolocation=(), payment=()`); the PIN-era block's own, with `interest-cohort=()` instead of
 `payment=()`, is the one gone: `curl -sI https://new.thewomenscollective.club/healthz | grep -i '^permissions-policy'` shows `payment=()`.
@@ -169,7 +171,7 @@ A restart that fails with `Demo members are still in the database` means step 2 
 - `curl -sI https://new.thewomenscollective.club/calendar.ics | grep -i cache-control` says `public, max-age=300`.
 - `curl -sI 'https://new.thewomenscollective.club/review?t=x'` (and `/spotlight?t=x`) gives `404` with `cache-control: private, no-store` and `x-robots-tag: noindex`; `/members` redirects (`307`) to `/directory` with `x-robots-tag: noindex`.
 - A hashed asset from the page (`curl -sI https://new.thewomenscollective.club/assets/<name>.js`) has `cache-control: public, max-age=31536000, immutable`.
-- `cd /opt/twc-natasa-releases/current && bun scripts/smoke-cutover.ts --launch` passes (as root, from the release, which holds the script and `migration/redirects.md`) (it also fails on any `X-Robots-Tag` on the two home pages).
+- `cd /opt/twc-natasa-releases/current && bun scripts/smoke-cutover.ts --launch` passes, every row, the apex's included (as root, from the release, which holds the script and `migration/redirects.md`) (it also fails on any `X-Robots-Tag` on the two home pages).
 - In a private window: sign in from `/auth?next=/events`; she lands on `/events` without a full page reload, and the header is the full nav.
 
 **Undo (back behind the PIN):** `cp -p /etc/twc-natasa/app.env.before-launch-$TS /etc/twc-natasa/app.env`, `systemctl restart twc-natasa`; then step 3's undo. `curl -s https://new.thewomenscollective.club/ | grep -c '/__pin'` prints `1` again.
