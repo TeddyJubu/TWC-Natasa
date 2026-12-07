@@ -9,6 +9,7 @@ import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { paymentsEnabled } from "@/server/stripe.server";
+import { formatAmount, formatPrice } from "./price";
 import { FOUNDING_TRIAL_END, PLANS, POLICY, REFUND_DAYS, RENEWAL_NOTICE_DAYS, isPlanKey, type PlanKey } from "./plans";
 
 type Env = Record<string, string | undefined>;
@@ -18,25 +19,28 @@ export const BILLING_EVENTS_DAYS = 90;
 
 const TIER_NAME = { member: "Member", business: "Business", nonprofit: "Nonprofit" } as const;
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { timeZone: "America/New_York", month: "long", day: "numeric", year: "numeric" });
-const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 const topicOf = (subscription: number, periodEnd: number) => `renewal:${subscription}:${periodEnd}`;
 
 /** The statuses a reminder goes to: any other (paused, incomplete, ended) retires one not yet sent. */
 export const REMINDED = ["trialing", "active", "past_due"] as const;
 
-type Due = { id: number; plan: PlanKey; status: string; email: string; period_end: number };
+type Due = { id: number; plan: PlanKey; status: string; email: string; period_end: number; price_cents: number | null; currency: string | null };
 
-/** The reminder's words: the date, the amount, how to cancel and the refund rule; never a card's details. */
-export function renewalEmail(plan: PlanKey, periodEnd: number, founding: boolean): { subject: string; text: string } {
-  const { tier, period, cents } = PLANS[plan];
+/**
+ * The reminder's words: the date, the amount, how to cancel and the refund rule; never a card's details. The amount is
+ * the one her subscription was made at (SYE-77), never PLANS: a price change leaves her on her old price. Without a
+ * stored one it names none.
+ */
+export function renewalEmail(plan: PlanKey, periodEnd: number, founding: boolean, amount: { cents: number; currency: string } | null): { subject: string; text: string } {
+  const { tier, period } = PLANS[plan];
   const when = day(periodEnd);
-  const price = `${dollars(cents)} a ${period}`;
+  const price = amount ? formatPrice({ ...amount, period }) : "the price you're on";
   return {
     subject: founding ? `Your free founding year ends on ${when}` : `Your membership renews on ${when}`,
     text: [
       founding
         ? `Your free founding year ends on ${when}. Your ${TIER_NAME[tier]} membership then continues at ${price}, charged on ${when} to the card you saved.`
-        : `Your yearly ${TIER_NAME[tier]} membership renews on ${when}: ${dollars(cents)} is charged then to the card you saved.`,
+        : `Your yearly ${TIER_NAME[tier]} membership renews on ${when}: ${amount ? formatAmount(amount.cents, amount.currency) : "your yearly price"} is charged then to the card you saved.`,
       "",
       founding ? `To change your plan before then, or to cancel, go to ${appUrl()}/account/billing.` : `To cancel, go to ${appUrl()}/account/billing.`,
       `You can also write to ${POLICY.cancelAddress} before ${when}. If you cancel, you keep your membership until ${when} and are not charged again.`,
@@ -57,7 +61,7 @@ export function sendRenewalReminders(db: DB, now = Date.now(), env: Env = proces
   const end = "(case when s.status = 'trialing' then s.trial_end else s.current_period_end end)";
   const eligible = `s.status in (${REMINDED.map((x) => `'${x}'`).join(", ")}) and s.cancel_at is null`;
   // Through the end of a whole extra day: a sweep that runs once a day at any hour still gives at least the full notice.
-  const due = db.prepare(`select s.id, s.plan, s.status, u.email, ${end} as period_end
+  const due = db.prepare(`select s.id, s.plan, s.status, u.email, s.price_cents, s.currency, ${end} as period_end
     from subscriptions s join "user" u on u.id = s.user_id
     where ${eligible} and ${end} > ? and ${end} <= ?`)
     .all(now, now + (RENEWAL_NOTICE_DAYS + 1) * DAY_MS) as Due[];
@@ -72,7 +76,7 @@ export function sendRenewalReminders(db: DB, now = Date.now(), env: Env = proces
         select ?, ?, ? where exists (select 1 from subscriptions s where s.id = ? and s.user_id is not null and ${eligible} and ${end} = ?)
         on conflict do nothing`).run(s.id, s.period_end, now, s.id, s.period_end).changes > 0;
       if (!added) return;
-      enqueueEmail(db, { to: s.email, topic: topicOf(s.id, s.period_end), ...renewalEmail(s.plan, s.period_end, founding) }, now);
+      enqueueEmail(db, { to: s.email, topic: topicOf(s.id, s.period_end), ...renewalEmail(s.plan, s.period_end, founding, s.price_cents !== null && s.currency !== null ? { cents: s.price_cents, currency: s.currency } : null) }, now);
       sent++;
     });
   }

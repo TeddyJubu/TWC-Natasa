@@ -628,6 +628,10 @@ describe("/admin", () => {
       expect(box.textContent).toContain("Tier set by: an admin");
       expect(box.textContent).toContain("Nonprofit status: not verified");
       expect(box.textContent).toContain("Account made");
+      expect(box.textContent).not.toContain("Subscription:");
+      cleanup();
+      renderAdmin({ standings: { u1: standing({ subscription: { plan: "member_yearly", period: "year", status: "past_due", cents: 20_000, currency: "usd" } }) } });
+      expect(within(card("All members")).getByRole("region", { name: "Billing standing for Rosa Diaz" }).textContent).toContain("Subscription: $200 a year · past due");
       const run = async (step: (box: HTMLElement) => void, call: unknown[]) => {
         cleanup();
         fake.reset();
