@@ -16,7 +16,8 @@ const ERASED = [
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
   "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "monday_highlights", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off",
-  "guest_invitations", "member_badges",
+  "event_tickets",
+  "guest_invitations", "profile_leads", "profile_stats_daily", "member_badges",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -106,6 +107,11 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'P', ?, 1, ?, ?)`, pen, `${pen}@x.test`, AT, AT);
   run(`insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, 'Lovely to meet you')`, id, pen);
   run(`insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, 'Thank you for the intro')`, pen, id);
+  for (const [owner, sender] of [[id, pen], [pen, id]]) {
+    const lead = one<{ id: number }>("insert into profile_leads (owner_id, sender_id, sender_name, message, created_at) values (?, ?, 'P', 'Can we work together?', 0) returning id", owner, sender).id;
+    run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 0, 0, 0)`, `${pen}@x.test`, `lead:${lead}`);
+  }
+  run("insert into profile_stats_daily (owner_id, day, views, leads) values (?, '2026-12-01', 3, 1)", id);
   for (const friend of [`friend-1-${id}`, `friend-2-${id}`]) {
     run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'F', ?, 1, ?, ?)`, friend, `${friend}@friends.test`, AT, AT);
   }
@@ -127,6 +133,10 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into weekly_questions (week, question) values ('2026-12-07', 'Best bagel?') on conflict do nothing`);
   run(`insert into weekly_answers (week, user_id, answer) values ('2026-12-07', ?, 'Sesame')`, id);
   run(`insert into weekly_email_off (user_id) values (?)`, id);
+  // Tickets (SYE-79): one bought signed in, one bought as a visitor with her address; both stay as amounts, naming no one.
+  run(`insert into event_tickets (id, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at) values (?, 'ev', ?, ?, ?, 'member', 3000, 'seated', 0, 0)`, `ticket-a-${id}`, id, email, `Ticket holder ${id}`);
+  run(`insert into event_tickets (id, event_uid, email, name, kind, cents, status, created_at, expires_at) values (?, 'ev2', ?, ?, 'guest', 4500, 'seated', 0, 0)`, `ticket-b-${id}`, email, `Ticket holder ${id}`);
+  marks.add(`Ticket holder ${id}`);
   const article = mark(one(`insert into articles (id, author_id, slug, title, body) values (?, ?, ?, 'Hers', 'Words') returning id`, `article-${id}`, id, `hers-${id}`));
   run(`insert into feed_posts (id, author_id, kind, body, article_id) values (?, ?, 'update', 'Hers', ?)`, `apost-${id}`, id, article);
   run(`insert into article_lifts (member_id, month) values (?, '2026-12')`, id);

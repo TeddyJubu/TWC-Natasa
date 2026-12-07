@@ -57,9 +57,9 @@ const normalized = (address: string) => address.trim().toLowerCase();
 
 /** The topic of a submitter's confirmation (notify.ts): outside the day's cap for her other mail. */
 export const CONFIRMATION = "confirmation";
-/** Mail sent at someone else's word (a confirmation, an introduction, a guest invitation, a coffee request): capped, but never counted against her other mail. */
-const SET_ASIDE = `(topic = '${CONFIRMATION}' or topic like 'introduction:%' or topic like 'guest-invite:%' or topic like 'coffee:%')`;
-const setAside = (topic: string | null) => topic === CONFIRMATION || ["introduction:", "guest-invite:", "coffee:"].some((p) => !!topic?.startsWith(p));
+/** Mail sent at someone else's word (a confirmation, an introduction, a guest invitation, a coffee request, a lead, SYE-78): capped, but never counted against her other mail. */
+const SET_ASIDE = `(topic = '${CONFIRMATION}' or topic like 'introduction:%' or topic like 'guest-invite:%' or topic like 'coffee:%' or topic like 'lead:%')`;
+const setAside = (topic: string | null) => topic === CONFIRMATION || ["introduction:", "guest-invite:", "coffee:", "lead:"].some((p) => !!topic?.startsWith(p));
 /** A row's waiting and in-flight status, by kind. */
 const WAITING = "case kind when 'email' then 'pending' when 'newsletter' then 'queued' else 'erase_queued' end";
 const IN_FLIGHT = "case kind when 'email' then 'sending' when 'newsletter' then 'posting' else 'erasing' end";

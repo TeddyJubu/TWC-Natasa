@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { request as httpRequest } from "node:http";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { nonceProblems } from "../scripts/smoke-cutover";
@@ -61,6 +62,45 @@ describe("the built server", () => {
     server = await startBuiltServer();
   });
   afterAll(() => server?.stop());
+
+  // Caddy keeps its connections to the app open for 2 minutes (reverse_proxy's default keepalive) and reads no
+  // Keep-Alive hint, so the app must keep an idle connection open longer than that. At Node's default (5 s, closed at
+  // 6 s), a request Caddy sends on a connection the app is closing meets a reset, and anything but a GET becomes a 502.
+  // The browser pass met the same reset (`route.fetch: read ECONNRESET`) when a busy CI runner let its client reuse a
+  // connection as the server closed it.
+  it("keeps an idle connection open longer than Caddy keeps its own, so a late request on it is answered, not reset", async () => {
+    const { hostname, port } = new URL(server.origin);
+    const socket = connect(Number(port), hostname);
+    await new Promise((resolve) => socket.once("connect", resolve));
+    const ask = () =>
+      new Promise<string>((resolve) => {
+        let got = "";
+        const done = (result: string) => {
+          socket.off("data", onData);
+          resolve(result);
+        };
+        const onData = (chunk: Buffer) => {
+          got += chunk;
+          if (got.endsWith("\r\n0\r\n\r\n")) done(got);
+        };
+        socket.on("data", onData);
+        socket.once("end", () => done(`closed after: ${got}`));
+        socket.once("error", (error: NodeJS.ErrnoException) => done(`${error.code}`));
+        socket.write(`GET /healthz HTTP/1.1\r\nHost: ${hostname}\r\n\r\n`);
+      });
+    try {
+      const first = await ask();
+      expect(first).toMatch(/^HTTP\/1\.1 200 /);
+      expect(Number(/\r\nkeep-alive: timeout=(\d+)\r\n/i.exec(first)?.[1])).toBeGreaterThan(120);
+      await new Promise((resolve) => setTimeout(resolve, 5900));
+      // Busy for 0.4 s, as a loaded proxy or test runner is: a close the server sends meanwhile waits unread.
+      const until = Date.now() + 400;
+      while (Date.now() < until);
+      expect(await ask()).toMatch(/^HTTP\/1\.1 200 /);
+    } finally {
+      socket.destroy();
+    }
+  }, 20_000);
 
   it("answers the deploy's health check and keeps its database in DATA_DIR", async () => {
     const response = await request(server, "/healthz");

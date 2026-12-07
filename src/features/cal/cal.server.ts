@@ -9,6 +9,7 @@ import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/se
 import { notifyAdmins, oneLine } from "@/server/notify";
 import { logAudit } from "@/server/audit-log";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { paymentsEnabled } from "@/server/stripe.server";
 import { extendGuestInvitations, extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
@@ -41,7 +42,7 @@ const MAX_PAGES = 10;
 
 /** A refusal the visitor can act on; `code` drives the RSVP form's states. */
 export class CalError extends HttpError {
-  readonly code: RsvpCode | "FORBIDDEN" | "SLOT_TAKEN" | "EVENT_CHANGED";
+  readonly code: RsvpCode | "FORBIDDEN" | "SLOT_TAKEN" | "EVENT_CHANGED" | "RSVP_TAKEN";
   constructor(message: string, status: number, code: CalError["code"]) {
     super(message, status);
     this.code = code;
@@ -280,6 +281,16 @@ export type RawEvent = CalEvent & { hidden?: boolean; showAttendees?: boolean; [
  * asked), a location that isn't a physical place leaves as "Online" (`publicLocation`); a guest gets the link only by
  * email, with her Going or Maybe (`confirmGuest`, task E-15b), and on her own link's page.
  */
+/**
+ * Tickets are on sale on a page only while card payments are on, and never on an event whose RSVPs are on Partiful or
+ * Luma (Get tickets would refuse it, RSVP_ELSEWHERE); until then an online event reads "Tickets open soon".
+ */
+function onSaleHere(access: EventAccess | undefined, rsvp: OutsideRsvp | null): EventAccess | null {
+  if (!access?.online || (paymentsEnabled() && !rsvp)) return access ?? null;
+  const { online: _, ...rest } = access;
+  return rest;
+}
+
 export function toPublicEvent(e: RawEvent, business?: string | null, rsvp: OutsideRsvp | null = null, insider = false, kept?: KeptPlace, access?: EventAccess): CalEvent {
   const ours = rsvp === null;
   const place = eventPlace(e, kept);
@@ -290,7 +301,7 @@ export function toPublicEvent(e: RawEvent, business?: string | null, rsvp: Outsi
     capacity: ours ? e.capacity ?? null : null, status: e.status, host: { name: e.host?.name ?? null, username: e.host?.username ?? null },
     goingCount: ours ? e.goingCount ?? 0 : 0, maybeCount: ours ? e.maybeCount ?? 0 : 0, spotsLeft: ours ? e.spotsLeft ?? null : null,
     attendees: !ours || e.showAttendees === false ? [] : (e.attendees ?? []).map((name) => String(name).trim().split(/\s+/)[0]).filter(Boolean),
-    rsvp, access: access ?? null,
+    rsvp, access: onSaleHere(access, rsvp),
   };
 }
 
@@ -325,6 +336,8 @@ const toAdminEvent = (db: DB, business?: string | null) => {
   const access = eventAccess(db);
   return (e: RawEvent): AdminCalEvent => ({
     ...toPublicEvent(e, business, null, true, places.get(e.uid), access.get(e.uid)),
+    // The editor shows what is stored, sales switched on or not.
+    access: access.get(e.uid) ?? null,
     // An event saved before E-9 keeps Cal's text as it is, so a save that leaves the place alone writes it back unchanged.
     ...(places.has(e.uid) ? { placeKept: true } : { location: e.location?.trim() || null, placeKept: false }),
     rsvp: outside.get(e.uid) ?? null,
@@ -1191,6 +1204,70 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
   await alertOpenSpot(db, acc, uid);
   // Whoever an admin adds (a waitlisted guest given a seat) is told, with her own link to change it (task E-15b).
   await confirmGuest(db, acc, uid, businessOf(input), body);
+}
+
+// ---- Tickets sold online (SYE-79, src/features/tickets): the event as it is now, and the seat a paid ticket buys ----
+
+/**
+ * The event a ticket is bought for, read fresh from Cal: scheduled, ahead, open to this buyer (a members-only event or
+ * a draft is not there for a visitor), its RSVPs taken here. Its `spotsLeft` is Cal's now, not a cached list's.
+ */
+export async function ticketEvent(db: DB, eventId: unknown, actor: Actor): Promise<RawEvent> {
+  const uid = uidOf(eventId);
+  if (membersOnlyUids(db).has(uid) && !isMember(db, actor?.id) && !isAdmin(db, actor)) throw notFound("That event");
+  notDraft(db, uid, actor);
+  takenHere(db, uid);
+  const event = await call<RawEvent>(account(), "community-events", { path: `/${encodeURIComponent(uid)}` }).catch((error: unknown) => {
+    throw toCalError(error);
+  });
+  if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
+  return event;
+}
+
+/** The answer an address has on one of the club's events, as Cal holds it now (read fresh), or null. */
+export async function rsvpAnswer(eventId: string, email: string): Promise<RsvpStatus | null> {
+  return (await rsvpOf(uidOf(eventId), email))?.status ?? null;
+}
+
+async function rsvpOf(uid: string, email: string): Promise<OwnerRsvp | undefined> {
+  const rsvps = await call<OwnerRsvp[]>(account(), "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` }).catch((error: unknown) => {
+    throw toCalError(error);
+  });
+  return rsvps.find((r) => r.email.trim().toLowerCase() === email.trim().toLowerCase());
+}
+
+/**
+ * A paid ticket's seat: her Cal answer Going, written as an admin's is. Her answer is read first: Going already is her
+ * seat (nothing rewritten, so a note an organiser left on it stays), and any other answer of hers is turned to Going
+ * with its note kept, as the member RSVP keeps it. An address that was only typed (`typed`, a buyer with no account)
+ * never overwrites an answer already there: anything but Going is 409 `RSVP_TAKEN`. A guest is sent her link to change
+ * it, as any guest is. Throws Cal's refusal: a full, cancelled or ended event is a 4xx the ticket can't wait out.
+ */
+export async function seatTicket(db: DB, eventId: string, who: { name: string; email: string }, guest: boolean, typed = guest): Promise<RawEvent> {
+  const uid = uidOf(eventId);
+  const acc = account();
+  const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch((error: unknown) => {
+    throw toCalError(error);
+  });
+  if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
+  const mine = await rsvpOf(uid, who.email);
+  if (mine && mine.status !== "GOING" && typed) throw new CalError("This address has already answered for this event.", 409, "RSVP_TAKEN");
+  if (mine?.status !== "GOING") {
+    await call(acc, "community-events", {
+      path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING", ...(mine?.note ? { note: mine.note } : {}) },
+    }).catch((error: unknown) => {
+      // Cal saying she has already answered is her seat only when that answer is Going (a retry after a lost answer).
+      const failure = toCalError(error);
+      if (failure.code !== "RSVP_EXISTS") throw failure;
+      return rsvpAnswer(uid, who.email).then((answer) => {
+        if (answer !== "GOING") throw new CalError("This address has already answered for this event.", 409, "RSVP_TAKEN");
+      });
+    });
+    invalidate(acc);
+  }
+  tx(db, () => leaveWaitlist(db, uid, who.email));
+  if (guest) await confirmGuest(db, acc, uid, undefined, { ...who, status: "GOING" });
+  return event;
 }
 
 // ---- Bring a guest (task SYE-70, src/features/guest-invites/) ----
