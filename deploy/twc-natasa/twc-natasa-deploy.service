@@ -2,6 +2,9 @@
 Description=Deploy the TWC Natasa app from GitHub
 After=network-online.target
 Wants=network-online.target
+# A run the script could not report itself (killed at TimeoutStartSec, out of memory, broken before its own alert):
+# the script exits 3 after a failure it has already emailed, which SuccessExitStatus= below counts as a success.
+OnFailure=twc-natasa-alert@%n.service
 
 [Service]
 Type=oneshot
@@ -12,6 +15,7 @@ Environment=XDG_CACHE_HOME=/var/cache/twc-natasa
 StateDirectory=twc-natasa-deploy
 CacheDirectory=twc-natasa-deploy
 ExecStart=/usr/local/sbin/twc-natasa-deploy
+SuccessExitStatus=3
 # Up to 15 min waiting for the heavy-job lock, then the gate (install, typecheck, lint, tests, build) and the health check.
 TimeoutStartSec=40min
 NoNewPrivileges=true

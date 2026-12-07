@@ -18,7 +18,7 @@ set -Eeuo pipefail
 
 readonly DATA=${TWC_DATA_DIR:-/var/lib/twc-natasa/data} BACKUPS=${TWC_BACKUPS:-/var/backups/twc-natasa}
 readonly OFFSITE_ENV=${TWC_OFFSITE_ENV:-/etc/twc-natasa/offsite.env} CAL_CONTAINER=${TWC_CAL_CONTAINER:-cal-postgres}
-readonly KEY=${TWC_BACKUP_KEY:-/etc/twc-natasa/backup.key}
+readonly KEY=${TWC_BACKUP_KEY:-/etc/twc-natasa/backup.key} HEARTBEAT=${TWC_HEARTBEAT:-/usr/local/sbin/twc-natasa-heartbeat}
 readonly CAL_IMAGES=${TWC_CAL_IMAGES:-/usr/local/sbin/twc-natasa-cal-images} ALERT=${TWC_ALERT:-/usr/local/sbin/twc-natasa-alert}
 if [[ ${1:-} == --key ]]; then
   echo "backup key: $KEY (root-only; without a copy elsewhere, a lost server loses every off-site backup)"
@@ -31,7 +31,8 @@ umask 077
 
 # A run that failed half-way leaves a .tmp; nothing else writes here at 04:15, so tonight's run clears them.
 find "$BACKUPS" -maxdepth 1 -name '*.tmp' -delete
-day=$(date -u +%Y%m%d)
+# TWC_DAY exists for the tests, which name tonight's files before the script runs (a run across midnight UTC).
+day=${TWC_DAY:-$(date -u +%Y%m%d)}
 db="$BACKUPS/nightly-$day.db" uploads="$BACKUPS/uploads-$day.tgz"
 
 # Today's pair from the unit before this one (no roster, never sent off-site) is set aside, database and archive
@@ -97,6 +98,8 @@ rclone check "$BACKUPS" "twcr2:$TWC_OFFSITE_BUCKET/nightly" \
   --one-way --s3-no-check-bucket
 echo "off-site copy: twcr2:$TWC_OFFSITE_BUCKET/nightly is up to date"
 [[ -n $cal_ok ]] || { echo "backup FAILED: no Cal database dump tonight" >&2; exit 1; }
+# The whole backup ran: the outside monitor hears it (README "Alerts"). A night without this ping is what it alerts on.
+"$HEARTBEAT" backup || true
 
 # Only after a good night: Cal's images off-site, once per tag (twc-natasa-cal-images). Its failure never fails the
 # backup; it emails the admins on its own, and the next night tries again.

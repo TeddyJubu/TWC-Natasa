@@ -8,7 +8,9 @@
 # serving release's recent assets copied in (an open tab still loads its chunks), the `current` link switched, one
 # restart, and a smoke (health, the /join page with its nonce and one asset, the contact form's post). A failed smoke
 # switches the link back to the last release that passed one (good-releases) and restarts it.
-# A failed deploy emails the admins the commit and the failing step (twc-natasa-alert), once per commit.
+# A failed deploy emails the admins the commit and the failing step (twc-natasa-alert), once per commit, and exits
+# REPORTED (3), which the unit counts as a success, so its OnFailure= alert is left for a run that ends any other way.
+# Every run that ends on its own (0 or 3) pings the deploy's heartbeat (twc-natasa-heartbeat), if one is set up.
 #
 # The TWC_* settings exist for the tests (src/app/deploy-scripts.test.ts), which point every path into a scratch
 # folder and put fake git, bun, node, systemctl and curl on TWC_PATH. The timer's unit sets none of them.
@@ -24,6 +26,7 @@ readonly DB=${TWC_DB:-/var/lib/twc-natasa/data/twc.db} BACKUPS=${TWC_BACKUPS:-/v
 readonly RELEASES=${TWC_RELEASES:-/opt/twc-natasa-releases}
 readonly APP=${TWC_APP_URL:-http://172.18.0.1:8788}
 readonly LOCK_DIR=${TWC_LOCK_DIR:-/run/lock} ALERT=${TWC_ALERT:-/usr/local/sbin/twc-natasa-alert}
+readonly HEARTBEAT=${TWC_HEARTBEAT:-/usr/local/sbin/twc-natasa-heartbeat}
 readonly RETRY_PAUSE=${TWC_RETRY_PAUSE:-30}
 # The previous release's assets are copied into the new one while they are younger than this (minutes), and always
 # the ones it built itself.
@@ -38,6 +41,27 @@ readonly EVE_NODE=${TWC_EVE_NODE:-/opt/node-24/bin/node} EVE_BUILT="$STATE_DIR/e
 readonly EVE_SETTLE=${TWC_EVE_SETTLE:-10} EVE_UNIT=${TWC_EVE_UNIT:-/etc/systemd/system/twc-eve.service}
 readonly EVE_URL=${TWC_EVE_URL:-http://127.0.0.1:8790}
 
+# How a run ends (README "Alerts"): 0, or REPORTED when it failed and its email has gone out. twc-natasa-deploy.service
+# counts REPORTED as a success (SuccessExitStatus=3), so systemd's own alert (OnFailure=twc-natasa-alert@) comes only
+# for a run that ended some other way: killed at its timeout or for memory, or broken before it could say why. A run
+# that ends on its own, either way, pings the heartbeat; one stopped by a signal neither pings nor counts as reported.
+# The signal is noted, not read from the status: a failing git exits 128 on its own.
+readonly REPORTED=3
+reported= stopped=
+finish() {
+  local status=$1
+  if (( status != 0 )) && [[ -n $reported && -z $stopped ]]; then
+    status=$REPORTED
+  elif (( status == REPORTED )); then
+    status=1
+  fi
+  if (( status == 0 || status == REPORTED )); then "$HEARTBEAT" deploy || true; fi
+  exit "$status"
+}
+trap 'finish $?' EXIT
+trap 'stopped=1; exit 143' TERM
+trap 'stopped=1; exit 130' INT
+
 umask 027
 mkdir -p "$STATE_DIR"
 exec 9>"$LOCK_DIR/twc-natasa-deploy.lock"
@@ -48,9 +72,9 @@ cd "$REPO"
 # marker is written only once the email has gone out, and removed when the problem has gone.
 alert_once() {
   local marker="$STATE_DIR/$1" subject=$2 body=$3
-  [[ -e $marker ]] && return 0
+  [[ -e $marker ]] && { reported=1; return 0; }
   if "$ALERT" "$subject" <<< "$body"; then
-    touch "$marker"
+    touch "$marker"; reported=1
   else
     echo "the alert email did not go out; trying again next run" >&2
   fi
@@ -103,7 +127,7 @@ site may be down: README \"Rollback\"."
   if [[ -n $release && -z $restarted ]]; then
     rm -rf "$release"; git -C "$REPO" worktree prune || true
   fi
-  "$ALERT" "Deploy of ${remote_sha:0:7} failed: $1" <<EOF || echo "the failure email did not go out" >&2
+  if "$ALERT" "Deploy of ${remote_sha:0:7} failed: $1" <<EOF; then reported=1; else echo "the failure email did not go out" >&2; fi
 The deploy of commit $remote_sha failed on $(hostname).
 https://github.com/teddyjubu/twc-natasa/commit/$remote_sha
 
