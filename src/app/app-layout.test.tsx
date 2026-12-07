@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { rememberPreview } from "@/app/site-preview";
 import { JOIN_CLASS } from "@/app/layout/twc";
 import type { Profile } from "@/features/members/queries";
 import { renderWithQueries } from "@/test/dom";
@@ -242,7 +243,19 @@ describe("bare chrome", () => {
     const src = readFileSync(resolve(process.cwd(), "src/app/layout/AppLayout.tsx"), "utf8");
     const footer = src.slice(src.indexOf("export function AppFooter"));
     expect(footer.match(/<Link/g)).toHaveLength(1);
-    expect(footer).toContain("bare ? <a key={to} href={to}>{label}</a> : <Link");
+    expect(footer).toContain("plain ? <a key={to} href={to}>{label}</a> : <Link");
+    expect(footer).toContain("const plain = bare && previewOn();");
+  });
+  // Launch is unsetting SITE_PIN and a restart: the server says the preview is over, and the same build draws the site.
+  it("once the server says the PIN is off, AppNav bare is the full nav", () => {
+    rememberPreview(false);
+    try {
+      renderWithQueries(<AppNav bare />);
+      expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Log in" })).toBeTruthy();
+    } finally {
+      rememberPreview(undefined);
+    }
   });
   it("every page shell draws the one footer", () => {
     for (const f of ["src/app/layout/AppShell.tsx", "src/features/account/AirShell.tsx", "src/app/layout/StatusPages.tsx", "src/app/auth-ui.tsx"])

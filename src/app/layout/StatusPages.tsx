@@ -14,7 +14,8 @@ const QUICK = [
 
 /** The canvas page head on its own: an eyebrow, the h1, a message and the actions, with the mark at the side.
  *  `tilt` is kept for the form pages that still pass it; the canvas head has no tilt. An address that needs no PIN (a bad
- *  form or review link) is always bare: the full nav would draw the unpublished site in the browser, past the PIN. */
+ *  form or review link) is always bare while the PIN is on: the full nav would draw the unpublished site in the browser,
+ *  past the PIN (AppNav and AppFooter drop `bare` once SITE_PIN is unset). */
 export function StatusPage({ script, title, intro, children, bare: asked }: {
   script: string; tilt?: string; title: string; intro: string; children?: React.ReactNode; bare?: boolean;
 }) {
