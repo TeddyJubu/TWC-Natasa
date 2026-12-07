@@ -9,6 +9,8 @@ import { renderWithQueries } from "@/test/dom";
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+const { bringGuest } = vi.hoisted(() => ({ bringGuest: vi.fn() }));
+vi.mock("@/features/guest-invites/fns", async (orig) => ({ ...(await orig<object>()), bringGuestFn: bringGuest }));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { fake } from "@/test/fake-fns";
@@ -240,5 +242,29 @@ describe("/events/<slug>", () => {
     expect(screen.getByRole("link", { name: /^RSVP on Partiful/ })).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/\d+ going/);
     expect(within(screen.getByRole("complementary", { name: "Are you coming?" })).queryByRole("link", { name: "Log in" })).toBeNull();
+  });
+
+  it("offers Bring a guest under the answer to a signed-in reader, as the server words it, and never asks for a visitor (SYE-70)", async () => {
+    bringGuest.mockReset().mockResolvedValue({ state: "locked", locked: "Bring a guest comes with Member. Become a Member." });
+    loaderData = { event: detail(), viewer: signedOut };
+    renderWithQueries(<Page />);
+    expect(screen.queryByRole("heading", { name: "Bring a guest" })).toBeNull();
+    expect(bringGuest).not.toHaveBeenCalled();
+    cleanup();
+
+    loaderData = { event: detail(), viewer: { ...signedOut, signedIn: true } };
+    renderWithQueries(<Page />);
+    expect(await screen.findByText("Bring a guest comes with Member. Become a Member.")).toBeTruthy();
+    expect(bringGuest).toHaveBeenCalledWith({ data: { eventUid: "e1" } });
+    const panel = screen.getByRole("complementary", { name: "Are you coming?" });
+    expect(panel.compareDocumentPosition(screen.getByRole("heading", { name: "Bring a guest" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("draws nothing when the server says it is off", async () => {
+    bringGuest.mockReset().mockResolvedValue({ state: "off" });
+    loaderData = { event: detail(), viewer: { ...signedOut, signedIn: true, member: true } };
+    renderWithQueries(<Page />);
+    await vi.waitFor(() => expect(bringGuest).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Bring a guest" })).toBeNull();
   });
 });
