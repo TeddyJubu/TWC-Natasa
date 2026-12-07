@@ -1,4 +1,7 @@
 import * as React from "react";
+import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { billingQuery } from "@/features/billing/queries";
 import { cn, formatCatalogueNumber, SelectControl } from "@/index";
 import type { Neighborhood } from "@/features/neighborhoods/queries";
 import { pickerNames } from "@/features/neighborhoods/options";
@@ -176,6 +179,8 @@ export function MembershipCard({ profile, applied }: { profile: Profile; applied
   const approved = profile.status === "approved";
   const declined = profile.status === "declined";
   const since = approved ? monthYear(profile.member_since) : null;
+  // Membership payments (slice B5): her billing page, and step 5's link while a paid plan waits on a card.
+  const billing = useQuery(billingQuery(profile.id)).data;
   return (
     <Letter id="membership" span={5} no={5} title="Membership" subtitle="Your standing in the collective">
       <dl className="air-rule">
@@ -197,6 +202,15 @@ export function MembershipCard({ profile, applied }: { profile: Profile; applied
           <dt className="air-lbl">Member since</dt>
           <dd className={cn(!since && "text-app-muted")}>{since || "—"}</dd>
         </div>
+        {billing?.enabled && (
+          <div className="air-mrow">
+            <dt className="air-lbl">Billing</dt>
+            <dd className="flex flex-wrap gap-x-4 gap-y-1">
+              {billing.payLink && <a className="twc-link" href={billing.payLink}>Finish your payment details</a>}
+              <Link to="/account/billing" className="twc-link">Payments and membership</Link>
+            </dd>
+          </div>
+        )}
       </dl>
     </Letter>
   );
