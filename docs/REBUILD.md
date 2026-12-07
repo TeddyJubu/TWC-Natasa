@@ -116,7 +116,18 @@ alert and drift scripts, Cal's `/opt/cal/compose.yaml` and the apex coming-soon 
 
 ## 6. Cal, empty
 
-Load Cal's images, set their tag as `CAL_IMAGE_TAG` in `/opt/cal/.env`, and start it (README "Cal scheduling"). The
+Load Cal's images, set their tag as `CAL_IMAGE_TAG` in `/opt/cal/.env`, and start it (README "Cal scheduling").
+
+The images come from R2, where the nightly backup keeps the current and the previous tag's (README "Cal's images"):
+
+```sh
+twc-natasa-cal-images --restore          # the newest tag; --restore <tag> for another
+```
+
+It downloads the archive to `/var/tmp` (its size free there), decrypts it with the backup key from step 4, `docker
+load`s both images, checks each image id against the one recorded with the archive (`ok   cal-web:<tag> sha256:…`)
+and ends with the tag to set as `CAL_IMAGE_TAG`. To list what R2 holds: `bash -c 'set -a; . /etc/twc-natasa/offsite.env;
+rclone lsl "twcr2:$TWC_OFFSITE_BUCKET/cal-images"'`. The
 restore drill in step 7 lists Cal's dump inside `cal-postgres`, so Cal runs first:
 
 ```sh

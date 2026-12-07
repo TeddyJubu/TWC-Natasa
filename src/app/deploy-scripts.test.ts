@@ -44,9 +44,9 @@ const fakeAge = () => {
   fake("age", [
     "mode= out= key= recipient=",
     'while [ $# -gt 1 ]; do case $1 in -e) mode=e; shift ;; -d) mode=d; shift ;; -r) recipient=$2; shift 2 ;; -i) key=$2; shift 2 ;; -o) out=$2; shift 2 ;; *) break ;; esac; done',
-    `if [ "$mode" = e ]; then [ "$recipient" = age1fixture ] || exit 1; { echo "${AGE_HEADER}"; cat "$1"; } > "$out"; exit 0; fi`,
+    `if [ "$mode" = e ]; then [ "$recipient" = age1fixture ] || exit 1; { echo "${AGE_HEADER}"; cat "${"${1:--}"}"; } > "$out"; exit 0; fi`,
     `grep -qx ${AGE_KEY} "$key" && head -n 1 "$1" | grep -qx "${AGE_HEADER}" || { echo "age: error: no identity matched any of the recipients" >&2; exit 1; }`,
-    'tail -n +2 "$1" > "$out"',
+    'tail -n +2 "$1" > "${out:-/dev/stdout}"',
   ].join("\n"));
 };
 /** `file` encrypted the way the fake age does it, as `file.age`, and the plain file gone. */
@@ -107,7 +107,7 @@ describe("deploy/twc-natasa scripts", { timeout: 30_000 }, () => {
   });
 
   it("parse", () => {
-    for (const s of ["twc-natasa-alert", "twc-natasa-backup", "twc-natasa-cal-contract", "twc-natasa-deploy", "twc-natasa-drift", "twc-natasa-restore-drill"]) {
+    for (const s of ["twc-natasa-alert", "twc-natasa-backup", "twc-natasa-cal-contract", "twc-natasa-cal-images", "twc-natasa-deploy", "twc-natasa-drift", "twc-natasa-restore-drill"]) {
       expect(spawnSync("bash", ["-n", join(SCRIPTS, s)]).status, s).toBe(0);
     }
   });
@@ -913,7 +913,9 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     writeFileSync(join(dir, "offsite.env"), "TWC_OFFSITE_BUCKET=bucket\n");
     writeFileSync(join(dir, "backup.key"), `${AGE_KEY}\n`);
     fakeAge();
-    return { backups, env: { TWC_DATA_DIR: data, TWC_BACKUPS: backups, TWC_OFFSITE_ENV: join(dir, "offsite.env"), TWC_BACKUP_KEY: join(dir, "backup.key") } };
+    fake("cal-images");
+    fake("alert", 'cat >> "$log"');
+    return { backups, env: { TWC_DATA_DIR: data, TWC_BACKUPS: backups, TWC_OFFSITE_ENV: join(dir, "offsite.env"), TWC_BACKUP_KEY: join(dir, "backup.key"), TWC_CAL_IMAGES: join(dir, "bin/cal-images"), TWC_ALERT: join(dir, "bin/alert") } };
   };
 
   it("makes tonight's copies, then copies (never syncs) the last week off-site, encrypted", () => {
@@ -1071,6 +1073,33 @@ describe("twc-natasa-backup", { timeout: 30_000 }, () => {
     expect(run("twc-natasa-backup", [], env).status).toBe(0);
     expect(statSync(join(backups, `uploads-${today}.tgz`)).mtimeMs).toBe(before);
     expect(existsSync(join(backups, `uploads-${today}.tgz.before-roster`))).toBe(false);
+  });
+
+  it("archives Cal's images only after a good night, and a failed archive only emails the admins", () => {
+    fake("rclone");
+    fakeDocker();
+    const { env } = setup();
+    expect(run("twc-natasa-backup", [], env).status).toBe(0);
+    expect(log("cal-images")).toBe("ARGS \n");
+    expect(log("alert")).toBe("");
+
+    fake("cal-images", "exit 1");
+    const r = run("twc-natasa-backup", [], env);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("Cal's images were not archived off-site tonight; the backup itself is done");
+    expect(log("alert")).toContain("ARGS Cal's images were not archived off-site");
+    expect(log("alert")).toContain("twc-natasa-cal-images could not put Cal's images");
+  });
+
+  it("leaves Cal's images alone on a night that failed", () => {
+    fake("rclone");
+    fakeDocker(true);
+    const { env } = setup();
+    expect(run("twc-natasa-backup", [], env).status).toBe(1);
+    fake("rclone", "exit 7");
+    fakeDocker();
+    expect(run("twc-natasa-backup", [], env).status).not.toBe(0);
+    expect(log("cal-images")).toBe("");
   });
 
   it("clears a failed run's leftover .tmp files", () => {
@@ -1475,5 +1504,140 @@ describe("twc-natasa-cal-contract", { timeout: 30_000 }, () => {
     const script = readFileSync(join(SCRIPTS, "twc-natasa-cal-contract"), "utf8");
     expect(script).toContain("EMAIL_SERVER_HOST=mailpit");
     expect(script).not.toMatch(/\/opt\/cal\/|pg_restore|\.dump/);
+  });
+});
+
+describe("twc-natasa-cal-images", { timeout: 30_000 }, () => {
+  const TAG = "d711c52f";
+  const remote = (f = "") => join(dir, "r2/bucket/cal-images", f);
+  /** docker with the images in `images` ("ref id" lines): save prints the refs it was given, load adds them back. */
+  const fakeImages = () => fake("docker", [
+    `images="${dir}/images"`,
+    'case $1 in',
+    '  image) line=$(grep "^$5 " "$images") || { echo "Error: No such image: $5" >&2; exit 1; }; echo "${line#* }" ;;',
+    '  save) shift; echo "SAVED $*" ;;',
+    '  load) read -r word refs; for ref in $refs; do echo "$ref sha256:id-$ref" >> "$images"; echo "Loaded image: $ref"; done ;;',
+    "esac",
+  ].join("\n"));
+  /** rclone on a folder standing in for R2: lsf, copy (either way, --immutable), check and deletefile. */
+  const fakeRclone = (body = "") => fake("rclone", [
+    body,
+    `at() { case $1 in twcr2:*) printf '%s/r2/%s' "${dir}" "\${1#twcr2:}" ;; *) printf %s "$1" ;; esac; }`,
+    "cmd=$1; shift",
+    "case $cmd in",
+    `  lsf) d=$(at "$1"); [ -d "$d" ] || exit 0; for f in "$d"/*; do [ -f "$f" ] && printf '%s;%s\\n' "$(date -r "$f" '+%Y-%m-%d %H:%M:%S')" "\${f##*/}"; done; exit 0 ;;`,
+    '  copy) s=$(at "$1"); t=$(at "$2"); shift 2; inc="*"; while [ $# -gt 0 ]; do [ "$1" = --include ] && inc=$2; shift; done',
+    '    mkdir -p "$t"; for f in "$s"/$inc; do [ -f "$f" ] || continue; if [ -e "$t/${f##*/}" ]; then cmp -s "$f" "$t/${f##*/}" || exit 1; else cp "$f" "$t/"; fi; done ;;',
+    "  check) ;;",
+    '  deletefile) rm "$(at "$1")" ;;',
+    "esac",
+  ].join("\n"));
+  const setup = (tag = TAG) => {
+    fakeAge();
+    fakeImages();
+    fakeRclone();
+    fake("flock");
+    fake("ionice", 'shift 2\nexec "$@"');
+    fake("zstd", "cat");
+    mkdirSync(join(dir, "work"), { recursive: true });
+    writeFileSync(join(dir, "images"), `cal-web:${TAG} sha256:id-cal-web:${TAG}\ncal-api:${TAG} sha256:id-cal-api:${TAG}\n`);
+    writeFileSync(join(dir, "offsite.env"), "TWC_OFFSITE_BUCKET=bucket\n");
+    writeFileSync(join(dir, "backup.key"), `${AGE_KEY}\n`);
+    writeFileSync(join(dir, "cal.env"), `${["POSTGRES", "PASSWORD"].join("_")}=cal-secret-7c1e\nCAL_IMAGE_TAG=${tag}\n`);
+    return { TWC_OFFSITE_ENV: join(dir, "offsite.env"), TWC_BACKUP_KEY: join(dir, "backup.key"), TWC_CAL_ENV: join(dir, "cal.env"), TWC_WORK_ROOT: join(dir, "work"), TWC_LOCK_DIR: dir, TWC_ZSTD: "zstd" };
+  };
+  const ids = (tag = TAG) => `cal-web:${tag} sha256:id-cal-web:${tag}\ncal-api:${tag} sha256:id-cal-api:${tag}\n`;
+  const aged = (when: number, ...files: string[]) => {
+    mkdirSync(remote(), { recursive: true });
+    for (const f of files) { writeFileSync(remote(f), f.endsWith(".ids") ? ids(f.slice(4, -4)) : "sealed"); utimesSync(remote(f), new Date(when), new Date(when)); }
+  };
+
+  it("puts the current tag's two images in R2 once, encrypted and compressed, ids last, and leaves no copy behind", () => {
+    const env = setup();
+    const r = run("twc-natasa-cal-images", [], env);
+    expect(r.status, r.out).toBe(0);
+    expect(readdirSync(remote()).sort()).toEqual([`cal-${TAG}.ids`, `cal-${TAG}.tar.zst.age`]);
+    expect(readFileSync(remote(`cal-${TAG}.tar.zst.age`), "utf8")).toBe(`${AGE_HEADER}\nSAVED cal-web:${TAG} cal-api:${TAG}\n`);
+    expect(readFileSync(remote(`cal-${TAG}.ids`), "utf8")).toBe(ids());
+    const copies = log("rclone").split("\n").filter((l) => l.startsWith("ARGS copy"));
+    expect(copies.map((l) => l.match(/--include (\S+)/)![1])).toEqual([`cal-${TAG}.tar.zst.age`, `cal-${TAG}.ids`]);
+    for (const c of copies) for (const flag of ["--immutable", "--checksum", "--s3-no-head"]) expect(c).toContain(flag);
+    expect(log("ionice")).toMatch(/^ARGS -c 3 zstd -q -T1 -3$/m);
+    expect(log("ionice")).toMatch(/^ARGS -c 3 age -e -r age1fixture /m);
+    expect(log("flock")).toContain("ARGS -w 3600 8");
+    expect(readdirSync(join(dir, "work"))).toEqual([]);
+    for (const name of ["rclone", "docker", "age", "ionice", "flock"]) expect(log(name)).not.toContain("cal-secret");
+
+    const again = run("twc-natasa-cal-images", [], env);
+    expect(again.status, again.out).toBe(0);
+    expect(again.out).toContain(`Cal's images for ${TAG} are already in twcr2:bucket/cal-images`);
+    expect(log("docker").match(/^ARGS save/gm)).toHaveLength(1);
+  });
+
+  it("uses gzip where zstd is missing", () => {
+    const env = setup();
+    expect(run("twc-natasa-cal-images", [], { ...env, TWC_ZSTD: "no-such-zstd" }).status).toBe(0);
+    expect(readdirSync(remote()).sort()).toEqual([`cal-${TAG}.ids`, `cal-${TAG}.tar.gz.age`]);
+  });
+
+  it("replaces a half-made upload of the tag, which has no ids yet", () => {
+    const env = setup();
+    aged(Date.now(), `cal-${TAG}.tar.zst.age`);
+    const r = run("twc-natasa-cal-images", [], env);
+    expect(r.status, r.out).toBe(0);
+    expect(log("rclone")).toContain(`ARGS deletefile twcr2:bucket/cal-images/cal-${TAG}.tar.zst.age`);
+    expect(readFileSync(remote(`cal-${TAG}.tar.zst.age`), "utf8")).toContain("SAVED");
+  });
+
+  it("keeps the current tag and the one before it, and removes every older tag", () => {
+    const env = setup();
+    const day = 86400_000;
+    aged(Date.now() - 30 * day, "cal-old.ids", "cal-old.tar.zst.age", "cal-half.tar.zst.age");
+    aged(Date.now() - 10 * day, "cal-prev.ids", "cal-prev.tar.zst.age");
+    const r = run("twc-natasa-cal-images", [], env);
+    expect(r.status, r.out).toBe(0);
+    expect(readdirSync(remote()).sort()).toEqual([`cal-${TAG}.ids`, `cal-${TAG}.tar.zst.age`, "cal-prev.ids", "cal-prev.tar.zst.age"]);
+    expect(r.out).toContain(`removed cal-old.ids (older than ${TAG} and prev)`);
+  });
+
+  it("uploads nothing when an image is missing, the tag is unreadable, or the VPS stays busy", () => {
+    let env = setup();
+    writeFileSync(join(dir, "images"), `cal-web:${TAG} sha256:id-cal-web:${TAG}\n`);
+    expect(run("twc-natasa-cal-images", [], env).status).not.toBe(0);
+    expect(existsSync(remote())).toBe(false);
+
+    env = setup("");
+    const untagged = run("twc-natasa-cal-images", [], env);
+    expect([untagged.status, untagged.out.includes(`no valid CAL_IMAGE_TAG in ${join(dir, "cal.env")}`)]).toEqual([1, true]);
+
+    env = setup();
+    fake("flock", "exit 1");
+    const busy = run("twc-natasa-cal-images", [], env);
+    expect(busy.status).toBe(1);
+    expect(busy.out).toContain("Cal's images wait for the next night");
+    expect(log("docker")).not.toMatch(/^ARGS save/m);
+    expect(existsSync(remote())).toBe(false);
+  });
+
+  it("--restore loads the newest archive and checks both image ids", () => {
+    const env = setup();
+    expect(run("twc-natasa-cal-images", [], env).status).toBe(0);
+    writeFileSync(join(dir, "images"), "");
+    const r = run("twc-natasa-cal-images", ["--restore"], env);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain(`ok   cal-web:${TAG} sha256:id-cal-web:${TAG}`);
+    expect(r.out).toContain(`ok   cal-api:${TAG} sha256:id-cal-api:${TAG}`);
+    expect(r.out).toContain(`set CAL_IMAGE_TAG=${TAG} in ${join(dir, "cal.env")}`);
+    expect(readdirSync(join(dir, "work"))).toEqual([]);
+
+    writeFileSync(join(dir, "images"), "");
+    writeFileSync(remote(`cal-${TAG}.ids`), `cal-web:${TAG} sha256:other\n`);
+    const wrong = run("twc-natasa-cal-images", ["--restore", TAG], env);
+    expect(wrong.status).toBe(1);
+    expect(wrong.out).toContain(`cal-web:${TAG} loaded as sha256:id-cal-web:${TAG}, but the archive recorded sha256:other`);
+
+    const none = run("twc-natasa-cal-images", ["--restore", "nothere"], env);
+    expect(none.status).toBe(1);
+    expect(none.out).toContain("has no complete archive for nothere");
   });
 });

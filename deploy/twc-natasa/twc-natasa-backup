@@ -11,13 +11,15 @@
 # so a remade file would no longer match the one R2 holds). `rclone copy` of only those .age files to
 # R2 (twcr2:<bucket>/nightly/), which never deletes anything here or there; R2's bucket lock keeps each object 30 days
 # and its lifecycle rule removes it after 31 (README "Backup"). Credentials: only /etc/twc-natasa/offsite.env.
-# Any failure exits non-zero, so OnFailure= emails the admins (twc-natasa-alert@.service).
+# Any failure exits non-zero, so OnFailure= emails the admins (twc-natasa-alert@.service). After a good night it runs
+# twc-natasa-cal-images (Cal's images off-site, once per tag), whose failure only emails the admins.
 #   twc-natasa-backup --key   prints where the backup key is and its public half, and does nothing else.
 set -Eeuo pipefail
 
 readonly DATA=${TWC_DATA_DIR:-/var/lib/twc-natasa/data} BACKUPS=${TWC_BACKUPS:-/var/backups/twc-natasa}
 readonly OFFSITE_ENV=${TWC_OFFSITE_ENV:-/etc/twc-natasa/offsite.env} CAL_CONTAINER=${TWC_CAL_CONTAINER:-cal-postgres}
 readonly KEY=${TWC_BACKUP_KEY:-/etc/twc-natasa/backup.key}
+readonly CAL_IMAGES=${TWC_CAL_IMAGES:-/usr/local/sbin/twc-natasa-cal-images} ALERT=${TWC_ALERT:-/usr/local/sbin/twc-natasa-alert}
 if [[ ${1:-} == --key ]]; then
   echo "backup key: $KEY (root-only; without a copy elsewhere, a lost server loses every off-site backup)"
   recipient=$(age-keygen -y "$KEY") || { echo "can't read the backup key $KEY" >&2; exit 1; }
@@ -95,3 +97,16 @@ rclone check "$BACKUPS" "twcr2:$TWC_OFFSITE_BUCKET/nightly" \
   --one-way --s3-no-check-bucket
 echo "off-site copy: twcr2:$TWC_OFFSITE_BUCKET/nightly is up to date"
 [[ -n $cal_ok ]] || { echo "backup FAILED: no Cal database dump tonight" >&2; exit 1; }
+
+# Only after a good night: Cal's images off-site, once per tag (twc-natasa-cal-images). Its failure never fails the
+# backup; it emails the admins on its own, and the next night tries again.
+if ! "$CAL_IMAGES"; then
+  echo "Cal's images were not archived off-site tonight; the backup itself is done" >&2
+  "$ALERT" "Cal's images were not archived off-site" <<MAIL || echo "alert not sent" >&2
+The nightly backup finished, but twc-natasa-cal-images could not put Cal's images for the current CAL_IMAGE_TAG
+in R2 (cal-images/). Without that archive, a rebuild has no Cal web or API until the images are built again.
+
+What happened: journalctl -u twc-natasa-backup -n 60
+The next night tries again; by hand: twc-natasa-cal-images (README "Cal's images").
+MAIL
+fi

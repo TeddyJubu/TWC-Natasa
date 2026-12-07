@@ -1123,6 +1123,59 @@ undo it:
 The unencrypted copies uploaded before step 5 stay in R2 until the lifecycle rule deletes them, 31 days after each
 upload; the bucket lock keeps anyone, this server included, from deleting them sooner.
 
+### Cal's images
+
+Cal's `cal-web` and `cal-api` images (about 17 GB together, the tag in `/opt/cal/.env`'s `CAL_IMAGE_TAG`) are built by
+the fork's workflow, whose artifacts last 3 days, so the server itself was their only lasting copy (P-11 rehearsal).
+`twc-natasa-cal-images` (`deploy/twc-natasa/`) keeps one off it:
+
+- **When**: the nightly backup runs it after a good night (never after a failed one). It does work only when the tag
+  changed: R2 already holding `cal-<tag>.ids` for the current tag means there is nothing to do. Its failure never fails the
+  backup; the backup emails the admins ("Cal's images were not archived off-site") and the next night tries again.
+- **What**: `docker save` of both images, through `zstd -T1 -3` (or `gzip` where zstd is missing) and `age` to the backup
+  key (README "Backup"), into a scratch folder under `/var/tmp` that is removed whatever happens, then `rclone copy` to
+  `twcr2:twc-natasa-backups/cal-images/cal-<tag>.tar.zst.age`, checked, and last `cal-<tag>.ids` (both images' ids,
+  which marks the archive whole; a half-made upload without it is replaced). Compression and encryption run at nice 19
+  and idle IO, under `/run/lock/vps-heavy.lock` (waiting up to an hour for a deploy); `docker save`'s reading is
+  dockerd's, at its own priority, as in the rehearsal's server-to-server copy, which kept the site at 2–5 ms.
+- **Kept**: the current tag and the newest other one; every older tag's files are deleted. `cal-images/` is outside the
+  bucket's two rules (the lock `keep-30-days` and the lifecycle `expire-31-days` both have the prefix `nightly/`, read
+  from the bucket on 2026-12-07), so nothing expires the archives and the script may delete them. No bucket change is
+  needed. Unlike `nightly/`, a compromised server could delete them; the fork can still build them again.
+- **Restore**: `twc-natasa-cal-images --restore [TAG]` downloads the tag's archive (the newest when no tag is given),
+  decrypts it with the backup key, `docker load`s it and checks both image ids against `cal-<tag>.ids`; it ends with
+  the `CAL_IMAGE_TAG` to set (docs/REBUILD.md step 6). It needs the archive's size free under `/var/tmp`.
+
+The backup unit's `TimeoutStartSec` is 3 hours, for a night that archives a new tag.
+
+**Install** (as root, after this is deployed; the backup's encryption, R2 and alert steps already done):
+
+1. **zstd.** `command -v zstd` prints `/usr/bin/zstd` (without it the archive is gzip, larger and slower). *Undo:* none.
+2. **The scripts and the unit.** Keep the installed copies, then install this commit's:
+
+   ```sh
+   TS=$(date -u +%Y%m%dT%H%M%SZ)
+   cp -p /usr/local/sbin/twc-natasa-backup /usr/local/sbin/twc-natasa-backup.before-cal-images-$TS
+   cp -p /etc/systemd/system/twc-natasa-backup.service /root/twc-natasa-backup.service.before-cal-images-$TS
+   install -m 755 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-backup /opt/twc-natasa/deploy/twc-natasa/twc-natasa-cal-images /usr/local/sbin/
+   install -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-backup.service /etc/systemd/system/
+   systemctl daemon-reload
+   ```
+
+   `twc-natasa-drift` then reports nothing for these three. *Undo:*
+   `install -m 755 /usr/local/sbin/twc-natasa-backup.before-cal-images-$TS /usr/local/sbin/twc-natasa-backup`,
+   `install -m 644 /root/twc-natasa-backup.service.before-cal-images-$TS /etc/systemd/system/twc-natasa-backup.service`,
+   `rm /usr/local/sbin/twc-natasa-cal-images`, `systemctl daemon-reload`.
+3. **The first archive**, now rather than at 04:15, detached and as low as the backup runs it:
+   `systemd-run --unit=twc-cal-images-first -p Nice=10 -p IOSchedulingClass=idle /usr/local/sbin/twc-natasa-cal-images`,
+   then `journalctl -u twc-cal-images-first -f` until it ends with `Cal's images for <tag> are in
+   twcr2:twc-natasa-backups/cal-images (<size>)`. `bash -c 'set -a; . /etc/twc-natasa/offsite.env; rclone lsl
+   "twcr2:$TWC_OFFSITE_BUCKET/cal-images"'` lists `cal-<tag>.tar.zst.age` and `cal-<tag>.ids`. *Undo:* the same
+   `bash -c` with `rclone delete "twcr2:$TWC_OFFSITE_BUCKET/cal-images"` instead of `rclone lsl`.
+4. **The restore, once, on a server that isn't live** (a scratch server with the backup key and `offsite.env`, such as
+   the rehearsal's): install the script there, run `twc-natasa-cal-images --restore`; it prints `ok   cal-web:<tag> …`
+   and `ok   cal-api:<tag> …`. *Undo:* `docker image rm cal-web:<tag> cal-api:<tag>` there.
+
 ### Alerts
 
 `twc-natasa-alert` (`deploy/twc-natasa/`) emails the admins one plain-text message through the Cloudflare Email API,
