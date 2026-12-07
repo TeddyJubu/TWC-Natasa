@@ -166,12 +166,11 @@ const CALL_LINK = /zoom\.us|meet\.google\.com|teams\.microsoft\.com|teams\.live\
 
 /**
  * /calendar.ics as a subscribed calendar app reads it (SYE-89), by a real iCalendar parser (ical.js): one calendar,
- * each event once by its UID, a start before its end, its link on the site's own events pages, a cancelled one marked
- * both ways ("Cancelled: " and STATUS:CANCELLED), and no call's link anywhere. Returns a one-line summary; throws the
- * first thing that is wrong.
+ * each event once by its UID, a start before its end, its link on the site's own events pages, a cancelled one's title
+ * starting "Cancelled: " (a scheduled one's own title may say anything), and no call's link where it is (a
+ * description may name a provider in passing). Returns a one-line summary; throws the first thing that is wrong.
  */
 export function checkCalendarFeed(text: string, site: string): string {
-  if (CALL_LINK.test(text)) throw new Error("The public calendar feed carries a call's link.");
   let calendar: ICAL.Component;
   try { calendar = new ICAL.Component(ICAL.parse(text)); } catch { throw new Error("The calendar feed doesn't parse as iCalendar."); }
   if (calendar.name !== "vcalendar") throw new Error("The calendar feed is not a VCALENDAR.");
@@ -186,8 +185,9 @@ export function checkCalendarFeed(text: string, site: string): string {
     if (!e.startDate || !e.endDate || e.startDate.compare(e.endDate) >= 0) throw new Error(`${e.uid} doesn't start before it ends.`);
     const url = component.getFirstPropertyValue("url");
     if (typeof url !== "string" || !url.startsWith(`${site}/events/`)) throw new Error(`${e.uid} links to ${String(url)}, not this site's events.`);
+    if (CALL_LINK.test(e.location ?? "")) throw new Error(`${e.uid}: the public calendar feed carries a call's link as its place.`);
     const off = component.getFirstPropertyValue("status") === "CANCELLED";
-    if (off !== e.summary.startsWith("Cancelled: ")) throw new Error(`${e.uid} is marked cancelled one way but not the other.`);
+    if (off && !e.summary.startsWith("Cancelled: ")) throw new Error(`${e.uid} has STATUS:CANCELLED without a cancelled title.`);
     if (off) cancelled++;
   }
   return `${events.length} events${cancelled ? `, ${cancelled} cancelled` : ""}`;

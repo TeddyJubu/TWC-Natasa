@@ -154,6 +154,8 @@ describe("the live check's calendar feed step (SYE-89)", () => {
   it("passes the feed the app writes, a cancelled event and an empty calendar included", () => {
     expect(checkCalendarFeed(buildCalendar([entry("supper"), entry("picnic", { cancelled: true })], { name: "TWC" }), SITE)).toBe("2 events, 1 cancelled");
     expect(checkCalendarFeed(buildCalendar([], { name: "TWC" }), SITE)).toBe("0 events");
+    // A description may name a provider, and a scheduled event's own title may start with "Cancelled:".
+    expect(checkCalendarFeed(buildCalendar([entry("tips", { description: "Bring questions about zoom.us etiquette." }), entry("Cancelled: the musical")]), SITE)).toBe("2 events");
   });
   it("fails on a call's link, a UID twice, an event that ends before it starts, a link elsewhere, or no calendar at all", () => {
     expect(() => checkCalendarFeed(buildCalendar([entry("talk", { location: "https://zoom.us/j/1" })]), SITE)).toThrow("a call's link");
@@ -161,6 +163,8 @@ describe("the live check's calendar feed step (SYE-89)", () => {
     expect(() => checkCalendarFeed(buildCalendar([entry("late", { endTime: "2027-01-05T22:00:00Z" })]), SITE)).toThrow("start before it ends");
     expect(() => checkCalendarFeed(buildCalendar([entry("away", { url: "https://elsewhere.test/events/away" })]), SITE)).toThrow("not this site's events");
     expect(() => checkCalendarFeed("<!doctype html><title>PIN</title>", SITE)).toThrow("doesn't parse");
+    const unmarked = buildCalendar([entry("picnic", { cancelled: true })]).replace("SUMMARY:Cancelled: picnic", "SUMMARY:picnic");
+    expect(() => checkCalendarFeed(unmarked, SITE)).toThrow("without a cancelled title");
   });
 });
 
