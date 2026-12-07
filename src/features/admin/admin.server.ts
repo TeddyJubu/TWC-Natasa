@@ -21,6 +21,8 @@ import { isAppliedPlan, planName } from "@/features/membership/plans";
 import { savedCards } from "@/features/billing/setup.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { billingDecision } from "@/features/billing/start.server";
+import { awardedByMember } from "@/features/badges/badges.server";
+import type { AwardedBadge } from "@/features/badges/rules";
 
 
 export type AdminApplication = {
@@ -43,6 +45,8 @@ export type AdminMember = Profile & {
   email: string | null; applicationEmail: string | null; newsletter: { consent: 0 | 1 | null } | null; applications: number;
   /** She holds the admin role, so she can't be removed until it is taken away. */
   admin: boolean;
+  /** The badges an admin has awarded her (Collaborator, Host, Wellness Champion; SYE-87). */
+  awarded: AwardedBadge[];
 };
 /** An old-site member (legacy_members, 0004) with no account here yet: read-only until she signs up. */
 export type ImportedMember = { id: string; email: string; full_name: string; business: string; neighborhood: string | null; member_since: string | null };
@@ -87,6 +91,7 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
   const newsletter = new Map((db.prepare("select email, consent from newsletter_subscribers").all() as { email: string; consent: 0 | 1 | null }[])
     .map((n) => [n.email, { consent: n.consent }]));
   const admins = new Set((db.prepare("select user_id from user_roles where role = 'admin'").all() as { user_id: string }[]).map((r) => r.user_id));
+  const awarded = awardedByMember(db);
   return attachEmails(profiles, emails).map(({ email: applied, ...m }) => {
     const signsInWith = accounts.get(m.id);
     const account = signsInWith?.toLowerCase();
@@ -96,6 +101,7 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
     return {
       ...m, email: signsInWith ?? applied, applicationEmail: signsInWith ? applicationEmail : null,
       newsletter: newsletter.get(account ?? "") ?? newsletter.get(applied?.toLowerCase() ?? "") ?? null, applications, admin: admins.has(m.id),
+      awarded: awarded[m.id] ?? [],
     };
   }).sort((a, b) => a.full_name.localeCompare(b.full_name));
 }

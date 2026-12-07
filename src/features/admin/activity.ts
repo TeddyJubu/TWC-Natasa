@@ -1,6 +1,7 @@
 // What /admin's Activity says about each recorded action: one plain sentence per admin_actions or audit_log row
 // (SYE-68; admin_actions' own sentences are describeAction's in format.ts). Pure, so the server builds the sentences it
 // searches and pages, and tests read them directly.
+import { BADGES, isAwardedBadge } from "@/features/badges/rules";
 
 /** One line of the Activity list: who did it (an admin's name, "The site" for the app's own jobs), what, and when. */
 export type ActivityEntry = { key: string; at: string; actor: string; text: string };
@@ -61,6 +62,10 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "member.star_of_the_month": return d.to
       ? `named ${person(d.to)} Star of the Month for ${String(d.month)}${d.from ? `, instead of ${person(d.from)}` : ""}`
       : `cleared the Star of the Month for ${String(d.month)} (was ${person(d.from)})`;
+    case "member.badge": {
+      const badge = isAwardedBadge(d.badge) ? `the ${BADGES[d.badge].label} badge` : "a badge";
+      return d.awarded === true ? `gave ${person(subject)} ${badge}` : `took ${badge} from ${person(subject)}`;
+    }
     case "member.removed": return `removed ${names(subject) ?? "a member"} for good`;
     case "application.removed": return `removed ${d.status === "approved" || d.status === "declined" ? `${d.status === "approved" ? "an" : "a"} ${d.status}` : "a pending"} application for good`;
     case "import.removed": return "removed an imported member’s record for good";

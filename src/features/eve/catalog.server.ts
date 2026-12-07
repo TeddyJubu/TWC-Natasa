@@ -19,7 +19,7 @@ import { adminActivity } from "@/features/admin/activity.server";
 import { adminStandings } from "@/features/admin/standing.server";
 import { allowance as articleAllowance, memberArticles, readArticle } from "@/features/articles/articles.server";
 import { adminMemberBadges, starsOfTheMonth } from "@/features/badges/badges.server";
-import { BADGES, CONNECTOR_REFERRALS, NOT_YET, STORYTELLER_ARTICLES } from "@/features/badges/rules";
+import { AWARDED, BADGES, CONNECTOR_REFERRALS, STORYTELLER_ARTICLES } from "@/features/badges/rules";
 import { guestbook } from "@/features/guestbook/guestbook.server";
 import { lexiconProfile } from "@/features/lexicon/lexicon.server";
 import { marketTab } from "@/features/market/market.server";
@@ -110,10 +110,10 @@ function memberStanding(c: Ctx, input: unknown) {
   return { id, standing, entitlements, articlesThisMonth: articleAllowance(c.db, { id, email: "" }, undefined, entitlements.limits.articlesPerMonth) };
 }
 
-/** The badge rules as the app computes them, and the ones it never shows because nothing records them. */
+/** The badge rules as the app computes them, and the ones only an admin awards because nothing records their facts. */
 function badgeRules(c: Ctx) {
   requireAdmin(c.db, c.actor);
-  return { badges: BADGES, connectorIntroductions: CONNECTOR_REFERRALS, storytellerArticles: STORYTELLER_ARTICLES, notShownYet: NOT_YET };
+  return { badges: BADGES, connectorIntroductions: CONNECTOR_REFERRALS, storytellerArticles: STORYTELLER_ARTICLES, awardedByAdmin: AWARDED };
 }
 
 /** Her member page's slug, from the id list_members gives: one without a catalogue number has no page. */

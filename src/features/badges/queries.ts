@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { memberBadgesFn, setStarOfTheMonthFn, starsOfTheMonthFn } from "./fns";
-import type { BadgesByCard, StarOfTheMonth } from "./rules";
+import { memberBadgesFn, setAwardedBadgeFn, setStarOfTheMonthFn, starsOfTheMonthFn } from "./fns";
+import type { AwardedBadge, BadgesByCard, StarOfTheMonth } from "./rules";
 
 export type * from "./rules";
 
@@ -24,5 +24,14 @@ export function useSetStarOfTheMonth() {
   return useMutation({
     mutationFn: (input: { month: string; id: string | null }) => setStarOfTheMonthFn({ data: input }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["badges"] }),
+  });
+}
+
+/** Awarding a badge changes the admin's member list (her ticks) and her stickers, so both go stale. */
+export function useSetAwardedBadge() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; badge: AwardedBadge; awarded: boolean }) => setAwardedBadgeFn({ data: input }),
+    onSuccess: () => Promise.all([["badges"], ["admin", "members"]].map((queryKey) => qc.invalidateQueries({ queryKey }))),
   });
 }
