@@ -7,7 +7,8 @@ import { fake } from "@/test/fake-fns";
 import { EventList } from "./events-ui";
 import { forgetEndedRsvps } from "./queries";
 import { RsvpPanel } from "./rsvp";
-import { GetTickets, TICKET_POLL_MS } from "@/features/tickets/GetTickets";
+import { GetTickets } from "@/features/tickets/GetTickets";
+import { TICKET_POLL_MS } from "@/features/tickets/client";
 import type { CalEvent } from "./types";
 
 vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));

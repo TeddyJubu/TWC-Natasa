@@ -4,31 +4,11 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { postApi } from "@/app/api";
 import { Refusal } from "@/app/refusal";
 import { invalidateCal } from "@/features/cal/queries";
 import { formatCents, isEmail, type CalEvent } from "@/features/cal/types";
+import { openCheckout, readTicket, TICKET_POLL_FOR_MS, TICKET_POLL_MS, type TicketState } from "./client";
 import { FormField } from "@/features/cal/ui";
-
-export type TicketState = "confirming" | "confirmed" | "refunded" | "unknown";
-/** How often the return page asks, and for how long, before it says the email will follow. */
-export const TICKET_POLL_MS = 2_000;
-export const TICKET_POLL_FOR_MS = 3 * 60_000;
-
-/** Opens Stripe's page for one ticket: `{}` signed in, a visitor's `{ name, email }`. */
-export async function openCheckout(uid: string, body: { name?: string; email?: string }, go: (url: string) => void = (url) => window.location.assign(url)) {
-  const { url } = await postApi<{ url: string; ticket: string }>(`/api/tickets/${encodeURIComponent(uid)}/checkout`, body);
-  go(url);
-}
-
-/** The ticket's state for the return page: what the server says, and "unknown" for anything it couldn't answer. */
-export async function readTicket(id: string): Promise<TicketState> {
-  const res = await fetch(`/api/tickets/${encodeURIComponent(id)}`, { cache: "no-store" });
-  if (!res.ok) throw new Refusal("We couldn’t check your ticket just now.", res.status, "UNAVAILABLE");
-  const data = (await res.json().catch(() => null)) as { status?: unknown } | null;
-  const status = data?.status;
-  return status === "confirming" || status === "confirmed" || status === "refunded" ? status : "unknown";
-}
 
 /**
  * The panel's buying part. `signedIn` buys as herself with one button; a visitor fills in her name and address. An event
