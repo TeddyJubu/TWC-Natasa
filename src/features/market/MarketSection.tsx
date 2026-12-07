@@ -72,7 +72,7 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
                 {item.endsOn && <p className="text-xs text-app-muted">{item.expired ? "Ended" : "Until"} {endLabel(item.endsOn)}</p>}
               </div>
               <div className="flex gap-2">
-                <button type="button" className={secondaryButton} onClick={() => setEditing(formOf(item))} disabled={editing !== null}>Change</button>
+                {(offers || item.kind !== "offer") && <button type="button" className={secondaryButton} onClick={() => setEditing(formOf(item))} disabled={editing !== null}>Change</button>}
                 <button type="button" className={secondaryButton} onClick={() => void drop(item)} disabled={remove.isPending || editing !== null}>Remove</button>
               </div>
             </li>
@@ -110,7 +110,7 @@ function ItemForm({ userId, start, offers, onDone }: { userId: string; start: Ma
       <div className="grid max-w-sm gap-1">
         <label htmlFor={ids.kind} className="air-lbl">What it is</label>
         <SelectControl id={ids.kind} value={draft.kind} className={fieldClass} onValueChange={(v) => setKind(v as MarketKind)}>
-          {MARKET_KINDS.filter((k) => offers || k !== "offer" || start.kind === "offer").map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
+          {MARKET_KINDS.filter((k) => offers || k !== "offer").map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
         </SelectControl>
       </div>
       <div className="grid gap-1">
