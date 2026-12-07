@@ -323,7 +323,7 @@ describe("Eve's reads of the club's newer records", () => {
     setStarOfTheMonth(as(ADMIN), { month, id: MEMBER });
     expect(await run("get_member_badges", { id: MEMBER })).toEqual({ id: MEMBER, badges: ["founding", "star_of_the_month"], introductionsMade: 0, publishedArticles: 0, starMonths: [month] });
     expect(await run("list_stars_of_the_month")).toEqual([{ month, id: MEMBER, name: "Rosa Member", catalogueNumber: 7 }]);
-    expect(await run("get_badge_rules")).toMatchObject({ connectorIntroductions: 5, storytellerArticles: 6, notShownYet: { host: expect.any(String) } });
+    expect(await run("get_badge_rules")).toMatchObject({ connectorIntroductions: 5, storytellerArticles: 6, awardedByAdmin: ["collaborator", "host", "wellness_champion"] });
     db.prepare("insert into weekly_questions (week, question) values (?, 'What are you reading?')").run(mondayOf());
     expect(await run("list_weekly_questions")).toMatchObject({ weeks: [{ question: "What are you reading?", answers: 0, current: true }] });
     const activity = await run("list_admin_activity", {}) as { entries: { text: string }[] };
