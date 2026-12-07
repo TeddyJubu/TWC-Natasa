@@ -1546,17 +1546,17 @@ function FormCard({ id, title, status, where, note, stub, onDuplicate, onDelete,
           <h3 id={headingId} className="min-w-0 font-display text-[22px]/[1.2] break-words text-ink">
             <Link to="/admin/forms/$formId" params={{ formId: id }} className="outline-none after:absolute after:inset-0 after:content-['']">{title}</Link>
           </h3>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-1.5">
             <StatusChip status={status} />
             {onDuplicate && (
               <button type="button" aria-label={`Duplicate ${title}`} title="Duplicate" onClick={onDuplicate}
-                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink", ring)}>
+                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-x-[3px] after:-inset-y-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink", ring)}>
                 <Icon name="copy" className="size-4" />
               </button>
             )}
             {onDelete && (
               <button type="button" aria-label={`Delete ${title}`} title="Delete" disabled={deleting} onClick={onDelete}
-                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink disabled:opacity-50", ring)}>
+                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-x-[3px] after:-inset-y-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink disabled:opacity-50", ring)}>
                 <Icon name="trash" className="size-4" />
               </button>
             )}

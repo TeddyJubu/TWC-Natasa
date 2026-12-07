@@ -128,10 +128,10 @@ describe("admin on a phone (SYE-96)", () => {
     expect(panels()).toMatch(/<label className="air-pick [^"]*"><input type="checkbox" checked=\{member\.ambassador\}/);
     expect(panels()).toMatch(/<label key=\{badge\} className="air-pick /);
   });
-  it("a form card's 32px Duplicate and Delete take 44px hit areas that stop where the other's begins", () => {
+  it("a form card's 32px Duplicate and Delete take 44px-tall hit areas that meet in their 6px gap, never past the card", () => {
     const src = panels();
-    expect(src.match(/relative z-10 grid size-8 [^"]*after:absolute after:-inset-1\.5 after:content-\[''\]/g)).toHaveLength(2);
-    expect(src).toMatch(/<div className="flex shrink-0 items-center gap-3">\s*<StatusChip status=\{status\} \/>/); // 6px + 6px
+    expect(src.match(/relative z-10 grid size-8 [^"]*after:absolute after:-inset-x-\[3px\] after:-inset-y-1\.5 after:content-\[''\]/g)).toHaveLength(2);
+    expect(src).toMatch(/<div className="flex shrink-0 items-center gap-1\.5">\s*<StatusChip status=\{status\} \/>/); // 3px + 3px
   });
   it("the form editor's Back to forms and its public links are 44px tall; Answers go to takes .twc-hit", () => {
     const src = panels();
