@@ -19,7 +19,7 @@ Hosts: the app `new.thewomenscollective.club`, the apex `thewomenscollective.clu
 | `/calendar.ics` is `private, max-age=300` (only the browser that entered the PIN keeps it) | `src/features/calendar-feed/calendar-feed.server.ts` | Runtime: `public, max-age=300`. |
 | Event covers are `private, max-age=3600` | `src/server/covers.ts` | Runtime: `public, max-age=60` for a listed event. |
 | A production start refuses while demo members exist and `SITE_PIN` is unset | `checkDemoBeforeLaunch`, `src/server/demo-seed.ts` | Step 2 removes them, so the restart in step 4 starts. |
-| `X-Robots-Tag: noindex, nofollow` and doubled security headers on the app host; `X-Robots-Tag` on the apex | Caddy (`deploy/caddy/new.thewomenscollective.club.caddy`) | Step 3, by hand. |
+| `X-Robots-Tag: noindex, nofollow` and doubled security headers on the app host; `X-Robots-Tag` on the apex | Caddy (`/opt/nbwc/Caddyfile`; the app block is tracked in `deploy/caddy/new.thewomenscollective.club.caddy`, the apex block is not) | Step 3: merge "launch day: drop the PIN-era Caddy headers" (TeddyJubu/TWC-Natasa#145), install its block, delete the apex line by hand. |
 | The 404 and error pages' links load from the server | `src/app/layout/StatusPages.tsx` | Kept: a full load there is harmless. |
 
 Not tied to the PIN, so unchanged at launch: `robots.txt`, `llms.txt` and `llms-full.txt` (`src/server/site-text/`,
@@ -28,8 +28,9 @@ already the public texts), `sitemap.xml`, custom forms' `noindex` (`/f/<slug>`, 
 
 ## Before step 1 (all must be true)
 
-- [ ] **This pull request is merged and deployed** while the PIN is still on (with `SITE_PIN` set nothing changes):
-      `readlink /opt/twc-natasa-releases/current` is its merge commit, and `curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/healthz` gives `200`.
+- [ ] **The launch-prep pull request (TeddyJubu/TWC-Natasa#144, which brought this file) is merged and deployed** while the
+      PIN is still on, ahead of launch for soak time once the owner agrees (with `SITE_PIN` set it changes nothing on the
+      server): `readlink /opt/twc-natasa-releases/current` is its merge commit or later, and `curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/healthz` gives `200`.
 - [ ] **Legal pages live**: `/privacy`, `/terms`, `/code-of-conduct` written, reviewed, re-linked (`docs/LEGAL-PAGES-REQUIRED.md`).
       Check, with the PIN cookie: each gives `200` and the footer links all three.
 - [ ] **Edge injection closed** (README "Hosting and deploy", GAP-1): Cloudflare password, 2FA and API tokens rotated,
@@ -38,8 +39,8 @@ already the public texts), `sitemap.xml`, custom forms' `noindex` (`/f/<slug>`, 
 - [ ] **Backups and alerts** (README "Backup", "Alerts"): last night's `journalctl -u twc-natasa-backup --since yesterday` ends with `off-site copy: … is up to date`;
       `twc-natasa-alert "Test alert" "Testing the TWC alert email."` reaches the admins.
 - [ ] **Restore drill passed on** `____-__-__` (within the last 7 days): `twc-natasa-restore-drill` printed `PASS restore drill`.
-- [ ] **Uptime monitor** on `https://new.thewomenscollective.club/healthz` shows Up and emails the owner; a second one
-      on `https://new.thewomenscollective.club/status/mail` (200 `ok`, 503 `stuck`).
+- [x] **Uptime monitors** (Better Stack): 5355504 on `https://new.thewomenscollective.club/healthz`, and 5366539 on
+      `https://new.thewomenscollective.club/status/mail` (keyword `ok`; it answers 503 `stuck` when mail is stuck).
 - [ ] **Caddy matches the repository**: `systemctl start twc-natasa-drift.service` reports no `differs` line for the TWC blocks.
 - [ ] **The smoke check passes behind the PIN**: `SMOKE_PIN=<the PIN> bun scripts/smoke-cutover.ts`.
 - [ ] **Owner decided** whether the apex `/` keeps the coming-soon page (if it does, its links go straight to the `new.*` paths).
@@ -79,22 +80,45 @@ catalogue numbers if no real member was numbered after them (README "Demo data";
 
 ## 3. Caddy: the app host's headers, and the apex's noindex
 
-In `/opt/nbwc/Caddyfile`:
-- replace the `new.thewomenscollective.club { … }` block with `/opt/twc-natasa-releases/current/deploy/caddy/new.thewomenscollective.club.caddy`
-  (this pull request drops its `header { … }` block: `X-Robots-Tag "noindex, nofollow"` goes, and the app's own tested
-  `X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` are no longer doubled);
-- in the `thewomenscollective.club` block, delete the `X-Robots-Tag` line, so the coming-soon page and the redirects stop carrying `noindex`.
+Do this right before step 4: until the PIN comes off, the PIN page already says `noindex` itself. The app block's change
+is its own pull request, "launch day: drop the PIN-era Caddy headers" (TeddyJubu/TWC-Natasa#145), merged only now: the
+nightly drift check compares the server's block with main, so merged earlier it would report the block as differing
+every night. It drops the block's `header { … }`: `X-Robots-Tag "noindex, nofollow"` goes, and the app's own tested
+`X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` are no longer doubled. The apex block is not in the
+repository and the drift check does not read it, so its line is deleted by hand.
+
+**3a. Merge the pull request and wait for the deploy.** Merge TeddyJubu/TWC-Natasa#145, then wait for
+`twc-natasa-deploy.timer` to deploy it (or start `twc-natasa-deploy.service`).
+*Check:* `grep -c X-Robots-Tag /opt/twc-natasa/deploy/caddy/new.thewomenscollective.club.caddy` prints `0`, and
+`curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/healthz` gives `200`.
+*Undo:* revert the pull request on GitHub; the next deploy brings the `header { … }` block back into the checkout.
+
+**3b. Install the block, with an undo copy.**
 
 ```sh
-diff /opt/nbwc/Caddyfile.before-launch-$TS /opt/nbwc/Caddyfile    # only those lines
-caddy validate --config /opt/nbwc/Caddyfile
+cp -p /opt/nbwc/Caddyfile /opt/nbwc/Caddyfile.before-launch-caddy-$TS
 ```
 
-Then reload Caddy as for any block change (README "Hosting and deploy"). Do this right before step 4: until the PIN
-comes off, the PIN page already says `noindex` itself.
+In `/opt/nbwc/Caddyfile`, replace the `new.thewomenscollective.club { … }` block with
+`/opt/twc-natasa/deploy/caddy/new.thewomenscollective.club.caddy` (only that block; the file is shared with other
+projects), and in the `thewomenscollective.club` block delete the `X-Robots-Tag` line, so the coming-soon page and the
+redirects stop carrying `noindex`.
+*Check:* `diff /opt/nbwc/Caddyfile.before-launch-caddy-$TS /opt/nbwc/Caddyfile` shows only the app block's `header { … }`
+lines and its comment, and the apex's `X-Robots-Tag` line.
+*Undo:* `cp -p /opt/nbwc/Caddyfile.before-launch-caddy-$TS /opt/nbwc/Caddyfile`.
 
-**Check:** `curl -sI https://new.thewomenscollective.club/healthz | grep -ci x-robots-tag` and `curl -sI https://thewomenscollective.club/ | grep -ci x-robots-tag` both print `0`; `systemctl start twc-natasa-drift.service` reports no `differs` line for the block.
-**Undo:** `cp -p /opt/nbwc/Caddyfile.before-launch-$TS /opt/nbwc/Caddyfile`, validate, reload.
+**3c. Validate.** `caddy validate --config /opt/nbwc/Caddyfile`.
+*Check:* it ends `Valid configuration`. *Undo:* if not, 3b's undo; Caddy is still running the old file.
+
+**3d. Reload Caddy** as for any block change (README "Hosting and deploy").
+*Check:* `curl -sI https://new.thewomenscollective.club/healthz | grep -ci x-robots-tag` and
+`curl -sI https://thewomenscollective.club/ | grep -ci x-robots-tag` both print `0`, and
+`curl -sI https://new.thewomenscollective.club/healthz | grep -ci '^permissions-policy'` prints `1`.
+*Undo:* 3b's undo, validate, reload.
+
+**3e. Run the drift check.** `systemctl start twc-natasa-drift.service`, then `journalctl -u twc-natasa-drift -n 20`.
+*Check:* no `differs` line (for the app block or anything else). *Undo:* nothing to undo; a `differs` line for the app
+block means 3b pasted something else, so paste it again and repeat 3c to 3e.
 
 ## 4. Lift the PIN
 
