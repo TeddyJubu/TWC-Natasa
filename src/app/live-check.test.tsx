@@ -11,7 +11,7 @@ import { EventAccessFacts } from "@/features/cal/events-ui";
 import { constellationOfZip } from "@/features/directory/zip-constellation";
 import { conName } from "@/features/directory/constellations";
 import { FIND } from "@/app/canvas/find-areas";
-import { ACCESS_CHECKS, archPrices, LEXICON_FIELDS, readConfig, redact, results, Runner, secretsOf, ZIP } from "../../scripts/live-check";
+import { ACCESS_CHECKS, archPrices, LEXICON_FIELDS, readConfig, redact, results, Runner, secretsOf, ZIP } from "../../scripts/live-check-core";
 
 // scripts/live-check.ts (SYE-74) walks the live site after a deploy. Its browser steps run only there; these hold its
 // pure parts, and the facts it expects, to the app's own code, so a change to a price or a label fails here first.
