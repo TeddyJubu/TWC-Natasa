@@ -121,7 +121,7 @@ describe("_admin guard", () => {
 });
 
 const FETCH = Symbol("fetch");
-type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "review-history" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts" | "decision-mails";
+type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "review-history" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts" | "decision-mails" | "standings" | "registered-2026";
 /** The sidebar's counts (adminCountsFn, audit A-44) as the server would give them for these lists: the server's own
  *  rule is tested in admin.server.test.ts; a list left to fetch counts nothing here. */
 const countsOf = (d: Record<string, unknown>) => {
@@ -139,7 +139,7 @@ const formsState = [
 ];
 /** Seeds every admin read (empty lists, plus `members`) unless overridden; FETCH leaves that read to the queued fake results. */
 function renderAdmin(over: Partial<Record<AdminKey, unknown>> = {}, extra: [unknown[], unknown][] = [], Component: React.ComponentType = AllPanels) {
-  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, counts: undefined, ...over };
+  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, standings: {}, "registered-2026": [], counts: undefined, ...over };
   if (data.counts === undefined) data.counts = countsOf(data);
   // "review-history" is the members' review history, read under ["admin", "reviews", "history"].
   const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [k === "review-history" ? ["admin", "reviews", "history"] : ["admin", k], v] as [unknown[], unknown]);
@@ -613,6 +613,37 @@ describe("/admin", () => {
       fireEvent.click(save);
       await settle();
       expect(fake.calls[0]).toEqual(["setMemberNeighborhoodFn", { id: "u1", neighborhood: "Sunnyside" }]);
+    });
+
+    it("a member's Details show her billing standing as stored, and each change is one call the server checks (B7, SYE-63)", async () => {
+      const standing = (over: Record<string, unknown> = {}) => ({
+        tierSource: "admin", cohort: null, nonprofitVerifiedAt: null, registeredBy2026: { account: "2026-06-01T12:00:00.000Z", application: null }, ...over,
+      });
+      renderAdmin({ standings: { u1: standing() }, "registered-2026": [{ id: "u1", name: "Rosa Diaz", cohort: null, account: "2026-06-01T12:00:00.000Z", application: null }] });
+      const details = within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!;
+      const box = within(details).getByRole("region", { name: "Billing standing for Rosa Diaz" });
+      expect(box.textContent).toContain("Tier set by: an admin");
+      expect(box.textContent).toContain("Nonprofit status: not verified");
+      expect(box.textContent).toContain("Account made");
+      const run = async (step: (box: HTMLElement) => void, call: unknown[]) => {
+        cleanup();
+        fake.reset();
+        renderAdmin({ standings: { u1: standing() }, "registered-2026": [{ id: "u1", name: "Rosa Diaz", cohort: null, account: "2026-06-01T12:00:00.000Z", application: null }] });
+        step(within(card("All members")).getByRole("region", { name: "Billing standing for Rosa Diaz" }));
+        await settle();
+        expect(fake.calls[0]).toEqual(call);
+      };
+      await run((b) => fireEvent.click(within(b).getByRole("button", { name: "Hand tier back to payment" })), ["setTierSourceFn", { id: "u1", source: "payment" }]);
+      await run((b) => fireEvent.click(within(b).getByRole("button", { name: "Mark nonprofit verified" })), ["setNonprofitVerifiedFn", { id: "u1", verified: true }]);
+      await run((b) => {
+        chooseValue(within(b).getByLabelText("Founding cohort for Rosa Diaz"), "nb50");
+        fireEvent.click(within(b).getByRole("button", { name: "Save cohort" }));
+      }, ["setFoundingCohortFn", { id: "u1", cohort: "nb50" }]);
+      await run(() => {
+        const list = card("Registered by 31 December 2026");
+        expect(within(list).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.textContent).toContain("Account made");
+        fireEvent.click(within(list).getByRole("button", { name: /Add to registered by 2026/ }));
+      }, ["setFoundingCohortFn", { id: "u1", cohort: "registered_2026" }]);
     });
 
     it("a member's neighborhood picker follows a refetch, so Save can't put an old copy back", async () => {

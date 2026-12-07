@@ -10,7 +10,7 @@ import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
   addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, removeMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
   editLoggedActionFn, removeApplicationFn, removeLoggedActionFn, removeMemberFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
-  setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn,
+  setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn, setFoundingCohortFn, setNonprofitVerifiedFn, setTierSourceFn,
 } from "./fns";
 import type { LoggedActionKind } from "./format";
 import { removeImportedMemberFn } from "./fns";
@@ -265,3 +265,17 @@ export const useAddLoggedAction = () => useMutation(addLoggedActionMutation(useQ
 export const useEditLoggedAction = () => useMutation(editLoggedActionMutation(useQueryClient()));
 export const useRemoveLoggedAction = () => useMutation(removeLoggedActionMutation(useQueryClient()));
 export const useRestoreLoggedAction = () => useMutation(restoreLoggedActionMutation(useQueryClient()));
+
+/** One change to a member's billing standing (B7, SYE-63); each is logged, so the activity log refreshes too. */
+export type StandingChange =
+  | { id: string; verified: boolean }
+  | { id: string; cohort: string | null }
+  | { id: string; source: "admin" | "payment" };
+export const standingMutation = (qc: QueryClient) => ({
+  mutationFn: (change: StandingChange) =>
+    "verified" in change ? setNonprofitVerifiedFn({ data: change })
+    : "cohort" in change ? setFoundingCohortFn({ data: change })
+    : setTierSourceFn({ data: change }),
+  onSuccess: () => invalidate(qc, [["admin", "standings"], ["admin", "registered-2026"], ["admin", "actions"]]),
+});
+export const useSetStanding = () => useMutation(standingMutation(useQueryClient()));
