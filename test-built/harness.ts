@@ -22,6 +22,8 @@ export type BuiltServer = {
   pin: string | undefined;
   /** Everything the process has printed so far. */
   log: () => string;
+  /** The server process's id (the load check samples its memory). */
+  pid: number;
   stop: () => Promise<void>;
 };
 
@@ -43,7 +45,14 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * CI reaches the server, and the secret and PIN are random per run (names as data, so the secret scan of tracked
  * files, src/app/secrets.test.ts, never reads an assignment here).
  */
-export async function startBuiltServer({ withPin = false, cal }: { withPin?: boolean; cal?: string } = {}): Promise<BuiltServer> {
+export async function startBuiltServer({ withPin = false, cal, env: more = {}, wrap = [] }: {
+  withPin?: boolean;
+  cal?: string;
+  /** More settings for the server's environment (the load check's Cal web address). */
+  env?: Record<string, string>;
+  /** A command the server is started under, which must exec it (the load check's `taskset -c 0-3`). */
+  wrap?: string[];
+} = {}): Promise<BuiltServer> {
   // The server is started with the runtime this suite runs on. Production runs it on Node, so a run under Bun
   // (`bun --bun`) would test something else.
   if (process.versions.bun) throw new Error("Run this suite on Node (`bun run test:built`, not `bun --bun`): production runs server.mjs on Node.");
@@ -68,8 +77,9 @@ export async function startBuiltServer({ withPin = false, cal }: { withPin?: boo
     // srvx waits this many seconds for open connections when it is stopped (default 5).
     ["SERVER_SHUTDOWN_TIMEOUT", "1"],
   ];
-  const env = Object.fromEntries(settings.filter((entry): entry is [string, string] => entry[1] !== undefined));
-  const child = spawn(process.execPath, ["server.mjs"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+  const env = { ...Object.fromEntries(settings.filter((entry): entry is [string, string] => entry[1] !== undefined)), ...more };
+  const [command, ...args] = [...wrap, process.execPath, "server.mjs"];
+  const child = spawn(command!, args, { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   child.stdout.on("data", (chunk) => (log += chunk));
   child.stderr.on("data", (chunk) => (log += chunk));
@@ -100,5 +110,5 @@ export async function startBuiltServer({ withPin = false, cal }: { withPin?: boo
     }
     await sleep(100);
   }
-  return { origin, dataDir, pin, log: () => log, stop };
+  return { origin, dataDir, pin, log: () => log, pid: child.pid!, stop };
 }
