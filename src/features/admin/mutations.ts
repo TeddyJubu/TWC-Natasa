@@ -13,6 +13,7 @@ import {
   setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn,
 } from "./fns";
 import type { LoggedActionKind } from "./format";
+import { removeImportedMemberFn } from "./fns";
 import { adminCountsQuery } from "./queries";
 
 /** `sendDeclineEmail` is the admin's explicit choice in the decline dialog; nothing else sends it. */
@@ -148,6 +149,12 @@ export const setMemberNeighborhoodMutation = (qc: QueryClient) => ({
   onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "actions"], ["directory"], ["public-profiles"], ["intros"], ["profile"]]),
 });
 
+// Removing an imported record takes it, and the Spotlight answers imported under it, off the admin lists.
+export const removeImportedMemberMutation = (qc: QueryClient) => ({
+  mutationFn: (id: string) => removeImportedMemberFn({ data: { id, confirm: true } }),
+  onSuccess: () => invalidate(qc, [["admin", "imported-members"], ["admin", "spotlights"]]),
+});
+
 export const setBookingStatusMutation = (qc: QueryClient) => ({
   mutationFn: setBookingStatus,
   onSuccess: () => invalidate(qc, [["admin", "bookings"]]),
@@ -208,6 +215,7 @@ export const useResendWelcome = () => {
 export const useRemoveMember = () => useMutation(removeMemberMutation(useQueryClient()));
 export const useSetMemberNeighborhood = () => useMutation(setMemberNeighborhoodMutation(useQueryClient()));
 export const useSetBookingStatus = () => useMutation(setBookingStatusMutation(useQueryClient()));
+export const useRemoveImportedMember = () => useMutation(removeImportedMemberMutation(useQueryClient()));
 export const useCreateNeighborhood = () => useMutation(createNeighborhoodMutation(useQueryClient()));
 export const useUpdateNeighborhood = () => useMutation(updateNeighborhoodMutation(useQueryClient()));
 export const useArchiveMessage = () => useMutation(archiveMessageMutation(useQueryClient()));

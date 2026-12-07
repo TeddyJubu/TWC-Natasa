@@ -24,6 +24,7 @@ import {
   useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
+import { useRemoveImportedMember } from "./mutations";
 import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
 import { useWaiting } from "./waiting";
@@ -786,8 +787,28 @@ function ImportedRow({ member }: { member: ImportedMember }) {
       <td className={cell}>No</td>
       <td className={cn(cell, "twc-index whitespace-nowrap")}>—</td>
       <td className={cn(cell, "break-all")}>{member.email}</td>
-      <td className={cn(cell, meta)}>Approved automatically when they sign up with this email.</td>
+      <td className={cell}>
+        <p className={meta}>Approved automatically when they sign up with this email.</p>
+        <RemoveImported id={member.id} name={member.full_name || "Unnamed member"} />
+      </td>
     </tr>
+  );
+}
+
+/** Removing an imported record nobody has claimed (audit A-28): confirmed, then it and its imported Spotlight answers go. */
+function RemoveImported({ id, name }: { id: string; name: string }) {
+  const remove = useRemoveImportedMember();
+  return (
+    <div className="mt-2 flex flex-col gap-2">
+      <div>
+        <button type="button" className={dangerButton} disabled={remove.isPending} aria-label={`Remove ${name}’s imported record`}
+          onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and the Spotlight answers and old-site applications imported with it are deleted, with any notes and logged actions on those applications, so signing up with this email is no longer decided by the import.`, "Remove record", true)
+            .then((yes) => { if (yes) remove.mutate(id); })}>
+          Remove
+        </button>
+      </div>
+      <MutationError mutation={remove} />
+    </div>
   );
 }
 
