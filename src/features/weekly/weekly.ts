@@ -31,6 +31,9 @@ export type AdminWeeks = { current: string; weeks: AdminWeek[] };
 /** One past or present answer on her profile (newest first), only those whose tab the reader may see. */
 export type ProfileWeeklyAnswer = { week: string; question: string; answer: string; tab: WeeklyTab };
 
+/** Her Monday email: `offered` only while the server sends it and she is an approved member; `on` unless she switched it off. */
+export type WeeklyEmailSetting = { offered: boolean; on: boolean };
+
 export type SetWeeklyInput = { week: string; question: string; tab: WeeklyTab; choices: string[] };
 
 const DAY = 24 * 60 * 60 * 1000;

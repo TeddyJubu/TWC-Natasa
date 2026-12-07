@@ -11,6 +11,7 @@ import { lockedWording } from "@/features/membership/plans";
 import { bad, isObject, oneOf } from "@/server/validate";
 import { mediaUrl } from "@/server/media";
 import { logAudit } from "@/server/audit-log";
+import { retireHerWeeklyEmail, retireWeeklyEmail } from "./weekly-email.server";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { conOf } from "@/features/directory/people";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
@@ -120,12 +121,14 @@ export function answerWeekly(c: Ctx, input: unknown): WeeklyQuestion | null {
   const choices = choicesOf(q.choices);
   if (answer && choices.length && !choices.includes(answer)) throw bad("answer");
   if (!answer) c.db.prepare("delete from weekly_answers where week = ? and user_id = ?").run(q.week, me.id);
-  else {
+  else tx(c.db, () => {
     c.db.prepare(
       `insert into weekly_answers (week, user_id, answer) values (?, ?, ?)
        on conflict (week, user_id) do update set answer = excluded.answer, answered_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
     ).run(q.week, me.id, answer);
-  }
+    // She has answered: this week's Monday email, if it is still waiting, no longer holds.
+    retireHerWeeklyEmail(c.db, me.id, q.week);
+  });
   return weeklyQuestion(c);
 }
 
@@ -206,6 +209,8 @@ export function setWeeklyQuestion({ db, actor }: Ctx, input: unknown): AdminWeek
        on conflict (week) do update set question = excluded.question, tab = excluded.tab, choices = excluded.choices,
          set_by = excluded.set_by, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
     ).run(week, question, tab, JSON.stringify(choices), me.id);
+    // A Monday email still waiting carries the old wording: it goes, and the next sweep sends the new one.
+    if (existing) retireWeeklyEmail(db, { week });
     logAudit(db, { actor: me.id, kind: "weekly.question.set", subject: { type: "weekly_question", id: week }, detail: { tab, choices: choices.length, changed: !!existing } });
   });
   return adminWeeks({ db, actor });
@@ -227,6 +232,7 @@ export function removeWeeklyQuestion({ db, actor }: Ctx, input: unknown): AdminW
       throw new AccessError(`Members have answered since: ${answers} answers would go. Check and remove it again.`, 409, "ANSWERED");
     }
     db.prepare("delete from weekly_questions where week = ?").run(week);
+    retireWeeklyEmail(db, { week });
     logAudit(db, { actor: me.id, kind: "weekly.question.removed", subject: { type: "weekly_question", id: week }, detail: { answers } });
   });
   return adminWeeks({ db, actor });
