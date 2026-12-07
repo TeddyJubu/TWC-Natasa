@@ -21,6 +21,9 @@ const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { timeZone:
 const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 const topicOf = (subscription: number, periodEnd: number) => `renewal:${subscription}:${periodEnd}`;
 
+/** The statuses a reminder goes to: any other (paused, incomplete, ended) retires one not yet sent. */
+export const REMINDED = ["trialing", "active", "past_due"] as const;
+
 type Due = { id: number; plan: PlanKey; status: string; email: string; period_end: number };
 
 /** The reminder's words: the date, the amount, how to cancel and the refund rule; never a card's details. */
@@ -45,26 +48,29 @@ export function renewalEmail(plan: PlanKey, periodEnd: number, founding: boolean
 
 /**
  * Queues the renewal reminders now due: a live yearly subscription with no `cancel_at` whose period ends within
- * RENEWAL_NOTICE_DAYS, or a founding trial ending at FOUNDING_TRIAL_END within it. One per subscription and period end,
+ * RENEWAL_NOTICE_DAYS (and the day after, so a daily sweep never gives less), or a founding trial ending at
+ * FOUNDING_TRIAL_END within it. One per subscription and period end,
  * however often it runs. Off, nothing. Returns how many it queued.
  */
 export function sendRenewalReminders(db: DB, now = Date.now(), env: Env = process.env): number {
   if (!paymentsEnabled(env)) return 0;
-  const due = db.prepare(`select s.id, s.plan, s.status, u.email,
-      case when s.status = 'trialing' then s.trial_end else s.current_period_end end as period_end
+  const end = "(case when s.status = 'trialing' then s.trial_end else s.current_period_end end)";
+  const eligible = `s.status in (${REMINDED.map((x) => `'${x}'`).join(", ")}) and s.cancel_at is null`;
+  // Through the end of a whole extra day: a sweep that runs once a day at any hour still gives at least the full notice.
+  const due = db.prepare(`select s.id, s.plan, s.status, u.email, ${end} as period_end
     from subscriptions s join "user" u on u.id = s.user_id
-    where s.status in ('trialing', 'active', 'past_due') and s.cancel_at is null
-      and (case when s.status = 'trialing' then s.trial_end else s.current_period_end end) > ?
-      and (case when s.status = 'trialing' then s.trial_end else s.current_period_end end) <= ?`)
-    .all(now, now + RENEWAL_NOTICE_DAYS * DAY_MS) as Due[];
+    where ${eligible} and ${end} > ? and ${end} <= ?`)
+    .all(now, now + (RENEWAL_NOTICE_DAYS + 1) * DAY_MS) as Due[];
   let sent = 0;
   for (const s of due) {
     if (!isPlanKey(s.plan)) continue;
     const founding = s.status === "trialing" && s.period_end === FOUNDING_TRIAL_END;
     if (s.status === "trialing" ? !founding : PLANS[s.plan].period !== "year") continue;
     tx(db, () => {
-      const added = db.prepare("insert into billing_reminders (subscription_id, period_end, sent_at) values (?, ?, ?) on conflict do nothing")
-        .run(s.id, s.period_end, now).changes > 0;
+      // Still due when written: a sync that cancelled it since the list was read leaves nothing to send.
+      const added = db.prepare(`insert into billing_reminders (subscription_id, period_end, sent_at)
+        select ?, ?, ? where exists (select 1 from subscriptions s where s.id = ? and s.user_id is not null and ${eligible} and ${end} = ?)
+        on conflict do nothing`).run(s.id, s.period_end, now, s.id, s.period_end).changes > 0;
       if (!added) return;
       enqueueEmail(db, { to: s.email, topic: topicOf(s.id, s.period_end), ...renewalEmail(s.plan, s.period_end, founding) }, now);
       sent++;
@@ -73,10 +79,21 @@ export function sendRenewalReminders(db: DB, now = Date.now(), env: Env = proces
   return sent;
 }
 
-/** A cancel (or an ended subscription) takes back any of its reminders not yet sent. */
+/**
+ * A cancel, a pause or an end takes back any of its reminders not yet sent, and forgets them, so a cancel undone
+ * before the renewal is reminded again by the next sweep; one already sent stays remembered.
+ */
 export function retireRenewal(db: DB, subscription: number): number {
-  const rows = db.prepare("select period_end from billing_reminders where subscription_id = ?").all(subscription) as { period_end: number }[];
-  return rows.reduce((n, r) => n + retireEmails(db, topicOf(subscription, r.period_end)), 0);
+  return tx(db, () => {
+    const rows = db.prepare("select period_end from billing_reminders where subscription_id = ?").all(subscription) as { period_end: number }[];
+    let retired = 0;
+    for (const r of rows) {
+      if (retireEmails(db, topicOf(subscription, r.period_end)) === 0) continue;
+      db.prepare("delete from billing_reminders where subscription_id = ? and period_end = ?").run(subscription, r.period_end);
+      retired++;
+    }
+    return retired;
+  });
 }
 
 /** Removes the webhook's idempotency records older than BILLING_EVENTS_DAYS. */

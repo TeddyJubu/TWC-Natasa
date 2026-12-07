@@ -75,6 +75,11 @@ describe("renewal reminders", () => {
     expect(all("select subscription_id, period_end, sent_at from billing_reminders")).toEqual([{ subscription_id: id, period_end: NOW + 14 * DAY, sent_at: NOW }]);
   });
 
+  it("sends a renewal later in the day 14 days out today, so a daily sweep never gives less than 14 days' notice", () => {
+    subscription("member_yearly", "active", { periodEnd: NOW + 14 * DAY + 20 * 3_600_000 });
+    expect(sendRenewalReminders(db, NOW, ON)).toBe(1);
+  });
+
   it("sends the next year's reminder for the next period end", () => {
     const id = subscription("business_yearly", "active", { periodEnd: NOW + 5 * DAY });
     sendRenewalReminders(db, NOW, ON);
@@ -106,7 +111,7 @@ describe("renewal reminders", () => {
     subscription("nonprofit_yearly", "unpaid", { periodEnd: NOW + 3 * DAY });
     subscription("member_yearly", "incomplete", { periodEnd: NOW + 3 * DAY });
     subscription("member_yearly", "active", { periodEnd: NOW + 3 * DAY, user: null });
-    subscription("member_yearly", "active", { periodEnd: NOW + 15 * DAY });
+    subscription("member_yearly", "active", { periodEnd: NOW + 15 * DAY + 1 });
     subscription("member_yearly", "active", { periodEnd: NOW - DAY });
     expect(sendRenewalReminders(db, NOW, ON)).toBe(0);
     expect(all("select * from outbox")).toEqual([]);
@@ -125,12 +130,26 @@ describe("renewal reminders", () => {
     applySubscription(db, stripe({ cancel_at: (NOW + 10 * DAY) / 1000 }), NOW);
     expect(mail()).toEqual([]);
     expect(sendRenewalReminders(db, NOW, ON)).toBe(0);
-    run("delete from billing_reminders");
+    // "Keep my membership": the cancel undone, the next sweep reminds her again.
+    applySubscription(db, stripe({}), NOW);
+    expect(sendRenewalReminders(db, NOW + DAY, ON)).toBe(1);
+    applySubscription(db, stripe({ status: "paused" }), NOW);
+    expect(mail()).toEqual([]);
     applySubscription(db, stripe({}), NOW);
     sendRenewalReminders(db, NOW, ON);
     applySubscription(db, stripe({ status: "canceled", canceled_at: NOW / 1000 }), NOW);
     expect(mail()).toEqual([]);
     expect(retireRenewal(db, id)).toBe(0);
+  });
+
+  it("remembers a reminder already sent when she cancels, so undoing it sends no second one", async () => {
+    const id = subscription("member_yearly", "active", { periodEnd: NOW + 10 * DAY });
+    sendRenewalReminders(db, NOW, ON);
+    await runOutbox(db, { send: async () => ({ sent: true as const }), now: () => NOW, production: false });
+    run("update subscriptions set cancel_at = ? where id = ?", NOW + 10 * DAY, id);
+    expect(retireRenewal(db, id)).toBe(0);
+    run("update subscriptions set cancel_at = null where id = ?", id);
+    expect(sendRenewalReminders(db, NOW + DAY, ON)).toBe(0);
   });
 
   it("goes through the outbox's caps, and leaves with her account", async () => {
@@ -159,6 +178,9 @@ describe("billing_events retention", () => {
     expect(purgeBillingEvents(db, NOW)).toBe(1);
     stored("evt_old2", NOW - 200 * DAY);
     billingSweep(db, NOW, {});
+    expect(all("select stripe_event_id from billing_events order by stripe_event_id")).toEqual([{ stripe_event_id: "evt_edge" }, { stripe_event_id: "evt_new" }]);
+    stored("evt_old3", NOW - 100 * DAY);
+    billingSweep(db, NOW, ON);
     expect(all("select stripe_event_id from billing_events order by stripe_event_id")).toEqual([{ stripe_event_id: "evt_edge" }, { stripe_event_id: "evt_new" }]);
   });
 });
@@ -196,6 +218,12 @@ describe("the payment-failed email", () => {
     await post("invoice.payment_failed", { id: "in_p1" });
     expect(payments()).toHaveLength(1);
     await post("invoice.paid", { id: "in_p1" });
+    expect(payments()).toEqual([]);
+  });
+
+  it("sends none for an invoice already paid when its failure arrives late", async () => {
+    await post("invoice.paid", { id: "in_late" });
+    await post("invoice.payment_failed", { id: "in_late" }, NOW - DAY);
     expect(payments()).toEqual([]);
   });
 });

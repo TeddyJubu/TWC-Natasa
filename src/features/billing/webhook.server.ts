@@ -71,9 +71,10 @@ function paymentNeeded(db: DB, event: string, type: string, subscription: string
   const topic = `payment:${invoice.id.slice(0, 100)}`;
   if (db.prepare("select 1 from outbox where topic = ?").get(topic)) return;
   // Smart Retries fail the same invoice again over the following weeks: one email for it, as long as its events are
-  // kept (90 days), not only while the first email is in the outbox (30 days).
+  // kept (90 days), not only while the first email is in the outbox (30 days); none once it is paid, whatever order
+  // the events arrive in.
   if (db.prepare(`select 1 from billing_events where object_id = ? and stripe_event_id <> ?
-    and type in ('invoice.payment_failed', 'invoice.payment_action_required')`).get(invoice.id.slice(0, 255), event)) return;
+    and type in ('invoice.paid', 'invoice.payment_failed', 'invoice.payment_action_required')`).get(invoice.id.slice(0, 255), event)) return;
   const stripePage = typeof invoice.hosted_invoice_url === "string" && HOSTED_INVOICE.test(invoice.hosted_invoice_url) ? invoice.hosted_invoice_url : null;
   const first = her.status === "incomplete" || her.status === "starting";
   const confirm = type === "invoice.payment_action_required";
