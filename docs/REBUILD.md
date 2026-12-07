@@ -128,14 +128,12 @@ images come from one of three places, the first that works:
 
 1. **The workflow's artifacts**, when its last run (fork `TeddyJubu/cal-scheduling`, workflow "TWC VPS images", branch
    `deploy/twc-vps`) is less than 3 days old: download `cal-web` and `cal-api` (`gh run download <run> -n cal-web -n cal-api`
-   on any machine with GitHub access, then copy them to the server), and on the server
+   on any machine with GitHub access; it puts each in a folder of its own, `cal-web/` and `cal-api/`), copy
+   `cal-web/cal-web.tar.zst` and `cal-api/cal-api.tar.zst` to the server, and there
    `zstd -dc cal-web.tar.zst | docker load` and the same for `cal-api`. The tag is the run's commit.
 2. **The old server, while it still answers**, server to server (17 GB; never through a laptop). On the new server make a
    key used only for this (`ssh-keygen -t ed25519 -N '' -f /root/cal-copy`); on the old server keep a copy of
-   `/root/.ssh/authorized_keys`, then add the key on a line of its own (`printf '
-%s
-' …`: the file may not end in a
-   newline) as `from="<new server's address>",restrict,command="nice -n19 ionice -c3 docker save cal-web:<tag> cal-api:<tag> | zstd -T1 -3" <key>`.
+   `/root/.ssh/authorized_keys`, then add the key on a line of its own (`printf '\n%s\n' …`: the file may not end in a newline) as `from="<new server's address>",restrict,command="nice -n19 ionice -c3 docker save cal-web:<tag> cal-api:<tag> | zstd -T1 -3" <key>`.
    Then on the new server, detached so a dropped session doesn't stop it:
    `setsid nohup sh -c 'ssh -i /root/cal-copy root@<old server> | zstd -d | docker load > /root/cal-copy.log 2>&1' &`
    (about 12 minutes; the old server's load rises from the disk reads, its pages stay fast). Afterwards put the copy of
@@ -240,8 +238,9 @@ able to reach anyone: in `app.env` blank `CF_EMAIL_ACCOUNT_ID`, `CF_EMAIL_API_TO
 `/opt/cal/.env` point `EMAIL_SERVER_HOST` at `127.0.0.1` and blank `EMAIL_SERVER_USER`, `EMAIL_SERVER_PASSWORD` and the
 Stripe keys. Then drop what leaves the box: `iptables` and `ip6tables` `OUTPUT` rules that let `www-data` and `twc-eve`
 reach only loopback and private addresses (`-m owner --uid-owner`), and a `DOCKER-USER` rule dropping containers' traffic
-to anything outside `172.16.0.0/12`. Leave `twc-build` out of them (the gate installs packages). Skip step 12, never
-enable `twc-natasa-backup.timer` (it writes into the real bucket) or the deploy timer, open no port to the world, and
+to anything outside `172.16.0.0/12`. Leave `twc-build` out of them (the gate installs packages). Once the restore has read the backup, delete
+`offsite.env` (its R2 token can write into the real bucket). Skip step 12, never
+enable `twc-natasa-backup.timer` or the deploy timer, open no port to the world, and
 delete the server when done.
 
 ## Afterwards
