@@ -494,6 +494,7 @@ describe("paid at the door (SYE-69)", () => {
     renderWithQueries(<EventEditorForm event={{ ...ticketed, access: { ...ticketed.access, atDoor: true } }} />);
     const [door, online] = [screen.getByRole("switch", { name: /Paid at the door/ }), screen.getByRole("switch", { name: /Sell tickets online/ })];
     expect(online.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(/Leave it blank and no guest price is shown; sold online, no guest ticket is offered\./)).toBeTruthy();
     fireEvent.click(online);
     expect([door.getAttribute("aria-checked"), online.getAttribute("aria-checked")]).toEqual(["false", "true"]);
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
