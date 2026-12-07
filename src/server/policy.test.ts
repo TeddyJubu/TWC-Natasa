@@ -778,7 +778,7 @@ describe("logged actions and newsletter subscribers", () => {
   });
 });
 
-// The Lexicon (0043): cards and profiles only for approved members and admins, listed members only; her own answers
+// The Lexicon (0042): cards and profiles only for approved members and admins, listed members only; her own answers
 // hers alone; tier, founding and ambassador admin-only (ruling 6) and logged in audit_log.
 describe("lexicon", () => {
   const [M, P] = [id("1e1"), id("1e2")];

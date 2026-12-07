@@ -925,7 +925,7 @@ function MemberDetails({ member, name, app, actions, reviews }: {
   );
 }
 
-/** Her tier and the Founding and Ambassador flags (0043, ruling 6): admins only, each change logged. */
+/** Her tier and the Founding and Ambassador flags (0042, ruling 6): admins only, each change logged. */
 function MemberTier({ member, name }: { member: AdminMember; name: string }) {
   const save = useSetMemberTier();
   const id = React.useId();
