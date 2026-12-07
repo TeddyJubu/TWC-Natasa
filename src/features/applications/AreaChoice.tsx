@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { AREAS, type Area } from "./schema";
 import type { PlanId } from "@/features/membership/plans";
+import { FindConstellation } from "@/app/canvas/FindConstellation";
 
 /** Each area's colour field: its constellation band colour from the canvas. */
 const FIELD: Record<string, string> = {
@@ -28,6 +29,7 @@ export function AreaChoice({ plan }: { plan?: PlanId } = {}) {
           </li>
         ))}
       </ul>
+      <FindConstellation H="h3" plan={plan} className="px-0" />
     </section>
   );
 }

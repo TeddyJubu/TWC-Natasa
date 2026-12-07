@@ -9,11 +9,13 @@ import { FIND } from "./find-areas";
 import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
 import { JOIN_CLASS } from "@/app/layout/twc";
 import { CONSTELLATIONS } from "./constellations";
+import type { PlanId } from "@/features/membership/plans";
 
 const INVALID = "Enter a five-digit zip code, like 11222.";
 
-/** `H`: the section's heading level, h2 on /constellations, h3 inside the home page's constellations section. */
-export function FindConstellation({ H = "h2" }: { H?: "h2" | "h3" }) {
+/** `H`: the section's heading level, h2 on /constellations, h3 inside the home page's constellations section and on
+ * /join's area step, where `plan` is the plan she already chose, kept on the join link. */
+export function FindConstellation({ H = "h2", plan, className = "" }: { H?: "h2" | "h3"; plan?: PlanId; className?: string }) {
   const uid = useId();
   const [answer, setAnswer] = useState<ZipAnswer | null>(null);
   const invalid = answer?.kind === "invalid";
@@ -24,7 +26,7 @@ export function FindConstellation({ H = "h2" }: { H?: "h2" | "h3" }) {
   }
 
   return (
-    <section className="twc-find" aria-labelledby={`${uid}-title`}>
+    <section className={`twc-find ${className}`.trim()} aria-labelledby={`${uid}-title`}>
       <H id={`${uid}-title`} className="twc-h3">Find your <i>constellation</i></H>
       <form className="twc-find__form" role="search" aria-labelledby={`${uid}-title`} onSubmit={submit} noValidate>
         <div className="twc-field">
@@ -39,7 +41,7 @@ export function FindConstellation({ H = "h2" }: { H?: "h2" | "h3" }) {
       <div id={`${uid}-answer`} role="status" aria-live="polite" className="twc-find__answer">
         {answer && <Words answer={answer} />}
       </div>
-      {answer && <Next answer={answer} />}
+      {answer && <Next answer={answer} plan={plan} />}
     </section>
   );
 }
@@ -62,9 +64,9 @@ function Words({ answer }: { answer: ZipAnswer }) {
   );
 }
 
-function Next({ answer }: { answer: ZipAnswer }) {
+function Next({ answer, plan }: { answer: ZipAnswer; plan?: PlanId }) {
   if (answer.kind === "invalid") return null;
   if (answer.kind === "outside") return <NewsletterSignup className="twc-find__letter" />;
   const c = named(answer);
-  return <Link to="/join" search={{ area: FIND[answer.con].area }} className={`${JOIN_CLASS} self-start`}>Join {c.name}</Link>;
+  return <Link to="/join" search={{ area: FIND[answer.con].area, ...(plan && { plan }) }} className={`${JOIN_CLASS} self-start`}>Join {c.name}</Link>;
 }

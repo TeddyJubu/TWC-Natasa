@@ -586,6 +586,16 @@ describe("/join's plan step (Tiers spec §7 step 2)", () => {
     expect(screen.getByRole("link", { name: /^Queens/ }).getAttribute("href")).toMatch(/area=queens.*plan=business|plan=business.*area=queens/);
   });
 
+  it("the area step finds her constellation from a zip code, keeping a plan chosen first", () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({ plan: "member" } as never);
+    renderSignedOut();
+    fireEvent.change(screen.getByLabelText("Your zip code"), { target: { value: "11222" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    expect(screen.getByRole("status").textContent).toMatch(/11222 is in North Brooklyn/);
+    expect(screen.getByRole("link", { name: "Join North Brooklyn" }).getAttribute("href")).toMatch(/area=north-brooklyn.*plan=member|plan=member.*area=north-brooklyn/);
+    expectNoSkippedHeadings();
+  });
+
   it("Guest is no application: its own page with the newsletter sign-up, even while applications are paused", () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({ area: "queens", plan: "guest" } as never);
     vi.spyOn(Route, "useLoaderData").mockReturnValue({ kind: "application", open: false, closed: "Paused until spring." } as never);
