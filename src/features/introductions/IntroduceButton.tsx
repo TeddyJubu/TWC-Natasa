@@ -68,7 +68,7 @@ function IntroduceDialog({ member, onClose }: { member: { name: string; catalogu
                 id={ids.note} value={note} maxLength={NOTE_MAX} rows={3} aria-describedby={ids.count} className={fieldClass}
                 onChange={(e) => setNote(e.currentTarget.value)}
               />
-              <p id={ids.count} className="text-right text-xs text-app-muted tabular-nums">{note.length} of {NOTE_MAX} characters</p>
+              <p id={ids.count} className="text-right text-xs text-app-muted tabular-nums">{[...note].length} of {NOTE_MAX} characters</p>
             </div>
             {send.isError && <p role="alert" className="text-sm text-danger">{(send.error as Error).message || "We couldn’t send it. Please try again."}</p>}
             <div className="flex flex-wrap justify-end gap-2.5">
