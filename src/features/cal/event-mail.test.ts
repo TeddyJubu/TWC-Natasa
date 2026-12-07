@@ -241,6 +241,16 @@ describe("a stored mail that no longer holds is never sent (audit A-06, task E-1
     }
   });
 
+  it("a cancel and an admin's RSVP are each one row in the admins' log: the event's id, never who or what was said (SYE-71)", async () => {
+    await cancelAdminEvent(ctx(), { uid: "e1", note: "Rain, sorry" });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Ana Diaz", email: "ana@x.test", status: "NOT_GOING" } });
+    const rows = db.prepare("select kind, subject_type, subject_id, detail from audit_log where kind like 'event.%' order by id").all() as { kind: string; detail: string }[];
+    expect(rows.map((r) => r.kind)).toEqual(["event.cancelled", "event.rsvp_set"]);
+    expect(rows.every((r) => !/Rain|ana@|Ana/.test(r.detail))).toBe(true);
+    expect(JSON.parse(rows[0].detail)).toMatchObject({ emailed: 3, note: true });
+    expect(JSON.parse(rows[1].detail)).toMatchObject({ status: "NOT_GOING" });
+  });
+
   it("a cancel's notices stay: a repeat cancel or a guest's Can't go never takes them back", async () => {
     failing();
     await cancelAdminEvent(ctx(), { uid: "e1" });
