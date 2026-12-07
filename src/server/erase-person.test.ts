@@ -14,7 +14,7 @@ const ERASED = [
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
-  "subscriptions", "billing_jobs", "guestbook_notes",
+  "subscriptions", "billing_jobs", "weekly_answers", "guestbook_notes",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -26,7 +26,7 @@ const KEPT: Record<string, string> = {
 const NO_PERSON = [
   "catalogue_seq", "custom_form_old_slugs", "custom_forms", "event_settings", "event_spot_alerts", "events",
   "neighborhoods", "schema_migrations", "form_copy", "forms_state", "eve_proposals", "eve_sessions", "eve_usage",
-  "billing_events", "billing_reminders",
+  "billing_events", "billing_reminders", "weekly_questions",
 ];
 
 const ROSA = "00000000-0000-4000-8000-000000000001";
@@ -103,6 +103,8 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into billing_setups (application_id, billing_customer_id, plan, created_at) values (?, ?, 'member_yearly', 0)`, applied, customer);
   const job = one<{ id: number }>(`insert into billing_jobs (kind, user_id, payload, idempotency_key, next_at, created_at, updated_at) values ('cancel_now', ?, '{}', ?, 0, 0, 0) returning id`, id, `cancel:${hash(id).slice(0, 12)}`).id;
   run(`insert into subscriptions (user_id, job_id, stripe_subscription_id, stripe_customer_id, plan, status, created_at, updated_at) values (?, ?, ?, ?, 'member_yearly', 'active', 0, 0)`, id, job, `sub_${id}`, `cus_${id}`);
+  run(`insert into weekly_questions (week, question) values ('2026-12-07', 'Best bagel?') on conflict do nothing`);
+  run(`insert into weekly_answers (week, user_id, answer) values ('2026-12-07', ?, 'Sesame')`, id);
   return marks;
 }
 
