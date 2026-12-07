@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { isNotFound, isRedirect } from "@tanstack/react-router";
 import type { LexiconProfile } from "@/features/lexicon/queries";
 import { renderWithQueries } from "@/test/dom";
@@ -162,12 +162,23 @@ describe("/members/:slug page", () => {
     expect(await screen.findByRole("tab", { name: "Guestbook" })).toBeTruthy();
   });
 
+  it("an admin's Remove on a Guestbook note asks first, in the page's own confirm dialog", async () => {
+    side.guestbook = { notes: [{ id: 1, body: "Lovely to meet you.", at: "2026-12-01T00:00:00Z", writer: { name: "Rosa Diaz" } }], canWrite: false, canRemove: true };
+    fake.results = [[]];
+    show(page());
+    fireEvent.click(await screen.findByRole("tab", { name: "Guestbook" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/Remove this note by Rosa Diaz\?/)).toBeTruthy();
+  });
+
   it("keeps the Guestbook tab when its read fails, so its error and Retry show", async () => {
     side.guestbook = new Error("down");
     fake.results = [[]];
     show(page());
-    expect(await screen.findByRole("tab", { name: "Guestbook" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("tab", { name: "Guestbook" }));
     expect(await screen.findByText("We couldn’t load the Guestbook.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(side.read.guestbook).toBeLessThan(5);
   });
