@@ -250,7 +250,7 @@ describe("bare chrome", () => {
   it("once the server says the PIN is off, AppNav bare is the full nav", () => {
     rememberPreview(false);
     try {
-      renderWithQueries(<AppNav bare />);
+      renderWithQueries(<AppNav bare />, [[["viewer"], { signedIn: false, member: false, admin: false }]]);
       expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
       expect(screen.getByRole("link", { name: "Log in" })).toBeTruthy();
     } finally {

@@ -42,7 +42,7 @@ already the public texts), `sitemap.xml`, custom forms' `noindex` (`/f/<slug>`, 
 - [x] **Uptime monitors** (Better Stack): 5355504 on `https://new.thewomenscollective.club/healthz`, and 5366539 on
       `https://new.thewomenscollective.club/status/mail` (keyword `ok`; it answers 503 `stuck` when mail is stuck).
 - [ ] **Caddy matches the repository**: `systemctl start twc-natasa-drift.service` reports no `differs` line for the TWC blocks.
-- [ ] **The smoke check passes behind the PIN**: `SMOKE_PIN=<the PIN> bun scripts/smoke-cutover.ts`.
+- [ ] **The smoke check passes behind the PIN**: `read -rs SMOKE_PIN && export SMOKE_PIN && bun scripts/smoke-cutover.ts` (type the PIN at the silent prompt, so it stays out of the shell history and the process list; `unset SMOKE_PIN` after).
 - [ ] **Owner decided** whether the apex `/` keeps the coming-soon page (if it does, its links go straight to the `new.*` paths).
 
 ## 1. Back up everything the launch touches
@@ -53,10 +53,11 @@ sqlite3 /var/lib/twc-natasa/data/twc.db ".backup '/var/backups/twc-natasa/pre-la
 sqlite3 /var/backups/twc-natasa/pre-launch-$TS.db 'pragma quick_check'      # ok
 cp -p /etc/twc-natasa/app.env /etc/twc-natasa/app.env.before-launch-$TS
 cp -p /opt/nbwc/Caddyfile /opt/nbwc/Caddyfile.before-launch-$TS
+tar -czf /var/backups/twc-natasa/pre-launch-uploads-$TS.tgz -C /var/lib/twc-natasa/data uploads   # step 2 deletes the demo members' upload folders
 echo $TS                                                                    # keep it for the undos below
 ```
 
-**Check:** `quick_check` prints `ok`, and `ls -l /var/backups/twc-natasa/pre-launch-$TS.db /etc/twc-natasa/app.env.before-launch-$TS /opt/nbwc/Caddyfile.before-launch-$TS` lists all three.
+**Check:** `quick_check` prints `ok`, and `ls -l /var/backups/twc-natasa/pre-launch-$TS.db /var/backups/twc-natasa/pre-launch-uploads-$TS.tgz /etc/twc-natasa/app.env.before-launch-$TS /opt/nbwc/Caddyfile.before-launch-$TS` lists all four, and `tar -tzf /var/backups/twc-natasa/pre-launch-uploads-$TS.tgz | head` lists `uploads/avatars/…` and `uploads/feed/…`.
 **Undo:** nothing to undo; these are the copies the later undos use.
 
 ## 2. Remove the demo members
@@ -76,7 +77,7 @@ catalogue numbers if no real member was numbered after them (README "Demo data";
 
 **Check:** `--check` exits `0`, and
 `sqlite3 /var/lib/twc-natasa/data/twc.db "select count(*) from \"user\" where email like '%@demo.twc.invalid'"` prints `0`.
-**Undo:** never copy the snapshot over the live database: `/join` and the other forms stay open behind the PIN, so it would drop every real application, message and sign-up since step 1. Demo members are only needed behind the PIN; if you go back behind it and want them again, seed them anew as README "Demo data" says (`scripts/seed-demo.ts --confirm`, which refuses while any demo row is left). The snapshot is for undoing a removal that went wrong: read what you need from it with `sqlite3`, row by row.
+**Undo:** never copy the snapshot over the live database: `/join` and the other forms stay open behind the PIN, so it would drop every real application, message and sign-up since step 1. Demo members are only needed behind the PIN; if you go back behind it and want them again, seed them anew as README "Demo data" says (`scripts/seed-demo.ts --confirm`, which refuses while any demo row is left). The snapshot is for undoing a removal that went wrong: read what you need from it with `sqlite3`, row by row. A folder removed by mistake comes back from the uploads archive alone: `tar -xzf /var/backups/twc-natasa/pre-launch-uploads-$TS.tgz -C /var/lib/twc-natasa/data uploads/<bucket>/<id>`, then `chown -R www-data: /var/lib/twc-natasa/data/uploads/<bucket>/<id>`.
 
 ## 3. Caddy: the app host's headers, and the apex's noindex
 

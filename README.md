@@ -1158,19 +1158,19 @@ Check: the first prints `alert sent to N recipient(s)` and both emails arrive (t
 it: under the old 20 minutes systemd could kill a run before its alert); the next deploy's journal still ends with
 `deployed <sha>` (or `already deployed <sha>`).
 
-**Uptime monitor** (the owner's account; nothing on the VPS). UptimeRobot's free plan: it checks every 5 minutes from
-outside, through Cloudflare like a visitor, so it also catches DNS, Cloudflare and Caddy failures. Cloudflare's own
-Health Checks need the Pro plan and probe the origin, not the visitor's path.
+**Uptime monitors** (Better Stack, the owner's account; nothing on the VPS). They check from outside, through
+Cloudflare like a visitor, so they also catch DNS, Cloudflare and Caddy failures. Cloudflare's own Health Checks need
+the Pro plan and probe the origin, not the visitor's path. Both are open behind the PIN:
 
-1. Sign up at uptimerobot.com with the owner's email and confirm it (it becomes the alert contact).
-2. New monitor: type HTTP(s), name `TWC site`, URL `https://new.thewomenscollective.club/healthz`, interval 5 minutes,
-   alert the owner's email. `/healthz` answers `200 ok` only when the app is up and its database opens, and it is
-   open behind the PIN.
-3. Check: the monitor shows Up within 5 minutes; My Settings → the email contact → Test sends a test email.
-4. If it shows Down with 403 or 503 while the site works in a browser, Cloudflare's bot protection is challenging it: a
-   WAF skip rule for `/healthz` is a Cloudflare change for the owner to make.
+- 5355504 on `https://new.thewomenscollective.club/healthz`, which answers `200 ok` only when the app is up and its
+  database opens.
+- 5366539 on `https://new.thewomenscollective.club/status/mail`, keyword `ok` (it answers 503 `stuck` when mail is stuck).
 
-At launch (step 7), add a second monitor on `https://new.thewomenscollective.club/`.
+Check: both show Up in Better Stack, and a test alert reaches the owner's email. If one shows Down with 403 or 503 while
+the site works in a browser, Cloudflare's bot protection is challenging it: a WAF skip rule for that path is a
+Cloudflare change for the owner to make.
+
+At launch (`docs/LAUNCH.md`), add a third monitor on `https://new.thewomenscollective.club/`.
 
 ## First admin
 
