@@ -10,11 +10,16 @@ import { createHmac, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "../src/features/billing/plans";
+import { PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "../src/features/billing/stripe-account";
 
 type Obj = Record<string, unknown>;
 type Answer = { status: number; body: Obj };
 export type FakeEvent = { id: string; type: string; created: number; data: { object: Obj } };
-export type FakeStripeOptions = { key?: string; webhookSecret?: string; webhookUrl?: string; now?: () => number };
+export type FakeStripeOptions = {
+  key?: string; webhookSecret?: string; webhookUrl?: string; now?: () => number;
+  /** The site the account is set up for (its webhook endpoint and portal return), for the contract check. */
+  site?: string;
+};
 export type FakeStripe = {
   origin: string; key: string; webhookSecret: string;
   /** Stripe's objects by id, to read in a test. */
@@ -82,9 +87,19 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
 
   for (const plan of PLAN_KEYS) {
     const { cents, period } = PLANS[plan];
-    objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", lookup_key: plan, metadata: { plan }, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period } });
+    objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", lookup_key: plan, metadata: { plan }, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period, usage_type: "licensed" } });
   }
-  objects.set(FIRST_YEAR_COUPON, { id: FIRST_YEAR_COUPON, object: "coupon", amount_off: FIRST_YEAR_COUPON_CENTS, duration: "once" });
+  objects.set(FIRST_YEAR_COUPON, { id: FIRST_YEAR_COUPON, object: "coupon", amount_off: FIRST_YEAR_COUPON_CENTS, currency: "usd", duration: "once", valid: true, max_redemptions: null, redeem_by: null, applies_to: null });
+  // The account as docs/STRIPE-SETUP.md sets it up: one webhook endpoint and the portal's default configuration.
+  const site = options.site ?? "https://club.test";
+  objects.set("we_club", { id: "we_club", object: "webhook_endpoint", url: `${site}${WEBHOOK_PATH}`, status: "enabled", enabled_events: [...WEBHOOK_EVENTS], api_version: "2025-02-24.acacia" });
+  objects.set("bpc_club", {
+    id: "bpc_club", object: "billing_portal.configuration", active: true, is_default: true, default_return_url: `${site}${PORTAL_RETURN_PATH}`,
+    features: {
+      payment_method_update: { enabled: true }, invoice_history: { enabled: true }, customer_update: { enabled: false },
+      subscription_cancel: { enabled: false }, subscription_update: { enabled: false }, subscription_pause: { enabled: false },
+    },
+  });
 
   const post = (event: FakeEvent) => {
     if (!options.webhookUrl) return Promise.resolve(0);
@@ -195,6 +210,12 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       objects.set(session.id as string, session);
       return { status: 200, body: session };
     }
+    if (method === "POST" && (m = path.match(/^\/v1\/checkout\/sessions\/([\w-]+)\/expire$/))) {
+      const session = objects.get(m[1]);
+      if (!session || session.object !== "checkout.session") return missing("session");
+      if (session.status !== "open") return error(400, "invalid_request_error", "Only Checkout Sessions with a status of open can be expired.");
+      return { status: 200, body: expire(m[1]) };
+    }
     if (method === "GET" && (m = path.match(/^\/v1\/checkout\/sessions\/([\w-]+)$/))) {
       const session = objects.get(m[1]);
       return session ? { status: 200, body: expand(session, p.expand) } : missing("checkout session");
@@ -230,12 +251,22 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
           const owed = sub.status === "active" && p.proration_behavior === "always_invoice";
           const declined = owed && !!card?.declined;
           if (owed) invoiceFor(sub, Math.max(0, Number(price.unit_amount) - was), !declined);
-          if (!declined || p.payment_behavior !== "pending_if_incomplete") item.price = { ...price };
-          else sub.pending_update = { subscription_items: [{ id: item.id, price: price.id }] };
+          if (!declined || p.payment_behavior !== "pending_if_incomplete") {
+            item.price = { ...price };
+            delete sub.pending_update;
+          } else sub.pending_update = { subscription_items: [{ id: item.id, price: price.id }] };
         }
         emit("customer.subscription.updated", sub);
         return { status: 200, body: expand(sub, p.expand) };
       }
+    }
+    if (method === "POST" && (m = path.match(/^\/v1\/invoices\/(\w+)\/void$/))) {
+      const invoice = objects.get(m[1]);
+      if (invoice?.object !== "invoice") return missing("invoice");
+      if (invoice.status !== "open") return error(400, "invalid_request_error", "You can only void an open invoice");
+      invoice.status = "void";
+      emit("invoice.voided", invoice);
+      return { status: 200, body: invoice };
     }
     if (method === "GET" && (m = path.match(/^\/v1\/invoices\/(\w+)$/))) {
       const invoice = objects.get(m[1]);
@@ -265,6 +296,16 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       session.url = `${origin}/portal/${session.id}`;
       objects.set(session.id, session);
       return { status: 200, body: session };
+    }
+    if (method === "GET" && (m = path.match(/^\/v1\/coupons\/(\w+)$/))) {
+      const coupon = objects.get(m[1]);
+      return coupon?.object === "coupon" ? { status: 200, body: coupon } : missing("coupon");
+    }
+    if (method === "GET" && path === "/v1/webhook_endpoints") {
+      return { status: 200, body: { object: "list", data: [...objects.values()].filter((o) => o.object === "webhook_endpoint"), has_more: false } };
+    }
+    if (method === "GET" && path === "/v1/billing_portal/configurations") {
+      return { status: 200, body: { object: "list", data: [...objects.values()].filter((o) => o.object === "billing_portal.configuration"), has_more: false } };
     }
     if (method === "GET" && path === "/v1/prices") {
       const keys = Array.isArray(p.lookup_keys) ? p.lookup_keys : [];

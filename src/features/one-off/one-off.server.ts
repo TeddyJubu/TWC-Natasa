@@ -1,8 +1,9 @@
 // Server-only: one-off payments (SYE-86, docs/superpowers/specs/2026-12-07-headshot-payment-design.md), the parts every
-// purpose shares, taken out of event tickets T2 (SYE-79). One fixed amount paid once on Stripe's Checkout (payment mode),
-// confirmed only by the signed webhook, refundable by its payment intent. One table, `event_tickets` (0058, with 0901's
-// `purpose`, `subject` and `context`), whose status is also its work queue: a `paid` row is due for its purpose's
-// `fulfil`, a `refunding` one for its refund, each under a lease with retries. A purpose (src/features/tickets/,
+// purpose shares, taken out of event tickets (SYE-79, slices T2 and T3). One fixed amount paid once on Stripe's Checkout
+// (payment mode), confirmed only by the signed webhook, refundable by its payment intent. One table, `event_tickets`
+// (0058, with 0062's `refunded_cents` and 0901's `purpose`, `subject` and `context`), whose status is also its work
+// queue: a `paid` row is due for its purpose's `fulfil`, a `refunding` one for its refund, a `refunded` one with a
+// `next_at` for its purpose's `release`, each under a lease with retries. A purpose (src/features/tickets/,
 // src/features/headshot/) brings its own rules; the list of purposes is `purposes.server.ts`. Stripe is reached only
 // through src/server/stripe.server.ts, and nothing here runs while PAYMENTS_ENABLED is off.
 import { tx, type DB } from "@/server/db";
@@ -30,29 +31,35 @@ export type RefundReason = "event_cancelled" | "event_full" | "seat_failed" | "d
 /** One row of `event_tickets`. `seated` is a fulfilled row whatever its purpose (the name T2 gave it). */
 export type OneOffRow = {
   id: string; purpose: PurposeId; subject: string | null; context: string | null; event_uid: string; user_id: string | null;
-  email: string | null; name: string | null; kind: "member" | "guest"; cents: number;
+  email: string | null; name: string | null; kind: "member" | "guest"; cents: number; refunded_cents: number;
   checkout_session_id: string | null; checkout_url: string | null; payment_intent_id: string | null; status: OneOffStatus; tries: number;
-  refund_reason: RefundReason | null; expires_at: number; refund_id: string | null; refund_asked_at: number | null;
+  refund_reason: string | null; expires_at: number; refund_id: string | null; refund_asked_at: number | null; last_error: string | null;
 };
 
 export type WorkDeps = { refund: typeof createRefund; retrieve: typeof retrieveRefund; env: Env };
 
-/** What a purpose does at each step. Each runs inside the caller's transaction except `fulfil`, which may call out. */
+/** What a purpose does at each step. Each runs inside the caller's transaction except `fulfil` and `release`, which may call out. */
 export type Purpose = {
-  /** Its Checkout was paid and matched: move the row on (`paid` for later work, `seated` when done here, or `refunding`). */
+  /** Its Checkout was paid and matched: move the row on (`markPaid`, to `paid` or `seated`, or `queueRefund`). */
   paid(db: DB, row: OneOffRow, intent: string, now: number): void;
   /** A `paid` row's work after payment (a ticket's Cal seat); none when `paid` finishes it. */
   fulfil?(db: DB, row: OneOffRow, deps: WorkDeps, now: number): Promise<void>;
   /** A `paid` row whose `fulfil` threw on its last try: by default, refunded in full. */
   fulfilFailed?(db: DB, row: OneOffRow, code: string, now: number): void;
-  /** Its refund went through (the row is `refunded`): log it and tell her. */
+  /** Undoes what fulfilment gave once the money is back (a ticket's seat); only for a row `releaseAfter` names. */
+  release?(db: DB, row: OneOffRow, deps: WorkDeps, now: number): Promise<void>;
+  /** Whether a refund of ours, now done, still has `release` to run (a ticket an admin refunded holds a seat). */
+  releaseAfter?(row: OneOffRow): boolean;
+  /** Our refund went through (the row is `refunded`): log it and tell her. */
   refunded(db: DB, row: OneOffRow, now: number): void;
-  /** Its refund failed for good (the row is `refund_failed`): log it and tell the admins. */
+  /** Our refund failed for good (the row is `refund_failed`): log it and tell the admins. */
   refundFailed(db: DB, row: OneOffRow, code: string): void;
+  /** Stripe refunded it in full from elsewhere (its dashboard) while paid, fulfilled or after a failed refund: log it and tell her. */
+  refundedElsewhere(db: DB, row: OneOffRow, reason: string | null, now: number): void;
+  /** Stripe refunded part of it from elsewhere: it stands. */
+  partlyRefunded?(db: DB, row: OneOffRow, refunded: number): void;
   /** A paid Checkout that names a row it doesn't match. */
   unmatched(db: DB, info: { id: string; session: string; cents: number | null; subject: string | null }): void;
-  /** Refunded in Stripe's dashboard (`charge.refunded`) while paid, fulfilled or after a failed refund; without it, such an event changes nothing. */
-  refundedElsewhere?(db: DB, row: OneOffRow, now: number): void;
 };
 export type Purposes = Partial<Record<PurposeId, Purpose>>;
 
@@ -95,21 +102,16 @@ const rowIdOf = (object: Record<string, unknown>) => {
   return typeof t === "string" && ID.test(t) ? t : null;
 };
 const purposeOf = (object: Record<string, unknown>): PurposeId => (metaOf(object).purpose === "headshot" ? "headshot" : "ticket");
+const rowById = (db: DB, id: string) => db.prepare("select * from event_tickets where id = ?").get(id) as OneOffRow | undefined;
 
 /**
- * Whether the event is a one-off payment's: a payment-mode Checkout naming its row in the metadata, or a refund of a
- * charge whose payment intent a row holds.
+ * Whether the event is a one-off payment's: a payment-mode Checkout naming its row in the metadata, or any
+ * `charge.refunded` with a payment intent (a row's, or one whose paid Checkout hasn't arrived yet; the billing side only
+ * logs the rest).
  */
-export function isOneOffEvent(db: DB, { type, data: { object } }: StripeEvent): boolean {
-  if (type === "checkout.session.completed" || type === "checkout.session.expired") return object.mode === "payment" && rowIdOf(object) !== null;
-  if (type === "charge.refunded") {
-    const intent = typeof object.payment_intent === "string" ? object.payment_intent : null;
-    return intent !== null && db.prepare("select 1 from event_tickets where payment_intent_id = ?").get(intent) !== undefined;
-  }
-  return false;
-}
-
-const rowById = (db: DB, id: string) => db.prepare("select * from event_tickets where id = ?").get(id) as OneOffRow | undefined;
+export const isOneOffEvent = ({ type, data: { object } }: StripeEvent): boolean =>
+  ((type === "checkout.session.completed" || type === "checkout.session.expired") && object.mode === "payment" && rowIdOf(object) !== null)
+  || (type === "charge.refunded" && typeof object.payment_intent === "string" && object.payment_intent.length <= 255);
 
 /**
  * A one-off Checkout ended (paid, or expired), or its charge was refunded at Stripe. A replay, or an event for a row
@@ -117,15 +119,7 @@ const rowById = (db: DB, id: string) => db.prepare("select * from event_tickets 
  */
 export function applyOneOffEvent(db: DB, purposes: Purposes, event: StripeEvent, now = Date.now()): boolean {
   const object = event.data.object;
-  if (event.type === "charge.refunded") {
-    // Paid, fulfilled, or a refund of ours that failed: Stripe's word that the money went back is the row's end.
-    const row = db.prepare("select * from event_tickets where payment_intent_id = ? and status in ('paid', 'seated', 'refund_failed')").get(String(object.payment_intent)) as OneOffRow | undefined;
-    const purpose = row && purposes[row.purpose];
-    if (!row || !purpose?.refundedElsewhere || typeof object.amount_refunded !== "number" || object.amount_refunded < row.cents) return false;
-    db.prepare("update event_tickets set status = 'refunded', refund_reason = 'dashboard', refunded_at = ?, next_at = null, lease_until = null where id = ? and status = ?").run(now, row.id, row.status);
-    purpose.refundedElsewhere(db, { ...row, status: "refunded", refund_reason: "dashboard" }, now);
-    return true;
-  }
+  if (event.type === "charge.refunded") return refundedInStripe(db, purposes, object, now);
   const id = rowIdOf(object);
   const session = typeof object.id === "string" ? object.id : null;
   if (!id || !session) return false;
@@ -143,29 +137,74 @@ export function applyOneOffEvent(db: DB, purposes: Purposes, event: StripeEvent,
   }
   if (!purpose) return false;
   purpose.paid(db, row, intent, now);
+  // A refund Stripe told of before this payment (its events can arrive in any order) is applied now.
+  const early = db.prepare("delete from stripe_refunds_seen where payment_intent_id = ? returning amount_refunded").get(intent) as { amount_refunded: number } | undefined;
+  if (early) refundSeen(db, purpose, rowById(db, id)!, early.amount_refunded, now, true);
   return true;
 }
 
-/** Marks a row paid and due for its purpose's `fulfil` now. */
-export function markPaid(db: DB, row: OneOffRow, intent: string, now: number, status: "paid" | "seated" = "paid"): void {
+/**
+ * Stripe refunded some or all of a payment (`charge.refunded`, its running total). A row's is applied by `refundSeen`;
+ * one whose paid Checkout hasn't been recorded yet is kept until it is (`stripe_refunds_seen`).
+ */
+function refundedInStripe(db: DB, purposes: Purposes, charge: Record<string, unknown>, now: number): boolean {
+  const intent = String(charge.payment_intent);
+  const refunded = typeof charge.amount_refunded === "number" && Number.isSafeInteger(charge.amount_refunded) && charge.amount_refunded > 0 ? charge.amount_refunded : 0;
+  if (!refunded) return false;
+  const row = db.prepare("select * from event_tickets where payment_intent_id = ?").get(intent) as OneOffRow | undefined;
+  const purpose = row && purposes[row.purpose];
+  if (row && purpose) return refundSeen(db, purpose, row, refunded, now);
+  if (row) return false;
+  db.prepare("insert into stripe_refunds_seen (payment_intent_id, amount_refunded, seen_at) values (?, ?, ?) on conflict (payment_intent_id) do update set amount_refunded = max(amount_refunded, excluded.amount_refunded), seen_at = excluded.seen_at")
+    .run(intent, refunded, now);
+  return false;
+}
+
+/**
+ * A row Stripe has refunded `refunded` cents of so far. Its total is kept, so a later refund asks only for what is left.
+ * In full, a paid, fulfilled or `refund_failed` row is `refunded` (`dashboard`), she is told, and its purpose's
+ * `release` runs next; in part, it stands. A row already being refunded is the worker's to finish.
+ */
+function refundSeen(db: DB, purpose: Purpose, row: OneOffRow, refunded: number, now: number, early = false): boolean {
+  if (refunded <= row.refunded_cents) return false;
+  // A row being refunded has its own refund in flight, which this total may be (Stripe tells of a pending one too): it is
+  // the worker's to confirm by the refund's own status, never taken as done from the charge. Only a total seen before the
+  // payment was recorded (`early`) can't be the worker's.
+  if (row.status === "refunding" && !early) return false;
+  db.prepare("update event_tickets set refunded_cents = ? where id = ?").run(refunded, row.id);
+  if (!(row.status === "paid" || row.status === "seated" || row.status === "refund_failed")) return true;
+  if (refunded < row.cents) {
+    purpose.partlyRefunded?.(db, row, refunded);
+    return true;
+  }
+  const reason = row.status === "refund_failed" ? row.refund_reason : "dashboard";
+  // Its lease is kept: work being done right now finishes first, and the release that follows undoes it.
+  db.prepare("update event_tickets set status = 'refunded', refund_reason = ?, refunded_at = ?, tries = 0, next_at = ?, last_error = null where id = ?")
+    .run(reason, now, purpose.release ? now : null, row.id);
+  purpose.refundedElsewhere(db, { ...row, status: "refunded", refund_reason: reason, refunded_cents: refunded }, reason, now);
+  return true;
+}
+
+/** Marks a row paid and due for its purpose's `fulfil` now, or (`seated`) fulfilled already. */
+export function markPaid(db: DB, row: Pick<OneOffRow, "id">, intent: string, now: number, status: "paid" | "seated" = "paid"): void {
   db.prepare(`update event_tickets set status = ?, payment_intent_id = ?, paid_at = ?, ${status === "seated" ? "seated_at = ?, next_at = null" : "next_at = ?"}, tries = 0, lease_until = null where id = ?`)
     .run(status, intent, now, now, row.id);
 }
 
-/** Queues a full refund of a paid or fulfilled row, due now (its intent recorded when it was only just paid). */
+/** Queues a full refund, due now (its intent recorded when it was only just paid). */
 export function queueRefund(db: DB, row: Pick<OneOffRow, "id">, reason: RefundReason, now: number, { intent, code, from = ["paid"] }: { intent?: string; code?: string; from?: OneOffStatus[] } = {}): boolean {
   const states = from.map(() => "?").join(", ");
   return db.prepare(`update event_tickets set status = 'refunding', refund_reason = ?, last_error = ?, payment_intent_id = coalesce(?, payment_intent_id), paid_at = coalesce(paid_at, ?),
     refund_id = null, refund_asked_at = null, tries = 0, next_at = ?, lease_until = null where id = ? and status in (${states})`).run(reason, code ?? null, intent ?? null, now, now, row.id, ...from).changes > 0;
 }
 
-// ---- The work: a paid row's fulfilment, a refunding row's refund ----
+// ---- The work: a paid row's fulfilment, a refunding row's refund, a refunded row's release ----
 
 function claim(db: DB, purposes: Purposes, now: number): OneOffRow[] {
   const ids = Object.keys(purposes);
   if (!ids.length) return [];
   return tx(db, () => {
-    const due = db.prepare(`select * from event_tickets where status in ('paid', 'refunding') and purpose in (${ids.map(() => "?").join(", ")}) and next_at <= ? and (lease_until is null or lease_until <= ?) order by next_at limit 10`)
+    const due = db.prepare(`select * from event_tickets where status in ('paid', 'refunding', 'refunded') and purpose in (${ids.map(() => "?").join(", ")}) and next_at <= ? and (lease_until is null or lease_until <= ?) order by next_at limit 10`)
       .all(...ids, now, now) as OneOffRow[];
     for (const r of due) db.prepare("update event_tickets set lease_until = ?, tries = tries + 1 where id = ?").run(now + LEASE_MS, r.id);
     return due.map((r) => ({ ...r, tries: r.tries + 1 }));
@@ -200,10 +239,12 @@ function refundKey(row: OneOffRow): string {
 
 async function refund(db: DB, purpose: Purpose, row: OneOffRow, deps: WorkDeps, now: number) {
   if (!row.payment_intent_id) return tx(db, () => giveUpRefund(db, purpose, row, "no-payment"));
-  // Asked once (keyed by the row); a refund Stripe left pending is read again by its id, never asked for twice.
+  // Refunded in Stripe's dashboard already, in full: nothing left to ask for.
+  if (!row.refund_id && row.refunded_cents >= row.cents) return tx(db, () => refundDone(db, purpose, row, null, now));
+  // Asked once (by its key); a refund Stripe left pending is read again by its id, never asked for twice.
   const answer = row.refund_id
     ? await deps.retrieve(row.refund_id, { env: deps.env })
-    : await deps.refund({ paymentIntent: row.payment_intent_id, amount: row.cents }, refundKey(row), { env: deps.env });
+    : await deps.refund({ paymentIntent: row.payment_intent_id, amount: row.cents - row.refunded_cents }, refundKey(row), { env: deps.env });
   if (!answer.ok) {
     if (!retryable(answer.code)) return tx(db, () => giveUpRefund(db, purpose, row, answer.code));
     return retryOrGiveUp(db, row, answer.code, now, () => giveUpRefund(db, purpose, row, answer.code));
@@ -218,11 +259,14 @@ async function refund(db: DB, purpose: Purpose, row: OneOffRow, deps: WorkDeps, 
     });
   }
   if (made.status !== "succeeded") return tx(db, () => giveUpRefund(db, purpose, row, "refund-failed"));
-  tx(db, () => {
-    const moved = db.prepare("update event_tickets set status = 'refunded', refund_id = ?, refunded_at = ?, lease_until = null, next_at = null, last_error = null where id = ? and status = 'refunding'").run(made.id, now, row.id).changes;
-    // Read again: an erasure while Stripe was answering took her address, and nothing is sent to it after.
-    if (moved) purpose.refunded(db, rowById(db, row.id) ?? row, now);
-  });
+  tx(db, () => refundDone(db, purpose, row, made.id, now));
+}
+
+function refundDone(db: DB, purpose: Purpose, row: OneOffRow, refundId: string | null, now: number) {
+  const moved = db.prepare("update event_tickets set status = 'refunded', refund_id = ?, refunded_at = ?, refunded_cents = cents, lease_until = null, tries = 0, next_at = ?, last_error = null where id = ? and status = 'refunding'")
+    .run(refundId, now, purpose.release && purpose.releaseAfter?.(row) ? now : null, row.id).changes;
+  // Read again: an erasure while Stripe was answering took her address, and nothing is sent to it after.
+  if (moved) purpose.refunded(db, rowById(db, row.id) ?? row, now);
 }
 
 function failFulfil(db: DB, purpose: Purpose, row: OneOffRow, code: string, now: number) {
@@ -230,21 +274,29 @@ function failFulfil(db: DB, purpose: Purpose, row: OneOffRow, code: string, now:
   else queueRefund(db, row, "seat_failed", now, { code });
 }
 
-/** One pass: each due row of the given purposes is fulfilled or refunded, under its lease. */
+/** One pass: each due row of the given purposes is fulfilled, refunded or released, under its lease. */
 export async function runWork(db: DB, purposes: Purposes, deps: Partial<WorkDeps> = {}, now = () => Date.now()): Promise<void> {
   const env = deps.env ?? process.env;
   if (!paymentsEnabled(env)) return;
   const full: WorkDeps = { refund: deps.refund ?? createRefund, retrieve: deps.retrieve ?? retrieveRefund, env };
+  const released = (row: OneOffRow) => db.prepare("update event_tickets set next_at = null, lease_until = null where id = ?").run(row.id);
   for (const row of claim(db, purposes, now())) {
     const purpose = purposes[row.purpose]!;
     try {
       if (row.status === "paid") {
         if (purpose.fulfil) await purpose.fulfil(db, row, full, now());
         else retryOrGiveUp(db, row, "no-fulfil", now(), () => failFulfil(db, purpose, row, "no-fulfil", now()));
+      } else if (row.status === "refunded") {
+        if (purpose.release) await purpose.release(db, row, full, now());
+        else tx(db, () => released(row));
       } else await refund(db, purpose, row, full, now());
     } catch (error) {
       console.error("[one-off] work failed:", row.purpose, row.status, (error as Error | null)?.name ?? "Error");
-      retryOrGiveUp(db, row, "error", now(), () => (row.status === "paid" ? failFulfil(db, purpose, row, "error", now()) : giveUpRefund(db, purpose, row, "error")));
+      retryOrGiveUp(db, row, "error", now(), () => {
+        if (row.status === "paid") failFulfil(db, purpose, row, "error", now());
+        else if (row.status === "refunded") released(row);
+        else giveUpRefund(db, purpose, row, "error");
+      });
     }
   }
 }

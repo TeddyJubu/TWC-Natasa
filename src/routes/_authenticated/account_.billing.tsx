@@ -95,7 +95,7 @@ function BillingPage() {
                 {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : ", the end of what you’ve paid for"}.</p>}
               </>
             )}
-            <Link to="/account" className="twc-link self-start">Back to your account</Link>
+            <Link to="/account" className="twc-link twc-hit self-start">Back to your account</Link>
           </section>
         </main>
       </AirShell>

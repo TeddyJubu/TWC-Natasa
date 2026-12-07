@@ -1,0 +1,76 @@
+// An event's tickets sold online, on its admin page (SYE-79, slice T3), with Refund ticket. Checked again by requireAdmin.
+import * as React from "react";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SelectControl } from "@/index";
+import { secondaryButton } from "@/app/layout/app-classes";
+import { Card, Chip, InlineError, type ChipTone } from "@/app/layout/app-ui";
+import { askConfirm } from "@/app/layout/confirm";
+import { formatCents } from "@/features/cal/types";
+import { adminRefundTicketFn, adminTicketsFn } from "./fns";
+import type { AdminRefundWhy, TicketStatus } from "./tickets.server";
+
+/** Under ["cal"], so the event's own refreshes (a cancel, an RSVP) refresh it too. */
+const adminTicketsQuery = (uid: string) =>
+  queryOptions({ queryKey: ["cal", "admin", "tickets", uid], queryFn: () => adminTicketsFn({ data: { uid } }) });
+
+const STATUS: Record<TicketStatus, [string, ChipTone]> = {
+  open: ["Paying", "pending"], expired: ["Expired", "muted"], paid: ["Paid, seating", "pending"], seated: ["Paid", "ok"],
+  refunding: ["Refunding", "pending"], refunded: ["Refunded", "muted"], refund_failed: ["Refund failed", "no"],
+};
+const WHY_LABEL: Record<AdminRefundWhy, string> = {
+  cant_come: "She can’t come", host: "The club changed the event", error: "Paid by mistake", other: "Something else",
+};
+const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
+
+function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[number]; uid: string }) {
+  const queryClient = useQueryClient();
+  const [why, setWhy] = React.useState<AdminRefundWhy | "">("");
+  const refund = useMutation({
+    mutationFn: (w: AdminRefundWhy) => adminRefundTicketFn({ data: { ticket: t.id, why: w } }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: adminTicketsQuery(uid).queryKey }),
+  });
+  const who = t.name ?? "A removed account";
+  const [label, tone] = STATUS[t.status];
+  const ask = async () => {
+    if (!why) return;
+    const sure = await askConfirm(`Refund ${who}’s ${formatCents(t.cents)} ticket? Stripe refunds it in full, her RSVP turns to Can’t go and she is emailed.`, "Refund ticket", true);
+    if (sure) refund.mutate(why);
+  };
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-2.5 wrap-anywhere last:border-0 max-lg:flex-col max-lg:items-start">
+      <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="font-medium">{who}</span>
+        {t.email && <span className="text-sm text-app-muted">{t.email}</span>}
+        <span className="tabular-nums">{formatCents(t.cents)}</span>
+        <Chip tone={tone}>{label}</Chip>
+      </span>
+      {(t.status === "paid" || t.status === "seated") && (
+        <span className="flex flex-wrap items-center gap-2">
+          <SelectControl aria-label={`Why refund ${who}’s ticket`} value={why} onValueChange={(v) => setWhy(v as AdminRefundWhy | "")}>
+            <option value="">Why refund it?</option>
+            {(Object.keys(WHY_LABEL) as AdminRefundWhy[]).map((w) => <option key={w} value={w}>{WHY_LABEL[w]}</option>)}
+          </SelectControl>
+          <button type="button" className={secondaryButton} disabled={!why || refund.isPending} onClick={() => void ask()}>
+            Refund ticket<span className="sr-only">: {who}</span>
+          </button>
+        </span>
+      )}
+      {refund.isError && <p role="alert" className="w-full text-sm text-danger">{messageOf(refund.error)}</p>}
+    </li>
+  );
+}
+
+/** Shown only when the event has sold a ticket online. */
+export function TicketsCard({ uid }: { uid: string }) {
+  const list = useQuery({ ...adminTicketsQuery(uid), retry: false });
+  if (list.isPending || (list.data && !list.data.length)) return null;
+  return (
+    <Card title="Tickets" subtitle="Paid online. Her own Can’t go frees her seat without a refund.">
+      {list.isError ? <div className="p-4"><InlineError message={messageOf(list.error)} onRetry={() => void list.refetch()} /></div> : (
+        <ul role="list" className="flex flex-col">
+          {list.data.map((t) => <TicketRow key={t.id} t={t} uid={uid} />)}
+        </ul>
+      )}
+    </Card>
+  );
+}

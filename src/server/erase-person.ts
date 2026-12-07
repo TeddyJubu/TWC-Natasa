@@ -61,9 +61,10 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     mine("delete from legacy_members where user_id = :id or lower(trim(email)) = :address");
     mine("delete from event_waitlist where user_id = :id or lower(trim(email)) = :address");
     // Tickets sold online (SYE-79) and headshot payments (SYE-86) stay for the accounts as amounts and Stripe's ids,
-    // naming no one, with no request details left (`context`). Paying for one
-    // isn't refunded by this (the tickets design's decision 8); her Cal seat goes with the rest (eraseFromCal).
-    mine("update event_tickets set email = null, name = null, context = null, subject = case purpose when 'headshot' then null else subject end, user_id = null where user_id = :id or lower(trim(email)) = :address");
+    // naming no one. No request details are left: `context` keeps only a refund's try count, so a retry is never a
+    // replay. Paying for one isn't refunded by this (the tickets design's decision 8); her Cal seat goes with the rest
+    // (eraseFromCal).
+    mine("update event_tickets set email = null, name = null, context = case when json_extract(context, '$.refund_try') is null then null else json_object('refund_try', json_extract(context, '$.refund_try')) end, subject = case purpose when 'headshot' then null else subject end, user_id = null where user_id = :id or lower(trim(email)) = :address");
     mine("delete from guest_rsvp_links where lower(trim(email)) = :address");
     mine("delete from inbox_messages where lower(trim(email)) = :address");
     // A form's lookup email is its first email question. A response with none is hers when an answer is her address; one

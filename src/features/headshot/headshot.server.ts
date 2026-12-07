@@ -234,7 +234,7 @@ function refundFailed(db: DB, row: OneOffRow, code: string) {
 }
 
 /** Refunded in Stripe's dashboard: her request is declined, as an admin's refund declines it. */
-function refundedElsewhere(db: DB, row: OneOffRow, now: number) {
+function refundedElsewhere(db: DB, row: OneOffRow, _reason: string | null, now: number) {
   db.prepare("update headshot_bookings set status = 'declined' where payment_id = ?").run(row.id);
   refunded(db, row, now);
 }

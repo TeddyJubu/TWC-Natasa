@@ -1,7 +1,7 @@
 # Membership payments: threat model (as merged)
 
 SYE-77, written 2026-12-07 against `main` after slices B1–B4 and B6 (#175, #178, #186), B7a (standing) and the stored subscription price (#191). It covers the
-payments code as it is on `main` today. Work still in open pull requests is listed under "Not yet merged". The design is
+payments code as it is on `main` today, every slice through B7b included. The design is
 [2026-12-07-membership-payments-design.md](2026-12-07-membership-payments-design.md), and the threat model follows its
 names. Each row gives the asset or entry point, what could go wrong, what stops it in the code, and the test that proves it.
 The test is named as `file` › "test name". Anything a test can't prove before launch is listed for B8's live dry run.
@@ -60,6 +60,7 @@ The test is named as `file` › "test name". Anything a test can't prove before 
 | A cancellation that ends inside the Member monthly minimum, or a promise of no more charges while it lasts | `cancel_at` is the later of the period's end and `minimum_until`. The page, the confirmation and the email say that monthly payments continue until then | `account.test.ts` › "never ends Member monthly inside its 3-month minimum" |
 | Cancel, keep, cancel again is replayed by Stripe as the first request and renews anyway | Each idempotency key carries how many times the opposite change has happened to the subscription | `account.test.ts` › "ends at the end of what she has paid for, keeps her tier until then, emails the date, and takes it back" |
 | An upgrade picks its own price, or grants Business before it is paid for | `planFor` on the server picks Business (founder Business for the founding cohorts). Stripe's `pending_if_incomplete` keeps the old price until the prorated invoice is paid, and her tier follows only Stripe's answer | `account.test.ts` › "moves Member to Business …"; › "gives the founding cohorts founder Business …"; › "leaves her on Member when Stripe can't collect the upgrade" |
+| A failed upgrade blocks her retry for a day, or a retry and the failed try's invoice both get paid | The key counts the failed tries (`billing.upgrade_pending` rows), so a retry is a new request, and the failed try's open invoice is voided before it. Its payment email is retired then and on `invoice.voided`, and a failure event arriving later sends none | `account.test.ts` › "tries again with a new request once her card is fixed, voiding the failed try's invoice so it's paid once" |
 | Calls to Stripe in bulk | 10 changes or portal openings per member per 10 minutes, plus Stripe's idempotency keys | the shared `rateLimit` |
 | The portal opens on the wrong customer | Her subscription's customer is used, else her account's. Cancellation and plan switching are off in the portal's configuration, which the contract run checks | `account.test.ts` › "opens the portal for her subscription's customer" |
 
@@ -73,6 +74,18 @@ The test is named as `file` › "test name". Anything a test can't prove before 
 | A charge before 1 January 2027 | `trial_end = PAID_FROM`, or `FOUNDING_TRIAL_END` for the founding cohorts | `start.test.ts` › "charges nothing before 1 January 2027 …"; `plans.test.ts` › "charge nothing before midnight in New York on 1 January 2027 …" |
 | The first-year coupon used twice | `first_year_used_at`, recorded with the start | `start.test.ts` › "applies the first-year coupon once per person, recorded with the start" |
 | The wrong card is charged | Only a card saved for the plan she was approved on, never one that already started a subscription | `start.test.ts` › "charges only a card saved for the plan she was approved on"; › "never starts again from a card that already started a subscription …" |
+
+### Admin payment actions (`billing-actions.server.ts`, the `refund` and `cancel_now` jobs)
+
+| Threat | What stops it | Proof |
+| --- | --- | --- |
+| A member, or anyone but an admin, refunds, cancels or grants a trial | Each action is `requireAdmin`'s, refused while payments are off, and one `logAudit` row in its transaction | `billing-actions.server.test.ts` › "is an admin's only, and nothing while payments are off" |
+| A refund outside the rule (after 14 days, a monthly plan, twice) | `REFUND_DAYS` from the stored payment, yearly only, once; whether she attended an included event is the admin's stated answer, logged | › "offers no refund after 14 days, for a monthly plan, or without the admin's answer"; › "logs the admin's exception when she has attended an included event" |
+| A refund of a payment other than the one the admin saw | The job's payload snapshots the invoice (id, paid time, amount) and refunds nothing when Stripe's invoice differs | › "refunds nothing when the invoice no longer matches what the admin saw" |
+| A retried job refunds twice | Each call carries the job's idempotency key (`<root>:refund`, `<root>:cancel`) | › "refunds her yearly payment in full once, ends her subscription and makes her a guest" |
+| Her membership ends but the money never comes back | The subscription ends only once Stripe says the refund succeeded; a pending one is looked at again, a failed one leaves her subscription | › "ends her subscription only once Stripe says the refund succeeded"; › "cancels once a pending refund succeeds" |
+| A Code of Conduct cancel keeps charging, or a card saved meanwhile is charged later | `cancel_now` ends it today with no refund; a start never runs from a card saved while that subscription was live | › "ends her subscription today with no refund, while she stays an approved member"; › "never charges a card saved while the ended subscription was live" |
+| A Business trial month outlives itself or overwrites a tier set since | The hourly sweep hands back the tier, only while it is still the trial's | › "gives Business for a calendar month, then the sweep hands her tier back to her payment"; › "puts back the tier an admin had set, ends early on request, and keeps a tier an admin changed meanwhile" |
 
 ### Background work: jobs, sweep and outbox (`jobs.server.ts`, `sweep.server.ts`)
 
@@ -97,6 +110,14 @@ The test is named as `file` › "test name". Anything a test can't prove before 
 | A wrong key in production | With `PAYMENTS_ENABLED` on in production, the server refuses to start without `rk_live_` and `whsec_`, or with the stand-in's URL | `secret.test.ts` (the `rk_live_` cases); › "refuses the stand-in's address, payments on or off, and ignores a blank one" |
 | Payments code runs while off | `paymentsEnabled` gates every call ("disabled") | `stripe.server.test.ts` › "answers disabled while payments are off, and not-configured without a key, sending nothing"; `start.test.ts` › "does nothing while payments are off" |
 
+### The club's Stripe account (`docs/STRIPE-SETUP.md`, `scripts/stripe-contract.ts`)
+
+| Threat | What stops it | Proof |
+| --- | --- | --- |
+| The owner's setup guide drifts from the code (a price, the coupon, an event, the webhook's address or API version) | The guide's tables and lists are compared with `PLANS`, `WEBHOOK_EVENTS` and `STRIPE_VERSION` | `stripe-setup-doc.test.ts` |
+| The account drifts from the code: a wrong price, a missing event, a portal that can cancel | `stripe-contract.ts` reads the account with a read-only key and fails on any difference | `contract.test.ts` › "fails a price at the wrong amount, interval or plan, or missing"; › "fails a webhook missing an event, on another version or address, and a portal that can cancel" |
+| The check runs on the live account by mistake, or prints the key | It refuses a live key without `--live` and prints no key or id | `contract.test.ts` › "refuses to run without a key or the site, and a live key without --live, calling nothing"; › "prints a pass/fail line per check and exits 1 on a failure, never printing the key" |
+
 ### The browser (CSP)
 
 | Threat | What stops it | Proof |
@@ -117,10 +138,6 @@ The test is named as `file` › "test name". Anything a test can't prove before 
 - **Pay links are bearer tokens for 30 days.** Anyone holding her thank-you email can save a card on her application. That card would be charged only on the club's approval, for the plan she applied for.
 - **A stored price is Stripe's list amount** (unit amount × quantity), before any discount. A member on a coupon renews at the list price, which is what the reminder says. A recurring coupon, if one is ever added, would need its own line.
 
-## Not yet merged
-
-- **B7b** (#190): the admin's refund within 14 days, cancel now, and the Business trial month. The `refund` job's checks against Stripe's invoice belong here once it merges.
-
 ### The headshot payment (SYE-86: `headshotCheckout`, `bookHeadshot`, `refundHeadshot`, and the webhook's one-off handling)
 
 | Threat | What stops it | Proof |
@@ -134,7 +151,7 @@ The test is named as `file` › "test name". Anything a test can't prove before 
 | A refund lands on a session she paid for later | The admin's request names the payment she saw; a booking whose payment has changed is refused (409 `STALE`) | `headshot-payment.test.ts` › "refunds only the session the admin was looking at…" |
 | A retry after a failed refund replays the failed one | Each retry after `refund_failed` is a new refund at Stripe under its own key (`refund_try`); the worker's own retries keep the key | `headshot-payment.test.ts` › "marks a failed refund refund_failed with an admin alert, and Refund tries again" |
 | A refund made in Stripe's dashboard leaves a live booking | `charge.refunded` for a paid, fulfilled or failed-refund row ends it and declines the request | `headshot-payment.test.ts` › "declines the request when the payment is refunded in Stripe's dashboard"; › "ends a refund that failed here when Stripe's dashboard refunds it" |
-| A dashboard refund that arrives before its Checkout's completion | Not yet stopped: the row has no payment intent then. Tickets T3 (#222) adds `stripe_refunds_seen` for exactly this, and the one-off module takes it when T3 lands | — |
+| A dashboard refund that arrives before its Checkout's completion | The one-off module keeps it in `stripe_refunds_seen` (T3's table, now shared by every purpose), and the paid Checkout that records the payment applies it at once | `headshot-payment.test.ts` › "applies a dashboard refund that arrived before its Checkout's completion" |
 | Her request's details outlive her account | `erasePerson` nulls the row's address, name, `context` and a headshot's `subject` | `headshot-payment.test.ts` › "leaves no address or request details on her payment rows after erasure"; `erase-person.test.ts` |
 | Live while payments are off | `headshotCheckout` answers 404 and `bookHeadshot` behaves as before | `headshot-payment.test.ts` › "with payments off, a request is requested at once and nothing is asked of Stripe" |
 
@@ -142,7 +159,7 @@ For the live dry run: one real $20 headshot through Checkout to a written reques
 
 ## For B8's live dry run
 
-None of these can be proved against the fake. Each is a check on the sandbox, and then live, before `PAYMENTS_ENABLED=true` on the live site:
+None of these can be proved against the fake. Each is a check on the sandbox, and then live, before `PAYMENTS_ENABLED=true` on the live site. `docs/STRIPE-SETUP.md` ("The dry run") is the runbook for them, and its contract check covers 5 and the endpoint half of 2:
 
 1. **Webhook reachability through Cloudflare and Caddy:** Stripe's dashboard shows 2xx for a test event, and Cloudflare's bot protection doesn't challenge Stripe.
 2. **The pinned API version** (`2025-02-24.acacia`) matches the endpoint's version in the dashboard, and the invoice's `subscription` field is where `subscriptionOf` reads it.

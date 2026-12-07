@@ -10,7 +10,7 @@ type Env = Record<string, string | undefined>;
 
 const purposes = (): Purposes => ({ ticket: ticketPurpose(), headshot: headshotPurpose });
 
-export const isOneOff = (db: DB, event: StripeEvent) => isOneOffEvent(db, event);
+export const isOneOff = (event: StripeEvent) => isOneOffEvent(event);
 export const applyOneOff = (db: DB, event: StripeEvent, now = Date.now()) => applyOneOffEvent(db, purposes(), event, now);
 export const runOneOffWork = (db: DB, deps: Partial<WorkDeps> = {}, now = () => Date.now()) => runWork(db, purposes(), deps, now);
 

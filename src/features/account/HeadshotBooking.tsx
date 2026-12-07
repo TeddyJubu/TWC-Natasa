@@ -39,6 +39,12 @@ function Booking({ userId }: { userId: string }) {
   // Back from Stripe's page paid (`#headshot-paid`): both are read again until the webhook has written her request.
   // Back from a cancel, her open page is no reason to wait: sending again reopens it.
   const [returnedPaid] = React.useState(() => typeof window !== "undefined" && window.location.hash === "#headshot-paid");
+  // The return's fragment names no card: it becomes the card's own, and the card is brought into view.
+  React.useEffect(() => {
+    if (!returnedPaid) return;
+    window.history.replaceState(window.history.state, "", "#headshot");
+    document.getElementById("headshot")?.scrollIntoView?.({ block: "start" });
+  }, [returnedPaid]);
   const confirming = returnedPaid && (terms.data?.confirming ?? false);
   const bookingState = useQuery({ ...bookingQuery(userId), refetchInterval: confirming ? 3000 : false });
   useQuery({ ...headshotPaymentQuery(userId), refetchInterval: confirming ? 3000 : false });

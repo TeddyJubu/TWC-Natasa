@@ -259,6 +259,17 @@ describe("the headshot payment", () => {
     expect(audit()).toEqual(["headshot.paid", "headshot.refunded"]);
   });
 
+  it("applies a dashboard refund that arrived before its Checkout's completion", async () => {
+    await pay();
+    const session = fake.complete(sessionOf(lastPayment().id));
+    const completed = fake.events.splice(0);
+    await post({ id: "evt_early", type: "charge.refunded", created: Math.floor(clock / 1000), data: { object: { id: "ch_e", object: "charge", payment_intent: session.payment_intent, amount_refunded: 2000 } } });
+    for (const e of completed) await post(e);
+    expect(lastPayment()).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
+    expect(booking()?.status).toBe("declined");
+    expect(headshotPayment(as(ROSA)).cents).toBe(2000);
+  });
+
   it("ends a refund that failed here when Stripe's dashboard refunds it", async () => {
     const a = admin();
     await paid();
@@ -268,7 +279,8 @@ describe("the headshot payment", () => {
     expect(lastPayment().status).toBe("refund_failed");
     const intent = (db.prepare("select payment_intent_id from event_tickets").get() as { payment_intent_id: string }).payment_intent_id;
     await post({ id: "evt_dash3", type: "charge.refunded", created: Math.floor(clock / 1000), data: { object: { id: "ch_3", object: "charge", payment_intent: intent, amount_refunded: 2000 } } });
-    expect(lastPayment()).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
+    // Its reason stays the admin's, as a ticket's does (T3).
+    expect(lastPayment()).toMatchObject({ status: "refunded", refund_reason: "admin" });
     expect(booking()?.status).toBe("declined");
   });
 
@@ -276,6 +288,10 @@ describe("the headshot payment", () => {
     await paid();
     erasePerson(db, { userId: ROSA, email: "rosa@x.test" });
     expect(payments()).toEqual([expect.objectContaining({ purpose: "headshot", subject: null, context: null, email: null, name: null, cents: 2000, status: "seated" })]);
+    // A refund's try count is no detail of hers, and stays, so a retry after it is never a replay at Stripe.
+    db.prepare("update event_tickets set context = json_object('refund_try', 2, 'notes', 'x'), email = 'rosa@x.test'").run();
+    erasePerson(db, { userId: null, email: "rosa@x.test" });
+    expect(JSON.parse(lastPayment().context!)).toEqual({ refund_try: 2 });
     expect(booking()).toBeUndefined();
   });
 });
