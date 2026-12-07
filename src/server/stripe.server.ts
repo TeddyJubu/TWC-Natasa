@@ -200,6 +200,9 @@ export const retrieveInvoice = (id: string, o?: Options) =>
 export const createRefund = (input: { paymentIntent: string; amount: number }, key: string, o?: Options) =>
   stripeRequest<StripeRefund>("POST", "/v1/refunds", { payment_intent: input.paymentIntent, amount: input.amount }, key, o);
 
+export const retrieveRefund = (id: string, o?: Options) =>
+  stripeRequest<StripeRefund>("GET", `/v1/refunds/${encodeURIComponent(id)}`, {}, undefined, o);
+
 /** The customer portal (card and invoices; cancellation is off in its configuration), returning to `returnUrl`. */
 export const createPortalSession = (input: { customer: string; returnUrl: string }, key: string, o?: Options) =>
   stripeRequest<StripePortalSession>("POST", "/v1/billing_portal/sessions", { customer: input.customer, return_url: input.returnUrl }, key, o);

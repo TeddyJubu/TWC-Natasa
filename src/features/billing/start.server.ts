@@ -53,7 +53,8 @@ function usableSetup(db: DB, userId: string): Setup | undefined {
       and (c.user_id = ? or a.user_id = ?) and json_extract(a.answers, '$.plan') = ? and a.status <> 'declined' and a.closed_as is null
       and s.id = (select s2.id from billing_setups s2 where s2.application_id = s.application_id and s2.saved_at is not null order by s2.saved_at desc, s2.id desc limit 1)
       and s.saved_at > coalesce((select max(sub.created_at) from subscriptions sub where sub.user_id = ? and sub.stripe_subscription_id is not null), -1)
-    order by s.saved_at desc, s.id desc limit 1`).get(userId, userId, plan, userId) as Setup | undefined;
+      and s.saved_at > coalesce((select max(j.created_at) from billing_jobs j where j.user_id = ? and (j.kind = 'refund' or (j.kind = 'cancel_now' and json_extract(j.payload, '$.conduct') is true))), -1)
+    order by s.saved_at desc, s.id desc limit 1`).get(userId, userId, plan, userId, userId) as Setup | undefined;
 }
 
 const hasLive = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${LIVE_SQL}`).get(userId);
@@ -90,7 +91,7 @@ export function billingDecision(db: DB, userId: string, env: Env = process.env, 
     if (approved(db, userId)) {
       // A cancellation queued by an undone approval no longer applies: her live subscription stays, and a start the undo
       // voided while it waited for a retry resumes its own claim.
-      db.prepare("update billing_jobs set status = 'void', claimed_at = null, updated_at = ? where user_id = ? and kind = 'cancel_now' and status = 'queued'").run(now, userId);
+      db.prepare("update billing_jobs set status = 'void', claimed_at = null, updated_at = ? where user_id = ? and kind = 'cancel_now' and status = 'queued' and json_extract(payload, '$.conduct') is not true").run(now, userId);
       db.prepare(`update billing_jobs set status = 'queued', next_at = ?, claimed_at = null, updated_at = ? where kind = 'start_subscription' and status = 'void'
         and id in (select job_id from subscriptions where user_id = ? and status = 'starting')`).run(now, now, userId);
       // The default tier (member from 0042's default, source admin from 0044's) becomes payment's. A tier an admin chose
@@ -252,9 +253,10 @@ export async function startSubscription(db: DB, job: Job, now = Date.now()): Pro
  * Stripe subscription, or for a start still in flight the customer and the claim row, whose subscription it finds.
  */
 export async function cancelNow(db: DB, job: Job, now = Date.now()): Promise<JobResult> {
-  const { subscription, customer, claim } = job.payload as { subscription?: string | null; customer?: string; claim?: number };
-  // Approved again since this was queued: her subscription stays (an erasure's or a lost account's has no member).
-  if (job.userId && approved(db, job.userId)) return { done: true };
+  const { subscription, customer, claim, conduct } = job.payload as { subscription?: string | null; customer?: string; claim?: number; conduct?: boolean };
+  // Approved again since this was queued: her subscription stays (an erasure's or a lost account's has no member). An
+  // admin's cancellation for the Code of Conduct (B7b) ends it whatever her membership.
+  if (job.userId && conduct !== true && approved(db, job.userId)) return { done: true };
   let ids: string[] = [];
   if (typeof subscription === "string" && subscription.startsWith("sub_")) ids = [subscription];
   else if (typeof customer === "string" && customer.startsWith("cus_")) {
