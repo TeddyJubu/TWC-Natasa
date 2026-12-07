@@ -1797,6 +1797,12 @@ describe("who an event is for (SYE-54)", () => {
     await expect(setMemberRsvp(as(BEA), { eventId: "panel", status: "GOING" })).rejects.toMatchObject({ status: 409, code: "TICKETS_SOON" });
     await expect(setMemberWaitlist(as(BEA), { eventId: "panel", on: true })).rejects.toMatchObject({ status: 409, code: "TICKETS_SOON" });
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+    // Her answers on the rest go to Cal: a members' event takes hers, and Can't go is never shut on a ticketed one.
+    setAccess(db, "nb", { kind: "members", memberPrice: null, guestPrice: null });
+    answer = (c) => (c.url.pathname.endsWith("/rsvps") ? ok([]) : c.method !== "GET" ? ok({ uid: "r1", status: "GOING", plusOnes: 0 }) : eventsApi([event("nb"), event("panel")])(c));
+    await setMemberRsvp(as(BEA), { eventId: "nb", status: "GOING" });
+    await setMemberRsvp(as(BEA), { eventId: "panel", status: "NOT_GOING" });
+    expect(calls.filter((c) => c.method !== "GET").map((c) => [c.url.pathname.split("/")[3], (c.body as { status?: string })?.status])).toEqual([["nb", "GOING"], ["panel", "NOT_GOING"]]);
   });
 
   it("an admin's save stores it, a save that leaves it out keeps it, and null clears it", async () => {
@@ -1835,6 +1841,9 @@ describe("who an event is for (SYE-54)", () => {
   });
 
   it("the database keeps prices only on a ticketed event", () => {
-    expect(() => db.prepare("insert into event_settings (event_uid, access, member_price) values ('x', 'members', '$5')").run()).toThrow(/CHECK/);
+    for (const column of ["member_price", "guest_price"]) {
+      expect(() => db.prepare(`insert into event_settings (event_uid, access, ${column}) values ('x', 'members', '$5')`).run()).toThrow(/CHECK/);
+      expect(() => db.prepare(`insert into event_settings (event_uid, ${column}) values ('y', '$5')`).run()).toThrow(/CHECK/);
+    }
   });
 });

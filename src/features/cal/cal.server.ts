@@ -635,7 +635,8 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   const uid = uidOf(input.eventId);
   notDraft(db, uid, who);
   takenHere(db, uid);
-  notTicketed(db, uid);
+  // Can't go stays open, so an answer given before tickets were set can always be withdrawn.
+  if (status !== "NOT_GOING") notTicketed(db, uid);
   const acc = account();
   const mine = await ownRsvp(acc, uid, who.email);
   await call(acc, "community-events", {
