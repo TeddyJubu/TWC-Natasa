@@ -1072,6 +1072,9 @@ describe("entitlements by tier", () => {
     run("insert into weekly_answers (week, user_id, answer) values ('2026-11-30', ?, 'Member answer')", Me);
     expect(profileWeekly(as(Bu), slugOf(Me)).map((a) => a.answer)).toContain("Member answer");
     expect(profileWeekly(as(Gu), slugOf(Me))).toEqual([]);
+    saveMarketItem(as(Me), { kind: "give", title: "Guest-check lamp" });
+    expect(marketTab(as(Bu), slugOf(Me))!.items.map((i) => i.title)).toContain("Guest-check lamp");
+    expect(marketTab(as(Gu), slugOf(Me))).toBeNull();
     run("update profiles set neighborhood = (select name from neighborhoods order by sort_order limit 1) where id in (?, ?)", Me, Gu);
     const ownPage = lexiconProfile(as(Gu), slugOf(Gu))!;
     expect(ownPage.card.name).toBe("Tier guest");
