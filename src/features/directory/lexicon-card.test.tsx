@@ -95,12 +95,12 @@ describe("LexiconCard front", () => {
     expect(faces(card).front.hasAttribute("inert")).toBe(false);
   });
 
-  it("a back with only Looking for sets it at the top as her answer and says the rest is to come", () => {
+  it("a back with only Looking for sets it at the top as her answer and points to her page", () => {
     const card = cardOf({ ...lexMember, back: { answers: [], lookingFor: "A photographer for spring" } });
     const body = faces(card).back.querySelector(".lex-back-body")!;
     expect(body.getAttribute("data-sparse")).toBe("only");
     expect(body.querySelector(".lex-looking-t")!.textContent).toBe("A photographer for spring");
-    expect(body.querySelector(".lex-back-note")!.textContent).toMatch(/hasn’t picked her card answers yet\./);
+    expect(body.querySelector(".lex-back-note")!.textContent).toBe(`More of ${lexMember.name.split(" ")[0]}’s lexicon is on her page.`);
     expect(body.querySelector("dl")).toBeNull();
   });
 

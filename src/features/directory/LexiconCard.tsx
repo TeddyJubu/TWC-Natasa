@@ -189,8 +189,9 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           ) : (
             <>
               <p className="lex-back-title">{name}’s lexicon</p>
-              {/* "only": no answers she picked, just Looking for or a promotion, set at the top in the answers' hand with a
-                  plain line saying the rest is to come, never one line floating in a blank card. */}
+              {/* "only": no picked answer this reader may see, just Looking for or a promotion, set at the top in the answers'
+                  hand with a plain line pointing to her page (her picks may be on a tab hidden from this reader, so it never
+                  says she has none), never one line floating in a blank card. */}
               <div className="lex-back-body" data-sparse={answers.length === 0 ? "only" : answers.length < 3 || undefined}>
                 {answers.length > 0 && (
                   <dl className="lex-answers">
@@ -201,7 +202,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
                 )}
                 {business && promotion && <p className="lex-promo"><span>Now</span> {promotion}</p>}
                 {lookingFor && <p className="lex-looking"><span>Looking for</span> <span className="lex-looking-t">{lookingFor}</span></p>}
-                {answers.length === 0 && <p className="lex-back-note">{name} hasn’t picked her card answers yet.</p>}
+                {answers.length === 0 && <p className="lex-back-note">More of {name}’s lexicon is on her page.</p>}
               </div>
               {(card.neighborhood || card.starFull) && (
                 <p className="lex-meta lex-back-meta">
