@@ -20,6 +20,7 @@ import { guestbookQuery } from "@/features/guestbook/queries";
 import { MarketTab } from "@/features/market/MarketTab";
 import { marketTabQuery } from "@/features/market/queries";
 import { IntroduceButton } from "@/features/introductions/IntroduceButton";
+import { BookCoffeeButton } from "@/features/coffee/BookCoffeeButton";
 import { profileWeeklyQuery } from "@/features/weekly/queries";
 import { mondayOf } from "@/features/weekly/weekly";
 
@@ -115,12 +116,15 @@ function MemberPage() {
                 ...(market ? [{ id: "market", label: "My market", body: <MarketTab slug={card.slug} heading="h3" /> }] : []),
                 ...(guestbook ? [{ id: "guestbook", label: "Guestbook", body: <GuestbookTab slug={card.slug} name={firstName} /> }] : []),
               ]}
+              // The spec's cover buttons in its order (§3): Say hi · Book a coffee · Introduce me · Share.
               actions={(
                 <>
-                  <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />
+                  {!profile.own && <BookCoffeeButton member={{ name: card.name, catalogueNumber: card.catalogueNumber }} />}
                   {!profile.own && <IntroduceButton member={{ name: card.name, catalogueNumber: card.catalogueNumber }} />}
+                  <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />
                 </>
               )}
+              bothAction={profile.own ? undefined : <BookCoffeeButton member={{ name: card.name, catalogueNumber: card.catalogueNumber }} />}
             />
           </div>
         </div>
