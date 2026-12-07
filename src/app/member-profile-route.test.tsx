@@ -9,7 +9,8 @@ import { lexMember, lexProfile } from "@/showcase/lexicon-fixtures";
 
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/directory/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
-const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, market: null as unknown, read: { weekly: 0, guestbook: 0, market: 0 } }));
+const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, market: null as unknown, articles: [] as unknown[], read: { weekly: 0, guestbook: 0, market: 0, articles: 0 } }));
+vi.mock("@/features/articles/fns", async (orig) => ({ ...(await orig<object>()), memberArticlesFn: async () => { side.read.articles++; return side.articles; } }));
 vi.mock("@/features/market/fns", async (orig) => ({ ...(await orig<object>()), marketTabFn: async () => { side.read.market++; return side.market; } }));
 vi.mock("@/features/weekly/fns", async (orig) => ({ ...(await orig<object>()), profileWeeklyFn: async () => { side.read.weekly++; return side.weekly; } }));
 vi.mock("@/features/guestbook/fns", async (orig) => ({
@@ -36,10 +37,11 @@ afterEach(() => {
   side.weekly = [];
   side.guestbook = null;
   side.market = null;
-  side.read = { weekly: 0, guestbook: 0, market: 0 };
+  side.articles = [];
+  side.read = { weekly: 0, guestbook: 0, market: 0, articles: 0 };
 });
 // The read has answered and React has rendered what it said.
-const settled = async (key: "weekly" | "guestbook" | "market") => {
+const settled = async (key: keyof typeof side.read) => {
   await waitFor(() => expect(side.read[key]).toBeGreaterThan(0));
   await act(async () => {});
 };
@@ -194,6 +196,26 @@ describe("/members/:slug page", () => {
     expect(tabs.slice(-2)).toEqual(["My market", "Guestbook"]);
     fireEvent.click(screen.getByRole("tab", { name: "My market" }));
     expect(await screen.findByText("A box of tile samples")).toBeTruthy();
+  });
+
+  it("adds Articles after her own tabs and before My market, listing her published articles", async () => {
+    side.market = { name: "Simone", own: false, admin: false, items: [] };
+    side.articles = [{ id: "a1", slug: "tile-and-light-1", title: "Tile and light", excerpt: "Notes from a studio.", publishedAt: "2026-11-30T15:00:00Z", status: "published" }];
+    fake.results = [[]];
+    show(page());
+    await screen.findByRole("tab", { name: "My market" });
+    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
+    expect(tabs.indexOf("Articles")).toBe(tabs.indexOf("My market") - 1);
+    fireEvent.click(screen.getByRole("tab", { name: "Articles" }));
+    expect(await screen.findByText("Tile and light")).toBeTruthy();
+  });
+
+  it("says when she hasn’t published an article yet", async () => {
+    fake.results = [[]];
+    show(page());
+    fireEvent.click(await screen.findByRole("tab", { name: "Articles" }));
+    await settled("articles");
+    expect(await screen.findByText(/hasn’t published an article yet/)).toBeTruthy();
   });
 
   it("keeps the Guestbook tab when its read fails, so its error and Retry show", async () => {

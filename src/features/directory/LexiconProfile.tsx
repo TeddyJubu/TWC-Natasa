@@ -28,7 +28,7 @@ export interface LexiconProfileProps {
   actions?: React.ReactNode;
   /** Her answer to this week's question, when she gave one this reader may see. */
   thisWeek?: { question: string; answer: string };
-  /** Other features' tabs (My market, Guestbook), in the spec's order after her own pages; the page passes only the ones
+  /** Other features' tabs (Articles, My market, Guestbook), in the spec's order after her own pages; the page passes only the ones
    *  this reader may see. Each stays mounted while hidden, so a half-written note survives a tab switch. */
   extraTabs?: { id: string; label: string; body: React.ReactNode }[];
 }
