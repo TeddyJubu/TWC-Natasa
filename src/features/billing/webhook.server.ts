@@ -13,6 +13,7 @@ import { paymentsEnabled, stripeConfig, verifySignature } from "@/server/stripe.
 import { enqueueJob } from "./jobs.server";
 import { POLICY } from "./plans";
 import { recordSetup } from "./setup.server";
+import { SYNCED_EVENTS } from "./stripe-account";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { appUrl } from "@/server/config";
 
@@ -22,11 +23,7 @@ type Env = Record<string, string | undefined>;
 export const WEBHOOK_MAX_BYTES = 1024 * 1024;
 
 /** The events whose subscription is synced from Stripe; every other type is stored and ignored. */
-export const SYNCED = new Set([
-  "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted",
-  "customer.subscription.paused", "customer.subscription.resumed",
-  "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required",
-]);
+export const SYNCED = new Set<string>(SYNCED_EVENTS);
 
 type Event = { id: string; type: string; created?: unknown; data: { object: Record<string, unknown> } };
 

@@ -1,0 +1,202 @@
+# Setting up Stripe for membership payments
+
+This is the owner's guide to the club's Stripe account for membership payments: what to create in Stripe's dashboard,
+exactly as the site's code expects it, and which values to hand over. You click through it twice: first in a **sandbox**
+(Stripe's test mode, where nothing is charged), then in **live mode**. The steps are the same both times.
+
+Membership payments stay switched off on the site (`PAYMENTS_ENABLED` unset) until the sandbox and live checks at the
+end of this guide pass. Nothing in the repository holds a key: you hand the values over, and they are installed on the
+server only (step 9).
+
+A test (`src/features/billing/stripe-setup-doc.test.ts`) keeps the prices, the coupon, the webhook's address and
+events, the portal's return page and the API version in this guide equal to the code, so this page is always what the
+code needs. If the club's prices change, the code changes first and this page with it.
+
+## 1. The account
+
+1. Use the club's own Stripe account, in the club's legal name, with the club's bank account for payouts. It is not
+   Cal's account: Cal's paid bookings have their own keys and stay separate.
+2. Under **Settings → Business → Public details**, set the statement descriptor (what appears on her bank statement),
+   for example `WOMENS COLLECTIVE`.
+3. For the sandbox: open the account switcher (top left) → **Sandboxes** → create one. Do every step below in it, then
+   again in live mode.
+
+## 2. Products and prices
+
+Under **Product catalog → Add product**, create four products: **Member**, **Business**, **Nonprofit** and **Founder
+Business**. Give each product its prices below. For each price:
+
+1. Choose **Recurring**, currency **USD**, the amount and the billing period ("every") from the table.
+2. Open **Advanced** (or "More options") and set the **Lookup key** to the key in the table, exactly as written.
+3. Under **Metadata**, add one entry: key `plan`, value the same lookup key.
+
+The lookup key is how the site finds each price, so a typing mistake means a member can't pay. If a price ever has to
+be replaced, give the new price the same lookup key (Stripe offers to move it over) and the same `plan` metadata.
+
+| Product | Amount | Lookup key | Every |
+| --- | --- | --- | --- |
+| Member | $25.00 | `member_monthly` | month |
+| Member | $250.00 | `member_yearly` | year |
+| Business | $45.00 | `business_monthly` | month |
+| Business | $450.00 | `business_yearly` | year |
+| Nonprofit | $220.00 | `nonprofit_yearly` | year |
+| Founder Business | $25.00 | `founder_business_monthly` | month |
+| Founder Business | $295.00 | `founder_business_yearly` | year |
+
+Monthly Member has a 3-month minimum. That is the site's rule, enforced by its own Cancel button, so nothing in Stripe
+sets it. The founding members' free 2027 is not a price or a coupon either: the site gives it as a trial ending on
+1 January 2028.
+
+## 3. The first-year coupon
+
+Member yearly costs $100 for its first year in 2027. Under **Product catalog → Coupons → Create coupon**:
+
+1. **Type:** fixed amount off, **USD**, amount off **$150.00**.
+2. **Duration:** once (the first invoice only).
+3. **ID:** `first_year_2027` (open the ID field and type it; Stripe makes up a random one otherwise).
+4. No end date, no limit on redemptions, and no product restriction. The site applies it once per person, only to
+   Member yearly in 2027.
+
+## 4. The customer portal
+
+The portal is Stripe's page where a member updates her card and reads her invoices. Under **Settings → Billing →
+Customer portal**:
+
+1. **Payment methods:** on (she can update her card).
+2. **Invoice history:** on.
+3. **Customer information:** off.
+4. **Cancellations:** off. Cancelling is the site's own button, because the portal can't keep the 3-month minimum.
+5. **Subscriptions** (switching plans) and **pausing:** off. Upgrades are the site's own button too.
+6. **Default redirect link** (the "return to" page): the site's address followed by `/account/billing`, for example
+   `https://thewomenscollective.club/account/billing`.
+7. Save.
+
+## 5. The webhook endpoint
+
+The webhook is how Stripe tells the site that a card was saved, a payment went through or failed, or a membership
+changed. Under **Developers → Webhooks → Add endpoint** (in Workbench: **Webhooks → Create an event destination**):
+
+1. **Endpoint URL:** the site's address followed by `/api/stripe/webhook`, for example
+   `https://thewomenscollective.club/api/stripe/webhook`. In the sandbox, use the address the sandbox run uses.
+2. **API version:** `2025-02-24.acacia`. The code reads Stripe's messages in this version's shape; a newer one moves
+   fields it reads.
+3. **Events:** select exactly these, and nothing else:
+   - `customer.subscription.created`
+   - `customer.subscription.updated`
+   - `customer.subscription.deleted`
+   - `customer.subscription.paused`
+   - `customer.subscription.resumed`
+   - `invoice.paid`
+   - `invoice.payment_failed`
+   - `invoice.payment_action_required`
+   - `setup_intent.succeeded`
+4. Save, then open the endpoint and **Reveal** its **Signing secret** (it starts with `whsec_`). Hand it over as in
+   step 9.
+
+`checkout.session.completed` is not on the list: the site records a saved card from `setup_intent.succeeded`, and
+stores and ignores any event it doesn't use. When event tickets ship, their pull request adds `charge.refunded` here
+and in the code together.
+
+## 6. Billing settings and Stripe's own emails
+
+The site sends its own emails for a failed payment, a card that needs her to confirm a payment, and the reminder before
+a yearly renewal. Stripe sends the receipts. Under **Settings → Billing**:
+
+1. **Subscriptions and emails → Manage failed payments:** turn **Smart Retries** on (the recommended schedule).
+2. Under the same page's customer emails: **Send emails about failed payments** off, **Send emails about upcoming
+   renewals** off, **Send a reminder email when a payment requires 3-D Secure / additional action** off.
+3. **Settings → Business → Customer emails:** **Successful payments** on and **Refunds** on. These are the receipts.
+   (Whether Stripe or the site sends receipts is open decision 7; until you decide, it is Stripe.)
+
+## 7. The site's restricted key
+
+The site uses a **restricted key**, never the account's secret key, so it can do only what it needs. Under
+**Developers → API keys → Create restricted key**, name it `TWC site`, and set:
+
+| Resource | Permission |
+| --- | --- |
+| Customers | Write |
+| Checkout Sessions | Write |
+| Subscriptions | Write |
+| Invoices | Write |
+| Refunds | Write |
+| Customer portal | Write |
+| Prices | Read |
+| Events | Read |
+| Setup Intents | Read |
+
+Everything else stays **None**. Copy the key (it starts with `rk_test_` in the sandbox and `rk_live_` in live mode) and
+hand it over as in step 9. In live mode, the site refuses to start with payments on unless the key starts with
+`rk_live_` and the signing secret with `whsec_`.
+
+## 8. A read-only key for the check
+
+The check in "Check the account" below reads the setup and changes nothing. Make it its own restricted key, named
+`TWC contract check`, with **Read** on Prices, Coupons, Webhook Endpoints and Customer portal, and **None** everywhere
+else. It is used from a laptop or CI and never goes on the server.
+
+## 9. Handing the values over
+
+Hand each value to whoever installs the server's settings, through a password manager's shared item, never email,
+chat, a screenshot or the repository. They go into the server's `/etc/twc-natasa/app.env` (sandbox values into the
+sandbox run's `.env.local` instead):
+
+| Value | Setting |
+| --- | --- |
+| The site's restricted key (step 7) | `MEMBERSHIP_STRIPE_SECRET_KEY` |
+| The webhook's signing secret (step 5) | `MEMBERSHIP_STRIPE_WEBHOOK_SECRET` |
+| The site's address, already set | `APP_URL` |
+| `true`, only after the live checks pass | `PAYMENTS_ENABLED` |
+
+The read-only key of step 8 is `MEMBERSHIP_STRIPE_CONTRACT_KEY`, kept wherever the check runs. No publishable key is
+needed: no Stripe script runs on the site's pages.
+
+## Check the account
+
+`scripts/stripe-contract.ts` reads the account through the read-only key and prints one PASS or FAIL line for the
+key, each price (amount, currency, interval, `plan` metadata, one active price per lookup key), the coupon, the webhook
+endpoint (address, status, events, API version) and the portal (card and invoices on, cancelling, switching plans and
+pausing off, return page). It prints no key or id, exits 1 when any line fails, and runs on a live key only with
+`--live`:
+
+```sh
+MEMBERSHIP_STRIPE_CONTRACT_KEY=<the sandbox's rk_test_ key> APP_URL=https://<the sandbox run's address> bun run scripts/stripe-contract.ts
+MEMBERSHIP_STRIPE_CONTRACT_KEY=<the live rk_live_ key> APP_URL=https://thewomenscollective.club bun run scripts/stripe-contract.ts --live
+```
+
+Run it after the sandbox setup, again after the live setup, and after any change in the dashboard.
+
+## The dry run (B8)
+
+These are the checks the threat model
+([2026-12-07-membership-payments-threat-model.md](superpowers/specs/2026-12-07-membership-payments-threat-model.md),
+"For B8's live dry run") lists as impossible to prove against the test stand-in. Do them in the sandbox, then live,
+before `PAYMENTS_ENABLED=true` goes on the live site. Each one either passes or stops the launch.
+
+1. **The webhook reaches the site through Cloudflare and Caddy.** In the endpoint's page, **Send test event**
+   (`invoice.paid`). Its delivery shows a 2xx answer. A 400 means the signing secret installed doesn't match the
+   endpoint's; a 403 or a challenge page means Cloudflare is stopping Stripe. In
+   Cloudflare, Security → Events shows no challenge for Stripe's requests to `/api/stripe/webhook`.
+2. **The API version matches.** The endpoint's page shows `2025-02-24.acacia` (the contract check's webhook line says
+   so too). In the sandbox run of check 6, the paid invoice's event in **Developers → Events** has a `subscription`
+   field holding the subscription's `sub_…` id: that is where the site reads it.
+3. **The site's key has the permissions of step 7 and no more.** Every step of check 6 succeeds with no
+   `[stripe] request failed: 403` line in the server's log (`journalctl -u twc-natasa | grep '\[stripe\]'`), and the
+   key's page lists only step 7's permissions.
+4. **Stripe's own failed-payment and renewal emails are off, Smart Retries on, receipts on** (step 6). In the sandbox,
+   check 6's declined renewal sends the site's email and no Stripe email.
+5. **The prices and the coupon are there.** The contract check passes in full: every lookup key has one active price
+   at the right amount with its `plan` metadata, and `first_year_2027` exists.
+6. **A real run.** In the sandbox: apply with test card `4242 4242 4242 4242`, approve her in the admin, and check that
+   her subscription in Stripe has its trial ending on 1 January 2027 (1 January 2028 for a founding member). Then a
+   3-D Secure card, `4000 0027 6000 3184`, for the off-session path: once its invoice is due (in the subscription's
+   page, **Actions → Advance test clock**, or end the trial now), the site sends the email with Stripe's hosted page,
+   from `invoice.payment_action_required`. Live: the club's own card through the same steps, then cancel it from the
+   admin's Refund (within 14 days) and see the refund in Stripe and the cancellation on her billing page.
+7. **`CLIENT_IP_HEADER` is the header Cloudflare sets** (`cf-connecting-ip`, the default), so the limits on
+   `/api/billing/setup` count real visitors: eleven quick "Save card" openings from one network within 10 minutes get the
+   eleventh refused, while another network at the same time is not.
+8. **The backup keeps the billing tables** (live only). The night after check 6, run `twc-natasa-restore-drill` on the server (README
+   "Backup"): it ends `PASS restore drill`, and `sqlite3 <scratch>/data/twc.db 'select count(*) from billing_events'` in
+   its scratch folder counts the events of check 6, ids intact, so a replay after a restore stays a no-op. Remove the
+   scratch folder after.
