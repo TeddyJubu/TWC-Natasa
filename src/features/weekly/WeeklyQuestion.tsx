@@ -12,6 +12,7 @@ import { Icon } from "@/app/layout/icons";
 import { errorMessage } from "@/features/account/helpers";
 import { MiniStamp } from "@/features/feed/FeedPost";
 import { tabLabel } from "@/features/lexicon/prompts";
+import { FEATURES, lockedWording } from "@/features/membership/plans";
 import { useAnswerWeekly, useRemoveWeeklyAnswer, weeklyQuestionQuery } from "./queries";
 import { WEEKLY_LIMITS, weekLabel, type WeeklyAnswerView, type WeeklyQuestion } from "./weekly";
 
@@ -69,10 +70,12 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
   return (
     <div className="flex flex-col gap-3">
       <H id={headingId} className="font-serif text-[26px]/[1.15]">{q.question}</H>
-      {q.choices.length > 0 ? (
+      {!q.canAnswer && q.mine === null ? (
+        <p className="text-[13px]/[1.5] text-app-muted">{lockedWording("member", FEATURES.weeklyAnswer.from, FEATURES.weeklyAnswer.label)}</p>
+      ) : q.choices.length > 0 ? (
         <div role="group" aria-labelledby={headingId} className="flex flex-wrap gap-2">
           {q.choices.map((c) => (
-            <button key={c} type="button" aria-pressed={q.mine === c} disabled={answer.isPending}
+            <button key={c} type="button" aria-pressed={q.mine === c} disabled={answer.isPending || (!q.canAnswer && q.mine !== c)}
               onClick={() => send(q.mine === c ? null : c)} className={cn("air-filter", ring)}>{c}</button>
           ))}
         </div>
@@ -87,17 +90,17 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
       ) : (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="text-lg">“{q.mine}”</span>
-          <button type="button" onClick={() => { setEditing(true); setFocusField(true); }} className={linkClass}>Change</button>
+          {q.canAnswer && <button type="button" onClick={() => { setEditing(true); setFocusField(true); }} className={linkClass}>Change</button>}
           <button type="button" onClick={() => send(null)} disabled={answer.isPending} className={linkClass}>Take it back</button>
         </p>
       )}
-      <p role="status" className="text-[13px]/[1.5] text-app-muted">
+      {(q.canAnswer || q.mine !== null) && <p role="status" className="text-[13px]/[1.5] text-app-muted">
         {q.mine !== null && "Answered. "}
         {q.listed ? <>
           Shown on your profile and in the feed to whoever may see the “{tab}” tab of your lexicon
           {lexicon && <> (<Link to="/account" hash="lexicon" className={linkClass}>change who</Link>)</>}.
         </> : "Only you see it: others do once your card is listed in the directory."}
-      </p>
+      </p>}
       {answer.isError && <p role="alert" className="air-entry-err">{errorMessage(answer.error)}</p>}
     </div>
   );

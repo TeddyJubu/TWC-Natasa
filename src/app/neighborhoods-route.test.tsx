@@ -1,15 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { isNotFound } from "@tanstack/react-router";
-import type { MemberProfile } from "@/index";
+import type { LexiconCard } from "@/features/lexicon/queries";
 import { NEIGHBORHOOD_SEED, type Neighborhood } from "@/features/neighborhoods/queries";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
 
 vi.mock("@/features/neighborhoods/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
@@ -37,10 +38,16 @@ const settle = () => act(() => new Promise((r) => setTimeout(r, 20)));
 
 const astoria = NEIGHBORHOOD_SEED.find((n) => n.slug === "astoria")!;
 const woodside: Neighborhood = { slug: "woodside", name: "Woodside", color: "#1d3b6e", logoUrl: null, active: true };
-const card = (name: string, neighborhood: string, image?: string): MemberProfile => ({
-  id: `catalogue-${name}`, name, role: "Founder", business: `${name} Co`, neighborhood, specialty: "", bio: "", lookingFor: "",
-  image, imageAlt: image ? `Portrait of ${name}` : undefined,
-});
+let n = 0;
+const card = (name: string, neighborhood: string, image?: string, extra: Partial<LexiconCard> = {}): LexiconCard => {
+  n += 1;
+  return {
+    key: `catalogue-${n}`, catalogueNumber: n, slug: `${name.toLowerCase().replace(/\s+/g, "-")}-${n}`, name, role: "Founder", business: `${name} Co`, neighborhood,
+    constellation: "wq", tier: "member", founding: false, ambassador: false, starFull: false, back: { answers: [] },
+    ...(image ? { image, imageAlt: `Portrait of ${name}` } : {}), ...extra,
+  };
+};
+const DIR = ["lexicon", "directory"];
 
 // The canvas's constellations page took over the list (owner decision, 2026-11-26); each neighborhood keeps its page.
 describe("/neighborhoods", () => {
@@ -117,7 +124,7 @@ describe("/neighborhoods/:slug", () => {
     expectNoSkippedHeadings();
     await settle();
     // Never the members-only directory, and no gatherings call for a visitor.
-    expect(fake.calls).not.toContainEqual(["directoryFn"]);
+    expect(fake.calls).not.toContainEqual(["lexiconDirectoryFn"]);
     expect(fake.calls.some(([name]) => name === "eventsFn")).toBe(false);
     expect(screen.getByRole("link", { name: /across the collective/ }).getAttribute("href")).toBe("/events");
   });
@@ -129,27 +136,45 @@ describe("/neighborhoods/:slug", () => {
     expect(screen.queryByRole("heading", { name: /Women building in/ })).toBeNull();
   });
 
-  it("shows members only that neighborhood's listed members, with initials when there is no portrait", () => {
+  it("shows members only that neighborhood's listed members as Lexicon cards, with initials when there is no portrait", () => {
     withLoaderData(SlugRoute, { hood: astoria });
-    renderWithQueries(<SlugPage />, [member, [["directory"], [card("Rosa Diaz", "Astoria", "/rosa.jpg"), card("Camille Durand", "Astoria"), card("Lena Ortiz", "Sunnyside", "/l.jpg")]], [["events"], []]]);
-    expect(screen.getByRole("button", { name: "View Rosa Diaz’s profile" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "View Camille Durand’s profile" }).textContent).toContain("CD");
+    renderWithQueries(<SlugPage />, [member, [DIR, [card("Rosa Diaz", "Astoria", "/rosa.jpg"), card("Camille Durand", "Astoria"), card("Lena Ortiz", "Sunnyside", "/l.jpg")]], [["events"], []]]);
+    const list = screen.getByRole("list", { name: "Members in Astoria" });
+    expect(within(list).getByRole("article", { name: "Rosa Diaz" })).toBeTruthy();
+    expect(within(list).getByRole("article", { name: "Camille Durand" }).querySelector(".lex-mat")!.textContent).toBe("CD");
     expect(screen.queryByText("Lena Ortiz")).toBeNull();
     expect(screen.getByRole("link", { name: /See them in the directory/ }).getAttribute("href")).toBe("/directory");
     expectNoSkippedHeadings();
   });
 
-  it("opens a member in the dialog, linked to her full page", () => {
+  it("puts her ambassador first, on the bigger card, and each card leads to her page", () => {
     withLoaderData(SlugRoute, { hood: astoria });
-    renderWithQueries(<SlugPage />, [member, [["directory"], [{ ...card("Rosa Diaz", "Astoria"), catalogueNumber: 12 }]], [["events"], []]]);
-    fireEvent.click(screen.getByRole("button", { name: "View Rosa Diaz’s profile" }));
-    expect(screen.getByRole("dialog", { name: /Rosa Diaz/ }).textContent).toContain("Rosa Diaz");
-    expect(screen.getByRole("link", { name: /Open full page/ }).getAttribute("href")).toBe("/members/rosa-diaz-12");
+    const rosa = card("Rosa Diaz", "Astoria");
+    const ada = card("Ada Lead", "Astoria", undefined, { ambassador: true });
+    renderWithQueries(<SlugPage />, [member, [DIR, [rosa, ada]], [["events"], []]]);
+    const cards = within(screen.getByRole("list", { name: "Members in Astoria" })).getAllByRole("article");
+    expect(cards.map((c) => c.getAttribute("aria-label"))).toEqual(["Ada Lead", "Rosa Diaz"]);
+    expect(cards[0]!.classList.contains("lex-card--lead")).toBe(true);
+    expect(cards[1]!.classList.contains("lex-card--lead")).toBe(false);
+    [ada, rosa].forEach((c, i) => expect(within(cards[i]!).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe(`/members/${c.slug}`));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("offers an empty ambassador seat where her constellation is still looking for one, and nowhere else", () => {
+    const uws: Neighborhood = { slug: "upper-west-side", name: "Upper West Side", color: "#f8de6e", logoUrl: null, active: true };
+    withLoaderData(SlugRoute, { hood: uws });
+    renderWithQueries(<SlugPage />, [member, [DIR, []], [["events"], []]]);
+    const seat = within(screen.getByRole("list", { name: "Members in Upper West Side" })).getByRole("article");
+    expect(within(seat).getByText("Ambassador wanted")).toBeTruthy();
+    cleanup();
+    withLoaderData(SlugRoute, { hood: astoria });
+    renderWithQueries(<SlugPage />, [member, [DIR, [card("Rosa Diaz", "Astoria")]], [["events"], []]]);
+    expect(screen.queryByText("Ambassador wanted")).toBeNull();
   });
 
   it("has an empty state for members when no one from the neighborhood is listed", () => {
     withLoaderData(SlugRoute, { hood: astoria });
-    renderWithQueries(<SlugPage />, [member, [["directory"], [card("Lena Ortiz", "Sunnyside")]], [["events"], []]]);
+    renderWithQueries(<SlugPage />, [member, [DIR, [card("Lena Ortiz", "Sunnyside")]], [["events"], []]]);
     expect(screen.getByText(/No one from Astoria is listed in the directory yet/)).toBeTruthy();
   });
 
@@ -182,7 +207,7 @@ describe("/neighborhoods/:slug", () => {
     withLoaderData(SlugRoute, { hood: astoria });
     renderWithQueries(<SlugPage />, [
       [["viewer"], { signedIn: true, member: true, admin: false }],
-      [["directory"], []],
+      [DIR, []],
       [["events"], [
         { id: "e1", title: "Headshot Session Day", description: "", location: "Studio on 31st Street", neighborhood: "Astoria", starts_at: "2026-11-20T23:00:00Z", kind: "event" },
         { id: "e2", title: "Sunnyside supper", description: "", location: "", neighborhood: "Sunnyside", starts_at: "2026-11-21T23:00:00Z", kind: "event" },
@@ -195,7 +220,7 @@ describe("/neighborhoods/:slug", () => {
 
   it("tells members when the neighborhood calendar is empty", () => {
     withLoaderData(SlugRoute, { hood: astoria });
-    renderWithQueries(<SlugPage />, [[["viewer"], { signedIn: true, member: true, admin: false }], [["directory"], []], [["events"], []]]);
+    renderWithQueries(<SlugPage />, [[["viewer"], { signedIn: true, member: true, admin: false }], [DIR, []], [["events"], []]]);
     expect(screen.getByText(/Nothing on the Astoria calendar yet/)).toBeTruthy();
   });
 });

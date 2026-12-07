@@ -2,8 +2,9 @@
 import { queryOptions } from "@tanstack/react-query";
 import {
   adminActionsFn, adminApplicationsFn, adminBookingsFn, adminCountsFn, adminImportedMembersFn, adminInboxFn, adminLoggedActionsFn,
-  adminMembersFn, adminNeighborhoodsFn, adminNewsletterSubscribersFn, adminNotesFn, decisionMailsFn,
+  adminMembersFn, adminNeighborhoodsFn, adminNewsletterSubscribersFn, adminNotesFn, adminRegistered2026Fn, adminStandingsFn, decisionMailsFn,
 } from "./fns";
+export type { BillingStanding, Registered2026 } from "./standing.server";
 
 export type {
   AdminAction, AdminApplication, AdminBooking, AdminCounts, AdminMember, AdminNeighborhood, AdminNote,
@@ -81,4 +82,16 @@ export const adminLoggedActionsQuery = queryOptions({
 export const adminNewsletterQuery = queryOptions({
   queryKey: ["admin", "newsletter"],
   queryFn: () => adminNewsletterSubscribersFn(),
+});
+
+/** Every member's billing standing by id (B7, SYE-63): stored facts only. */
+export const adminStandingsQuery = queryOptions({
+  queryKey: ["admin", "standings"],
+  queryFn: () => adminStandingsFn(),
+});
+
+/** Approved members who registered before 1 January 2027 (the registered_2026 cohort's list). */
+export const adminRegistered2026Query = queryOptions({
+  queryKey: ["admin", "registered-2026"],
+  queryFn: () => adminRegistered2026Fn(),
 });

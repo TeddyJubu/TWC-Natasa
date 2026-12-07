@@ -569,13 +569,15 @@ export type MemberPlan = { eventId: string; status: "GOING" | "MAYBE" | null; wa
  * her account's email, and her waitlist places in one read. Only her own rows leave the server; an event she hasn't
  * answered (or can't make) is left out.
  */
-async function plansOf(db: DB, email: string): Promise<MemberPlan[]> {
+// The account card shows her next 20; the profile's "This month" reads every event in its own window instead, so a 21st
+// event she is going to still shows and nothing past the window is asked about.
+async function plansOf(db: DB, email: string, window: { cap: number; until?: number } = { cap: 20 }): Promise<MemberPlan[]> {
   const acc = account();
   // ponytail: one read per event that has any answer, cached a minute.
   const upcoming = await upcomingFor(db, acc, new Date().toISOString(), forMembers);
   // An answer given here before the event moved its RSVPs says nothing now.
   const outside = outsideRsvps(db);
-  const events = upcoming.filter((e) => !outside.has(e.uid)).slice(0, 20);
+  const events = upcoming.filter((e) => !outside.has(e.uid) && (window.until === undefined || Date.parse(e.startTime) <= window.until)).slice(0, window.cap);
   const waiting = new Set(
     (db.prepare("select event_uid from event_waitlist where email = ?").all(email.trim().toLowerCase()) as { event_uid: string }[]).map((r) => r.event_uid),
   );
@@ -599,6 +601,19 @@ export async function memberPlans({ db, actor }: Ctx): Promise<MemberPlan[]> {
 export async function memberRsvps({ db, actor }: Ctx): Promise<string[]> {
   const who = requireMember(db, actor);
   return (await plansOf(db, who.email)).filter((p) => p.status === "GOING").map((p) => p.eventId);
+}
+
+/**
+ * The events one member said she's going to in the next FEED_DAYS, for her profile's "This month" tab. The caller has
+ * already decided the reader may see that tab (`profileMonth`); only the cards' facts leave here, never a guest list.
+ */
+export async function goingSoon(db: DB, email: string, now = Date.now()): Promise<GatheringRow[]> {
+  const until = now + FEED_DAYS * 86_400_000;
+  const going = new Set((await plansOf(db, email, { cap: Infinity, until })).filter((p) => p.status === "GOING").map((p) => p.eventId));
+  if (going.size === 0) return [];
+  const events = await upcomingFor(db, account(), new Date(now).toISOString(), forMembers);
+  return events.filter((e) => going.has(e.uid) && Date.parse(e.startTime) <= until)
+    .map(toGathering(outsideRsvps(db), eventPlaces(db), membersOnlyUids(db)));
 }
 
 /** A draft is the admins' alone (audit A-39): for anyone else it is an event that doesn't exist. */

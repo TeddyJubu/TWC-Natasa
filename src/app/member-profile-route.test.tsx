@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { isNotFound, isRedirect } from "@tanstack/react-router";
-import type { MemberProfile } from "@/index";
-import type { MemberPage } from "@/features/members/queries";
+import type { LexiconProfile } from "@/features/lexicon/queries";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
+import { lexMember, lexProfile } from "@/showcase/lexicon-fixtures";
 
-vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/directory/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, read: { weekly: 0, guestbook: 0 } }));
+vi.mock("@/features/weekly/fns", async (orig) => ({ ...(await orig<object>()), profileWeeklyFn: async () => { side.read.weekly++; return side.weekly; } }));
+vi.mock("@/features/guestbook/fns", async (orig) => ({
+  ...(await orig<object>()),
+  guestbookFn: async () => { side.read.guestbook++; if (side.guestbook instanceof Error) throw side.guestbook; return side.guestbook; },
+}));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { fake } from "@/test/fake-fns";
@@ -17,60 +24,59 @@ import { rememberSiteUrl } from "@/app/site-url";
 afterEach(() => rememberSiteUrl(undefined)); // the origin the router hands a page (APP_URL), set per test
 
 const Page = Route.options.component as React.ComponentType;
-const loader = Route.options.loader as unknown as (opts: { params: { slug: string } }) => Promise<MemberPage>;
+const loader = Route.options.loader as unknown as (opts: { params: { slug: string } }) => Promise<LexiconProfile>;
 type Head = { meta?: Record<string, string>[]; links?: Record<string, string>[]; scripts?: { type: string; children: string }[] };
-const head = Route.options.head as unknown as (opts: { loaderData?: MemberPage }) => Head;
+const head = Route.options.head as unknown as (opts: { loaderData?: LexiconProfile }) => Head;
 
 afterEach(() => {
   cleanup();
   fake.reset();
   vi.restoreAllMocks();
+  side.weekly = [];
+  side.guestbook = null;
+  side.read = { weekly: 0, guestbook: 0 };
 });
+// The read has answered and React has rendered what it said.
+const settled = async (key: "weekly" | "guestbook") => {
+  await waitFor(() => expect(side.read[key]).toBeGreaterThan(0));
+  await act(async () => {});
+};
 
-const card = (name: string, catalogueNumber: number, extra: Partial<MemberProfile> = {}): MemberProfile => ({
-  id: `catalogue-${catalogueNumber}`, name, role: "Founder", business: `${name} Co`, neighborhood: "Astoria", specialty: "Food",
-  bio: "Bakes for the block.", lookingFor: "Café owners", image: "/media/avatars/u-12/avatar-1.webp", imageAlt: `Portrait of ${name}`, catalogueNumber, ...extra,
-});
-const page = (extra: Partial<MemberPage> = {}): MemberPage =>
-  ({ member: card("Rosa Diaz", 12), neighbors: [], ...extra });
-const show = (data: MemberPage) => {
+// Fictional women only: the repository is public.
+const page = (extra: Partial<LexiconProfile> = {}): LexiconProfile => ({ ...lexProfile, neighbors: [], ...extra } as LexiconProfile);
+const show = (data: LexiconProfile) => {
   vi.spyOn(Route, "useLoaderData").mockReturnValue(data as never);
   return renderWithQueries(<Page />);
 };
 const thrown = async (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e);
 
 describe("/members/:slug loader", () => {
-  it("404s when the server returns no page (private, unlisted, or unknown)", async () => {
+  it("404s when the server returns no page (a visitor, a pending account, unlisted, or unknown)", async () => {
     fake.results = [null];
-    expect(isNotFound(await thrown(loader({ params: { slug: "rosa-diaz-12" } })))).toBe(true);
-    expect(fake.calls).toEqual([["memberPageFn", { slug: "rosa-diaz-12" }]]);
+    expect(isNotFound(await thrown(loader({ params: { slug: "simone-brooks-7" } })))).toBe(true);
+    expect(fake.calls).toEqual([["lexiconProfileFn", { slug: "simone-brooks-7" }]]);
   });
 
   it("redirects an old name part to the current slug", async () => {
     fake.results = [page()];
-    const error = await thrown(loader({ params: { slug: "rosa-12" } }));
-    expect(isRedirect(error)).toBe(true);
+    expect(isRedirect(await thrown(loader({ params: { slug: "simone-7" } })))).toBe(true);
   });
 
   it("returns the page for its canonical slug", async () => {
     fake.results = [page()];
-    expect((await loader({ params: { slug: "rosa-diaz-12" } })).member.name).toBe("Rosa Diaz");
+    expect((await loader({ params: { slug: "simone-brooks-7" } })).card.name).toBe(lexProfile.card.name);
   });
 });
 
 describe("/members/:slug head", () => {
   it("is never for search engines: noindex, no canonical, no share URL and no structured data", () => {
     rememberSiteUrl("https://example.com");
-    try {
-      const { meta, links, scripts } = head({ loaderData: page() });
-      expect(meta?.find((m) => m.name === "robots")?.content).toBe("noindex");
-      expect(links ?? []).toEqual([]);
-      expect(scripts ?? []).toEqual([]);
-      expect(meta?.find((m) => m.property === "og:url")).toBeUndefined();
-      expect(meta?.find((m) => m.title)?.title).toBe("Rosa Diaz — The Women’s Collective");
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    const { meta, links, scripts } = head({ loaderData: page() });
+    expect(meta?.find((m) => m.name === "robots")?.content).toBe("noindex");
+    expect(links ?? []).toEqual([]);
+    expect(scripts ?? []).toEqual([]);
+    expect(meta?.find((m) => m.property === "og:url")).toBeUndefined();
+    expect(meta?.find((m) => m.title)?.title).toBe(`${lexProfile.card.name} — The Women’s Collective`);
   });
 
   it("is noindex on its 404 too", () => {
@@ -79,37 +85,119 @@ describe("/members/:slug head", () => {
 });
 
 describe("/members/:slug page", () => {
-  it("renders a member's page with one h1 and ordered headings", () => {
+  it("renders her Lexicon page with one h1 and ordered headings, and leads back to the directory", () => {
+    fake.results = [[]];
     show(page());
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Rosa Diaz");
-    expect(screen.getByText("Bakes for the block.")).toBeTruthy();
-    expect(screen.getByAltText("Portrait of Rosa Diaz")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(lexProfile.card.name);
+    expect(screen.getByAltText(lexProfile.card.imageAlt!)).toBeTruthy();
     expectNoSkippedHeadings(screen.getByRole("main"));
-  });
-
-  it("offers members an introduction and leads back to the directory", () => {
-    show(page());
-    expect(screen.getByRole("link", { name: /ask for an introduction/i }).getAttribute("href")).toBe("/contact");
-    expect(within(screen.getByRole("main")).queryByRole("link", { name: /sign in/i })).toBeNull();
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(crumbs).getByRole("link", { name: "Directory" }).getAttribute("href")).toBe("/directory");
+    expect(within(screen.getByRole("main")).queryByRole("link", { name: /sign in/i })).toBeNull();
+  });
+
+  it("reads This month only when her page carries that tab, by her slug", async () => {
+    fake.results = [[]];
+    show(page());
+    await waitFor(() => expect(fake.calls).toEqual([["profileMonthFn", { slug: "simone-brooks-7" }]]));
+    cleanup();
+    fake.reset();
+    show(page({ tabs: lexProfile.tabs.filter((t) => t.id !== "month") }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fake.calls).toEqual([]);
   });
 
   it("shows initials, never a stand-in photo, without a portrait", () => {
-    show(page({ member: card("Rosa Diaz", 12, { image: undefined, imageAlt: undefined }) }));
-    expect(screen.getByRole("main").querySelector("img")).toBeNull();
-    expect(screen.getByText("RD")).toBeTruthy();
+    fake.results = [[]];
+    show(page({ card: { ...lexProfile.card, image: undefined, imageAlt: undefined } }));
+    expect(screen.getByRole("main").querySelector(".lex-cover img")).toBeNull();
+    expect(screen.getByRole("main").querySelector(".lex-cover .lex-mat")!.textContent).toBe("SB");
   });
 
-  it("links neighbors to their own pages and the neighborhood", () => {
-    show(page({ neighbors: [card("Lena Ortiz", 15)] }));
-    const section = screen.getByRole("heading", { name: "More neighbors from Astoria" }).closest("section")!;
-    expect(within(section).getByRole("link", { name: /lena ortiz/i }).getAttribute("href")).toBe("/members/lena-ortiz-15");
-    expect(within(section).getByRole("link", { name: /see all of astoria/i }).getAttribute("href")).toBe("/neighborhoods/astoria");
+  it("shows her neighbors as cards that lead to their own pages", () => {
+    fake.results = [[]];
+    show(page({ neighbors: [lexMember] }));
+    const section = screen.getByRole("heading", { name: `More neighbors from ${lexProfile.card.neighborhood}` }).closest("section")!;
+    expect(within(section).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/amara-singh-12");
+  });
+
+  it("offers Share on every page and Introduce me only on another member's", () => {
+    fake.results = [[]];
+    show(page());
+    const cover = screen.getByRole("main").querySelector(".lex-cover-acts") as HTMLElement;
+    expect(within(cover).getByRole("button", { name: /Share/ })).toBeTruthy();
+    expect(within(cover).getByRole("button", { name: "Introduce me" })).toBeTruthy();
+    cleanup();
+    fake.results = [[]];
+    show(page({ own: true }));
+    const own = screen.getByRole("main").querySelector(".lex-cover-acts") as HTMLElement;
+    expect(within(own).getByRole("button", { name: /Share/ })).toBeTruthy();
+    expect(within(own).queryByRole("button", { name: "Introduce me" })).toBeNull();
+  });
+
+  it("shows her answer to this week's question, and none from an earlier week", async () => {
+    const { mondayOf, addWeeks } = await import("@/features/weekly/weekly");
+    side.weekly = [{ week: addWeeks(mondayOf(), -1), question: "Last week?", answer: "Old answer", tab: "fun" }];
+    fake.results = [[]];
+    show(page());
+    await settled("weekly");
+    expect(screen.queryByText("Old answer")).toBeNull();
+    cleanup();
+    side.weekly = [{ week: mondayOf(), question: "Best bagel in your constellation?", answer: "Kossar’s, toasted", tab: "favorites" }];
+    fake.results = [[]];
+    show(page());
+    expect(await screen.findByText("Kossar’s, toasted")).toBeTruthy();
+    expect(screen.getByText("Best bagel in your constellation?")).toBeTruthy();
+  });
+
+  it("adds the Guestbook tab only when the server lets this reader see it", async () => {
+    fake.results = [[]];
+    show(page());
+    await settled("guestbook");
+    expect(screen.queryByRole("tab", { name: "Guestbook" })).toBeNull();
+    cleanup();
+    side.guestbook = { notes: [], canWrite: false, canRemove: false };
+    fake.results = [[]];
+    show(page());
+    expect(await screen.findByRole("tab", { name: "Guestbook" })).toBeTruthy();
+  });
+
+  it("an admin's Remove on a Guestbook note asks first, in the page's own confirm dialog", async () => {
+    side.guestbook = { notes: [{ id: 1, body: "Lovely to meet you.", at: "2026-12-01T00:00:00Z", writer: { name: "Rosa Diaz" } }], canWrite: false, canRemove: true };
+    fake.results = [[]];
+    show(page());
+    fireEvent.click(await screen.findByRole("tab", { name: "Guestbook" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/Remove this note by Rosa Diaz\?/)).toBeTruthy();
+  });
+
+  it("keeps the Guestbook tab when its read fails, so its error and Retry show", async () => {
+    side.guestbook = new Error("down");
+    fake.results = [[]];
+    show(page());
+    fireEvent.click(await screen.findByRole("tab", { name: "Guestbook" }));
+    expect(await screen.findByText("We couldn’t load the Guestbook.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(side.read.guestbook).toBeLessThan(5);
+  });
+
+  it("its 404 sends Sign in back to this page", () => {
+    window.history.replaceState(null, "", "/members/simone-brooks-7");
+    try {
+      const NotFoundC = Route.options.notFoundComponent as React.ComponentType;
+      renderWithQueries(<NotFoundC />);
+      expect(within(screen.getByRole("navigation", { name: "Try instead" })).getByRole("link", { name: "Sign in" }).getAttribute("href"))
+        .toBe(`/auth?next=${encodeURIComponent("/members/simone-brooks-7")}`);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("only links a safe website", () => {
-    show(page({ member: card("Rosa Diaz", 12, { website: "javascript:alert(1)" }) }));
+    fake.results = [[]];
+    show(page({ website: "javascript:alert(1)" }));
     expect(screen.queryByRole("link", { name: /website/i })).toBeNull();
   });
 });
