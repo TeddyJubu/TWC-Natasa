@@ -14,7 +14,7 @@ const ERASED = [
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
-  "subscriptions", "billing_jobs", "weekly_answers",
+  "subscriptions", "billing_jobs", "weekly_answers", "weekly_email_off",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -100,6 +100,7 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into subscriptions (user_id, job_id, stripe_subscription_id, stripe_customer_id, plan, status, created_at, updated_at) values (?, ?, ?, ?, 'member_yearly', 'active', 0, 0)`, id, job, `sub_${id}`, `cus_${id}`);
   run(`insert into weekly_questions (week, question) values ('2026-12-07', 'Best bagel?') on conflict do nothing`);
   run(`insert into weekly_answers (week, user_id, answer) values ('2026-12-07', ?, 'Sesame')`, id);
+  run(`insert into weekly_email_off (user_id) values (?)`, id);
   return marks;
 }
 

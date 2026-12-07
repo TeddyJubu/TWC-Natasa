@@ -7,6 +7,7 @@ import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 import { startOutbox } from "@/server/outbox";
 import { startUnverifiedPurge } from "@/server/purge-unverified";
 import { startWaitlistPurge } from "@/features/cal/cal.server";
+import { startWeeklyEmail } from "@/features/weekly/weekly-email.server";
 
 // Also in front of everything: the assistant's tools route answers this machine only.
 export { hostOnly } from "@/server/host-only";
@@ -25,5 +26,7 @@ startOutbox(getDb());
 startUnverifiedPurge(getDb());
 // Waitlists go 30 days after their event (audit A-22, task E-18, question 36).
 startWaitlistPurge(getDb());
+// The weekly question's Monday email, only while WEEKLY_EMAIL is "on" (migration 0046): the sweep looks hourly.
+startWeeklyEmail(getDb());
 
 export default createServerEntry({ fetch: (request) => handler.fetch(request) });
