@@ -130,7 +130,7 @@ function MemberPage() {
             />
             {/* The lead form (§8 Business extras) on another member's page when her tier carries it, and nothing on anyone
                 else's: mounted, it also counts this view for her profile stats. The server still decides who may send. */}
-            {!profile.own && tierHas(card.tier, "leadForm") && <div className="mt-8 max-w-[680px]"><LeadForm slug={card.slug} /></div>}
+            {!profile.own && tierHas(card.tier, "leadForm") && <div className="mt-8 max-w-[680px]"><LeadForm slug={card.slug} heading="h2" /></div>}
           </div>
         </div>
 

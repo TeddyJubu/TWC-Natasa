@@ -158,7 +158,7 @@ describe("/members/:slug page", () => {
     leads.form = 0; leads.views = 0;
     fake.results = [[]];
     show(page());
-    expect(await screen.findByRole("heading", { name: "Work with Simone" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Work with Simone", level: 2 })).toBeTruthy();
     expect(leads.views).toBe(1);
     cleanup();
     for (const extra of [{ own: true }, { card: { ...lexProfile.card, tier: "member" as const } }]) {
