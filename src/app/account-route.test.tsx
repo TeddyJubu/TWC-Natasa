@@ -22,7 +22,7 @@ vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns"
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/calendar-feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
-vi.mock("@/features/weekly/fns", () => ({ weeklyQuestionFn: async () => null, answerWeeklyFn: async () => null, profileWeeklyFn: async () => [], adminWeeksFn: async () => null, setWeeklyQuestionFn: async () => null, removeWeeklyQuestionFn: async () => null, removeWeeklyAnswerFn: async () => null }));
+vi.mock("@/features/weekly/fns", () => ({ weeklyQuestionFn: async () => null, answerWeeklyFn: async () => null, profileWeeklyFn: async () => [], adminWeeksFn: async () => null, setWeeklyQuestionFn: async () => null, removeWeeklyQuestionFn: async () => null, removeWeeklyAnswerFn: async () => null, weeklyEmailFn: async () => ({ offered: false, on: true }), setWeeklyEmailFn: async () => ({ offered: false, on: true }) }));
 // The Lexicon card loads on its own, outside the queue the other cards' calls share (its own test: lexicon-draft.test.ts).
 vi.mock("@/features/lexicon/fns", () => {
   const own = {
