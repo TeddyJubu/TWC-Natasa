@@ -217,6 +217,9 @@ twc-natasa-alert "Test alert" "Testing the TWC alert email from the rebuilt serv
 The drift check prints that every installed file matches the repository (a line it prints instead says what to put
 right: README "Drift check"); the test alert reaches the admins.
 
+On a rehearsal ("Rehearsing on a scratch server" below) enable only `twc-natasa-drift.timer`: the backup timer
+writes into the real bucket, and the alert email is blanked.
+
 ## 11. Before the traffic
 
 On the server: `curl -s -o /dev/null -w '%{http_code}\n' http://172.18.0.1:8788/healthz` prints 200, `systemctl is-active
