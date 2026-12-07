@@ -189,7 +189,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <WordsCard editor={editor} />
         <MembershipCard profile={profile} applied={applied} />
         <LexiconSection userId={userId} profile={profile} avatar={avatar} no={6} />
-        {(approved || admin) && <WeeklySection />}
+        <WeeklySection locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />
         <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
         <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
         <Letter id="calendar-feed" no={9} title="Members’ calendar" subtitle="Our events in your own calendar app">

@@ -53,7 +53,7 @@ export function WeeklyQuestionPanel() {
             {weeks.data.weeks.length === 0
               ? <p className={cn(meta, "px-3.5 py-3")}>No questions yet.</p>
               : weeks.data.weeks.map((w) => (
-                <WeekRow key={w.week} week={w} onEdit={() => void open(draftFor(w.week, weeks.data.weeks))}
+                <WeekRow key={w.week} week={w} editing={dirty && draft.week === w.week} onEdit={() => void open(draftFor(w.week, weeks.data.weeks))}
                   // The week open in the form is gone: the form starts that week afresh, so Save can't bring it back unseen.
                   onRemoved={() => { if (draft.week === w.week) setDraft(blank(w.week)); }} />
               ))}
@@ -128,11 +128,12 @@ function QuestionForm({ draft, setDraft, open, current, taken }: {
   );
 }
 
-function WeekRow({ week: w, onEdit, onRemoved }: { week: AdminWeek; onEdit: () => void; onRemoved: () => void }) {
+function WeekRow({ week: w, editing, onEdit, onRemoved }: { week: AdminWeek; editing: boolean; onEdit: () => void; onRemoved: () => void }) {
   const remove = useRemoveWeeklyQuestion();
   async function drop() {
     const answers = w.answers ? `Its ${w.answers} answer${w.answers === 1 ? "" : "s"} go with it.` : "No one has answered it.";
-    if (!(await askConfirm(`Remove the question for ${weekPhrase(w.week)}? ${answers}`, "Remove question", true))) return;
+    const edits = editing ? " Your unsaved changes to it in the form go too." : "";
+    if (!(await askConfirm(`Remove the question for ${weekPhrase(w.week)}? ${answers}${edits}`, "Remove question", true))) return;
     remove.mutate({ week: w.week, answers: w.answers }, { onSuccess: onRemoved });
   }
   return (

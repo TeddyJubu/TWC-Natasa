@@ -245,14 +245,14 @@ describe("/account", () => {
     const locked = () => screen.getAllByText("Unlocks once you’re welcomed in");
     const joinLinks = () => screen.queryAllByRole("link", { name: /start your application/i });
 
-    it("gatherings, headshot, the members' calendar and introductions show the locked panel, pointing at /join when she hasn't applied", () => {
+    it("gatherings, headshot, the members' calendar, introductions and this week's question show the locked panel, pointing at /join when she hasn't applied", () => {
       renderAccount({ status: "pending", catalogue_number: null });
-      expect(locked()).toHaveLength(4);
-      for (const id of ["events", "headshot", "calendar-feed", "introductions"]) {
+      expect(locked()).toHaveLength(5);
+      for (const id of ["weekly", "events", "headshot", "calendar-feed", "introductions"]) {
         expect(within(document.getElementById(id)!).getByText("Unlocks once you’re welcomed in")).toBeTruthy();
       }
       expect(screen.queryByRole("button", { name: /subscribe to the members’ calendar/i })).toBeNull();
-      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join"]);
+      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join", "/join"]);
       expect(screen.queryByRole("button", { name: /request my session/i })).toBeNull();
     });
 
@@ -260,7 +260,7 @@ describe("/account", () => {
       const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
       await act(async () => { queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })); });
       await waitFor(() => expect(joinLinks()).toHaveLength(0));
-      expect(locked()).toHaveLength(4);
+      expect(locked()).toHaveLength(5);
     });
   });
 

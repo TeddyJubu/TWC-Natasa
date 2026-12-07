@@ -824,7 +824,7 @@ describe("lexicon", () => {
   });
 });
 
-// The weekly question (0044, SYE-55): admins set it; approved members and admins answer and read; a pending account
+// The weekly question (0045, SYE-55): admins set it; approved members and admins answer and read; a pending account
 // and a signed-out caller do neither, and read no profile's answers.
 describe("weekly question", () => {
   const [M, P] = [id("1f1"), id("1f2")];
