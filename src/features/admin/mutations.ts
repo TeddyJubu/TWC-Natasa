@@ -266,7 +266,7 @@ export const useEditLoggedAction = () => useMutation(editLoggedActionMutation(us
 export const useRemoveLoggedAction = () => useMutation(removeLoggedActionMutation(useQueryClient()));
 export const useRestoreLoggedAction = () => useMutation(restoreLoggedActionMutation(useQueryClient()));
 
-/** One change to a member's billing standing (B7, SYE-63); each is logged, so the activity log refreshes too. */
+/** One change to a member's billing standing (B7, SYE-63); handing the tier back can change her tier, so the members list refreshes too. */
 export type StandingChange =
   | { id: string; verified: boolean }
   | { id: string; cohort: string | null }
@@ -276,6 +276,6 @@ export const standingMutation = (qc: QueryClient) => ({
     "verified" in change ? setNonprofitVerifiedFn({ data: change })
     : "cohort" in change ? setFoundingCohortFn({ data: change })
     : setTierSourceFn({ data: change }),
-  onSuccess: () => invalidate(qc, [["admin", "standings"], ["admin", "registered-2026"], ["admin", "actions"]]),
+  onSuccess: () => invalidate(qc, [["admin", "standings"], ["admin", "registered-2026"], ["admin", "members"]]),
 });
 export const useSetStanding = () => useMutation(standingMutation(useQueryClient()));

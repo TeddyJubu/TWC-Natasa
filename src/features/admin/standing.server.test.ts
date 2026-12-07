@@ -12,8 +12,8 @@ const BEFORE = "2026-06-01T12:00:00.000Z";
 const AFTER = "2027-02-01T12:00:00.000Z";
 let db: DB;
 const as = (id: string) => ({ db, actor: { id, email: `${id}@x.test` } });
-const user = (id: string, at: string, name = "N", status = "approved") => {
-  db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, 1, ?, ?)`).run(id, name, `${id}@x.test`, at, at);
+const user = (id: string, at: string, name = "N", status = "approved", verified = 1, email = `${id}@x.test`) => {
+  db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, ?, ?, ?)`).run(id, name, email, verified, at, at);
   db.prepare("update profiles set status = ?, full_name = ? where id = ?").run(status, name, id);
 };
 const audit = () => db.prepare("select actor_id, kind, subject_id, detail from audit_log where kind like 'member.%' order by id").all();
@@ -61,15 +61,23 @@ describe("billing standing (B7, admin parts)", () => {
     ]);
   });
 
-  it("refuses a founding cohort with every seat taken", () => {
-    const n = COHORT_SEATS.wq12;
-    for (let i = 0; i < n; i++) {
+  it.each(["nb50", "wq12"] as const)("refuses %s once every seat is taken", (cohort) => {
+    for (let i = 0; i < COHORT_SEATS[cohort]; i++) {
       const id = `00000000-0000-4000-8000-1000000000${String(i).padStart(2, "0")}`;
       user(id, BEFORE);
-      setFoundingCohort(as(ADMIN), { id, cohort: "wq12" });
+      setFoundingCohort(as(ADMIN), { id, cohort });
     }
-    refused(() => setFoundingCohort(as(ADMIN), { id: ROSA, cohort: "wq12" }), 409);
+    refused(() => setFoundingCohort(as(ADMIN), { id: ROSA, cohort }), 409);
     expect(db.prepare("select founding_cohort from profiles where id = ?").get(ROSA)).toEqual({ founding_cohort: null });
+  });
+
+  it("changes nothing on an account not yet confirmed, which the 30-day purge may remove", () => {
+    const pia = "00000000-0000-4000-8000-000000000004";
+    user(pia, BEFORE, "Pia", "pending", 0);
+    refused(() => setFoundingCohort(as(ADMIN), { id: pia, cohort: "registered_2026" }), 409);
+    refused(() => setNonprofitVerified(as(ADMIN), { id: pia, verified: true }), 409);
+    refused(() => setTierSource(as(ADMIN), { id: pia, source: "payment" }), 409);
+    expect(audit()).toEqual([]);
   });
 
   it("registered_2026 only for someone with an account or application from before the cutoff", () => {
@@ -78,12 +86,40 @@ describe("billing standing (B7, admin parts)", () => {
     expect(setFoundingCohort(as(ADMIN), { id: LATE, cohort: "registered_2026" }).registeredBy2026).toEqual({ account: null, application: BEFORE });
   });
 
+  it("counts an application only when it is hers: linked to her, or unlinked with her address and no other account for it", () => {
+    const app = (email: string, userId: string | null = null) =>
+      db.prepare("insert into applications (full_name, email, neighborhood, answers, created_at, user_id) values ('A', ?, 'Astoria', '{}', ?, ?)").run(email, BEFORE, userId);
+    const other = "00000000-0000-4000-8000-000000000005";
+    user(other, BEFORE);
+    app(`${LATE}@x.test`, other);
+    refused(() => setFoundingCohort(as(ADMIN), { id: LATE, cohort: "registered_2026" }), 409);
+    const twin = "00000000-0000-4000-8000-000000000006";
+    user(twin, AFTER, "Twin", "approved", 1, `${LATE.toUpperCase()}@X.TEST`);
+    app(`${LATE}@x.test`);
+    refused(() => setFoundingCohort(as(ADMIN), { id: LATE, cohort: "registered_2026" }), 409);
+    expect(adminRegistered2026(as(ADMIN)).map((r) => r.name)).not.toContain("Lena Late");
+  });
+
   it("lists approved members who registered before 1 January 2027, with the dates that put them there", () => {
     expect(new Date(REGISTERED_BY).toISOString()).toBe("2027-01-01T05:00:00.000Z");
     user("00000000-0000-4000-8000-000000000003", BEFORE, "Pia Pending", "pending");
+    db.prepare("insert into applications (full_name, email, neighborhood, answers, created_at) values ('Lena Late', ?, 'Astoria', '{}', ?)").run(`${LATE}@x.test`, BEFORE);
     expect(adminRegistered2026(as(ADMIN)).map((r) => [r.name, r.account, r.application, r.cohort])).toEqual([
-      ["Admin", BEFORE, null, null], ["Rosa Diaz", BEFORE, null, null],
+      ["Admin", BEFORE, null, null], ["Lena Late", null, BEFORE, null], ["Rosa Diaz", BEFORE, null, null],
     ]);
+  });
+
+  it("handing back with no live subscription makes her a guest; with one, queues its sync and leaves the tier to it", () => {
+    db.prepare("update profiles set tier = 'business' where id = ?").run(ROSA);
+    expect(setTierSource(as(ADMIN), { id: ROSA, source: "payment" }).tierSource).toBe("payment");
+    expect(db.prepare("select tier from profiles where id = ?").get(ROSA)).toEqual({ tier: "guest" });
+    expect(audit().at(-1)).toMatchObject({ detail: JSON.stringify({ from: "admin", to: "payment", from_tier: "business", tier: "guest" }) });
+    setTierSource(as(ADMIN), { id: ROSA, source: "admin" });
+    db.prepare("update profiles set tier = 'business' where id = ?").run(ROSA);
+    db.prepare("insert into subscriptions (user_id, stripe_subscription_id, stripe_customer_id, plan, status, created_at, updated_at) values (?, 'sub_1', 'cus_1', 'business_yearly', 'active', 1, 1)").run(ROSA);
+    setTierSource(as(ADMIN), { id: ROSA, source: "payment" });
+    expect(db.prepare("select tier from profiles where id = ?").get(ROSA)).toEqual({ tier: "business" });
+    expect(db.prepare("select kind, user_id, payload from billing_jobs").all()).toEqual([{ kind: "sync_subscription", user_id: ROSA, payload: JSON.stringify({ subscription: "sub_1" }) }]);
   });
 
   it("hands her tier back to payment and takes it again, logged both ways", () => {
@@ -92,7 +128,7 @@ describe("billing standing (B7, admin parts)", () => {
     expect(setTierSource(as(ADMIN), { id: ROSA, source: "admin" }).tierSource).toBe("admin");
     refused(() => setTierSource(as(ADMIN), { id: ROSA, source: "stripe" }), 400);
     expect(audit()).toEqual([
-      { actor_id: ADMIN, kind: "member.tier-source", subject_id: ROSA, detail: JSON.stringify({ from: "admin", to: "payment" }) },
+      { actor_id: ADMIN, kind: "member.tier-source", subject_id: ROSA, detail: JSON.stringify({ from: "admin", to: "payment", from_tier: "member", tier: "guest" }) },
       { actor_id: ADMIN, kind: "member.tier-source", subject_id: ROSA, detail: JSON.stringify({ from: "payment", to: "admin" }) },
     ]);
   });

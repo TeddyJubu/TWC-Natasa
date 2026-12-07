@@ -993,7 +993,11 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <p>Tier set by: <b>{s.tierSource === "admin" ? "an admin" : "her payment"}</b></p>
         <button type="button" className={secondaryButton} disabled={save.isPending}
-          onClick={() => change({ id, source: s.tierSource === "admin" ? "payment" : "admin" })}>
+          onClick={() => {
+            if (s.tierSource === "payment") return change({ id, source: "admin" });
+            void askConfirm(`Hand ${name}’s tier back to payment? It then follows her subscription; with no live subscription she becomes a Guest.`, "Hand back")
+              .then((yes) => { if (yes) change({ id, source: "payment" }); });
+          }}>
           {s.tierSource === "admin" ? "Hand tier back to payment" : "Set tier by admin"}
         </button>
       </div>
@@ -1025,7 +1029,7 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
 function Registered2026Card({ query = "" }: { query?: string }) {
   const list = useQuery(adminRegistered2026Query);
   const save = useSetStanding();
-  const rows = (list.data ?? []).filter((r) => matchesSearch(query, [r.name]));
+  const rows = (list.data ?? []).filter((r) => matchesSearch(query, [r.name, r.email, r.business]));
   return (
     <Card id="registered-2026" title="Registered by 31 December 2026"
       subtitle={list.data ? `${rows.length} approved members with an account or application from before 1 January 2027` : "Approved members who registered in 2026"}>
