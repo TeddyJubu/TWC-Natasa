@@ -119,6 +119,7 @@ describe("approval starts her subscription", () => {
     setMemberStatus(as(ADMIN), { id: ROSA, status: "declined" });
     await settle();
     setMemberStatus(as(ADMIN), { id: ROSA, status: "approved" });
+    vi.setSystemTime(Date.now() + 60_000);
     await saveCard("year");
     await settle();
     expect(stripeSubs()).toHaveLength(2);
@@ -227,19 +228,43 @@ describe("which card, and when not", () => {
     approve();
     fake.failNext(503);
     await runBillingJobs(db);
-    const business = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "business" } }))!.id!;
-    const { url } = await startSetup(db, { t: payToken(business, "business", Date.now()), period: "year" }, env, Date.now());
-    fake.complete(url.split("/").pop()!);
-    await deliver();
+    run("delete from billing_setups");
     vi.setSystemTime(Date.now() + 60_000);
     await settle();
     expect(stripeSubs()).toEqual([]);
     expect(one("select status from subscriptions")).toEqual({ status: "start_failed" });
-    run("update applications set closed_as = 'duplicate' where id = ?", business);
     await saveCard();
     await settle();
     expect(stripeSubs()).toHaveLength(1);
     expect(tier().tier).toBe("member");
+  });
+
+  it("never restarts from an older card after the card that started her subscription is removed", async () => {
+    await saveCard();
+    const other = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+    vi.setSystemTime(Date.now() + 60_000);
+    const { url } = await startSetup(db, { t: payToken(other, "member", Date.now()), period: "month" }, env, Date.now());
+    fake.complete(url.split("/").pop()!);
+    await deliver();
+    approve();
+    await settle();
+    expect(one("select plan from subscriptions")).toEqual({ plan: "member_monthly" });
+    run("update subscriptions set status = 'canceled'");
+    run("delete from billing_setups where application_id = ?", other);
+    expect(startIfOwed(db, ROSA, "sign-in")).toBe(false);
+  });
+
+  it("charges the card of the application she is approved on when a newer one's application is closed as a duplicate", async () => {
+    await saveCard();
+    const dup = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+    vi.setSystemTime(Date.now() + 60_000);
+    const { url } = await startSetup(db, { t: payToken(dup, "member", Date.now()), period: "month" }, env, Date.now());
+    fake.complete(url.split("/").pop()!);
+    await deliver();
+    run("update applications set closed_as = 'duplicate', closed_at = '2026-12-01T00:00:00.000Z' where id = ?", dup);
+    approve();
+    await settle();
+    expect(one("select plan from subscriptions")).toEqual({ plan: "member_yearly" });
   });
 
   it("resumes a start waiting for a retry when she is declined and approved again", async () => {
@@ -276,6 +301,7 @@ describe("which card, and when not", () => {
     await settle();
     run("update subscriptions set status = 'canceled'");
     expect(startIfOwed(db, ROSA, "sign-in")).toBe(false);
+    vi.setSystemTime(Date.now() + 60_000);
     await saveCard();
     expect(startIfOwed(db, ROSA, "sign-in")).toBe(false);
     expect(jobs().filter((j) => j.kind === "start_subscription").at(-1)).toEqual({ kind: "start_subscription", status: "queued" });

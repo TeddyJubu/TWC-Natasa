@@ -22,7 +22,6 @@ const cohort = (c: unknown) => (typeof c === "string" ? COHORTS[c] ?? c : "no");
 const num = (n: unknown) => (typeof n === "number" ? n : 0);
 const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 const day = (iso: unknown) => (typeof iso === "string" && !Number.isNaN(Date.parse(iso)) ? iso.slice(0, 10) : "an unknown date");
-const START_REASONS: Record<string, string> = { approved: "on her approval", "card-saved": "once her card was saved", "sign-in": "when she signed in" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** `op` is the outbox row's kind (email, newsletter, unsubscribe), read now for an outbox row; null once it is gone. */
@@ -84,10 +83,10 @@ export function describeAudit(row: AuditRow, names: Names): string {
       if (typeof d.kept === "string") return `${ended}; her tier stays ${tier(d.kept)}, as an admin set it meanwhile`;
       return `${ended}; ${d.back === "payment" ? "her tier follows her payment again" : `she is back to ${tier(d.back)}`}`;
     }
-    case "billing.first_payment_expired": return "saw Stripe end a subscription whose first payment was never completed; a new start needs her card saved again";
-    case "billing.start_queued": return `queued the start of ${whose(subject)} subscription${START_REASONS[String(d.reason)] ? `, ${START_REASONS[String(d.reason)]}` : ""}`;
-    case "billing.start_failed": return `gave up starting ${whose(subject)} subscription (${String(d.code)})`;
     case "billing.job_failed": return `gave up on a billing job (${String(d.kind)}, ${String(d.code)})`;
+    case "billing.start_queued": return `queued the start of ${whose(subject)} subscription (${String(d.reason)})`;
+    case "billing.start_failed": return `couldn’t start ${whose(subject)} subscription (${String(d.code)})`;
+    case "billing.first_payment_expired": return "saw a first membership payment expire at Stripe";
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;
