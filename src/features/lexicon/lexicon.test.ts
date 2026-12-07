@@ -8,6 +8,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { canSee, checkAnswer, lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, starOf, tabVisibleTo } from "./lexicon.server";
 import { matchKeys, normalise } from "./normalise";
+import { directory, intros, memberPage } from "@/features/members/members.server";
 import { PROMPTS, PROMPT_ORDER, REQUIRED_PROMPTS, TABS, type LexiconPatch } from "./prompts";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
@@ -65,7 +66,8 @@ describe("matching is deterministic on normalised answers", () => {
     expect(normalise("  The Café   Grumpy! ")).toBe("cafe grumpy");
     expect(normalise("NYC")).toBe("new york");
     expect(normalise("U.S.A.")).toBe("united states");
-    expect(matchKeys("grew_up", { kind: "place", place: "Belgrade", country: "Serbia" }).map((k) => k.key)).toEqual(["place:belgrade", "country:serbia"]);
+    expect(matchKeys("grew_up", { kind: "place", place: "Belgrade", country: "Serbia" }).map((k) => k.key)).toEqual(["place:belgrade|serbia", "country:serbia"]);
+    expect(normalise("The")).toBe("");
   });
   it("never matches free text", () => {
     expect(matchKeys("first_job", { kind: "line", text: "Lifeguard" })).toEqual([]);
@@ -95,6 +97,7 @@ describe("ruling 2: nobody but an approved member or admin reads a card or profi
   });
   it("reads \"everyone\" as \"members\" until the switch is on", () => {
     const owner = { id: ANA, con: "wq" as const };
+    vi.stubEnv("LEXICON_EVERYONE", "");
     expect(canSee(null, owner, "everyone")).toBe(false);
     vi.stubEnv("LEXICON_EVERYONE", "on");
     expect(canSee(null, owner, "everyone")).toBe(true);
@@ -132,6 +135,16 @@ describe("per-tab visibility, enforced in every read", () => {
     expect(meToo(as(BEA), { slug: slug(ANA), prompt: "book" }).map((c) => c.name)).toEqual([]);
     expect(meToo(as(ADMIN), { slug: slug(ANA), prompt: "book" }).map((c) => c.name)).toEqual(["Bea", "Cora"]);
     expect(meToo(as(BEA), { slug: slug(CORA), prompt: "book" })).toEqual([]);
+  });
+  it("keeps a hidden Looking for out of the older directory, member page and introductions too", () => {
+    save(BEA, { answers: { looking_for: { kind: "line", text: "A venue" } }, visibility: { looking: "hidden" } });
+    expect(directory(as(ANA)).find((m) => m.name === "Bea")!.lookingFor).toBe("");
+    expect(memberPage(as(ANA), num(BEA))!.member.lookingFor).toBe("");
+    expect(intros(as(ANA), "Sunnyside").find((m) => m.name === "Bea")!.lookingFor).toBe("");
+    expect(directory(as(BEA)).find((m) => m.name === "Bea")!.lookingFor).toBe("A venue");
+    save(BEA, { visibility: { looking: "members" } });
+    expect(directory(as(ANA)).find((m) => m.name === "Bea")!.lookingFor).toBe("A venue");
+    save(BEA, { answers: { looking_for: null } });
   });
   it("gates other features' reads of a tab the same way", () => {
     save(BEA, { visibility: { month: "hidden" } });
@@ -200,6 +213,8 @@ describe("what she may save", () => {
     expect(() => checkAnswer("book", { kind: "name", name: "x" })).toThrow(/Invalid/);
     expect(() => checkAnswer("spot", { kind: "name", name: "x".repeat(81) })).toThrow(/80 characters/);
     expect(() => checkAnswer("spot", { kind: "name", name: "two\nlines" })).toThrow(/Invalid/);
+    expect(() => checkAnswer("promotion", { kind: "promotion", text: "x", ends: "2027-02-31" })).toThrow(/end date/);
+    expect(() => checkAnswer("promotion", { kind: "promotion", text: "x", ends: "2027-13-45" })).toThrow(/end date/);
     expect(() => saveLexicon(as(ANA), { answers: { nope: { kind: "line", text: "x" } } } as never)).toThrow(/Invalid/);
     expect(() => saveLexicon(as(ANA), { cardPrompts: ["book", "spot", "school", "podcast"] })).toThrow(/up to 3/);
     expect(() => saveLexicon(as(ANA), { visibility: { story: "public" } } as never)).toThrow(/Invalid/);

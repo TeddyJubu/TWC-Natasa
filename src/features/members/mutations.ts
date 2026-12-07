@@ -34,7 +34,7 @@ export const uploadLogo = (_id: string, file: File): Promise<Profile> => uploadI
 export const removeLogo = (_id: string, _path: string): Promise<Profile> => removeLogoFn();
 
 const refreshDirectory = (qc: QueryClient) =>
-  Promise.all(["directory", "intros", "public-profiles"].map((key) => qc.invalidateQueries({ queryKey: [key] })));
+  Promise.all(["directory", "intros", "public-profiles", "lexicon"].map((key) => qc.invalidateQueries({ queryKey: [key] })));
 
 export const saveProfileMutation = (qc: QueryClient, id: string) => ({
   mutationFn: (patch: ProfilePatch) => saveProfile(id, patch),

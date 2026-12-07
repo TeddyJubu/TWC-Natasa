@@ -74,14 +74,16 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
   );
 
   return (
-    <form id={FORM} noValidate onSubmit={submit} className="grid gap-8">
+    <form id={FORM} noValidate onSubmit={submit}>
+      {/* Nothing is typed while a save is out, so the answer it brings back never drops an edit. */}
+      <fieldset disabled={save.isPending} className="grid gap-8">
       <Star star={saved.star} />
 
       <div className="grid gap-2">
         <label htmlFor={fid("currently")} className="air-lbl">Currently</label>
         <input
           id={fid("currently")} value={draft.currently} maxLength={LIMITS.currently} placeholder="launching my spring collection" className={fieldClass}
-          onChange={(e) => { setDone(false); setDraft((d) => ({ ...d, currently: e.currentTarget.value })); }}
+          onChange={(e) => { const currently = e.currentTarget.value; setDone(false); setDraft((d) => ({ ...d, currently })); }}
         />
         <p className="text-xs text-app-muted">One line on your card, in your own words. Change it whenever you like.</p>
       </div>
@@ -99,7 +101,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
 
       {TABS.map((tab) => {
         const ids = PROMPT_ORDER.filter((id) => PROMPTS[id].tab === tab.id && !PROMPTS[id].required);
-        const answered = PROMPT_ORDER.some((id) => PROMPTS[id].tab === tab.id && filled(saved.answers[id]));
+        const answered = PROMPT_ORDER.some((id) => PROMPTS[id].tab === tab.id && filled(draft.answers[id]));
         return (
           <fieldset key={tab.id} className="grid gap-4 border-t border-ink/15 pt-5">
             <legend className="sr-only">{tab.label}</legend>
@@ -123,6 +125,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
         );
       })}
 
+      </fieldset>
       <div className="air-savebar flex flex-wrap items-center gap-4">
         <button type="submit" disabled={!dirty || save.isPending} className={mainButton}>{save.isPending ? "Saving…" : "Save lexicon"}</button>
         {dirty && <button type="button" className={secondaryButton} onClick={() => { save.reset(); setDraft(saved); }}>Discard</button>}
@@ -243,7 +246,7 @@ function PromptField({ id, value, onChange, picked, canPick, onPick }: {
         ? <span id={fid(`${id}-label`)} className="air-lbl">{label}</span>
         : <label htmlFor={fid(id)} className="air-lbl">{label}</label>}
       {body}
-      {answered && id !== "looking_for" && (
+      {(answered || picked) && id !== "looking_for" && (
         <label className="flex items-center gap-2 text-xs text-app-muted">
           <input type="checkbox" checked={picked} disabled={!picked && !canPick} onChange={onPick} />
           Show on my card{!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}

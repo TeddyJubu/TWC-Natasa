@@ -13,7 +13,7 @@ const ALIASES: Record<string, string> = {
 /** Lower case, no accents or punctuation, single spaces, no leading "the"/"a"/"an", then the alias list. */
 export function normalise(text: string): string {
   const plain = text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[.'’]/g, "")
-    .replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/^(the|a|an) /, "");
+    .replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/^(the|a|an)( |$)/, "");
   return ALIASES[plain] ?? plain;
 }
 
@@ -24,7 +24,8 @@ const placeKeys = (p: Place): MatchKey[] => {
   const out: MatchKey[] = [];
   const place = normalise(p.place);
   const country = p.country ? normalise(p.country) : "";
-  if (place) out.push({ key: `place:${place}`, shown: p.place.trim() });
+  // A place is told apart by its country when she gave one: Springfield, USA is not Springfield, Zimbabwe.
+  if (place) out.push({ key: country && country !== place ? `place:${place}|${country}` : `place:${place}`, shown: p.place.trim() });
   if (country && country !== place) out.push({ key: `country:${country}`, shown: p.country!.trim() });
   return out;
 };

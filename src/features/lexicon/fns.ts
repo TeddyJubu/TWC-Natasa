@@ -6,7 +6,7 @@ const pass = <T,>(input: unknown) => input as T;
 const field = (input: unknown, key: string): unknown => (typeof input === "object" && input ? (input as Record<string, unknown>)[key] : undefined);
 const slugOf = (input: unknown) => { const s = field(input, "slug"); return typeof s === "string" ? s : ""; };
 
-/** The directory's cards: approved members and admins only; [] for anyone else. */
+/** The directory's cards: approved members and admins only; another signed-in account gets [], a signed-out caller 401. */
 export const lexiconDirectoryFn = createServerFn().handler(async () => {
   const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./lexicon.server")]);
   return serve(m.lexiconDirectory);

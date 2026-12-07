@@ -259,6 +259,20 @@ export function tabVisibleTo(db: DB, actor: Ctx["actor"], ownerId: string, tab: 
   return sees(reader, load(db, [row]).get(row.id)!, tab);
 }
 
+/**
+ * For the older member reads (members.server.ts: the directory, /members/:slug, introductions), which carry her
+ * Looking for line: the ids among \`owners\` whose Looking for tab this reader may see.
+ */
+export function lookingForReadable(c: Ctx, owners: { id: string; neighborhood: string | null }[]): Set<string> {
+  const reader = readerOf(c);
+  if (!reader || !owners.length) return new Set();
+  const ids = owners.map((o) => o.id);
+  const set = new Map((c.db.prepare(`select user_id, visibility from lexicon_tabs where tab = 'looking' and user_id in (${ids.map(() => "?").join(", ")})`)
+    .all(...ids) as { user_id: string; visibility: Visibility }[]).map((t) => [t.user_id, t.visibility]));
+  const fallback = TABS.find((t) => t.id === "looking")!.defaultVisibility;
+  return new Set(owners.filter((o) => canSee(reader, { id: o.id, con: conOfRow(o) }, set.get(o.id) ?? fallback)).map((o) => o.id));
+}
+
 // ---------- Her own Lexicon ----------
 
 function ownOf(db: DB, id: string): OwnLexicon {
@@ -266,7 +280,7 @@ function ownOf(db: DB, id: string): OwnLexicon {
   if (!row) throw new AccessError("We couldn’t find your profile.", 404);
   const p = load(db, [row]).get(id)!;
   return {
-    answers: p.answers, visibility: p.tabs, cardPrompts: cardPrompts(row), currently: row.currently,
+    answers: p.answers, visibility: p.tabs, cardPrompts: cardPrompts(row).filter((id) => p.answers[id]), currently: row.currently,
     tier: row.tier, founding: row.founding === 1, ambassador: row.ambassador === 1, star: starOf(p),
   };
 }
@@ -322,7 +336,8 @@ export function checkAnswer(prompt: PromptId, v: unknown): AnswerValue | null {
     case "promotion": {
       const t = text(v.text, label, LIMITS.line);
       const ends = optional(v.ends, label, 10);
-      if (ends && (!/^\d{4}-\d{2}-\d{2}$/.test(ends) || Number.isNaN(Date.parse(`${ends}T00:00:00Z`)))) throw bad(`end date of “${label}”`);
+      const day = new Date(`${ends}T00:00:00Z`);
+      if (ends && (!/^\d{4}-\d{2}-\d{2}$/.test(ends) || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== ends)) throw bad(`end date of “${label}”`);
       return t ? (ends ? { kind, text: t, ends } : { kind, text: t }) : null;
     }
     case "choice": {

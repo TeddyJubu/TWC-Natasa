@@ -13,6 +13,7 @@ import { toMemberProfile } from "./map";
 import { CARD_COLORS, type CardColor } from "./card-colors";
 import { checkProfileName } from "./profile-name";
 import type { Tier } from "@/features/lexicon/prompts";
+import { lookingForReadable } from "@/features/lexicon/lexicon.server";
 
 export type MembershipStatus = "pending" | "approved" | "declined";
 export type Profile = {
@@ -43,12 +44,18 @@ const card = (row: ProfileRow, withLogo = false): MemberProfile =>
 
 const LISTED = "status = 'approved' and directory_visible = 1";
 
+/** Her Looking for line only where her Lexicon's Looking for tab lets this reader see it (0043). */
+function withLookingFor(c: Ctx, rows: ProfileRow[]): ProfileRow[] {
+  const readable = lookingForReadable(c, rows);
+  return rows.map((r) => (readable.has(r.id) ? r : { ...r, looking_for: "" }));
+}
+
 /** Approved, listed members, for approved members and admins only (public_directory()); others get an empty list. */
 export function directory({ db, actor }: Ctx): MemberProfile[] {
   const me = requireSession(actor);
   if (!isMember(db, me.id) && !isAdmin(db, me)) return [];
   const rows = db.prepare(`select * from profiles where ${LISTED} order by catalogue_number`).all() as ProfileRow[];
-  return rows.map((row) => card(row, true));
+  return withLookingFor({ db, actor }, rows).map((row) => card(row, true));
 }
 
 /** A member page: always members-only (owner decision, 2026-11-24), so there is no audience left to tell apart. */
@@ -69,7 +76,8 @@ export function memberPage({ db, actor }: Ctx, catalogueNumber: number): MemberP
     ? db.prepare(`select * from profiles where ${LISTED} and neighborhood = ? and id <> ? order by catalogue_number limit ${NEIGHBORS}`)
       .all(row.neighborhood, row.id) as ProfileRow[]
     : [];
-  return { member: show(row), neighbors: neighbors.map(show) };
+  const [member, ...rest] = withLookingFor({ db, actor }, [row, ...neighbors]);
+  return { member: show(member!), neighbors: rest.map(show) };
 }
 
 /**
@@ -103,7 +111,7 @@ export function intros({ db, actor }: Ctx, neighborhood: string | null): MemberP
     `select * from profiles where id <> ? and ${LISTED}
      order by (case when ? is not null and neighborhood = ? then 0 else 1 end), catalogue_number limit ${INTROS}`,
   ).all(me.id, neighborhood, neighborhood) as ProfileRow[];
-  return rows.map((row) => card(row));
+  return withLookingFor({ db, actor: me }, rows).map((row) => card(row));
 }
 
 // What a member may change on her own card. status, catalogue_number, member_since (and roles) are admin-only

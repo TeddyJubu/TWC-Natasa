@@ -36,7 +36,7 @@ export function useSaveLexicon(userId: string) {
     mutationFn: (patch: LexiconPatch): Promise<OwnLexicon> => saveLexiconFn({ data: patch }),
     onSuccess: (own) => {
       qc.setQueryData(ownLexiconQuery(userId).queryKey, own);
-      return Promise.all([qc.invalidateQueries({ queryKey: ["lexicon"] }), qc.invalidateQueries({ queryKey: ["profile", userId] })]);
+      return Promise.all([["lexicon"], ["profile", userId], ["directory"], ["intros"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
     },
   });
 }
