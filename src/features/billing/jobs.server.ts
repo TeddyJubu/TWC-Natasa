@@ -1,4 +1,4 @@
-// Server-only: the billing jobs' worker (migration 0042_billing; membership payments slice B2, SYE-57). A call to
+// Server-only: the billing jobs' worker (migration 0044_billing; membership payments slice B2, SYE-57). A call to
 // Stripe that follows a decision is a `billing_jobs` row written in the deciding transaction (`enqueueJob`, inside
 // the caller's `tx()`), run by the one worker of this process after the commit, like the outbox (src/server/outbox.ts):
 // a claim is a conditional update with a lease, a failure Stripe may answer differently next time is retried after a
