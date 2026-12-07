@@ -14,7 +14,7 @@ import { MiniStamp } from "@/features/feed/FeedPost";
 import { ProfileLinks } from "@/features/feed/profile-links";
 import { tabLabel } from "@/features/lexicon/prompts";
 import { lockedWording } from "@/features/membership/plans";
-import { useAnswerWeekly, useRemoveWeeklyAnswer, weeklyQuestionQuery } from "./queries";
+import { useAnswerWeekly, useRemoveWeeklyAnswer, useSetWeeklyEmail, weeklyEmailQuery, weeklyQuestionQuery } from "./queries";
 import { WEEKLY_LIMITS, weekLabel, type WeeklyAnswerView, type WeeklyQuestion } from "./weekly";
 
 /** The feed's item: nothing until an admin has set this week's question; a failed read says so, with Try again. */
@@ -50,7 +50,26 @@ export function WeeklySection({ lexicon = true, locked }: { lexicon?: boolean; l
         : q.isError ? <InlineError message="We couldn’t load this week’s question." onRetry={() => void q.refetch()} />
         : q.isPending ? <p className="text-sm text-app-muted">Loading this week’s question…</p>
         : <p className="text-sm text-app-muted">No question this week. A new one comes on Mondays.</p>}
+      <MondayEmail />
     </Letter>
+  );
+}
+
+/** Her Monday email, only while the server sends it and she is an approved member: one native checkbox. */
+function MondayEmail() {
+  const setting = useQuery(weeklyEmailQuery);
+  const change = useSetWeeklyEmail();
+  if (setting.isError && !setting.data) return <div className="mt-4"><InlineError message="We couldn’t load your Monday email setting." onRetry={() => void setting.refetch()} /></div>;
+  if (!setting.data?.offered) return null;
+  const on = change.isPending ? change.variables : setting.data.on;
+  return (
+    <div className="mt-4">
+      <label className="flex items-center gap-2 text-[13px]/[1.5]">
+        <input type="checkbox" checked={on} disabled={change.isPending} onChange={(e) => { change.reset(); change.mutate(e.target.checked); }} />
+        Email me on Mondays when I haven’t answered yet
+      </label>
+      {change.isError && <p role="alert" className="air-entry-err">{errorMessage(change.error)}</p>}
+    </div>
   );
 }
 
