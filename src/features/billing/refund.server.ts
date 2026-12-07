@@ -2,9 +2,11 @@
 // Refund (src/features/admin/billing-actions.server.ts). Its payload snapshots the invoice it refunds: its id, when it
 // was paid and how much. The job reads that invoice from Stripe and refuses one that no longer matches (another
 // payment since, a different amount), then refunds it in full and ends the subscription now, each call under the job's
-// own idempotency key, so a retry never refunds twice. The sync of the ended subscription sets her tier.
+// own idempotency key, so a retry never refunds twice. The subscription ends only once Stripe says the refund
+// succeeded: a pending one is read again on each retry, and one that failed leaves her subscription as it was. The sync
+// of the ended subscription sets her tier.
 import type { DB } from "@/server/db";
-import { cancelSubscription, createRefund, fromStripeTime, retrieveInvoice, retryable } from "@/server/stripe.server";
+import { cancelSubscription, createRefund, fromStripeTime, retrieveInvoice, retrieveRefund, retryable } from "@/server/stripe.server";
 import { applySubscription } from "./sync.server";
 import type { Job, JobResult } from "./jobs.server";
 
@@ -21,6 +23,14 @@ export async function refundJob(db: DB, job: Job): Promise<JobResult> {
     || inv.amount_paid !== cents || !inv.payment_intent) return fail("invoice-changed", false);
   const refunded = await createRefund({ paymentIntent: inv.payment_intent, amount: cents }, `${job.key}:refund`);
   if (!refunded.ok) return fail(refunded.code, retryable(refunded.code));
+  let status = refunded.data.status;
+  if (status !== "succeeded") {
+    const now = await retrieveRefund(refunded.data.id);
+    if (!now.ok) return fail(now.code, retryable(now.code));
+    status = now.data.status;
+  }
+  if (status === "pending" || status === "requires_action") return fail("refund-pending", true);
+  if (status !== "succeeded") return fail("refund-failed", false);
   const ended = await cancelSubscription(subscription, `${job.key}:cancel`);
   if (!ended.ok) return fail(ended.code, retryable(ended.code));
   applySubscription(db, ended.data, Date.now());

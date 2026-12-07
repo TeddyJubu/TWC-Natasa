@@ -10,7 +10,7 @@ import { bad, isObject, oneOf, str } from "@/server/validate";
 import { COHORTS, COHORT_SEATS, PLANS, REFUND_DAYS, REGISTERED_BY, isPlanKey, type Cohort, type PlanKey } from "@/features/billing/plans";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { enqueueJob } from "@/features/billing/jobs.server";
-import { LIVE } from "@/features/billing/sync.server";
+import { LIVE, tierFor } from "@/features/billing/sync.server";
 import { noSuch } from "./admin.server";
 
 export type TierSource = "admin" | "payment";
@@ -191,19 +191,21 @@ export function setTierSource({ db, actor }: Ctx, input: unknown): BillingStandi
 }
 
 /**
- * Inside the caller's transaction, once her tier_source is 'payment' again: her live subscription is synced from Stripe
- * (a `sync_subscription` job, whose worker sets the tier), a start still under way sets it when it lands, and with no
- * live subscription she is a guest. Logs `audit` with what happened added to its detail.
+ * Inside the caller's transaction, once her tier_source is 'payment' again: her tier is her live subscription's as last
+ * synced, and that subscription is synced from Stripe again (a `sync_subscription` job, whose worker corrects the tier
+ * if Stripe's has moved, and which waits while payments are off); a start still under way sets it when it lands, and
+ * with no live subscription she is a guest. Logs `audit` with what happened added to its detail.
  */
 export function handBack(db: Ctx["db"], old: Pick<Row, "id" | "tier">, actor: string | null, audit: { kind: string; detail: Record<string, unknown> }): void {
   const id = old.id;
-  const live = db.prepare(`select stripe_subscription_id as sub from subscriptions where user_id = ? and status in (${LIVE.map(() => "?").join(", ")}) order by id desc limit 1`)
-    .get(id, ...LIVE) as { sub: string | null } | undefined;
-  const toGuest = !live && old.tier !== "guest";
-  if (toGuest) db.prepare("update profiles set tier = 'guest' where id = ?").run(id);
+  const live = db.prepare(`select stripe_subscription_id as sub, status, plan from subscriptions where user_id = ? and status in (${LIVE.map(() => "?").join(", ")}) order by id desc limit 1`)
+    .get(id, ...LIVE) as { sub: string | null; status: string; plan: string } | undefined;
+  const to = !live ? "guest" : live.sub && isPlanKey(live.plan) ? tierFor(live.status, live.plan) : null;
+  const moved = to !== null && to !== old.tier;
+  if (moved) db.prepare("update profiles set tier = ? where id = ?").run(to, id);
   const row = logAudit(db, {
     actor, kind: audit.kind, subject: { type: "member", id },
-    detail: { ...audit.detail, ...(toGuest && { from_tier: old.tier, tier: "guest" }), ...(live?.sub && { sync: true }) },
+    detail: { ...audit.detail, ...(moved && { from_tier: old.tier, tier: to }), ...(live?.sub && { sync: true }) },
   });
   if (live?.sub) enqueueJob(db, { kind: "sync_subscription", userId: id, payload: { subscription: live.sub }, key: `sync:handback:${row}` });
 }
