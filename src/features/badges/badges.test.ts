@@ -1,5 +1,5 @@
 // The Lexicon's badges (§7, task SYE-64) on a real database: which facts earn which badge, who may read them, and the
-// one badge an admin names with its own table (Star of the Month, migration 0049), logged in audit_log.
+// one badge an admin names with its own table (Star of the Month, migration 0050), logged in audit_log.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
@@ -32,17 +32,21 @@ beforeAll(() => {
   account(PEN, "Pen", "pending");
 });
 afterAll(() => db.close());
-beforeEach(() => { run("delete from star_of_the_month"); run("update profiles set founding = 0, ambassador = 0"); });
+beforeEach(() => { run("delete from star_of_the_month"); run("delete from referrals"); run("update profiles set founding = 0, ambassador = 0"); });
+const introduce = (who: string, times: number) => {
+  for (let i = 0; i < times; i++) run("insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)", who, who === CORA ? ANA : CORA, who === DORA ? PEN : DORA);
+};
 
 describe("the rule", () => {
   it("gives each badge only when its fact holds, in the spec's order", () => {
-    expect(badgesFor({ founding: false, ambassador: false, starOfTheMonth: false })).toEqual([]);
-    expect(badgesFor({ founding: true, ambassador: true, starOfTheMonth: true })).toEqual(["founding", "ambassador", "star_of_the_month"]);
-    expect(badgesFor({ founding: false, ambassador: true, starOfTheMonth: true })).toEqual(["ambassador", "star_of_the_month"]);
-    expect(BADGE_ORDER).toEqual(["founding", "ambassador", "star_of_the_month"]);
+    expect(badgesFor({ founding: false, referrals: 0, ambassador: false, starOfTheMonth: false })).toEqual([]);
+    expect(badgesFor({ founding: true, referrals: 5, ambassador: true, starOfTheMonth: true })).toEqual(["founding", "connector", "ambassador", "star_of_the_month"]);
+    expect(badgesFor({ founding: false, referrals: 4, ambassador: true, starOfTheMonth: true })).toEqual(["ambassador", "star_of_the_month"]);
+    expect(badgesFor({ founding: false, referrals: 9, ambassador: false, starOfTheMonth: false })).toEqual(["connector"]);
+    expect(BADGE_ORDER).toEqual(["founding", "connector", "ambassador", "star_of_the_month"]);
   });
   it("leaves out, by name, every §7 badge whose fact has no table yet", () => {
-    expect(Object.keys(NOT_YET)).toEqual(["connector", "collaborator", "storyteller", "host", "wellness_champion"]);
+    expect(Object.keys(NOT_YET)).toEqual(["collaborator", "storyteller", "host", "wellness_champion"]);
     for (const missing of Object.keys(NOT_YET)) expect(BADGE_ORDER).not.toContain(missing);
   });
   it("counts a month in New York", () => {
@@ -65,6 +69,15 @@ describe("reading badges", () => {
     run("update profiles set founding = 1 where id = ?", CORA);
     expect(memberBadges(as(ANA), DEC)[key(CORA)]).toBeUndefined();
     expect(memberBadges(as(CORA), DEC)[key(CORA)]).toEqual(["founding"]);
+  });
+  it("gives Connector at 5 introductions she made, never for being introduced", () => {
+    introduce(ANA, 4);
+    expect(memberBadges(as(BEA), DEC)[key(ANA)]).toEqual([]);
+    introduce(ANA, 1);
+    expect(memberBadges(as(BEA), DEC)[key(ANA)]).toEqual(["connector"]);
+    introduce(BEA, 2);
+    expect(memberBadges(as(ANA), DEC)[key(CORA)]).toBeUndefined();
+    expect(memberBadges(as(CORA), DEC)[key(CORA)]).toEqual([]);
   });
   it("gives nothing to an account that may not read members, and refuses a signed-out caller", () => {
     setMemberTier(as(ADMIN), { id: ANA, founding: true });

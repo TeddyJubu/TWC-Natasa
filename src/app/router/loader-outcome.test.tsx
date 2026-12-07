@@ -14,6 +14,7 @@ vi.mock("@/features/applications/fns", async (orig) => (await import("@/test/app
 vi.mock("@/features/forms/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 vi.mock("@/features/member-links/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
+vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 
 beforeEach(() => {
   quietConsole(/\[loader\] read failed/);
@@ -72,7 +73,7 @@ describe("a page whose loader fails", () => {
   it.each([
     ["/spotlight?t=token", "openSpotlightFn"],
     ["/f/a-form/thanks", "openFormFn"],
-    ["/members/rosa-diaz-12", "memberPageFn"],
+    ["/members/rosa-diaz-12", "lexiconProfileFn"],
   ])("%s says it didn't load when its read fails", async (path, fn) => {
     server.handle(fn, () => { throw new Error("server down"); });
     await openApp(path);

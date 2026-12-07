@@ -35,9 +35,12 @@ describe("fonts", () => {
     },
   );
 
-  it("the canvas's faces only: Archivo text, Instrument Serif headlines (self-hosted), no retired face", () => {
+  it("the canvas's faces and the Lexicon's handwriting only: Archivo text, Instrument Serif headlines, Caveat (all self-hosted), no retired face", () => {
     const css = theme + readFileSync(`${cwd}/src/styles.css`, "utf8");
-    for (const gone of ["Gilda Display", "Geist", "Inter", "Caveat", "Fragment Mono"]) expect(css).not.toContain(`"${gone}"`);
+    for (const gone of ["Gilda Display", "Geist", "Inter", "Fragment Mono"]) expect(css).not.toContain(`"${gone}"`);
+    // Caveat is back for the Lexicon only (owner's ruling via the Captain, 2026-12-07), as --font-hand.
+    expect(css).toMatch(/--font-hand: "Caveat"/);
+    expect(css).toMatch(/font-family: "Caveat"; src: url\("\.\/assets\/fonts\/caveat\//);
     expect(css).toMatch(/--font-serif: "Instrument Serif"/);
     expect(css).toMatch(/font-family: "Instrument Serif"; src: url\("\.\/assets\/fonts\/instrument-serif\//);
     expect(theme).toMatch(/--font-display: "Archivo"/);
@@ -69,6 +72,7 @@ describe("fonts", () => {
   it.each([
     ["Instrument Serif", "font-style: normal"],
     ["Instrument Serif", "font-style: italic"],
+    ["Caveat", "font-style: normal"],
     ["IBM Plex Mono", "font-weight: 500"],
     ["IBM Plex Mono", "font-weight: 600"],
     ["IBM Plex Mono", "font-weight: 700"],

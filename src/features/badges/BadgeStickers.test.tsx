@@ -30,7 +30,7 @@ describe("BadgeStickers", () => {
     expect(render(<BadgeStickers badges={["founding"]} max={0} />).container.innerHTML).toBe("");
   });
   it("drops an id it doesn't know instead of drawing a blank sticker", () => {
-    render(<BadgeStickers badges={["connector" as never, "founding"]} />);
+    render(<BadgeStickers badges={["host" as never, "founding"]} />);
     expect(within(screen.getByRole("list", { name: "Badges" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Founding Member"]);
   });
   it("keeps ink text at AA on every tape colour", () => {

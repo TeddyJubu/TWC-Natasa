@@ -5,6 +5,7 @@
 /** The badges this app can compute today, in the spec's order (which is also the order stickers are shown in). */
 export const BADGES = {
   founding: { label: "Founding Member", rule: "An admin marks her as one of the founding cohort." },
+  connector: { label: "Connector", rule: "She has made 5 introductions (\"Introduce me\", each one logged as a referral)." },
   ambassador: { label: "Ambassador", rule: "An admin makes her her constellation's ambassador." },
   star_of_the_month: { label: "Star of the Month", rule: "An admin names her this month's star (New York time)." },
 } as const;
@@ -16,7 +17,6 @@ export const BADGE_ORDER = Object.keys(BADGES) as BadgeId[];
  * what is missing.
  */
 export const NOT_YET = {
-  connector: "Connector (5 referrals logged): no table logs referrals or introductions yet (\"Introduce me\", phase 2).",
   collaborator: "Collaborator (an Incubator pairing): no table records Incubator pairings.",
   storyteller: "Storyteller (6 articles): no articles table yet (phase 2).",
   host: "Host (hosted or spoke at an event): events record no host or speaker.",
@@ -24,11 +24,14 @@ export const NOT_YET = {
 } as const;
 
 /** The stored facts a member's badges are computed from. */
-export type BadgeFacts = { founding: boolean; ambassador: boolean; starOfTheMonth: boolean };
+export type BadgeFacts = { founding: boolean; referrals: number; ambassador: boolean; starOfTheMonth: boolean };
+
+/** The referrals (introductions she made, migration 0046) that earn Connector. */
+export const CONNECTOR_REFERRALS = 5;
 
 /** Her badges, in catalogue order: each one only when its fact holds. */
 export function badgesFor(facts: BadgeFacts): BadgeId[] {
-  const earned: Record<BadgeId, boolean> = { founding: facts.founding, ambassador: facts.ambassador, star_of_the_month: facts.starOfTheMonth };
+  const earned: Record<BadgeId, boolean> = { founding: facts.founding, connector: facts.referrals >= CONNECTOR_REFERRALS, ambassador: facts.ambassador, star_of_the_month: facts.starOfTheMonth };
   return BADGE_ORDER.filter((id) => earned[id]);
 }
 

@@ -37,7 +37,11 @@ import { adminFormsState, publicFormState, setMembershipFormOpen } from "@/featu
 import { calendarFeedResponse, calendarFeedState, mintCalendarFeed, turnOffCalendarFeed } from "@/features/calendar-feed/calendar-feed.server";
 import { adminFormCopy, publicFormCopy, saveFormCopy } from "@/features/form-copy/copy.server";
 import { TINY } from "@/test/images";
+import { introduce } from "@/features/introductions/introductions.server";
 import { lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, tabVisibleTo } from "@/features/lexicon/lexicon.server";
+import {
+  adminRemoveGuestbookNote, decideGuestbookNote, deleteOwnGuestbookNote, guestbook, ownGuestbook, setGuestbookVisibility, writeGuestbookNote,
+} from "@/features/guestbook/guestbook.server";
 import {
   adminWeeks, answerWeekly, profileWeekly, removeWeeklyAnswer, removeWeeklyQuestion, setWeeklyQuestion, weeklyQuestion,
 } from "@/features/weekly/weekly.server";
@@ -824,6 +828,91 @@ describe("lexicon", () => {
   });
 });
 
+// The Guestbook (0047): members leave notes on listed members' pages; nobody but the two of them sees one until she
+// approves it; she decides on her own notes only; the writer deletes her own; an admin removes any (audit_log).
+describe("guestbook", () => {
+  const [O, W, X, Q] = [id("9b1"), id("9b2"), id("9b3"), id("9b4")];
+  const slugOf = (who: string) => `m-${cat(who)}`;
+  const noteOf = () => get<{ id: number; status: string }>("select id, status from guestbook_notes where owner_id = ? and writer_id = ?", O, W);
+  const notFound = (fn: () => unknown) => expect(fn).toThrow(/couldn’t find/);
+  beforeAll(() => {
+    addUser(O, "guestbook-owner@x.test");
+    addUser(W, "guestbook-writer@x.test");
+    addUser(X, "guestbook-other@x.test");
+    addUser(Q, "guestbook-pending@x.test");
+    for (const [who, name] of [[O, "Olive"], [W, "Wren"], [X, "Xena"]]) {
+      run("update profiles set status = 'approved', directory_visible = 1, full_name = ? where id = ?", name, who);
+    }
+  });
+  it("anon and a pending member read no Guestbook, write nothing and have none of their own", () => {
+    for (const who of [null, Q]) expect(guestbook(as(who), slugOf(O))).toBeNull();
+    for (const who of [anon(), as(Q)]) throwsAccess(() => ownGuestbook(who));
+    throwsAccess(() => decideGuestbookNote(as(Q), { id: 1, decision: "approve" }));
+    throwsAccess(() => setGuestbookVisibility(as(Q), { visibility: "hidden" }));
+    for (const who of [anon(), as(Q)]) throwsAccess(() => writeGuestbookNote(who, { slug: slugOf(O), body: "Hi" }));
+    for (const fn of [deleteOwnGuestbookNote, decideGuestbookNote, setGuestbookVisibility, adminRemoveGuestbookNote]) throwsAccess(() => fn(anon(), { id: 1, decision: "approve", visibility: "members" }));
+  });
+  it("a member's note is seen by her and the page's owner only, until the owner approves it", () => {
+    writeGuestbookNote(as(W), { slug: slugOf(O), body: "Olive found me a venue in a day." });
+    expect(noteOf().status).toBe("pending");
+    expect(guestbook(as(W), slugOf(O))).toMatchObject({ notes: [], mine: { body: "Olive found me a venue in a day.", shown: false }, canWrite: false });
+    for (const who of [X, A]) expect(guestbook(as(who), slugOf(O))!.notes).toEqual([]);
+    expect(ownGuestbook(as(O)).pending.map((n) => n.body)).toEqual(["Olive found me a venue in a day."]);
+    expect(ownGuestbook(as(X)).pending).toEqual([]);
+    expect(() => writeGuestbookNote(as(W), { slug: slugOf(O), body: "Again" })).toThrow(/already/);
+  });
+  it("only the page's owner decides on a note; declining an approved one takes it off her page", () => {
+    for (const who of [W, X]) notFound(() => decideGuestbookNote(as(who), { id: noteOf().id, decision: "approve" }));
+    throwsAccess(() => decideGuestbookNote(as(A), { id: noteOf().id, decision: "approve" }));
+    decideGuestbookNote(as(O), { id: noteOf().id, decision: "approve" });
+    for (const who of [X, A]) expect(guestbook(as(who), slugOf(O))!.notes.map((n) => n.writer.name)).toEqual(["Wren"]);
+    expect(guestbook(as(W), slugOf(O))!.mine!.shown).toBe(true);
+    decideGuestbookNote(as(O), { id: noteOf().id, decision: "decline" });
+    expect(guestbook(as(X), slugOf(O))!.notes).toEqual([]);
+    decideGuestbookNote(as(O), { id: noteOf().id, decision: "approve" });
+  });
+  it("her Guestbook tab's visibility: hidden is hers alone, admins included; only she sets it", () => {
+    for (const who of [W, X]) setGuestbookVisibility(as(who), { visibility: "members" });
+    setGuestbookVisibility(as(O), { visibility: "hidden" });
+    for (const who of [W, X, A]) expect(guestbook(as(who), slugOf(O))).toBeNull();
+    notFound(() => writeGuestbookNote(as(X), { slug: slugOf(O), body: "Hello" }));
+    expect(guestbook(as(O), slugOf(O))!.notes).toHaveLength(1);
+    setGuestbookVisibility(as(O), { visibility: "members" });
+    expect(get("select guestbook_visibility as v from profiles where id = ?", W)).toEqual({ v: "members" });
+  });
+  it("Guestbook is for paid tiers: nothing on a guest-tier page, and a guest-tier member writes none", () => {
+    run("update profiles set tier = 'guest' where id = ?", O);
+    expect(guestbook(as(X), slugOf(O))).toBeNull();
+    notFound(() => writeGuestbookNote(as(X), { slug: slugOf(O), body: "Hello" }));
+    run("update profiles set tier = 'member' where id = ?", O);
+    run("update profiles set tier = 'guest' where id = ?", X);
+    expect(() => writeGuestbookNote(as(X), { slug: slugOf(O), body: "Hello" })).toThrow(/paid membership/);
+    expect(guestbook(as(X), slugOf(O))!.canWrite).toBe(false);
+    run("update profiles set tier = 'member' where id = ?", X);
+  });
+  it("nobody writes on her own page, and a note is plain text of at most 280 characters", () => {
+    expect(() => writeGuestbookNote(as(O), { slug: slugOf(O), body: "Me" })).toThrow(/own page/);
+    expect(() => writeGuestbookNote(as(X), { slug: slugOf(O), body: "x".repeat(281) })).toThrow(/280/);
+    expect(() => writeGuestbookNote(as(X), { slug: slugOf(O), body: "bad\u0007bell" })).toThrow(/Invalid note/);
+    expect(() => writeGuestbookNote(as(X), { slug: slugOf(O), body: "Hi", status: "approved" })).toThrow(/Invalid note/);
+  });
+  it("the writer deletes her own note; nobody else deletes it through that function", () => {
+    writeGuestbookNote(as(X), { slug: slugOf(O), body: "<b>Thank you</b>" });
+    const mine = get<{ id: number; body: string }>("select id, body from guestbook_notes where writer_id = ?", X);
+    expect(mine.body).toBe("<b>Thank you</b>");
+    for (const who of [O, W, A]) notFound(() => deleteOwnGuestbookNote(as(who), { id: mine.id }));
+    deleteOwnGuestbookNote(as(X), { id: mine.id });
+    expect(get("select count(*) as n from guestbook_notes where writer_id = ?", X)).toEqual({ n: 0 });
+  });
+  it("an admin removes any note, with an audit_log row; nobody else can", () => {
+    for (const who of [O, W, X]) throwsAccess(() => adminRemoveGuestbookNote(as(who), { id: noteOf().id }));
+    const note = noteOf().id;
+    adminRemoveGuestbookNote(as(A), { id: note });
+    expect(get("select count(*) as n from guestbook_notes where id = ?", note)).toEqual({ n: 0 });
+    expect(get("select actor_id, subject_id from audit_log where kind = 'guestbook.remove'")).toEqual({ actor_id: A, subject_id: String(note) });
+  });
+});
+
 // The weekly question (0045, SYE-55): admins set it; approved members and admins answer and read; a pending account
 // and a signed-out caller do neither, and read no profile's answers.
 describe("weekly question", () => {
@@ -858,13 +947,34 @@ describe("weekly question", () => {
   });
 });
 
+// "Introduce me" (0046): only approved members and admins introduce, only listed members are introduced.
+describe("introductions", () => {
+  const [X, Y, Z] = [id("2e1"), id("2e2"), id("2e3")];
+  beforeAll(() => {
+    for (const [who, mail] of [[X, "intro-x@x.test"], [Y, "intro-y@x.test"], [Z, "intro-z@x.test"]] as const) {
+      addUser(who, mail);
+      run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Intro' where id = ?", who);
+    }
+  });
+  it("refuses anon and a pending member before anything is stored or sent", () => {
+    const before = get<{ n: number }>("select count(*) as n from outbox").n;
+    for (const who of [anon(), as(C)]) throwsAccess(() => introduce(who, { a: cat(Y), b: cat(Z) }));
+    expect(get<{ n: number }>("select count(*) as n from referrals").n).toBe(0);
+    expect(get<{ n: number }>("select count(*) as n from outbox").n).toBe(before);
+  });
+  it("lets an approved member introduce two listed members", () => {
+    expect(introduce(as(X), { a: cat(Y), b: cat(Z) })).toEqual({ sent: true });
+    expect(get<{ n: number }>("select count(*) as n from referrals where introducer_id = ?", X).n).toBe(1);
+  });
+});
+
 /** Every server function the browser can call, by export name. */
 async function serverFunctionNames(): Promise<string[]> {
   const modules = await Promise.all([
     import("@/features/auth/fns"), import("@/features/members/fns"), import("@/features/events/fns"),
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
-    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/weekly/fns"),
+    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/guestbook/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }

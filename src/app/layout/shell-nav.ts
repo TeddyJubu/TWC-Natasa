@@ -18,6 +18,7 @@ export const MY_ACCOUNT: NavItem[] = [
   { label: "This week’s question", icon: "circle-help", to: "/account", hash: "weekly", members: true },
   { label: "Headshot session", icon: "camera", to: "/account", hash: "headshot", members: true },
   { label: "Events", icon: "calendar-days", to: "/account", hash: "events", members: true },
+  { label: "Guestbook", icon: "message-circle", to: "/account", hash: "guestbook", members: true },
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
 ];
 /** The account menu's items for her: a declined account gets only the cards she is shown. */

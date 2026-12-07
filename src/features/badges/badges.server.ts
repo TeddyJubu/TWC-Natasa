@@ -1,6 +1,6 @@
 // Server-only: the Lexicon's badges (§7, task SYE-64). Read under the directory's rule (lexicon.server.ts): only approved
 // members and admins read anyone's badges, and only for listed members (approved, directory switch on), plus the reader
-// herself. The one badge an admin sets with its own table, Star of the Month (migration 0049), goes through
+// herself. The one badge an admin sets with its own table, Star of the Month (migration 0050), goes through
 // requireAdmin and is logged in audit_log with the change, in one transaction.
 import type { Ctx } from "@/server/context.server";
 import { tx } from "@/server/db";
@@ -9,16 +9,17 @@ import { bad, isObject } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { badgesFor, clubMonth, isMonth, type BadgesByCard, type StarOfTheMonth } from "./rules";
 
-type Row = { id: string; catalogue_number: number; founding: number; ambassador: number };
+type Row = { id: string; catalogue_number: number; founding: number; ambassador: number; referrals: number };
 
 /** Every listed member's badges, by card key; {} for a signed-in account that may not read members. */
 export function memberBadges({ db, actor }: Ctx, at: Date = new Date()): BadgesByCard {
   const me = requireSession(actor);
   if (!isAdmin(db, me) && !isMember(db, me.id)) return {};
-  const rows = db.prepare(`select id, catalogue_number, founding, ambassador from profiles
-    where status = 'approved' and catalogue_number is not null and (directory_visible = 1 or id = ?)`).all(me.id) as Row[];
+  const rows = db.prepare(`select p.id, p.catalogue_number, p.founding, p.ambassador,
+      (select count(*) from referrals r where r.introducer_id = p.id) as referrals
+    from profiles p where p.status = 'approved' and p.catalogue_number is not null and (p.directory_visible = 1 or p.id = ?)`).all(me.id) as Row[];
   const star = (db.prepare("select user_id from star_of_the_month where month = ?").get(clubMonth(at)) as { user_id: string } | undefined)?.user_id;
-  return Object.fromEntries(rows.map((r) => [`catalogue-${r.catalogue_number}`, badgesFor({ founding: r.founding === 1, ambassador: r.ambassador === 1, starOfTheMonth: r.id === star })]));
+  return Object.fromEntries(rows.map((r) => [`catalogue-${r.catalogue_number}`, badgesFor({ founding: r.founding === 1, referrals: r.referrals, ambassador: r.ambassador === 1, starOfTheMonth: r.id === star })]));
 }
 
 /** Admins: up to the 24 latest stars named, newest first (a month ahead sorts first). */

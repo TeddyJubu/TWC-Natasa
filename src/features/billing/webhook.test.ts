@@ -1,0 +1,295 @@
+// Stripe's webhook and the sync it queues (membership payments slice B2): the signature before anything is read,
+// each event once, the subscription's state read from Stripe as it is now, and the tier that follows from it, set
+// only while the member's tier is payment's. Against the stand-in (e2e/fake-stripe.ts).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startFakeStripe, stripeSignature, type FakeEvent, type FakeStripe } from "../../../e2e/fake-stripe";
+import { openDb, type DB } from "@/server/db";
+import { isPinOpen } from "@/server/pin-open";
+import { createCustomer, createSetupCheckout, createSubscription, retrieveCheckout, verifySignature } from "@/server/stripe.server";
+import { csrfChecked } from "@/start";
+import { LEASE_MS, RETRY_AFTER_MS, enqueueJob, runBillingJobs } from "./jobs.server";
+import { applySubscription, tierFor } from "./sync.server";
+import { WEBHOOK_MAX_BYTES, stripeWebhook } from "./webhook.server";
+
+// Built at runtime so the tracked-secret scan never sees a value assigned to them.
+const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
+const ROSA = "00000000-0000-4000-8000-000000000001";
+const AT = "2026-01-01T00:00:00.000Z";
+const NOW = Date.parse("2026-12-10T12:00:00Z");
+
+let db: DB;
+let fake: FakeStripe;
+let clock: number;
+let env: Record<string, string>;
+
+const one = <T,>(sql: string, ...args: (string | number | null)[]) => db.prepare(sql).get(...args) as T;
+const run = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).run(...args);
+
+beforeEach(async () => {
+  clock = NOW;
+  fake = await startFakeStripe({ now: () => clock });
+  env = { PAYMENTS_ENABLED: "true", [KEY]: fake.key, [HOOK]: fake.webhookSecret, MEMBERSHIP_STRIPE_API_URL: fake.origin };
+  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+  db = openDb(":memory:");
+  run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', 'rosa@x.test', 1, ?, ?)`, ROSA, AT, AT);
+  run("update profiles set status = 'approved', tier = 'guest', tier_source = 'payment' where id = ?", ROSA);
+});
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  await fake.stop();
+});
+
+/** Posts an event as Stripe does: its JSON, signed at `t` (seconds; now by default). */
+function post(event: unknown, { t = Math.floor(clock / 1000), secret = fake.webhookSecret, signature }: { t?: number; secret?: string; signature?: string } = {}) {
+  const body = JSON.stringify(event);
+  return stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", {
+    method: "POST", body,
+    headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), "stripe-signature": signature ?? stripeSignature(secret, body, t) },
+  }), env, clock);
+}
+const deliver = async (events: FakeEvent[]) => {
+  for (const event of events) expect((await post(event)).status).toBe(200);
+};
+const tick = (handlersNow = () => clock) => runBillingJobs(db, { now: handlersNow });
+const tier = () => one<{ tier: string }>("select tier from profiles where id = ?", ROSA).tier;
+const subscriptionRow = () => one<Record<string, unknown>>("select * from subscriptions order by id desc limit 1");
+
+/** Her card saved and a subscription started on it, as B4's start will: the claim row first, then Stripe. */
+async function started({ price = "price_member_yearly", declined = false, trialEnd }: { price?: string; declined?: boolean; trialEnd?: number } = {}) {
+  const customer = await createCustomer({ email: "rosa@x.test", metadata: {} }, `customer:${Math.random()}`);
+  if (!customer.ok) throw new Error(customer.code);
+  const session = await createSetupCheckout({ customer: customer.data.id, successUrl: "https://club.test/ok", cancelUrl: "https://club.test/no", metadata: {} }, `setup:${Math.random()}`);
+  if (!session.ok) throw new Error(session.code);
+  fake.complete(session.data.id, { declined });
+  const read = await retrieveCheckout(session.data.id);
+  const pm = read.ok && typeof read.data.setup_intent === "object" ? read.data.setup_intent!.payment_method! : "";
+  const claim = one<{ id: number }>(`insert into subscriptions (user_id, stripe_customer_id, plan, status, claimed_at, created_at, updated_at)
+    values (?, ?, 'member_yearly', 'starting', ?, ?, ?) returning id`, ROSA, customer.data.id, clock, clock, clock).id;
+  const sub = await createSubscription({ customer: customer.data.id, paymentMethod: pm, priceId: price, trialEnd, metadata: { claim: String(claim) } }, `start:${claim}`);
+  if (!sub.ok) throw new Error(sub.code);
+  return { claim, sub: sub.data, customer: customer.data.id };
+}
+
+describe("the webhook route", () => {
+  it("is in CSRF_EXEMPT and open past the PIN, and nothing else near it is", () => {
+    const checked = (path: string) => csrfChecked({ handlerType: "router", pathname: path, request: new Request(`https://club.test${path}`, { method: "POST" }) });
+    expect(checked("/api/stripe/webhook")).toBe(false);
+    expect(checked("/api/stripe/webhooks")).toBe(true);
+    expect(isPinOpen("/api/stripe/webhook")).toBe(true);
+    expect(isPinOpen("/api/stripe/other")).toBe(false);
+  });
+
+  it("answers 404 while payments are off, and 503 without the webhook secret", async () => {
+    expect((await stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", { method: "POST", body: "{}" }), {}, clock)).status).toBe(404);
+    expect((await stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", { method: "POST", body: "{}" }), { PAYMENTS_ENABLED: "true", [KEY]: "rk_test_x" }, clock)).status).toBe(503);
+  });
+
+  it("refuses an unsigned, mis-signed, stale or future event before reading it as JSON, and stores nothing", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const event = { id: "evt_1", type: "customer.subscription.updated", data: { object: { id: "sub_1" } } };
+    const refused = [
+      await post(event, { signature: "" }),
+      await post(event, { secret: "whsec_wrong" }),
+      await post(event, { t: Math.floor(clock / 1000) - 301 }),
+      await post(event, { t: Math.floor(clock / 1000) + 301 }),
+      await post(event, { signature: "t=1,v1=zz" }),
+    ];
+    for (const res of refused) {
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "BAD_SIGNATURE" });
+    }
+    expect(one("select count(*) as n from billing_events")).toEqual({ n: 0 });
+    const body = "not json";
+    const signed = await stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", { method: "POST", body, headers: { "content-length": "8", "stripe-signature": stripeSignature(fake.webhookSecret, body, Math.floor(clock / 1000)) } }), env, clock);
+    expect(signed.status).toBe(400);
+  });
+
+  it("refuses a body of unknown size or over 1 MB from its Content-Length alone", async () => {
+    const big = new Request("https://club.test/api/stripe/webhook", { method: "POST", body: "{}", headers: { "content-length": String(WEBHOOK_MAX_BYTES + 1) } });
+    expect((await stripeWebhook(db, big, env, clock)).status).toBe(413);
+    const unknown = new Request("https://club.test/api/stripe/webhook", { method: "POST", body: "{}" });
+    unknown.headers.delete("content-length");
+    expect((await stripeWebhook(db, unknown, env, clock)).status).toBe(411);
+  });
+
+  it("checks a signature among several, in constant time, on the raw bytes", () => {
+    const raw = Buffer.from('{"a":"é"}');
+    const good = stripeSignature("whsec_x", raw.toString("utf8"), 100).split(",")[1];
+    expect(verifySignature(raw, `t=100,v1=${"0".repeat(64)},${good}`, "whsec_x", 100_000)).toBe(true);
+    expect(verifySignature(raw, `t=100,${good}`, "", 100_000)).toBe(false);
+    expect(verifySignature(Buffer.from('{"a":"e"}'), `t=100,${good}`, "whsec_x", 100_000)).toBe(false);
+  });
+
+  it("stores each event once, and queues one sync per subscription while one waits", async () => {
+    const { sub } = await started();
+    const created = fake.events.find((e) => e.type === "customer.subscription.created")!;
+    const paid = fake.events.find((e) => e.type === "invoice.paid")!;
+    await deliver([created, created, paid]);
+    expect(one("select count(*) as n from billing_events")).toEqual({ n: 2 });
+    expect(db.prepare("select kind, payload, status from billing_jobs").all().map((r) => ({ ...r }))).toEqual([
+      { kind: "sync_subscription", payload: JSON.stringify({ subscription: sub.id }), status: "queued" },
+    ]);
+  });
+
+  it("finds an invoice's subscription where a newer API version puts it", async () => {
+    await deliver([{ id: "evt_basil", type: "invoice.paid", created: 0, data: { object: { id: "in_1", parent: { subscription_details: { subscription: "sub_basil" } } } } }]);
+    expect(one("select payload from billing_jobs")).toEqual({ payload: JSON.stringify({ subscription: "sub_basil" }) });
+  });
+
+  it("queues a fresh sync when the one waiting is pausing for a retry", async () => {
+    enqueueJob(db, { kind: "sync_subscription", payload: { subscription: "sub_1" }, key: "sync:retrying" }, clock);
+    run("update billing_jobs set next_at = ?", clock + RETRY_AFTER_MS[2]);
+    await deliver([{ id: "evt_new", type: "customer.subscription.updated", created: 0, data: { object: { id: "sub_1" } } }]);
+    expect(one("select count(*) as n from billing_jobs where next_at <= ?", clock)).toEqual({ n: 1 });
+  });
+
+  it("stores an event of any other type and does nothing with it", async () => {
+    await deliver([{ id: "evt_other", type: "customer.created", created: 0, data: { object: { id: "cus_1" } } }]);
+    expect(one("select type, object_id, applied_at from billing_events")).toEqual({ type: "customer.created", object_id: "cus_1", applied_at: null });
+    expect(one("select count(*) as n from billing_jobs")).toEqual({ n: 0 });
+  });
+
+  it("answers 500 when storing fails, so Stripe sends it again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    db.exec("drop table billing_events");
+    expect((await post({ id: "evt_2", type: "invoice.paid", data: { object: { id: "in_1", subscription: "sub_1" } } })).status).toBe(500);
+  });
+});
+
+describe("tier follows payment", () => {
+  it("records a started subscription's state and gives her the plan's tier, read from Stripe, not from the event", async () => {
+    const { claim, sub } = await started();
+    await deliver(fake.events);
+    await tick();
+    expect(subscriptionRow()).toMatchObject({ id: claim, stripe_subscription_id: sub.id, status: "active", claimed_at: null, latest_paid_cents: 25_000, latest_paid_at: NOW });
+    expect(tier()).toBe("member");
+    expect(one("select kind, detail from audit_log where kind = 'billing.tier'")).toMatchObject({ detail: expect.stringContaining('"to":"member"') });
+  });
+
+  it("ends in Stripe's current state whatever order the events arrive in", async () => {
+    const { sub } = await started();
+    fake.setStatus(sub.id, "canceled");
+    await deliver([...fake.events].reverse());
+    await tick();
+    expect(subscriptionRow()).toMatchObject({ status: "canceled" });
+    expect(tier()).toBe("guest");
+  });
+
+  it("keeps her tier through Stripe's retries, and drops it to guest when they end", async () => {
+    const { sub } = await started({ price: "price_business_monthly" });
+    await deliver(fake.events);
+    await tick();
+    expect(tier()).toBe("business");
+    fake.setStatus(sub.id, "past_due");
+    await deliver(fake.events.slice(-1));
+    await tick();
+    expect(tier()).toBe("business");
+    fake.setStatus(sub.id, "unpaid");
+    await deliver(fake.events.slice(-1));
+    await tick();
+    expect(tier()).toBe("guest");
+    expect(one("select status from profiles where id = ?", ROSA)).toEqual({ status: "approved" });
+  });
+
+  it("gives a declined first charge guest until it is paid", async () => {
+    await started({ declined: true });
+    await deliver(fake.events);
+    await tick();
+    expect(subscriptionRow()).toMatchObject({ status: "incomplete", latest_paid_at: null });
+    expect(tier()).toBe("guest");
+  });
+
+  it("leaves an admin's tier alone", async () => {
+    run("update profiles set tier = 'business', tier_source = 'admin' where id = ?", ROSA);
+    await started();
+    await deliver(fake.events);
+    await tick();
+    expect(subscriptionRow()).toMatchObject({ status: "active" });
+    expect(tier()).toBe("business");
+  });
+
+  it("never lets an ended old subscription take the tier her live one gives", async () => {
+    const first = await started({ declined: true });
+    fake.setStatus(first.sub.id, "incomplete_expired");
+    await deliver(fake.events);
+    await tick();
+    const second = await started({ price: "price_business_yearly" });
+    await deliver(fake.events.filter((e) => (e.data.object as { id?: string; subscription?: string }).id === second.sub.id || (e.data.object as { subscription?: string }).subscription === second.sub.id));
+    await tick();
+    expect(tier()).toBe("business");
+    applySubscription(db, { ...first.sub, status: "incomplete_expired" }, clock);
+    expect(tier()).toBe("business");
+  });
+
+  it("gives no tier for a price that is none of ours", async () => {
+    const { sub } = await started();
+    await deliver(fake.events);
+    await tick();
+    expect(tier()).toBe("member");
+    applySubscription(db, { ...sub, status: "active", items: { data: [{ price: { id: "price_other", lookup_key: "gold" } }] }, latest_invoice: null }, clock);
+    expect(tier()).toBe("guest");
+    expect(subscriptionRow()).toMatchObject({ plan: "member_yearly", status: "active" });
+  });
+
+  it("keeps the tier of a price whose lookup key moved to a replacement, by the plan in its metadata", async () => {
+    const { sub } = await started({ price: "price_business_yearly" });
+    await deliver(fake.events);
+    await tick();
+    applySubscription(db, { ...sub, status: "active", items: { data: [{ price: { id: "price_old", lookup_key: null, metadata: { plan: "business_yearly" } } }] }, latest_invoice: null }, clock);
+    expect(tier()).toBe("business");
+  });
+
+  it("changes nothing for a subscription that isn't ours", () => {
+    expect(applySubscription(db, { id: "sub_x", customer: "cus_x", status: "active", items: { data: [] }, metadata: {} } as never, clock)).toBe("unknown");
+    expect(tier()).toBe("guest");
+  });
+
+  it("maps statuses to tiers as the design says", () => {
+    expect(["active", "trialing", "past_due"].map((s) => tierFor(s, "member_yearly"))).toEqual(["member", "member", "member"]);
+    expect(["paused", "incomplete", "incomplete_expired", "canceled", "unpaid", "starting"].map((s) => tierFor(s, "business_yearly"))).toEqual(Array(6).fill("guest"));
+  });
+
+  it("names no one in a deleted member's rows, and a later event about her subscription still lands", async () => {
+    const { sub } = await started();
+    run(`delete from "user" where id = ?`, ROSA);
+    await deliver(fake.events);
+    await tick();
+    expect(subscriptionRow()).toMatchObject({ user_id: null, status: "active", stripe_subscription_id: sub.id });
+  });
+});
+
+describe("the billing jobs' worker", () => {
+  it("retries a call Stripe may answer next time, after a growing pause, and gives up on one it can't", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { sub } = await started();
+    enqueueJob(db, { kind: "sync_subscription", payload: { subscription: sub.id }, key: "sync:a" }, clock);
+    fake.failNext(503);
+    await tick();
+    expect(one("select status, tries, last_error, next_at from billing_jobs")).toEqual({ status: "queued", tries: 1, last_error: "unavailable", next_at: clock + RETRY_AFTER_MS[0] });
+    await tick();
+    expect(one("select tries from billing_jobs")).toEqual({ tries: 1 });
+    clock += RETRY_AFTER_MS[0];
+    await tick();
+    expect(one("select status, last_error from billing_jobs")).toEqual({ status: "done", last_error: null });
+
+    enqueueJob(db, { kind: "sync_subscription", payload: { subscription: "sub_missing" }, key: "sync:b" }, clock);
+    await tick();
+    expect(one("select status, last_error from billing_jobs where idempotency_key = 'sync:b'")).toEqual({ status: "failed", last_error: "invalid-request" });
+    expect(one("select kind, detail from audit_log where kind = 'billing.job_failed'")).toMatchObject({ detail: expect.stringContaining('"code":"invalid-request"') });
+  });
+
+  it("stores the same decision once, and takes back a job its worker lost", async () => {
+    expect(enqueueJob(db, { kind: "sync_subscription", payload: { subscription: "sub_1" }, key: "sync:same" }, clock)).toBe(true);
+    expect(enqueueJob(db, { kind: "sync_subscription", payload: { subscription: "sub_1" }, key: "sync:same" }, clock)).toBe(false);
+    run("update billing_jobs set status = 'running', claimed_at = ?, tries = 1", clock);
+    await runBillingJobs(db, { handlers: {}, now: () => clock + LEASE_MS });
+    expect(one("select status, last_error from billing_jobs")).toEqual({ status: "queued", last_error: "lease-expired" });
+  });
+
+  it("leaves a kind this release doesn't run untouched", async () => {
+    enqueueJob(db, { kind: "refund", payload: {}, key: "refund:1" }, clock);
+    await tick();
+    expect(one("select status, tries from billing_jobs")).toEqual({ status: "queued", tries: 0 });
+  });
+});
