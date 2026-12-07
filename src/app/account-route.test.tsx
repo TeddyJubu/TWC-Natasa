@@ -32,6 +32,14 @@ vi.mock("@/features/lexicon/fns", () => {
   };
   return { ownLexiconFn: async () => own, saveLexiconFn: async () => own, lexiconDirectoryFn: async () => [], lexiconProfileFn: async () => null, meTooFn: async () => [], setMemberTierFn: async () => null };
 });
+// The Guestbook card loads on its own too (its rules: src/features/guestbook/guestbook.test.ts and policy.test.ts).
+vi.mock("@/features/guestbook/fns", () => {
+  const own = { visibility: "members", open: true, pending: [], approved: [], declined: [] };
+  return {
+    ownGuestbookFn: async () => own, decideGuestbookNoteFn: async () => own, setGuestbookVisibilityFn: async () => own, guestbookFn: async () => null,
+    writeGuestbookNoteFn: async () => null, deleteOwnGuestbookNoteFn: async () => ({ ok: true }), adminRemoveGuestbookNoteFn: async () => ({ ok: true }),
+  };
+});
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@tanstack/react-router", async (orig) => ({
@@ -245,14 +253,14 @@ describe("/account", () => {
     const locked = () => screen.getAllByText("Unlocks once you’re welcomed in");
     const joinLinks = () => screen.queryAllByRole("link", { name: /start your application/i });
 
-    it("gatherings, headshot, the members' calendar, introductions and this week's question show the locked panel, pointing at /join when she hasn't applied", () => {
+    it("gatherings, headshot, the members' calendar, introductions, this week's question and the Guestbook show the locked panel, pointing at /join when she hasn't applied", () => {
       renderAccount({ status: "pending", catalogue_number: null });
-      expect(locked()).toHaveLength(5);
-      for (const id of ["weekly", "events", "headshot", "calendar-feed", "introductions"]) {
+      expect(locked()).toHaveLength(6);
+      for (const id of ["weekly", "events", "headshot", "calendar-feed", "introductions", "guestbook"]) {
         expect(within(document.getElementById(id)!).getByText("Unlocks once you’re welcomed in")).toBeTruthy();
       }
       expect(screen.queryByRole("button", { name: /subscribe to the members’ calendar/i })).toBeNull();
-      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join", "/join"]);
+      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join", "/join", "/join"]);
       expect(screen.queryByRole("button", { name: /request my session/i })).toBeNull();
     });
 
@@ -260,7 +268,7 @@ describe("/account", () => {
       const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
       await act(async () => { queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })); });
       await waitFor(() => expect(joinLinks()).toHaveLength(0));
-      expect(locked()).toHaveLength(5);
+      expect(locked()).toHaveLength(6);
     });
   });
 
@@ -608,7 +616,7 @@ describe("/account", () => {
       // Every card worth jumping to, in page order (the directory is members-only, so it is the Directory card).
       expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
         ["Profile", "#profile"], ["Visibility", "#visibility"], ["Directory card", "#directory-card"], ["Membership", "#membership"], ["Your lexicon", "#lexicon"], ["This week’s question", "#weekly"],
-        ["Headshot session", "#headshot"], ["Events", "#events"], ["Account settings", "#settings"],
+        ["Headshot session", "#headshot"], ["Events", "#events"], ["Guestbook", "#guestbook"], ["Account settings", "#settings"],
       ]);
       const order = [...document.querySelectorAll("main section[id]")].map((el) => el.id);
       const anchors = within(nav).getAllByRole("link").map((a) => a.getAttribute("href")!.slice(1));
