@@ -37,6 +37,10 @@ describe("smoke-cutover visitorChecks", () => {
     expect(robotsProblems(answer(`${robots}\nDisallow: /*articles$\n`, TEXT))).toHaveLength(1);
     expect(robotsProblems(answer(`${robots}\nDisallow: /my-art\n`, TEXT))).toHaveLength(1);
     expect(robotsProblems(answer(`${robots}\nDisallow: /articles/drafts\n`, TEXT))).toEqual([]);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /*articles$\nAllow: /my-articles$\n`, TEXT))).toEqual([]);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /account/billing\n`, TEXT))).toEqual([`"Disallow: /account/billing" hides /account/billing's noindex header from crawlers`]);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /admin/forms/*/answers\n`, TEXT))).toHaveLength(1);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /account\nAllow: /account/\n`, TEXT))).toEqual([`"Disallow: /account" hides /account's noindex header from crawlers`]);
     expect(robotsProblems(answer(`${robots}\nUser-agent: Slurp\nDisallow: /feed\n`, TEXT))).toEqual([`"Disallow: /feed" (User-agent: slurp) hides /feed's noindex header from crawlers`]);
     expect(robotsProblems(answer(robots.replace("Disallow: /api/", ""), TEXT))).toEqual(['no "Disallow: /api/" for User-agent: *']);
     expect(robotsProblems(answer(`User-agent: *\nAllow: /\nUser-agent: Slurp\nDisallow: /api/\nSitemap: ${NEW}/sitemap.xml\n`, TEXT))).toEqual(['no "Disallow: /api/" for User-agent: *']);

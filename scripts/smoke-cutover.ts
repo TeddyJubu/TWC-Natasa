@@ -225,6 +225,20 @@ export const ruleMatches = (rule: string, path: string) => {
   return new RegExp(`^${body}${rule.endsWith("$") ? "$" : ""}`).test(path);
 };
 
+/** Sub-pages of `NOINDEX_PATHS` a rule may name alone. */
+const NOINDEX_CHILDREN = ["/account/billing", "/admin/forms"];
+
+/** The rule that decides whether a group's crawler may fetch `path`: the longest that matches, Allow on a tie (RFC 9309
+ * 2.2.2). None: it may. */
+export function decidingRule(rules: { allow: boolean; path: string }[], path: string) {
+  let best: { allow: boolean; path: string } | undefined;
+  for (const rule of rules) {
+    if (!rule.path || !ruleMatches(rule.path, path)) continue;
+    if (!best || rule.path.length > best.path.length || (rule.path.length === best.path.length && rule.allow)) best = rule;
+  }
+  return best;
+}
+
 /** robots.txt as RFC 9309 groups: the user agents named together and the rules after them. Comments dropped. */
 function robotsGroups(lines: string[]) {
   const groups: { agents: string[]; rules: { allow: boolean; path: string }[] }[] = [];
@@ -252,14 +266,14 @@ export function robotsProblems(a: Answer, origin = NEW): string[] {
   if (!all) problems.push('no "User-agent: *" group');
   else if (!all.rules.some((r) => !r.allow && r.path === "/api/")) problems.push('no "Disallow: /api/" for User-agent: *');
   for (const group of groups) {
-    for (const rule of group.rules) {
-      if (rule.allow || !rule.path) continue;
-      const who = group.agents.includes("*") ? "" : ` (User-agent: ${group.agents.join(", ")})`;
-      if (rule.path === "/") problems.push(`"Disallow: /"${who} closes the whole site`);
-      else {
-        const hidden = NOINDEX_PATHS.find((p) => ruleMatches(rule.path, p) || ruleMatches(rule.path, `${p}/x`));
-        if (hidden) problems.push(`"Disallow: ${rule.path}"${who} hides ${hidden}'s noindex header from crawlers`);
-      }
+    const who = group.agents.includes("*") ? "" : ` (User-agent: ${group.agents.join(", ")})`;
+    const named = group.rules.map((r) => r.path.replace(/\*/g, "x").replace(/\$$/, "")).filter((path) => covers(path.replace(/\/$/, "")));
+    const reported = new Set<string>();
+    for (const path of [...NOINDEX_PATHS.flatMap((p) => [p, `${p}/x`]), ...NOINDEX_CHILDREN, ...named]) {
+      const rule = decidingRule(group.rules, path);
+      if (!rule || rule.allow || reported.has(rule.path)) continue;
+      reported.add(rule.path);
+      problems.push(rule.path === "/" ? `"Disallow: /"${who} closes the whole site` : `"Disallow: ${rule.path}"${who} hides ${path}'s noindex header from crawlers`);
     }
   }
   return problems;
