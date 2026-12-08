@@ -96,30 +96,35 @@ export function approvalOffer(db: DB, applicationId: string, now = Date.now()): 
   return offer ? priceWording({ cents: PLANS[plan].cents, currency: "usd", period: PLANS[plan].period }, offer) : null;
 }
 
-/** What `billing_setups.offer` keeps (migration 0065): the offer step 5 quoted, as JSON; "null" for the list price. */
-export const offerText = (offer: Offer) => JSON.stringify(offer);
+/** What `billing_setups.terms` keeps (migration 0065): the price step 5 quoted for a plan, its list amount and its offer. */
+export type Terms = { cents: number; currency: string; offer: Offer };
+export const termsText = (plan: PlanKey, offer: Offer) => JSON.stringify({ cents: PLANS[plan].cents, currency: "usd", offer } satisfies Terms);
 
-const readOffer = (text: string): Offer => {
-  const o = JSON.parse(text) as unknown;
-  if (o && typeof o === "object" && "firstCents" in o && typeof o.firstCents === "number") return { firstCents: o.firstCents };
-  if (o && typeof o === "object" && "freeUntil" in o && typeof o.freeUntil === "number") return { freeUntil: o.freeUntil };
-  return null;
+const readTerms = (text: string): Terms | null => {
+  const t = JSON.parse(text) as { cents?: unknown; currency?: unknown; offer?: unknown };
+  if (typeof t.cents !== "number" || typeof t.currency !== "string") return null;
+  const o = t.offer;
+  const offer: Offer = o && typeof o === "object" && "firstCents" in o && typeof o.firstCents === "number" ? { firstCents: o.firstCents }
+    : o && typeof o === "object" && "freeUntil" in o && typeof o.freeUntil === "number" ? { freeUntil: o.freeUntil } : null;
+  return { cents: t.cents, currency: t.currency, offer };
 };
 
-/** What her start would give her now when it differs from what she confirmed: the plan, its offer, and both worded. */
-export type ChangedTerms = { plan: PlanKey | null; offer: Offer; from: string; to: string | null };
+/** What her start would give her now when it differs from what she confirmed: the plan, its terms, and both worded. */
+export type ChangedTerms = { plan: PlanKey | null; terms: string | null; from: string; to: string | null };
 
 /**
- * The Captain's re-confirm ruling (SYE-57): the plan and offer a saved card was confirmed at (step 5's quote, kept on
- * the setup) against what she qualifies for now, by the quote's own rules (planFor, planOffer) for the account her price
- * follows. Null when they match; a setup from before 0065 is compared by its plan alone.
+ * The Captain's re-confirm ruling (SYE-57): the plan, list amount and offer a saved card was confirmed at (step 5's
+ * quote, kept on the setup) against what she qualifies for now, by the quote's own rules (planFor, planOffer, PLANS) for
+ * the account her price follows. Null when they match; a setup from before 0065 is compared by its plan alone.
  */
-export function changedTerms(db: DB, userId: string | null, setup: { plan: PlanKey; offer: string | null }, now = Date.now()): ChangedTerms | null {
+export function changedTerms(db: DB, userId: string | null, setup: { plan: PlanKey; terms: string | null }, now = Date.now()): ChangedTerms | null {
   const standing = standingOf(db, userId);
   const { tier, period } = PLANS[setup.plan];
   const plan = planFor(tier, period, { cohort: standing?.founding_cohort ?? null, nonprofitVerified: !!standing?.nonprofit_verified_at });
   const offer = plan ? planOffer(standing, plan, now) : null;
-  if (plan === setup.plan && (setup.offer === null || setup.offer === offerText(offer))) return null;
-  const listed = (key: PlanKey) => ({ cents: PLANS[key].cents, currency: "usd", period: PLANS[key].period });
-  return { plan, offer, from: priceWording(listed(setup.plan), setup.offer === null ? null : readOffer(setup.offer)), to: plan && priceWording(listed(plan), offer) };
+  const terms = plan ? termsText(plan, offer) : null;
+  if (plan === setup.plan && (setup.terms === null || setup.terms === terms)) return null;
+  const saved = setup.terms === null ? null : readTerms(setup.terms);
+  const from = priceWording({ cents: saved?.cents ?? PLANS[setup.plan].cents, currency: saved?.currency ?? "usd", period }, saved?.offer ?? null);
+  return { plan, terms, from, to: plan && priceWording({ cents: PLANS[plan].cents, currency: "usd", period: PLANS[plan].period }, offer) };
 }

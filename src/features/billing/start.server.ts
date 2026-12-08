@@ -44,11 +44,11 @@ export function appliedPlan(db: DB, userId: string) {
  * `claimBilling`) decides what the admin's list shows; this reads the cards themselves, so closing or declining the
  * application that held her newest card leaves the card of the one she is approved on.
  */
-type Setup = { id: number; created_at: number; plan: PlanKey; offer: string | null; application_id: string; payment_method_id: string; stripe_customer_id: string };
+type Setup = { id: number; created_at: number; plan: PlanKey; terms: string | null; application_id: string; payment_method_id: string; stripe_customer_id: string };
 export function usableSetup(db: DB, userId: string): Setup | undefined {
   const plan = appliedPlan(db, userId);
   if (!plan) return undefined;
-  return db.prepare(`select s.id, s.created_at, s.plan, s.offer, s.application_id, s.payment_method_id, c.stripe_customer_id from billing_setups s
+  return db.prepare(`select s.id, s.created_at, s.plan, s.terms, s.application_id, s.payment_method_id, c.stripe_customer_id from billing_setups s
     join billing_customers c on c.id = s.billing_customer_id join applications a on a.id = s.application_id
     where s.saved_at is not null and c.stripe_customer_id is not null
       and (c.user_id = ? or a.user_id = ?) and json_extract(a.answers, '$.plan') = ? and a.status <> 'declined' and a.closed_as is null
@@ -233,20 +233,29 @@ export async function startSubscription(db: DB, job: Job, now = Date.now()): Pro
     return found;
   });
   if (!setup) return { done: true };
-  if (!claimed.setup) {
-    const { founding_cohort: cohort } = db.prepare("select founding_cohort from profiles where id = ?").get(claimed.userId) as { founding_cohort: Cohort | null };
-    claimed = { ...claimed, setup, cohort, coupon: couponFor(db, claimed.userId, setup.plan) };
-  }
+  if (!claimed.setup) claimed = { ...claimed, setup };
   const prices = await pricesByLookupKey([setup.plan]);
   if (!prices.ok) return last(prices.code, retryable(prices.code));
   const price = prices.data.data.find((p) => p.lookup_key === setup.plan);
   if (!price) return last("no-price", false);
-  tx(db, () => {
+  // Stripe's price for the key must be the amount she was quoted (PLANS, which the terms check holds her to): never another.
+  if (price.unit_amount !== PLANS[setup.plan].cents) return last("price-mismatch", false);
+  const go = tx(db, () => {
+    // Her terms checked again just before Stripe is called (a retry may come after her standing changed): held, the
+    // claim is released, so the card she saves to confirm starts afresh. Her coupon and trial are read here too.
+    if (holdForTerms(db, claimed.userId, setup, Date.now())) {
+      db.prepare("update subscriptions set status = 'start_failed', claimed_at = null, updated_at = ? where id = ? and status = 'starting' and stripe_subscription_id is null").run(Date.now(), claimed.row);
+      return false;
+    }
+    const { founding_cohort: cohort } = db.prepare("select founding_cohort from profiles where id = ?").get(claimed.userId) as { founding_cohort: Cohort | null };
+    claimed = { ...claimed, cohort, coupon: couponFor(db, claimed.userId, setup.plan) };
     // The card this start uses, written only as Stripe is called, so it never starts a second subscription on its own.
     db.prepare("update billing_jobs set payload = json_set(payload, '$.setup', ?, '$.setup_at', ?) where id = ?").run(setup.id, setup.created_at, job.id);
     db.prepare("update subscriptions set stripe_customer_id = ?, plan = ?, updated_at = ? where id = ? and status = 'starting' and stripe_subscription_id is null")
       .run(setup.stripe_customer_id, setup.plan, Date.now(), claimed.row);
+    return true;
   });
+  if (!go) return { done: true };
   const made = await createSubscription({
     customer: setup.stripe_customer_id, paymentMethod: setup.payment_method_id, priceId: price.id,
     coupon: claimed.coupon ? FIRST_YEAR_COUPON : undefined, trialEnd: firstChargeAt(claimed.cohort, now),

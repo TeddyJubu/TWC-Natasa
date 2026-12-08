@@ -320,6 +320,42 @@ describe("a start never charges a price she did not confirm (the re-confirm ruli
     expect(view().price).toBe("$100 for your first year, then $250 a year");
   });
 
+  it("a list price changed since she saved her card: she is asked, and told the price she was quoted", async () => {
+    await saveCard("year");
+    run("update billing_setups set terms = json_set(terms, '$.cents', 22500)");
+    approve();
+    await settle();
+    expect(stripeSubs()).toHaveLength(0);
+    expect(mails()[0]!.body).toContain("it was $225 a year, and it is now $250 a year.");
+  });
+
+  it("checks again on a retry: a coupon cohort cleared between two tries holds the start and releases its claim", async () => {
+    cohort("registered_2026");
+    await saveCard("year");
+    approve();
+    fake.failNext(503);
+    await runBillingJobs(db);
+    expect(one("select count(*) as n from subscriptions where status = 'starting'")).toEqual({ n: 1 });
+    cohort(null);
+    later();
+    await settle();
+    expect(stripeSubs()).toHaveLength(0);
+    expect(one("select status from subscriptions")).toEqual({ status: "start_failed" });
+    expect(mails()[0]!.body).toContain("it was $100 for your first year, then $250 a year, and it is now $250 a year.");
+    later();
+    await saveCard("year");
+    await settle();
+    expect(stripeSubs()).toHaveLength(1);
+    expect(view().price).toBe("$250 a year");
+  });
+
+  it("refuses a Stripe price whose amount is not the one she was quoted, and tells the admins", async () => {
+    fake.objects.get("price_member_yearly")!.unit_amount = 27500;
+    await member("year");
+    expect(stripeSubs()).toHaveLength(0);
+    expect(one<{ detail: string }>("select detail from audit_log where kind = 'billing.start_failed'").detail).toContain("price-mismatch");
+  });
+
   it("checks again when the start runs: a cohort cleared after the approval queued it holds the start", async () => {
     cohort("nb50");
     await saveCard("year");
