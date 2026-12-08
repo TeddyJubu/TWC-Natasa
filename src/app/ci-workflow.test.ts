@@ -82,8 +82,9 @@ describe("CI workflow", () => {
     const app = /^ {2}app:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
     expect(app).toMatch(/^ {4}name: typecheck, lint, test, build$/m);
     expect(app).toMatch(/- run: bun run build\n {6}- run: bun run test:built\n {6}- run: bun run test:browser\n/);
-    // The browser pass and, since SYE-85, the member flows on the seeded demo community.
-    expect(scripts["test:browser"]).toBe("playwright test e2e/browser-pass.spec.ts e2e/member-flows.spec.ts e2e/admin-flows.spec.ts e2e/payments.spec.ts");
+    // The browser pass, since SYE-85 the member flows on the seeded demo community, the admin flows, and since SYE-89 a
+    // camera photo shrunk in the browser for the newsfeed, and since SYE-98 the payment chain.
+    expect(scripts["test:browser"]).toBe("playwright test e2e/browser-pass.spec.ts e2e/member-flows.spec.ts e2e/admin-flows.spec.ts e2e/feed-photo.spec.ts e2e/payments.spec.ts");
     expect(scripts.check).toMatch(/bun run test:built && bun run test:browser$/);
   });
 

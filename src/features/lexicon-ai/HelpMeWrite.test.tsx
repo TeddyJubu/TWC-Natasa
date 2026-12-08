@@ -9,6 +9,7 @@ import { Refusal } from "@/app/refusal";
 const postApi = vi.fn();
 vi.mock("@/app/api", () => ({ postApi: (...args: unknown[]) => postApi(...args) }));
 import { HelpMeWrite } from "./HelpMeWrite";
+import { asSentence, HELP_FIELDS, HELP_PROMPTS } from "./help";
 
 afterEach(() => { cleanup(); postApi.mockReset(); });
 const open = (onUse = vi.fn(), left: number | null = 3) => {
@@ -54,4 +55,17 @@ it("asks for a draft without submitting a form it sits in (the Lexicon editor sa
   fireEvent.click(screen.getByRole("button", { name: "Write a draft" }));
   expect(await screen.findByLabelText("Your draft")).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
+});
+
+it("opens with the field's question as a sentence of its own, on every field", () => {
+  for (const prompt of HELP_PROMPTS) {
+    renderWithQueries(<HelpMeWrite prompt={prompt} current="" left={3} onUse={vi.fn()} />, []);
+    fireEvent.click(screen.getByRole("button", { name: /Help me write it/ }));
+    const text = screen.getByRole("dialog").textContent ?? "";
+    const label = HELP_FIELDS[prompt].label.trim();
+    expect(text, prompt).toContain(`${label}${/[.?!…]$/.test(label) ? "" : "."} Give us a few rough notes`);
+    cleanup();
+  }
+  expect(asSentence("How your business started, in 3 sentences")).toBe("How your business started, in 3 sentences.");
+  expect(asSentence("★ What do you do, in one line?")).toBe("★ What do you do, in one line?");
 });

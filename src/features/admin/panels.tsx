@@ -24,7 +24,8 @@ import {
   useDownloadCsv, useEditLoggedAction, useRemoveApplication, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
-import { usePaymentAction, useRemoveImportedMember, useSetStanding, type StandingChange } from "./mutations";
+import { usePaymentAction, useRefundHeadshot, useRemoveImportedMember, useSetStanding, type StandingChange } from "./mutations";
+import { formatCents } from "@/features/cal/types";
 import type { PaymentAction } from "./fns";
 import { adminRegistered2026Query, adminStandingsQuery, type BillingStanding } from "./queries";
 import { COHORTS, PLANS as BILLING_PLANS, type Cohort, type PlanKey } from "@/features/billing/plans";
@@ -963,8 +964,8 @@ function MemberTier({ member, name }: { member: AdminMember; name: string }) {
         {TIERS.map((t) => <option key={t} value={t}>{TIER_LABELS[t]}</option>)}
       </SelectControl>
       <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={member.founding} disabled={save.isPending} onChange={(e) => set({ founding: e.currentTarget.checked })} />Founding member</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={member.ambassador} disabled={save.isPending} onChange={(e) => set({ ambassador: e.currentTarget.checked })} />Ambassador</label>
+        <label className="air-pick flex items-center gap-2"><input type="checkbox" checked={member.founding} disabled={save.isPending} onChange={(e) => set({ founding: e.currentTarget.checked })} />Founding member</label>
+        <label className="air-pick flex items-center gap-2"><input type="checkbox" checked={member.ambassador} disabled={save.isPending} onChange={(e) => set({ ambassador: e.currentTarget.checked })} />Ambassador</label>
       </div>
       {save.isSuccess && <p role="status" className={meta}>Saved</p>}
       <MutationError mutation={save} />
@@ -984,7 +985,7 @@ function AwardedBadges({ id, name, awarded }: { id: string; name: string; awarde
       <legend className={meta}>Badges awarded to {name}</legend>
       <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
         {AWARDED.map((badge) => (
-          <label key={badge} className="flex items-center gap-2" title={BADGES[badge].rule}>
+          <label key={badge} className="air-pick flex items-center gap-2" title={BADGES[badge].rule}>
             <input
               type="checkbox" checked={awarded.includes(badge)} disabled={save.isPending}
               onChange={(e) => { save.reset(); save.mutate({ id, badge, awarded: e.currentTarget.checked }); }}
@@ -1468,7 +1469,7 @@ function CopyLink({ path }: { path: string }) {
 /** A public page link that opens in a new tab, so the admin page stays put. */
 function PublicLink({ href }: { href: string }) {
   return (
-    <a className={cn(linkClass, "inline-flex items-center gap-1.5")} href={href} target="_blank" rel="noreferrer">
+    <a className={cn(linkClass, "inline-flex min-h-11 items-center gap-1.5")} href={href} target="_blank" rel="noreferrer">
       {href}<Icon name="external-link" className="size-3.5" /><span className="sr-only"> (opens in a new tab)</span>
     </a>
   );
@@ -1542,21 +1543,21 @@ function FormCard({ id, title, status, where, note, stub, onDuplicate, onDelete,
             <Icon name="arrow-right" className="size-4 text-ink transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none" />
           </div>
         )}>
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
           <h3 id={headingId} className="min-w-0 font-display text-[22px]/[1.2] break-words text-ink">
             <Link to="/admin/forms/$formId" params={{ formId: id }} className="outline-none after:absolute after:inset-0 after:content-['']">{title}</Link>
           </h3>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <StatusChip status={status} />
             {onDuplicate && (
               <button type="button" aria-label={`Duplicate ${title}`} title="Duplicate" onClick={onDuplicate}
-                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors hover:bg-app-sunken hover:text-ink", ring)}>
+                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-x-[3px] after:-inset-y-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink", ring)}>
                 <Icon name="copy" className="size-4" />
               </button>
             )}
             {onDelete && (
               <button type="button" aria-label={`Delete ${title}`} title="Delete" disabled={deleting} onClick={onDelete}
-                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors hover:bg-app-sunken hover:text-ink disabled:opacity-50", ring)}>
+                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-x-[3px] after:-inset-y-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink disabled:opacity-50", ring)}>
                 <Icon name="trash" className="size-4" />
               </button>
             )}
@@ -1705,7 +1706,7 @@ function NewFormPanel({ from, onClose }: { from?: FormSource; onClose: () => voi
 /** An edit page's way back to the list. */
 export function BackToForms() {
   return (
-    <Link to="/admin/forms" className={cn("inline-flex w-fit items-center gap-1.5 rounded-sm text-sm text-app-muted underline-offset-4 hover:text-ink hover:underline", ring)}>
+    <Link to="/admin/forms" className={cn("inline-flex min-h-11 w-fit items-center gap-1.5 rounded-sm text-sm text-app-muted underline-offset-4 hover:text-ink hover:underline", ring)}>
       <Icon name="arrow-left" className="size-4" />Back to forms
     </Link>
   );
@@ -1736,7 +1737,7 @@ export function BuiltInFormPanel({ kind }: { kind: BuiltIn }) {
       <Ticket row label="Summary" stub={(
         <div className="flex flex-col gap-1.5">
           <p className="twc-eyebrow">Answers go to</p>
-          <a className={cn(linkClass, "w-fit font-display text-[22px]/[1.2] font-normal")} href={info.answers[1]}>{info.answers[0]}</a>
+          <a className={cn(linkClass, "twc-hit w-fit font-display text-[22px]/[1.2] font-normal")} href={info.answers[1]}>{info.answers[0]}</a>
         </div>
       )}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -1886,7 +1887,7 @@ function FormTabs({ current }: { current: FormTab }) {
     <TabsList aria-label="Form" className="flex w-fit gap-1 rounded-full bg-app p-1 shadow-[inset_0_0_0_1.5px_var(--color-ink)]">
       {FORM_TABS.map((tab) => (
         <TabsTab key={tab} value={tab} id={`form-tab-${tab}`}
-          className={cn("min-h-10 rounded-full px-4.5 text-[15px] transition-colors duration-150", tab === current ? "bg-ink text-app" : "text-ink hover:bg-app-sunken", ring)}>
+          className={cn("min-h-11 rounded-full px-4.5 text-[15px] transition-colors duration-150", tab === current ? "bg-ink text-app" : "text-ink hover:bg-app-sunken", ring)}>
           {TAB_LABEL[tab]}
         </TabsTab>
       ))}
@@ -1927,7 +1928,7 @@ function FormWorkspace({ form: f, tab, onTab }: { form: AdminForm; tab: FormTab;
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <StatusChip status={status} />
           <p className="text-[15px] text-ink">{STATUS_LINE[status]}</p>
-          <button type="button" className={linkClass} onClick={() => select("settings")}>Change in Settings</button>
+          <button type="button" className={cn(linkClass, "inline-flex min-h-11 items-center")} onClick={() => select("settings")}>Change in Settings</button>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><PublicLink href={formPath(f.slug)} /><CopyLink path={formPath(f.slug)} /></div>
       </Ticket>
@@ -2327,17 +2328,49 @@ export function BookingsPanel() {
   );
 }
 
+/** A request's payment, in words (SYE-86); null for one with none. */
+const PAYMENT_WORDS: Record<string, string> = {
+  seated: "Paid", refunding: "Refund under way", refunded: "Refunded", refund_failed: "Refund failed: press Refund session to try again",
+};
+
 function BookingRow({ booking, name }: { booking: AdminBooking; name: string }) {
   const setStatus = useSetBookingStatus();
+  const refund = useRefundHeadshot();
+  const [reason, setReason] = React.useState<string | null>(null);
+  const refundable = booking.payment_status === "seated" || booking.payment_status === "refund_failed";
+  const reasonId = `refund-reason-${booking.id}`;
   return (
     <Item
       headingId={`booking-${booking.id}`} title={name} status={booking.status}
       details={<>
         <p className={meta}>{formatDay(booking.preferred_date)} · {booking.preferred_time}</p>
         {booking.notes && <p className="mt-1 text-sm break-words text-ink">{booking.notes}</p>}
+        {booking.payment_status && booking.payment_cents !== null && (
+          <p className={meta}>{formatCents(booking.payment_cents)} · {PAYMENT_WORDS[booking.payment_status] ?? booking.payment_status}</p>
+        )}
       </>}
     >
       <MutationError mutation={setStatus} />
+      <MutationError mutation={refund} />
+      {refundable && (reason === null ? (
+        <button type="button" className={cn("air-link", ring)} onClick={() => setReason("")}>Refund session</button>
+      ) : (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const why = reason.trim();
+            if (!why) return document.getElementById(reasonId)?.focus();
+            void askConfirm(`Refund ${name}’s ${formatCents(booking.payment_cents ?? 0)} in full and decline her request? Her email gives your reason.`, "Refund session", true)
+              .then((yes) => { if (yes && booking.payment_id) refund.mutate({ id: booking.id, payment: booking.payment_id, reason: why }, { onSuccess: () => setReason(null) }); });
+          }}
+        >
+          <label htmlFor={reasonId} className="text-sm text-ink">Reason (her email gives it)</label>
+          <input id={reasonId} required maxLength={300} value={reason} className={fieldClass} onChange={(e) => setReason(e.currentTarget.value)} />
+          <button type="submit" disabled={refund.isPending} className={cn("air-link", ring)}>{refund.isPending ? "Refunding…" : "Refund session"}</button>
+          <button type="button" className={cn("air-link", ring)} onClick={() => setReason(null)}>Cancel</button>
+        </form>
+      ))}
       <Decisions
         current={booking.status}
         options={BOOKING_OPTIONS}

@@ -315,6 +315,10 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     if (method === "GET" && path === "/v1/billing_portal/configurations") {
       return { status: 200, body: { object: "list", data: [...objects.values()].filter((o) => o.object === "billing_portal.configuration"), has_more: false } };
     }
+    if (method === "GET" && path === "/v1/refunds") {
+      const data = [...objects.values()].filter((o) => o.object === "refund" && o.payment_intent === p.payment_intent);
+      return { status: 200, body: { object: "list", data, has_more: false } };
+    }
     if (method === "GET" && path === "/v1/prices") {
       const keys = Array.isArray(p.lookup_keys) ? p.lookup_keys : [];
       const data = [...objects.values()].filter((o) => o.object === "price" && keys.includes(o.lookup_key));

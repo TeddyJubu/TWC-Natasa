@@ -101,6 +101,7 @@ function renderAccount(
     [["rsvps", "u1"], []],
     [["rsvps", "u1", "plans"], []],
     [["booking", "u1"], null],
+    [["booking", "u1", "payment"], { cents: null, confirming: false }],
     [["intros", "u1", profile.neighborhood], intros],
     [["calendar-feed", "u1"], { on: false, since: null }],
     ...extra,
@@ -735,6 +736,7 @@ describe("/account", () => {
         [["rsvps", "u1"], []],
         [["rsvps", "u1", "plans"], []],
         [["booking", "u1"], null],
+        [["booking", "u1", "payment"], { cents: null, confirming: false }],
         [["intros", "u1", base.neighborhood], []],
       ]);
       await waitFor(() => expect(fake.calls[0]).toEqual(["eventsFn", { from: expect.any(String) }]));
@@ -902,6 +904,21 @@ describe("/account", () => {
         expect(fake.calls).toContainEqual(["bookHeadshotFn", { preferred_date: "2099-12-03", preferred_time: "Evening", notes: "Bringing cakes" }]),
       );
       expect(await screen.findByText(/request received/i)).toBeTruthy();
+    });
+
+    it("sends a session that is paid first to Stripe's page, at the server's price (SYE-86)", async () => {
+      const assign = vi.fn();
+      vi.stubGlobal("location", { ...window.location, assign });
+      renderAccount(undefined, [], [], false, [[["booking", "u1", "payment"], { cents: 2000, confirming: false }]]);
+      expect(screen.getByText(/write to info@thewomenscollective\.club/i)).toBeTruthy();
+      fireEvent.click(button("Add preferred date"));
+      fireEvent.change(screen.getByLabelText(/preferred date/i), { target: { value: "2099-12-03" } });
+      fake.results = [{ url: "https://checkout.stripe.test/c/1" }];
+      fireEvent.click(button(/pay \$20 and request/i));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.stripe.test/c/1"));
+      expect(fake.calls).toContainEqual(["headshotCheckoutFn", { preferred_date: "2099-12-03", preferred_time: "Morning", notes: "" }]);
+      expect(fake.calls.map(([c]) => c)).not.toContain("bookHeadshotFn");
+      vi.unstubAllGlobals();
     });
 
     // T6: the member sees what an admin decided, not "Request received" forever.

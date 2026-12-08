@@ -15,12 +15,13 @@ const SWEEPABLE = `(status in ${SETTLED} or (status = 'open' and expires_at <= ?
 
 /**
  * Nulls `name` and `email` on settled tickets of events that ended more than TICKET_KEEP_DAYS ago (or that no
- * calendar has any more). Only tickets older than the limit can be candidates, since one is made before its event ends.
+ * calendar has any more). Tickets only: a headshot's payment (SYE-86) has no event, and keeps her address for its refund
+ * until she is erased. Only tickets older than the limit can be candidates, since one is made before its event ends.
  * Returns how many tickets lost their details, recorded (counts only) in audit_log.
  */
 export async function sweepTicketDetails(db: DB, now = Date.now(), ended: typeof endedBefore = endedBefore): Promise<number> {
   const cutoff = now - TICKET_KEEP_DAYS * DAY_MS;
-  const uids = (db.prepare(`select distinct event_uid from event_tickets where (email is not null or name is not null) and ${SWEEPABLE} and created_at < ?`)
+  const uids = (db.prepare(`select distinct event_uid from event_tickets where purpose = 'ticket' and (email is not null or name is not null) and ${SWEEPABLE} and created_at < ?`)
     .all(now, cutoff) as { event_uid: string }[]).map((r) => r.event_uid);
   if (!uids.length) return 0;
   const done = await ended(uids, cutoff);

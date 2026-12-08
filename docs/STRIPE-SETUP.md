@@ -69,7 +69,7 @@ Customer portal**:
 4. **Cancellations:** off. Cancelling is the site's own button, because the portal can't keep the 3-month minimum.
 5. **Subscriptions** (switching plans) and **pausing:** off. Upgrades are the site's own button too.
 6. **Default redirect link** (the "return to" page): the site's address followed by `/account/billing`, for example
-   `https://thewomenscollective.club/account/billing`.
+   `https://new.thewomenscollective.club/account/billing`.
 7. Save.
 
 ## 5. The webhook endpoint
@@ -77,8 +77,9 @@ Customer portal**:
 The webhook is how Stripe tells the site that a card was saved, a payment went through or failed, a membership
 changed, or an event ticket was paid for. Under **Developers → Webhooks → Add endpoint** (in Workbench: **Webhooks → Create an event destination**):
 
-1. **Endpoint URL:** the site's address followed by `/api/stripe/webhook`, for example
-   `https://thewomenscollective.club/api/stripe/webhook`. In the sandbox, use the address the sandbox run uses.
+1. **Endpoint URL:** the site's address (the server's `APP_URL`) followed by `/api/stripe/webhook`, for example
+   `https://new.thewomenscollective.club/api/stripe/webhook`. Not the apex `thewomenscollective.club`: it answers that
+   address with a redirect, and Stripe does not follow one, so every event would fail. In the sandbox, use the address the sandbox run uses.
 2. **API version:** `2025-02-24.acacia`. The code reads Stripe's messages in this version's shape; a newer one moves
    fields it reads.
 3. **Events:** select exactly these, and nothing else:
@@ -94,12 +95,14 @@ changed, or an event ticket was paid for. Under **Developers → Webhooks → Ad
    - `setup_intent.succeeded`
    - `checkout.session.completed`
    - `checkout.session.expired`
+   - `charge.refunded`
 4. Save, then open the endpoint and **Reveal** its **Signing secret** (it starts with `whsec_`). Hand it over as in
    step 9.
 
-The last two are for event tickets bought online; a saved card for a membership comes from `setup_intent.succeeded`.
-The site stores and ignores any event it doesn't use. When ticket refunds ship, their pull request adds
-`charge.refunded` here and in the code together.
+The last three are for one-off payments (event tickets bought online and headshots): the two Checkout events, and
+`charge.refunded` for a refund made in Stripe's dashboard, which gives back a ticket's seat or declines a headshot
+request. A saved card for a membership comes from `setup_intent.succeeded`. The site stores and ignores any event it
+doesn't use.
 
 ## 6. Billing settings and Stripe's own emails
 
@@ -166,7 +169,7 @@ pausing off; return page). It prints no key or id, exits 1 when any line fails, 
 
 ```sh
 MEMBERSHIP_STRIPE_CONTRACT_KEY=<the sandbox's rk_test_ key> APP_URL=https://<the sandbox run's address> bun run scripts/stripe-contract.ts
-MEMBERSHIP_STRIPE_CONTRACT_KEY=<the live rk_live_ key> APP_URL=https://thewomenscollective.club bun run scripts/stripe-contract.ts --live
+MEMBERSHIP_STRIPE_CONTRACT_KEY=<the live rk_live_ key> APP_URL=https://new.thewomenscollective.club bun run scripts/stripe-contract.ts --live
 ```
 
 Run it after the sandbox setup, again after the live setup, and after any change in the dashboard.
