@@ -11,7 +11,7 @@ import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { nonceProblems } from "../scripts/smoke-cutover";
+import { nonceProblems, visitorChecks } from "../scripts/smoke-cutover";
 import { APP_ORIGIN, startBuiltServer, type BuiltServer } from "./harness";
 
 const CROSS_SITE = { "Sec-Fetch-Site": "cross-site", Origin: "https://evil.example" };
@@ -277,8 +277,14 @@ describe("the built server", () => {
     });
   });
 
-  it("marks a signed-in page noindex in a header, since its own robots meta is never server-rendered", async () => {
-    const response = await request(server, "/account");
+  it.each(visitorChecks(APP_ORIGIN).map((c) => [c.path, c] as const))("gives a visitor what scripts/smoke-cutover.ts wants of %s", async (path, check) => {
+    const response = await request(server, path);
+    expect(check.problems({ status: response.status, headers: response.headers, body: await response.text() })).toEqual([]);
+  });
+
+  it.each(["/account", "/account/billing", "/my-articles"])("marks the signed-in page %s noindex in a header, since its own robots meta is never server-rendered", async (path) => {
+    const response = await request(server, path);
+    expect(response.status).toBe(200);
     expect(response.headers.get("x-robots-tag")).toBe("noindex");
   });
 

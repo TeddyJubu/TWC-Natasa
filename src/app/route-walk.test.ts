@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { getRouter } from "../router";
 import { isCanonical } from "../server/canonical";
 import { csrfChecked } from "../start";
+import { isSignedInPage } from "./security-headers";
 
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 const router = getRouter();
@@ -91,6 +92,12 @@ describe("the route tree", () => {
         expect(isCanonical(`https://twc.test${doubled}`), doubled).toBe(false);
       }
     }
+  });
+
+  it("marks every page under _authenticated noindex in each spelling the router serves: none renders on the server, so the header is all a crawler sees", () => {
+    const signedIn = routes.filter((route) => route.id.startsWith("/_authenticated/"));
+    expect(signedIn.map((route) => route.fullPath)).toEqual(expect.arrayContaining(["/account", "/account/billing", "/my-articles", "/admin"]));
+    for (const route of signedIn) for (const spelling of spellings(sample(route))) expect(isSignedInPage(spelling), `${spelling} (${route.id})`).toBe(true);
   });
 
   it("the doubled trailing slash is worth refusing: the router serves it as the route itself", () => {

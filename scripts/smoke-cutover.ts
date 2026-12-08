@@ -15,6 +15,8 @@
  * fails on any `X-Robots-Tag` on the apex and new.* home pages.
  *   SMOKE_PIN=<the preview PIN>  while SITE_PIN is set: send the PIN cookie to new.*, so the nonce, 404 and HTML rows
  *                                see the app's pages instead of the PIN page.
+ * Also checks what a visitor gets on new.* for the pages search engines must skip and the files they read
+ * (`visitorChecks`): /guest, /account/billing and /my-articles noindex, robots.txt and the sitemap.
  * Read-only: GETs only, never posts a form. Exit 1 on any mismatch.
  */
 import { createHash } from "node:crypto";
@@ -200,6 +202,158 @@ export const HTML_PAGES: { host: string; path: string; static?: boolean }[] = [
   { host: APEX, path: "/404.html", static: true },
 ];
 
+/** An answer as `visitorChecks` read it. */
+export type Answer = { status: number; headers: Headers; body: string };
+
+/** Pages a crawler may fetch only to be told not to index them: never in the sitemap, never disallowed in robots.txt
+ * (a Disallow would keep it from ever reading their noindex). Matched with their sub-pages. */
+export const NOINDEX_PATHS = ["/account", "/my-articles", "/directory", "/feed", "/calendar", "/admin", "/guest", "/booking", "/members", "/review", "/spotlight"];
+
+const covers = (path: string) => NOINDEX_PATHS.find((p) => path.toLowerCase() === p || path.toLowerCase().startsWith(`${p}/`));
+const statusIs = (a: Answer, want: number) => (a.status === want ? [] : [`status ${a.status}, want ${want}`]);
+const typeIs = (a: Answer, want: string) => ((a.headers.get("content-type") ?? "").startsWith(want) ? [] : [`content-type ${a.headers.get("content-type") ?? "none"}, want ${want}`]);
+const noindexHeader = (a: Answer) => (/\bnoindex\b/i.test(a.headers.get("x-robots-tag") ?? "") ? [] : [`X-Robots-Tag ${a.headers.get("x-robots-tag") ?? "missing"}, want noindex`]);
+/** The page's own `<meta name="robots">`, for a page rendered on the server. */
+const noindexMeta = (a: Answer) => {
+  const metas = [...a.body.matchAll(/<meta\b[^>]*>/gi)].map(([tag]) => tag).filter((tag) => /\bname=["']?robots\b/i.test(tag));
+  return metas.some((tag) => /\bcontent=["']?[^"'>]*\bnoindex\b/i.test(tag)) ? [] : ['no <meta name="robots" content="noindex">'];
+};
+
+/** RFC 9309 path matching: a prefix, `*` any run of characters, a final `$` the end of the path. */
+export const ruleMatches = (rule: string, path: string) => {
+  const body = rule.replace(/\$$/, "").split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+  return new RegExp(`^${body}${rule.endsWith("$") ? "$" : ""}`).test(path);
+};
+
+/** Sub-pages of `NOINDEX_PATHS` a rule may name alone. */
+const NOINDEX_CHILDREN = ["/account/billing", "/admin/forms"];
+/** Public pages every crawler must be able to fetch. */
+const PUBLIC_PAGES = ["/", "/about", "/events", "/membership", "/join"];
+
+/** The rule that decides whether a group's crawler may fetch `path`: the longest that matches, Allow on a tie (RFC 9309
+ * 2.2.2). None: it may. */
+export function decidingRule(rules: { allow: boolean; path: string }[], path: string) {
+  let best: { allow: boolean; path: string } | undefined;
+  for (const rule of rules) {
+    if (!rule.path || !ruleMatches(rule.path, path)) continue;
+    if (!best || rule.path.length > best.path.length || (rule.path.length === best.path.length && rule.allow)) best = rule;
+  }
+  return best;
+}
+
+/** robots.txt as RFC 9309 groups: the user agents named together and the rules after them. Comments dropped. */
+function robotsGroups(lines: string[]) {
+  const groups: { agents: string[]; rules: { allow: boolean; path: string }[] }[] = [];
+  for (const line of lines) {
+    const m = /^([A-Za-z-]+)\s*:\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    const last = groups.at(-1);
+    if (key === "user-agent") {
+      if (last && !last.rules.length) last.agents.push(m[2].toLowerCase());
+      else groups.push({ agents: [m[2].toLowerCase()], rules: [] });
+    } else if ((key === "allow" || key === "disallow") && last) last.rules.push({ allow: key === "allow", path: m[2] });
+  }
+  // RFC 9309 2.2.1: a crawler follows every group that names it, merged, else the * groups. Agents left with the same
+  // rules are read as one group.
+  const rulesOf = new Map<string, { allow: boolean; path: string }[]>();
+  for (const group of groups) for (const agent of group.agents) rulesOf.set(agent, [...(rulesOf.get(agent) ?? []), ...group.rules]);
+  const merged = new Map<string, { agents: string[]; rules: { allow: boolean; path: string }[] }>();
+  for (const [agent, rules] of rulesOf) {
+    const key = JSON.stringify(rules);
+    const same = merged.get(key);
+    if (same) same.agents.push(agent);
+    else merged.set(key, { agents: [agent], rules });
+  }
+  return [...merged.values()];
+}
+
+/** robots.txt as a crawler reads it: its sitemap on new.*, the API closed to every crawler (`User-agent: *`), and no
+ * rule in any group that keeps a crawler from one of `NOINDEX_PATHS` or its sub-pages (wildcards included). */
+export function robotsProblems(a: Answer, origin = NEW): string[] {
+  const lines = a.body.split(/\r?\n/).map((line) => line.replace(/#.*/, "").trim());
+  const problems = [...statusIs(a, 200), ...typeIs(a, "text/plain")];
+  if (!lines.includes(`Sitemap: ${origin}/sitemap.xml`)) problems.push(`no "Sitemap: ${origin}/sitemap.xml" line`);
+  const groups = robotsGroups(lines);
+  const all = groups.find((g) => g.agents.includes("*"));
+  if (!all) problems.push('no "User-agent: *" group');
+  else if (!all.rules.some((r) => !r.allow && r.path === "/api/")) problems.push('no "Disallow: /api/" for User-agent: *');
+  for (const group of groups) {
+    const who = group.agents.includes("*") ? "" : ` (User-agent: ${group.agents.join(", ")})`;
+    const named = group.rules.map((r) => r.path.replace(/\*/g, "x").replace(/\$$/, "")).filter((path) => covers(path.replace(/\/$/, "")));
+    const reported = new Set<string>();
+    for (const path of PUBLIC_PAGES) {
+      const rule = decidingRule(group.rules, path);
+      if (rule && !rule.allow && !reported.has(rule.path)) {
+        reported.add(rule.path);
+        problems.push(`"Disallow: ${rule.path}"${who} keeps crawlers from ${path}`);
+      }
+    }
+    for (const path of [...NOINDEX_PATHS.flatMap((p) => [p, `${p}/x`, `${p}?edit=x`]), ...NOINDEX_CHILDREN, ...named]) {
+      const rule = decidingRule(group.rules, path);
+      if (!rule || rule.allow || reported.has(rule.path)) continue;
+      reported.add(rule.path);
+      problems.push(`"Disallow: ${rule.path}"${who} hides ${path}'s noindex header from crawlers`);
+    }
+  }
+  return problems;
+}
+
+/** The shape `sitemapXml` writes: a `<urlset>` of `<url>`s, each one `<loc>` (and at most a `<lastmod>`), closed. */
+const SITEMAP_SHAPE = /^(?:<\?xml[^>]*\?>\s*)?<urlset\b[^>]*>(?:\s*<url>\s*<loc>[^<]*<\/loc>(?:\s*<lastmod>[^<]*<\/lastmod>)?\s*<\/url>)*\s*<\/urlset>\s*$/;
+
+/** The sitemap as a crawler reads it: XML of that shape, the home page and /about, every address on new.*, no noindex
+ * page (read from the address's path, so a query doesn't hide one). */
+/** The Disallow that keeps some crawler from `path` under this robots.txt, by the same precedence, with whom it binds. */
+export function crawlBlock(robots: string, path: string): string | undefined {
+  const lines = robots.split(/\r?\n/).map((line) => line.replace(/#.*/, "").trim());
+  for (const group of robotsGroups(lines)) {
+    const rule = decidingRule(group.rules, path);
+    if (rule && !rule.allow) return `"Disallow: ${rule.path}"${group.agents.includes("*") ? "" : ` (User-agent: ${group.agents.join(", ")})`}`;
+  }
+  return undefined;
+}
+
+/** With `robots` (the site's robots.txt), every page the sitemap lists must also be one crawlers may fetch. */
+export function sitemapProblems(a: Answer, origin = NEW, robots?: string): string[] {
+  const problems = [...statusIs(a, 200), ...typeIs(a, "application/xml")];
+  if (!/<urlset\b/.test(a.body)) return [...problems, "no <urlset>"];
+  if (!SITEMAP_SHAPE.test(a.body)) problems.push("not a well-formed sitemap: want <urlset> of <url><loc>…</loc></url>, closed");
+  const locs = [...a.body.matchAll(/<loc>([^<]*)<\/loc>/g)].map(([, loc]) => loc.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
+  for (const want of [`${origin}/`, `${origin}/about`]) if (!locs.includes(want)) problems.push(`no <loc>${want}</loc>`);
+  for (const loc of locs) {
+    let url: URL;
+    try {
+      url = new URL(loc);
+    } catch {
+      problems.push(`<loc>${loc}</loc> is not an address`);
+      continue;
+    }
+    if (url.origin !== origin) problems.push(`<loc>${loc}</loc> is not on ${origin}`);
+    else if (covers(url.pathname)) problems.push(`<loc>${loc}</loc> is a noindex page`);
+    else {
+      const block = robots === undefined ? undefined : crawlBlock(robots, url.pathname + url.search);
+      if (block) problems.push(`<loc>${loc}</loc> is listed, but robots.txt's ${block} keeps crawlers from it`);
+    }
+  }
+  return problems;
+}
+
+/** What a visitor (no session; with SMOKE_PIN while the PIN is on) must get on the site at `origin` for these. */
+/** robots.txt comes before the sitemap, which is then read against it. */
+export const visitorChecks = (origin = NEW): { path: string; want: string; problems: (a: Answer) => string[] }[] => {
+  let robots: string | undefined;
+  return [
+  // Rendered on the server (SYE-70's invitation, open through the PIN), so its own meta says noindex.
+  { path: "/guest", want: "200 with its robots noindex meta", problems: (a) => [...statusIs(a, 200), ...noindexMeta(a)] },
+  // Signed-in pages render in the browser only, so the header is all a crawler ever sees.
+  { path: "/account/billing", want: "200 with X-Robots-Tag: noindex", problems: (a) => [...statusIs(a, 200), ...noindexHeader(a)] },
+  { path: "/my-articles", want: "200 with X-Robots-Tag: noindex", problems: (a) => [...statusIs(a, 200), ...noindexHeader(a)] },
+  { path: "/robots.txt", want: "the sitemap line, /api/ closed, no noindex page hidden", problems: (a) => ((robots = a.body), robotsProblems(a, origin)) },
+  { path: "/sitemap.xml", want: "XML of new.* addresses crawlers may fetch, no noindex page", problems: (a) => sitemapProblems(a, origin, robots) },
+  ];
+};
+
 async function main(): Promise<number> {
   const md = readFileSync(join(import.meta.dirname, "../migration/redirects.md"), "utf8");
   const at = process.argv.indexOf("--form");
@@ -240,6 +394,13 @@ async function main(): Promise<number> {
     bad += found.length;
     for (const p of found) console.log(`FAIL ${page.host}${page.path} ${p}`);
     if (!found.length) console.log(`ok   ${page.host}${page.path} no injected scripts or unknown hosts`);
+  }
+  for (const c of visitorChecks()) {
+    const r = await fetch(connect ? connect + c.path : NEW + c.path, { redirect: "manual", headers: headersFor(newHost) });
+    const found = c.problems({ status: r.status, headers: r.headers, body: await r.text() });
+    bad += found.length;
+    for (const p of found) console.log(`FAIL ${newHost}${c.path} ${p}  (want ${c.want})`);
+    if (!found.length) console.log(`ok   ${newHost}${c.path} ${c.want}`);
   }
   console.log(bad ? `smoke-cutover: ${bad} failed` : "smoke-cutover: ok");
   return bad ? 1 : 0;
