@@ -1301,7 +1301,7 @@ describe("slots and booking", () => {
 });
 
 describe("toPublicEventType", () => {
-  it("never carries a price or currency out (headshot cost is undecided, so no page may name one)", () => {
+  it("never carries Cal’s price or currency out (the headshot price is PRICE.headshot, named only from plans.ts)", () => {
     const raw = { id: 7, slug: "headshot", title: "Headshot session", lengthInMinutes: 30, price: 15000, currency: "usd" };
     const type = toPublicEventType(raw as Parameters<typeof toPublicEventType>[0]);
     expect(type).not.toHaveProperty("price");

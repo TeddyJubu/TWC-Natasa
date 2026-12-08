@@ -159,6 +159,14 @@ describe("Get tickets", () => {
     }
   });
 
+  it("refuses a signed-in buyer a second ticket even once the 30-day sweep has cleared her first one's address", async () => {
+    const { ticket } = await buy(rosa);
+    fake.complete(sessionOf(ticket));
+    await deliver();
+    db.prepare("update event_tickets set email = null, name = null").run();
+    await expect(buy(rosa)).rejects.toMatchObject({ status: 409, code: "TICKET_EXISTS" });
+  });
+
   it("gives an open page back only to the buyer who opened it, never to someone who types her address", async () => {
     const mine = await buy(rosa);
     await expect(buy(null, { name: "Not Rosa", email: "rosa@x.test" })).rejects.toMatchObject({ status: 409, code: "IN_CHECKOUT" });
@@ -438,8 +446,10 @@ describe("refunds after the seat (slice T3)", () => {
     return ticket;
   }
   /** A refund made in Stripe's dashboard, as Stripe tells of it. */
-  function dashboardRefund(amount: number) {
-    fake.events.push({ id: `evt_dash_${amount}`, type: "charge.refunded", created: Math.floor(clock / 1000), data: { object: { id: "ch_dash", object: "charge", payment_intent: intentOf(), amount_refunded: amount } } });
+  async function dashboardRefund(amount: number, intent = intentOf()) {
+    const made = await createRefund({ paymentIntent: intent, amount }, `dashboard-${amount}-${clock}`, { env });
+    if (!made.ok) throw new Error(made.code);
+    return made.data;
   }
   beforeEach(() => {
     release.mockReset().mockResolvedValue(undefined);
@@ -448,8 +458,12 @@ describe("refunds after the seat (slice T3)", () => {
 
   it("takes a full refund made in Stripe's dashboard: refunded, she is told, and her seat is given back once", async () => {
     const ticket = await seated();
-    dashboardRefund(3000);
+    await dashboardRefund(3000);
     await deliver();
+    // Stripe's charge total is only word of a refund: the worker reads the refund itself before anything follows.
+    expect(tickets()[0]).toMatchObject({ status: "refunding", refund_reason: "dashboard" });
+    expect(outbox().some((m) => m.subject === "Your ticket was refunded")).toBe(false);
+    await run();
     expect(tickets()[0]).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
     expect(ticketStatus(db, ticket)).toBe("refunded");
     expect(outbox().at(-1)).toMatchObject({ recipient: "rosa@x.test", subject: "Your ticket was refunded" });
@@ -457,7 +471,49 @@ describe("refunds after the seat (slice T3)", () => {
     await run();
     await run();
     expect(released()).toEqual([["panel", "rosa@x.test"]]);
-    expect(audit()).toEqual(["ticket.paid", "ticket.seated", "ticket.refunded"]);
+    expect(audit()).toEqual(["ticket.paid", "ticket.seated", "ticket.refund_queued", "ticket.refunded"]);
+  });
+
+  it("checks a ticket again when the admins replace a dashboard refund that couldn't be confirmed, with the same total", async () => {
+    admin();
+    await seated();
+    fake.refundsPending(true);
+    const first = await dashboardRefund(3000);
+    await deliver();
+    await runTicketWork(db, { seat, release, env, listRefunds: async () => ({ ok: false, code: "auth", status: 401 }) }, () => clock);
+    expect(tickets()[0]).toMatchObject({ status: "refund_failed" });
+    // Stripe's pending refund failed; the admins refund it again in the dashboard, and Stripe reports $30 again.
+    fake.objects.get(first.id)!.status = "failed";
+    fake.objects.get(intentOf())!.amount_refunded = 0;
+    fake.refundsPending(false);
+    clock += 60_000;
+    await dashboardRefund(3000);
+    await deliver();
+    expect(tickets()[0]).toMatchObject({ status: "refunding", refund_reason: "dashboard" });
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    expect(outbox().at(-1)).toMatchObject({ recipient: "rosa@x.test", subject: "Your ticket was refunded" });
+    await run();
+    expect(released()).toEqual([["panel", "rosa@x.test"]]);
+  });
+
+  it("waits on a dashboard refund Stripe has pending, and leaves the ticket to the admins when it fails", async () => {
+    admin();
+    const ticket = await seated();
+    fake.refundsPending(true);
+    const made = await dashboardRefund(3000);
+    await deliver();
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunding", refund_reason: "dashboard" });
+    expect(release).not.toHaveBeenCalled();
+    fake.objects.get(made.id)!.status = "failed";
+    clock += REFUND_CHECK_MS;
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refund_failed" });
+    expect(ticketStatus(db, ticket)).toBe("refunding");
+    expect(release).not.toHaveBeenCalled();
+    expect(outbox().some((m) => m.subject === "Your ticket was refunded")).toBe(false);
+    expect(outbox().filter((m) => m.recipient === "ada@x.test").map((m) => m.subject)).toEqual(["A ticket refund didn't go through"]);
   });
 
   it("gives back a seat only after a seat being written as the dashboard refund lands, never before it", async () => {
@@ -465,7 +521,7 @@ describe("refunds after the seat (slice T3)", () => {
     fake.complete(sessionOf(ticket));
     await deliver();
     seat.mockImplementationOnce(async () => {
-      dashboardRefund(3000);
+      await dashboardRefund(3000);
       await deliver();
       await run();
       expect(release).not.toHaveBeenCalled();
@@ -473,7 +529,8 @@ describe("refunds after the seat (slice T3)", () => {
     });
     await run();
     expect(release).not.toHaveBeenCalled();
-    // Her seat is written by then, so the lease is given up at once: no waiting it out.
+    // Her seat is written by then, so the lease is given up at once: no waiting it out (one pass reads the refund).
+    await run();
     await run();
     expect(released()).toEqual([["panel", "rosa@x.test"]]);
     expect(tickets()[0]).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
@@ -502,7 +559,7 @@ describe("refunds after the seat (slice T3)", () => {
 
   it("leaves her answer alone when a ticket she paid for after a refund holds it", async () => {
     await seated();
-    dashboardRefund(3000);
+    await dashboardRefund(3000);
     await deliver();
     const { ticket } = await buy(rosa);
     fake.complete(sessionOf(ticket));
@@ -516,7 +573,7 @@ describe("refunds after the seat (slice T3)", () => {
 
   it("leaves a ticket partly refunded in the dashboard standing, logged, with her seat", async () => {
     await seated();
-    dashboardRefund(1000);
+    await dashboardRefund(1000);
     await deliver();
     await run();
     expect(tickets()[0]).toMatchObject({ status: "seated" });
@@ -561,8 +618,9 @@ describe("refunds after the seat (slice T3)", () => {
     admin();
     release.mockRejectedValue(new CalError("The calendar is unavailable.", 503, "UNAVAILABLE"));
     await seated();
-    dashboardRefund(3000);
+    await dashboardRefund(3000);
     await deliver();
+    await run();
     for (let i = 0; i < TICKET_MAX_TRIES; i++) {
       await run();
       clock += TICKET_RETRY_MS[Math.min(i, TICKET_RETRY_MS.length - 1)];
@@ -571,7 +629,7 @@ describe("refunds after the seat (slice T3)", () => {
     expect(release).toHaveBeenCalledTimes(TICKET_MAX_TRIES);
     expect(tickets()[0]).toMatchObject({ status: "refunded" });
     expect(outbox().filter((m) => m.recipient === "ada@x.test").map((m) => m.subject)).toEqual(["A refunded ticket still holds a seat"]);
-    expect(audit()).toEqual(["ticket.paid", "ticket.seated", "ticket.refunded", "ticket.release_failed"]);
+    expect(audit()).toEqual(["ticket.paid", "ticket.seated", "ticket.refund_queued", "ticket.refunded", "ticket.release_failed"]);
   });
 
   it("refunds a cancelled event's tickets with no second mail and no seat to free; an open page holds nothing", async () => {
@@ -588,14 +646,14 @@ describe("refunds after the seat (slice T3)", () => {
 
   it("refunds only what Stripe's dashboard left, after a partial refund, and says that amount in the cancel", async () => {
     await seated();
-    dashboardRefund(1000);
+    await dashboardRefund(1000);
     await deliver();
     const { told } = refundEventTickets(db, "panel", null, clock);
     expect(told.get("rosa@x.test")).toEqual({ name: "Rosa Diaz", cents: 2000 });
     await run();
     expect(tickets()[0]).toMatchObject({ status: "refunded", refund_reason: "event_cancelled" });
-    // The worker asked Stripe only for the $20 the dashboard left (this stand-in's charge saw only the worker's refund).
-    expect(fake.objects.get(intentOf())!.amount_refunded).toBe(2000);
+    // The worker asked Stripe only for the $20 the dashboard left: $30 in all.
+    expect(fake.objects.get(intentOf())!.amount_refunded).toBe(3000);
     expect(audit()).toEqual(["ticket.paid", "ticket.seated", "ticket.partly_refunded", "ticket.refund_queued", "ticket.refunded"]);
   });
 
@@ -603,13 +661,15 @@ describe("refunds after the seat (slice T3)", () => {
     const { ticket } = await buy(rosa);
     fake.complete(sessionOf(ticket));
     const intent = String(fake.objects.get(sessionOf(ticket))!.payment_intent);
-    fake.events.unshift({ id: "evt_dash_early", type: "charge.refunded", created: Math.floor(clock / 1000), data: { object: { id: "ch_dash", object: "charge", payment_intent: intent, amount_refunded: 3000 } } });
+    await dashboardRefund(3000, intent);
+    fake.events.unshift(fake.events.pop()!);
     await deliver();
-    expect(tickets()[0]).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
+    expect(tickets()[0]).toMatchObject({ status: "refunding", refund_reason: "dashboard" });
     expect(db.prepare("select count(*) as n from stripe_refunds_seen").get()).toEqual({ n: 0 });
     await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded", refund_reason: "dashboard" });
     expect(seat).not.toHaveBeenCalled();
-    expect(audit()).toEqual(["ticket.paid", "ticket.refunded"]);
+    expect(audit()).toEqual(["ticket.paid", "ticket.refund_queued", "ticket.refunded"]);
     // A membership payment's refund is kept for a while too, and changes no ticket.
     fake.events.push({ id: "evt_member", type: "charge.refunded", created: 1, data: { object: { id: "ch_m", object: "charge", payment_intent: "pi_member", amount_refunded: 900 } } });
     await deliver();

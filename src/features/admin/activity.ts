@@ -27,6 +27,9 @@ const REFUND: Record<string, string> = {
   event_cancelled: "the event was cancelled", event_full: "the event was full", seat_failed: "her RSVP couldn’t be written",
   duplicate: "she had already paid on another page", admin: "an admin refunded it", dashboard: "refunded in Stripe",
 };
+const HEADSHOT_REFUND: Record<string, string> = {
+  seat_failed: "her account was gone when it was paid", duplicate: "her session was already paid for", admin: "an admin refunded it", dashboard: "refunded in Stripe",
+};
 const WHY: Record<string, string> = { cant_come: "she can’t come", host: "the club changed the event", error: "paid by mistake", other: "another reason" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -95,6 +98,8 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "highlight.picked": return `picked ${person(subject)} for Monday Highlights on ${day(d.week)}${d.replaced ? `, in place of ${person(d.replaced)}` : ""}`;
     case "highlight.cleared": return `took back ${whose(subject)} Monday Highlights pick for ${day(d.week)}`;
     case "coffee.requested": return `asked ${person(d.member)} for a coffee`;
+    case "ai.draft": return `asked the writing helper for a draft of ${d.prompt === "business_story" ? "how her business started" : "what she does"}`;
+    case "ai.you_both": return "had a You both sentence written for a member’s page";
     case "billing.tier": return `changed ${whose(subject)} tier from ${tier(d.from)} to ${tier(d.to)} after her payment`;
     case "billing.refund": return `refunded ${whose(subject)} yearly payment${typeof d.cents === "number" ? ` of ${money(d.cents)}` : ""} and ended her subscription${d.override ? ", as an exception: she had attended an included event" : ""}`;
     case "billing.cancel-now": return `cancelled ${whose(subject)} subscription now for breaking the Code of Conduct, with no refund`;
@@ -122,8 +127,17 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "ticket.partly_refunded": return `saw ${money(num(d.refunded))} of a ${money(num(d.cents))} event ticket refunded in Stripe; the ticket stands`;
     case "ticket.release_failed": return `couldn’t turn a refunded ticket’s RSVP to Can’t go (${String(d.code)}), and told the admins`;
     case "ticket.refund_failed": return `couldn’t refund a ${money(num(d.cents))} event ticket (${String(d.code)})`;
+    case "headshot.paid": return `saw ${whose(subject)} ${money(num(d.cents))} headshot session paid at Stripe, and put her request in`;
+    case "headshot.included": return `put ${whose(subject)} headshot request in as her included Business session`;
+    case "headshot.duplicate": return `saw a ${money(num(d.cents))} headshot session paid that ${subject ? `${whose(subject)} request` : "no account"} doesn’t need, and queued its refund`;
+    case "headshot.unmatched": return `saw a paid headshot Checkout that matches no payment${typeof d.cents === "number" ? ` (${money(d.cents)})` : ""}, and told the admins`;
+    case "headshot.refund_asked": return `refunded ${whose(subject)} ${money(num(d.cents))} headshot session and declined her request`;
+    case "headshot.refund_queued": return `saw a ${money(num(d.cents))} headshot session refunded in Stripe, and is checking the refund went through`;
+    case "headshot.refunded": return `refunded a ${money(num(d.cents))} headshot session (${HEADSHOT_REFUND[String(d.reason)] ?? String(d.reason)})`;
+    case "headshot.refund_failed": return `couldn’t refund a ${money(num(d.cents))} headshot session (${String(d.code)})`;
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
+    case "ticket.details_swept": return `cleared the buyer’s name and address from ${plural(num(d.tickets), "ticket")} of ${plural(num(d.events), "event")} that ended over 30 days ago`;
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;
     case "account.unverified_purged": return `removed ${plural(num(d.accounts), "account")} never confirmed in 30 days`;
     case "account.second_factor_reset": return `reset ${whose(subject)} two-step sign-in and ended ${plural(num(d.sessions_ended), "session")}`;

@@ -105,6 +105,13 @@ export const setBookingStatusFn = createServerFn({ method: "POST" })
     return serve((c) => m.setBookingStatus(c, data));
   });
 
+export const refundHeadshotFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; payment: string; reason: string; confirm: true }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("@/features/headshot/headshot.server")]);
+    return serve((c) => m.refundHeadshot(c, data));
+  });
+
 export const createNeighborhoodFn = createServerFn({ method: "POST" })
   .validator(pass<{ slug: string; name: string; color: string; sort_order: number }>)
   .handler(async ({ data }) => {

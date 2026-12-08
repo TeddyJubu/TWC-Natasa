@@ -757,6 +757,15 @@ describe("tickets sold here (SYE-79)", () => {
     expect(posts.map((p) => p.body)).toEqual([{}, {}, {}]);
   });
 
+  it("says a ticket isn't refunded for her own Can't go, and where to write, to a visitor and a member alike", () => {
+    for (const signedIn of [false, true]) {
+      renderWithQueries(<GetTickets event={onSale} signedIn={signedIn} />);
+      expect(screen.getByText(/Tickets aren’t refunded when you can’t go/)).toBeTruthy();
+      expect(screen.getByRole("link", { name: "info@thewomenscollective.club" }).getAttribute("href")).toBe("mailto:info@thewomenscollective.club");
+      cleanup();
+    }
+  });
+
   it("sends a visitor to log in when there is no guest price", () => {
     renderWithQueries(<GetTickets event={{ ...onSale, access: { ...onSale.access, guestPrice: null, guestCents: undefined } }} signedIn={false} />);
     expect(screen.getByText(/Tickets to this event are for members/)).toBeTruthy();
