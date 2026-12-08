@@ -12,6 +12,47 @@ A test (`src/features/billing/stripe-setup-doc.test.ts`) keeps the prices, the c
 events, the portal's return page and the API version in this guide equal to the code, so this page is always what the
 code needs. If the club's prices change, the code changes first and this page with it.
 
+## Steps 2 to 5 in one command
+
+`scripts/stripe-setup.ts` makes steps 2 to 5 through Stripe's API, exactly as this guide describes them, so they need
+no clicking: the four products and seven prices under their lookup keys, the coupon, the customer portal's settings and
+the webhook endpoint (at the pinned API version, which the Dashboard may not offer). Step 1 and step 6 stay in the
+Dashboard (the API has no way to set them; the script reminds you of step 6 at the end), and so do the keys of steps 7
+and 8. Do this in the sandbox first, then again in live mode:
+
+1. Do step 1 below.
+2. Open **Settings → Billing → Customer portal** and click **Save** once, changing nothing. Stripe makes the portal's
+   settings only there; the script then sets every one of them as step 4 says.
+3. Make a key for the script: **Developers → API keys → Create restricted key**, named `TWC setup`, with **Write** on
+   Products, Prices, Coupons, Customer portal and Webhook Endpoints, and **None** everywhere else.
+4. In a terminal in the repository, paste the key without it reaching the shell's history, then look at the plan:
+
+   ```sh
+   read -rs MEMBERSHIP_STRIPE_SETUP_KEY && export MEMBERSHIP_STRIPE_SETUP_KEY
+   APP_URL=https://new.thewomenscollective.club bun run scripts/stripe-setup.ts --dry-run
+   ```
+
+   `APP_URL` is the site the account serves (in the sandbox, the sandbox run's https address). The plan has one line per
+   thing: `ok` (already right), `create` or `update` (the script will do it), `by hand` (only the Dashboard can), or
+   `CONFLICT`: something already there that Stripe never lets change, such as a price at the wrong amount, a coupon
+   with other terms or a webhook endpoint on another API version. The line says how to fix it in the Dashboard; until
+   every conflict is fixed, the script changes nothing.
+5. Run it, naming a new file **outside the repository** for the webhook's signing secret, which Stripe shows only when it
+   makes the endpoint:
+
+   ```sh
+   APP_URL=https://new.thewomenscollective.club bun run scripts/stripe-setup.ts --secret-file ~/twc-webhook-secret
+   ```
+
+   It makes the changes, reads the account again and ends "The account is set up" when everything matches this guide.
+   It prints no key and no secret. Running it again is safe: what is already right is left alone. A live key
+   (`rk_live_…`) also needs `--live`.
+6. Hand the secret in that file over as step 9 says, then delete the file. Delete the `TWC setup` key too
+   (**Developers → API keys**, its menu → **Delete**): nothing else uses it.
+7. Do step 6, step 7 and step 8 below, then the contract check ("Check the account").
+
+Steps 2 to 5 below are what the script makes, for reading or for doing by hand.
+
 ## 1. The account
 
 1. Use the club's own Stripe account, in the club's legal name, with the club's bank account for payouts. It is not
@@ -81,7 +122,10 @@ changed, or an event ticket was paid for. Under **Developers → Webhooks → Ad
    `https://new.thewomenscollective.club/api/stripe/webhook`. Not the apex `thewomenscollective.club`: it answers that
    address with a redirect, and Stripe does not follow one, so every event would fail. In the sandbox, use the address the sandbox run uses.
 2. **API version:** `2025-02-24.acacia`. The code reads Stripe's messages in this version's shape; a newer one moves
-   fields it reads.
+   fields it reads. The Dashboard offers only the account's own version and the latest one, and a new account's own is
+   the latest, so make this endpoint with `scripts/stripe-setup.ts` ("Steps 2 to 5 in one command" above), which
+   sets the version through the API. An endpoint's version never changes after it is made: one on another version is
+   deleted and made again.
 3. **Events:** select exactly these, and nothing else:
    - `customer.subscription.created`
    - `customer.subscription.updated`
