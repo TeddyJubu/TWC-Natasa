@@ -139,6 +139,8 @@ export type StripeCheckoutSession = { id: string; url: string | null; customer: 
 export type StripeInvoice = {
   id: string; status: string; amount_paid: number; subscription: string | null; payment_intent: string | null;
   hosted_invoice_url: string | null; status_transitions: { paid_at: number | null };
+  /** Why Stripe made it: `subscription_create` (the first), `subscription_cycle` (a renewal, or a trial's end), `subscription_update` (an upgrade's proration)… */
+  billing_reason?: string | null;
 };
 export type StripeSubscription = {
   id: string; customer: string; status: "trialing" | "active" | "past_due" | "paused" | "incomplete" | "incomplete_expired" | "canceled" | "unpaid";
@@ -147,6 +149,8 @@ export type StripeSubscription = {
   latest_invoice: string | StripeInvoice | null; metadata: Record<string, string>;
   /** A price change waiting on its invoice (`pending_if_incomplete`). */
   pending_update?: unknown;
+  /** The coupon on it, if any (acacia's single discount). */
+  discount?: { coupon?: { id?: string } | null } | null;
 };
 export type StripeList<T> = { data: T[]; has_more: boolean };
 export type StripeRefund = { id: string; status: string; amount: number };
@@ -157,10 +161,14 @@ export type StripePrice = { id: string; lookup_key: string | null; unit_amount: 
 export const createCustomer = (input: { email: string; metadata: Record<string, string> }, key: string, o?: Options) =>
   stripeRequest<StripeCustomer>("POST", "/v1/customers", { email: input.email, metadata: input.metadata }, key, o);
 
-/** Stripe's Checkout in setup mode: saves a card to the customer and charges nothing. */
+/**
+ * Stripe's Checkout in setup mode: saves a card to the customer and charges nothing. Her billing address is asked for
+ * (the Captain's ruling, 2026-12-08: no tax at launch, but the address is on her card if tax comes later); Stripe keeps
+ * it, we don't.
+ */
 export const createSetupCheckout = (input: { customer: string; successUrl: string; cancelUrl: string; metadata: Record<string, string> }, key: string, o?: Options) =>
   stripeRequest<StripeCheckoutSession>("POST", "/v1/checkout/sessions", {
-    mode: "setup", customer: input.customer, payment_method_types: ["card"],
+    mode: "setup", customer: input.customer, payment_method_types: ["card"], billing_address_collection: "required",
     success_url: input.successUrl, cancel_url: input.cancelUrl, metadata: input.metadata,
     setup_intent_data: { metadata: input.metadata },
   }, key, o);
@@ -201,6 +209,10 @@ export const changePrice = (id: string, input: { item: string; priceId: string }
   stripeRequest<StripeSubscription>("POST", `/v1/subscriptions/${encodeURIComponent(id)}`, {
     items: [{ id: input.item, price: input.priceId }], proration_behavior: "always_invoice", payment_behavior: "pending_if_incomplete",
   }, key, o);
+
+/** Takes the coupon off a subscription (its next invoices are at the full price). */
+export const deleteDiscount = (id: string, key: string, o?: Options) =>
+  stripeRequest<{ deleted: boolean }>("DELETE", `/v1/subscriptions/${encodeURIComponent(id)}/discount`, {}, key, o);
 
 /** Ends the subscription now, with no proration credit. */
 export const cancelSubscription = (id: string, key: string, o?: Options) =>

@@ -134,10 +134,10 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     return copy;
   };
 
-  function invoiceFor(sub: Obj, amount: number, paid: boolean): Obj {
+  function invoiceFor(sub: Obj, amount: number, paid: boolean, reason: "subscription_create" | "subscription_cycle" | "subscription_update"): Obj {
     const at = now();
     const invoice: Obj = {
-      id: id("in"), object: "invoice", subscription: sub.id, customer: sub.customer, amount_due: amount,
+      id: id("in"), object: "invoice", subscription: sub.id, customer: sub.customer, amount_due: amount, billing_reason: reason,
       amount_paid: paid ? amount : 0, status: paid ? "paid" : "open", payment_intent: amount > 0 ? id("pi") : null,
       hosted_invoice_url: `https://invoice.stripe.com/i/${String(sub.id)}`, status_transitions: { paid_at: paid ? seconds(at) : null },
     };
@@ -171,12 +171,12 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     objects.set(sub.id as string, sub);
     if (trialEnd !== null) {
       sub.status = "trialing";
-      invoiceFor(sub, 0, true);
+      invoiceFor(sub, 0, true, "subscription_create");
     } else {
       const off = coupon === undefined ? 0 : Number(objects.get(String(coupon))?.amount_off ?? 0);
       const paid = !card.declined;
       sub.status = paid ? "active" : "incomplete";
-      invoiceFor(sub, Math.max(0, Number(price.unit_amount) - off), paid);
+      invoiceFor(sub, Math.max(0, Number(price.unit_amount) - off), paid, "subscription_create");
     }
     emit("customer.subscription.created", sub);
     return { status: 200, body: expand(sub, p.expand) };
@@ -212,6 +212,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       const session: Obj = {
         id: id("cs_test"), object: "checkout.session", mode: "setup", status: "open", customer: p.customer,
         setup_intent: null, success_url: p.success_url, cancel_url: p.cancel_url, metadata: p.metadata ?? {},
+        billing_address_collection: p.billing_address_collection ?? null,
         intent_metadata: (p.setup_intent_data as Obj | undefined)?.metadata ?? {},
       };
       session.url = `${origin}/checkout/${String(session.id)}`;
@@ -232,6 +233,14 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     if (method === "GET" && path === "/v1/subscriptions") {
       const data = [...objects.values()].filter((o) => o.object === "subscription" && o.customer === p.customer).map((s) => expand(s, p.expand));
       return { status: 200, body: { object: "list", data, has_more: false } };
+    }
+    if (method === "DELETE" && (m = path.match(/^\/v1\/subscriptions\/(\w+)\/discount$/))) {
+      const sub = objects.get(m[1]);
+      if (!sub || sub.object !== "subscription") return missing("subscription");
+      if (!sub.discount) return error(404, "invalid_request_error", "No active discount for this subscription");
+      sub.discount = null;
+      emit("customer.subscription.updated", sub);
+      return { status: 200, body: { object: "discount", deleted: true } };
     }
     if ((m = path.match(/^\/v1\/subscriptions\/(\w+)$/))) {
       const sub = objects.get(m[1]);
@@ -258,7 +267,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
           const card = objects.get(String(sub.default_payment_method));
           const owed = sub.status === "active" && p.proration_behavior === "always_invoice";
           const declined = owed && !!card?.declined;
-          if (owed) invoiceFor(sub, Math.max(0, Number(price.unit_amount) - was), !declined);
+          if (owed) invoiceFor(sub, Math.max(0, Number(price.unit_amount) - was), !declined, "subscription_update");
           if (!declined || p.payment_behavior !== "pending_if_incomplete") {
             item.price = { ...price };
             delete sub.pending_update;
@@ -380,7 +389,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       current_period_end: seconds(addPeriod(start, (price.recurring as { interval: "month" | "year" }).interval)),
       status: paid ? "active" : first ? "incomplete" : "past_due",
     });
-    invoiceFor(sub, Math.max(0, Number(price.unit_amount) - off), paid);
+    invoiceFor(sub, Math.max(0, Number(price.unit_amount) - off), paid, "subscription_cycle");
     emit("customer.subscription.updated", sub);
     return sub;
   }

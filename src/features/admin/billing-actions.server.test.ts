@@ -11,6 +11,7 @@ import { sampleApplication } from "@/features/applications/fixtures";
 import { runBillingJobs } from "@/features/billing/jobs.server";
 import { CHECK_MS } from "@/features/billing/refund.server";
 import { billingDecision, startIfOwed } from "@/features/billing/start.server";
+import { upgradeToBusiness } from "@/features/billing/account.server";
 import { payToken } from "@/features/billing/pay-link.server";
 import { startSetup } from "@/features/billing/setup.server";
 import { stripeWebhook } from "@/features/billing/webhook.server";
@@ -176,6 +177,37 @@ describe("refund within 14 days", () => {
     await paying("month");
     expect(standing().subscription!.refundableUntil).toBeNull();
     expect(() => act({ action: "refund", confirm: true, attended: false })).toThrow(expect.objectContaining({ code: "NOT_REFUNDABLE" }));
+  });
+});
+
+describe("which payment a refund gives back (MEM-1, MEM-2)", () => {
+  it("offers none on the free time's $0 invoice, then the 1 January payment once it is paid", async () => {
+    vi.setSystemTime(Date.parse("2026-12-10T12:00:00Z"));
+    await paying("year");
+    expect(standing().subscription).toMatchObject({ status: "trialing", paidAt: null, refundableUntil: null });
+    expect(() => act({ action: "refund", confirm: true, attended: false })).toThrow(expect.objectContaining({ code: "NOT_REFUNDABLE" }));
+    expect(one("select count(*) as n from billing_jobs where kind = 'refund'")).toEqual({ n: 0 });
+    vi.setSystemTime(Date.parse("2027-01-01T05:00:01Z"));
+    fake.bill(String(stripeOf("subscription")[0]!.id));
+    await settle();
+    const sub = standing().subscription!;
+    const charged = stripeOf("invoice").find((i) => i.billing_reason === "subscription_cycle")!;
+    expect(charged.amount_paid).toBeGreaterThan(0);
+    expect(sub).toMatchObject({ status: "active", paidCents: charged.amount_paid });
+    expect(sub.refundableUntil).toBe(sub.paidAt! + 14 * DAY);
+  });
+
+  it("gives back the year she paid for, not an upgrade's proration paid after it", async () => {
+    await paying("year");
+    const paid = standing().subscription!;
+    const first = stripeOf("invoice").find((i) => i.billing_reason === "subscription_create")!;
+    await upgradeToBusiness(as(ROSA), env);
+    await settle();
+    expect(stripeOf("invoice").filter((i) => i.billing_reason === "subscription_update")).toEqual([expect.objectContaining({ status: "paid" })]);
+    expect(standing().subscription).toMatchObject({ plan: "business_yearly", paidAt: paid.paidAt, paidCents: paid.paidCents });
+    act({ action: "refund", confirm: true, attended: false });
+    await settle();
+    expect(stripeOf("refund")).toEqual([expect.objectContaining({ amount: paid.paidCents, payment_intent: first.payment_intent, status: "succeeded" })]);
   });
 });
 
