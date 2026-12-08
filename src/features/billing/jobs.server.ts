@@ -42,6 +42,9 @@ export const HANDLERS: Handlers = {
   refund: refundJob,
 };
 
+/** Every handler but a start's: what runs while an event held while payments were off is still to be read again. */
+export const WHILE_HELD: Handlers = Object.fromEntries(Object.entries(HANDLERS).filter(([kind]) => kind !== "start_subscription"));
+
 /**
  * Stores one job inside the caller's transaction; false when its key is already stored (the same decision, again).
  * `payload` holds Stripe's ids and amounts, never a person.
@@ -137,7 +140,10 @@ function tick() {
     w.again = true;
     return;
   }
-  w.running = runBillingJobs(w.db).catch((error: unknown) => console.error("[billing] run failed:", (error as Error)?.name ?? "Error")).finally(() => {
+  // Events held while payments were off go first, so a sync they queue runs in the same pass; while any is still held,
+  // no subscription starts, since a card saved then may not be in yet.
+  w.running = import("./webhook.server").then(({ replayHeldEvents }) => replayHeldEvents(w.db))
+    .then((allIn) => runBillingJobs(w.db, allIn ? {} : { handlers: WHILE_HELD })).catch((error: unknown) => console.error("[billing] run failed:", (error as Error)?.name ?? "Error")).finally(() => {
     w.running = null;
     if (w.again) {
       w.again = false;
@@ -150,9 +156,27 @@ function wake() {
   if (worker) setTimeout(tick, 0);
 }
 
-/** Starts the one worker of this process (src/server.ts), only while PAYMENTS_ENABLED; it never keeps the process alive. */
+/** The statuses whose subscription Stripe may still change: each is synced when the worker starts. */
+export const LIVE_STATUSES = ["trialing", "active", "past_due", "paused", "incomplete", "unpaid"] as const;
+
+/**
+ * One sync per subscription Stripe may still change, at most once a day (its key holds the UTC day): whatever happened
+ * while payments were off, or while no event could arrive, is read from Stripe when they are back on (ruling 5, TWCN-18).
+ */
+export function resyncLive(db: DB, now = Date.now()): number {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const live = db.prepare(`select stripe_subscription_id as sub from subscriptions where stripe_subscription_id is not null
+    and status in (${LIVE_STATUSES.map(() => "?").join(", ")}) order by id`).all(...LIVE_STATUSES) as { sub: string }[];
+  return tx(db, () => live.filter(({ sub }) => enqueueJob(db, { kind: "sync_subscription", payload: { subscription: sub }, key: `resync:${sub}:${day}` }, now)).length);
+}
+
+/**
+ * Starts the one worker of this process (src/server.ts), only while PAYMENTS_ENABLED; it never keeps the process alive.
+ * It first queues `resyncLive`'s syncs, and each pass applies the events held while payments were off.
+ */
 export function startBillingJobs(db: DB, env: Record<string, string | undefined> = process.env): void {
   if (worker || !paymentsEnabled(env)) return;
+  resyncLive(db);
   worker = { db, timer: setInterval(tick, TICK_MS), running: null, again: false };
   worker.timer.unref();
   tick();

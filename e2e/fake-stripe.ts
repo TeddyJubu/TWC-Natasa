@@ -254,6 +254,11 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       if (session.status !== "open") return error(400, "invalid_request_error", "Only Checkout Sessions with a status of open can be expired.");
       return { status: 200, body: expire(m[1]) };
     }
+    // Stripe keeps an event 30 days.
+    if (method === "GET" && (m = path.match(/^\/v1\/events\/(\w+)$/))) {
+      const event = events.find((e) => e.id === m![1] && e.created > seconds(now()) - 30 * 24 * 60 * 60);
+      return event ? { status: 200, body: structuredClone(event) } : missing("event");
+    }
     if (method === "GET" && (m = path.match(/^\/v1\/checkout\/sessions\/([\w-]+)$/))) {
       const session = objects.get(m[1]);
       return session ? { status: 200, body: expand(session, p.expand) } : missing("checkout session");
