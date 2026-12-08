@@ -481,7 +481,9 @@ describe("events while payments are off (ruling 5, TWCN-18)", () => {
     const read = vi.fn((...args: Parameters<typeof retrieveEvent>) => retrieveEvent(...args));
     expect(await replayHeldEvents(db, { env, now: () => clock, read })).toBe(true);
     expect(read.mock.calls.map(([id]) => id)).toEqual(["evt_paid_later", "evt_dispute_first"]);
-    expect(db.prepare("select subject from outbox where subject = 'A payment was disputed'").all()).toHaveLength(1);
+    const alerts = db.prepare("select body from outbox where subject = 'A payment was disputed'").all() as { body: string }[];
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.body).toContain("A $30 payment (an event ticket) was disputed");
   });
 
   it("reads every held event in one pass, past a batch, and applies each as of when Stripe made it", async () => {

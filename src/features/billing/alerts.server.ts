@@ -27,7 +27,7 @@ const money = (o: StripeObject) => {
 function paidFor(db: DB, intent: string | null): string {
   if (!intent) return "";
   const row = db.prepare("select purpose from event_tickets where payment_intent_id = ?").get(intent) as { purpose: string } | undefined;
-  return row ? ` (a ${row.purpose === "headshot" ? "headshot session" : "event ticket"})` : "";
+  return row ? ` (${row.purpose === "headshot" ? "a headshot session" : "an event ticket"})` : "";
 }
 
 type Env = Record<string, string | undefined>;
