@@ -3,7 +3,7 @@
  * the prices under their lookup keys, the first-year coupon, the webhook endpoint and the customer portal. It only
  * reads, prints one pass/fail line per check with no key, id of a customer or address, and exits 1 on any failure.
  *
- *   MEMBERSHIP_STRIPE_CONTRACT_KEY=<rk_test_ key> APP_URL=https://thewomenscollective.club bun run scripts/stripe-contract.ts
+ *   MEMBERSHIP_STRIPE_CONTRACT_KEY=<rk_test_ key> APP_URL=https://new.thewomenscollective.club bun run scripts/stripe-contract.ts
  *
  * MEMBERSHIP_STRIPE_CONTRACT_KEY is a restricted key with read access to Prices, Coupons, Webhook Endpoints and Customer portal
  * (a separate one from the app's, kept off the server). A live key (rk_live_…) needs `--live`.

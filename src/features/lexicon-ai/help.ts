@@ -20,6 +20,12 @@ export const HELP_FIELDS: Record<HelpPrompt, { label: string; max: number; oneLi
   bio: { label: "Your bio: what you make, who you make it for, and what brought you to the collective", max: BIO_MAX, oneLine: false },
 };
 
+/** A field's question as the first sentence of the helper's dialog: a full stop added when it ends without one. */
+export const asSentence = (label: string) => {
+  const t = label.trim();
+  return /[.?!…]$/.test(t) ? t : `${t}.`;
+};
+
 /** Her rough notes, at most. */
 export const NOTES_MAX = 500;
 

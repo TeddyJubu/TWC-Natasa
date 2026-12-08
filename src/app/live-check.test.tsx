@@ -11,7 +11,8 @@ import { EventAccessFacts } from "@/features/cal/events-ui";
 import { constellationOfZip } from "@/features/directory/zip-constellation";
 import { conName } from "@/features/directory/constellations";
 import { FIND } from "@/app/canvas/find-areas";
-import { ACCESS_CHECKS, archPrices, LEXICON_FIELDS, readConfig, redact, results, Runner, secretsOf, ZIP } from "../../scripts/live-check-core";
+import { buildCalendar } from "@/features/cal/time";
+import { ACCESS_CHECKS, archPrices, checkCalendarFeed, LEXICON_FIELDS, readConfig, redact, results, Runner, secretsOf, ZIP } from "../../scripts/live-check-core";
 
 // scripts/live-check.ts (SYE-74) walks the live site after a deploy. Its browser steps run only there; these hold its
 // pure parts, and the facts it expects, to the app's own code, so a change to a price or a label fails here first.
@@ -144,3 +145,29 @@ describe("the command", () => {
     }
   });
 });
+
+describe("the live check's calendar feed step (SYE-89)", () => {
+  const SITE = "https://club.test";
+  const entry = (uid: string, over: Record<string, unknown> = {}) => ({
+    uid, title: uid, startTime: "2027-01-05T23:00:00Z", endTime: "2027-01-06T01:00:00Z", url: `${SITE}/events/${uid}`, location: "Online", ...over,
+  });
+  it("passes the feed the app writes, a cancelled event and an empty calendar included", () => {
+    expect(checkCalendarFeed(buildCalendar([entry("supper"), entry("picnic", { cancelled: true })], { name: "TWC" }), SITE)).toBe("2 events, 1 cancelled");
+    expect(checkCalendarFeed(buildCalendar([], { name: "TWC" }), SITE)).toBe("0 events");
+    // A description may name a provider, and a scheduled event's own title may start with "Cancelled:".
+    expect(checkCalendarFeed(buildCalendar([entry("tips", { description: "Bring questions about zoom.us etiquette." }), entry("Cancelled: the musical")]), SITE)).toBe("2 events");
+  });
+  it("fails on a call's link, a UID twice, an event that ends before it starts, a link elsewhere, or no calendar at all", () => {
+    expect(() => checkCalendarFeed(buildCalendar([entry("talk", { location: "https://zoom.us/j/1" })]), SITE)).toThrow("a call's link as its place");
+    expect(() => checkCalendarFeed(buildCalendar([entry("talk", { description: "Join at https://us02web.zoom.us/j/8812345?pwd=x" })]), SITE)).toThrow("a call's link in its description");
+    expect(() => checkCalendarFeed(buildCalendar([entry("talk", { description: "meet.google.com/abc-defg-hij" })]), SITE)).toThrow("in its description");
+    expect(() => checkCalendarFeed(buildCalendar([entry("talk", { description: "In a browser: https://app.zoom.us/wc/join/8812345" })]), SITE)).toThrow("in its description");
+    expect(() => checkCalendarFeed(buildCalendar([entry("supper"), entry("supper")]), SITE)).toThrow("twice");
+    expect(() => checkCalendarFeed(buildCalendar([entry("late", { endTime: "2027-01-05T22:00:00Z" })]), SITE)).toThrow("start before it ends");
+    expect(() => checkCalendarFeed(buildCalendar([entry("away", { url: "https://elsewhere.test/events/away" })]), SITE)).toThrow("not this site's events");
+    expect(() => checkCalendarFeed("<!doctype html><title>PIN</title>", SITE)).toThrow("doesn't parse");
+    const unmarked = buildCalendar([entry("picnic", { cancelled: true })]).replace("SUMMARY:Cancelled: picnic", "SUMMARY:picnic");
+    expect(() => checkCalendarFeed(unmarked, SITE)).toThrow("without a cancelled title");
+  });
+});
+

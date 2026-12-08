@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import {
-  ACCESS_CHECKS, archPrices, type Config, LEXICON_FIELDS, planLinks, readConfig, results, Runner, secretsOf, type Step, ZIP,
+  ACCESS_CHECKS, archPrices, checkCalendarFeed, type Config, LEXICON_FIELDS, planLinks, readConfig, results, Runner, secretsOf, type Step, ZIP,
 } from "./live-check-core.ts";
 
 function check(cond: unknown, message: string): asserts cond {
@@ -30,7 +30,7 @@ function check(cond: unknown, message: string): asserts cond {
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 /** The public walk. */
-export function publicSteps(page: Page, base: URL): Step[] {
+export function publicSteps(page: Page, base: URL, site: string = base.origin): Step[] {
   const go = (path: string) => page.goto(new URL(path, base).href, { waitUntil: "networkidle" });
   const archCheck = async (billing: "monthly" | "yearly") => {
     for (const p of archPrices(billing)) {
@@ -85,6 +85,12 @@ export function publicSteps(page: Page, base: URL): Step[] {
         return "no upcoming events";
       }
       return `${n} upcoming`;
+    } },
+    { name: "calendar.ics: parses", run: async () => {
+      const response = await page.context().request.get(new URL("/calendar.ics", base).href);
+      check(response.status() === 200, `/calendar.ics answered ${response.status()}`);
+      check(response.headers()["content-type"] === "text/calendar; charset=utf-8", `/calendar.ics is ${response.headers()["content-type"]}`);
+      return checkCalendarFeed(await response.text(), site);
     } },
     { name: "events: one of each access kind", run: async () => {
       // One event that isn't cancelled (a cancelled one's page has no access facts) per kind, found by its tag's exact
@@ -302,7 +308,7 @@ async function main() {
       await page.screenshot({ path: join(c.outDir, file), fullPage: false });
       return file;
     };
-    const steps = [...publicSteps(page, c.base), ...(c.member ? memberSteps(page, c.base, c.member, r, c.origin) : [])];
+    const steps = [...publicSteps(page, c.base, c.origin), ...(c.member ? memberSteps(page, c.base, c.member, r, c.origin) : [])];
     ok = await r.run(steps, shot);
   } finally {
     await browser.close();

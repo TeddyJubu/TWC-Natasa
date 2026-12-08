@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Booking } from "./queries";
 import { setMemberWaitlistFn } from "@/features/cal/fns";
-import { bookHeadshotFn, setRsvpFn } from "./fns";
+import { bookHeadshotFn, headshotCheckoutFn, setRsvpFn } from "./fns";
 
 export type HeadshotRequest = { preferred_date: string; preferred_time: string; notes: string };
 
@@ -19,6 +19,11 @@ export const toggleRsvpMutation = (qc: QueryClient, userId: string) => ({
 export const bookHeadshotMutation = (qc: QueryClient, userId: string) => ({
   mutationFn: (input: HeadshotRequest) => bookHeadshot(userId, input),
   onSuccess: (booking: Booking) => qc.setQueryData(["booking", userId], booking),
+});
+
+/** A request that is paid first (SYE-86): Stripe's page, which the card opens. */
+export const headshotCheckoutMutation = () => ({
+  mutationFn: (input: HeadshotRequest): Promise<{ url: string }> => headshotCheckoutFn({ data: { ...input, notes: input.notes.slice(0, 300) } }),
 });
 
 /** A change from /account's Events card: a seat (or not), or a place on a full event's waitlist (or not). */
@@ -39,3 +44,4 @@ export const planMutation = (qc: QueryClient, userId: string) => ({
 export const useToggleRsvp = (userId: string) => useMutation(toggleRsvpMutation(useQueryClient(), userId));
 export const usePlanChange = (userId: string) => useMutation(planMutation(useQueryClient(), userId));
 export const useBookHeadshot = (userId: string) => useMutation(bookHeadshotMutation(useQueryClient(), userId));
+export const useHeadshotCheckout = () => useMutation(headshotCheckoutMutation());

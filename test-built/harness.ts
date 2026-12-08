@@ -39,11 +39,13 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Starts the build and waits for /healthz. `withPin` sets a random preview PIN (returned as `pin`), so the PIN
- * gate is in front of everything. `cal` is the origin of a stand-in Cal API it reads events from. The environment is built from scratch: no setting of the developer's shell or of
+ * gate is in front of everything. `cal` is the origin of a stand-in Cal API it reads events from. `beehiiv` is the
+ * origin of a stand-in Beehiiv: the server gets keys for it, and `redirect-beehiiv.mjs`, loaded before the app, sends its
+ * calls to api.beehiiv.com there (the app always names the real host). The environment is built from scratch: no setting of the developer's shell or of
  * CI reaches the server, and the secret and PIN are random per run (names as data, so the secret scan of tracked
  * files, src/app/secrets.test.ts, never reads an assignment here). `env` adds or replaces settings, by name.
  */
-export async function startBuiltServer({ withPin = false, cal, env: extra = {} }: { withPin?: boolean; cal?: string; env?: Record<string, string> } = {}): Promise<BuiltServer> {
+export async function startBuiltServer({ withPin = false, cal, beehiiv, env: extra = {} }: { withPin?: boolean; cal?: string; beehiiv?: string; env?: Record<string, string> } = {}): Promise<BuiltServer> {
   // The server is started with the runtime this suite runs on. Production runs it on Node, so a run under Bun
   // (`bun --bun`) would test something else.
   if (process.versions.bun) throw new Error("Run this suite on Node (`bun run test:built`, not `bun --bun`): production runs server.mjs on Node.");
@@ -65,11 +67,15 @@ export async function startBuiltServer({ withPin = false, cal, env: extra = {} }
     ["SITE_PIN", pin],
     ["CAL_API_URL", cal],
     ["CAL_API_KEY", cal && randomBytes(16).toString("hex")],
+    ["BEEHIIV_API_KEY", beehiiv && randomBytes(16).toString("hex")],
+    ["BEEHIIV_PUBLICATION_ID", beehiiv && "pub_built_test"],
+    ["TEST_BEEHIIV_ORIGIN", beehiiv],
     // srvx waits this many seconds for open connections when it is stopped (default 5).
     ["SERVER_SHUTDOWN_TIMEOUT", "1"],
   ];
   const env = { ...Object.fromEntries(settings.filter((entry): entry is [string, string] => entry[1] !== undefined)), ...extra };
-  const child = spawn(process.execPath, ["server.mjs"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+  const preload = beehiiv ? ["--import", join(ROOT, "test-built/redirect-beehiiv.mjs")] : [];
+  const child = spawn(process.execPath, [...preload, "server.mjs"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   child.stdout.on("data", (chunk) => (log += chunk));
   child.stderr.on("data", (chunk) => (log += chunk));

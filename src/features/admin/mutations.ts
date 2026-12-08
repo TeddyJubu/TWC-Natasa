@@ -9,7 +9,7 @@ import { postApi } from "@/app/api";
 import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
   addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, removeMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
-  editLoggedActionFn, removeApplicationFn, removeLoggedActionFn, removeMemberFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
+  editLoggedActionFn, removeApplicationFn, removeLoggedActionFn, refundHeadshotFn, removeMemberFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
   setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn, setFoundingCohortFn, setNonprofitVerifiedFn, setTierSourceFn, paymentActionFn,
 } from "./fns";
 import type { LoggedActionKind } from "./format";
@@ -160,6 +160,12 @@ export const setBookingStatusMutation = (qc: QueryClient) => ({
   onSuccess: () => invalidate(qc, [["admin", "bookings"]]),
 });
 
+/** Refund session (SYE-86): her headshot payment refunded in full, with the reason her email gives, and her request declined. */
+export const refundHeadshotMutation = (qc: QueryClient) => ({
+  mutationFn: ({ id, payment, reason }: { id: string; payment: string; reason: string }) => refundHeadshotFn({ data: { id, payment, reason, confirm: true } }),
+  onSuccess: () => invalidate(qc, [["admin", "bookings"]]),
+});
+
 // onSettled, not onSuccess: a LogoNotSavedError means the row did change.
 const refreshAfterLogo = (qc: QueryClient) => (_data: unknown, error: unknown) =>
   !error || error instanceof LogoNotSavedError ? invalidate(qc, NEIGHBORHOOD_KEYS) : undefined;
@@ -222,6 +228,7 @@ export const useResendWelcome = () => {
 export const useRemoveMember = () => useMutation(removeMemberMutation(useQueryClient()));
 export const useSetMemberNeighborhood = () => useMutation(setMemberNeighborhoodMutation(useQueryClient()));
 export const useSetBookingStatus = () => useMutation(setBookingStatusMutation(useQueryClient()));
+export const useRefundHeadshot = () => useMutation(refundHeadshotMutation(useQueryClient()));
 export const useRemoveImportedMember = () => useMutation(removeImportedMemberMutation(useQueryClient()));
 export const useCreateNeighborhood = () => useMutation(createNeighborhoodMutation(useQueryClient()));
 export const useUpdateNeighborhood = () => useMutation(updateNeighborhoodMutation(useQueryClient()));

@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { STRIPE_VERSION } from "@/server/stripe.server";
 import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "./plans";
-import { isTicketEvent } from "@/features/tickets/tickets.server";
-import { PORTAL_RETURN_PATH, TICKET_EVENTS, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
+import { isOneOffEvent } from "@/features/one-off/one-off.server";
+import { ONE_OFF_EVENTS, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
 import { SYNCED } from "./webhook.server";
+import { NEW } from "../../../scripts/smoke-cutover";
 
 const doc = readFileSync("docs/STRIPE-SETUP.md", "utf8");
 const section = (heading: string) => {
@@ -39,9 +40,13 @@ describe("docs/STRIPE-SETUP.md", () => {
     const hook = section("5. The webhook endpoint");
     const listed = [...hook.matchAll(/^ {3}- `([\w.]+)`$/gm)].map((m) => m[1]);
     expect(listed).toEqual([...WEBHOOK_EVENTS]);
-    expect(new Set(listed)).toEqual(new Set([...SYNCED, "setup_intent.succeeded", ...TICKET_EVENTS]));
+    expect(new Set(listed)).toEqual(new Set([...SYNCED, "setup_intent.succeeded", ...ONE_OFF_EVENTS]));
     const ticket = { mode: "payment", metadata: { ticket: "t".repeat(16) } };
-    for (const type of TICKET_EVENTS) expect(isTicketEvent({ id: "evt_1", type, data: { object: ticket } } as Parameters<typeof isTicketEvent>[0]), type).toBe(true);
+    const charge = { object: "charge", payment_intent: "pi_1" };
+    for (const type of ONE_OFF_EVENTS) {
+      const object = type === "charge.refunded" ? charge : ticket;
+      expect(isOneOffEvent({ id: "evt_1", type, data: { object } } as Parameters<typeof isOneOffEvent>[0]), type).toBe(true);
+    }
     expect(hook).toContain(`followed by \`${WEBHOOK_PATH}\``);
     expect(hook).toContain(`**API version:** \`${STRIPE_VERSION}\``);
     expect(readFileSync("src/routeTree.gen.ts", "utf8")).toContain(`'${WEBHOOK_PATH}'`);
@@ -60,5 +65,11 @@ describe("docs/STRIPE-SETUP.md", () => {
     expect(names).toEqual([stripe("SECRET", "KEY"), stripe("WEBHOOK", "SECRET"), "APP_URL", "PAYMENTS_ENABLED", stripe("CONTRACT", "KEY")]);
     const code = readFileSync("src/server/secret.ts", "utf8") + readFileSync("scripts/stripe-contract.ts", "utf8");
     for (const name of names) expect(code, name).toContain(name);
+  });
+
+  it("gives every address on the app's host, never the apex, which answers with a redirect Stripe won't follow", () => {
+    const origins = [...doc.matchAll(/https:\/\/([a-z.]*thewomenscollective\.club)/g)].map((m) => m[1]);
+    expect(origins.length).toBeGreaterThan(2);
+    expect(new Set(origins)).toEqual(new Set([new URL(NEW).host]));
   });
 });

@@ -63,6 +63,11 @@ describe("Activity's sentences", () => {
     expect(say("ticket.release_failed", { ticket: "t1", code: "UNAVAILABLE" }, ["event", "e1"])).toBe("couldn’t turn a refunded ticket’s RSVP to Can’t go (UNAVAILABLE), and told the admins");
     expect(say("ticket.details_swept", { tickets: 4, events: 1 })).toBe("cleared the buyer’s name and address from 4 tickets of 1 event that ended over 30 days ago");
     expect(say("ticket.refund_failed", { ticket: "t1", cents: 1205, code: "STRIPE" }, ["event", "e1"])).toBe("couldn’t refund a $12.05 event ticket (STRIPE)");
+    expect(say("headshot.paid", { payment: "p1", cents: 2000 })).toBe("saw Rosa Diaz’s $20 headshot session paid at Stripe, and put her request in");
+    expect(say("headshot.included", { booking: "b1" })).toBe("put Rosa Diaz’s headshot request in as her included Business session");
+    expect(say("headshot.refund_asked", { payment: "p1", cents: 2000 })).toBe("refunded Rosa Diaz’s $20 headshot session and declined her request");
+    expect(say("headshot.refunded", { payment: "p1", cents: 2000, reason: "dashboard" })).toBe("refunded a $20 headshot session (refunded in Stripe)");
+    expect(say("headshot.refund_failed", { payment: "p1", cents: 2000, code: "card_declined" })).toBe("couldn’t refund a $20 headshot session (card_declined)");
   });
 
   it("calls a deleted account a removed account, and names the people in a guestbook note or review", () => {
