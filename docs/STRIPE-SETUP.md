@@ -192,6 +192,7 @@ The site uses a **restricted key**, never the account's secret key, so it can do
 | Customer portal | Write |
 | Prices | Read |
 | Events | Read |
+| Charges | Read |
 | Setup Intents | Read |
 
 Everything else stays **None**. Copy the key (it starts with `rk_test_` in the sandbox and `rk_live_` in live mode) and

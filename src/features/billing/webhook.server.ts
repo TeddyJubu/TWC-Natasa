@@ -14,7 +14,7 @@ import { enqueueJob } from "./jobs.server";
 import { applyOneOff, isOneOff } from "@/features/one-off/purposes.server";
 import { POLICY } from "./plans";
 import { recordSetup } from "./setup.server";
-import { disputeAlert, refundFailedAlert } from "./alerts.server";
+import { clubCharge, disputeAlert, refundFailedAlert } from "./alerts.server";
 import { SYNCED_EVENTS } from "./stripe-account";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { appUrl } from "@/server/config";
@@ -111,6 +111,9 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
     const event = eventOf(raw);
     if (!event) throw new HttpError("That isn't a Stripe event.", 400, "INVALID");
     const subscription = subscriptionOf(event);
+    // A dispute alerts only for the club's charge, which may take a read of Stripe: done before the transaction.
+    const clubsDispute = event.type === "charge.dispute.created" && !db.prepare("select 1 from billing_events where stripe_event_id = ?").get(event.id)
+      && await clubCharge(db, event.data.object, env);
     const objectId = typeof event.data.object.id === "string" ? event.data.object.id.slice(0, 255) : null;
     tx(db, () => {
       const stored = db.prepare("insert into billing_events (stripe_event_id, type, object_id, received_at) values (?, ?, ?, ?) on conflict do nothing")
@@ -125,7 +128,7 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
       }
       // A disputed charge (ruling 4, TWCN-18): the admins are told, and nothing else changes.
       if (event.type === "charge.dispute.created") {
-        if (disputeAlert(db, event.data.object)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
+        if (clubsDispute && disputeAlert(db, event.data.object)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
         return;
       }
       // A saved card (step 5): the signed intent names the card and the setup, so it is recorded here, with no call.

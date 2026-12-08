@@ -639,6 +639,8 @@ describe("refunds after the seat (slice T3)", () => {
     await run();
     expect(tickets()[0]).toMatchObject({ status: "refunded" });
     const refund = one<{ refund_id: string }>("select refund_id from event_tickets").refund_id;
+    // Marked as the club's, so a shared account's other business never sets off the club's alert.
+    expect(fake.objects.get(refund)!.metadata).toEqual({ twc: "club" });
     fake.events.splice(0);
     fake.events.push({ id: "evt_refund_failed", type: "refund.failed", created: Math.floor(clock / 1000), data: { object: { id: refund, object: "refund", status: "failed", amount: 3000, payment_intent: intentOf() } } });
     await deliver();

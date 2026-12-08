@@ -153,6 +153,8 @@ describe("the webhook route", () => {
   it("tells the admins of a disputed charge, once, naming no one, and changes nothing else (ruling 4)", async () => {
     run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
     run("insert into user_roles (user_id, role) values ('adm', 'admin')");
+    run("insert into billing_customers (user_id, stripe_customer_id, created_at) values (?, 'cus_club', 0)", ROSA);
+    fake.objects.set("ch_1", { id: "ch_1", object: "charge", customer: "cus_club" });
     const disputed = { id: "evt_dispute", type: "charge.dispute.created", created: 0, data: { object: {
       id: "dp_1", object: "dispute", amount: 25000, currency: "usd", reason: "fraudulent", charge: "ch_1", payment_intent: "pi_1", evidence_details: { due_by: Date.parse("2027-01-20T00:00:00Z") / 1000 },
     } } };
@@ -170,10 +172,26 @@ describe("the webhook route", () => {
     expect(tier()).toBe("guest");
   });
 
-  it("tells the admins of a membership refund that failed after Stripe called it done (TIX-3)", async () => {
+  it("says nothing of a dispute on another business's charge in a shared account, and asks Stripe again when it can't tell", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
     run("insert into user_roles (user_id, role) values ('adm', 'admin')");
-    await deliver([{ id: "evt_rf", type: "refund.failed", created: 0, data: { object: { id: "re_1", object: "refund", status: "failed", amount: 25000, currency: "usd", payment_intent: "pi_member" } } }]);
+    fake.objects.set("ch_other", { id: "ch_other", object: "charge", customer: "cus_other" });
+    const foreign = (id: string, charge: string) => ({ id, type: "charge.dispute.created", created: 0, data: { object: { id: `dp_${id}`, object: "dispute", amount: 900, currency: "usd", reason: "general", charge, payment_intent: `pi_${id}` } } });
+    await deliver([foreign("evt_d1", "ch_other"), foreign("evt_d2", "ch_unknown")]);
+    expect(one("select count(*) as n from outbox")).toEqual({ n: 0 });
+    expect(one("select count(*) as n from audit_log where kind = 'billing.disputed'")).toEqual({ n: 0 });
+    expect(one("select count(*) as n from billing_events where applied_at is null")).toEqual({ n: 2 });
+    fake.failNext(503);
+    expect((await post(foreign("evt_d3", "ch_other"))).status).toBe(503);
+    expect(one("select count(*) as n from billing_events where stripe_event_id = 'evt_d3'")).toEqual({ n: 0 });
+  });
+
+  it("tells the admins of a club refund that failed after Stripe called it done, and of no other business's (TIX-3)", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
+    run("insert into user_roles (user_id, role) values ('adm', 'admin')");
+    const failed = (id: string, refund: string, metadata: Record<string, string>) => ({ id, type: "refund.failed", created: 0, data: { object: { id: refund, object: "refund", status: "failed", amount: 25000, currency: "usd", payment_intent: `pi_${id}`, metadata } } });
+    await deliver([failed("evt_rf", "re_1", { twc: "club" }), failed("evt_other", "re_2", {})]);
     const mail = db.prepare("select recipient, subject, body from outbox").all() as { recipient: string; subject: string; body: string }[];
     expect(mail).toEqual([expect.objectContaining({ recipient: "ada@x.test", subject: "A refund didn't go through after all" })]);
     expect(mail[0].body).toContain("A $250 refund that Stripe had reported done has failed");

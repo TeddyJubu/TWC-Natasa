@@ -2,10 +2,14 @@
 // (`charge.dispute.created`, the Captain's ruling 4: an alert, nothing else) and a refund that failed after Stripe had
 // called it done (`refund.failed`, TIX-3) on a payment that isn't a one-off row's (a membership's: one-off rows are
 // one-off.server.ts's). Each is one audit row and one admin mail in the webhook's transaction, naming the amount and
-// Stripe's ids, never a person or an address.
+// Stripe's ids, never a person or an address. The account may be shared with another business, so each fires only for
+// the club's own: a refund the site made (`CLUB_METADATA`), a charge of a one-off payment here or of a customer the site
+// made (`clubCharge`, read before the transaction).
 import { logAudit } from "@/server/audit-log";
 import type { DB } from "@/server/db";
+import { HttpError } from "@/server/request";
 import { notifyAdmins } from "@/server/notify";
+import { CLUB_METADATA, retrieveCharge, retryable } from "@/server/stripe.server";
 import { formatAmount } from "./price";
 
 type StripeObject = Record<string, unknown>;
@@ -24,6 +28,26 @@ function paidFor(db: DB, intent: string | null): string {
   if (!intent) return "";
   const row = db.prepare("select purpose from event_tickets where payment_intent_id = ?").get(intent) as { purpose: string } | undefined;
   return row ? ` (a ${row.purpose === "headshot" ? "headshot session" : "event ticket"})` : "";
+}
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * Whether a disputed charge is the club's: a one-off payment recorded here, or a charge whose customer the site made
+ * (a membership's), read from Stripe. A read Stripe may answer later is a 503, so Stripe sends the event again.
+ */
+export async function clubCharge(db: DB, dispute: StripeObject, env: Env = process.env): Promise<boolean> {
+  const intent = idOf(dispute.payment_intent);
+  if (intent && db.prepare("select 1 from event_tickets where payment_intent_id = ?").get(intent)) return true;
+  const charge = idOf(dispute.charge);
+  if (!charge) return false;
+  const read = await retrieveCharge(charge, { env });
+  if (!read.ok) {
+    if (retryable(read.code)) throw new HttpError("Stripe couldn't be read just now.", 503);
+    return false;
+  }
+  const customer = read.data.customer;
+  return typeof customer === "string" && !!db.prepare("select 1 from billing_customers where stripe_customer_id = ?").get(customer);
 }
 
 /** A charge was disputed: the admins answer it in Stripe's dashboard before its due date. Nothing on the site changes. */
@@ -48,7 +72,7 @@ export function disputeAlert(db: DB, dispute: StripeObject): boolean {
 /** A refund Stripe had called done failed afterwards, on a payment with no one-off row: the money is back in the balance. */
 export function refundFailedAlert(db: DB, refund: StripeObject): boolean {
   const id = idOf(refund.id);
-  if (!id) return false;
+  if (!id || (refund.metadata as Record<string, unknown> | null | undefined)?.twc !== CLUB_METADATA.twc) return false;
   logAudit(db, { actor: null, kind: "billing.refund_failed_later", subject: { type: "stripe_refund", id }, detail: { cents: centsOf(refund.amount) } });
   notifyAdmins(db, {
     subject: "A refund didn't go through after all",
