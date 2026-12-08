@@ -100,6 +100,13 @@ describe("the calls", () => {
     await expect(listMessages(config, "mbx_1", { limit: 1 })).rejects.toMatchObject({ status: 502, code: "MAIL_UNAVAILABLE" });
     expect(timeout).toHaveBeenCalledWith(MAILFLARE_TIMEOUT_MS);
   });
+
+  it("leaves out a message of another shape (an outside sender's overlong Reply-To) and keeps the rest of the list", async () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchMock.mockResolvedValue(Response.json({ messages: [row({ id: "odd", replyTo: `${"x".repeat(3000)}@maya.test` }), row({ id: "msg_2" })] }));
+    expect((await listMessages(config, "mbx_1", { limit: 100 })).map((r) => r.id)).toEqual(["msg_2"]);
+    expect(log.mock.calls).toEqual([["[mailflare] 1 message(s) of another shape left out of the list"]]);
+  });
 });
 
 describe("failures reach the browser as fixed refusals, and the journal as one line without the key or Mailflare's words", () => {
@@ -111,7 +118,7 @@ describe("failures reach the browser as fixed refusals, and the journal as one l
     ["a server error", () => fetchMock.mockResolvedValue(new Response("boom maya@x.test", { status: 500 })), { status: 502, code: "MAIL_UNAVAILABLE" }],
     ["no answer", () => fetchMock.mockRejectedValue(new TypeError("fetch failed")), { status: 502, code: "MAIL_UNAVAILABLE" }],
     ["an answer that isn't JSON", () => fetchMock.mockResolvedValue(new Response("<html>maya@x.test</html>", { status: 200 })), { status: 502, code: "MAIL_UNAVAILABLE" }],
-    ["an answer of another shape", () => fetchMock.mockResolvedValue(Response.json({ messages: [{ id: 1, subject: "maya@x.test" }] })), { status: 502, code: "MAIL_UNAVAILABLE" }],
+    ["an answer of another shape", () => fetchMock.mockResolvedValue(Response.json({ messages: { id: 1, subject: "maya@x.test" } })), { status: 502, code: "MAIL_UNAVAILABLE" }],
   ];
   it.each(cases)("%s", async (_, answer, refusal) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

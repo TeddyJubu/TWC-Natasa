@@ -142,7 +142,13 @@ export type MailRow = z.infer<typeof MessageRow>;
 export async function listMessages(config: MailflareConfig, mailboxId: string, { q, limit }: { q?: string; limit: number }): Promise<MailRow[]> {
   const params = new URLSearchParams({ mailboxId, limit: String(limit) });
   if (q) params.set("q", q);
-  return parse(z.object({ messages: z.array(MessageRow) }), await call(config, `/api/v1/messages?${params}`)).messages;
+  const { messages } = parse(z.object({ messages: z.array(z.unknown()) }), await call(config, `/api/v1/messages?${params}`));
+  const rows = messages.flatMap((message) => {
+    const row = MessageRow.safeParse(message);
+    return row.success ? [row.data] : [];
+  });
+  if (rows.length < messages.length) console.warn(`[mailflare] ${messages.length - rows.length} message(s) of another shape left out of the list`);
+  return rows;
 }
 
 export type Outgoing = {

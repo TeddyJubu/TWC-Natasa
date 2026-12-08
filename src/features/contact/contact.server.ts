@@ -54,7 +54,9 @@ export function confirmPartnership(db: DB, input: PartnershipInput): void {
 }
 
 /** While club mail is on, an answer to the alert goes to her (design TWCN-17 §4); off, the alert is as it always was. */
-const answerTo = (email: string) => (mailflareOn() ? { replyTo: email } : {});
+// Only an address a mail header carries as it is (printable ASCII, as the outbox's reply_to holds): an international
+// address stays in the Inbox, where Reply by email answers it, rather than costing the admins their alert.
+const answerTo = (email: string) => (mailflareOn() && /^[!-~]{3,254}$/.test(email) ? { replyTo: email.toLowerCase() } : {});
 
 /** True when the hidden honeypot field has anything in it: a bot, so pretend it worked. */
 const isBot = (input: Record<string, unknown>) => input.honeypot !== undefined && input.honeypot !== "" && input.honeypot !== null;

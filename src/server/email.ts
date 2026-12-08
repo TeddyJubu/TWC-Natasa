@@ -11,6 +11,13 @@ export type Email = { to: string; subject: string; text: string; replyTo?: strin
 export type EmailResult = { sent: true } | { sent: false; reason: "not-configured" | "send-failed" };
 
 const env = (name: string) => process.env[name] || undefined;
+const siteFrom = () => env("EMAIL_FROM") ?? "info@thewomenscollective.club";
+
+/** The bare address in an address line such as `Name <a@b.c>` or `a@b.c`, lower case. */
+export const bareAddress = (line: string) => (line.match(/<([^<>]+)>/)?.[1] ?? line).trim().toLowerCase();
+
+/** The address the site's own mail (sign-in links, resets, alerts) is sent from. */
+export const siteSender = () => bareAddress(siteFrom());
 // Read by name at runtime: the bundler must not inline the build's NODE_ENV.
 const isProduction = () => env("NODE_ENV") === "production";
 
@@ -48,7 +55,7 @@ export async function sendEmail({ to, subject, text, replyTo }: Email): Promise<
     const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/email/sending/send`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: env("EMAIL_FROM") ?? "info@thewomenscollective.club", to: [to], subject, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
+      body: JSON.stringify({ from: siteFrom(), to: [to], subject, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
       signal,
     });
     const result = (await response.json().catch(() => null)) as { success?: unknown; errors?: unknown } | null;

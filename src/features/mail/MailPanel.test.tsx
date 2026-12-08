@@ -36,7 +36,7 @@ describe("MailPanel", () => {
     expect(within(mail).getAllByRole("button", { name: /About/ }).map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "false"]);
     expect(within(mail).getByText("Unread")).toBeTruthy();
     expect(within(mail).getByText("Sent")).toBeTruthy();
-    fake.results = [{ ...summary("a"), read: true, cc: null, text: "How do I join?\nMaya <script>x</script>", link: "https://mail.x.test/inbox/a" }];
+    fake.results = [{ ...summary("a"), read: true, cc: null, replyTo: "Maya Chen <maya@x.test>", text: "How do I join?\nMaya <script>x</script>", link: "https://mail.x.test/inbox/a" }];
     fireEvent.click(within(mail).getByRole("button", { name: /About a/ }));
     await within(mail).findByRole("link", { name: "Open in Mailflare" });
     expect(within(mail).getByText(/<script>x<\/script>/)).toBeTruthy();
@@ -49,7 +49,7 @@ describe("MailPanel", () => {
     expect(within(mail).getByRole("button", { name: "Send reply" }).hasAttribute("disabled")).toBe(true);
     fireEvent.change(box, { target: { value: "Welcome, Maya." } });
     expect(guard).toHaveBeenLastCalledWith(true, "your reply");
-    fake.results = [{ sent: true }, overview(), { ...summary("a"), read: true, cc: null, text: "How do I join?", link: "https://mail.x.test/inbox/a" }];
+    fake.results = [{ sent: true }, overview(), { ...summary("a"), read: true, cc: null, replyTo: "Maya Chen <maya@x.test>", text: "How do I join?", link: "https://mail.x.test/inbox/a" }];
     fireEvent.click(within(mail).getByRole("button", { name: "Send reply" }));
     await within(mail).findByText("Sent from info@x.test.");
     expect(fake.calls[1]).toEqual(["replyMailFn", { mailbox: "info@x.test", id: "a", text: "Welcome, Maya." }]);
@@ -68,6 +68,22 @@ describe("MailPanel", () => {
     fireEvent.click(screen.getByLabelText("Show spam"));
     await screen.findByText("No messages match.");
     expect(fake.calls[1]).toEqual(["mailOverviewFn", { q: "from:maya", spam: true }]);
+  });
+
+  it("keeps an unsent reply while another message is open, and shows a Reply-To the reply goes to", async () => {
+    renderWithQueries(<MailPanel />, [[["admin", "mail", {}], overview([summary("a"), summary("b")])]]);
+    const detail = (id: string, replyTo: string) => ({ ...summary(id), read: true, cc: null, replyTo, text: "Hi", link: `https://mail.x.test/inbox/${id}` });
+    fake.results = [detail("a", "Maya Chen <maya@x.test>")];
+    fireEvent.click(screen.getByRole("button", { name: /About a/ }));
+    fireEvent.change(await screen.findByLabelText("Reply to Maya Chen <maya@x.test>"), { target: { value: "Half a thought" } });
+    fake.results = [detail("b", "other@elsewhere.test")];
+    fireEvent.click(screen.getByRole("button", { name: /About b/ }));
+    expect(await screen.findByLabelText("Reply to other@elsewhere.test")).toBeTruthy();
+    expect(screen.getByText("Reply-To")).toBeTruthy();
+    expect(guard).toHaveBeenLastCalledWith(true, "your reply");
+    fake.results = [detail("a", "Maya Chen <maya@x.test>")];
+    fireEvent.click(screen.getByRole("button", { name: /About a/ }));
+    expect((await screen.findByLabelText<HTMLTextAreaElement>("Reply to Maya Chen <maya@x.test>")).value).toBe("Half a thought");
   });
 
   it("says what Mailflare's refusal says, with Try again", async () => {

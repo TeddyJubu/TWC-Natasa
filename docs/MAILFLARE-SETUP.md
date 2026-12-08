@@ -99,10 +99,16 @@ Put the database id `d1 create` printed into `d1_databases[0].database_id` (an i
 
 ## 3. Deploy
 
+Until step 4 makes the club account, **whoever opens `/setup` first becomes Mailflare's administrator**: Mailflare has
+no setup token. So, before deploying, close the address to everyone but the owner: Cloudflare dashboard → Zero Trust →
+Access → Applications → Add → Self-hosted, name `twc-mail setup`, domain `mail.thewomenscollective.club` (every path),
+one Allow policy: Emails → the owner's address (login by one-time PIN). Access on the Free plan costs nothing. Run step 4
+straight after the deploy, in the same sitting.
+
 ```sh
 npm run deploy                     # the build, then wrangler deploy
 npx wrangler secret put CF_TOKEN   # the runtime token, typed at the prompt
-curl -sI https://mail.thewomenscollective.club/setup | head -1   # HTTP/2 200
+curl -sI https://mail.thewomenscollective.club/setup | head -1   # a redirect to Access's login: the gate holds
 ```
 
 Revoke the deploy token now (an upgrade, step 12, needs a new one).
@@ -121,8 +127,19 @@ Open `https://mail.thewomenscollective.club/setup`. Mailflare checks its configu
 Connecting the domain does three things in the zone: it asks Cloudflare for the Email Routing DNS records (present
 already), points the **catch-all** at Worker `twc-mail`, and adds the rule `support@` → Worker `twc-mail`.
 
+Then lift the gate (the site's calls in step 7 can't pass it): Zero Trust → Access → Applications → `twc-mail setup` →
+Delete. And check that nobody else can register:
+
+```sh
+curl -s -X POST https://mail.thewomenscollective.club/api/auth/register -H 'Content-Type: application/json' -d '{}'
+# {"error":"Registration is closed after the first account is created"}
+```
+
 The person who holds this account (the owner's decision 2) is the only one who signs in to Mailflare; every admin
-reads and answers through /admin.
+reads and answers through /admin. That person reads everything the club's mailboxes receive, the site's own mail to
+them included: Natasa's site account signs in with `support@`, so its password-reset links land there. /admin's Club
+mail never shows the site's own mail (anything from `EMAIL_FROM`), so the other admins can't use one; but the holder
+can. Either the holder is Natasa, or her site account moves to an address of her own before step 6 (the owner's call).
 
 ## 5. Check what connecting changed
 

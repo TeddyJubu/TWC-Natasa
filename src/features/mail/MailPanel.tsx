@@ -21,6 +21,9 @@ export function MailPanel() {
   const [q, setQ] = React.useState("");
   const [spam, setSpam] = React.useState(false);
   const [openId, setOpenId] = React.useState<string | null>(null);
+  // Unsent replies live here, by mailbox and message, so opening another message or searching keeps them.
+  const [drafts, setDrafts] = React.useState<Record<string, string>>({});
+  useUnsavedGuard(Object.values(drafts).some((text) => text.trim() !== ""), "your reply");
   const filter: MailFilter = { ...(mailbox ? { mailbox } : {}), ...(q ? { q } : {}), ...(spam ? { spam } : {}) };
   const overview = useQuery(mailOverviewQuery(filter));
   const data = overview.data;
@@ -62,7 +65,9 @@ export function MailPanel() {
                 <ul className="flex flex-col">
                   {data.messages.map((m) => (
                     <MailRow key={m.id} message={m} open={openId === m.id} filter={{ ...filter, mailbox: data.mailbox }}
-                      onToggle={() => setOpenId(openId === m.id ? null : m.id)} />
+                      onToggle={() => setOpenId(openId === m.id ? null : m.id)}
+                      draft={drafts[`${data.mailbox} ${m.id}`] ?? ""}
+                      setDraft={(text) => setDrafts((all) => ({ ...all, [`${data.mailbox} ${m.id}`]: text }))} />
                   ))}
                 </ul>
               )}
@@ -72,7 +77,9 @@ export function MailPanel() {
   );
 }
 
-function MailRow({ message: m, open, filter, onToggle }: { message: MailSummary; open: boolean; filter: MailFilter; onToggle: () => void }) {
+type Draft = { draft: string; setDraft: (text: string) => void };
+
+function MailRow({ message: m, open, filter, onToggle, ...draft }: { message: MailSummary; open: boolean; filter: MailFilter; onToggle: () => void } & Draft) {
   const who = m.direction === "outbound" ? `To ${m.to}` : m.from;
   return (
     <li className={cn(pad, "flex flex-col gap-3 border-t border-app-rule py-4")}>
@@ -87,12 +94,12 @@ function MailRow({ message: m, open, filter, onToggle }: { message: MailSummary;
         <span className={cn(meta, "break-all")}>{who} · {when(m.at)}</span>
         {!open && m.snippet && <span className="line-clamp-2 text-sm break-words text-app-muted">{m.snippet}</span>}
       </button>
-      {open && <MailMessage id={m.id} filter={filter} />}
+      {open && <MailMessage id={m.id} filter={filter} {...draft} />}
     </li>
   );
 }
 
-function MailMessage({ id, filter }: { id: string; filter: MailFilter }) {
+function MailMessage({ id, filter, ...draft }: { id: string; filter: MailFilter } & Draft) {
   const detail = useQuery(openMailQuery({ ...filter, id }));
   if (detail.data === undefined) {
     return detail.isError
@@ -106,21 +113,20 @@ function MailMessage({ id, filter }: { id: string; filter: MailFilter }) {
         <dt>From</dt><dd>{d.from}</dd>
         <dt>To</dt><dd>{d.to}</dd>
         {d.cc && <><dt>Cc</dt><dd>{d.cc}</dd></>}
+        {d.direction === "inbound" && d.replyTo !== d.from && <><dt>Reply-To</dt><dd>{d.replyTo}</dd></>}
         <dt>Date</dt><dd>{when(d.at)}</dd>
       </dl>
       {d.text === null
         ? <p className="text-sm text-app-muted">This message has no plain-text version. Open it in Mailflare to read it.</p>
         : <div className="max-h-120 overflow-auto rounded-md bg-app-sunken px-3.5 py-3.5 text-sm break-words whitespace-pre-wrap text-ink">{d.text}</div>}
       <p><a href={d.link} target="_blank" rel="noopener noreferrer" className={linkClass}>Open in Mailflare</a></p>
-      <ReplyForm id={id} filter={filter} to={d.direction === "outbound" ? d.to : d.from} />
+      <ReplyForm id={id} filter={filter} to={d.replyTo} {...draft} />
     </div>
   );
 }
 
-function ReplyForm({ id, filter, to }: { id: string; filter: MailFilter; to: string }) {
-  const [text, setText] = React.useState("");
+function ReplyForm({ id, filter, to, draft: text, setDraft: setText }: { id: string; filter: MailFilter; to: string } & Draft) {
   const reply = useReplyMail();
-  useUnsavedGuard(text.trim() !== "", "your reply");
   const fieldId = `mail-reply-${id}`;
   return (
     <form className="flex flex-col gap-2" onSubmit={(e) => {

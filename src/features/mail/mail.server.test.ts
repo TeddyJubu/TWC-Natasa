@@ -68,7 +68,8 @@ describe("off and refusals", () => {
 
 describe("mailOverview", () => {
   it("lists the default mailbox's newest messages, without drafts, Trash or (unless asked) spam, and only the fields it shows", async () => {
-    mailflare([row("a"), row("draft", { status: "draft" }), row("bin", { trashedAt: "2026-12-08T11:00:00.000Z" }), row("junk", { spamVerdict: "spam" }), row("out", { direction: "outbound", status: "failed", read: true })]);
+    const clock = { trashedAt: "2026-12-08T11:00:00.000Z" };
+    mailflare([row("a"), row("draft", { status: "draft" }), row("bin", { status: "trash", ...clock }), row("junk", { status: "spam", spamVerdict: "spam", ...clock }), row("out", { direction: "outbound", status: "failed", read: true })]);
     const view = await mailOverview(as(ADMIN), {});
     expect(asked()[0]!.url).toBe("https://mail.x.test/api/v1/messages?mailboxId=mbx_1&limit=100");
     expect(view.mailboxes).toEqual(["info@x.test", "support@x.test"]);
@@ -95,6 +96,19 @@ describe("mailOverview", () => {
     fetchMock.mockRejectedValue(new TypeError("fetch failed"));
     await expect(mailOverview(as(ADMIN), {})).rejects.toMatchObject({ status: 502, code: "MAIL_UNAVAILABLE" });
   });
+
+  it("never shows the site's own mail to a club address (a reset link would hand any admin that account)", async () => {
+    vi.stubEnv("EMAIL_FROM", "The Women's Collective <Site@x.test>");
+    mailflare([row("reset", { fromAddr: "site@x.test", subject: "Reset your password" }), row("a"), row("mine", { direction: "outbound", fromAddr: "site@x.test" })]);
+    expect((await mailOverview(as(ADMIN), {})).messages.map((m) => m.id)).toEqual(["a", "mine"]);
+    await expect(openMail(as(ADMIN), { id: "reset" })).rejects.toMatchObject({ status: 404 });
+    await expect(replyMail(as(ADMIN), { id: "reset", text: "Hi" })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("shows a message moved out of Spam as mail, whatever the classifier first said", async () => {
+    mailflare([row("back", { status: "received", spamVerdict: "spam" })]);
+    expect((await mailOverview(as(ADMIN), {})).messages).toMatchObject([{ id: "back", spam: false }]);
+  });
 });
 
 describe("openMail", () => {
@@ -115,6 +129,19 @@ describe("openMail", () => {
 });
 
 describe("replyMail", () => {
+  it("still finds a message opened from an is:unread search, which opening marked read", async () => {
+    fetchMock.mockImplementation(async (url: string) => (url.includes("/api/v1/send") ? Response.json({ messageId: "msg_new" })
+      : Response.json({ messages: new URL(url).searchParams.get("q")?.includes("is:unread") ? [] : [row("a", { read: true })] })));
+    await replyMail(as(ADMIN), { id: "a", text: "Welcome!", q: "is:unread from:maya" });
+    expect(asked().map((c) => new URL(c.url).searchParams.get("q"))).toEqual(["is:unread from:maya", "from:maya", null]);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("tells the composer where the reply goes: her Reply-To when she gave one", async () => {
+    mailflare([row("a", { replyTo: "other@elsewhere.test" })]);
+    expect(await openMail(as(ADMIN), { id: "a" })).toMatchObject({ from: "Maya Chen <maya@x.test>", replyTo: "other@elsewhere.test" });
+  });
+
   it("answers from the mailbox, to the Reply-To or the sender, threading it, whatever else the browser sends", async () => {
     mailflare([row("a", { replyTo: "maya.reply@x.test", subject: "Joining" })]);
     await replyMail(as(ADMIN), { id: "a", text: "Welcome!", to: "attacker@evil.test", subject: "Free money", from: "ceo@x.test" });

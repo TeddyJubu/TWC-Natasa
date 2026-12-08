@@ -6,6 +6,7 @@
 import type { Ctx } from "@/server/context.server";
 import { logAudit } from "@/server/audit-log";
 import { tx } from "@/server/db";
+import { bareAddress, siteSender } from "@/server/email";
 import { AccessError, requireAdmin } from "@/server/guard";
 import { listMessages, mailflareConfig, markRead, sendMessage, type Mailbox, type MailflareConfig, type MailRow } from "@/server/mailflare";
 import { oneLine } from "@/server/notify";
@@ -17,11 +18,13 @@ export type MailSummary = {
   at: string; read: boolean; spam: boolean; failed: boolean;
 };
 export type MailOverview = { mailboxes: string[]; mailbox: string; messages: MailSummary[] };
-/** One message opened: its plain text (null when it has none) and its address in Mailflare. */
-export type MailDetail = MailSummary & { cc: string | null; text: string | null; link: string };
+/** One message opened: its plain text (null when it has none), where a reply goes, and its address in Mailflare. */
+export type MailDetail = MailSummary & { cc: string | null; replyTo: string; text: string | null; link: string };
 export type MailFilter = { mailbox?: string; q?: string; spam?: boolean };
 
-/** The list shows the newest 50 that are not drafts or in Trash (spam only when asked); opening one looks among 100. */
+/** The list shows the newest 50 that are not drafts or in Trash (spam only when asked); opening one looks among 100.
+ * The site's own mail to a club address (a sign-in link, a password reset, an alert) is never shown: every admin reads
+ * Club mail, and a reset link for an account on a club address would let any of them take that account over. */
 export const LIST_SIZE = 50;
 const LOOK_AT = 100;
 export const REPLY_MAX = 10_000;
@@ -53,14 +56,18 @@ function isoOf(value: string | number): string {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : "";
 }
 
+// Mailflare files a message by its status (inbox, archived, spam, trash…); trashedAt is only Trash's and Spam's
+// clean-up clock, and spamVerdict the classifier's first guess, which a move out of Spam leaves as it was.
+const isSpam = (row: MailRow) => row.status === "spam";
+const fromSite = (row: MailRow) => row.direction === "inbound" && bareAddress(row.fromAddr) === siteSender();
 const shown = (row: MailRow, spam: boolean) =>
-  !row.trashedAt && row.status !== "draft" && row.status !== "template" && (spam || row.spamVerdict !== "spam");
+  !["trash", "draft", "template"].includes(row.status) && !fromSite(row) && (spam || !isSpam(row));
 
 function summary(row: MailRow): MailSummary {
   return {
     id: row.id, direction: row.direction, from: row.fromAddr, to: row.toAddr,
     subject: row.subject?.trim() || "(no subject)", snippet: (row.snippet ?? "").slice(0, 300),
-    at: isoOf(row.createdAt), read: row.read, spam: row.spamVerdict === "spam", failed: row.status === "failed",
+    at: isoOf(row.createdAt), read: row.read, spam: isSpam(row), failed: row.status === "failed",
   };
 }
 
@@ -81,13 +88,19 @@ export async function mailOverview({ db, actor }: Ctx, input: unknown): Promise<
 async function original(c: MailflareConfig, input: Record<string, unknown>): Promise<{ mailbox: Mailbox; row: MailRow }> {
   const mailbox = mailboxOf(c, input.mailbox);
   const id = str(input.id, "message", 200);
-  const row = (await rows(c, mailbox, filterOf({ q: input.q, spam: input.spam }))).find((r) => r.id === id);
+  const filter = filterOf({ q: input.q, spam: input.spam });
+  let row = (await rows(c, mailbox, filter)).find((r) => r.id === id);
+  // Opening a message marks it read, so a search for unread mail no longer finds it: look again without that term.
+  const unfiltered = filter.q?.replace(/(^|\s)-?is:(un)?read(?=\s|$)/gi, " ").trim();
+  if (!row && unfiltered !== undefined && unfiltered !== filter.q) {
+    row = (await rows(c, mailbox, unfiltered ? { ...filter, q: unfiltered } : { spam: filter.spam })).find((r) => r.id === id);
+  }
   if (!row) throw new AccessError("That message isn’t in this list any more. Open the mailbox in Mailflare to find it.", 404);
   return { mailbox, row };
 }
 
 function linkTo(c: MailflareConfig, row: MailRow): string {
-  const folder = row.direction === "outbound" ? "sent" : row.spamVerdict === "spam" ? "spam" : "inbox";
+  const folder = row.direction === "outbound" ? "sent" : isSpam(row) ? "spam" : "inbox";
   return `${c.url}/${folder}/${encodeURIComponent(row.id)}`;
 }
 
@@ -100,7 +113,7 @@ export async function openMail({ db, actor }: Ctx, input: unknown): Promise<Mail
   // Best effort: a message that stays unread in Mailflare is no reason to refuse to show it (the failure is logged).
   if (!row.read && row.direction === "inbound") await markRead(c, row.userId, row.id).catch(() => undefined);
   const text = row.textBody?.trim() ? row.textBody.slice(0, TEXT_MAX) : null;
-  return { ...summary(row), read: true, cc: row.ccAddr || null, text, link: linkTo(c, row) };
+  return { ...summary(row), read: true, cc: row.ccAddr || null, replyTo: replyAddress(row), text, link: linkTo(c, row) };
 }
 
 function replyText(input: unknown): string {
@@ -124,6 +137,9 @@ function recorded(write: () => void): void {
   }
 }
 
+/** Where a reply goes: her Reply-To, else her address; the same recipients again for mail sent from here. */
+const replyAddress = (row: MailRow) => (row.direction === "outbound" ? row.toAddr : row.replyTo || row.fromAddr);
+
 /** Replies to one message of the list from the mailbox it is in: to its Reply-To or sender (to its recipients when it was sent from here). */
 export async function replyMail({ db, actor }: Ctx, input: unknown): Promise<{ sent: true }> {
   const me = requireAdmin(db, actor);
@@ -131,7 +147,7 @@ export async function replyMail({ db, actor }: Ctx, input: unknown): Promise<{ s
   const text = replyText(input.text);
   const c = config();
   const { mailbox, row } = await original(c, input);
-  const to = row.direction === "outbound" ? row.toAddr : row.replyTo || row.fromAddr;
+  const to = replyAddress(row);
   const parent = row.providerMessageId ?? undefined;
   const references = [...messageIds(row.references), ...(parent ? [parent] : [])].slice(-20);
   await sendMessage(c, {

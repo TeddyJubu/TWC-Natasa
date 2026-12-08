@@ -177,6 +177,21 @@ describe("POST /api/contact", () => {
     expect(sent.mails.filter((m) => !m.to.startsWith("admin")).every((m) => m.replyTo === undefined)).toBe(true);
   });
 
+  it("still alerts the admins, without a Reply-To, when her address is international", async () => {
+    vi.stubEnv("MAILFLARE_URL", "https://mail.x.test");
+    vi.stubEnv("MAILFLARE_API_KEY", "<test-key>");
+    vi.stubEnv("MAILFLARE_MAILBOXES", "info@x.test=mbx_1");
+    try {
+      expect((await send("192.0.2.43", { ...good, email: "élodie@x.test" })).status).toBe(204);
+      await runOutbox(db);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const alerts = sent.mails.filter((m) => m.to.startsWith("admin"));
+    expect(alerts.length).toBeGreaterThan(0);
+    expect(alerts.every((m) => m.replyTo === undefined)).toBe(true);
+  });
+
   it("still succeeds, stored, when no email goes out (the inbox has it)", async () => {
     sent.result = () => ({ sent: false, reason: "not-configured" });
     expect((await send("192.0.2.11")).status).toBe(204);
