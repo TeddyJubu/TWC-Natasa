@@ -38,7 +38,7 @@ const oneLine = (text: string) => text.replace(/\s*\n\s*/g, " ");
 /** A compact on/off switch for inside a question (the card-row `Toggle` is for settings rows). */
 function CompactSwitch({ label, ...control }: { label: string } & Omit<React.ComponentProps<typeof Switch>, "children" | "className">) {
   return (
-    <label className="flex cursor-pointer items-center gap-2.5 text-[13px] text-ink has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
+    <label className="air-pick flex cursor-pointer items-center gap-2.5 text-[13px] text-ink has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
       <Switch {...control} className="relative h-5.5 w-9.5 shrink-0 cursor-[inherit] rounded-full bg-ink/30 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-app-accent data-checked:bg-ink motion-reduce:transition-none">
         <SwitchThumb className="absolute top-0.75 left-0.75 size-4 rounded-full bg-app transition-transform duration-300 ease-snap data-checked:translate-x-4 motion-reduce:transition-none" />
       </Switch>
@@ -179,7 +179,7 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed
                         <div className="flex items-center gap-2 text-[13px] text-app-muted">
                           <label htmlFor={id(`${q.uid}-type`)}>Answer type</label>
                           <SelectControl id={id(`${q.uid}-type`)} value={q.type} disabled={busy} onValueChange={(next) => setType(q, next as QuestionType)}
-                            className={cn("min-h-9 cursor-pointer rounded-full bg-app py-1 pr-2 pl-3 text-[13px] text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] disabled:opacity-60", ring)}>
+                            className={cn("min-h-11 cursor-pointer rounded-full bg-app py-1 pr-2 pl-3 text-[13px] text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] disabled:opacity-60", ring)}>
                             {TYPE_GROUPS.map(([group, types]) => (
                               <optgroup key={group} label={group}>{types.map(([t, label]) => <option key={t} value={t}>{label}</option>)}</optgroup>
                             ))}
