@@ -12,11 +12,17 @@ export const SYNCED_EVENTS = [
 /** A card saved on step 5's Checkout (setup mode), recorded from the signed event. */
 export const SETUP_EVENTS = ["setup_intent.succeeded"] as const;
 
-/** A one-off payment's Checkout (a ticket or a headshot), paid or expired, and a refund made in Stripe's dashboard (`isOneOffEvent`). */
-export const ONE_OFF_EVENTS = ["checkout.session.completed", "checkout.session.expired", "charge.refunded"] as const;
+/**
+ * A one-off payment's Checkout (a ticket or a headshot), paid or expired, a refund made in Stripe's dashboard, and a
+ * refund that failed after Stripe called it done (`isOneOffEvent`; a membership's only alerts the admins).
+ */
+export const ONE_OFF_EVENTS = ["checkout.session.completed", "checkout.session.expired", "charge.refunded", "refund.failed"] as const;
+
+/** Events that only alert the admins: a disputed charge (the Captain's ruling 4, TWCN-18). */
+export const ALERT_EVENTS = ["charge.dispute.created"] as const;
 
 /** Every event the webhook endpoint must send: the code acts on each of these, and stores and ignores any other. */
-export const WEBHOOK_EVENTS: readonly string[] = [...SYNCED_EVENTS, ...SETUP_EVENTS, ...ONE_OFF_EVENTS];
+export const WEBHOOK_EVENTS: readonly string[] = [...SYNCED_EVENTS, ...SETUP_EVENTS, ...ONE_OFF_EVENTS, ...ALERT_EVENTS];
 
 /** The webhook's path on the site. */
 export const WEBHOOK_PATH = "/api/stripe/webhook";

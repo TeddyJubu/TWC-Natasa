@@ -399,7 +399,7 @@ describe("the seat", () => {
     expect(intent.amount_refunded).toBe(4500);
   });
 
-  it("tells the admins when a pending refund fails, or is still pending after 30 days", async () => {
+  it("tells the admins when a pending refund fails, or is still pending after 46 days (TIX-4: past Stripe's own 45)", async () => {
     admin();
     fake.refundsPending(true);
     seat.mockRejectedValue(new CalError("This event is full.", 409, "EVENT_FULL"));
@@ -612,6 +612,41 @@ describe("refunds after the seat (slice T3)", () => {
     const queued = db.prepare("select actor_id, detail from audit_log where kind = 'ticket.refund_queued'").get() as { actor_id: string; detail: string };
     expect([queued.actor_id, JSON.parse(queued.detail)]).toEqual(["adm", { ticket, cents: 3000, reason: "admin", why: "host" }]);
     expect(() => adminTickets(as(ROSA), { uid: "panel" })).toThrow(expect.objectContaining({ status: 403 }));
+  });
+
+  it("takes a dashboard refund made while an admin's waited as done, when Stripe then refuses hers (TIX-2)", async () => {
+    admin();
+    const ticket = await seated();
+    adminRefundTicket(as("adm"), { ticket, why: "host" }, clock);
+    await dashboardRefund(3000);
+    await deliver();
+    expect(tickets()[0]).toMatchObject({ status: "refunding", refund_reason: "admin" });
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    expect(fake.objects.get(intentOf())!.amount_refunded).toBe(3000);
+    await run();
+    expect(released()).toEqual([["panel", "rosa@x.test"]]);
+    expect(outbox().filter((m) => m.subject === "Your ticket was refunded")).toHaveLength(1);
+    expect(outbox().some((m) => m.subject === "A ticket refund didn't go through")).toBe(false);
+    expect(audit()).not.toContain("ticket.refund_failed");
+  });
+
+  it("puts a refunded ticket back to the admins when Stripe's refund fails afterwards (TIX-3)", async () => {
+    admin();
+    const ticket = await seated();
+    adminRefundTicket(as("adm"), { ticket, why: "host" }, clock);
+    await run();
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    const refund = one<{ refund_id: string }>("select refund_id from event_tickets").refund_id;
+    fake.events.splice(0);
+    fake.events.push({ id: "evt_refund_failed", type: "refund.failed", created: Math.floor(clock / 1000), data: { object: { id: refund, object: "refund", status: "failed", amount: 3000, payment_intent: intentOf() } } });
+    await deliver();
+    expect(one("select status, refunded_cents, last_error from event_tickets")).toEqual({ status: "refund_failed", refunded_cents: 0, last_error: "refund-failed-later" });
+    expect(outbox().filter((m) => m.subject === "A ticket refund didn't go through")).toEqual([expect.objectContaining({ recipient: "ada@x.test" })]);
+    expect(outbox().at(-1)!.body).toContain(`(refund-failed-later)`);
+    expect(audit().at(-1)).toBe("ticket.refund_failed");
+    expect(ticketStatus(db, ticket)).not.toBe("refunded");
   });
 
   it("tries Cal again to free a refunded ticket's seat, and tells the admins after the last try", async () => {

@@ -14,6 +14,7 @@ import { enqueueJob } from "./jobs.server";
 import { applyOneOff, isOneOff } from "@/features/one-off/purposes.server";
 import { POLICY } from "./plans";
 import { recordSetup } from "./setup.server";
+import { disputeAlert, refundFailedAlert } from "./alerts.server";
 import { SYNCED_EVENTS } from "./stripe-account";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { appUrl } from "@/server/config";
@@ -118,6 +119,13 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
       // A one-off payment's Checkout (a ticket, SYE-79, or a headshot, SYE-86): paid or expired, or its charge refunded.
       if (isOneOff(event)) {
         if (applyOneOff(db, event, now)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
+        // A refund that failed later on a payment with no one-off row (a membership's): the admins are told.
+        else if (event.type === "refund.failed" && refundFailedAlert(db, event.data.object)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
+        return;
+      }
+      // A disputed charge (ruling 4, TWCN-18): the admins are told, and nothing else changes.
+      if (event.type === "charge.dispute.created") {
+        if (disputeAlert(db, event.data.object)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
         return;
       }
       // A saved card (step 5): the signed intent names the card and the setup, so it is recorded here, with no call.

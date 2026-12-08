@@ -150,6 +150,36 @@ describe("the webhook route", () => {
     expect(one("select count(*) as n from billing_jobs")).toEqual({ n: 0 });
   });
 
+  it("tells the admins of a disputed charge, once, naming no one, and changes nothing else (ruling 4)", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
+    run("insert into user_roles (user_id, role) values ('adm', 'admin')");
+    const disputed = { id: "evt_dispute", type: "charge.dispute.created", created: 0, data: { object: {
+      id: "dp_1", object: "dispute", amount: 25000, currency: "usd", reason: "fraudulent", charge: "ch_1", payment_intent: "pi_1", evidence_details: { due_by: Date.parse("2027-01-20T00:00:00Z") / 1000 },
+    } } };
+    await deliver([disputed, disputed]);
+    const mail = db.prepare("select recipient, subject, body from outbox").all() as { recipient: string; subject: string; body: string }[];
+    expect(mail).toEqual([expect.objectContaining({ recipient: "ada@x.test", subject: "A payment was disputed" })]);
+    expect(mail[0].body).toContain("A $250 payment was disputed with the card's bank (reason: fraudulent).");
+    expect(mail[0].body).toContain("by 2027-01-20; the dispute is dp_1.");
+    expect(mail[0].body).not.toContain("rosa");
+    expect(one("select subject_type, subject_id, detail from audit_log where kind = 'billing.disputed'")).toEqual({
+      subject_type: "stripe_dispute", subject_id: "dp_1", detail: JSON.stringify({ cents: 25000, reason: "fraudulent", due_by: "2027-01-20" }),
+    });
+    expect(one("select applied_at from billing_events")).toEqual({ applied_at: clock });
+    expect(one("select count(*) as n from billing_jobs")).toEqual({ n: 0 });
+    expect(tier()).toBe("guest");
+  });
+
+  it("tells the admins of a membership refund that failed after Stripe called it done (TIX-3)", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
+    run("insert into user_roles (user_id, role) values ('adm', 'admin')");
+    await deliver([{ id: "evt_rf", type: "refund.failed", created: 0, data: { object: { id: "re_1", object: "refund", status: "failed", amount: 25000, currency: "usd", payment_intent: "pi_member" } } }]);
+    const mail = db.prepare("select recipient, subject, body from outbox").all() as { recipient: string; subject: string; body: string }[];
+    expect(mail).toEqual([expect.objectContaining({ recipient: "ada@x.test", subject: "A refund didn't go through after all" })]);
+    expect(mail[0].body).toContain("A $250 refund that Stripe had reported done has failed");
+    expect(one("select subject_id, detail from audit_log where kind = 'billing.refund_failed_later'")).toEqual({ subject_id: "re_1", detail: JSON.stringify({ cents: 25000 }) });
+  });
+
   it("answers 500 when storing fails, so Stripe sends it again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     db.exec("drop table billing_events");

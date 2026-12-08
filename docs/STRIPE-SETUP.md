@@ -96,12 +96,16 @@ changed, or an event ticket was paid for. Under **Developers → Webhooks → Ad
    - `checkout.session.completed`
    - `checkout.session.expired`
    - `charge.refunded`
+   - `refund.failed`
+   - `charge.dispute.created`
 4. Save, then open the endpoint and **Reveal** its **Signing secret** (it starts with `whsec_`). Hand it over as in
    step 9.
 
-The last three are for one-off payments (event tickets bought online and headshots): the two Checkout events, and
-`charge.refunded` for a refund made in Stripe's dashboard, which gives back a ticket's seat or declines a headshot
-request. A saved card for a membership comes from `setup_intent.succeeded`. The site stores and ignores any event it
+The two Checkout events, `charge.refunded` and `refund.failed` are for one-off payments (event tickets bought online
+and headshots): `charge.refunded` for a refund made in Stripe's dashboard, which gives back a ticket's seat or declines
+a headshot request, and `refund.failed` for a refund that failed after Stripe called it done (a closed card), which the
+admins are told of, a membership's too. `charge.dispute.created` only tells the admins that a payment was disputed;
+they answer it in Stripe's dashboard. A saved card for a membership comes from `setup_intent.succeeded`. The site stores and ignores any event it
 doesn't use.
 
 ## 6. Billing settings and Stripe's own emails
