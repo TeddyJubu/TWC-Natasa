@@ -52,6 +52,12 @@ describe("docs/STRIPE-SETUP.md", () => {
     expect(readFileSync("src/routeTree.gen.ts", "utf8")).toContain(`'${WEBHOOK_PATH}'`);
   });
 
+  it("ends a subscription whose retries all failed, which is what lets past_due keep her tier until then", () => {
+    const billing = section("6. Billing settings and Stripe's own emails");
+    expect(billing).toMatch(/\*\*If all\s+retries for a payment fail\*\* to \*\*Cancel the subscription\*\*/);
+    expect(billing).toMatch(/\*\*Smart Retries\*\* on/);
+  });
+
   it("returns the portal to her billing page, with cancelling and switching plans off", () => {
     const portal = section("4. The customer portal");
     expect(portal).toContain(`followed by \`${PORTAL_RETURN_PATH}\``);

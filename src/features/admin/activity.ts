@@ -129,6 +129,7 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "billing.upgrade_pending": return `tried to move ${whose(subject)} membership from ${String(d.from)} to ${String(d.to)}, waiting on her payment`;
     case "billing.upgraded": return `moved ${whose(subject)} membership from ${String(d.from)} to ${String(d.to)}`;
     case "billing.first_payment_expired": return "saw a first membership payment expire at Stripe";
+    case "billing.coupon_dropped": return "took the first-year coupon off a subscription that moved off Member yearly";
     case "ticket.paid": return `saw a ${money(num(d.cents))} event ticket paid at Stripe`;
     case "ticket.duplicate": return `saw a ${money(num(d.cents))} event ticket paid late, beside another she holds, and queued its refund`;
     case "ticket.unmatched": return `saw a paid ticket Checkout that matches no ticket${typeof d.cents === "number" ? ` (${money(d.cents)})` : ""}, and told the admins`;

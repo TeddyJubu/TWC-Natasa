@@ -79,8 +79,8 @@ const ROWS = `select p.id, p.full_name, p.business, p.status, p.tier, p.tier_sou
 
 const DAY_MS = 24 * 60 * 60_000;
 /** The end of a yearly payment's refund window, while it is still open and nothing is already ending the subscription. */
-export function refundableUntil(r: Pick<Row, "sub_plan" | "sub_paid_at" | "sub_invoice" | "refund_pending" | "cancel_pending">, now: number): number | null {
-  if (!isPlanKey(r.sub_plan) || PLANS[r.sub_plan].period !== "year" || r.sub_paid_at === null || !r.sub_invoice) return null;
+export function refundableUntil(r: Pick<Row, "sub_plan" | "sub_paid_at" | "sub_paid_cents" | "sub_invoice" | "refund_pending" | "cancel_pending">, now: number): number | null {
+  if (!isPlanKey(r.sub_plan) || PLANS[r.sub_plan].period !== "year" || r.sub_paid_at === null || !r.sub_invoice || (r.sub_paid_cents ?? 0) <= 0) return null;
   if (r.refund_pending || r.cancel_pending) return null;
   const until = r.sub_paid_at + REFUND_DAYS * DAY_MS;
   return until > now ? until : null;
