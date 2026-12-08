@@ -254,7 +254,7 @@ Run it after the sandbox setup, again after the live setup, and after any change
 
 ## The dry run (B8)
 
-These are the checks the threat model
+The sandbox half, step by step, is [STRIPE-SANDBOX-RUN.md](STRIPE-SANDBOX-RUN.md). These are the checks the threat model
 ([2026-12-07-membership-payments-threat-model.md](superpowers/specs/2026-12-07-membership-payments-threat-model.md),
 "For B8's live dry run") lists as impossible to prove against the test stand-in. Do them in the sandbox, then live,
 before `PAYMENTS_ENABLED=true` goes on the live site. Each one either passes or stops the launch.
@@ -264,8 +264,9 @@ before `PAYMENTS_ENABLED=true` goes on the live site. Each one either passes or 
    endpoint's; a 403 or a challenge page means Cloudflare is stopping Stripe. In
    Cloudflare, Security → Events shows no challenge for Stripe's requests to `/api/stripe/webhook`.
 2. **The API version matches.** The endpoint's page shows `2025-02-24.acacia` (the contract check's webhook line says
-   so too). In the sandbox run of check 6, the paid invoice's event in **Developers → Events** has a `subscription`
-   field holding the subscription's `sub_…` id: that is where the site reads it.
+   so too). In check 6, once her invoice is paid, her row in the `subscriptions` table has its status and a
+   `synced_at`: the site found the subscription where this version puts it. **Developers → Events** is no proof: it
+   shows events at the account's default version, not the endpoint's.
 3. **The site's key has the permissions of step 7 and no more.** Every step of check 6 succeeds with no
    `[stripe] request failed: 403` line in the server's log (`journalctl -u twc-natasa | grep '\[stripe\]'`), and the
    key's page lists only step 7's permissions.
@@ -275,8 +276,9 @@ before `PAYMENTS_ENABLED=true` goes on the live site. Each one either passes or 
    at the right amount with its `plan` metadata, and `first_year_2027` exists.
 6. **A real run.** In the sandbox: apply with test card `4242 4242 4242 4242`, approve her in the admin, and check that
    her subscription in Stripe has its trial ending on 1 January 2027 (1 January 2028 for a founding member). Then a
-   3-D Secure card, `4000 0027 6000 3184`, for the off-session path: once its invoice is due (in the subscription's
-   page, **Actions → Advance test clock**, or end the trial now), the site sends the email with Stripe's hosted page,
+   3-D Secure card, `4000 0027 6000 3184`, for the off-session path: once its invoice is due (end the trial now:
+   `stripe subscriptions update <sub_…> --trial-end=now`; a test clock can't be used, because the site makes its
+   customers without one, and Stripe may hold the invoice as a draft for up to an hour), the site sends the email with Stripe's hosted page,
    from `invoice.payment_action_required`. Live: the club's own card through the same steps, then cancel it from the
    admin's Refund (within 14 days) and see the refund in Stripe and the cancellation on her billing page.
 7. **`CLIENT_IP_HEADER` is the header Cloudflare sets** (`cf-connecting-ip`, the default), so the limits on
