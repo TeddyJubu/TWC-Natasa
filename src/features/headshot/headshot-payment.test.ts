@@ -106,7 +106,7 @@ describe("the headshot payment", () => {
     const { url } = await headshotCheckout(as(ROSA), { ...ASK, cents: 1, unit_amount: 50 });
     const session = fake.objects.get(sessionOf(lastPayment().id))!;
     expect(session).toMatchObject({ mode: "payment", amount_total: 2000, customer_email: "rosa@x.test", url, success_url: "https://club.test/account#headshot-paid", cancel_url: "https://club.test/account#headshot" });
-    expect(session.metadata).toEqual({ ticket: lastPayment().id, purpose: "headshot" });
+    expect(session.metadata).toEqual({ twc: "club", ticket: lastPayment().id, purpose: "headshot" });
     expect(lastPayment()).toMatchObject({ purpose: "headshot", subject: ROSA, cents: 2000, status: "open" });
     expect(JSON.parse(lastPayment().context!)).toEqual(ASK);
     // Her open page is given back, with what she sends now.

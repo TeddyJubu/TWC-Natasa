@@ -9,8 +9,10 @@
  *   MEMBERSHIP_STRIPE_SETUP_KEY=<sandbox key> APP_URL=https://<the sandbox run's address> bun run scripts/stripe-setup.ts --secret-file ~/twc-webhook-secret
  *
  * MEMBERSHIP_STRIPE_SETUP_KEY is a restricted key with Write on Products, Prices, Coupons, Customer portal and Webhook
- * Endpoints (or the account's secret key), used once and then deleted. A live key needs `--live`. The statement
- * descriptor, which only the Dashboard sets, is checked against `--descriptor` (default TWC CLUB, at most 10 characters).
+ * Endpoints (or the account's secret key), used once and then deleted. A live key needs `--live`. The club's products
+ * carry the statement descriptor `--descriptor` (default TWC CLUB, at most 10 characters); the account's own is left as
+ * it is. The account may be shared with another business: only the club's objects are written, and the run lists what
+ * else it saw and left alone.
  */
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
@@ -127,7 +129,7 @@ if (left.length) {
   console.log("\nStill not as the guide says:");
   show(left);
 } else {
-  console.log(`\nThe account is set up: all ${after.length - reminders.length} checks match the guide.`);
+  console.log(`\nThe account is set up: all ${after.filter((s) => !s.info).length - reminders.length} checks match the guide.`);
 }
 if (reminders.length) {
   console.log("\nStill to do in the Dashboard:");

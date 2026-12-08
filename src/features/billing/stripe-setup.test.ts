@@ -37,9 +37,11 @@ describe("planStripeSetup and applyStripeSetup", () => {
     expect(summary(steps)).toEqual([
       "create product Member", "create product Business", "create product Nonprofit", "create product Founder Business",
       ...PLAN_KEYS.map((p) => `create price ${p}`),
-      "create coupon first_year_2027", "update customer portal", "create webhook endpoint", "ok statement descriptor",
+      "create coupon first_year_2027", "create customer portal", "create webhook endpoint", "ok everything else",
     ]);
-    expect(steps.find((s) => s.what === "customer portal")?.detail).toBe(`customer_update off; subscription_cancel off; return URL ${SITE}/account/billing`);
+    expect(steps.find((s) => s.what === "customer portal")?.detail).toBe("the club's own configuration: card and invoices only");
+    expect(steps.at(-1)?.detail).toBe("left alone: 0 products, 0 coupons, 1 portal configuration, 0 webhook endpoints");
+    const accountDefault = structuredClone(fake.objects.get("bpc_default"));
     expect(writes()).toEqual([]);
 
     const secrets: string[] = [];
@@ -54,6 +56,12 @@ describe("planStripeSetup and applyStripeSetup", () => {
     expect(fake.requests.filter((r) => !r.path.startsWith("/v1/billing_portal/")).every((r) => r.version === STRIPE_VERSION)).toBe(true);
     expect(fake.requests.filter((r) => r.path.startsWith("/v1/billing_portal/")).every((r) => r.version === PORTAL_CONFIG_VERSION)).toBe(true);
     expect(new Set(writes().map((w) => w.path)).size).toBeGreaterThan(1);
+    // The account's default portal is another business's to set, in a shared account: never written.
+    expect(fake.objects.get("bpc_default")).toEqual(accountDefault);
+    expect(writes().some((w) => w.path.includes("bpc_default"))).toBe(false);
+    const club = [...fake.objects.values()].find((o) => o.object === "billing_portal.configuration" && (o.metadata as Record<string, string>).twc === "club")!;
+    expect(club).toMatchObject({ is_default: false, default_return_url: `${SITE}/account/billing` });
+    expect([...fake.objects.values()].filter((o) => o.object === "product").map((p) => p.statement_descriptor)).toEqual(["TWC CLUB", "TWC CLUB", "TWC CLUB", "TWC CLUB"]);
 
     const sent = writes().length;
     const again = await plan();
@@ -86,7 +94,7 @@ describe("planStripeSetup and applyStripeSetup", () => {
     fake = await startFakeStripe({ site: SITE });
     Object.assign(fake.objects.get("price_nonprofit_yearly")!, { active: false, unit_amount: 20000 });
     const steps = await plan();
-    expect(summary(steps.filter((s) => s.action !== "ok"))).toEqual(["create product Nonprofit", "create price nonprofit_yearly"]);
+    expect(summary(steps.filter((s) => s.action !== "ok"))).toEqual(["create price nonprofit_yearly"]);
     await applyStripeSetup(steps, "run", () => {});
     expect(await contractFailures()).toEqual([]);
     expect(fake.objects.get("price_nonprofit_yearly")?.lookup_key).toBeNull();
@@ -104,12 +112,51 @@ describe("planStripeSetup and applyStripeSetup", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("asks for the Dashboard when the portal has no default configuration yet", async () => {
-    fake = await startFakeStripe({ site: SITE, account: "blank" });
-    fake.objects.delete("bpc_club");
-    const portal = (await plan()).find((s) => s.what === "customer portal");
-    expect(portal).toMatchObject({ action: "by hand" });
-    expect(portal?.run).toBeUndefined();
+  it("writes only the club's objects in an account another business shares, and leaves that business's alone (TWCN-18)", async () => {
+    fake = await startFakeStripe({ site: SITE, account: "blank", others: true });
+    const before = structuredClone(Object.fromEntries(["prod_other", "price_other", "other_coupon", "we_other", "bpc_default"].map((id) => [id, fake.objects.get(id)])));
+    const steps = await plan();
+    expect(steps.at(-1)).toMatchObject({ what: "everything else", info: true, detail: "left alone: 1 product, 1 coupon, 1 portal configuration, 1 webhook endpoint" });
+    await applyStripeSetup(steps, "run", () => {});
+    expect(await contractFailures()).toEqual([]);
+    expect(Object.fromEntries(Object.keys(before).map((id) => [id, fake.objects.get(id)]))).toEqual(before);
+    expect(writes().map((w) => w.path).filter((path) => /other|bpc_default/.test(path))).toEqual([]);
+  });
+
+  it("stops when another business's price holds one of the club's lookup keys, or two portals are marked as the club's", async () => {
+    fake = await startFakeStripe({ site: SITE, others: true });
+    Object.assign(fake.objects.get("price_member_monthly")!, { product: "prod_other", metadata: {} });
+    Object.assign(fake.objects.get("price_nonprofit_yearly")!, { product: "prod_other", active: false });
+    fake.objects.set("bpc_twin", { ...structuredClone(fake.objects.get("bpc_club")!), id: "bpc_twin" });
+    const steps = await plan();
+    expect(steps.filter((s) => s.action === "conflict").map((s) => `${s.what}: ${s.detail.split(":")[0]}`)).toEqual([
+      "price member_monthly: it is on another product (prod_other), not one of the club's",
+      "price nonprofit_yearly: an archived price on another product (prod_other) holds this lookup key",
+      "customer portal: 2 portal configurations are marked as the club's",
+    ]);
+    await expect(applyStripeSetup(steps, "run", () => {})).rejects.toThrow(/conflict/);
+    expect(writes()).toEqual([]);
+    expect(await contractFailures()).toEqual([
+      "price member_monthly: on another product (prod_other), not one of the club's; metadata.plan is missing, should be member_monthly",
+      "price nonprofit_yearly: no active price has this lookup key",
+      "customer portal: 2 configurations are marked as the club's (twc=club), so the site would use none",
+    ]);
+  });
+
+  it("tells a price made in the Dashboard from another business's, and takes neither over", async () => {
+    fake = await startFakeStripe({ site: SITE, others: true });
+    Object.assign(fake.objects.get("price_member_yearly")!, { product: "prod_by_hand" });
+    const steps = await plan();
+    const [conflict] = steps.filter((s) => s.action === "conflict");
+    expect(conflict).toMatchObject({ what: "price member_yearly" });
+    expect(conflict!.detail).toContain("it is on a product made in the Dashboard (prod_by_hand), not the club's twc_member. If it is the club's, clear its lookup key and archive it in the Dashboard");
+    await expect(applyStripeSetup(steps, "run", () => {})).rejects.toThrow(/conflict/);
+    expect(writes()).toEqual([]);
+    // Freed in the Dashboard, the script makes the price on the club's own product.
+    Object.assign(fake.objects.get("price_member_yearly")!, { lookup_key: null, active: false });
+    const again = await plan();
+    expect(again.filter((s) => s.action === "conflict")).toEqual([]);
+    expect(again.find((s) => s.what === "price member_yearly")).toMatchObject({ action: "create", detail: "$250 a year on Member" });
   });
 
   it("writes nothing when part of the account can't be read", async () => {
@@ -121,16 +168,15 @@ describe("planStripeSetup and applyStripeSetup", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("checks the statement descriptor it can't set, without holding the rest up", async () => {
+  it("puts the club's statement descriptor on its products, never on the account", async () => {
     fake = await startFakeStripe({ site: SITE });
-    Object.assign(fake.objects.get("acct_club")!, { settings: { payments: { statement_descriptor: "WOMENS COLLECTIVE" } } });
-    expect((await plan()).filter((s) => s.action !== "ok")).toEqual([expect.objectContaining({
-      action: "by hand", what: "statement descriptor", optional: true,
-      detail: 'it is "WOMENS COLLECTIVE": in Settings → Business → Public details: set the statement descriptor to "TWC CLUB"',
-    })]);
-    expect((await planStripeSetup(fake.key, SITE, fake.origin, "WOMENS COL")).find((s) => s.what === "statement descriptor")?.detail).toMatch(/to "WOMENS COL"$/);
-    fake.objects.delete("acct_club");
-    expect((await plan()).find((s) => s.what === "statement descriptor")).toMatchObject({ action: "by hand", optional: true, detail: expect.stringMatching(/^couldn't read the account \(auth\)/) });
+    Object.assign(fake.objects.get("twc_business")!, { statement_descriptor: "WOMENS COLLECTIVE" });
+    expect((await plan()).filter((s) => s.action !== "ok").map((s) => `${s.action} ${s.what}: ${s.detail}`)).toEqual(['update product Business: statement descriptor "TWC CLUB"']);
+    const other = await planStripeSetup(fake.key, SITE, fake.origin, "TWC NYC");
+    expect(other.filter((s) => s.action !== "ok").map((s) => s.what)).toEqual(["product Member", "product Business", "product Nonprofit", "product Founder Business"]);
+    await applyStripeSetup(other, "run", () => {});
+    expect(fake.objects.get("twc_nonprofit")).toMatchObject({ statement_descriptor: "TWC NYC" });
+    expect(writes().some((w) => w.path === "/v1/account")).toBe(false);
     expect(descriptorProblem("TWC CLUB")).toBeNull();
     expect(descriptorProblem("WOMENS COLLECTIVE")).toBe("must be 5 to 10 characters");
     expect(descriptorProblem("12345")).toBe("needs at least one letter");
@@ -162,7 +208,8 @@ describe("scripts/stripe-setup.ts", () => {
     expect(dry.out).toContain("Stripe setup for https://club.test (sandbox), dry run");
     expect(dry.out).toMatch(/^create {4}price member_yearly +\$250 a year on Member$/m);
     expect(dry.out).toContain("Dry run: nothing was changed. 14 changes to make.");
-    expect(dry.out).toContain("Smart Retries on");
+    expect(dry.out).toContain("filtered to the products Member, Business, Nonprofit and Founder Business");
+    expect(dry.out).toMatch(/^ok +everything else +left alone: 0 products, 0 coupons, 1 portal configuration, 0 webhook endpoints$/m);
     expect(dry.out).not.toContain(fake.key);
     expect(writes()).toEqual([]);
   });
@@ -172,7 +219,7 @@ describe("scripts/stripe-setup.ts", () => {
     const file = join(scratch, "keys", "webhook-secret");
     const first = await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--secret-file", file]);
     expect(first.code).toBe(0);
-    expect(first.out).toContain("The account is set up: all 11 checks match the guide.");
+    expect(first.out).toContain("The account is set up: all 14 checks match the guide.");
     expect(first.out).toMatch(/^done {2}webhook endpoint$/m);
     const secret = readFileSync(file, "utf8").trim();
     expect(secret).toMatch(/^whsec_[0-9a-f]{32}$/);
@@ -184,12 +231,13 @@ describe("scripts/stripe-setup.ts", () => {
     const sent = writes().length;
     const second = await run({ [SETUP]: fake.key, APP_URL: SITE });
     expect(second.code).toBe(0);
-    expect(second.out).toContain("The account is set up: all 11 checks match the guide.");
+    expect(second.out).toContain("The account is set up: all 14 checks match the guide.");
     expect(writes()).toHaveLength(sent);
     const other = await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--descriptor", "TWC NYC"]);
     expect(other.code).toBe(0);
-    expect(other.out).toContain("The account is set up: all 10 checks match the guide.");
-    expect(other.out).toMatch(/Still to do in the Dashboard:\nby hand {3}statement descriptor +it is "TWC CLUB": in Settings → Business → Public details: set the statement descriptor to "TWC NYC"/);
+    expect(other.out).toMatch(/^done {2}product Member$/m);
+    expect(other.out).toContain("The account is set up: all 14 checks match the guide.");
+    expect(fake.objects.get("twc_member")).toMatchObject({ statement_descriptor: "TWC NYC" });
   });
 
   it("refuses a live key without --live, a missing or unsafe secret file, and a bad address, sending nothing", async () => {

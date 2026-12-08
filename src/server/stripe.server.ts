@@ -21,6 +21,9 @@ export const PORTAL_CONFIG_VERSION = "2026-10-28.endive";
 export const STRIPE_TIMEOUT_MS = 10_000;
 
 /** PAYMENTS_ENABLED=true turns membership payments on; anything else leaves the site as it is without them. */
+/** The club's mark on what it makes in a Stripe account it may share with another business (TWCN-18). */
+export const CLUB_METADATA = { twc: "club" } as const;
+
 export const paymentsEnabled = (env: Env = process.env) => env.PAYMENTS_ENABLED === "true";
 
 export type StripeConfig = { key: string; webhookSecret: string; api: string };
@@ -256,8 +259,25 @@ export const retrieveEvent = (id: string, o?: Options) =>
   stripeRequest<unknown>("GET", `/v1/events/${encodeURIComponent(id)}`, {}, undefined, o);
 
 /** The customer portal (card and invoices; cancellation is off in its configuration), returning to `returnUrl`. */
-export const createPortalSession = (input: { customer: string; returnUrl: string }, key: string, o?: Options) =>
-  stripeRequest<StripePortalSession>("POST", "/v1/billing_portal/sessions", { customer: input.customer, return_url: input.returnUrl }, key, o);
+export const createPortalSession = (input: { customer: string; returnUrl: string; configuration: string }, key: string, o?: Options) =>
+  stripeRequest<StripePortalSession>("POST", "/v1/billing_portal/sessions", { customer: input.customer, return_url: input.returnUrl, configuration: input.configuration }, key, o);
+
+/**
+ * The club's own portal configuration (`CLUB_METADATA`, made by scripts/stripe-setup.ts), never the account's default,
+ * which another business sharing the account may set as it likes (TWCN-18). Its id is kept for the process once found;
+ * none found is null, and the portal stays shut.
+ */
+let clubPortal: string | null = null;
+export async function clubPortalConfiguration(o?: Options): Promise<StripeResult<string | null>> {
+  if (clubPortal) return { ok: true, data: clubPortal };
+  const listed = await stripeRequest<StripeList<{ id: string; active: boolean; metadata?: Record<string, string> | null }>>("GET", "/v1/billing_portal/configurations", { active: true, limit: 100 }, undefined, o);
+  if (!listed.ok) return listed;
+  const mine = listed.data.data.filter((c) => c.active && c.metadata?.twc === CLUB_METADATA.twc);
+  clubPortal = mine.length === 1 ? mine[0].id : null;
+  return { ok: true, data: clubPortal };
+}
+/** Forgets the configuration found (a test, or a session Stripe refused with it). */
+export const forgetClubPortal = () => { clubPortal = null; };
 
 /** The prices for lookup keys: the code names prices only by lookup key, never by id. */
 export const pricesByLookupKey = (keys: readonly string[], o?: Options) =>
