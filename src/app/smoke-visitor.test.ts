@@ -9,6 +9,13 @@ const XML = { "content-type": "application/xml; charset=utf-8" };
 const sitemap = (...paths: string[]) => `<?xml version="1.0"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths.map((p) => `  <url><loc>${NEW}${p}</loc></url>`).join("\n")}\n</urlset>\n`;
 
 describe("smoke-cutover visitorChecks", () => {
+  it("reads the sitemap against the robots.txt it fetched just before", () => {
+    const checks = visitorChecks();
+    const by = (path: string) => checks.find((c) => c.path === path)!;
+    expect(by("/robots.txt").problems(answer(`${siteText("robots.txt", NEW)}\nDisallow: /faq\n`, TEXT))).toEqual([]);
+    expect(by("/sitemap.xml").problems(answer(sitemap("/", "/about", "/faq"), XML))).toEqual([`<loc>${NEW}/faq</loc> is listed, but robots.txt's "Disallow: /faq" keeps crawlers from it`]);
+  });
+
   it("covers /guest, /account/billing, /my-articles, robots.txt and the sitemap", () => {
     expect(visitorChecks().map((c) => c.path)).toEqual(["/guest", "/account/billing", "/my-articles", "/robots.txt", "/sitemap.xml"]);
   });
@@ -63,6 +70,11 @@ describe("smoke-cutover visitorChecks", () => {
       `no <loc>${NEW}/</loc>`, "<loc>https://old.thewomenscollective.club/</loc> is not on https://new.thewomenscollective.club",
     ]);
     expect(sitemapProblems(answer(sitemap("/", "/about", "/feeds"), XML))).toEqual([]);
+    const robots = siteText("robots.txt", NEW);
+    const listed = sitemap("/", "/about", "/faq", "/events/spring-walk");
+    expect(sitemapProblems(answer(listed, XML), NEW, robots)).toEqual([]);
+    expect(sitemapProblems(answer(listed, XML), NEW, `${robots}\nDisallow: /faq\n`)).toEqual([`<loc>${NEW}/faq</loc> is listed, but robots.txt's "Disallow: /faq" keeps crawlers from it`]);
+    expect(sitemapProblems(answer(listed, XML), NEW, `${robots}\nUser-agent: Bingbot-News\nDisallow: /events/\n`)).toEqual([`<loc>${NEW}/events/spring-walk</loc> is listed, but robots.txt's "Disallow: /events/" (User-agent: bingbot-news) keeps crawlers from it`]);
     expect(sitemapProblems(answer(sitemap("/", "/about", "/my-articles?from=email"), XML))).toEqual([`<loc>${NEW}/my-articles?from=email</loc> is a noindex page`]);
     expect(sitemapProblems(answer(sitemap("/", "/about").replace("</urlset>\n", ""), XML))).toEqual(["not a well-formed sitemap: want <urlset> of <url><loc>…</loc></url>, closed"]);
     expect(sitemapProblems(answer(sitemap("/", "/about").replace("</url>\n</urlset>", "\n</urlset>"), XML))).toHaveLength(1);

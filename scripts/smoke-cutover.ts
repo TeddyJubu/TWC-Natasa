@@ -293,7 +293,18 @@ const SITEMAP_SHAPE = /^(?:<\?xml[^>]*\?>\s*)?<urlset\b[^>]*>(?:\s*<url>\s*<loc>
 
 /** The sitemap as a crawler reads it: XML of that shape, the home page and /about, every address on new.*, no noindex
  * page (read from the address's path, so a query doesn't hide one). */
-export function sitemapProblems(a: Answer, origin = NEW): string[] {
+/** The Disallow that keeps some crawler from `path` under this robots.txt, by the same precedence, with whom it binds. */
+export function crawlBlock(robots: string, path: string): string | undefined {
+  const lines = robots.split(/\r?\n/).map((line) => line.replace(/#.*/, "").trim());
+  for (const group of robotsGroups(lines)) {
+    const rule = decidingRule(group.rules, path);
+    if (rule && !rule.allow) return `"Disallow: ${rule.path}"${group.agents.includes("*") ? "" : ` (User-agent: ${group.agents.join(", ")})`}`;
+  }
+  return undefined;
+}
+
+/** With `robots` (the site's robots.txt), every page the sitemap lists must also be one crawlers may fetch. */
+export function sitemapProblems(a: Answer, origin = NEW, robots?: string): string[] {
   const problems = [...statusIs(a, 200), ...typeIs(a, "application/xml")];
   if (!/<urlset\b/.test(a.body)) return [...problems, "no <urlset>"];
   if (!SITEMAP_SHAPE.test(a.body)) problems.push("not a well-formed sitemap: want <urlset> of <url><loc>…</loc></url>, closed");
@@ -309,20 +320,28 @@ export function sitemapProblems(a: Answer, origin = NEW): string[] {
     }
     if (url.origin !== origin) problems.push(`<loc>${loc}</loc> is not on ${origin}`);
     else if (covers(url.pathname)) problems.push(`<loc>${loc}</loc> is a noindex page`);
+    else {
+      const block = robots === undefined ? undefined : crawlBlock(robots, url.pathname + url.search);
+      if (block) problems.push(`<loc>${loc}</loc> is listed, but robots.txt's ${block} keeps crawlers from it`);
+    }
   }
   return problems;
 }
 
 /** What a visitor (no session; with SMOKE_PIN while the PIN is on) must get on the site at `origin` for these. */
-export const visitorChecks = (origin = NEW): { path: string; want: string; problems: (a: Answer) => string[] }[] => [
+/** robots.txt comes before the sitemap, which is then read against it. */
+export const visitorChecks = (origin = NEW): { path: string; want: string; problems: (a: Answer) => string[] }[] => {
+  let robots: string | undefined;
+  return [
   // Rendered on the server (SYE-70's invitation, open through the PIN), so its own meta says noindex.
   { path: "/guest", want: "200 with its robots noindex meta", problems: (a) => [...statusIs(a, 200), ...noindexMeta(a)] },
   // Signed-in pages render in the browser only, so the header is all a crawler ever sees.
   { path: "/account/billing", want: "200 with X-Robots-Tag: noindex", problems: (a) => [...statusIs(a, 200), ...noindexHeader(a)] },
   { path: "/my-articles", want: "200 with X-Robots-Tag: noindex", problems: (a) => [...statusIs(a, 200), ...noindexHeader(a)] },
-  { path: "/robots.txt", want: "the sitemap line, /api/ closed, no noindex page hidden", problems: (a) => robotsProblems(a, origin) },
-  { path: "/sitemap.xml", want: "XML of new.* addresses with no noindex page", problems: (a) => sitemapProblems(a, origin) },
-];
+  { path: "/robots.txt", want: "the sitemap line, /api/ closed, no noindex page hidden", problems: (a) => ((robots = a.body), robotsProblems(a, origin)) },
+  { path: "/sitemap.xml", want: "XML of new.* addresses crawlers may fetch, no noindex page", problems: (a) => sitemapProblems(a, origin, robots) },
+  ];
+};
 
 async function main(): Promise<number> {
   const md = readFileSync(join(import.meta.dirname, "../migration/redirects.md"), "utf8");
