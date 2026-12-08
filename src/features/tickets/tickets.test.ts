@@ -642,6 +642,7 @@ describe("refunds after the seat (slice T3)", () => {
     // Marked as the club's, so a shared account's other business never sets off the club's alert.
     expect(fake.objects.get(refund)!.metadata).toEqual({ twc: "club" });
     fake.events.splice(0);
+    fake.objects.get(refund)!.status = "failed";
     fake.events.push({ id: "evt_refund_failed", type: "refund.failed", created: Math.floor(clock / 1000), data: { object: { id: refund, object: "refund", status: "failed", amount: 3000, payment_intent: intentOf() } } });
     await deliver();
     expect(one("select status, refunded_cents, last_error from event_tickets")).toEqual({ status: "refund_failed", refunded_cents: 0, last_error: "refund-failed-later" });
@@ -649,6 +650,62 @@ describe("refunds after the seat (slice T3)", () => {
     expect(outbox().at(-1)!.body).toContain(`(refund-failed-later)`);
     expect(audit().at(-1)).toBe("ticket.refund_failed");
     expect(ticketStatus(db, ticket)).not.toBe("refunded");
+  });
+
+  /** Stripe telling of a refund that failed after it was called done. */
+  function refundFailed(refund: string, amount: number) {
+    fake.objects.get(refund)!.status = "failed";
+    fake.events.push({ id: `evt_failed_${refund}`, type: "refund.failed", created: Math.floor(clock / 1000), data: { object: { id: refund, object: "refund", status: "failed", amount, payment_intent: intentOf() } } });
+  }
+
+  it("keeps a ticket refunded when its first refund fails after a replacement went through", async () => {
+    admin();
+    const ticket = await seated();
+    adminRefundTicket(as("adm"), { ticket, why: "host" }, clock);
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    const first = one<{ refund_id: string }>("select refund_id from event_tickets").refund_id;
+    fake.objects.set("re_replacement", { id: "re_replacement", object: "refund", status: "succeeded", amount: 3000, payment_intent: intentOf() });
+    fake.events.splice(0);
+    refundFailed(first, 3000);
+    await deliver();
+    expect(one("select status, refunded_cents, last_error from event_tickets")).toEqual({ status: "refunded", refunded_cents: 3000, last_error: null });
+    expect(outbox().some((m) => m.subject === "A ticket refund didn't go through")).toBe(false);
+  });
+
+  it("puts back the whole of a ticket refunded in two parts when both fail afterwards", async () => {
+    admin();
+    await seated();
+    const parts = [await dashboardRefund(1000), await dashboardRefund(2000)];
+    await deliver();
+    await run();
+    expect(one("select status, refunded_cents from event_tickets")).toEqual({ status: "refunded", refunded_cents: 3000 });
+    fake.events.splice(0);
+    refundFailed(parts[0].id, 1000);
+    refundFailed(parts[1].id, 2000);
+    await deliver();
+    // Stripe's own refunds say none of the $30 went back, so an admin's refund asks for all of it.
+    expect(one("select status, refunded_cents, last_error from event_tickets")).toEqual({ status: "refund_failed", refunded_cents: 0, last_error: "refund-failed-later" });
+  });
+
+  it("only reads a pending dashboard refund again, never asks Stripe for another beside it", async () => {
+    admin();
+    const ticket = await seated();
+    adminRefundTicket(as("adm"), { ticket, why: "host" }, clock);
+    fake.refundsPending(true);
+    const made = await dashboardRefund(3000);
+    fake.refundsPending(false);
+    await run();
+    expect(one("select status, last_error from event_tickets")).toEqual({ status: "refunding", last_error: "refund-pending" });
+    const asked = () => fake.requests.filter((r) => r.method === "POST" && r.path === "/v1/refunds").length;
+    const before = asked();
+    // The dashboard refund fails and Stripe gives the money back to the charge: the worker reads, and asks nothing.
+    fake.objects.get(made.id)!.status = "failed";
+    fake.objects.get(intentOf())!.amount_refunded = 0;
+    clock += REFUND_CHECK_MS;
+    await run();
+    expect(asked()).toBe(before);
+    expect(tickets()[0]).toMatchObject({ status: "refund_failed" });
   });
 
   it("tries Cal again to free a refunded ticket's seat, and tells the admins after the last try", async () => {

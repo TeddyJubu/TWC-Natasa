@@ -11,7 +11,7 @@ import { tx, type DB } from "@/server/db";
 import { HttpError, checkSize, refusal } from "@/server/request";
 import { paymentsEnabled, stripeConfig, verifySignature } from "@/server/stripe.server";
 import { enqueueJob } from "./jobs.server";
-import { applyOneOff, isOneOff } from "@/features/one-off/purposes.server";
+import { applyOneOff, isOneOff, refundFacts } from "@/features/one-off/purposes.server";
 import { POLICY } from "./plans";
 import { recordSetup } from "./setup.server";
 import { clubCharge, disputeAlert, refundFailedAlert } from "./alerts.server";
@@ -112,8 +112,9 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
     if (!event) throw new HttpError("That isn't a Stripe event.", 400, "INVALID");
     const subscription = subscriptionOf(event);
     // A dispute alerts only for the club's charge, which may take a read of Stripe: done before the transaction.
-    const clubsDispute = event.type === "charge.dispute.created" && !db.prepare("select 1 from billing_events where stripe_event_id = ?").get(event.id)
-      && await clubCharge(db, event.data.object, env);
+    const fresh = !db.prepare("select 1 from billing_events where stripe_event_id = ?").get(event.id);
+    const clubsDispute = fresh && event.type === "charge.dispute.created" && await clubCharge(db, event.data.object, env);
+    const facts = fresh ? await refundFacts(db, event, env) : {};
     const objectId = typeof event.data.object.id === "string" ? event.data.object.id.slice(0, 255) : null;
     tx(db, () => {
       const stored = db.prepare("insert into billing_events (stripe_event_id, type, object_id, received_at) values (?, ?, ?, ?) on conflict do nothing")
@@ -121,7 +122,7 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
       if (!stored) return;
       // A one-off payment's Checkout (a ticket, SYE-79, or a headshot, SYE-86): paid or expired, or its charge refunded.
       if (isOneOff(event)) {
-        if (applyOneOff(db, event, now)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
+        if (applyOneOff(db, event, now, facts)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
         // A refund that failed later on a payment with no one-off row (a membership's): the admins are told.
         else if (event.type === "refund.failed" && refundFailedAlert(db, event.data.object)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
         return;
