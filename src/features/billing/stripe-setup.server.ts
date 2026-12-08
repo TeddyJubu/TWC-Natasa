@@ -92,8 +92,13 @@ export async function planStripeSetup(key: string, site: string, api?: string, d
     const good = `${money(want.cents)} a ${want.period}`;
     if (!found.ok) { prices.push(step("error", label, `couldn't read prices (${found.code})`)); continue; }
     const held = found.data.data.filter((p) => p.lookup_key === plan);
+    // A price on a product the script didn't make: one made by hand (its `plan` metadata says so, but metadata proves
+    // nothing, so it is never taken over) or another business's. Either way the owner frees the key in the Dashboard.
+    const foreignNote = (p: Price) => p.metadata?.plan === plan
+      ? `it is on a product made in the Dashboard (${p.product}), not the club's ${productFor(plan).id}. If it is the club's, clear its lookup key and archive it in the Dashboard (Edit price), then run this again: the script makes the price on the club's product. If it isn't, another business holds this lookup key`
+      : `it is on another product (${p.product}), not one of the club's: in a shared account, another business holds this lookup key`;
     const differs = (p: Price) => [
-      ...(!CLUB_PRODUCTS.has(p.product) ? [`it is on another product (${p.product}), not one of the club's: in a shared account, another business holds this lookup key`] : []),
+      ...(!CLUB_PRODUCTS.has(p.product) ? [foreignNote(p)] : []),
       ...(p.unit_amount !== want.cents ? [`amount ${p.unit_amount === null ? "none" : money(p.unit_amount)}, should be ${money(want.cents)}`] : []),
       ...(p.currency !== "usd" ? [`currency ${p.currency}, should be usd`] : []),
       ...(p.recurring?.interval !== want.period || (p.recurring.interval_count ?? 1) !== 1 ? [`not every ${want.period}`] : []),
@@ -104,7 +109,9 @@ export async function planStripeSetup(key: string, site: string, api?: string, d
     const active = held.find((p) => p.active);
     if (active) {
       const problems = differs(active);
-      if (problems.length) {
+      if (!CLUB_PRODUCTS.has(active.product)) {
+        prices.push(step("conflict", label, problems.join("; ")));
+      } else if (problems.length) {
         prices.push(step("conflict", label, `${problems.join("; ")}. A price can't be changed: in the Dashboard, add a price at ${good} to the product, move this lookup key to it and archive the old one, then run this again`));
       } else if (active.metadata?.plan !== plan) {
         prices.push(step("update", label, `metadata plan = ${plan}`, post(`/v1/prices/${encodeURIComponent(active.id)}`, { metadata: { plan } })));
@@ -116,7 +123,7 @@ export async function planStripeSetup(key: string, site: string, api?: string, d
     // Moving a lookup key off another business's archived price would change its object: never done.
     const foreign = held.find((p) => !CLUB_PRODUCTS.has(p.product));
     if (foreign) {
-      prices.push(step("conflict", label, `an archived price on another product (${foreign.product}) holds this lookup key: in a shared account it may be another business's, so it is left alone. Move the key off it in the Dashboard if it is the club's, then run this again`));
+      prices.push(step("conflict", label, `an archived price on another product (${foreign.product}) holds this lookup key: in a shared account it may be another business's, so it is left alone. If it is the club's (one made in the Dashboard), clear its lookup key there, then run this again`));
       continue;
     }
     const archived = held.find((p) => !differs(p).length);

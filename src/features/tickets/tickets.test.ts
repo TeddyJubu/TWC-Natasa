@@ -255,6 +255,12 @@ describe("paying", () => {
     await deliver();
     expect(audit()).toEqual([]);
     expect(outbox()).toEqual([]);
+    // Marked as the club's with no ticket here (a restore from before it was opened): the admins are told.
+    const orphan = { ...foreign, id: "cs_orphan", payment_intent: "pi_orphan", metadata: { twc: "club", ticket: "y".repeat(16) } };
+    fake.events.push({ id: "evt_orphan_paid", type: "checkout.session.completed", created: Math.floor(clock / 1000), data: { object: orphan } });
+    await deliver();
+    expect(audit()).toEqual(["ticket.unmatched"]);
+    expect(outbox()).toEqual([expect.objectContaining({ recipient: "ada@x.test", subject: "A ticket payment didn't match its ticket" })]);
   });
 
   it("takes a late payment as her ticket when the page she opened after it has run out, before Stripe says so", async () => {

@@ -125,7 +125,7 @@ describe("planStripeSetup and applyStripeSetup", () => {
 
   it("stops when another business's price holds one of the club's lookup keys, or two portals are marked as the club's", async () => {
     fake = await startFakeStripe({ site: SITE, others: true });
-    Object.assign(fake.objects.get("price_member_monthly")!, { product: "prod_other" });
+    Object.assign(fake.objects.get("price_member_monthly")!, { product: "prod_other", metadata: {} });
     Object.assign(fake.objects.get("price_nonprofit_yearly")!, { product: "prod_other", active: false });
     fake.objects.set("bpc_twin", { ...structuredClone(fake.objects.get("bpc_club")!), id: "bpc_twin" });
     const steps = await plan();
@@ -137,10 +137,26 @@ describe("planStripeSetup and applyStripeSetup", () => {
     await expect(applyStripeSetup(steps, "run", () => {})).rejects.toThrow(/conflict/);
     expect(writes()).toEqual([]);
     expect(await contractFailures()).toEqual([
-      "price member_monthly: on another product (prod_other), not one of the club's",
+      "price member_monthly: on another product (prod_other), not one of the club's; metadata.plan is missing, should be member_monthly",
       "price nonprofit_yearly: no active price has this lookup key",
       "customer portal: 2 configurations are marked as the club's (twc=club), so the site would use none",
     ]);
+  });
+
+  it("tells a price made in the Dashboard from another business's, and takes neither over", async () => {
+    fake = await startFakeStripe({ site: SITE, others: true });
+    Object.assign(fake.objects.get("price_member_yearly")!, { product: "prod_by_hand" });
+    const steps = await plan();
+    const [conflict] = steps.filter((s) => s.action === "conflict");
+    expect(conflict).toMatchObject({ what: "price member_yearly" });
+    expect(conflict!.detail).toContain("it is on a product made in the Dashboard (prod_by_hand), not the club's twc_member. If it is the club's, clear its lookup key and archive it in the Dashboard");
+    await expect(applyStripeSetup(steps, "run", () => {})).rejects.toThrow(/conflict/);
+    expect(writes()).toEqual([]);
+    // Freed in the Dashboard, the script makes the price on the club's own product.
+    Object.assign(fake.objects.get("price_member_yearly")!, { lookup_key: null, active: false });
+    const again = await plan();
+    expect(again.filter((s) => s.action === "conflict")).toEqual([]);
+    expect(again.find((s) => s.what === "price member_yearly")).toMatchObject({ action: "create", detail: "$250 a year on Member" });
   });
 
   it("writes nothing when part of the account can't be read", async () => {

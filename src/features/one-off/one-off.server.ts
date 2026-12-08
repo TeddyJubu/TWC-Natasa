@@ -131,8 +131,10 @@ export function applyOneOffEvent(db: DB, purposes: Purposes, event: StripeEvent,
   if (event.type === "charge.refunded") return refundedInStripe(db, purposes, object, now);
   const id = rowIdOf(object);
   const session = typeof object.id === "string" ? object.id : null;
-  // A Checkout naming no row here is another business's, in an account shared with it (TWCN-18): not ours to alert on.
-  if (!id || !session || !rowById(db, id)) return false;
+  // A Checkout naming no row here and without the club's mark is another business's, in an account shared with it
+  // (TWCN-18): not ours to alert on. A marked one with no row (a restore from before it was opened) is the admins'.
+  if (!id || !session) return false;
+  if (!rowById(db, id) && metaOf(object).twc !== CLUB_METADATA.twc) return false;
   if (event.type === "checkout.session.expired") {
     return db.prepare("update event_tickets set status = 'expired' where id = ? and checkout_session_id = ? and status = 'open'").run(id, session).changes > 0;
   }

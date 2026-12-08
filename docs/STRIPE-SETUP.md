@@ -51,7 +51,10 @@ counts what else it saw and left alone. Do this in the sandbox first, then again
    (**Developers → API keys**, its menu → **Delete**): nothing else uses it.
 6. Do step 6, step 7 and step 8 below, then the contract check ("Check the account").
 
-Steps 2 to 5 below are what the script makes, for reading or for doing by hand.
+Steps 2 to 5 below are what the script makes, for reading. Step 2's products have to be the script's: it gives them
+fixed ids (`twc_member` and so on), which the site and the contract check look for and the Dashboard can't set. A
+price made by hand on another product holds its lookup key, and the script stops on it (`conflict`) rather than take it
+over: if it is the club's, clear its lookup key and archive it in the Dashboard, then run the script again.
 
 ## 1. The account
 
