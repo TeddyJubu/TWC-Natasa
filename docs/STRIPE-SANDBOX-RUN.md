@@ -42,13 +42,16 @@ MEMBERSHIP_STRIPE_SETUP_KEY=<sk_test_…> APP_URL=<SANDBOX_URL> bun run scripts/
 MEMBERSHIP_STRIPE_SETUP_KEY=<sk_test_…> APP_URL=<SANDBOX_URL> bun run scripts/stripe-setup.ts --secret-file ~/.twc-sandbox/webhook-secret
 ```
 
-The first prints the plan and changes nothing. The second makes the products, prices, coupon, portal and webhook
-endpoint (at `2025-02-24.acacia`), writes the endpoint's signing secret to that file, and lists what is left by hand:
-the portal's **Save** in the Dashboard, the statement descriptor `TWC CLUB` (Settings → Business → Public details) and
-the emails of [step 6](STRIPE-SETUP.md#6-billing-settings-and-stripes-own-emails). Do those by hand now.
+The first prints the plan and changes nothing. The second makes the products (with the statement descriptor `TWC CLUB`),
+prices, coupon, the club's own portal configuration and the webhook endpoint (at `2025-02-24.acacia`), writes the
+endpoint's signing secret to that file, and lists what is left by hand: the automation and the emails of
+[step 6](STRIPE-SETUP.md#6-billing-settings-and-stripes-own-emails). Make the automation now; the account-wide settings
+are the owner's to decide, so read them and note what they are.
 
-Pass: the run ends with no conflict or error, a second run plans nothing, and the portal accepts the writes made at its
-own version (`PORTAL_CONFIG_VERSION`).
+Pass: the run ends with no conflict or error, a second run plans nothing, its last line counts what else the account
+holds as left alone (in a sandbox of a shared account: what the sandbox copied from it), the portal accepts a
+configuration made at its own version (`PORTAL_CONFIG_VERSION`) with no `business_profile`, and the account's default
+portal configuration is unchanged.
 
 ## 3. The site
 
@@ -88,10 +91,12 @@ the report, with no key, no signing secret and no tunnel address.
 
 1. **The contract.**
    `MEMBERSHIP_STRIPE_CONTRACT_KEY=<step 8 key> APP_URL=<SANDBOX_URL> bun run scripts/stripe-contract.ts`
-   prints PASS on every line. The descriptor line is PASS, which shows the read-only key can read `/v1/account`, or
-   CHECK when it can't. (Dry-run checks 2's endpoint half and 5.)
+   prints PASS on every line, the portal line about the club's own configuration and the descriptor line about the
+   club's products. (Dry-run checks 2's endpoint half and 5.)
 2. **The webhook arrives and is read.** `stripe trigger invoice.paid` makes real sandbox objects. The endpoint's
-   deliveries in the Dashboard show 2xx, and `select type from billing_events` has the event. (Dry-run check 1, through
+   deliveries in the Dashboard show 2xx, and `select type from billing_events` has the event. Its objects are no
+   member's, as another business's would be: `select applied_at from billing_events` is empty for it and no
+   `sync_subscription` job is queued. (Dry-run check 1, through
    Cloudflare's edge; the live Caddy path is the live run's.)
 3. **A member's start.** Sign in as a demo member, apply for Member yearly from her account, and save card `4242 4242
    4242 4242` on Stripe's page. The page asks for a billing address. Approve her in `/admin` as the admin.
@@ -105,6 +110,8 @@ the report, with no key, no signing secret and no tunnel address.
    before charging it.
    - Pass: the invoice is paid at the first-year price (the coupon applied once), her tier is Member, and
      `latest_paid_cents` is that amount.
+   - Pass: the charge's `calculated_statement_descriptor` (the charge's page, or `stripe charges retrieve <ch_…>`) is
+     the club's descriptor from her product, not the account's, and shows what a trial's end does to it.
 5. **A declined renewal and a 3-D Secure one.** Repeat checks 3 and 4 with two more demo members, one on card
    `4000 0000 0000 0341` (it saves, then every charge is declined) and one on `4000 0027 6000 3184` (each charge asks for
    authentication).
@@ -124,7 +131,8 @@ the report, with no key, no signing secret and no tunnel address.
      tier is guest again.
 9. **Tickets and headshots.** Run the stand-in Cal (`e2e/fake-cal.ts`) and make its event ticketed and sold online in
    `/admin`. Buy one ticket as a visitor with `4242…`.
-   - Pass: it is seated, Stripe sends the receipt, and an admin's **Refund ticket** refunds it and frees the seat.
+   - Pass: it is seated, Stripe sends the receipt, an admin's **Refund ticket** refunds it and frees the seat, and its
+     charge's `calculated_statement_descriptor` ends in `TWC CLUB`.
    - Refund a second ticket paid with `4000 0000 0000 5126`. The refund succeeds, then fails. Pass: the ticket goes back
      to `refund_failed` and the admins' alert is in the outbox.
    - Buy a third with `4000 0000 0000 0259`, which is disputed. Pass: the outbox has "A payment was disputed".
