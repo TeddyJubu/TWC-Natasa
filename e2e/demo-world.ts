@@ -10,6 +10,8 @@ import { sendOrigin } from "../scripts/live-check.ts";
 import { startFakeCal, type FakeCal } from "./fake-cal";
 
 export const PASSWORD = "a long member-flows password";
+/** The stand-in Cal's event that takes a member's guest (a Coffee Connection), for Bring a guest. */
+export const COFFEE_EVENT = "coffee-connection";
 /** A 1×1 PNG: the feed photos and portraits the seed would otherwise download. */
 const PIXEL = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
 
@@ -26,7 +28,7 @@ export type World = {
 };
 
 export async function startWorld(): Promise<World> {
-  const cal = await startFakeCal();
+  const cal = await startFakeCal(Date.now(), [{ uid: COFFEE_EVENT, title: "Coffee Connection", hours: 2 }]);
   const server = await startBuiltServer({ cal: cal.origin });
   process.env.DATA_DIR = server.dataDir;
   const [{ openDb }, demo] = await Promise.all([import("../src/server/db.ts"), import("../src/server/demo-seed.ts")]);

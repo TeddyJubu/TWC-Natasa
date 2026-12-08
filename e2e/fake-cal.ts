@@ -13,7 +13,8 @@ type Event = Record<string, unknown> & { uid: string; slug: string; title: strin
 const DAY = 86_400_000;
 const slugOf = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "event";
 
-export async function startFakeCal(now = Date.now()): Promise<FakeCal> {
+/** `more`: events beside the two, on the same evening (the member flows add a Coffee Connection, which takes a guest). */
+export async function startFakeCal(now = Date.now(), more: { uid: string; title: string; hours: number }[] = []): Promise<FakeCal> {
   const start = new Date(now + 3 * DAY);
   start.setUTCHours(23, 0, 0, 0);
   const host = { name: "Host", username: "twc" };
@@ -26,7 +27,7 @@ export async function startFakeCal(now = Date.now()): Promise<FakeCal> {
       host, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [], rsvps: [],
     };
   };
-  const events = new Map<string, Event>([event("supper-club", "Supper club with a title long enough to be cut short on its chip", 0), event("reading-room", "Reading room", 1)].map((e) => [e.uid, e]));
+  const events = new Map<string, Event>([event("supper-club", "Supper club with a title long enough to be cut short on its chip", 0), event("reading-room", "Reading room", 1), ...more.map((e) => event(e.uid, e.title, e.hours))].map((e) => [e.uid, e]));
   const shown = ({ rsvps, ...e }: Event) => {
     const going = rsvps.filter((r) => r.status === "GOING").length;
     const capacity = typeof e.capacity === "number" ? e.capacity : null;
