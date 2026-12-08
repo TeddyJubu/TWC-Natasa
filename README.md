@@ -782,7 +782,7 @@ It skips itself for any `thewomenscollective.club` site or attendee. Remove the 
 `bun run test:e2e` also runs `e2e/early-click.spec.ts`, which needs nothing set: after `bun run build` it starts the build
 itself and clicks header links with real mouse input 0, 100 and 300 ms after each page's `load` event, counted from when it has
 read the page's heading and found the link (a few milliseconds), so it covers TWCN-8's dead early click from ~0.3 s down.
-With `E2E_BASE_URL` (and `E2E_PIN_COOKIE` behind the PIN) it clicks on that deployment instead, sending nothing.
+Locally it puts the build behind a PIN of its own and takes the cookie the PIN form gives. With `BASE_URL` (and the `twc_pin` cookie as `PIN_COOKIE_VALUE` behind the PIN, the live check's settings; `E2E_BASE_URL` and `E2E_PIN_COOKIE` still work) it clicks on that deployment instead, sending nothing (docs/LAUNCH.md, "The early header click").
 
 ### Cal contract
 

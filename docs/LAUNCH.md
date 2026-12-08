@@ -234,6 +234,9 @@ What it checks, with a screenshot of each step:
 - `/constellations`: the same zip search.
 - `/events`: the upcoming list, and the detail page of one event of each access kind listed (members, guests,
   ticketed) with its "Who it's for" facts.
+- `/calendar.ics`, read by a real iCalendar parser (ical.js) as a subscribed calendar app reads it: every event once by
+  its UID, starting before it ends, linked to the site's own event page, a cancelled one marked both ways, and no
+  call's link anywhere.
 - With a test member: signing in; `/account`'s welcome (or, once her card is in the directory, that it isn't shown);
   three Lexicon answers saved, read back after a reload and put back; a market listing added, read back and removed;
   the week's question card; "View directory card" turning her card over and back; `/directory` turning another
@@ -265,3 +268,25 @@ included) and `results.json`: each step's result and time, the failed step and w
 output nor the file holds the PIN cookie or the password. **Undo:** what it changes it puts back, after a failure too;
 if a line says `UNDO FAILED`, put that thing back by hand on her `/account` (or just remove her, step 4). Nothing
 else is written: it answers no question, RSVPs to nothing and sends no form.
+
+### The early header click
+
+`e2e/early-click.spec.ts` clicks the header's Events and Membership links with real mouse input 0, 100 and 300 ms after
+each page loads, the click TWCN-8 found dead on the live site. It only reads pages. Run it from the same checkout with
+the same settings as the live check (type the PIN cookie value at the silent prompt; leave it empty once the PIN is off):
+
+```sh
+bash -c 'read -rsp "PIN cookie value (empty if none): " PIN_COOKIE_VALUE; echo; export PIN_COOKIE_VALUE
+  exec env BASE_URL=https://new.thewomenscollective.club bunx playwright test e2e/early-click.spec.ts'
+```
+
+Six lines `ok`, exit code 0. A test that fails on its first line ("still the PIN page?") had no valid PIN cookie.
+
+### Checked on the build, not here
+
+What these cover runs in CI on every build, against the built server and stand-ins, and needs nothing on the live site:
+a newsfeed photo over 8 MB shrunk in the browser and posted (`e2e/feed-photo.spec.ts`), the feed's body limits
+(`test-built/body-limit.test.ts`), the calendar feed when an event moves or is cancelled (`test-built/calendar-feed.test.ts`:
+the same UID at the new time a minute later, nothing doubled) and the newsletter's way out at Beehiiv
+(`test-built/beehiiv.test.ts`: one opt-in, never a reactivation, deletion with the account). On the live site, once
+after launch, post one photo from a phone camera to the feed and delete it.
