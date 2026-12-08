@@ -5,7 +5,8 @@
 // charge, a card that fails), invoices, refunds and portal sessions. Writes honour `Idempotency-Key` as Stripe does:
 // the same key and body answer the first answer again, the same key with another body is an idempotency_error. Every
 // change is an event, signed like Stripe's and posted to `webhookUrl` when one is set. `failNext` makes the next call
-// fail, for the retry paths. Nothing is kept on disk.
+// fail, for the retry paths. It also answers scripts/stripe-setup.ts's calls (products, prices, the coupon, the portal's
+// configuration and the webhook endpoint), and `account: "blank"` starts it as a new sandbox. Nothing is kept on disk.
 import { createHmac, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -19,12 +20,19 @@ export type FakeStripeOptions = {
   key?: string; webhookSecret?: string; webhookUrl?: string; now?: () => number;
   /** The site the account is set up for (its webhook endpoint and portal return), for the contract check. */
   site?: string;
+  /**
+   * `set-up` (the default): the account as docs/STRIPE-SETUP.md leaves it. `blank`: a new sandbox, with no price, coupon
+   * or webhook endpoint and the customer portal's default configuration as Stripe first saves it, for scripts/stripe-setup.ts.
+   */
+  account?: "set-up" | "blank";
 };
 export type FakeStripe = {
   origin: string; key: string; webhookSecret: string;
   /** Stripe's objects by id, to read in a test. */
   objects: Map<string, Obj>;
   events: FakeEvent[];
+  /** Every API call answered, in order, with the API version it asked for. */
+  requests: { method: string; path: string; version: string | undefined }[];
   /** The next call answers `status` with Stripe's error shape (`type` defaults to api_error), and sends nothing. */
   failNext: (status: number, type?: string) => void;
   /**
@@ -87,27 +95,48 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
   const now = options.now ?? Date.now;
   const objects = new Map<string, Obj>();
   const events: FakeEvent[] = [];
+  const requests: FakeStripe["requests"] = [];
   const posted: Promise<number>[] = [];
   const seen = new Map<string, { fingerprint: string; answer: Answer }>();
   const failures: Answer[] = [];
   let pendingRefunds = false;
+  // The API version the call being answered asked for: the portal's `subscription_pause` exists only from 2026-10-28.
+  let asked = "";
+  const pausing = () => asked >= "2026-10-28";
+  const portalView = (o: Obj): Obj => {
+    if (pausing()) return o;
+    const { subscription_pause: _hidden, ...features } = o.features as Obj;
+    return { ...o, features };
+  };
   let origin = "";
 
-  for (const plan of PLAN_KEYS) {
-    const { cents, period } = PLANS[plan];
-    objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", lookup_key: plan, metadata: { plan }, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period, usage_type: "licensed" } });
-  }
-  objects.set(FIRST_YEAR_COUPON, { id: FIRST_YEAR_COUPON, object: "coupon", amount_off: FIRST_YEAR_COUPON_CENTS, currency: "usd", duration: "once", valid: true, max_redemptions: null, redeem_by: null, applies_to: null });
-  // The account as docs/STRIPE-SETUP.md sets it up: one webhook endpoint and the portal's default configuration.
   const site = options.site ?? "https://club.test";
-  objects.set("we_club", { id: "we_club", object: "webhook_endpoint", url: `${site}${WEBHOOK_PATH}`, status: "enabled", enabled_events: [...WEBHOOK_EVENTS], api_version: "2025-02-24.acacia" });
-  objects.set("bpc_club", {
-    id: "bpc_club", object: "billing_portal.configuration", active: true, is_default: true, default_return_url: `${site}${PORTAL_RETURN_PATH}`,
-    features: {
-      payment_method_update: { enabled: true }, invoice_history: { enabled: true }, customer_update: { enabled: false },
-      subscription_cancel: { enabled: false }, subscription_update: { enabled: false }, subscription_pause: { enabled: false },
-    },
-  });
+  // The account itself: its statement descriptor is set in the Dashboard (step 1), never through the API.
+  objects.set("acct_club", { id: "acct_club", object: "account", settings: { payments: { statement_descriptor: "TWC CLUB" } } });
+  if (options.account === "blank") {
+    objects.set("bpc_club", {
+      id: "bpc_club", object: "billing_portal.configuration", active: true, is_default: true, default_return_url: null,
+      features: {
+        payment_method_update: { enabled: true }, invoice_history: { enabled: true }, customer_update: { enabled: true },
+        subscription_cancel: { enabled: true }, subscription_update: { enabled: false }, subscription_pause: { enabled: false },
+      },
+    });
+  } else {
+    for (const plan of PLAN_KEYS) {
+      const { cents, period } = PLANS[plan];
+      objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", lookup_key: plan, metadata: { plan }, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period, usage_type: "licensed" } });
+    }
+    objects.set(FIRST_YEAR_COUPON, { id: FIRST_YEAR_COUPON, object: "coupon", amount_off: FIRST_YEAR_COUPON_CENTS, currency: "usd", duration: "once", valid: true, max_redemptions: null, redeem_by: null, applies_to: null });
+    // The account as docs/STRIPE-SETUP.md sets it up: one webhook endpoint and the portal's default configuration.
+    objects.set("we_club", { id: "we_club", object: "webhook_endpoint", url: `${site}${WEBHOOK_PATH}`, status: "enabled", enabled_events: [...WEBHOOK_EVENTS], api_version: "2025-02-24.acacia" });
+    objects.set("bpc_club", {
+      id: "bpc_club", object: "billing_portal.configuration", active: true, is_default: true, default_return_url: `${site}${PORTAL_RETURN_PATH}`,
+      features: {
+        payment_method_update: { enabled: true }, invoice_history: { enabled: true }, customer_update: { enabled: false },
+        subscription_cancel: { enabled: false }, subscription_update: { enabled: false }, subscription_pause: { enabled: false },
+      },
+    });
+  }
 
   const post = (event: FakeEvent) => {
     if (!options.webhookUrl) return Promise.resolve(0);
@@ -313,7 +342,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       return { status: 200, body: { object: "list", data: [...objects.values()].filter((o) => o.object === "webhook_endpoint"), has_more: false } };
     }
     if (method === "GET" && path === "/v1/billing_portal/configurations") {
-      return { status: 200, body: { object: "list", data: [...objects.values()].filter((o) => o.object === "billing_portal.configuration"), has_more: false } };
+      return { status: 200, body: { object: "list", data: [...objects.values()].filter((o) => o.object === "billing_portal.configuration").map(portalView), has_more: false } };
     }
     if (method === "GET" && path === "/v1/refunds") {
       const data = [...objects.values()].filter((o) => o.object === "refund" && o.payment_intent === p.payment_intent);
@@ -321,8 +350,87 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     }
     if (method === "GET" && path === "/v1/prices") {
       const keys = Array.isArray(p.lookup_keys) ? p.lookup_keys : [];
-      const data = [...objects.values()].filter((o) => o.object === "price" && keys.includes(o.lookup_key));
+      const data = [...objects.values()].filter((o) => o.object === "price" && keys.includes(o.lookup_key) && String(o.active) === (p.active ?? "true"));
       return { status: 200, body: { object: "list", data, has_more: false } };
+    }
+    if (method === "GET" && path === "/v1/account") {
+      const account = objects.get("acct_club");
+      return account ? { status: 200, body: account } : error(403, "invalid_request_error", "The provided key does not have the required permissions");
+    }
+    // The account's setup (scripts/stripe-setup.ts): products, prices, the coupon, the portal and the webhook endpoint.
+    const flag = (value: unknown) => value === "true";
+    if (method === "GET" && (m = path.match(/^\/v1\/products\/(\w+)$/))) {
+      const product = objects.get(m[1]);
+      return product?.object === "product" ? { status: 200, body: product } : missing("product");
+    }
+    if (method === "POST" && path === "/v1/products") {
+      const productId = typeof p.id === "string" ? p.id : id("prod");
+      if (objects.has(productId)) return error(400, "invalid_request_error", "Product already exists");
+      const product = { id: productId, object: "product", name: p.name, active: true, metadata: p.metadata ?? {} };
+      objects.set(productId, product);
+      return { status: 200, body: product };
+    }
+    if (method === "POST" && (m = path.match(/^\/v1\/products\/(\w+)$/))) {
+      const product = objects.get(m[1]);
+      if (product?.object !== "product") return missing("product");
+      if (p.active !== undefined) product.active = flag(p.active);
+      return { status: 200, body: product };
+    }
+    if (method === "POST" && path === "/v1/prices") {
+      if (objects.get(String(p.product))?.object !== "product") return missing("product");
+      const holder = [...objects.values()].find((o) => o.object === "price" && p.lookup_key !== undefined && o.lookup_key === p.lookup_key);
+      if (holder && !flag(p.transfer_lookup_key)) return error(400, "invalid_request_error", "A price with this lookup_key already exists");
+      if (holder) holder.lookup_key = null;
+      const recurring = p.recurring as Obj | undefined;
+      const price = {
+        id: id("price"), object: "price", product: p.product, lookup_key: p.lookup_key ?? null, nickname: p.nickname ?? null, metadata: p.metadata ?? {},
+        unit_amount: Number(p.unit_amount), currency: p.currency, active: true,
+        recurring: recurring ? { interval: recurring.interval, interval_count: Number(recurring.interval_count ?? 1), usage_type: recurring.usage_type ?? "licensed" } : null,
+      };
+      objects.set(price.id, price);
+      return { status: 200, body: price };
+    }
+    if (method === "POST" && (m = path.match(/^\/v1\/prices\/(\w+)$/))) {
+      const price = objects.get(m[1]);
+      if (price?.object !== "price") return missing("price");
+      if (p.metadata !== undefined) price.metadata = { ...(price.metadata as Obj), ...(p.metadata as Obj) };
+      if (p.active !== undefined) price.active = flag(p.active);
+      return { status: 200, body: price };
+    }
+    if (method === "POST" && path === "/v1/coupons") {
+      const couponId = typeof p.id === "string" ? p.id : id("coupon");
+      if (objects.has(couponId)) return error(400, "invalid_request_error", "Coupon already exists");
+      const coupon = {
+        id: couponId, object: "coupon", name: p.name ?? null, amount_off: p.amount_off === undefined ? null : Number(p.amount_off), percent_off: null,
+        currency: p.currency ?? null, duration: p.duration, valid: true, max_redemptions: null, redeem_by: null, applies_to: null,
+      };
+      objects.set(couponId, coupon);
+      return { status: 200, body: coupon };
+    }
+    if (method === "POST" && (m = path.match(/^\/v1\/billing_portal\/configurations\/(\w+)$/))) {
+      const portal = objects.get(m[1]);
+      if (portal?.object !== "billing_portal.configuration") return missing("billing portal configuration");
+      if ((p.features as Obj | undefined)?.subscription_pause !== undefined && !pausing()) return error(400, "invalid_request_error", "Received unknown parameter: features[subscription_pause]");
+      for (const [name, value] of Object.entries((p.features ?? {}) as Record<string, Obj>)) {
+        const features = portal.features as Record<string, Obj>;
+        features[name] = { ...features[name], ...(value.enabled === undefined ? {} : { enabled: flag(value.enabled) }) };
+      }
+      if (p.default_return_url !== undefined) portal.default_return_url = p.default_return_url || null;
+      if (p.active !== undefined) portal.active = flag(p.active);
+      return { status: 200, body: portalView(portal) };
+    }
+    if (method === "POST" && path === "/v1/webhook_endpoints") {
+      if (!Array.isArray(p.enabled_events) || typeof p.url !== "string") return error(400, "invalid_request_error", "Missing required param");
+      const endpoint = { id: id("we"), object: "webhook_endpoint", url: p.url, status: "enabled", enabled_events: p.enabled_events, api_version: p.api_version ?? "2026-11-18.endive", description: p.description ?? null };
+      objects.set(endpoint.id, endpoint);
+      return { status: 200, body: { ...endpoint, secret: `whsec_${randomBytes(16).toString("hex")}` } };
+    }
+    if (method === "POST" && (m = path.match(/^\/v1\/webhook_endpoints\/(\w+)$/))) {
+      const endpoint = objects.get(m[1]);
+      if (endpoint?.object !== "webhook_endpoint") return missing("webhook endpoint");
+      if (Array.isArray(p.enabled_events)) endpoint.enabled_events = p.enabled_events;
+      if (p.disabled !== undefined) endpoint.status = flag(p.disabled) ? "disabled" : "enabled";
+      return { status: 200, body: endpoint };
     }
     return error(404, "invalid_request_error", "Unrecognized request URL");
   }
@@ -432,6 +540,8 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     const failure = failures.shift();
     if (failure) return send(res, failure);
     const method = req.method ?? "GET";
+    asked = String(req.headers["stripe-version"] ?? "");
+    requests.push({ method, path: url.pathname, version: asked || undefined });
     const params = method === "GET" ? formDecode(url.searchParams.toString()) : formDecode(body);
     const idem = req.headers["idempotency-key"];
     if (method === "GET" || typeof idem !== "string") return send(res, route(method, url.pathname, params));
@@ -452,7 +562,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
   return {
-    origin, key, webhookSecret, objects, events,
+    origin, key, webhookSecret, objects, events, requests,
     failNext: (status, type = "api_error") => void failures.push(error(status, type, "fake failure")),
     complete, expire, setStatus, bill, retry,
     refundsPending: (on) => void (pendingRefunds = on),

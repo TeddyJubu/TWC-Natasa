@@ -24,6 +24,14 @@ export const ALERT_EVENTS = ["charge.dispute.created"] as const;
 /** Every event the webhook endpoint must send: the code acts on each of these, and stores and ignores any other. */
 export const WEBHOOK_EVENTS: readonly string[] = [...SYNCED_EVENTS, ...SETUP_EVENTS, ...ONE_OFF_EVENTS, ...ALERT_EVENTS];
 
+/**
+ * The statement descriptor (what her bank statement says), set in the Dashboard only: Stripe keeps just its first 10
+ * characters on a charge that ends a free trial (adding "* TRIAL OVER"), and every 1 January charge ends one. The
+ * default is the Captain's (2026-12-08); the owner may choose another of at most 10 characters.
+ */
+export const DESCRIPTOR_MAX = 10;
+export const DEFAULT_DESCRIPTOR = "TWC CLUB";
+
 /** The webhook's path on the site. */
 export const WEBHOOK_PATH = "/api/stripe/webhook";
 /** Where the customer portal returns her. */
