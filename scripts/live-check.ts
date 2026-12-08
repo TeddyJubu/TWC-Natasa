@@ -330,7 +330,19 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       const scope = (await withBack.count()) ? withBack.first() : (await others.count()) ? others.first() : list.getByRole("listitem").first();
       const link = scope.getByRole("link", { name: /^Learn more about / });
       profilePath = new URL((await link.getAttribute("href")) ?? "", base).pathname;
-      if (!(await withBack.count())) return `no card on the page has a back; ${(await card(scope).getAttribute("aria-label")) ?? ""}'s front only`;
+      if (!(await withBack.count())) {
+        // Fronts only: a Guest's front looks the same and her page is a cover with no tabs, so the profile steps
+        // follow the first one whose page has tabs.
+        const hrefs = await others.getByRole("link", { name: /^Learn more about / }).evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? ""));
+        for (const href of hrefs.slice(0, 8)) {
+          await go(href);
+          if (await page.getByRole("tablist", { name: /pages$/ }).count()) {
+            profilePath = new URL(href, base).pathname;
+            return `no card on the page has a back; following ${profilePath}, a page with tabs`;
+          }
+        }
+        throw new Error("No card on the directory's first page has a back, and none of the first 8 members' pages has tabs");
+      }
       return `turned ${await turn(scope)}'s card`;
     } },
     { name: "profile: tabs", run: async () => {
