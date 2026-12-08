@@ -11,6 +11,12 @@ type Env = Record<string, string | undefined>;
 export const STRIPE_API = "https://api.stripe.com";
 /** Pinned: from 2025-03-31 Stripe moved the billing period from the subscription to its items. */
 export const STRIPE_VERSION = "2025-02-24.acacia";
+/**
+ * The portal configuration's version, for the account checks only (contract.server.ts, stripe-setup.server.ts): its
+ * `features.subscription_pause` doesn't exist at STRIPE_VERSION and came back in this one, so read at the pinned one,
+ * pausing turned on in the Dashboard would go unseen. Nothing the site stores is read at it.
+ */
+export const PORTAL_CONFIG_VERSION = "2026-10-28.endive";
 /** How long one call may take, answer and body together. */
 export const STRIPE_TIMEOUT_MS = 10_000;
 
@@ -74,21 +80,21 @@ export function formEncode(params: Params, out = new URLSearchParams(), prefix =
   return out;
 }
 
-type Options = { env?: Env; fetch?: typeof fetch };
+type Options = { env?: Env; fetch?: typeof fetch; /** Another API version than STRIPE_VERSION, for one call. */ version?: string };
 
 /**
  * One call to Stripe, only while PAYMENTS_ENABLED (`disabled` otherwise, sending nothing). A write (POST or DELETE)
  * must carry a non-blank idempotency key and a read none: breaking that is a bug in the caller, and throws. Otherwise it
  * resolves, never rejects: every failure is a fixed code.
  */
-export async function stripeRequest<T>(method: "GET" | "POST" | "DELETE", path: string, params: Params = {}, idempotencyKey?: string, { env = process.env, fetch: send = fetch }: Options = {}): Promise<StripeResult<T>> {
+export async function stripeRequest<T>(method: "GET" | "POST" | "DELETE", path: string, params: Params = {}, idempotencyKey?: string, { env = process.env, fetch: send = fetch, version = STRIPE_VERSION }: Options = {}): Promise<StripeResult<T>> {
   if (method === "GET" ? idempotencyKey !== undefined : !idempotencyKey?.trim()) throw new Error("stripeRequest: a write needs an idempotency key, and a read takes none");
   if (!paymentsEnabled(env)) return { ok: false, code: "disabled", status: 0 };
   const config = stripeConfig(env);
   if (!config) return { ok: false, code: "not-configured", status: 0 };
   const body = formEncode(params).toString();
   const url = method === "GET" && body ? `${config.api}${path}?${body}` : `${config.api}${path}`;
-  const headers: Record<string, string> = { authorization: `Bearer ${config.key}`, "stripe-version": STRIPE_VERSION };
+  const headers: Record<string, string> = { authorization: `Bearer ${config.key}`, "stripe-version": version };
   if (idempotencyKey !== undefined) headers["idempotency-key"] = idempotencyKey;
   if (method !== "GET") headers["content-type"] = "application/x-www-form-urlencoded";
   const fail = (code: StripeErrorCode, status: number): StripeResult<T> => {
@@ -149,6 +155,8 @@ export type StripeCheckoutSession = { id: string; url: string | null; customer: 
 export type StripeInvoice = {
   id: string; status: string; amount_paid: number; subscription: string | null; payment_intent: string | null;
   hosted_invoice_url: string | null; status_transitions: { paid_at: number | null };
+  /** Why Stripe made it: `subscription_create` (the first), `subscription_cycle` (a renewal, or a trial's end), `subscription_update` (an upgrade's proration)… */
+  billing_reason?: string | null;
 };
 export type StripeSubscription = {
   id: string; customer: string; status: "trialing" | "active" | "past_due" | "paused" | "incomplete" | "incomplete_expired" | "canceled" | "unpaid";
@@ -157,6 +165,8 @@ export type StripeSubscription = {
   latest_invoice: string | StripeInvoice | null; metadata: Record<string, string>;
   /** A price change waiting on its invoice (`pending_if_incomplete`). */
   pending_update?: unknown;
+  /** The coupon on it, if any (acacia's single discount). */
+  discount?: { coupon?: { id?: string } | null } | null;
 };
 export type StripeList<T> = { data: T[]; has_more: boolean };
 export type StripeRefund = { id: string; status: string; amount: number };
@@ -167,10 +177,14 @@ export type StripePrice = { id: string; lookup_key: string | null; unit_amount: 
 export const createCustomer = (input: { email: string; metadata: Record<string, string> }, key: string, o?: Options) =>
   stripeRequest<StripeCustomer>("POST", "/v1/customers", { email: input.email, metadata: input.metadata }, key, o);
 
-/** Stripe's Checkout in setup mode: saves a card to the customer and charges nothing. */
+/**
+ * Stripe's Checkout in setup mode: saves a card to the customer and charges nothing. Her billing address is asked for
+ * (the Captain's ruling, 2026-12-08: no tax at launch, but the address is on her card if tax comes later); Stripe keeps
+ * it, we don't.
+ */
 export const createSetupCheckout = (input: { customer: string; successUrl: string; cancelUrl: string; metadata: Record<string, string> }, key: string, o?: Options) =>
   stripeRequest<StripeCheckoutSession>("POST", "/v1/checkout/sessions", {
-    mode: "setup", customer: input.customer, payment_method_types: ["card"],
+    mode: "setup", customer: input.customer, payment_method_types: ["card"], billing_address_collection: "required",
     success_url: input.successUrl, cancel_url: input.cancelUrl, metadata: input.metadata,
     setup_intent_data: { metadata: input.metadata },
   }, key, o);
@@ -212,9 +226,17 @@ export const changePrice = (id: string, input: { item: string; priceId: string }
     items: [{ id: input.item, price: input.priceId }], proration_behavior: "always_invoice", payment_behavior: "pending_if_incomplete",
   }, key, o);
 
+/** Takes the coupon off a subscription (its next invoices are at the full price). */
+export const deleteDiscount = (id: string, key: string, o?: Options) =>
+  stripeRequest<{ deleted: boolean }>("DELETE", `/v1/subscriptions/${encodeURIComponent(id)}/discount`, {}, key, o);
+
 /** Ends the subscription now, with no proration credit. */
 export const cancelSubscription = (id: string, key: string, o?: Options) =>
   stripeRequest<StripeSubscription>("DELETE", `/v1/subscriptions/${encodeURIComponent(id)}`, {}, key, o);
+
+/** A subscription's paid invoices, newest first: where a sync finds the payment a refund would give back. */
+export const listPaidInvoices = (subscription: string, o?: Options) =>
+  stripeRequest<StripeList<StripeInvoice>>("GET", "/v1/invoices", { subscription, status: "paid", limit: 20 }, undefined, o);
 
 export const retrieveInvoice = (id: string, o?: Options) =>
   stripeRequest<StripeInvoice>("GET", `/v1/invoices/${encodeURIComponent(id)}`, {}, undefined, o);

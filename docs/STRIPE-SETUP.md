@@ -12,12 +12,56 @@ A test (`src/features/billing/stripe-setup-doc.test.ts`) keeps the prices, the c
 events, the portal's return page and the API version in this guide equal to the code, so this page is always what the
 code needs. If the club's prices change, the code changes first and this page with it.
 
+## Steps 2 to 5 in one command
+
+`scripts/stripe-setup.ts` makes steps 2 to 5 through Stripe's API, exactly as this guide describes them, so they need
+no clicking: the four products and seven prices under their lookup keys, the coupon, the customer portal's settings and
+the webhook endpoint (at the pinned API version, which the Dashboard may not offer). Step 1 and step 6 stay in the
+Dashboard (the API has no way to set them; the script checks step 1's statement descriptor and reminds you of step 6
+at the end), and so do the keys of steps 7 and 8. Do this in the sandbox first, then again in live mode:
+
+1. Do step 1 below.
+2. Open **Settings → Billing → Customer portal** and click **Save** once, changing nothing. Stripe makes the portal's
+   settings only there; the script then sets every one of them as step 4 says.
+3. Make a key for the script: **Developers → API keys → Create restricted key**, named `TWC setup`, with **Write** on
+   Products, Prices, Coupons, Customer portal and Webhook Endpoints, and **None** everywhere else.
+4. In a terminal in the repository, paste the key without it reaching the shell's history, then look at the plan:
+
+   ```sh
+   read -rs MEMBERSHIP_STRIPE_SETUP_KEY && export MEMBERSHIP_STRIPE_SETUP_KEY
+   APP_URL=https://new.thewomenscollective.club bun run scripts/stripe-setup.ts --dry-run
+   ```
+
+   `APP_URL` is the site the account serves (in the sandbox, the sandbox run's https address). The plan has one line per
+   thing: `ok` (already right), `create` or `update` (the script will do it), `by hand` (only the Dashboard can), or
+   `CONFLICT`: something already there that Stripe never lets change, such as a price at the wrong amount, a coupon
+   with other terms or a webhook endpoint on another API version. The line says how to fix it in the Dashboard; until
+   every conflict is fixed, the script changes nothing.
+5. Run it, naming a new file **outside the repository** for the webhook's signing secret, which Stripe shows only when it
+   makes the endpoint:
+
+   ```sh
+   APP_URL=https://new.thewomenscollective.club bun run scripts/stripe-setup.ts --secret-file ~/twc-webhook-secret
+   ```
+
+   It makes the changes, reads the account again and ends "The account is set up" when everything matches this guide.
+   It prints no key and no secret. Running it again is safe: what is already right is left alone. A live key
+   (`rk_live_…`) also needs `--live`.
+6. Hand the secret in that file over as step 9 says, then delete the file. Delete the `TWC setup` key too
+   (**Developers → API keys**, its menu → **Delete**): nothing else uses it.
+7. Do step 6, step 7 and step 8 below, then the contract check ("Check the account").
+
+Steps 2 to 5 below are what the script makes, for reading or for doing by hand.
+
 ## 1. The account
 
 1. Use the club's own Stripe account, in the club's legal name, with the club's bank account for payouts. It is not
    Cal's account: Cal's paid bookings have their own keys and stay separate.
-2. Under **Settings → Business → Public details**, set the statement descriptor (what appears on her bank statement),
-   for example `WOMENS COLLECTIVE`.
+2. Under **Settings → Business → Public details**, set the statement descriptor (what appears on her bank statement)
+   to `TWC CLUB`, or another of **10 characters or fewer**. Every 1 January charge ends a free trial, and on such a
+   charge Stripe keeps only the first 10 characters and adds `* TRIAL OVER`, so a longer one would read
+   `WOMENS COL* TRIAL OVER`. The API can't set it; the setup script and the contract check read it and say if it is
+   different or too long (`--descriptor` tells the script another one you chose).
 3. For the sandbox: open the account switcher (top left) → **Sandboxes** → create one. Do every step below in it, then
    again in live mode.
 
@@ -75,13 +119,18 @@ Customer portal**:
 ## 5. The webhook endpoint
 
 The webhook is how Stripe tells the site that a card was saved, a payment went through or failed, a membership
-changed, or an event ticket was paid for. Under **Developers → Webhooks → Add endpoint** (in Workbench: **Webhooks → Create an event destination**):
+changed, or an event ticket was paid for. Under **Developers → Webhooks → Add endpoint** (in Workbench: **Webhooks → Create an event destination**, with
+**Events from:** your account and **Payload style:** snapshot; a thin payload carries no object and every event would
+be refused). The setup script makes it for you, as a snapshot endpoint:
 
 1. **Endpoint URL:** the site's address (the server's `APP_URL`) followed by `/api/stripe/webhook`, for example
    `https://new.thewomenscollective.club/api/stripe/webhook`. Not the apex `thewomenscollective.club`: it answers that
    address with a redirect, and Stripe does not follow one, so every event would fail. In the sandbox, use the address the sandbox run uses.
 2. **API version:** `2025-02-24.acacia`. The code reads Stripe's messages in this version's shape; a newer one moves
-   fields it reads.
+   fields it reads. The Dashboard offers only the account's own version and the latest one, and a new account's own is
+   the latest, so make this endpoint with `scripts/stripe-setup.ts` ("Steps 2 to 5 in one command" above), which
+   sets the version through the API. An endpoint's version never changes after it is made: one on another version is
+   deleted and made again.
 3. **Events:** select exactly these, and nothing else:
    - `customer.subscription.created`
    - `customer.subscription.updated`
@@ -106,13 +155,22 @@ doesn't use.
 
 ## 6. Billing settings and Stripe's own emails
 
-The site sends its own emails for a failed payment, a card that needs her to confirm a payment, and the reminder before
-a yearly renewal. Stripe sends the receipts. Under **Settings → Billing**:
+The site sends its own emails for a failed payment, a card that needs her to confirm a payment, the end of the founding
+members' free year and the reminder before a yearly renewal. Stripe sends the receipts. None of this can be set through the API, so
+the setup script only reminds you of it. (Stripe moves these pages now and then: if a name differs, search the
+Dashboard for the setting's own words.)
 
-1. **Subscriptions and emails → Manage failed payments:** turn **Smart Retries** on (the recommended schedule).
-2. Under the same page's customer emails: **Send emails about failed payments** off, **Send emails about upcoming
-   renewals** off, **Send a reminder email when a payment requires 3-D Secure / additional action** off.
-3. **Settings → Business → Customer emails:** **Successful payments** on and **Refunds** on. These are the receipts.
+1. **Billing → Revenue recovery → Retries:** turn **Smart Retries** on (the recommended schedule), and set **If all
+   retries for a payment fail** to **Cancel the subscription**. Any other choice breaks the site's rule: "leave past
+   due" would keep a member who never pays at her tier for good, and "pause" or "mark as unpaid" leaves a subscription
+   behind that blocks or doubles her next one.
+2. **Billing → Revenue recovery → Emails:** **Send emails when card payments fail** off, and the reminder when a payment
+   needs 3-D Secure or another confirmation off.
+3. **Settings → Billing → Email notifications and customer management:** **Send emails about upcoming renewals** off.
+   Leave the email **before a free trial ends** on: the site reminds only the founding members before their free 2027
+   ends, and card networks require a reminder before every free trial turns into a charge, which includes everyone
+   whose card is saved before 1 January 2027.
+4. **Settings → Business → Customer emails:** **Successful payments** on and **Refunds** on. These are the receipts.
    (Whether Stripe or the site sends receipts is open decision 7; until you decide, it is Stripe.)
 
 ## 7. The site's restricted key
@@ -163,9 +221,11 @@ needed: no Stripe script runs on the site's pages.
 `scripts/stripe-contract.ts` reads the account through the read-only key and prints one PASS or FAIL line for the
 key, each price (amount, currency, interval, flat rather than metered, `plan` metadata, one active price per lookup key),
 the coupon (amount, once, no product, use or date limits), the webhook endpoint (address, status, exactly the events of
-step 5, API version) and the portal (card and invoices on; customer information, cancelling, switching plans and
-pausing off; return page). It prints no key or id, exits 1 when any line fails, and runs on a live key only with
-`--live`:
+step 5, API version, and only one endpoint at that address), the portal (card and invoices on; customer information,
+cancelling, switching plans and pausing off; return page) and the statement descriptor (set, and 10 characters or
+fewer). When the key may not read the account, the descriptor's line says CHECK instead and is yours to look at in
+the Dashboard; it never fails the run. It prints no key or id, exits 1 when any line fails, and runs on a live key
+only with `--live`:
 
 ```sh
 MEMBERSHIP_STRIPE_CONTRACT_KEY=<the sandbox's rk_test_ key> APP_URL=https://<the sandbox run's address> bun run scripts/stripe-contract.ts
