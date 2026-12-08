@@ -276,9 +276,10 @@ What it checks, with a screenshot of each step:
   its UID, starting before it ends, linked to the site's own event page, a cancelled one marked both ways, and no
   call's link anywhere.
 - With a test member: signing in; `/account`'s welcome (or, once her card is in the directory, that it isn't shown);
-  three Lexicon answers saved, read back after a reload and put back; a market listing added, read back and removed;
-  the week's question card; "View directory card" turning her card over and back; `/directory` turning another
-  member's card; that member's profile, every tab; its Share dialog (the link on the site's own origin, the QR code);
+  three Lexicon answers saved and picked for her card, read back after a reload, her card turned to show them on its
+  back, and all put back; a market listing added, read back and removed; the week's question card; "View directory
+  card" showing what she has (a card with nothing on its back, as a new member's is, is a front with Learn more and
+  nothing to turn); `/directory` turning the first other member's card that has a back; that member's profile, every tab; its Share dialog (the link on the site's own origin, the QR code);
   its cover's buttons in the spec's order (Say hi, Book a coffee, Introduce me, Share) and Book a coffee's dialog,
   closed with Cancel so nothing is sent; her badges (one to three, each once) and her Articles and socials tab when
   she has them; the first upcoming event's Bring a guest as the server answers it (nothing while the guest waiver is
@@ -323,6 +324,10 @@ the same settings as the live check (type the PIN cookie value at the silent pro
 bash -c 'read -rsp "PIN cookie value (empty if none): " PIN_COOKIE_VALUE; echo; export PIN_COOKIE_VALUE
   exec env BASE_URL=https://new.thewomenscollective.club bunx playwright test e2e/early-click.spec.ts'
 ```
+
+It runs in the installed Google Chrome (`playwright.config.ts`). On a machine without Chrome, set `CHROMIUM_PATH` to
+a Chromium, as for the live check: for Playwright's own (`bunx playwright install chromium`), the path that
+`node -e 'console.log(require("@playwright/test").chromium.executablePath())'` prints.
 
 Six lines `ok`, exit code 0. A test that fails on its first line ("still the PIN page?") had no valid PIN cookie.
 
