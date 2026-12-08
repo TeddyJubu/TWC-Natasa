@@ -58,9 +58,11 @@ function GoogleDataPage() {
               </p>
               <p>
                 It asks for one permission, <code>{GOOGLE_SCOPE}</code>, which Google describes as: “{GOOGLE_SCOPE_WORDS}”
-                The site does not send mail through Gmail and never deletes mail. It reads only mail to or from the
-                club’s addresses; the server checks every message, list, search and attachment against them, so the
-                account’s other mail never reaches the site.
+                The site does not send mail through Gmail and never deletes mail. It shows and keeps only mail to or
+                from the club’s addresses. To tell which new mail that is, the server reads the headers of each new
+                message in the account (sender, recipients, subject) and drops those of any other mail at once, without
+                reading its body; the server checks every message, list, search and attachment against the club’s
+                addresses, so the account’s other mail is never stored or shown to anyone.
               </p>
             </Part>
 
@@ -92,8 +94,8 @@ function GoogleDataPage() {
               <p>
                 The admin panel’s activity log records which admin opened, changed or answered which message, by
                 Gmail’s message id only, never its content. These records stay in the site’s own database. Its nightly
-                backups, which include them, are kept on the server for {BACKUP_DAYS} days, and an encrypted copy of
-                each is kept off-site.
+                backups, which include them, are kept on the server until the nightly cleanup finds them more than
+                {" "}{BACKUP_DAYS} full days old, and an encrypted copy of each is kept off-site.
               </p>
               <p>
                 Disconnecting deletes the copy and the token, and gives the permission back to Google. Deleting a
@@ -103,9 +105,11 @@ function GoogleDataPage() {
 
             <Part id="share" title="Who it is shared with">
               <p>
-                No one. The site’s own service providers handle it only to run the site: Cloudflare carries the site’s
-                traffic, sends the replies admins write (with the subject and the address they answer) and holds the
-                encrypted off-site backups.
+                No one, beyond what answering mail takes. A reply goes to the person it answers, and it carries what
+                any email reply does: the original’s subject and its Message-ID and References headers, so it stays in
+                the same conversation. The site’s own service providers handle the data only to run the site:
+                Cloudflare carries the site’s traffic, sends the replies admins write (with that subject, those
+                headers and the address they answer) and holds the encrypted off-site backups.
               </p>
             </Part>
 
