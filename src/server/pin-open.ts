@@ -2,8 +2,10 @@
 // sign-in (where /join leads), the posts they make and the few server functions they call from the browser. Every
 // other page, API, upload and server function still needs the PIN. No imports: vite.config.ts reads PUBLIC_FNS too.
 
+// `/google-data` is the Google consent screen's privacy-policy URL for admin Mail: Google and the account's owner read it
+// without the PIN.
 /** Form pages and sign-in, matched exactly; `/f/<slug>` and `/f/<slug>/thanks` by prefix. */
-export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/join/pay", "/review", "/contact", "/partnerships", "/spotlight", "/auth", "/reset-password", "/verified", "/confirm-email", "/guest", "/rsvp"]);
+export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/join/pay", "/review", "/contact", "/partnerships", "/spotlight", "/auth", "/reset-password", "/verified", "/confirm-email", "/guest", "/rsvp", "/google-data"]);
 /** The body-taking routes those pages post to; `/api/forms/<slug>` and Better Auth's `/api/auth/*` by prefix. */
 // `/api/eve-tools` is the Eve service on this machine, which has no PIN cookie; every call needs its signed admin token.
 // `/api/newsletter` is /join's Guest plan (the email-only letter sign-up, Tiers spec §7), with its own per-IP limit.

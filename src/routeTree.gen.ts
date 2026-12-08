@@ -23,6 +23,7 @@ import { Route as ContactRouteImport } from './routes/contact'
 import { Route as EventsRouteImport } from './routes/events'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as FellowshipRouteImport } from './routes/fellowship'
+import { Route as GoogleDataRouteImport } from './routes/google-data'
 import { Route as GuestRouteImport } from './routes/guest'
 import { Route as HealthzRouteImport } from './routes/healthz'
 import { Route as JoinRouteImport } from './routes/join'
@@ -168,6 +169,11 @@ const FaqRoute = FaqRouteImport.update({
 const FellowshipRoute = FellowshipRouteImport.update({
   id: '/fellowship',
   path: '/fellowship',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GoogleDataRoute = GoogleDataRouteImport.update({
+  id: '/google-data',
+  path: '/google-data',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GuestRoute = GuestRouteImport.update({
@@ -579,6 +585,7 @@ export interface FileRoutesByFullPath {
   '/events': typeof EventsRoute
   '/faq': typeof FaqRoute
   '/fellowship': typeof FellowshipRoute
+  '/google-data': typeof GoogleDataRoute
   '/guest': typeof GuestRoute
   '/healthz': typeof HealthzRoute
   '/join': typeof JoinRoute
@@ -670,6 +677,7 @@ export interface FileRoutesByTo {
   '/events': typeof EventsRoute
   '/faq': typeof FaqRoute
   '/fellowship': typeof FellowshipRoute
+  '/google-data': typeof GoogleDataRoute
   '/guest': typeof GuestRoute
   '/healthz': typeof HealthzRoute
   '/join': typeof JoinRoute
@@ -763,6 +771,7 @@ export interface FileRoutesById {
   '/events': typeof EventsRoute
   '/faq': typeof FaqRoute
   '/fellowship': typeof FellowshipRoute
+  '/google-data': typeof GoogleDataRoute
   '/guest': typeof GuestRoute
   '/healthz': typeof HealthzRoute
   '/join': typeof JoinRoute
@@ -857,6 +866,7 @@ export interface FileRouteTypes {
     | '/events'
     | '/faq'
     | '/fellowship'
+    | '/google-data'
     | '/guest'
     | '/healthz'
     | '/join'
@@ -948,6 +958,7 @@ export interface FileRouteTypes {
     | '/events'
     | '/faq'
     | '/fellowship'
+    | '/google-data'
     | '/guest'
     | '/healthz'
     | '/join'
@@ -1040,6 +1051,7 @@ export interface FileRouteTypes {
     | '/events'
     | '/faq'
     | '/fellowship'
+    | '/google-data'
     | '/guest'
     | '/healthz'
     | '/join'
@@ -1134,6 +1146,7 @@ export interface RootRouteChildren {
   EventsRoute: typeof EventsRoute
   FaqRoute: typeof FaqRoute
   FellowshipRoute: typeof FellowshipRoute
+  GoogleDataRoute: typeof GoogleDataRoute
   GuestRoute: typeof GuestRoute
   HealthzRoute: typeof HealthzRoute
   JoinRoute: typeof JoinRoute
@@ -1298,6 +1311,13 @@ declare module '@tanstack/react-router' {
       path: '/fellowship'
       fullPath: '/fellowship'
       preLoaderRoute: typeof FellowshipRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/google-data': {
+      id: '/google-data'
+      path: '/google-data'
+      fullPath: '/google-data'
+      preLoaderRoute: typeof GoogleDataRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/guest': {
@@ -1908,6 +1928,7 @@ const rootRouteChildren: RootRouteChildren = {
   EventsRoute: EventsRoute,
   FaqRoute: FaqRoute,
   FellowshipRoute: FellowshipRoute,
+  GoogleDataRoute: GoogleDataRoute,
   GuestRoute: GuestRoute,
   HealthzRoute: HealthzRoute,
   JoinRoute: JoinRoute,

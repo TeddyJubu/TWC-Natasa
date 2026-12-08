@@ -31,7 +31,7 @@ export type CachedMessage = {
 /** The backfill on connect (and when Gmail's history has expired): club mail of the last 180 days, at most 2,000. */
 export const BACKFILL = "newer_than:180d";
 export const BACKFILL_MAX = 2000;
-const TICK_MS = 60_000;
+export const TICK_MS = 60_000;
 
 export const gmailState = (db: DB) => db.prepare("select * from gmail_state where id = 1").get() as GmailStateRow | undefined;
 

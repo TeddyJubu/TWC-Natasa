@@ -5,6 +5,12 @@ real. The routes are gone (all three 404), and nothing on the site links them: n
 contact and partnership consent sentences, `/fellowship`, `/contact`, `llms.txt`, `llms-full.txt`, `INDEXED` or the
 sitemap.
 
+**One narrow page is live (owner's decision, 2026-12-08, SYE-102):** `/google-data` states what admin Mail does with
+the club's Gmail data, for the Google consent screen's privacy-policy URL. It says it is not the site's privacy
+policy, and it does not replace one: the privacy policy below must still cover admin Mail (the Gmail headers kept,
+the replies sent through Cloudflare Email Sending) and may then link or absorb `/google-data`. Its facts are held to
+the code by `src/features/google-data/facts.test.tsx`.
+
 **They are required before the public launch** (`docs/LAUNCH.md`, "Before step 1"). The PIN does not come off
 without them.
 
