@@ -227,6 +227,8 @@ export const ruleMatches = (rule: string, path: string) => {
 
 /** Sub-pages of `NOINDEX_PATHS` a rule may name alone. */
 const NOINDEX_CHILDREN = ["/account/billing", "/admin/forms"];
+/** Public pages every crawler must be able to fetch. */
+const PUBLIC_PAGES = ["/", "/about", "/events", "/membership", "/join"];
 
 /** The rule that decides whether a group's crawler may fetch `path`: the longest that matches, Allow on a tie (RFC 9309
  * 2.2.2). None: it may. */
@@ -269,11 +271,18 @@ export function robotsProblems(a: Answer, origin = NEW): string[] {
     const who = group.agents.includes("*") ? "" : ` (User-agent: ${group.agents.join(", ")})`;
     const named = group.rules.map((r) => r.path.replace(/\*/g, "x").replace(/\$$/, "")).filter((path) => covers(path.replace(/\/$/, "")));
     const reported = new Set<string>();
-    for (const path of [...NOINDEX_PATHS.flatMap((p) => [p, `${p}/x`]), ...NOINDEX_CHILDREN, ...named]) {
+    for (const path of PUBLIC_PAGES) {
+      const rule = decidingRule(group.rules, path);
+      if (rule && !rule.allow && !reported.has(rule.path)) {
+        reported.add(rule.path);
+        problems.push(`"Disallow: ${rule.path}"${who} keeps crawlers from ${path}`);
+      }
+    }
+    for (const path of [...NOINDEX_PATHS.flatMap((p) => [p, `${p}/x`, `${p}?edit=x`]), ...NOINDEX_CHILDREN, ...named]) {
       const rule = decidingRule(group.rules, path);
       if (!rule || rule.allow || reported.has(rule.path)) continue;
       reported.add(rule.path);
-      problems.push(rule.path === "/" ? `"Disallow: /"${who} closes the whole site` : `"Disallow: ${rule.path}"${who} hides ${path}'s noindex header from crawlers`);
+      problems.push(`"Disallow: ${rule.path}"${who} hides ${path}'s noindex header from crawlers`);
     }
   }
   return problems;

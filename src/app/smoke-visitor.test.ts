@@ -46,7 +46,11 @@ describe("smoke-cutover visitorChecks", () => {
     expect(robotsProblems(answer(`User-agent: *\nAllow: /\nUser-agent: Slurp\nDisallow: /api/\nSitemap: ${NEW}/sitemap.xml\n`, TEXT))).toEqual(['no "Disallow: /api/" for User-agent: *']);
     expect(robotsProblems(answer(`User-agent: Slurp\nDisallow: /api/\nSitemap: ${NEW}/sitemap.xml\n`, TEXT))).toEqual(['no "User-agent: *" group']);
     expect(robotsProblems(answer(siteText("robots.txt", "https://other.test"), TEXT))).toEqual([`no "Sitemap: ${NEW}/sitemap.xml" line`]);
-    expect(robotsProblems(answer("User-agent: *\nDisallow: /\n", TEXT))).toContain('"Disallow: /" closes the whole site');
+    expect(robotsProblems(answer("User-agent: *\nDisallow: /\n", TEXT))).toContain('"Disallow: /" keeps crawlers from /');
+    const exempted = `User-agent: *\nDisallow: /api/\nSitemap: ${NEW}/sitemap.xml\nDisallow: /\n${["/account", "/my-articles", "/directory", "/feed", "/calendar", "/admin", "/guest", "/booking", "/members", "/review", "/spotlight"].map((p) => `Allow: ${p}`).join("\n")}\n`;
+    expect(robotsProblems(answer(exempted, TEXT))).toEqual(['"Disallow: /" keeps crawlers from /']);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /about\n`, TEXT))).toEqual(['"Disallow: /about" keeps crawlers from /about']);
+    expect(robotsProblems(answer(`${robots}\nDisallow: /my-articles\nAllow: /my-articles$\nAllow: /my-articles/\n`, TEXT))).toEqual([`"Disallow: /my-articles" hides /my-articles?edit=x's noindex header from crawlers`]);
     expect(robotsProblems(answer(robots, { "content-type": "text/html" }))).toEqual(["content-type text/html, want text/plain"]);
   });
 
