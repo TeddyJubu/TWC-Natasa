@@ -254,7 +254,18 @@ function robotsGroups(lines: string[]) {
       else groups.push({ agents: [m[2].toLowerCase()], rules: [] });
     } else if ((key === "allow" || key === "disallow") && last) last.rules.push({ allow: key === "allow", path: m[2] });
   }
-  return groups;
+  // RFC 9309 2.2.1: a crawler follows every group that names it, merged, else the * groups. Agents left with the same
+  // rules are read as one group.
+  const rulesOf = new Map<string, { allow: boolean; path: string }[]>();
+  for (const group of groups) for (const agent of group.agents) rulesOf.set(agent, [...(rulesOf.get(agent) ?? []), ...group.rules]);
+  const merged = new Map<string, { agents: string[]; rules: { allow: boolean; path: string }[] }>();
+  for (const [agent, rules] of rulesOf) {
+    const key = JSON.stringify(rules);
+    const same = merged.get(key);
+    if (same) same.agents.push(agent);
+    else merged.set(key, { agents: [agent], rules });
+  }
+  return [...merged.values()];
 }
 
 /** robots.txt as a crawler reads it: its sitemap on new.*, the API closed to every crawler (`User-agent: *`), and no

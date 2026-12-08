@@ -73,6 +73,9 @@ describe("smoke-cutover visitorChecks", () => {
     const robots = siteText("robots.txt", NEW);
     const listed = sitemap("/", "/about", "/faq", "/events/spring-walk");
     expect(sitemapProblems(answer(listed, XML), NEW, robots)).toEqual([]);
+    expect(sitemapProblems(answer(listed, XML), NEW, `${robots}\nUser-agent: Googlebot\nDisallow: /faq\n\nUser-agent: Googlebot\nAllow: /faq$\n`)).toEqual([]);
+    expect(sitemapProblems(answer(listed, XML), NEW, `${robots}\nUser-agent: Googlebot\nDisallow: /faq\n`)).toHaveLength(1);
+    expect(robotsProblems(answer(`${robots}\nUser-agent: Slurp\nDisallow: /feed\n\nUser-agent: Slurp\nAllow: /feed\n`, TEXT))).toEqual([]);
     expect(sitemapProblems(answer(listed, XML), NEW, `${robots}\nDisallow: /faq\n`)).toEqual([`<loc>${NEW}/faq</loc> is listed, but robots.txt's "Disallow: /faq" keeps crawlers from it`]);
     expect(sitemapProblems(answer(listed, XML), NEW, `${robots}\nUser-agent: Bingbot-News\nDisallow: /events/\n`)).toEqual([`<loc>${NEW}/events/spring-walk</loc> is listed, but robots.txt's "Disallow: /events/" (User-agent: bingbot-news) keeps crawlers from it`]);
     expect(sitemapProblems(answer(sitemap("/", "/about", "/my-articles?from=email"), XML))).toEqual([`<loc>${NEW}/my-articles?from=email</loc> is a noindex page`]);
