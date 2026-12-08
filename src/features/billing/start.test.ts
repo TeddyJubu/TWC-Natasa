@@ -368,6 +368,29 @@ describe("failures", () => {
     expect(one("select count(*) as n from audit_log where kind = 'billing.start_failed'")).toEqual({ n: 0 });
   });
 
+  it("asks again under a fresh key when Stripe's kept 5xx made nothing, so the retry isn't answered with it again (HOOK-6)", async () => {
+    await saveCard();
+    approve();
+    const real = globalThis.fetch;
+    const keys: string[] = [];
+    let failed = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (init?.method !== "POST" || !String(input).endsWith("/v1/subscriptions")) return real(input, init);
+      keys.push(String((init.headers as Record<string, string>)["idempotency-key"]));
+      if (failed) return real(input, init);
+      failed = true;
+      return new Response(JSON.stringify({ error: { type: "api_error" } }), { status: 500, headers: { "content-type": "application/json" } });
+    });
+    await runBillingJobs(db);
+    expect(stripeSubs()).toHaveLength(0);
+    vi.setSystemTime(Date.now() + 60_000);
+    await settle();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(stripeSubs()).toHaveLength(1);
+    expect(one("select status from subscriptions")).toEqual({ status: "trialing" });
+  });
+
   it("finds what a start made before its worker stopped, and makes nothing more", async () => {
     await saveCard();
     approve();
