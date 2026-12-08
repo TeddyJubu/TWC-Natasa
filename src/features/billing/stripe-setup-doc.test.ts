@@ -7,6 +7,7 @@ import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "./
 import { isTicketEvent } from "@/features/tickets/tickets.server";
 import { PORTAL_RETURN_PATH, TICKET_EVENTS, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
 import { SYNCED } from "./webhook.server";
+import { NEW } from "../../../scripts/smoke-cutover";
 
 const doc = readFileSync("docs/STRIPE-SETUP.md", "utf8");
 const section = (heading: string) => {
@@ -60,5 +61,11 @@ describe("docs/STRIPE-SETUP.md", () => {
     expect(names).toEqual([stripe("SECRET", "KEY"), stripe("WEBHOOK", "SECRET"), "APP_URL", "PAYMENTS_ENABLED", stripe("CONTRACT", "KEY")]);
     const code = readFileSync("src/server/secret.ts", "utf8") + readFileSync("scripts/stripe-contract.ts", "utf8");
     for (const name of names) expect(code, name).toContain(name);
+  });
+
+  it("gives every address on the app's host, never the apex, which answers with a redirect Stripe won't follow", () => {
+    const origins = [...doc.matchAll(/https:\/\/([a-z.]*thewomenscollective\.club)/g)].map((m) => m[1]);
+    expect(origins.length).toBeGreaterThan(2);
+    expect(new Set(origins)).toEqual(new Set([new URL(NEW).host]));
   });
 });

@@ -88,7 +88,9 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 | `VITE_GOOGLE_AUTH` | `true` shows "Continue with Google" on `/auth`. Anything else, or unset, hides it. Set the two `GOOGLE_*` server values first. |
 
 **Server (never in a tracked file):** set them in the service's environment or in `.env.local` at the repo root
-(gitignored; `bun run start` and `bun run dev` read it). The shape is in `.env.example`.
+(gitignored; `bun run start` and `bun run dev` read it). The shape is in `.env.example`. A few are described in
+their own sections (`SITE_PIN`, `ADMIN_ALERT_TO`, the outbox's and Eve's); `docs/LAUNCH.md` ("The server's settings on
+launch day") lists every one the server reads, with its value on the live server.
 
 | Variable | Required | What it does |
 |---|---|---|
@@ -296,7 +298,8 @@ Layout on the VPS:
 /opt/twc-natasa-releases/<sha>   a release: the commit's files, installed and built (the newest two are kept)
 /opt/twc-natasa-releases/current the running release (a link; the service's working directory)
 /etc/twc-natasa/app.env          server env: APP_URL, DATA_DIR, BETTER_AUTH_SECRET, CF_EMAIL_*, EMAIL_FROM, HOST,
-                                 PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, CAL_*, GOOGLE_*, BEEHIIV_* (root:www-data, 640)
+                                 PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, CAL_*, GOOGLE_*, BEEHIIV_*,
+                                 EVE_SHARED_SECRET (root:www-data, 640; at launch: docs/LAUNCH.md)
 /var/lib/twc-natasa/data/twc.db  the database (+ -wal/-shm while running); uploads/ beside it
 /etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, ANTHROPIC_API_KEY (root:twc-eve, 640)
 /etc/twc-natasa/offsite.env      the off-site copy's R2 key and bucket (root:root, 600; shape in deploy/twc-natasa/)

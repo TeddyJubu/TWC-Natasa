@@ -34,6 +34,43 @@ Not tied to the PIN, so unchanged at launch: `robots.txt`, `llms.txt` and `llms-
 already the public texts), `sitemap.xml`, custom forms' `noindex` (`/f/<slug>`, until the CRM's "listed" switch),
 `X-Robots-Tag: noindex` on signed-in pages, `/review`, `/spotlight` and the calendar feeds.
 
+## The server's settings on launch day
+
+Every setting the app reads, with its value on launch day. They live in `/etc/twc-natasa/app.env` (README "Hosting and
+deploy"), which only root on the VPS writes: the deploy never touches it, so every line here is the owner's, by hand.
+Step 4 changes one line; every other change is a decision of its own, made before or after launch, never with the PIN.
+`src/app/launch-doc.test.ts` holds this table to the names the code reads.
+
+| Setting | On launch day | Who sets it |
+|---|---|---|
+| `SITE_PIN` | Unset: step 4 deletes the line. | Step 4. |
+| `NODE_ENV` | `production`, as today. | Unchanged. |
+| `APP_URL` | `https://new.thewomenscollective.club`, as today. Every email link, Better Auth's origin and Stripe's webhook and portal addresses use it, so it stays the site's address after launch. | Unchanged. |
+| `HOST`, `PORT` | As today: the bridge address Caddy proxies to (`deploy/caddy/new.thewomenscollective.club.caddy`). | Unchanged. |
+| `DATA_DIR` | `/var/lib/twc-natasa/data`, as today. | Unchanged. |
+| `BETTER_AUTH_SECRET` | As today (changing it signs everyone out). | Unchanged. |
+| `CF_EMAIL_ACCOUNT_ID`, `CF_EMAIL_API_TOKEN`, `EMAIL_FROM` | As today. | Unchanged. |
+| `ADMIN_ALERT_TO` | As today. | Unchanged. |
+| `BEEHIIV_API_KEY`, `BEEHIIV_PUBLICATION_ID` | As today. | Unchanged. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | As today. Whether the button shows is `VITE_GOOGLE_AUTH` in the tracked `.env`, built into the release. | Unchanged. |
+| `CAL_API_KEY`, `CAL_API_URL`, `CAL_WEB_URL`, `CAL_WEB_PRIVATE_URL` | As today. | Unchanged. |
+| `CAL_ACCOUNTS`, `CAL_DEFAULT_ACCOUNT` | Unset: one business. | Unchanged. |
+| `EVE_SHARED_SECRET` | As today, equal to the one in `/etc/twc-natasa/eve.env`. | Unchanged. |
+| `EVE_URL` | Unset: `http://127.0.0.1:8790`, where `twc-eve` listens. | Unchanged. |
+| `EVE_DAILY_MESSAGES` | Unset: 100 a day per admin. | Unchanged. |
+| `CLIENT_IP_HEADER` | Unset: `cf-connecting-ip` (checked before step 1). | Unchanged. |
+| `OUTBOX_PER_RECIPIENT_DAY`, `OUTBOX_PER_HOUR` | Unset: the outbox's defaults (README "Environment", the outbox). | Unchanged. |
+| `LEXICON_EVERYONE` | Unset: "Everyone" reads as "All members" (owner decision 2026-11-24). | The owner, if she changes that decision. |
+| `WEEKLY_EMAIL` | Unset (no Monday email) unless the owner has turned it on; `on` starts it the next Monday. | The owner. |
+| `PAYMENTS_ENABLED` | Unset: no membership payment and no ticket sale. `true` only after `docs/STRIPE-SETUP.md`'s live checks and dry run pass; the start refuses without the two values below. | The owner, after `docs/STRIPE-SETUP.md`. |
+| `MEMBERSHIP_STRIPE_SECRET_KEY`, `MEMBERSHIP_STRIPE_WEBHOOK_SECRET` | Unset until the owner hands them over (`docs/STRIPE-SETUP.md` step 9): the restricted live key and the live webhook's secret. | The owner. |
+| `MEMBERSHIP_STRIPE_API_URL` | Never set in production: the start refuses it. | Nobody. |
+| `AI_HELPER`, `AI_HELPER_MODEL` | Unset: the Lexicon's AI parts are off. Not before the privacy policy names them (`docs/LEGAL-PAGES-REQUIRED.md`). | The owner. |
+| `ANTHROPIC_API_KEY` | Unset in `app.env` (Eve's own key is in `eve.env`); needed here only with `AI_HELPER`. | The owner, with `AI_HELPER`. |
+
+Event tickets have no setting of their own: they sell only while `PAYMENTS_ENABLED` is `true`. Bring a guest has
+none either: it is on while an admin's guest waiver on `/admin/guests` is not empty, and off while it is.
+
 ## Before step 1 (all must be true)
 
 - [ ] **The launch-prep pull request (TeddyJubu/TWC-Natasa#144, which brought this file) is merged and deployed** while the
@@ -60,11 +97,11 @@ already the public texts), `sitemap.xml`, custom forms' `noindex` (`/f/<slug>`, 
 - [x] **Uptime monitors** (Better Stack): 5355504 on `https://new.thewomenscollective.club/healthz`, and 5366539 on
       `https://new.thewomenscollective.club/status/mail` (keyword `ok`; it answers 503 `stuck` when mail is stuck).
 - [ ] **Caddy matches the repository**: `systemctl start twc-natasa-drift.service` reports no `differs` line for the TWC blocks.
-- [ ] **The smoke check passes behind the PIN**: `cd /opt/twc-natasa-releases/current && bash -c 'read -rsp "PIN: " SMOKE_PIN && export SMOKE_PIN && exec bun scripts/smoke-cutover.ts'` (type the PIN at the silent prompt, so it stays out of the shell history and the process list, and it goes when that shell ends). While the apex is the coming-soon page, only its 33 rows may fail (next item).
+- [ ] **The smoke check passes behind the PIN**: `cd /opt/twc-natasa-releases/current && bash -c 'read -rsp "PIN: " SMOKE_PIN && export SMOKE_PIN && exec bun scripts/smoke-cutover.ts'` (type the PIN at the silent prompt, so it stays out of the shell history and the process list, and it goes when that shell ends). While the apex is the coming-soon page, only its 32 rows may fail (next item).
 - [ ] **Owner decided** whether the apex `/` keeps the coming-soon page (if it does, its links go straight to the `new.*` paths).
       Either way, the apex block today forwards every other address to `/` with a 302 ("Coming soon only", 2026-11-29). Until the
-      old-site redirects (`migration/caddy-twc-redirects.caddy`) are back in that block, `smoke-cutover` fails its 33 apex rows
-      (the old pages, `/index.html`, `/404`, the old portraits, `/apply`, `/login`, `/members/*`) with `302 /`. No step here
+      old-site redirects (`migration/caddy-twc-redirects.caddy`) are back in that block, `smoke-cutover` fails its 32 apex rows
+      (the old pages, `/index.html`, `/404`, `/apply`, `/login`, `/members/*`) with `302 /`. No step here
       puts them back yet: write that step, with its undo, before step 1.
 - [ ] **The visitor's address reaches the app** (`CLIENT_IP_HEADER`, the per-IP limits): `sqlite3 -readonly /var/lib/twc-natasa/data/twc.db "select count(*), coalesce(sum(ipAddress is null or ipAddress in ('', 'unknown')), 0) from session"`
       prints `0` as its second number, and a request that skips Cloudflare is refused:
@@ -194,7 +231,7 @@ going back behind the PIN, use Search Console's Removals for the site until it i
 Run the live check first ("After every deploy" below), with a test member. Then watch, every 10–15 minutes:
 - `journalctl -u twc-natasa --since '-15 min' | grep -iE 'error|failed|refus'`: nothing new beyond the usual.
 - `curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/healthz` and `/status/mail` give `200`; the uptime monitors stay Up.
-- The outbox drains: `sqlite3 /var/lib/twc-natasa/data/twc.db "select status, count(*) from outbox group by status"` shows no growing `pending` and no new `failed` or `capped`.
+- The outbox drains: `sqlite3 /var/lib/twc-natasa/data/twc.db "select status, count(*) from outbox group by status"` shows no growing `pending`, `queued` or `erase_queued` (an email, a newsletter sign-up and a newsletter removal waiting) and no new `failed` or `capped`.
 - 5xx at the edge: Cloudflare → Analytics → Traffic, status codes, for `new.*`; Caddy's log for the app block if one is configured.
 - Sign-ups and applications arrive: `sqlite3 /var/lib/twc-natasa/data/twc.db "select count(*) from \"user\" where createdAt > strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')"` and the admin Inbox and Applications.
 - Rate limits: a burst of `429` in Cloudflare's analytics from one country or ASN is a bot; add a WAF rule rather than loosening the app's limits.
@@ -260,10 +297,11 @@ bash -c 'read -rsp "PIN cookie value (empty if none): " PIN_COOKIE_VALUE; echo; 
 4. Delete her: Admin → People → her Details → **Remove member**.
 
 The PIN cookie value is the `twc_pin` cookie the browser holds after typing the PIN (devtools → Application →
-Cookies). Without `MEMBER_EMAIL` and `MEMBER_PASSWORD` only the public pages are walked.
+Cookies). Without `MEMBER_EMAIL` and `MEMBER_PASSWORD` only the public pages are walked. `LIVE_CHECK_ORIGIN` is only for
+trying the script on a local build (that build's `APP_URL`); leave it unset against the live site.
 
 **Reading it:** each step prints `ok` or `FAIL <step>: <what was wrong>`; the exit code is 0 when all passed, 1 at
-the first failure, 2 for a missing or wrong setting. `OUT_DIR` holds one screenshot per step (the failing step's
+the first failure or when an undo failed, 2 for a missing or wrong setting. `OUT_DIR` holds one screenshot per step (the failing step's
 included) and `results.json`: each step's result and time, the failed step and whether every undo held. Neither the
 output nor the file holds the PIN cookie or the password. **Undo:** what it changes it puts back, after a failure too;
 if a line says `UNDO FAILED`, put that thing back by hand on her `/account` (or just remove her, step 4). Nothing

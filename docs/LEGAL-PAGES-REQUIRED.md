@@ -32,6 +32,28 @@ without them.
     (e.g. "grew up in Serbia"), drawn from both members' Lexicon answers. The profile's owner isn't asked, though only
     facts her tab settings already show that reader are sent. No name, email, phone or address is sent. The policy
     must name this before launch; whether a member can opt her answers out of summaries is the owner's call.
+  - **Stripe** — once the server's `PAYMENTS_ENABLED` is on (`docs/STRIPE-SETUP.md`; off, nothing reaches Stripe).
+    Membership payments: the card a member saves on `/join`'s last step or `/account/billing`, her subscription,
+    invoices, refunds and the portal live at Stripe, which holds her name, email and card; the site keeps Stripe's ids,
+    the plan and the amounts. What happens to her Customer at Stripe when she deletes her account is the owner's
+    decision 15 in the payments design; until it is made the policy must not promise deletion there. Event tickets: a
+    buyer, member or not, pays on Stripe's Checkout; the site keeps her name and email on the ticket for the event and
+    drops them 30 days after it ends (`TICKET_KEEP_DAYS`, `src/features/tickets/sweep.server.ts`), keeping only the
+    amount, status and Stripe's ids for the accounts; deleting her account drops them at once.
+  - **Luma** — an event whose RSVP is on Luma shows Luma's own form in a frame on the event page, only after she taps
+    for it; Luma then sees her IP address and what she types into it.
+  - **Data the site has collected since the drafts**, which the policy must name too:
+    - **Guests a member invites** (Bring a guest, `src/features/guest-invites/`): the member types her friend's name and
+      email, so the club holds a non-member's details she gave no one herself. The friend gets one email with a personal
+      link; accepting stores when she accepted and the waiver's exact words, and RSVPs her through Cal (which keeps her
+      name and email as for any RSVP). An invitation is kept with no time limit today: only the member withdrawing it
+      before it is accepted, or an erasure by the guest's address, removes it. Its retention is the owner's to set, and
+      the policy must state it.
+    - **The lead form** (`src/features/leads/`): a member writes to a Business member from her page; the message and the
+      sender's name (her profile's, never typed) are kept for the recipient until she deletes it or either account is
+      deleted, and emailed to her. Neither learns the other's address.
+    - **Profile view counts**: for a Business member's page, a count per day of views by approved members and of lead
+      messages, never who viewed, kept 400 days (`STATS_DAYS`; older days are dropped the next time her page is counted).
   The policy must name the operator (legal entity), a privacy contact, retention periods, members' rights and how
   to use them, and every processor above. What deleting an account does (owner's answer to question 36, audit A-22;
   `erasePerson` in `src/server/erase-person.ts`): everything the app keeps by her account or her address goes at
@@ -44,7 +66,10 @@ without them.
   account never confirmed is removed after 30 days. The account page's confirm step says the same, and the policy
   must not promise more.
 - **Terms of membership** — what members agree to: membership, the account, the directory, what they post (the
-  newsfeed), events, leaving, liability and governing law (an attorney should write liability and venue).
+  newsfeed), events, leaving, liability and governing law (an attorney should write liability and venue). Once
+  payments are on (`docs/STRIPE-SETUP.md`): the fees, renewal and its reminder, the 3-month minimum, cancelling and
+  refunds, and a ticket's refund when its event is cancelled or full. The guest waiver a guest accepts is the admins'
+  own text on `/admin/guests`, not part of these terms.
 - **Code of conduct** — what members expect of each other, the directory rule (not a mailing list), and how to
   report something and what happens next. `/contact` used to point its "Something happened" box at the code of
   conduct's "Reporting something" section; it now points at the contact form's "Reporting conduct" topic.
