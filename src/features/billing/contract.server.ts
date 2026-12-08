@@ -9,7 +9,7 @@ import { DESCRIPTOR_MAX, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from
 /** `remind`: a check the key couldn't make, printed for a person to do and not counted as a failure. */
 export type ContractRow = { check: string; ok: boolean; detail: string; remind?: true };
 
-type Price = { id: string; lookup_key: string | null; active: boolean; unit_amount: number | null; currency: string; metadata?: Record<string, string>; recurring: { interval: string; interval_count?: number; usage_type?: string } | null };
+type Price = { id: string; lookup_key: string | null; active: boolean; unit_amount: number | null; currency: string; metadata?: Record<string, string>; billing_scheme?: string; transform_quantity?: unknown; recurring: { interval: string; interval_count?: number; usage_type?: string } | null };
 type Coupon = { id: string; amount_off: number | null; percent_off?: number | null; currency: string | null; duration: string; valid: boolean; max_redemptions?: number | null; redeem_by?: number | null; applies_to?: { products?: string[] } | null };
 type Endpoint = { id: string; url: string; status: string; enabled_events: string[]; api_version: string | null };
 type Feature = { enabled: boolean };
@@ -42,6 +42,8 @@ export async function checkStripeAccount(key: string, site: string, api?: string
       ...(p.currency !== "usd" ? [`currency ${p.currency}, should be usd`] : []),
       ...(p.recurring?.interval !== want.period || (p.recurring.interval_count ?? 1) !== 1 ? [`interval ${p.recurring ? `${p.recurring.interval_count ?? 1} ${p.recurring.interval}` : "none (one-time)"}, should be every ${want.period}`] : []),
       ...(p.recurring && p.recurring.usage_type !== "licensed" ? [`usage type ${p.recurring.usage_type ?? "missing"}, should be licensed (a flat fee, not metered)`] : []),
+      ...((p.billing_scheme ?? "per_unit") !== "per_unit" ? ["tiered, should be per unit"] : []),
+      ...(p.transform_quantity ? ["transforms its quantity, so the amount billed isn't the price"] : []),
       ...(p.metadata?.plan !== plan ? [`metadata.plan is ${p.metadata?.plan ?? "missing"}, should be ${plan}`] : []),
     ];
     rows.push(row(`price ${plan}`, problems, `${money(want.cents)} a ${want.period}`));

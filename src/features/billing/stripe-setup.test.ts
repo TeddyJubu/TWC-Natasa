@@ -1,7 +1,7 @@
 // scripts/stripe-setup.ts (TWCN-18): docs/STRIPE-SETUP.md steps 2 to 6 through Stripe's API, against the stand-in. An
 // account it sets up passes the contract check, a second run changes nothing, and it never prints a key or a secret.
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -135,6 +135,8 @@ describe("planStripeSetup and applyStripeSetup", () => {
     expect(descriptorProblem("WOMENS COLLECTIVE")).toBe("must be 5 to 10 characters");
     expect(descriptorProblem("12345")).toBe("needs at least one letter");
     expect(descriptorProblem("TWC*CLUB")).toMatch(/^may hold only/);
+    expect(descriptorProblem("TWC: CLUB")).toBeNull();
+    expect(descriptorProblem("TWC CLÜB")).toMatch(/^may hold only/);
   });
 
   it("stops at the first write Stripe refuses", async () => {
@@ -199,12 +201,17 @@ describe("scripts/stripe-setup.ts", () => {
     expect(await run({ [SETUP]: fake.key, APP_URL: "https://thewomenscollective.club" })).toMatchObject({ code: 2 });
     expect(await run({ APP_URL: SITE })).toMatchObject({ code: 2 });
     expect(await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--dry-run", "--descriptor", "WOMENS COLLECTIVE"])).toMatchObject({ code: 2, out: expect.stringContaining("--descriptor must be 5 to 10 characters") });
+    expect(await run({ [SETUP]: "rk_live_x", APP_URL: SITE }, ["--descriptor", "--live"])).toEqual({ code: 2, out: "--descriptor needs a value.\n" });
+    expect(await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--secret-file"])).toEqual({ code: 2, out: "--secret-file needs a value.\n" });
     expect(fake.requests).toEqual([]);
 
     const noFile = await run({ [SETUP]: fake.key, APP_URL: SITE });
     expect(noFile).toMatchObject({ code: 2, out: expect.stringContaining("pass --secret-file <path>") });
     const inRepo = await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--secret-file", "webhook-secret.txt"]);
     expect(inRepo).toMatchObject({ code: 2, out: expect.stringContaining("outside the repository") });
+    symlinkSync(process.cwd(), join(scratch, "checkout"));
+    const linked = await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--secret-file", join(scratch, "checkout", "keys", "webhook-secret")]);
+    expect(linked).toMatchObject({ code: 2, out: expect.stringContaining("outside the repository") });
     expect(writes()).toEqual([]);
   });
 });

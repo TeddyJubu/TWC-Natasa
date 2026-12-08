@@ -12,9 +12,9 @@
  * Endpoints (or the account's secret key), used once and then deleted. A live key needs `--live`. The statement
  * descriptor, which only the Dashboard sets, is checked against `--descriptor` (default TWC CLUB, at most 10 characters).
  */
-import { closeSync, mkdirSync, openSync, rmSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, realpathSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_DESCRIPTOR, DESCRIPTOR_MAX } from "../src/features/billing/stripe-account";
 import { applyStripeSetup, BY_HAND_NOTES, descriptorProblem, planStripeSetup, type SetupStep } from "../src/features/billing/stripe-setup.server";
@@ -23,19 +23,27 @@ import { applyStripeSetup, BY_HAND_NOTES, descriptorProblem, planStripeSetup, ty
 // row below instead.
 console.warn = () => {};
 
-const args = process.argv.slice(2);
-const known = new Set(["--dry-run", "--live", "--secret-file", "--descriptor"]);
-const valued = new Set(["--secret-file", "--descriptor"]);
 const fail = (message: string): never => {
   console.error(message);
   process.exit(2);
 };
-for (const [i, arg] of args.entries()) if (!known.has(arg) && !valued.has(args[i - 1])) fail(`Unknown argument ${arg}. Use --dry-run, --live, --secret-file <path> and --descriptor <text>.`);
-const dryRun = args.includes("--dry-run");
-const live = args.includes("--live");
-const secretArg = args.includes("--secret-file") ? args[args.indexOf("--secret-file") + 1] : undefined;
-if (args.includes("--secret-file") && !secretArg) fail("--secret-file needs a path.");
-const descriptor = args.includes("--descriptor") ? args[args.indexOf("--descriptor") + 1]?.trim() ?? "" : DEFAULT_DESCRIPTOR;
+// Each argument read once, in order: a value is never also read as a flag (`--descriptor --live` is refused).
+const flags = new Set<string>();
+const values = new Map<string, string>();
+const args = process.argv.slice(2);
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i];
+  if (arg === "--dry-run" || arg === "--live") flags.add(arg);
+  else if (arg === "--secret-file" || arg === "--descriptor") {
+    const value = args[++i];
+    if (value === undefined || value.startsWith("--")) fail(`${arg} needs a value.`);
+    values.set(arg, value);
+  } else fail(`Unknown argument ${arg}. Use --dry-run, --live, --secret-file <path> and --descriptor <text>.`);
+}
+const dryRun = flags.has("--dry-run");
+const live = flags.has("--live");
+const secretArg = values.get("--secret-file");
+const descriptor = values.get("--descriptor")?.trim() ?? DEFAULT_DESCRIPTOR;
 const badDescriptor = descriptorProblem(descriptor);
 if (badDescriptor) fail(`--descriptor ${badDescriptor}: a charge that ends a free trial keeps only its first ${DESCRIPTOR_MAX}.`);
 
@@ -49,6 +57,9 @@ let origin: URL;
 try { origin = new URL(site!); } catch { origin = fail("APP_URL isn't an address."); }
 if (origin.protocol !== "https:") fail("APP_URL must be an https address: Stripe sends the webhook only to one.");
 if (origin.host === "thewomenscollective.club") fail("APP_URL is the apex, which answers with a redirect Stripe won't follow: use the app's own host.");
+
+/** A path with its nearest existing folder's links followed: where a file made there would really be. */
+const real = (path: string): string => (existsSync(path) ? realpathSync(path) : dirname(path) === path ? path : join(real(dirname(path)), basename(path)));
 
 const row = (s: SetupStep, width: number) => `${(s.action === "conflict" || s.action === "error" ? s.action.toUpperCase() : s.action).padEnd(8)}  ${s.what.padEnd(width)}  ${s.detail}`;
 const show = (steps: SetupStep[]) => {
@@ -85,8 +96,9 @@ let secretPath: string | undefined;
 if (plan.some((s) => s.makesSecret)) {
   if (!secretArg) fail("\nThis run makes the webhook endpoint, whose signing secret Stripe shows only once: pass --secret-file <path> to keep it.");
   secretPath = resolve(secretArg!.replace(/^~(?=\/|$)/, homedir()));
-  const repo = resolve(import.meta.dirname, "..");
-  if (!relative(repo, secretPath).startsWith("..")) fail("\n--secret-file must be outside the repository, so the secret is never committed.");
+  // Compared as the disk has them, links followed, so a linked folder can't put the secret inside the checkout.
+  const repo = realpathSync(resolve(import.meta.dirname, ".."));
+  if (!relative(repo, real(secretPath)).startsWith("..")) fail("\n--secret-file must be outside the repository, so the secret is never committed.");
   try {
     mkdirSync(dirname(secretPath), { recursive: true, mode: 0o700 });
     secretFd = openSync(secretPath, "wx", 0o600);

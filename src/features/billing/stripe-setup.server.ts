@@ -24,7 +24,7 @@ export type SetupStep = {
   optional?: true;
 };
 
-type Price = { id: string; lookup_key: string | null; active: boolean; unit_amount: number | null; currency: string; metadata?: Record<string, string>; billing_scheme?: string; recurring: { interval: string; interval_count?: number; usage_type?: string } | null };
+type Price = { id: string; lookup_key: string | null; active: boolean; unit_amount: number | null; currency: string; metadata?: Record<string, string>; billing_scheme?: string; transform_quantity?: unknown; recurring: { interval: string; interval_count?: number; usage_type?: string } | null };
 type Product = { id: string; active: boolean };
 type Coupon = { amount_off: number | null; percent_off?: number | null; currency: string | null; duration: string; valid: boolean; max_redemptions?: number | null; redeem_by?: number | null; applies_to?: { products?: string[] } | null };
 type Endpoint = { id: string; url: string; status: string; enabled_events: string[]; api_version: string | null };
@@ -61,7 +61,7 @@ const step = (action: SetupAction, what: string, detail: string, run?: SetupStep
 export function descriptorProblem(text: string): string | null {
   if (text.length < 5 || text.length > DESCRIPTOR_MAX) return `must be 5 to ${DESCRIPTOR_MAX} characters`;
   if (!/[A-Za-z]/.test(text)) return "needs at least one letter";
-  if (!/^[A-Za-z0-9 .,&+-]+$/.test(text)) return "may hold only letters, digits, spaces and . , & + -";
+  if (!/^[\x20-\x7e]+$/.test(text) || /[<>\\'"*]/.test(text)) return "may hold only Latin letters, digits, spaces and punctuation other than < > \\ ' \" *";
   return null;
 }
 
@@ -79,7 +79,10 @@ export async function planStripeSetup(key: string, site: string, api?: string, d
   const prices: SetupStep[] = [];
 
   // Step 2: each plan's price under its lookup key, active or not (an archived one still holds its key).
-  const found = await get<StripeList<Price>>("/v1/prices", { lookup_keys: [...PLAN_KEYS], limit: 100 });
+  // Stripe lists only active prices unless asked for the archived ones, which can still hold a lookup key.
+  const [activeList, archivedList] = await Promise.all([true, false].map((active) => get<StripeList<Price>>("/v1/prices", { lookup_keys: [...PLAN_KEYS], active, limit: 100 })));
+  const found: StripeResult<StripeList<Price>> = !activeList.ok ? activeList : !archivedList.ok ? archivedList
+    : { ok: true, data: { has_more: false, data: [...activeList.data.data, ...archivedList.data.data] } };
   const needProducts = new Set<(typeof PRODUCTS)[keyof typeof PRODUCTS]>();
   for (const plan of PLAN_KEYS) {
     const want = PLANS[plan];
@@ -93,6 +96,7 @@ export async function planStripeSetup(key: string, site: string, api?: string, d
       ...(p.recurring?.interval !== want.period || (p.recurring.interval_count ?? 1) !== 1 ? [`not every ${want.period}`] : []),
       ...(p.recurring && (p.recurring.usage_type ?? "licensed") !== "licensed" ? ["metered, should be a flat fee"] : []),
       ...((p.billing_scheme ?? "per_unit") !== "per_unit" ? ["tiered, should be per unit"] : []),
+      ...(p.transform_quantity ? ["transforms its quantity, so the amount billed isn't the price"] : []),
     ];
     const active = held.find((p) => p.active);
     if (active) {

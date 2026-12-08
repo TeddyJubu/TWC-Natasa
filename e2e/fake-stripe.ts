@@ -350,7 +350,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     }
     if (method === "GET" && path === "/v1/prices") {
       const keys = Array.isArray(p.lookup_keys) ? p.lookup_keys : [];
-      const data = [...objects.values()].filter((o) => o.object === "price" && keys.includes(o.lookup_key) && (p.active === undefined || String(o.active) === p.active));
+      const data = [...objects.values()].filter((o) => o.object === "price" && keys.includes(o.lookup_key) && String(o.active) === (p.active ?? "true"));
       return { status: 200, body: { object: "list", data, has_more: false } };
     }
     if (method === "GET" && path === "/v1/account") {

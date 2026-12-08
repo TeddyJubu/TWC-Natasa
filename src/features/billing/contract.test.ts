@@ -28,11 +28,13 @@ describe("checkStripeAccount", () => {
     Object.assign(fake.objects.get("price_business_yearly")!, { recurring: { interval: "month", usage_type: "licensed" }, metadata: {} });
     fake.objects.delete("price_nonprofit_yearly");
     Object.assign(fake.objects.get("price_member_yearly")!, { recurring: { interval: "year", usage_type: "metered" } });
+    Object.assign(fake.objects.get("price_founder_business_yearly")!, { transform_quantity: { divide_by: 2, round: "down" } });
     expect(await failed()).toEqual([
       "price member_monthly: amount $20, should be $25",
       "price member_yearly: usage type metered, should be licensed (a flat fee, not metered)",
       "price business_yearly: interval 1 month, should be every year; metadata.plan is missing, should be business_yearly",
       "price nonprofit_yearly: no active price has this lookup key",
+      "price founder_business_yearly: transforms its quantity, so the amount billed isn't the price",
     ]);
   });
 
