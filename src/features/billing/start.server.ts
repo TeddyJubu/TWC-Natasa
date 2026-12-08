@@ -261,13 +261,18 @@ export async function startSubscription(db: DB, job: Job, now = Date.now()): Pro
   });
   if (!go) return { done: true };
   // After Stripe's kept 5xx (`indeterminate`), the same key only gets that answer back for a day; the claim's lookup
-  // above found nothing made, and Stripe had finished answering, so this try gets its own key.
-  const kept = (db.prepare("select last_error from billing_jobs where id = ?").get(job.id) as { last_error: string | null } | undefined)?.last_error === "indeterminate";
+  // above found nothing made, and Stripe had finished answering, so this try gets its own key. The key in use is kept
+  // on the job before Stripe is called, so a later retry (a rate limit, a timeout) sends that one again, never the old.
+  const base = `start:${claimed.row}:${setup.id}`;
+  const stored = db.prepare("select last_error, json_extract(payload, '$.key') as key from billing_jobs where id = ?").get(job.id) as { last_error: string | null; key: string | null } | undefined;
+  const key = stored?.last_error === "indeterminate" ? `${base}:${job.tries}`
+    : stored?.key === base || stored?.key?.startsWith(`${base}:`) ? stored.key : base;
+  if (key !== stored?.key) db.prepare("update billing_jobs set payload = json_set(payload, '$.key', ?) where id = ?").run(key, job.id);
   const made = await createSubscription({
     customer: setup.stripe_customer_id, paymentMethod: setup.payment_method_id, priceId: price.id,
     coupon: claimed.coupon ? FIRST_YEAR_COUPON : undefined, trialEnd: firstChargeAt(claimed.cohort, now),
     metadata: { claim: String(claimed.row) },
-  }, `start:${claimed.row}:${setup.id}${kept ? `:${job.tries}` : ""}`);
+  }, key);
   // Stripe's 5xx kept under the key (`indeterminate`) may have made the subscription: the claim stays, and the retry
   // looks for it by the claim before anything else (`resumed`), so it is never made twice nor released unseen.
   if (!made.ok) return last(made.code, retryable(made.code) || made.code === "indeterminate");
