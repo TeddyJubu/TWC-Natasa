@@ -333,7 +333,7 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       if (!(await withBack.count())) {
         // Fronts only: a Guest's front looks the same and her page is a cover with no tabs, so the profile steps
         // follow the first one whose page has tabs.
-        const hrefs = await others.getByRole("link", { name: /^Learn more about / }).evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? ""));
+        const hrefs = await ((await others.count()) ? others : scope).getByRole("link", { name: /^Learn more about / }).evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? ""));
         for (const href of hrefs.slice(0, 8)) {
           await go(href);
           if (await page.getByRole("tablist", { name: /pages$/ }).count()) {
