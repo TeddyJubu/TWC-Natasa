@@ -1,0 +1,86 @@
+// The text of a Gmail message for admin Mail, and the copy of a reply put into Gmail's Sent (design TWCN-17 §1, §6).
+// Text only: a message's text/plain part, else its HTML turned into text here, so nothing of a mail is ever rendered as
+// HTML on the site and no remote image, script or tracking pixel loads.
+import type { Part } from "@/server/gmail";
+
+const decoder = (charset: string | undefined) => {
+  try {
+    return new TextDecoder(charset?.trim().replace(/^["']|["']$/g, "") || "utf-8");
+  } catch {
+    return new TextDecoder("utf-8");
+  }
+};
+
+const header = (part: Part, name: string) => part.headers?.find((h) => h.name.toLowerCase() === name)?.value ?? "";
+const charsetOf = (part: Part) => /charset\s*=\s*("?)([\w.:-]+)\1/i.exec(header(part, "content-type"))?.[2];
+const isAttachment = (part: Part) => !!part.filename || /^attachment/i.test(header(part, "content-disposition"));
+
+function* walk(part: Part | undefined): Generator<Part> {
+  if (!part) return;
+  yield part;
+  for (const child of part.parts ?? []) yield* walk(child);
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " " };
+
+/** HTML as plain text: no tag survives, block ends become line breaks, entities are decoded once. */
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<(script|style|head|title)\b[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h[1-6]|blockquote|table)\s*>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi, (whole, name: string) => {
+      if (name[0] === "#") {
+        const code = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+      }
+      return ENTITIES[name.toLowerCase()] ?? whole;
+    })
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+const bodyText = (part: Part) => decoder(charsetOf(part)).decode(Buffer.from(part.body?.data ?? "", "base64url"));
+
+/** The message's text: its first text/plain part, else its first HTML part as text; null when it has neither. */
+export function textOf(payload: Part | undefined): string | null {
+  const parts = [...walk(payload)].filter((p) => !isAttachment(p) && p.body?.data);
+  const plain = parts.find((p) => p.mimeType?.toLowerCase() === "text/plain");
+  if (plain) return bodyText(plain);
+  const html = parts.find((p) => p.mimeType?.toLowerCase() === "text/html");
+  return html ? htmlToText(bodyText(html)) : null;
+}
+
+export type Attachment = { part: string; name: string; size: number; type: string };
+
+/** The parts a reader would call attachments: a file name, a part id and some content. */
+export function attachmentsOf(payload: Part | undefined): Attachment[] {
+  return [...walk(payload)]
+    .filter((p) => isAttachment(p) && p.partId && (p.body?.attachmentId || p.body?.data))
+    .map((p) => ({ part: p.partId!, name: (p.filename || "attachment").slice(0, 200), size: p.body?.size ?? 0, type: (p.mimeType || "application/octet-stream").slice(0, 100) }));
+}
+
+export const partById = (payload: Part | undefined, partId: string) => [...walk(payload)].find((p) => p.partId === partId && isAttachment(p));
+
+/** A header value as RFC 2047 when it isn't plain ASCII. */
+export function encodeWord(value: string): string {
+  const clean = value.replace(/[\r\n]+/g, " ");
+  if (/^[\x20-\x7e]*$/.test(clean)) return clean;
+  return `=?UTF-8?B?${Buffer.from(clean, "utf8").toString("base64")}?=`;
+}
+
+export type Copy = { from: string; to: string; subject: string; text: string; date: Date; messageId: string; inReplyTo?: string; references?: string };
+
+/** The reply as Gmail's messages.insert takes it: RFC 822, base64url, plain text in UTF-8. */
+export function rawCopy(m: Copy): string {
+  const lines = [
+    `From: ${encodeWord(m.from)}`, `To: ${encodeWord(m.to)}`, `Subject: ${encodeWord(m.subject)}`, `Date: ${m.date.toUTCString().replace("GMT", "+0000")}`,
+    `Message-ID: ${m.messageId}`, ...(m.inReplyTo ? [`In-Reply-To: ${m.inReplyTo}`] : []), ...(m.references ? [`References: ${m.references}`] : []),
+    "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "",
+    (Buffer.from(m.text, "utf8").toString("base64").match(/.{1,76}/g) ?? [""]).join("\r\n"),
+  ];
+  return Buffer.from(lines.join("\r\n"), "utf8").toString("base64url");
+}

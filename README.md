@@ -113,6 +113,8 @@ launch day") lists every one the server reads, with its value on the live server
 | `PAYMENTS_ENABLED` | No | `true` turns membership payments on (being built: `docs/superpowers/specs/2026-12-07-membership-payments-design.md`). Unset, the site behaves as without them. In production it needs the two values below, or the server refuses to start. |
 | `MEMBERSHIP_STRIPE_SECRET_KEY`, `MEMBERSHIP_STRIPE_WEBHOOK_SECRET` | For payments | **Secret.** The club's own Stripe account (not Cal's): a restricted key (`rk_live_…` in production; `rk_test_…` in a sandbox) and the membership webhook's signing secret (`whsec_…`). `MEMBERSHIP_STRIPE_API_URL` points the client at a stand-in, for tests only; production refuses it. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google | **Secret** (the second). Both set turns on Google sign-in. In Google Cloud, allow the redirect URI `${APP_URL}/api/auth/callback/google`. |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_ACCOUNT`, `GMAIL_TOKEN_KEY` | No | Admin Mail on Nataša's Gmail (`docs/GMAIL-MAIL-SETUP.md`). All four or none: unset, there is no Mail tab and no call to Google; a partial set warns at start and stays off. **Secret**: the client secret and the token key (`openssl rand -base64 32`, which encrypts the stored Gmail token). `GMAIL_ACCOUNT` is the one Gmail address that may connect. |
+| `CLUB_ADDRESSES` | No | The addresses whose mail admin Mail shows, comma-separated. Default `info@,support@,hello@thewomenscollective.club`. |
 | `CAL_API_KEY` | For gatherings and booking | **Secret.** The Cal owner's API key. Server-only. |
 | `CAL_API_URL` | With the key | Cal's API origin, without `/v2`. On the VPS: `http://172.18.0.1:3181`. |
 | `CAL_WEB_URL` | With the key | Cal's public origin: `https://cal.thewomenscollective.club`. |
@@ -300,7 +302,7 @@ Layout on the VPS:
 /opt/twc-natasa-releases/current the running release (a link; the service's working directory)
 /etc/twc-natasa/app.env          server env: APP_URL, DATA_DIR, BETTER_AUTH_SECRET, CF_EMAIL_*, EMAIL_FROM, HOST,
                                  PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, CAL_*, GOOGLE_*, BEEHIIV_*,
-                                 EVE_SHARED_SECRET (root:www-data, 640; at launch: docs/LAUNCH.md)
+                                 GMAIL_* (when admin Mail is on), EVE_SHARED_SECRET (root:www-data, 640; at launch: docs/LAUNCH.md)
 /var/lib/twc-natasa/data/twc.db  the database (+ -wal/-shm while running); uploads/ beside it
 /etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, ANTHROPIC_API_KEY (root:twc-eve, 640)
 /etc/twc-natasa/offsite.env      the off-site copy's R2 key and bucket (root:root, 600; shape in deploy/twc-natasa/)

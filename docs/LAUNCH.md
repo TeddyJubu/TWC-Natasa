@@ -51,6 +51,8 @@ Step 4 changes one line; every other change is a decision of its own, made befor
 | `BETTER_AUTH_SECRET` | As today (changing it signs everyone out). | Unchanged. |
 | `CF_EMAIL_ACCOUNT_ID`, `CF_EMAIL_API_TOKEN`, `EMAIL_FROM` | As today. | Unchanged. |
 | `ADMIN_ALERT_TO` | As today. | Unchanged. |
+| `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_ACCOUNT`, `GMAIL_TOKEN_KEY` | Unset: admin Mail off (no Mail tab, no Reply by email, no call to Google). All four or none; then Nataša connects Gmail on /admin → Mail. | The owner, by [docs/GMAIL-MAIL-SETUP.md](GMAIL-MAIL-SETUP.md), whenever he decides. |
+| `CLUB_ADDRESSES` | Unset: `info@`, `support@` and `hello@thewomenscollective.club` are the club's mail in admin Mail. | Unchanged. |
 | `BEEHIIV_API_KEY`, `BEEHIIV_PUBLICATION_ID` | As today. | Unchanged. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | As today. Whether the button shows is `VITE_GOOGLE_AUTH` in the tracked `.env`, built into the release. | Unchanged. |
 | `CAL_API_KEY`, `CAL_API_URL`, `CAL_WEB_URL`, `CAL_WEB_PRIVATE_URL` | As today. | Unchanged. |

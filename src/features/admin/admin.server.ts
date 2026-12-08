@@ -22,6 +22,7 @@ import { isAppliedPlan, planName } from "@/features/membership/plans";
 import { savedCards } from "@/features/billing/setup.server";
 import { waitingForTerms } from "@/features/billing/reconfirm.server";
 import { paymentsEnabled } from "@/server/stripe.server";
+import { gmailOn } from "@/server/gmail";
 import { billingDecision } from "@/features/billing/start.server";
 import { awardedByMember } from "@/features/badges/badges.server";
 import type { AwardedBadge } from "@/features/badges/rules";
@@ -133,17 +134,19 @@ export function adminNeighborhoods(c: Ctx): AdminNeighborhood[] {
 }
 
 /** What waits on an admin, by section: the sidebar's badges, counted here instead of from four whole lists (audit A-44). */
-export type AdminCounts = { inbox: number; applications: number; reviews: number; bookings: number };
+/** `mail`: admin Mail (Nataša's Gmail) is set up: the Inbox area's Mail tab and Reply by email show only then. */
+export type AdminCounts = { inbox: number; applications: number; reviews: number; bookings: number; mail: boolean };
 
 /** The same rules as the lists' filters: a new message, a pending application not closed as a duplicate (`isWaiting`),
  *  a new member review, a requested booking. */
 export function adminCounts({ db, actor }: Ctx): AdminCounts {
   requireAdmin(db, actor);
-  return db.prepare(`select
+  const counts = db.prepare(`select
     (select count(*) from inbox_messages where status = 'new') as inbox,
     (select count(*) from applications where status = 'pending' and closed_as is null) as applications,
     (select count(*) from member_reviews r join profiles p on p.id = r.member_id where r.status = 'new') as reviews,
-    (select count(*) from headshot_bookings where status = 'requested') as bookings`).get() as AdminCounts;
+    (select count(*) from headshot_bookings where status = 'requested') as bookings`).get() as Omit<AdminCounts, "mail">;
+  return { ...counts, mail: gmailOn() };
 }
 
 export function adminBookings({ db, actor }: Ctx): AdminBooking[] {
@@ -405,15 +408,22 @@ export function neighborhoodLogoRequest(c: Ctx, request: Request): Promise<Respo
 
 // ---------- Inbox (migration 0002): /contact messages and /partnerships inquiries ----------
 
+/** `replied_at`/`replied_by`: the newest Reply by email (an `inbox.replied` audit row) and the admin who sent it. */
 export type InboxMessage = {
   id: string; kind: "contact" | "partnership"; name: string; email: string; topic: string | null; business: string | null;
   collaboration_type: string | null; message: string; status: "new" | "archived"; created_at: string;
+  replied_at: string | null; replied_by: string | null;
 };
 
 /** Every contact / partnership message (new and archived), newest first. The Inbox card filters to Needs attention or Archived. */
 export function adminInbox({ db, actor }: Ctx): InboxMessage[] {
   requireAdmin(db, actor);
-  return db.prepare("select * from inbox_messages order by created_at desc, rowid desc").all() as InboxMessage[];
+  return db.prepare(`select m.*, r.at as replied_at, u.name as replied_by from inbox_messages m
+    left join (select subject_id, max(id) as id from audit_log where kind = 'inbox.replied' and subject_type = 'inbox_message' group by subject_id) last
+      on last.subject_id = m.id
+    left join audit_log r on r.id = last.id
+    left join "user" u on u.id = r.actor_id
+    order by m.created_at desc, m.rowid desc`).all() as InboxMessage[];
 }
 
 /** Marks a message archived (CRM-091). No restore yet — the Archived filter is read-only. */

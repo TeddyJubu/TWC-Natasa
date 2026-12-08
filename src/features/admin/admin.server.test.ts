@@ -316,6 +316,7 @@ describe("what waits on an admin, counted (the sidebar's badges, audit A-44)", (
         applications: adminApplications(admin()).filter((a) => a.status === "pending" && !a.closed_as).length,
         reviews: adminReviews(admin()).length,
         bookings: adminBookings(admin()).filter((b) => b.status === "requested").length,
+        mail: false,
       });
     } finally {
       db.prepare("delete from inbox_messages where email = 'vi@x.test'").run();
@@ -326,6 +327,20 @@ describe("what waits on an admin, counted (the sidebar's badges, audit A-44)", (
 
   it("is an admin's only", () => {
     expect(() => adminCounts({ db, actor: { id: "00000000-0000-4000-8000-0000000000ff", email: "x@x.test" } })).toThrow();
+  });
+
+  it("says Mail is on only while the four Gmail settings are set and well formed (design TWCN-17 §8)", () => {
+    expect(adminCounts(admin()).mail).toBe(false);
+    vi.stubEnv("GMAIL_CLIENT_ID", "123-abc.apps.googleusercontent.com");
+    vi.stubEnv("GMAIL_CLIENT_SECRET", "<test-secret>");
+    vi.stubEnv("GMAIL_ACCOUNT", "Club.Owner@gmail.test");
+    expect(adminCounts(admin()).mail).toBe(false);
+    vi.stubEnv("GMAIL_TOKEN_KEY", Buffer.alloc(32, 7).toString("base64"));
+    try {
+      expect(adminCounts(admin()).mail).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

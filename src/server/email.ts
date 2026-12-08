@@ -5,11 +5,16 @@
 
 import { appUrl } from "./config";
 
-export type Email = { to: string; subject: string; text: string };
+/** `headers`: threading for a reply from admin Mail (design TWCN-17 §1), on Cloudflare's allowlist. */
+export type Email = { to: string; subject: string; text: string; headers?: { "In-Reply-To"?: string; References?: string } };
 /** Fixed codes, never upstream text, so no secret or provider message reaches a browser. */
 export type EmailResult = { sent: true } | { sent: false; reason: "not-configured" | "send-failed" };
 
 const env = (name: string) => process.env[name] || undefined;
+
+/** The From line of the site's own mail (EMAIL_FROM), which admin Mail's replies go out under too. */
+export const siteFrom = () => env("EMAIL_FROM") ?? "info@thewomenscollective.club";
+
 // Read by name at runtime: the bundler must not inline the build's NODE_ENV.
 const isProduction = () => env("NODE_ENV") === "production";
 
@@ -35,7 +40,7 @@ function failed(status: number | "none", why: string | undefined): EmailResult {
   return { sent: false, reason: "send-failed" };
 }
 
-export async function sendEmail({ to, subject, text }: Email): Promise<EmailResult> {
+export async function sendEmail({ to, subject, text, headers }: Email): Promise<EmailResult> {
   const accountId = env("CF_EMAIL_ACCOUNT_ID");
   const token = env("CF_EMAIL_API_TOKEN");
   if (!accountId || !token) {
@@ -47,7 +52,7 @@ export async function sendEmail({ to, subject, text }: Email): Promise<EmailResu
     const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/email/sending/send`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: env("EMAIL_FROM") ?? "info@thewomenscollective.club", to: [to], subject, text }),
+      body: JSON.stringify({ from: siteFrom(), to: [to], subject, text, ...(headers && Object.keys(headers).length ? { headers } : {}) }),
       signal,
     });
     const result = (await response.json().catch(() => null)) as { success?: unknown; errors?: unknown } | null;

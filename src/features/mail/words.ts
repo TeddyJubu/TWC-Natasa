@@ -1,0 +1,24 @@
+// Admin Mail's words shared by the Mail page and the Inbox's Reply by email.
+import type { ReplyOutcome } from "./mail.server";
+
+/** "Hi Maya," for a plain first name; "Hi," otherwise. Only a starting point: she edits it. */
+export const greeting = (name: string) => {
+  const first = name.trim().split(/\s+/)[0] ?? "";
+  return /^[\p{L}][\p{L}'’.-]{0,59}$/u.test(first) ? `Hi ${first},\n\n` : "Hi,\n\n";
+};
+
+/** A sent reply's outcome, in words: a missing Sent copy is said, and the reply is never sent again. */
+export const sentWords = (r: ReplyOutcome) => (r.copied
+  ? "Sent. It’s in Gmail’s Sent too."
+  : "Sent, but the copy in Gmail’s Sent is missing (Gmail didn’t take it). Don’t send it again: it went out.");
+
+/** What Connect Gmail's return says (the callback puts it in the fragment, /admin/mail#gmail-<outcome>). */
+export const CONNECT_OUTCOMES: Record<string, string> = {
+  connected: "Gmail is connected. The club’s mail appears here within a minute.",
+  expired: "That connection attempt had expired or was already used. Start again with Connect Gmail.",
+  mismatch: "That connection was started by another admin or another sign-in. Start again with Connect Gmail.",
+  cancelled: "Gmail wasn’t connected: the permission wasn’t given.",
+  failed: "Gmail couldn’t be connected. Try again in a minute.",
+  "wrong-account": "That Google account isn’t the club’s. Connect with the Gmail account the club’s mail goes to.",
+  scope: "Gmail wasn’t connected: the permission to read and file the mail was unticked. Start again and leave it ticked.",
+};

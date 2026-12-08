@@ -15,8 +15,10 @@
 // - `eve_*`: admins' own rows; an admin is never erased (it throws), by id or by address.
 // Outside the app: Cal's own record of the events she signed up for, Eve's conversations (ended within 30 days), the
 // backups (30 days), which the account page names, and once payments are on her Customer at Stripe, which holds her
-// address: whether it is deleted or kept for the accounts is the owner's decision 15 in the payments design.
+// address: whether it is deleted or kept for the accounts is the owner's decision 15 in the payments design. And the
+// club's mail itself, in Nataša's Gmail: admin Mail keeps only headers here, which go, and the mail is hers to delete there.
 import { rmSync } from "node:fs";
+import { addressesIn } from "../features/mail/club.ts";
 import { beehiivConfigured } from "./beehiiv.ts";
 import type { DB } from "./db.ts";
 import { tx } from "./db.ts";
@@ -67,6 +69,13 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     mine("update event_tickets set email = null, name = null, context = case when json_extract(context, '$.refund_try') is null then null else json_object('refund_try', json_extract(context, '$.refund_try')) end, subject = case purpose when 'headshot' then null else subject end, user_id = null where user_id = :id or lower(trim(email)) = :address");
     mine("delete from guest_rsvp_links where lower(trim(email)) = :address");
     mine("delete from inbox_messages where lower(trim(email)) = :address");
+    // Admin Mail's header cache of the club's Gmail (design TWCN-17 §4): the headers of mail she sent or was sent. The
+    // mail itself is in Gmail, which is Nataša's to delete there.
+    if (address !== null) {
+      const rows = db.prepare("select id, from_addr || ' ' || to_addr || ' ' || cc_addr || ' ' || reply_to as who from gmail_messages where instr(lower(from_addr || ' ' || to_addr || ' ' || cc_addr || ' ' || reply_to), ?) > 0")
+        .all(address) as { id: string; who: string }[];
+      for (const row of rows) if (addressesIn(row.who).includes(address)) db.prepare("delete from gmail_messages where id = ?").run(row.id);
+    }
     // A form's lookup email is its first email question. A response with none is hers when an answer is her address; one
     // whose lookup email is someone else's is theirs, whatever it mentions.
     mine(`delete from custom_form_responses where lower(trim(email)) = :address
