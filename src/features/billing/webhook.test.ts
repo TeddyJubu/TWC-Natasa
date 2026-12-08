@@ -7,7 +7,7 @@ import { openDb, type DB } from "@/server/db";
 import { isPinOpen } from "@/server/pin-open";
 import { createCustomer, createSetupCheckout, createSubscription, retrieveCheckout, verifySignature } from "@/server/stripe.server";
 import { csrfChecked } from "@/start";
-import { HANDLERS, LEASE_MS, RETRY_AFTER_MS, enqueueJob, runBillingJobs } from "./jobs.server";
+import { HANDLERS, LEASE_MS, RETRY_AFTER_MS, SYNC_MAX_TRIES, enqueueJob, maxTries, runBillingJobs } from "./jobs.server";
 import { applySubscription, tierFor } from "./sync.server";
 import { WEBHOOK_MAX_BYTES, stripeWebhook } from "./webhook.server";
 
@@ -277,6 +277,27 @@ describe("the billing jobs' worker", () => {
     await tick();
     expect(one("select status, last_error from billing_jobs where idempotency_key = 'sync:b'")).toEqual({ status: "failed", last_error: "invalid-request" });
     expect(one("select kind, detail from audit_log where kind = 'billing.job_failed'")).toMatchObject({ detail: expect.stringContaining('"code":"invalid-request"') });
+  });
+
+  it("keeps a sync trying hourly for about three days, then tells the admins (HOOK-5)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("APP_URL", "https://club.test");
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('admin-1', 'A', 'admin@x.test', 1, ?, ?)`, AT, AT);
+    run("insert into user_roles (user_id, role) values ('admin-1', 'admin')");
+    enqueueJob(db, { kind: "sync_subscription", payload: { subscription: "sub_1" }, key: "sync:down" }, clock);
+    const down = { sync_subscription: async () => ({ done: false as const, code: "unavailable", retry: true }) };
+    const start = clock;
+    for (let i = 0; i < SYNC_MAX_TRIES; i++) {
+      clock = one<{ next_at: number }>("select next_at from billing_jobs").next_at;
+      await runBillingJobs(db, { handlers: down, now: () => clock });
+      if (i < SYNC_MAX_TRIES - 1) expect(one("select status from billing_jobs")).toEqual({ status: "queued" });
+    }
+    expect(one("select status, tries, last_error from billing_jobs")).toEqual({ status: "failed", tries: SYNC_MAX_TRIES, last_error: "unavailable" });
+    expect(clock - start).toBeGreaterThanOrEqual(72 * 60 * 60_000);
+    expect(db.prepare("select recipient, subject, body from outbox").all()).toEqual([{
+      recipient: "admin@x.test", subject: "A membership couldn't be brought up to date from Stripe", body: expect.stringContaining(`after ${SYNC_MAX_TRIES} tries`),
+    }]);
+    expect(maxTries("start_subscription")).toBe(6);
   });
 
   it("stores the same decision once, and takes back a job its worker lost", async () => {

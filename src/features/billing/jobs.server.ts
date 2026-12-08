@@ -6,7 +6,9 @@
 // decision queued twice is one job, and every Stripe write it makes carries the job's key. Each kind has its handler;
 // a kind with none in this release waits, untouched, for the release that runs it.
 import { logAudit } from "@/server/audit-log";
+import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
+import { notifyAdmins } from "@/server/notify";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { syncSubscription } from "./sync.server";
 import { cancelNow, startSubscription } from "./start.server";
@@ -21,6 +23,12 @@ export type Handlers = Partial<Record<JobKind, Handler>>;
 
 export const LEASE_MS = 2 * 60_000;
 export const MAX_TRIES = 6;
+/**
+ * A sync only reads Stripe, so it may keep trying: hourly for about three days (HOOK-5, TWCN-18), as long as Stripe
+ * itself would resend an event. Its webhook has already answered, so no event brings it back once it gives up.
+ */
+export const SYNC_MAX_TRIES = 76;
+export const maxTries = (kind: string) => (kind === "sync_subscription" ? SYNC_MAX_TRIES : MAX_TRIES);
 /** The pause before each retry, by the try that failed: 1, 5 and 30 minutes, then hourly. */
 export const RETRY_AFTER_MS = [60_000, 5 * 60_000, 30 * 60_000, 60 * 60_000, 60 * 60_000];
 export const TICK_MS = 15_000;
@@ -49,6 +57,12 @@ export function enqueueJob(db: DB, job: { kind: JobKind; userId?: string | null;
 const failed = (db: DB, id: number, kind: string, tries: number, code: string, at: number) => {
   db.prepare("update billing_jobs set status = 'failed', claimed_at = null, last_error = ?, updated_at = ? where id = ?").run(code, at, id);
   logAudit(db, { actor: null, kind: "billing.job_failed", subject: { type: "billing_job", id: String(id) }, detail: { kind, tries, code } });
+  // A sync given up leaves a tier as it was, whatever Stripe now says: the admins are told, without her address.
+  if (kind === "sync_subscription" && !notifyAdmins(db, { subject: "A membership couldn't be brought up to date from Stripe", text: [
+    `The site couldn't read a subscription from Stripe (${code}) after ${tries} tries, so the member's tier may not match what she has paid for. Check the subscription in Stripe and her standing in the admin.`,
+    "", `Billing job: ${id}.`,
+    "", `All members: ${appUrl()}/admin/members`,
+  ].join("\n") })) console.warn("[billing] a sync gave up, but no admin alert was queued");
 };
 
 /** A job whose worker stopped mid-run (a restart) is due again once its lease has run out; on its last try it fails. */
@@ -56,7 +70,7 @@ function takeBackExpired(db: DB, at: number) {
   tx(db, () => {
     const lost = db.prepare("select id, kind, tries from billing_jobs where status = 'running' and claimed_at <= ?").all(at - LEASE_MS) as { id: number; kind: string; tries: number }[];
     for (const { id, kind, tries } of lost) {
-      if (tries >= MAX_TRIES) failed(db, id, kind, tries, "lease-expired", at);
+      if (tries >= maxTries(kind)) failed(db, id, kind, tries, "lease-expired", at);
       else db.prepare("update billing_jobs set status = 'queued', claimed_at = null, next_at = ?, last_error = 'lease-expired', updated_at = ? where id = ?").run(at, at, id);
     }
   });
@@ -85,7 +99,7 @@ function settle(db: DB, job: Job & { claimedAt: number }, result: JobResult, at:
       return;
     }
     const code = CODE.test(result.code) ? result.code : "failed";
-    if (!result.retry || job.tries >= MAX_TRIES) return failed(db, job.id, job.kind, job.tries, code, at);
+    if (!result.retry || job.tries >= maxTries(job.kind)) return failed(db, job.id, job.kind, job.tries, code, at);
     const pause = RETRY_AFTER_MS[Math.min(job.tries, RETRY_AFTER_MS.length) - 1];
     db.prepare("update billing_jobs set status = 'queued', claimed_at = null, next_at = ?, last_error = ?, updated_at = ? where id = ?").run(at + pause, code, at, job.id);
   });

@@ -100,9 +100,15 @@ export function retireRenewal(db: DB, subscription: number): number {
   });
 }
 
-/** Removes the webhook's idempotency records older than BILLING_EVENTS_DAYS. */
+/**
+ * Removes the webhook's idempotency records older than BILLING_EVENTS_DAYS, and the refunds seen that long ago on a
+ * payment the site never recorded (`stripe_refunds_seen`: every refund of a membership payment lands there too, since
+ * no ticket or headshot is its payment; HOOK-9, TWCN-18).
+ */
 export function purgeBillingEvents(db: DB, now = Date.now()): number {
-  return Number(db.prepare("delete from billing_events where received_at < ?").run(now - BILLING_EVENTS_DAYS * DAY_MS).changes);
+  const before = now - BILLING_EVENTS_DAYS * DAY_MS;
+  return Number(db.prepare("delete from billing_events where received_at < ?").run(before).changes)
+    + Number(db.prepare("delete from stripe_refunds_seen where seen_at < ?").run(before).changes);
 }
 
 /** One pass of the billing sweep; each part fails on its own. */
