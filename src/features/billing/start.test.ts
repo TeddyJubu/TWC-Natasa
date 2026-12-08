@@ -345,6 +345,29 @@ describe("failures", () => {
     expect(one("select count(*) as n from subscriptions")).toEqual({ n: 1 });
   });
 
+  it("keeps its claim when Stripe's kept 5xx leaves unknown whether it made the subscription, and the retry finds it (HOOK-6)", async () => {
+    await saveCard();
+    approve();
+    const real = globalThis.fetch;
+    let failed = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const answer = await real(input, init);
+      if (failed || init?.method !== "POST" || !String(input).endsWith("/v1/subscriptions")) return answer;
+      failed = true;
+      return new Response(JSON.stringify({ error: { type: "api_error" } }), { status: 500, headers: { "content-type": "application/json" } });
+    });
+    await runBillingJobs(db);
+    expect(failed).toBe(true);
+    expect(one("select status, last_error from billing_jobs")).toEqual({ status: "queued", last_error: "indeterminate" });
+    expect(one("select count(*) as n from subscriptions where status = 'starting'")).toEqual({ n: 1 });
+    expect(stripeSubs()).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 60_000);
+    await settle();
+    expect(stripeSubs()).toHaveLength(1);
+    expect(one("select status from subscriptions")).toEqual({ status: "trialing" });
+    expect(one("select count(*) as n from audit_log where kind = 'billing.start_failed'")).toEqual({ n: 0 });
+  });
+
   it("finds what a start made before its worker stopped, and makes nothing more", async () => {
     await saveCard();
     approve();

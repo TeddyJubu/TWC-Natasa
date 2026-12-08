@@ -34,9 +34,10 @@ export type StripeResult<T> = { ok: true; data: T } | { ok: false; code: StripeE
 
 /**
  * Whether the same call, sent again with the same idempotency key, can succeed. Not `indeterminate`: Stripe's own 5xx
- * answer to a write, which Stripe keeps under its key and gives back to every retry with it (HOOK-6, TWCN-18), unless
+ * answer to a POST, which Stripe keeps under its key and gives back to every retry with it (HOOK-6, TWCN-18), unless
  * its `Stripe-Should-Retry: true` says the call never ran (then it is `unavailable`). What such a write did is found
- * by reading, not by sending it again.
+ * by reading, not by sending it again. A DELETE's is `unavailable`: Stripe keeps nothing under a DELETE's key, so a
+ * retry runs it again.
  */
 export const retryable = (code: StripeErrorCode) =>
   code === "timeout" || code === "network" || code === "conflict" || code === "rate-limited" || code === "unavailable" || code === "bad-answer";
@@ -112,7 +113,7 @@ export async function stripeRequest<T>(method: "GET" | "POST" | "DELETE", path: 
   }
   if (!answer.ok) {
     const code = codeFor(answer.status, (data as { error?: { type?: unknown } })?.error?.type);
-    const kept = method !== "GET" && code === "unavailable" && answer.headers.get("stripe-should-retry") !== "true";
+    const kept = method === "POST" && code === "unavailable" && answer.headers.get("stripe-should-retry") !== "true";
     return fail(kept ? "indeterminate" : code, answer.status);
   }
   if (!data || typeof data !== "object") return fail("bad-answer", answer.status);

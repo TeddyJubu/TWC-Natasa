@@ -265,7 +265,9 @@ export async function startSubscription(db: DB, job: Job, now = Date.now()): Pro
     coupon: claimed.coupon ? FIRST_YEAR_COUPON : undefined, trialEnd: firstChargeAt(claimed.cohort, now),
     metadata: { claim: String(claimed.row) },
   }, `start:${claimed.row}:${setup.id}`);
-  if (!made.ok) return last(made.code, retryable(made.code));
+  // Stripe's 5xx kept under the key (`indeterminate`) may have made the subscription: the claim stays, and the retry
+  // looks for it by the claim before anything else (`resumed`), so it is never made twice nor released unseen.
+  if (!made.ok) return last(made.code, retryable(made.code) || made.code === "indeterminate");
   recordStart(db, claimed, made.data, Date.now());
   return { done: true };
 }
