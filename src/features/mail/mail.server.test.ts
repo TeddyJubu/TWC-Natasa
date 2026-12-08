@@ -8,7 +8,7 @@ import { LIST_SIZE, mailOverview, openMail, quoted, replyMail, replyToInbox } fr
 const ADMIN = "00000000-0000-4000-8000-00000000000a";
 const MEMBER = "00000000-0000-4000-8000-000000000001";
 const AT = "2026-01-01T00:00:00.000Z";
-const ON = { MAILFLARE_URL: "https://mail.x.test", MAILFLARE_API_KEY: "mf_secret_key_123", MAILFLARE_MAILBOXES: "info@x.test=mbx_1,support@x.test=mbx_2" };
+const ON = { MAILFLARE_URL: "https://mail.x.test", MAILFLARE_API_KEY: "<test-key>", MAILFLARE_MAILBOXES: "info@x.test=mbx_1,support@x.test=mbx_2" };
 let db: DB;
 const as = (id: string) => ({ db, actor: { id, email: `${id}@x.test` } });
 const fetchMock = vi.fn();

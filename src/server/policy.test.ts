@@ -1301,7 +1301,7 @@ describe("own profile: hasApplication", () => {
 describe("club mail", () => {
   it("refuses anon, a pending and an approved member before Mailflare is asked", async () => {
     // Not vi.stubEnv: unstubbing would also drop this suite's DATA_DIR.
-    const MAILFLARE = { MAILFLARE_URL: "https://mail.x.test", MAILFLARE_API_KEY: "mf_key_for_tests", MAILFLARE_MAILBOXES: "info@x.test=mbx_1" };
+    const MAILFLARE = { MAILFLARE_URL: "https://mail.x.test", MAILFLARE_API_KEY: "<test-key>", MAILFLARE_MAILBOXES: "info@x.test=mbx_1" };
     Object.assign(process.env, MAILFLARE);
     const network = vi.fn(async () => Response.json({ messages: [] }));
     vi.stubGlobal("fetch", network);
