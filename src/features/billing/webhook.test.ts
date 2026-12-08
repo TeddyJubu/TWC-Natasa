@@ -5,11 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startFakeStripe, stripeSignature, type FakeEvent, type FakeStripe } from "../../../e2e/fake-stripe";
 import { openDb, type DB } from "@/server/db";
 import { isPinOpen } from "@/server/pin-open";
-import { createCustomer, createSetupCheckout, createSubscription, retrieveCheckout, verifySignature } from "@/server/stripe.server";
+import { createCustomer, createSetupCheckout, createSubscription, retrieveCheckout, retrieveEvent, verifySignature } from "@/server/stripe.server";
 import { csrfChecked } from "@/start";
-import { HANDLERS, LEASE_MS, RETRY_AFTER_MS, enqueueJob, runBillingJobs } from "./jobs.server";
+import { HANDLERS, LEASE_MS, RETRY_AFTER_MS, WHILE_HELD, enqueueJob, resyncLive, runBillingJobs } from "./jobs.server";
 import { applySubscription, tierFor } from "./sync.server";
-import { WEBHOOK_MAX_BYTES, stripeWebhook } from "./webhook.server";
+import { WEBHOOK_MAX_BYTES, replayHeldEvents, stripeWebhook } from "./webhook.server";
 
 // Built at runtime so the tracked-secret scan never sees a value assigned to them.
 const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
@@ -307,5 +307,101 @@ describe("the billing jobs' worker", () => {
     enqueueJob(db, { kind: "refund", payload: {}, key: "refund:1" }, clock);
     await runBillingJobs(db, { now: () => clock, handlers: { sync_subscription: HANDLERS.sync_subscription } });
     expect(one("select status, tries from billing_jobs")).toEqual({ status: "queued", tries: 0 });
+  });
+});
+
+describe("events while payments are off (ruling 5, TWCN-18)", () => {
+  const DAY = 24 * 60 * 60_000;
+  const offEnv = () => ({ ...env, PAYMENTS_ENABLED: undefined });
+  const postOff = (event: unknown, secret = fake.webhookSecret) => {
+    const body = JSON.stringify(event);
+    return stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", {
+      method: "POST", body,
+      headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), "stripe-signature": stripeSignature(secret, body, Math.floor(clock / 1000)) },
+    }), offEnv(), clock);
+  };
+  /** A refund on a payment the site hasn't recorded: applied, it is kept in `stripe_refunds_seen`. */
+  const refunded = (id: string): FakeEvent => ({ id, type: "charge.refunded", created: Math.floor(clock / 1000), data: { object: { id: `ch_${id}`, payment_intent: `pi_${id}`, amount_refunded: 2500 } } });
+  const seen = () => db.prepare("select payment_intent_id from stripe_refunds_seen order by payment_intent_id").all().map((r) => (r as { payment_intent_id: string }).payment_intent_id);
+
+  it("answers 404 with no webhook secret, as before, even with a key", async () => {
+    const res = await stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", { method: "POST", body: "{}" }), { [KEY]: fake.key }, clock);
+    expect(res.status).toBe(404);
+  });
+
+  it("with the secret, still refuses a bad signature, stores each event once, applies a subscription's and holds the rest", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect((await postOff(refunded("evt_x"), "whsec_wrong")).status).toBe(400);
+    const sub = { id: "evt_sub", type: "customer.subscription.updated", created: 0, data: { object: { id: "sub_1", customer: "cus_club" } } };
+    run("insert into billing_customers (user_id, stripe_customer_id, created_at) values (?, 'cus_club', 0)", ROSA);
+    for (const event of [sub, refunded("evt_r1"), refunded("evt_r1")]) expect((await postOff(event)).status).toBe(200);
+    expect(db.prepare("select stripe_event_id, held_at, applied_at from billing_events order by stripe_event_id").all().map((r) => ({ ...r }))).toEqual([
+      { stripe_event_id: "evt_r1", held_at: clock, applied_at: null },
+      { stripe_event_id: "evt_sub", held_at: null, applied_at: clock },
+    ]);
+    expect(one("select kind, status from billing_jobs")).toEqual({ kind: "sync_subscription", status: "queued" });
+    expect(seen()).toEqual([]);
+  });
+
+  it("applies the held events once payments are back on, reading each again from Stripe, oldest first", async () => {
+    for (const id of ["evt_r1", "evt_r2"]) {
+      fake.events.push(refunded(id));
+      expect((await postOff(refunded(id))).status).toBe(200);
+      clock += 1000;
+    }
+    const read = vi.fn((...args: Parameters<typeof retrieveEvent>) => retrieveEvent(...args));
+    await replayHeldEvents(db, { env: offEnv(), now: () => clock, read });
+    expect(read).not.toHaveBeenCalled();
+    await replayHeldEvents(db, { env, now: () => clock, read });
+    expect(read.mock.calls.map(([id]) => id)).toEqual(["evt_r1", "evt_r2"]);
+    expect(seen()).toEqual(["pi_evt_r1", "pi_evt_r2"]);
+    expect(one("select count(*) as n from billing_events where held_at is not null")).toEqual({ n: 0 });
+    await replayHeldEvents(db, { env, now: () => clock, read });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an event held while Stripe can't answer, and drops one Stripe no longer has with an audit row", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    fake.events.push(refunded("evt_old"));
+    expect((await postOff(refunded("evt_old"))).status).toBe(200);
+    fake.failNext(503);
+    expect(await replayHeldEvents(db, { env, now: () => clock })).toBe(false);
+    expect(one("select held_at from billing_events")).toEqual({ held_at: clock });
+    // Until every held event is in, the worker runs everything but a start: a card saved while off may be among them.
+    expect(Object.keys(WHILE_HELD).sort()).toEqual(Object.keys(HANDLERS).filter((k) => k !== "start_subscription").sort());
+    clock += 31 * DAY;
+    await replayHeldEvents(db, { env, now: () => clock });
+    expect(one("select held_at, applied_at from billing_events")).toEqual({ held_at: null, applied_at: null });
+    expect(seen()).toEqual([]);
+    expect(one("select kind, subject_type, subject_id, detail from audit_log where kind = 'billing.event_lost'")).toEqual({
+      kind: "billing.event_lost", subject_type: "stripe_event", subject_id: "evt_old", detail: JSON.stringify({ type: "charge.refunded", code: "invalid-request" }),
+    });
+  });
+
+  it("reads every held event in one pass, past a batch, and applies each as of when Stripe made it", async () => {
+    const made = clock;
+    for (let i = 0; i < 25; i++) {
+      const e = refunded(`evt_b${String(i).padStart(2, "0")}`);
+      fake.events.push(e);
+      expect((await postOff(e)).status).toBe(200);
+    }
+    clock += 2 * DAY;
+    expect(await replayHeldEvents(db, { env, now: () => clock })).toBe(true);
+    expect(one("select count(*) as n from billing_events where held_at is not null")).toEqual({ n: 0 });
+    expect(one("select count(*) as n, min(seen_at) as first, max(seen_at) as last from stripe_refunds_seen")).toEqual({ n: 25, first: made, last: made });
+  });
+
+  it("syncs every subscription Stripe may still change when the worker starts, once a day", () => {
+    const add = (sub: string, status: string) => run(`insert into subscriptions (stripe_subscription_id, stripe_customer_id, plan, status, created_at, updated_at)
+      values (?, 'cus_1', 'member_yearly', ?, ?, ?)`, sub, status, clock, clock);
+    add("sub_trial", "trialing");
+    add("sub_due", "past_due");
+    add("sub_paused", "paused");
+    add("sub_gone", "canceled");
+    add("sub_expired", "incomplete_expired");
+    expect(resyncLive(db, clock)).toBe(3);
+    expect(resyncLive(db, clock + 60_000)).toBe(0);
+    expect(db.prepare("select json_extract(payload, '$.subscription') as sub from billing_jobs order by id").all().map((r) => (r as { sub: string }).sub)).toEqual(["sub_trial", "sub_due", "sub_paused"]);
+    expect(resyncLive(db, clock + DAY)).toBe(3);
   });
 });
