@@ -22,7 +22,10 @@ if (key.startsWith("rk_live_") && !process.argv.includes("--live")) {
 }
 const rows = await checkStripeAccount(key, site, process.env.MEMBERSHIP_STRIPE_API_URL);
 const width = Math.max(...rows.map((r) => r.check.length));
-for (const r of rows) console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.check.padEnd(width)}  ${r.detail}`);
+for (const r of rows) console.log(`${r.remind ? "CHECK" : r.ok ? "PASS" : "FAIL"}  ${r.check.padEnd(width)}  ${r.detail}`);
 const failed = rows.filter((r) => !r.ok).length;
-console.log(failed ? `\n${failed} of ${rows.length} checks failed.` : `\nAll ${rows.length} checks passed.`);
+const remind = rows.filter((r) => r.remind).length;
+const made = rows.length - remind;
+console.log(failed ? `\n${failed} of ${made} checks failed.` : `\nAll ${made} checks passed.`);
+if (remind) console.log(`${remind} more to check by hand (CHECK above): this key can't read ${remind === 1 ? "it" : "them"}.`);
 process.exit(failed ? 1 : 0);
