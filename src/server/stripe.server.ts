@@ -35,10 +35,16 @@ export function stripeConfig(env: Env = process.env): StripeConfig | null {
 /** Fixed codes, never Stripe's message. */
 export type StripeErrorCode =
   | "not-configured" | "timeout" | "network" | "card-declined" | "invalid-request" | "idempotency-conflict"
-  | "conflict" | "auth" | "rate-limited" | "unavailable" | "bad-answer" | "disabled";
+  | "conflict" | "auth" | "rate-limited" | "unavailable" | "bad-answer" | "disabled" | "indeterminate";
 export type StripeResult<T> = { ok: true; data: T } | { ok: false; code: StripeErrorCode; status: number };
 
-/** Whether the same call, sent again with the same idempotency key, can succeed. */
+/**
+ * Whether the same call, sent again with the same idempotency key, can succeed. Not `indeterminate`: Stripe's own 5xx
+ * answer to a POST, which Stripe keeps under its key and gives back to every retry with it (HOOK-6, TWCN-18), unless
+ * its `Stripe-Should-Retry: true` says the call never ran (then it is `unavailable`). What such a write did is found
+ * by reading, not by sending it again. A DELETE's is `unavailable`: Stripe keeps nothing under a DELETE's key, so a
+ * retry runs it again.
+ */
 export const retryable = (code: StripeErrorCode) =>
   code === "timeout" || code === "network" || code === "conflict" || code === "rate-limited" || code === "unavailable" || code === "bad-answer";
 
@@ -111,7 +117,11 @@ export async function stripeRequest<T>(method: "GET" | "POST" | "DELETE", path: 
     if ((error as Error)?.name !== "SyntaxError") return noAnswer(error);
     return fail(answer.ok ? "bad-answer" : codeFor(answer.status, undefined), answer.status);
   }
-  if (!answer.ok) return fail(codeFor(answer.status, (data as { error?: { type?: unknown } })?.error?.type), answer.status);
+  if (!answer.ok) {
+    const code = codeFor(answer.status, (data as { error?: { type?: unknown } })?.error?.type);
+    const kept = method === "POST" && code === "unavailable" && answer.headers.get("stripe-should-retry") !== "true";
+    return fail(kept ? "indeterminate" : code, answer.status);
+  }
   if (!data || typeof data !== "object") return fail("bad-answer", answer.status);
   return { ok: true, data: data as T };
 }

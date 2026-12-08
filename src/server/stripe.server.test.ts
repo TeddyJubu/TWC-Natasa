@@ -158,6 +158,19 @@ describe("failures", () => {
     expect(a.ok && b.ok && a.data.id === b.data.id).toBe(true);
   });
 
+  it("is indeterminate when Stripe keeps a POST's 5xx under its key, and unavailable when it says the write never ran or for a DELETE (HOOK-6)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const answer = (headers: Record<string, string>) => async () => new Response(JSON.stringify({ error: { type: "api_error" } }), { status: 500, headers });
+    const env = { PAYMENTS_ENABLED: "true", [KEY]: "rk_test_x" };
+    const write = (headers: Record<string, string>) => stripeRequest("POST", "/v1/customers", {}, "k", { env, fetch: answer(headers) });
+    expect(await write({})).toEqual({ ok: false, code: "indeterminate", status: 500 });
+    expect(await write({ "stripe-should-retry": "false" })).toEqual({ ok: false, code: "indeterminate", status: 500 });
+    expect(await write({ "stripe-should-retry": "true" })).toEqual({ ok: false, code: "unavailable", status: 500 });
+    expect(await stripeRequest("GET", "/v1/customers", {}, undefined, { env, fetch: answer({}) })).toEqual({ ok: false, code: "unavailable", status: 500 });
+    expect(await stripeRequest("DELETE", "/v1/subscriptions/sub_1", {}, "k", { env, fetch: answer({}) })).toEqual({ ok: false, code: "unavailable", status: 500 });
+    expect(retryable("indeterminate")).toBe(false);
+  });
+
   it("is a timeout or a network failure when there is no answer, and logs no key, id or address", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const timeout = Object.assign(new Error("late"), { name: "TimeoutError" });

@@ -194,6 +194,14 @@ describe("billing_events retention", () => {
     billingSweep(db, NOW, ON);
     expect(all("select stripe_event_id from billing_events order by stripe_event_id")).toEqual([{ stripe_event_id: "evt_edge" }, { stripe_event_id: "evt_new" }]);
   });
+
+  it("removes a refund seen on a payment the site never recorded once it is as old (HOOK-9)", () => {
+    const seen = (intent: string, at: number) => run("insert into stripe_refunds_seen (payment_intent_id, amount_refunded, seen_at) values (?, 100, ?)", intent, at);
+    seen("pi_old", NOW - BILLING_EVENTS_DAYS * DAY - 1);
+    seen("pi_new", NOW - DAY);
+    expect(purgeBillingEvents(db, NOW)).toBe(1);
+    expect(all("select payment_intent_id from stripe_refunds_seen")).toEqual([{ payment_intent_id: "pi_new" }]);
+  });
 });
 
 describe("the payment-failed email", () => {
