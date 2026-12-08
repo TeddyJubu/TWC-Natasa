@@ -26,3 +26,14 @@ export const upgradeToBusinessFn = createServerFn({ method: "POST" }).handler(as
   const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./account.server")]);
   return serve((c) => m.upgradeToBusiness(c));
 });
+
+/**
+ * Step 5's page (`/join/pay`, open past the PIN): for each period of the plan her link names, what she would actually
+ * pay where it differs from the list price, or null. The signed link is the credential, as for saving the card.
+ */
+export const payQuoteFn = createServerFn()
+  .validator((input: unknown) => input as { t: string })
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./setup.server")]);
+    return serve((c) => m.payQuote(c.db, data));
+  });

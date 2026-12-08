@@ -4,6 +4,8 @@ import { StatusPage } from "@/app/layout/StatusPages";
 import { Icon } from "@/app/layout/twc";
 import { postApi } from "@/app/api";
 import { Refusal } from "@/app/refusal";
+import { useQuery } from "@tanstack/react-query";
+import { payQuoteFn } from "@/features/billing/fns";
 import { Choices, Notice } from "@/features/applications/twc-fields";
 import { PRICE, isAppliedPlan, planName, usd, type AppliedPlan } from "@/features/membership/plans";
 
@@ -40,6 +42,8 @@ function JoinPay() {
   const plan = planOf(t);
   const [sending, setSending] = React.useState(false);
   const [failure, setFailure] = React.useState<string>();
+  // Where her price differs from the list (the first-year coupon, the founding free year), the period says both.
+  const quote = useQuery({ queryKey: ["pay-quote", t], queryFn: () => payQuoteFn({ data: { t: t! } }), enabled: !!t && !!plan, staleTime: Infinity, retry: false }).data;
   if (!t || !plan) {
     return <StatusPage bare script="step 5" title="This link isn’t complete." intro="Open the payment link from your thank-you email again, or write to us at info@thewomenscollective.club." />;
   }
@@ -62,7 +66,11 @@ function JoinPay() {
   return (
     <StatusPage bare script="step 5 of 5" title="Save your card." intro={`Your plan: ${planName(plan) ?? plan}. Nothing is charged now. Your first payment is taken only when you’re approved, and never before 1 January 2027.`}>
       <form noValidate onSubmit={(e) => void onSubmit(e)} className="flex w-full max-w-[62ch] flex-col gap-6">
-        <Choices type="radio" name="period" legend="How would you like to pay?" options={OPTIONS[plan]} />
+        <Choices type="radio" name="period" legend="How would you like to pay?"
+          options={OPTIONS[plan].map((o) => {
+            const offer = quote?.[o.value as "month" | "year"];
+            return offer ? { ...o, label: `${o.value === "month" ? "Monthly" : "Yearly"}, ${offer}${/ \(a \d+-month minimum\)$/.exec(o.label)?.[0] ?? ""}` } : o;
+          })} />
         <p className="twc-fmono">Founding members’ rates are applied for you. You enter your card on Stripe’s secure page, and can change it later.</p>
         {failure && <Notice tone="danger" role="alert" title="We couldn’t open the payment page."><p>{failure}</p></Notice>}
         <button type="submit" className="twc-btn self-start" disabled={sending}>

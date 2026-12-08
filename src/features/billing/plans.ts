@@ -37,6 +37,10 @@ export const PAID_FROM = Date.parse("2027-01-01T05:00:00Z");
 export const FOUNDING_TRIAL_END = Date.parse("2028-01-01T05:00:00Z");
 /** The cohorts with founder pricing and the free 2027; `registered_2026` gets only the first-year Member coupon. */
 export const FOUNDING_COHORTS: readonly Cohort[] = ["nb50", "wq12"];
+
+/** Whether a new subscription to `plan` gets the first-year coupon: Member yearly, registered in 2026, never used. */
+export const firstYearCoupon = (plan: PlanKey | undefined, cohort: Cohort | null | undefined, usedAt: string | null | undefined) =>
+  plan === "member_yearly" && cohort === "registered_2026" && !usedAt;
 export const COHORTS: readonly Cohort[] = ["nb50", "wq12", "registered_2026"];
 /** Seats in each founding cohort (Tiers §4): the North Brooklyn Founding 50 and the first 12 Western Queens. */
 export const COHORT_SEATS: Readonly<Record<"nb50" | "wq12", number>> = { nb50: 50, wq12: 12 };

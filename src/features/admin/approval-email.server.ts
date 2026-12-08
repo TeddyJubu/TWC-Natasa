@@ -4,6 +4,8 @@
 import { tx, type DB } from "@/server/db";
 import { signupUrl } from "@/server/email";
 import { enqueueEmail } from "@/server/outbox";
+import { approvalOffer } from "@/features/billing/price.server";
+import { paymentsEnabled } from "@/server/stripe.server";
 import { welcomeTopic } from "./mail-topics";
 
 /** Reasons are fixed codes, never upstream text. */
@@ -25,15 +27,17 @@ export function queueApprovalEmail(db: DB, applicationId: string): ApprovalEmail
     const topic = welcomeTopic(applicationId);
     if (db.prepare("select 1 from outbox where topic = ? and status in ('pending', 'sending')").get(topic)) return { queued: true };
     // Create account, where she types her address (the link carries none): most approved applicants have no account yet.
-    enqueueEmail(db, { to: app.email, subject: "Welcome to The Women’s Collective", text: welcomeText(app.full_name, signupUrl()), topic });
+    // What her saved card will actually be charged, where it differs from the list price (SYE-98).
+    const offer = paymentsEnabled() ? approvalOffer(db, applicationId) : null;
+    enqueueEmail(db, { to: app.email, subject: "Welcome to The Women’s Collective", text: welcomeText(app.full_name, signupUrl(), offer), topic });
     return { queued: true };
   });
 }
 
-const welcomeText = (name: string, signIn: string) => `Dear ${name},
+const welcomeText = (name: string, signIn: string, offer: string | null) => `Dear ${name},
 
 Your application to The Women’s Collective has been approved. Welcome!
-
+${offer ? `\nYour membership: ${offer}.\n` : ""}
 Sign in (or create your account with this email address) to set up your member card, see upcoming events and meet other members:
 ${signIn}
 

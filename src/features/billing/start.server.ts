@@ -17,7 +17,7 @@ import {
 import { isAppliedPlan } from "@/features/membership/plans";
 import { claimBilling } from "./claim-billing";
 import { MAX_TRIES, enqueueJob, type Job, type JobResult } from "./jobs.server";
-import { FIRST_YEAR_COUPON, FOUNDING_COHORTS, FOUNDING_TRIAL_END, PAID_FROM, PLANS, type Cohort, type PlanKey } from "./plans";
+import { FIRST_YEAR_COUPON, FOUNDING_COHORTS, FOUNDING_TRIAL_END, PAID_FROM, PLANS, firstYearCoupon, type Cohort, type PlanKey } from "./plans";
 import { LIVE, applySubscription } from "./sync.server";
 
 type Env = Record<string, string | undefined>;
@@ -44,7 +44,7 @@ export function appliedPlan(db: DB, userId: string) {
  * application that held her newest card leaves the card of the one she is approved on.
  */
 type Setup = { id: number; created_at: number; plan: PlanKey; payment_method_id: string; stripe_customer_id: string };
-function usableSetup(db: DB, userId: string): Setup | undefined {
+export function usableSetup(db: DB, userId: string): Setup | undefined {
   const plan = appliedPlan(db, userId);
   if (!plan) return undefined;
   return db.prepare(`select s.id, s.created_at, s.plan, s.payment_method_id, c.stripe_customer_id from billing_setups s
@@ -134,7 +134,7 @@ type Claimed = { row: number; resumed: false | { customer: string }; userId: str
 /** Whether her start gets the first-year coupon: Member yearly, registered in 2026, never used. */
 function couponFor(db: DB, userId: string, plan: PlanKey | undefined): boolean {
   const p = db.prepare("select founding_cohort, first_year_used_at from profiles where id = ?").get(userId) as { founding_cohort: Cohort | null; first_year_used_at: string | null };
-  return plan === "member_yearly" && p.founding_cohort === "registered_2026" && !p.first_year_used_at;
+  return firstYearCoupon(plan, p.founding_cohort, p.first_year_used_at);
 }
 
 /** The claim before Stripe is called: one `starting` row per member, or this job's own from an earlier try. */

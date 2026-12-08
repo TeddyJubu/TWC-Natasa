@@ -14,8 +14,8 @@ import { HttpError, rateLimit } from "@/server/request";
 import { changePrice, createPortalSession, paymentsEnabled, pricesByLookupKey, retrieveSubscription, setCancelAt, voidInvoice, type StripeSubscription } from "@/server/stripe.server";
 import { payPath, payToken } from "./pay-link.server";
 import { PLANS, POLICY, isPlanKey, planFor, type Cohort, type PlanKey, type Tier } from "./plans";
-import { formatPrice } from "./price";
-import { subscriptionPrice } from "./price.server";
+import { formatPrice, priceWording } from "./price";
+import { subscriptionOffer, subscriptionPrice } from "./price.server";
 import { appliedPlan, hasUsableCard } from "./start.server";
 import type { BillingStatus, BillingView } from "./billing-view";
 import { LIVE, applySubscription } from "./sync.server";
@@ -95,7 +95,7 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
     enabled: true,
     status: sub ? (sub.status as BillingStatus) : "none",
     tier: p.tier,
-    price: price && sub && price.plan === sub.plan ? formatPrice(price) : null,
+    price: price && sub && price.plan === sub.plan ? priceWording(price, subscriptionOffer(db, me.id)) : null,
     nextChargeAt: holding ? nextCharge(sub!) : null,
     endsAt: holding ? sub!.cancel_at : null,
     cancelFrom,

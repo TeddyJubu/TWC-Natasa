@@ -11,6 +11,7 @@ import { createCustomer, createSetupCheckout, paymentsEnabled } from "@/server/s
 import { isObject } from "@/server/validate";
 import { planFor, type Cohort, type Period, type PlanKey } from "./plans";
 import { payPath, readPayToken } from "./pay-link.server";
+import { accountOf, periodOffers } from "./price.server";
 import { startIfOwed } from "./start.server";
 
 type Env = Record<string, string | undefined>;
@@ -41,6 +42,16 @@ function customerRow(db: DB, applicationId: string, userId: string | null, now: 
   });
 }
 
+/** Step 5's quote (`payQuoteFn`): her link's plan per period, worded where her price differs from the list; else nulls. */
+export function payQuote(db: DB, input: unknown, env: Env = process.env, now = Date.now()): Record<Period, string | null> {
+  const none = { month: null, year: null };
+  if (!paymentsEnabled(env) || !isObject(input)) return none;
+  const link = readPayToken(input.t, now);
+  if (!link) return none;
+  const app = db.prepare("select user_id, email from applications where id = ?").get(link.applicationId) as { user_id: string | null; email: string } | undefined;
+  return app ? periodOffers(db, accountOf(db, app.user_id, app.email), link.plan, now) : none;
+}
+
 /**
  * Step 5: Stripe's Checkout (setup mode) for the plan her link names, at the period she picked; answers its address.
  * The price is the server's choice (`planFor`): her cohort and verification come from her profile, never the request.
@@ -59,8 +70,10 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
   if (app.status === "declined" || app.closed_as !== null) {
     throw new HttpError("This application is closed, so there’s nothing to pay for. If that’s a mistake, write to us at info@thewomenscollective.club.", 409, "CLOSED");
   }
-  const profile = app.user_id
-    ? db.prepare("select founding_cohort, nonprofit_verified_at from profiles where id = ?").get(app.user_id) as { founding_cohort: Cohort | null; nonprofit_verified_at: string | null } | undefined
+  // Signed out, her plan follows the verified account that owns the address, as her quote does and her approval will.
+  const account = accountOf(db, app.user_id, app.email);
+  const profile = account
+    ? db.prepare("select founding_cohort, nonprofit_verified_at from profiles where id = ?").get(account) as { founding_cohort: Cohort | null; nonprofit_verified_at: string | null } | undefined
     : undefined;
   const plan: PlanKey | null = planFor(link.plan, period, { cohort: profile?.founding_cohort ?? null, nonprofitVerified: !!profile?.nonprofit_verified_at });
   if (!plan) throw new HttpError("That plan isn’t available.", 400, "INVALID");
