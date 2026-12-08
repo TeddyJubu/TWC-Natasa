@@ -152,6 +152,54 @@ describe("the webhook route", () => {
     expect(one("select count(*) as n from billing_jobs")).toEqual({ n: 0 });
   });
 
+  it("tells the admins of a disputed charge, once, naming no one, and changes nothing else (ruling 4)", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
+    run("insert into user_roles (user_id, role) values ('adm', 'admin')");
+    run("insert into billing_customers (user_id, stripe_customer_id, created_at) values (?, 'cus_club', 0)", ROSA);
+    fake.objects.set("ch_1", { id: "ch_1", object: "charge", customer: "cus_club" });
+    const disputed = { id: "evt_dispute", type: "charge.dispute.created", created: 0, data: { object: {
+      id: "dp_1", object: "dispute", amount: 25000, currency: "usd", reason: "fraudulent", charge: "ch_1", payment_intent: "pi_1", evidence_details: { due_by: Date.parse("2027-01-20T00:00:00Z") / 1000 },
+    } } };
+    await deliver([disputed, disputed]);
+    const mail = db.prepare("select recipient, subject, body from outbox").all() as { recipient: string; subject: string; body: string }[];
+    expect(mail).toEqual([expect.objectContaining({ recipient: "ada@x.test", subject: "A payment was disputed" })]);
+    expect(mail[0].body).toContain("A $250 payment was disputed with the card's bank (reason: fraudulent).");
+    expect(mail[0].body).toContain("by 2027-01-20; the dispute is dp_1.");
+    expect(mail[0].body).not.toContain("rosa");
+    expect(one("select subject_type, subject_id, detail from audit_log where kind = 'billing.disputed'")).toEqual({
+      subject_type: "stripe_dispute", subject_id: "dp_1", detail: JSON.stringify({ cents: 25000, reason: "fraudulent", due_by: "2027-01-20" }),
+    });
+    expect(one("select applied_at from billing_events")).toEqual({ applied_at: clock });
+    expect(one("select count(*) as n from billing_jobs")).toEqual({ n: 0 });
+    expect(tier()).toBe("guest");
+  });
+
+  it("says nothing of a dispute on another business's charge in a shared account, and asks Stripe again when it can't tell", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
+    run("insert into user_roles (user_id, role) values ('adm', 'admin')");
+    fake.objects.set("ch_other", { id: "ch_other", object: "charge", customer: "cus_other" });
+    const foreign = (id: string, charge: string) => ({ id, type: "charge.dispute.created", created: 0, data: { object: { id: `dp_${id}`, object: "dispute", amount: 900, currency: "usd", reason: "general", charge, payment_intent: `pi_${id}` } } });
+    await deliver([foreign("evt_d1", "ch_other"), foreign("evt_d2", "ch_unknown")]);
+    expect(one("select count(*) as n from outbox")).toEqual({ n: 0 });
+    expect(one("select count(*) as n from audit_log where kind = 'billing.disputed'")).toEqual({ n: 0 });
+    expect(one("select count(*) as n from billing_events where applied_at is null")).toEqual({ n: 2 });
+    fake.failNext(503);
+    expect((await post(foreign("evt_d3", "ch_other"))).status).toBe(503);
+    expect(one("select count(*) as n from billing_events where stripe_event_id = 'evt_d3'")).toEqual({ n: 0 });
+  });
+
+  it("tells the admins of a club refund that failed after Stripe called it done, and of no other business's (TIX-3)", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
+    run("insert into user_roles (user_id, role) values ('adm', 'admin')");
+    const failed = (id: string, refund: string, metadata: Record<string, string>) => ({ id, type: "refund.failed", created: 0, data: { object: { id: refund, object: "refund", status: "failed", amount: 25000, currency: "usd", payment_intent: `pi_${id}`, metadata } } });
+    await deliver([failed("evt_rf", "re_1", { twc: "club" }), failed("evt_other", "re_2", {})]);
+    const mail = db.prepare("select recipient, subject, body from outbox").all() as { recipient: string; subject: string; body: string }[];
+    expect(mail).toEqual([expect.objectContaining({ recipient: "ada@x.test", subject: "A refund didn't go through after all" })]);
+    expect(mail[0].body).toContain("A $250 refund that Stripe had reported done has failed");
+    expect(one("select subject_id, detail from audit_log where kind = 'billing.refund_failed_later'")).toEqual({ subject_id: "re_1", detail: JSON.stringify({ cents: 25000 }) });
+  });
+
   it("stores another business's subscription and invoice events in a shared account, and does nothing with them (TWCN-18)", async () => {
     run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
     run("insert into user_roles (user_id, role) values ('adm', 'admin')");
@@ -397,6 +445,45 @@ describe("events while payments are off (ruling 5, TWCN-18)", () => {
     expect(one("select kind, subject_type, subject_id, detail from audit_log where kind = 'billing.event_lost'")).toEqual({
       kind: "billing.event_lost", subject_type: "stripe_event", subject_id: "evt_old", detail: JSON.stringify({ type: "charge.refunded", code: "invalid-request" }),
     });
+  });
+
+  it("tells the admins of a dispute on the club's charge held while payments were off, once it is read again", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
+    run("insert into user_roles (user_id, role) values ('adm', 'admin')");
+    run("insert into billing_customers (user_id, stripe_customer_id, created_at) values (?, 'cus_club', 0)", ROSA);
+    fake.objects.set("ch_1", { id: "ch_1", object: "charge", customer: "cus_club" });
+    const disputed: FakeEvent = { id: "evt_held_dispute", type: "charge.dispute.created", created: Math.floor(clock / 1000), data: { object: { id: "dp_1", object: "dispute", amount: 25000, currency: "usd", reason: "fraudulent", charge: "ch_1", payment_intent: "pi_1" } } };
+    fake.events.push(disputed);
+    expect((await postOff(disputed)).status).toBe(200);
+    expect(one("select count(*) as n from outbox")).toEqual({ n: 0 });
+    expect(await replayHeldEvents(db, { env, now: () => clock })).toBe(true);
+    expect(db.prepare("select subject from outbox").all().map((r) => (r as { subject: string }).subject)).toEqual(["A payment was disputed"]);
+    expect(one("select held_at, applied_at is not null as applied from billing_events")).toEqual({ held_at: null, applied: 1 });
+  });
+
+  it("replays a held dispute after the held Checkout it is on, so a guest's ticket is known as the club's", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
+    run("insert into user_roles (user_id, role) values ('adm', 'admin')");
+    const ticket = "t".repeat(16);
+    run(`insert into event_tickets (id, event_uid, email, kind, cents, checkout_session_id, status, created_at, expires_at)
+      values (?, 'panel', 'g@x.test', 'guest', 3000, 'cs_g', 'open', ?, ?)`, ticket, clock, clock + DAY);
+    const made = Math.floor(clock / 1000);
+    // Stripe told of the dispute first, while payments were off; the guest's payment it is on came after.
+    const dispute: FakeEvent = { id: "evt_dispute_first", type: "charge.dispute.created", created: made, data: { object: { id: "dp_g", object: "dispute", amount: 3000, currency: "usd", reason: "general", charge: "ch_guest", payment_intent: "pi_guest" } } };
+    const paid: FakeEvent = { id: "evt_paid_later", type: "checkout.session.completed", created: made, data: { object: {
+      id: "cs_g", object: "checkout.session", mode: "payment", payment_status: "paid", payment_intent: "pi_guest", amount_total: 3000, metadata: { twc: "club", ticket },
+    } } };
+    for (const event of [dispute, paid]) {
+      fake.events.push(event);
+      expect((await postOff(event)).status).toBe(200);
+      clock += 1000;
+    }
+    const read = vi.fn((...args: Parameters<typeof retrieveEvent>) => retrieveEvent(...args));
+    expect(await replayHeldEvents(db, { env, now: () => clock, read })).toBe(true);
+    expect(read.mock.calls.map(([id]) => id)).toEqual(["evt_paid_later", "evt_dispute_first"]);
+    const alerts = db.prepare("select body from outbox where subject = 'A payment was disputed'").all() as { body: string }[];
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]!.body).toContain("A $30 payment (an event ticket) was disputed");
   });
 
   it("reads every held event in one pass, past a batch, and applies each as of when Stripe made it", async () => {

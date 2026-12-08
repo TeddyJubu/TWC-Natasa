@@ -20,9 +20,12 @@ export const LEASE_MS = 2 * 60_000;
 /** The same backoff as billing_jobs: 1, 5 and 30 minutes, then hourly; the sixth failure is the last. */
 export const RETRY_MS = [60_000, 5 * 60_000, 30 * 60_000, 60 * 60_000, 60 * 60_000];
 export const MAX_TRIES = 6;
-/** A refund Stripe leaves pending is read again this often, for at most this long (as membership refunds are). */
+/**
+ * A refund Stripe leaves pending is read again this often, for at most this long (as membership refunds are): past the
+ * 45 days Stripe itself keeps one pending before failing it (TIX-4, TWCN-18), so the last word is always Stripe's.
+ */
 export const REFUND_CHECK_MS = 6 * 60 * 60_000;
-export const REFUND_CHECK_FOR_MS = 30 * 24 * 60 * 60_000;
+export const REFUND_CHECK_FOR_MS = 46 * 24 * 60 * 60_000;
 /** Stripe's page is asked to stay open this much longer than the hold, so a slow request never asks for under its 30-minute minimum. */
 export const EXPIRY_MARGIN_MS = 60_000;
 
@@ -40,6 +43,25 @@ export type OneOffRow = {
 /** A payment's refunds as Stripe has them (read access to Refunds, which writing them already needs). */
 export const listRefunds = (paymentIntent: string, o?: { env?: Env }) =>
   stripeRequest<StripeList<StripeRefund>>("GET", "/v1/refunds", { payment_intent: paymentIntent, limit: 100 }, undefined, o);
+
+/** What an event's handling needs read from Stripe first, outside the webhook's transaction. */
+export type OneOffFacts = { succeeded?: number };
+
+/**
+ * For a `refund.failed` on a refunded row here: how much of the payment Stripe's refunds that succeeded add up to. A
+ * read Stripe may answer later is a 503, so Stripe sends the event again.
+ */
+export async function refundFacts(db: DB, event: StripeEvent, env: Env): Promise<OneOffFacts> {
+  const intent = event.data.object.payment_intent;
+  if (event.type !== "refund.failed" || typeof intent !== "string") return {};
+  if (!db.prepare("select 1 from event_tickets where payment_intent_id = ? and status = 'refunded'").get(intent)) return {};
+  const read = await listRefunds(intent, { env });
+  if (!read.ok) {
+    if (retryable(read.code)) throw new HttpError("Stripe couldn't be read just now.", 503);
+    return {};
+  }
+  return { succeeded: read.data.data.filter((r) => r.status === "succeeded").reduce((sum, r) => sum + r.amount, 0) };
+}
 
 export type WorkDeps = { refund: typeof createRefund; retrieve: typeof retrieveRefund; listRefunds: typeof listRefunds; env: Env };
 
@@ -115,20 +137,21 @@ const rowById = (db: DB, id: string) => db.prepare("select * from event_tickets 
 
 /**
  * Whether the event is a one-off payment's: a payment-mode Checkout naming its row in the metadata, or any
- * `charge.refunded` with a payment intent (a row's, or one whose paid Checkout hasn't arrived yet; the billing side only
- * logs the rest).
+ * `charge.refunded` or `refund.failed` with a payment intent (a row's, or one whose paid Checkout hasn't arrived yet; the
+ * billing side only logs the rest, and alerts the admins of a refund that failed).
  */
 export const isOneOffEvent = ({ type, data: { object } }: StripeEvent): boolean =>
   ((type === "checkout.session.completed" || type === "checkout.session.expired") && object.mode === "payment" && rowIdOf(object) !== null)
-  || (type === "charge.refunded" && typeof object.payment_intent === "string" && object.payment_intent.length <= 255);
+  || ((type === "charge.refunded" || type === "refund.failed") && typeof object.payment_intent === "string" && object.payment_intent.length <= 255);
 
 /**
  * A one-off Checkout ended (paid, or expired), or its charge was refunded at Stripe. A replay, or an event for a row
  * already past that point, changes nothing; neither does one whose session or amount isn't the row's.
  */
-export function applyOneOffEvent(db: DB, purposes: Purposes, event: StripeEvent, now = Date.now()): boolean {
+export function applyOneOffEvent(db: DB, purposes: Purposes, event: StripeEvent, now = Date.now(), facts: OneOffFacts = {}): boolean {
   const object = event.data.object;
   if (event.type === "charge.refunded") return refundedInStripe(db, purposes, object, now);
+  if (event.type === "refund.failed") return refundFailedLater(db, purposes, object, facts.succeeded);
   const id = rowIdOf(object);
   const session = typeof object.id === "string" ? object.id : null;
   // A Checkout naming no row here and without the club's mark is another business's, in an account shared with it
@@ -170,6 +193,28 @@ function refundedInStripe(db: DB, purposes: Purposes, charge: Record<string, unk
   db.prepare("insert into stripe_refunds_seen (payment_intent_id, amount_refunded, seen_at) values (?, ?, ?) on conflict (payment_intent_id) do update set amount_refunded = max(amount_refunded, excluded.amount_refunded), seen_at = excluded.seen_at")
     .run(intent, refunded, now);
   return false;
+}
+
+/**
+ * A refund Stripe had called done failed afterwards (a closed card, say; TIX-3, TWCN-18): the money is back in the
+ * club's balance. A `refunded` row on its payment is `refund_failed` again, its refunded total less the failed amount,
+ * and the admins are told as for any failed refund. A row still being refunded is the worker's, which reads the
+ * refund's own status. False when no refunded row has the payment (a membership's: the caller alerts the admins).
+ */
+function refundFailedLater(db: DB, purposes: Purposes, refund: Record<string, unknown>, succeeded?: number): boolean {
+  const amount = typeof refund.amount === "number" && Number.isSafeInteger(refund.amount) && refund.amount > 0 ? refund.amount : 0;
+  const row = db.prepare("select * from event_tickets where payment_intent_id = ?").get(String(refund.payment_intent)) as OneOffRow | undefined;
+  const purpose = row && purposes[row.purpose];
+  if (!row || !purpose) return false;
+  if (row.status !== "refunded") return row.status === "refunding";
+  // Stripe's refunds on the payment, read before the transaction (`refundFacts`), are the word: a replacement that
+  // already went through still covers it, and several parts that failed each count. Without them (an event replayed
+  // with no read), the failed amount is taken off what was recorded.
+  if (succeeded !== undefined && succeeded >= row.cents) return true;
+  db.prepare("update event_tickets set status = 'refund_failed', refunded_cents = ?, lease_until = null, next_at = null, last_error = 'refund-failed-later' where id = ? and status = 'refunded'")
+    .run(succeeded ?? Math.max(0, row.refunded_cents - amount), row.id);
+  purpose.refundFailed(db, row, "refund-failed-later");
+  return true;
 }
 
 /**
@@ -256,12 +301,17 @@ function refundKey(row: OneOffRow): string {
 async function refund(db: DB, purpose: Purpose, row: OneOffRow, deps: WorkDeps, now: number) {
   if (!row.payment_intent_id) return tx(db, () => giveUpRefund(db, purpose, row, "no-payment"));
   // Refunded in Stripe's dashboard already, in full: nothing left to ask for, only Stripe's word that it went through.
-  if (!row.refund_id && row.refunded_cents >= row.cents) return confirmRefunded(db, purpose, row, row.payment_intent_id, deps, now);
+  // Or waiting on a dashboard refund Stripe has pending (`refund_asked_at` with no refund of ours): its status is read
+  // again, never a refund asked for beside it.
+  if (!row.refund_id && (row.refunded_cents >= row.cents || row.refund_asked_at !== null)) return confirmRefunded(db, purpose, row, row.payment_intent_id, deps, now);
   // Asked once (by its key); a refund Stripe left pending is read again by its id, never asked for twice.
   const answer = row.refund_id
     ? await deps.retrieve(row.refund_id, { env: deps.env })
     : await deps.refund({ paymentIntent: row.payment_intent_id, amount: row.cents - row.refunded_cents }, refundKey(row), { env: deps.env });
   if (!answer.ok) {
+    // Refused (already refunded in Stripe's dashboard while this one waited, say; TIX-2, TWCN-18): Stripe's refunds on
+    // the payment say whether it is done, pending, or the admins' after all.
+    if (!retryable(answer.code) && !row.refund_id) return confirmRefunded(db, purpose, row, row.payment_intent_id, deps, now, answer.code);
     if (!retryable(answer.code)) return tx(db, () => giveUpRefund(db, purpose, row, answer.code));
     return retryOrGiveUp(db, row, answer.code, now, () => giveUpRefund(db, purpose, row, answer.code));
   }
@@ -283,7 +333,7 @@ async function refund(db: DB, purpose: Purpose, row: OneOffRow, deps: WorkDeps, 
  * cover the row. One still pending is read again every `REFUND_CHECK_MS` for `REFUND_CHECK_FOR_MS`; one that failed
  * leaves the row to the admins (`refund_failed`), with what did go through recorded.
  */
-async function confirmRefunded(db: DB, purpose: Purpose, row: OneOffRow, intent: string, deps: WorkDeps, now: number) {
+async function confirmRefunded(db: DB, purpose: Purpose, row: OneOffRow, intent: string, deps: WorkDeps, now: number, refused = "refund-failed") {
   const answer = await deps.listRefunds(intent, { env: deps.env });
   if (!answer.ok) {
     if (!retryable(answer.code)) return tx(db, () => giveUpRefund(db, purpose, row, answer.code));
@@ -301,7 +351,7 @@ async function confirmRefunded(db: DB, purpose: Purpose, row: OneOffRow, intent:
       return;
     }
     db.prepare("update event_tickets set refunded_cents = ? where id = ?").run(succeeded, row.id);
-    giveUpRefund(db, purpose, row, pending ? "refund-pending" : "refund-failed");
+    giveUpRefund(db, purpose, row, pending ? "refund-pending" : refused);
   });
 }
 

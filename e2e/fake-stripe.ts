@@ -352,10 +352,14 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       const amount = Number(p.amount ?? left);
       if (!(amount > 0) || amount > left) return error(400, "invalid_request_error", "amount is more than is left to refund");
       invoice.amount_refunded = Number(invoice.amount_refunded ?? 0) + amount;
-      const refund = { id: id("re"), object: "refund", status: pendingRefunds ? "pending" : "succeeded", amount, payment_intent: p.payment_intent };
+      const refund = { id: id("re"), object: "refund", status: pendingRefunds ? "pending" : "succeeded", amount, payment_intent: p.payment_intent, metadata: p.metadata ?? {} };
       objects.set(refund.id, refund);
       emit("charge.refunded", { id: id("ch"), object: "charge", payment_intent: p.payment_intent, amount_refunded: invoice.amount_refunded });
       return { status: 200, body: refund };
+    }
+    if (method === "GET" && (m = path.match(/^\/v1\/charges\/(\w+)$/))) {
+      const charge = objects.get(m[1]);
+      return charge?.object === "charge" ? { status: 200, body: charge } : missing("charge");
     }
     if (method === "GET" && (m = path.match(/^\/v1\/refunds\/(\w+)$/))) {
       const refund = objects.get(m[1]);

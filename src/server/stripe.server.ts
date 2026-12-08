@@ -21,9 +21,6 @@ export const PORTAL_CONFIG_VERSION = "2026-10-28.endive";
 export const STRIPE_TIMEOUT_MS = 10_000;
 
 /** PAYMENTS_ENABLED=true turns membership payments on; anything else leaves the site as it is without them. */
-/** The club's mark on what it makes in a Stripe account it may share with another business (TWCN-18). */
-export const CLUB_METADATA = { twc: "club" } as const;
-
 export const paymentsEnabled = (env: Env = process.env) => env.PAYMENTS_ENABLED === "true";
 
 export type StripeConfig = { key: string; webhookSecret: string; api: string };
@@ -248,8 +245,15 @@ export const retrieveInvoice = (id: string, o?: Options) =>
 export const voidInvoice = (id: string, key: string, o?: Options) =>
   stripeRequest<StripeInvoice>("POST", `/v1/invoices/${encodeURIComponent(id)}/void`, {}, key, o);
 
+/** The club's mark on what it makes in a Stripe account it may share with another business (TWCN-18). */
+export const CLUB_METADATA = { twc: "club" } as const;
+
 export const createRefund = (input: { paymentIntent: string; amount: number }, key: string, o?: Options) =>
-  stripeRequest<StripeRefund>("POST", "/v1/refunds", { payment_intent: input.paymentIntent, amount: input.amount }, key, o);
+  stripeRequest<StripeRefund>("POST", "/v1/refunds", { payment_intent: input.paymentIntent, amount: input.amount, metadata: CLUB_METADATA }, key, o);
+
+/** One charge (Charges: Read): whose a disputed charge is, when it is no one-off payment's. */
+export const retrieveCharge = (id: string, o?: Options) =>
+  stripeRequest<{ id: string; customer: string | null }>("GET", `/v1/charges/${encodeURIComponent(id)}`, {}, undefined, o);
 
 export const retrieveRefund = (id: string, o?: Options) =>
   stripeRequest<StripeRefund>("GET", `/v1/refunds/${encodeURIComponent(id)}`, {}, undefined, o);

@@ -12,8 +12,8 @@ import { applySubscription } from "./sync.server";
 import { enqueueJob, type Job, type JobResult } from "./jobs.server";
 
 export const CHECK_MS = 6 * 60 * 60_000;
-/** Thirty days of checks. */
-export const MAX_CHECKS = 120;
+/** 46 days of checks: past the 45 days Stripe keeps a refund pending before failing it (TIX-4, TWCN-18). */
+export const MAX_CHECKS = 184;
 
 const fail = (code: string, retry: boolean): JobResult => ({ done: false, code, retry });
 

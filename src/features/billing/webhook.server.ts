@@ -13,9 +13,11 @@ import { HttpError, checkSize, refusal } from "@/server/request";
 import { paymentsEnabled, retrieveEvent, stripeConfig, verifySignature } from "@/server/stripe.server";
 import { logAudit } from "@/server/audit-log";
 import { enqueueJob } from "./jobs.server";
-import { applyOneOff, isOneOff } from "@/features/one-off/purposes.server";
+import { applyOneOff, isOneOff, refundFacts } from "@/features/one-off/purposes.server";
+import type { OneOffFacts } from "@/features/one-off/one-off.server";
 import { POLICY } from "./plans";
 import { recordSetup } from "./setup.server";
+import { clubCharge, disputeAlert, refundFailedAlert } from "./alerts.server";
 import { SYNCED_EVENTS } from "./stripe-account";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { appUrl } from "@/server/config";
@@ -106,17 +108,38 @@ const isClubs = (db: DB, subscription: string, customer: unknown) =>
 const BAD_SIGNATURE = () => new HttpError("The signature didn't check.", 400, "BAD_SIGNATURE");
 const applied = (db: DB, id: string, now: number) => db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, id);
 
+type Facts = { clubsDispute: boolean; oneOff: OneOffFacts };
+const NO_FACTS: Facts = { clubsDispute: false, oneOff: {} };
+
+/**
+ * What an event's handling reads from Stripe before its transaction: whether a dispute is on the club's charge
+ * (`clubCharge`) and a failed refund's payment's refunds (`refundFacts`). A read Stripe may answer later throws a 503.
+ */
+async function eventFacts(db: DB, event: Event, env: Env): Promise<Facts> {
+  return {
+    clubsDispute: event.type === "charge.dispute.created" && await clubCharge(db, event.data.object, env),
+    oneOff: await refundFacts(db, event, env),
+  };
+}
+
 /**
  * What an event does, inside the transaction that stored it (or, for one held while payments were off, cleared its
  * hold). `made` is when Stripe made it, for what is dated by the event (a payment, a refund, a card's save); anything
  * the site starts from it (a link, a mail, a job) is dated `now`.
  */
-function applyEvent(db: DB, event: Event, env: Env, now: number, made = now) {
+function applyEvent(db: DB, event: Event, env: Env, now: number, made = now, facts: Facts = NO_FACTS) {
   const subscription = subscriptionOf(event);
   const objectId = typeof event.data.object.id === "string" ? event.data.object.id.slice(0, 255) : null;
   // A one-off payment's Checkout (a ticket, SYE-79, or a headshot, SYE-86): paid or expired, or its charge refunded.
   if (isOneOff(event)) {
-    if (applyOneOff(db, event, made)) applied(db, event.id, now);
+    if (applyOneOff(db, event, made, facts.oneOff)) applied(db, event.id, now);
+    // A refund that failed later on a payment with no one-off row (a membership's): the admins are told.
+    else if (event.type === "refund.failed" && refundFailedAlert(db, event.data.object)) applied(db, event.id, now);
+    return;
+  }
+  // A disputed charge (ruling 4, TWCN-18): the admins are told of the club's own, and nothing else changes.
+  if (event.type === "charge.dispute.created") {
+    if (facts.clubsDispute && disputeAlert(db, event.data.object)) applied(db, event.id, now);
     return;
   }
   // A saved card (step 5): the signed intent names the card and the setup, so it is recorded here, with no call.
@@ -159,10 +182,12 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
     if (!event) throw new HttpError("That isn't a Stripe event.", 400, "INVALID");
     const objectId = typeof event.data.object.id === "string" ? event.data.object.id.slice(0, 255) : null;
     const held = off && !subscriptionOf(event) ? now : null;
+    // What handling the event needs read from Stripe first, outside the transaction; a held event's is read on replay.
+    const facts = held === null && !db.prepare("select 1 from billing_events where stripe_event_id = ?").get(event.id) ? await eventFacts(db, event, env) : NO_FACTS;
     tx(db, () => {
       const stored = db.prepare("insert into billing_events (stripe_event_id, type, object_id, received_at, held_at) values (?, ?, ?, ?, ?) on conflict do nothing")
         .run(event.id, event.type, objectId, now, held).changes > 0;
-      if (stored && held === null) applyEvent(db, event, env, now);
+      if (stored && held === null) applyEvent(db, event, env, now, now, facts);
     });
     return Response.json({ received: true });
   } catch (error) {
@@ -179,23 +204,32 @@ export const HELD_BATCH = 20;
  * Stripe may answer next time (a timeout, an outage, a key without Events: Read) stops the pass and leaves the rest held
  * for the next; one Stripe no longer has (404) is dropped with an audit row, and the start's resync (`resyncLive`,
  * jobs.server.ts) covers a subscription's. True once none is held, so the worker starts no subscription before every
- * card saved while payments were off is in (a newer card replayed later would otherwise be passed over).
+ * card saved while payments were off is in (a newer card replayed later would otherwise be passed over). Everything
+ * keeps Stripe's order, which the one-off handling already takes in any order (a refund before its Checkout waits in
+ * `stripe_refunds_seen`), except disputes, which go last: `clubCharge` reads the payment a held Checkout records.
  */
 export async function replayHeldEvents(db: DB, { env = process.env, now = Date.now, read = retrieveEvent }: { env?: Env; now?: () => number; read?: typeof retrieveEvent } = {}): Promise<boolean> {
   if (!paymentsEnabled(env)) return true;
   for (;;) {
-    const held = db.prepare("select stripe_event_id as id, type from billing_events where held_at is not null order by received_at, stripe_event_id limit ?")
+    const held = db.prepare(`select stripe_event_id as id, type from billing_events where held_at is not null
+      order by type = 'charge.dispute.created', received_at, stripe_event_id limit ?`)
       .all(HELD_BATCH) as { id: string; type: string }[];
     if (!held.length) return true;
     for (const { id, type } of held) {
       const answer = await read(id, { env });
       if (!answer.ok && answer.status !== 404) return false;
       const event = answer.ok ? asEvent(answer.data) : null;
+      let facts = NO_FACTS;
+      try {
+        if (event?.id === id) facts = await eventFacts(db, event, env);
+      } catch {
+        return false;
+      }
       const at = now();
       const made = typeof event?.created === "number" && Number.isFinite(event.created) ? Math.min(event.created * 1000, at) : at;
       tx(db, () => {
         if (!db.prepare("update billing_events set held_at = null where stripe_event_id = ? and held_at is not null").run(id).changes) return;
-        if (event?.id === id) return applyEvent(db, event, env, at, made);
+        if (event?.id === id) return applyEvent(db, event, env, at, made, facts);
         logAudit(db, { actor: null, kind: "billing.event_lost", subject: { type: "stripe_event", id: id.slice(0, 128) }, detail: { type, code: answer.ok ? "bad-answer" : answer.code } });
       });
     }

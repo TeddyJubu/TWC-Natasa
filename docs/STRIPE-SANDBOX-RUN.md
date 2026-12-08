@@ -105,9 +105,12 @@ the report, with no key, no signing secret and no tunnel address.
    - Pass: her `subscriptions` row has `status = 'trialing'` and a `synced_at`. This is where the site reads the
      invoice's subscription, so it proves the endpoint's version (dry-run check 2; the Dashboard's **Events** view shows
      the account's default version, not the endpoint's, so it can't).
-4. **1 January.** End her trial now: `stripe subscriptions update <sub_…> --trial-end=now`. A test clock can't be used,
-   because the site makes its customers without one. Stripe may keep the new invoice as a draft for up to about an hour
-   before charging it.
+4. **1 January.** End her trial a minute from now, as 1 January would:
+   `stripe subscriptions update <sub_…> --trial-end=$(( $(date +%s) + 60 )) --proration-behavior=none`. Not
+   `--trial-end=now`: that ends it as an update, whose invoice (`subscription_update`) the site rightly doesn't take as
+   her payment, so `latest_paid_cents` stays empty. A test clock can't be used, because the site makes its customers
+   without one. Stripe keeps the renewal invoice as a draft for up to about an hour; finalize and pay it to go on:
+   `stripe invoices finalize_invoice <in_…>` then `stripe invoices pay <in_…>`.
    - Pass: the invoice is paid at the first-year price (the coupon applied once), her tier is Member, and
      `latest_paid_cents` is that amount.
    - Pass: the charge's `calculated_statement_descriptor` (the charge's page, or `stripe charges retrieve <ch_…>`) is

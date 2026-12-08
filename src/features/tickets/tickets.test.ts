@@ -6,7 +6,7 @@ import { startFakeStripe, stripeSignature, type FakeStripe } from "../../../e2e/
 import { openDb, type DB } from "@/server/db";
 import { CalError, type RawEvent } from "@/features/cal/cal.server";
 import { setAccess } from "@/features/cal/event-settings.server";
-import { stripeWebhook } from "@/features/billing/webhook.server";
+import { replayHeldEvents, stripeWebhook } from "@/features/billing/webhook.server";
 import { createRefund } from "@/server/stripe.server";
 import { CHECKOUT_MS, EXPIRY_MARGIN_MS, REFUND_CHECK_FOR_MS, REFUND_CHECK_MS, TICKET_MAX_TRIES, TICKET_RETRY_MS, adminRefundTicket, adminTickets, openTicketCheckout, runTicketWork, ticketPrice, ticketStatus } from "./tickets.server";
 import { expireTicketCheckouts, refundEventTickets } from "./queue.server";
@@ -416,7 +416,7 @@ describe("the seat", () => {
     expect(intent.amount_refunded).toBe(4500);
   });
 
-  it("tells the admins when a pending refund fails, or is still pending after 30 days", async () => {
+  it("tells the admins when a pending refund fails, or is still pending after 46 days (TIX-4: past Stripe's own 45)", async () => {
     admin();
     fake.refundsPending(true);
     seat.mockRejectedValue(new CalError("This event is full.", 409, "EVENT_FULL"));
@@ -631,6 +631,133 @@ describe("refunds after the seat (slice T3)", () => {
     expect(() => adminTickets(as(ROSA), { uid: "panel" })).toThrow(expect.objectContaining({ status: 403 }));
   });
 
+  it("takes a dashboard refund made while an admin's waited as done, when Stripe then refuses hers (TIX-2)", async () => {
+    admin();
+    const ticket = await seated();
+    adminRefundTicket(as("adm"), { ticket, why: "host" }, clock);
+    await dashboardRefund(3000);
+    await deliver();
+    expect(tickets()[0]).toMatchObject({ status: "refunding", refund_reason: "admin" });
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    expect(fake.objects.get(intentOf())!.amount_refunded).toBe(3000);
+    await run();
+    expect(released()).toEqual([["panel", "rosa@x.test"]]);
+    expect(outbox().filter((m) => m.subject === "Your ticket was refunded")).toHaveLength(1);
+    expect(outbox().some((m) => m.subject === "A ticket refund didn't go through")).toBe(false);
+    expect(audit()).not.toContain("ticket.refund_failed");
+  });
+
+  it("puts a refunded ticket back to the admins when Stripe's refund fails afterwards (TIX-3)", async () => {
+    admin();
+    const ticket = await seated();
+    adminRefundTicket(as("adm"), { ticket, why: "host" }, clock);
+    await run();
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    const refund = one<{ refund_id: string }>("select refund_id from event_tickets").refund_id;
+    // Marked as the club's, so a shared account's other business never sets off the club's alert.
+    expect(fake.objects.get(refund)!.metadata).toEqual({ twc: "club" });
+    fake.events.splice(0);
+    fake.objects.get(refund)!.status = "failed";
+    fake.events.push({ id: "evt_refund_failed", type: "refund.failed", created: Math.floor(clock / 1000), data: { object: { id: refund, object: "refund", status: "failed", amount: 3000, payment_intent: intentOf() } } });
+    await deliver();
+    expect(one("select status, refunded_cents, last_error from event_tickets")).toEqual({ status: "refund_failed", refunded_cents: 0, last_error: "refund-failed-later" });
+    expect(outbox().filter((m) => m.subject === "A ticket refund didn't go through")).toEqual([expect.objectContaining({ recipient: "ada@x.test" })]);
+    expect(outbox().at(-1)!.body).toContain(`(refund-failed-later)`);
+    expect(audit().at(-1)).toBe("ticket.refund_failed");
+    expect(ticketStatus(db, ticket)).not.toBe("refunded");
+  });
+
+  /** Stripe telling of a refund that failed after it was called done. */
+  function refundFailed(refund: string, amount: number) {
+    fake.objects.get(refund)!.status = "failed";
+    fake.events.push({ id: `evt_failed_${refund}`, type: "refund.failed", created: Math.floor(clock / 1000), data: { object: { id: refund, object: "refund", status: "failed", amount, payment_intent: intentOf() } } });
+  }
+
+  it("keeps a ticket refunded when its first refund fails after a replacement went through", async () => {
+    admin();
+    const ticket = await seated();
+    adminRefundTicket(as("adm"), { ticket, why: "host" }, clock);
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    const first = one<{ refund_id: string }>("select refund_id from event_tickets").refund_id;
+    fake.objects.set("re_replacement", { id: "re_replacement", object: "refund", status: "succeeded", amount: 3000, payment_intent: intentOf() });
+    fake.events.splice(0);
+    refundFailed(first, 3000);
+    await deliver();
+    expect(one("select status, refunded_cents, last_error from event_tickets")).toEqual({ status: "refunded", refunded_cents: 3000, last_error: null });
+    expect(outbox().some((m) => m.subject === "A ticket refund didn't go through")).toBe(false);
+  });
+
+  it("puts back the whole of a ticket refunded in two parts when both fail afterwards", async () => {
+    admin();
+    await seated();
+    const parts = [await dashboardRefund(1000), await dashboardRefund(2000)];
+    await deliver();
+    await run();
+    expect(one("select status, refunded_cents from event_tickets")).toEqual({ status: "refunded", refunded_cents: 3000 });
+    fake.events.splice(0);
+    refundFailed(parts[0].id, 1000);
+    refundFailed(parts[1].id, 2000);
+    await deliver();
+    // Stripe's own refunds say none of the $30 went back, so an admin's refund asks for all of it.
+    expect(one("select status, refunded_cents, last_error from event_tickets")).toEqual({ status: "refund_failed", refunded_cents: 0, last_error: "refund-failed-later" });
+  });
+
+  it("checks a pending replacement refund held with the first refund's failure while payments were off", async () => {
+    admin();
+    const ticket = await seated();
+    adminRefundTicket(as("adm"), { ticket, why: "host" }, clock);
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    const first = one<{ refund_id: string }>("select refund_id from event_tickets").refund_id;
+    fake.events.splice(0);
+    // Payments off: the first refund fails, then an admin replaces it in the Dashboard and Stripe has it pending.
+    const off = { ...env, PAYMENTS_ENABLED: "" };
+    refundFailed(first, 3000);
+    fake.objects.get(intentOf())!.amount_refunded = 0;
+    fake.refundsPending(true);
+    const replacement = await dashboardRefund(3000);
+    fake.refundsPending(false);
+    const held = [...fake.events];
+    for (const e of fake.events.splice(0)) {
+      const body = JSON.stringify(e);
+      const res = await stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", {
+        method: "POST", body, headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), "stripe-signature": stripeSignature(fake.webhookSecret, body, Math.floor(clock / 1000)) },
+      }), off, clock);
+      expect(res.status).toBe(200);
+      clock += 1000;
+    }
+    fake.events.push(...held);
+    expect(await replayHeldEvents(db, { env, now: () => clock })).toBe(true);
+    expect(one("select status from event_tickets")).toEqual({ status: "refunding" });
+    fake.objects.get(replacement.id)!.status = "succeeded";
+    clock += REFUND_CHECK_MS;
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+  });
+
+  it("only reads a pending dashboard refund again, never asks Stripe for another beside it", async () => {
+    admin();
+    const ticket = await seated();
+    adminRefundTicket(as("adm"), { ticket, why: "host" }, clock);
+    fake.refundsPending(true);
+    const made = await dashboardRefund(3000);
+    fake.refundsPending(false);
+    await run();
+    expect(one("select status, last_error from event_tickets")).toEqual({ status: "refunding", last_error: "refund-pending" });
+    const asked = () => fake.requests.filter((r) => r.method === "POST" && r.path === "/v1/refunds").length;
+    const before = asked();
+    // The dashboard refund fails and Stripe gives the money back to the charge: the worker reads, and asks nothing.
+    fake.objects.get(made.id)!.status = "failed";
+    fake.objects.get(intentOf())!.amount_refunded = 0;
+    clock += REFUND_CHECK_MS;
+    await run();
+    expect(asked()).toBe(before);
+    expect(tickets()[0]).toMatchObject({ status: "refund_failed" });
+  });
+
   it("tries Cal again to free a refunded ticket's seat, and tells the admins after the last try", async () => {
     admin();
     release.mockRejectedValue(new CalError("The calendar is unavailable.", 503, "UNAVAILABLE"));
@@ -691,6 +818,33 @@ describe("refunds after the seat (slice T3)", () => {
     fake.events.push({ id: "evt_member", type: "charge.refunded", created: 1, data: { object: { id: "ch_m", object: "charge", payment_intent: "pi_member", amount_refunded: 900 } } });
     await deliver();
     expect(tickets()).toHaveLength(1);
+  });
+
+  it("refunds only the rest of a cancelled event's ticket when its partial refund was held ahead of its Checkout", async () => {
+    const { ticket } = await buy(rosa);
+    refundEventTickets(db, "panel", null, clock);
+    // Payments off: she pays on the page still open, then an admin returns $10 in Stripe, which Stripe tells first.
+    fake.complete(sessionOf(ticket));
+    const intent = String(fake.objects.get(sessionOf(ticket))!.payment_intent);
+    await dashboardRefund(1000, intent);
+    fake.events.unshift(fake.events.pop()!);
+    const held = [...fake.events];
+    const off = { ...env, PAYMENTS_ENABLED: "" };
+    for (const e of fake.events.splice(0)) {
+      const body = JSON.stringify(e);
+      const res = await stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", {
+        method: "POST", body, headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), "stripe-signature": stripeSignature(fake.webhookSecret, body, Math.floor(clock / 1000)) },
+      }), off, clock);
+      expect(res.status).toBe(200);
+      clock += 1000;
+    }
+    fake.events.push(...held);
+    expect(await replayHeldEvents(db, { env, now: () => clock })).toBe(true);
+    await run();
+    await run();
+    // The worker asked Stripe only for the $20 left: $30 back in all.
+    expect(fake.objects.get(intent)!.amount_refunded).toBe(3000);
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
   });
 
   it("closes a cancelled event's open payment pages at Stripe, and refunds one paid before it closed, telling her", async () => {

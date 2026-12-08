@@ -83,7 +83,7 @@ describe("planStripeSetup and applyStripeSetup", () => {
       "update price member_monthly: metadata plan = member_monthly",
       "update price business_yearly: $450 a year: reactivate the archived price",
       "update customer portal: subscription_pause off",
-      "update webhook endpoint: events: exactly the 13 of step 5; enable it",
+      "update webhook endpoint: events: exactly the 15 of step 5; enable it",
     ]);
     expect((await applyStripeSetup(steps, "run", () => {})).map((o) => o.ok)).toEqual([true, true, true, true]);
     expect(await contractFailures()).toEqual([]);
