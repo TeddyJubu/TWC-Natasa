@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { STRIPE_VERSION } from "@/server/stripe.server";
 import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "./plans";
-import { isTicketEvent } from "@/features/tickets/tickets.server";
-import { PORTAL_RETURN_PATH, TICKET_EVENTS, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
+import { isOneOffEvent } from "@/features/one-off/one-off.server";
+import { ONE_OFF_EVENTS, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
 import { SYNCED } from "./webhook.server";
 import { NEW } from "../../../scripts/smoke-cutover";
 
@@ -40,10 +40,13 @@ describe("docs/STRIPE-SETUP.md", () => {
     const hook = section("5. The webhook endpoint");
     const listed = [...hook.matchAll(/^ {3}- `([\w.]+)`$/gm)].map((m) => m[1]);
     expect(listed).toEqual([...WEBHOOK_EVENTS]);
-    expect(new Set(listed)).toEqual(new Set([...SYNCED, "setup_intent.succeeded", ...TICKET_EVENTS]));
-    const ticket = { mode: "payment", metadata: { ticket: "t".repeat(16) }, payment_intent: "pi_1" };
-    const db = {} as Parameters<typeof isTicketEvent>[1];
-    for (const type of TICKET_EVENTS) expect(isTicketEvent({ id: "evt_1", type, data: { object: ticket } } as Parameters<typeof isTicketEvent>[0], db), type).toBe(true);
+    expect(new Set(listed)).toEqual(new Set([...SYNCED, "setup_intent.succeeded", ...ONE_OFF_EVENTS]));
+    const ticket = { mode: "payment", metadata: { ticket: "t".repeat(16) } };
+    const charge = { object: "charge", payment_intent: "pi_1" };
+    for (const type of ONE_OFF_EVENTS) {
+      const object = type === "charge.refunded" ? charge : ticket;
+      expect(isOneOffEvent({ id: "evt_1", type, data: { object } } as Parameters<typeof isOneOffEvent>[0]), type).toBe(true);
+    }
     expect(hook).toContain(`followed by \`${WEBHOOK_PATH}\``);
     expect(hook).toContain(`**API version:** \`${STRIPE_VERSION}\``);
     expect(readFileSync("src/routeTree.gen.ts", "utf8")).toContain(`'${WEBHOOK_PATH}'`);

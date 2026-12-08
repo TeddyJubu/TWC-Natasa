@@ -6,7 +6,7 @@ import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 import { startOutbox } from "@/server/outbox";
 import { startBillingJobs } from "@/features/billing/jobs.server";
-import { startTicketWork } from "@/features/tickets/tickets.server";
+import { startOneOffWork } from "@/features/one-off/purposes.server";
 import { startTicketSweep } from "@/features/tickets/sweep.server";
 import { startTrialSweep } from "@/features/admin/billing-actions.server";
 import { startBillingSweep } from "@/features/billing/sweep.server";
@@ -30,8 +30,8 @@ checkDemoBeforeLaunch(getDb());
 startOutbox(getDb());
 // Membership payments' calls to Stripe, queued by decisions and webhooks; only while PAYMENTS_ENABLED.
 startBillingJobs(getDb());
-// Tickets sold online: a paid ticket's Cal seat, or its refund (SYE-79); only while PAYMENTS_ENABLED.
-startTicketWork(getDb());
+// One-off payments: a paid ticket's Cal seat, or a ticket's or headshot's refund (SYE-79, SYE-86); only while PAYMENTS_ENABLED.
+startOneOffWork(getDb());
 // A ticket's buyer name and address go 30 days after its event (SYE-79), daily; always, so turning payments off keeps none.
 startTicketSweep(getDb());
 // Accounts never confirmed are removed after 30 days, at start and daily (audit A-09, question 36).

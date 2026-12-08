@@ -24,7 +24,8 @@ import {
   useDownloadCsv, useEditLoggedAction, useRemoveApplication, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
-import { usePaymentAction, useRemoveImportedMember, useSetStanding, type StandingChange } from "./mutations";
+import { usePaymentAction, useRefundHeadshot, useRemoveImportedMember, useSetStanding, type StandingChange } from "./mutations";
+import { formatCents } from "@/features/cal/types";
 import type { PaymentAction } from "./fns";
 import { adminRegistered2026Query, adminStandingsQuery, type BillingStanding } from "./queries";
 import { COHORTS, PLANS as BILLING_PLANS, type Cohort, type PlanKey } from "@/features/billing/plans";
@@ -2327,17 +2328,49 @@ export function BookingsPanel() {
   );
 }
 
+/** A request's payment, in words (SYE-86); null for one with none. */
+const PAYMENT_WORDS: Record<string, string> = {
+  seated: "Paid", refunding: "Refund under way", refunded: "Refunded", refund_failed: "Refund failed: press Refund session to try again",
+};
+
 function BookingRow({ booking, name }: { booking: AdminBooking; name: string }) {
   const setStatus = useSetBookingStatus();
+  const refund = useRefundHeadshot();
+  const [reason, setReason] = React.useState<string | null>(null);
+  const refundable = booking.payment_status === "seated" || booking.payment_status === "refund_failed";
+  const reasonId = `refund-reason-${booking.id}`;
   return (
     <Item
       headingId={`booking-${booking.id}`} title={name} status={booking.status}
       details={<>
         <p className={meta}>{formatDay(booking.preferred_date)} · {booking.preferred_time}</p>
         {booking.notes && <p className="mt-1 text-sm break-words text-ink">{booking.notes}</p>}
+        {booking.payment_status && booking.payment_cents !== null && (
+          <p className={meta}>{formatCents(booking.payment_cents)} · {PAYMENT_WORDS[booking.payment_status] ?? booking.payment_status}</p>
+        )}
       </>}
     >
       <MutationError mutation={setStatus} />
+      <MutationError mutation={refund} />
+      {refundable && (reason === null ? (
+        <button type="button" className={cn("air-link", ring)} onClick={() => setReason("")}>Refund session</button>
+      ) : (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const why = reason.trim();
+            if (!why) return document.getElementById(reasonId)?.focus();
+            void askConfirm(`Refund ${name}’s ${formatCents(booking.payment_cents ?? 0)} in full and decline her request? Her email gives your reason.`, "Refund session", true)
+              .then((yes) => { if (yes && booking.payment_id) refund.mutate({ id: booking.id, payment: booking.payment_id, reason: why }, { onSuccess: () => setReason(null) }); });
+          }}
+        >
+          <label htmlFor={reasonId} className="text-sm text-ink">Reason (her email gives it)</label>
+          <input id={reasonId} required maxLength={300} value={reason} className={fieldClass} onChange={(e) => setReason(e.currentTarget.value)} />
+          <button type="submit" disabled={refund.isPending} className={cn("air-link", ring)}>{refund.isPending ? "Refunding…" : "Refund session"}</button>
+          <button type="button" className={cn("air-link", ring)} onClick={() => setReason(null)}>Cancel</button>
+        </form>
+      ))}
       <Decisions
         current={booking.status}
         options={BOOKING_OPTIONS}
