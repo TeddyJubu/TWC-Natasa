@@ -15,17 +15,17 @@ code needs. If the club's prices change, the code changes first and this page wi
 ## Steps 2 to 5 in one command
 
 `scripts/stripe-setup.ts` makes steps 2 to 5 through Stripe's API, exactly as this guide describes them, so they need
-no clicking: the four products and seven prices under their lookup keys, the coupon, the customer portal's settings and
-the webhook endpoint (at the pinned API version, which the Dashboard may not offer). Step 1 and step 6 stay in the
-Dashboard (the API has no way to set them; the script checks step 1's statement descriptor and reminds you of step 6
-at the end), and so do the keys of steps 7 and 8. Do this in the sandbox first, then again in live mode:
+no clicking: the four products (with the club's statement descriptor) and seven prices under their lookup keys, the
+coupon, the club's own customer portal configuration and the webhook endpoint (at the pinned API version, which the
+Dashboard may not offer). Step 6 stays in the Dashboard (the API has no way to set it; the script reminds you of it at
+the end), and so do the keys of steps 7 and 8. The account may be shared with another business: the script writes only
+the club's objects, stops with a conflict when one of the club's names is taken by anything else, and its last line
+counts what else it saw and left alone. Do this in the sandbox first, then again in live mode:
 
 1. Do step 1 below.
-2. Open **Settings → Billing → Customer portal** and click **Save** once, changing nothing. Stripe makes the portal's
-   settings only there; the script then sets every one of them as step 4 says.
-3. Make a key for the script: **Developers → API keys → Create restricted key**, named `TWC setup`, with **Write** on
+2. Make a key for the script: **Developers → API keys → Create restricted key**, named `TWC setup`, with **Write** on
    Products, Prices, Coupons, Customer portal and Webhook Endpoints, and **None** everywhere else.
-4. In a terminal in the repository, paste the key without it reaching the shell's history, then look at the plan:
+3. In a terminal in the repository, paste the key without it reaching the shell's history, then look at the plan:
 
    ```sh
    read -rs MEMBERSHIP_STRIPE_SETUP_KEY && export MEMBERSHIP_STRIPE_SETUP_KEY
@@ -37,7 +37,7 @@ at the end), and so do the keys of steps 7 and 8. Do this in the sandbox first, 
    `CONFLICT`: something already there that Stripe never lets change, such as a price at the wrong amount, a coupon
    with other terms or a webhook endpoint on another API version. The line says how to fix it in the Dashboard; until
    every conflict is fixed, the script changes nothing.
-5. Run it, naming a new file **outside the repository** for the webhook's signing secret, which Stripe shows only when it
+4. Run it, naming a new file **outside the repository** for the webhook's signing secret, which Stripe shows only when it
    makes the endpoint:
 
    ```sh
@@ -47,21 +47,27 @@ at the end), and so do the keys of steps 7 and 8. Do this in the sandbox first, 
    It makes the changes, reads the account again and ends "The account is set up" when everything matches this guide.
    It prints no key and no secret. Running it again is safe: what is already right is left alone. A live key
    (`rk_live_…`) also needs `--live`.
-6. Hand the secret in that file over as step 9 says, then delete the file. Delete the `TWC setup` key too
+5. Hand the secret in that file over as step 9 says, then delete the file. Delete the `TWC setup` key too
    (**Developers → API keys**, its menu → **Delete**): nothing else uses it.
-7. Do step 6, step 7 and step 8 below, then the contract check ("Check the account").
+6. Do step 6, step 7 and step 8 below, then the contract check ("Check the account").
 
 Steps 2 to 5 below are what the script makes, for reading or for doing by hand.
 
 ## 1. The account
 
-1. Use the club's own Stripe account, in the club's legal name, with the club's bank account for payouts. It is not
-   Cal's account: Cal's paid bookings have their own keys and stay separate.
-2. Under **Settings → Business → Public details**, set the statement descriptor (what appears on her bank statement)
-   to `TWC CLUB`, or another of **10 characters or fewer**. Every 1 January charge ends a free trial, and on such a
-   charge Stripe keeps only the first 10 characters and adds `* TRIAL OVER`, so a longer one would read
-   `WOMENS COL* TRIAL OVER`. The API can't set it; the setup script and the contract check read it and say if it is
-   different or too long (`--descriptor` tells the script another one you chose).
+1. The account the club's payments go into. It is not Cal's account: Cal's paid bookings have their own keys and stay
+   separate. Stripe asks for a separate account for each business that runs on its own
+   (https://docs.stripe.com/get-started/account/multiple-accounts); one company may hold several, each with its own
+   public name, statement descriptor and payouts. If the club shares an account with another business, everything
+   account-wide is shared too: the public business name on Checkout, receipts and the portal, Stripe's own customer
+   emails, the payouts and who on the team sees the members (step 6 lists them). The site's code works either way: it
+   touches only the club's objects.
+2. The statement descriptor (what appears on her bank statement) is set on the club's four products, never on the
+   account, whose own stays as it is: the setup script sets `TWC CLUB` on them (`--descriptor` sets another), and Stripe
+   puts a product's descriptor on her subscription's charges in place of the account's. Ticket and headshot payments
+   add `TWC CLUB` after the account's own prefix. Keep it to **10 characters or fewer**: every 1 January charge ends a
+   free trial, and on such a charge Stripe keeps only the first 10 characters and adds `* TRIAL OVER`, so a longer one
+   would read `WOMENS COL* TRIAL OVER`. The contract check reads the products' descriptors.
 3. For the sandbox: open the account switcher (top left) → **Sandboxes** → create one. Do every step below in it, then
    again in live mode.
 
@@ -104,8 +110,11 @@ Member yearly costs $100 for its first year in 2027. Under **Product catalog →
 
 ## 4. The customer portal
 
-The portal is Stripe's page where a member updates her card and reads her invoices. Under **Settings → Billing →
-Customer portal**:
+The portal is Stripe's page where a member updates her card and reads her invoices. The club has its own portal
+configuration, marked with the metadata `twc` = `club`, which the site names on every portal session; the account's
+default configuration, under **Settings → Billing → Customer portal**, is left as it is (in a shared account it is the
+other business's). The setup script makes the club's configuration with these settings (the Dashboard can't make a
+second configuration):
 
 1. **Payment methods:** on (she can update her card).
 2. **Invoice history:** on.
@@ -114,7 +123,6 @@ Customer portal**:
 5. **Subscriptions** (switching plans) and **pausing:** off. Upgrades are the site's own button too.
 6. **Default redirect link** (the "return to" page): the site's address followed by `/account/billing`, for example
    `https://new.thewomenscollective.club/account/billing`.
-7. Save.
 
 ## 5. The webhook endpoint
 
@@ -160,18 +168,28 @@ members' free year and the reminder before a yearly renewal. Stripe sends the re
 the setup script only reminds you of it. (Stripe moves these pages now and then: if a name differs, search the
 Dashboard for the setting's own words.)
 
-1. **Billing → Revenue recovery → Retries:** turn **Smart Retries** on (the recommended schedule), and set **If all
-   retries for a payment fail** to **Cancel the subscription**. Any other choice breaks the site's rule: "leave past
-   due" would keep a member who never pays at her tier for good, and "pause" or "mark as unpaid" leaves a subscription
-   behind that blocks or doubles her next one.
+1. **Billing → Revenue recovery → Automations → New automation**, named `TWC club payments`: trigger **Subscription
+   payment fails**, filter **Product** = Member, Business, Nonprofit and Founder Business, then the actions **Start retry
+   policy** (a new policy with **Smart Retries** on, the recommended schedule) and **Cancel subscription**. Stripe runs
+   it in place of the account's own retry settings for the club's subscriptions only, which sets **If all
+   retries for a payment fail** to **Cancel the subscription** for the club whatever the account's default is. Any other ending
+   breaks the site's rule: "leave past due" would keep a member who never pays at her tier for good, and "pause" or
+   "mark as unpaid" leaves a subscription behind that blocks or doubles her next one. In an account of the club's own,
+   **Billing → Revenue recovery → Retries** may say the same instead.
+
+The rest of this step is **account-wide**: in an account shared with another business, it changes that business's too,
+so it is the owner's to decide with it.
+
 2. **Billing → Revenue recovery → Emails:** **Send emails when card payments fail** off, and the reminder when a payment
-   needs 3-D Secure or another confirmation off.
+   needs 3-D Secure or another confirmation off. If they stay on, a member gets Stripe's email and the site's.
 3. **Settings → Billing → Email notifications and customer management:** **Send emails about upcoming renewals** off.
    Leave the email **before a free trial ends** on: the site reminds only the founding members before their free 2027
    ends, and card networks require a reminder before every free trial turns into a charge, which includes everyone
    whose card is saved before 1 January 2027.
 4. **Settings → Business → Customer emails:** **Successful payments** on and **Refunds** on. These are the receipts.
    (Whether Stripe or the site sends receipts is open decision 7; until you decide, it is Stripe.)
+5. **Settings → Business → Public details and Branding:** the name, logo and colours members see on Checkout, the
+   portal, invoices and receipts. In a shared account they are the other business's.
 
 ## 7. The site's restricted key
 
@@ -197,7 +215,7 @@ hand it over as in step 9. In live mode, the site refuses to start with payments
 ## 8. A read-only key for the check
 
 The check in "Check the account" below reads the setup and changes nothing. Make it its own restricted key, named
-`TWC contract check`, with **Read** on Prices, Coupons, Webhook Endpoints and Customer portal, and **None** everywhere
+`TWC contract check`, with **Read** on Products, Prices, Coupons, Webhook Endpoints and Customer portal, and **None** everywhere
 else. It is used from a laptop or CI and never goes on the server.
 
 ## 9. Handing the values over
@@ -219,12 +237,12 @@ needed: no Stripe script runs on the site's pages.
 ## Check the account
 
 `scripts/stripe-contract.ts` reads the account through the read-only key and prints one PASS or FAIL line for the
-key, each price (amount, currency, interval, flat rather than metered, `plan` metadata, one active price per lookup key),
-the coupon (amount, once, no product, use or date limits), the webhook endpoint (address, status, exactly the events of
-step 5, API version, and only one endpoint at that address), the portal (card and invoices on; customer information,
-cancelling, switching plans and pausing off; return page) and the statement descriptor (set, and 10 characters or
-fewer). When the key may not read the account, the descriptor's line says CHECK instead and is yours to look at in
-the Dashboard; it never fails the run. It prints no key or id, exits 1 when any line fails, and runs on a live key
+key, each price (amount, currency, interval, flat rather than metered, `plan` metadata, one active price per lookup key,
+on one of the club's products), the coupon (amount, once, no product, use or date limits), the webhook endpoint
+(address, status, exactly the events of step 5, API version, and only one endpoint at that address), the club's own
+portal configuration (exactly one marked `twc` = `club`; card and invoices on; customer information, cancelling,
+switching plans and pausing off; return page) and the statement descriptor (on each of the club's products, 10
+characters or fewer). It looks at nothing else in the account. It prints no key or id, exits 1 when any line fails, and runs on a live key
 only with `--live`:
 
 ```sh

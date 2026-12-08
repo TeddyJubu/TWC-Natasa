@@ -8,7 +8,8 @@
 // through src/server/stripe.server.ts, and nothing here runs while PAYMENTS_ENABLED is off.
 import { tx, type DB } from "@/server/db";
 import { HttpError } from "@/server/request";
-import { createRefund, paymentsEnabled, retrieveRefund, retryable, stripeRequest, type StripeList, type StripeRefund } from "@/server/stripe.server";
+import { DEFAULT_DESCRIPTOR } from "@/features/billing/stripe-account";
+import { CLUB_METADATA, createRefund, paymentsEnabled, retrieveRefund, retryable, stripeRequest, type StripeList, type StripeRefund } from "@/server/stripe.server";
 
 type Env = Record<string, string | undefined>;
 
@@ -82,13 +83,14 @@ export async function openCheckout(
   env: Env,
   now: number,
 ): Promise<string> {
-  const meta = { ...row.metadata, ticket: row.id, ...(row.purpose === "ticket" ? {} : { purpose: row.purpose }) };
+  const meta = { ...row.metadata, ...CLUB_METADATA, ticket: row.id, ...(row.purpose === "ticket" ? {} : { purpose: row.purpose }) };
   // Measured now, after any slow read before it, and rounded up: Stripe counts its 30-minute minimum from when the request reaches it.
   const expires = Math.ceil((Math.max(now, Date.now()) + CHECKOUT_MS + EXPIRY_MARGIN_MS) / 1000);
   const session = await stripeRequest<{ id: string; url: string | null }>("POST", "/v1/checkout/sessions", {
     mode: "payment", payment_method_types: ["card"],
     line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: row.cents, product_data: { name: row.product.slice(0, 250) } } }],
-    customer_email: row.email, metadata: meta, payment_intent_data: { metadata: meta },
+    // The club's words after the account's prefix on her card statement, whatever business shares the account (TWCN-18).
+    customer_email: row.email, metadata: meta, payment_intent_data: { metadata: meta, statement_descriptor_suffix: DEFAULT_DESCRIPTOR },
     expires_at: expires,
     success_url: row.success, cancel_url: row.cancel,
   }, `${row.purpose}:${row.id}`, { env });
@@ -129,7 +131,8 @@ export function applyOneOffEvent(db: DB, purposes: Purposes, event: StripeEvent,
   if (event.type === "charge.refunded") return refundedInStripe(db, purposes, object, now);
   const id = rowIdOf(object);
   const session = typeof object.id === "string" ? object.id : null;
-  if (!id || !session) return false;
+  // A Checkout naming no row here is another business's, in an account shared with it (TWCN-18): not ours to alert on.
+  if (!id || !session || !rowById(db, id)) return false;
   if (event.type === "checkout.session.expired") {
     return db.prepare("update event_tickets set status = 'expired' where id = ? and checkout_session_id = ? and status = 'open'").run(id, session).changes > 0;
   }

@@ -133,14 +133,16 @@ describe("the webhook route", () => {
   });
 
   it("finds an invoice's subscription where a newer API version puts it", async () => {
-    await deliver([{ id: "evt_basil", type: "invoice.paid", created: 0, data: { object: { id: "in_1", parent: { subscription_details: { subscription: "sub_basil" } } } } }]);
+    run("insert into billing_customers (stripe_customer_id, created_at) values ('cus_club', 0)");
+    await deliver([{ id: "evt_basil", type: "invoice.paid", created: 0, data: { object: { id: "in_1", customer: "cus_club", parent: { subscription_details: { subscription: "sub_basil" } } } } }]);
     expect(one("select payload from billing_jobs")).toEqual({ payload: JSON.stringify({ subscription: "sub_basil" }) });
   });
 
   it("queues a fresh sync when the one waiting is pausing for a retry", async () => {
     enqueueJob(db, { kind: "sync_subscription", payload: { subscription: "sub_1" }, key: "sync:retrying" }, clock);
     run("update billing_jobs set next_at = ?", clock + RETRY_AFTER_MS[2]);
-    await deliver([{ id: "evt_new", type: "customer.subscription.updated", created: 0, data: { object: { id: "sub_1" } } }]);
+    run("insert into billing_customers (stripe_customer_id, created_at) values ('cus_club', 0)");
+    await deliver([{ id: "evt_new", type: "customer.subscription.updated", created: 0, data: { object: { id: "sub_1", customer: "cus_club" } } }]);
     expect(one("select count(*) as n from billing_jobs where next_at <= ?", clock)).toEqual({ n: 1 });
   });
 
@@ -148,6 +150,19 @@ describe("the webhook route", () => {
     await deliver([{ id: "evt_other", type: "customer.created", created: 0, data: { object: { id: "cus_1" } } }]);
     expect(one("select type, object_id, applied_at from billing_events")).toEqual({ type: "customer.created", object_id: "cus_1", applied_at: null });
     expect(one("select count(*) as n from billing_jobs")).toEqual({ n: 0 });
+  });
+
+  it("stores another business's subscription and invoice events in a shared account, and does nothing with them (TWCN-18)", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
+    run("insert into user_roles (user_id, role) values ('adm', 'admin')");
+    await deliver([
+      { id: "evt_o1", type: "customer.subscription.updated", created: 0, data: { object: { id: "sub_other", customer: "cus_other" } } },
+      { id: "evt_o2", type: "invoice.payment_failed", created: 0, data: { object: { id: "in_other", customer: "cus_other", subscription: "sub_other", hosted_invoice_url: "https://invoice.stripe.com/i/x" } } },
+      { id: "evt_o3", type: "invoice.paid", created: 0, data: { object: { id: "in_other2", customer: "cus_other", subscription: "sub_other" } } },
+    ]);
+    expect(one("select count(*) as n, count(applied_at) as applied from billing_events")).toEqual({ n: 3, applied: 0 });
+    expect(one("select count(*) as n from billing_jobs")).toEqual({ n: 0 });
+    expect(one("select count(*) as n from outbox")).toEqual({ n: 0 });
   });
 
   it("answers 500 when storing fails, so Stripe sends it again", async () => {

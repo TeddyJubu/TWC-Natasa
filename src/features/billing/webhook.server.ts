@@ -93,6 +93,12 @@ function paymentNeeded(db: DB, event: string, type: string, subscription: string
   }, now);
 }
 
+/** Whether a subscription is the club's: one recorded here, or one of a customer the site made or started (a start not yet recorded). */
+const isClubs = (db: DB, subscription: string, customer: unknown) =>
+  !!db.prepare("select 1 from subscriptions where stripe_subscription_id = ?").get(subscription)
+  || (typeof customer === "string" && !!db.prepare(`select 1 from billing_customers where stripe_customer_id = ?1
+    union all select 1 from subscriptions where stripe_customer_id = ?1`).get(customer));
+
 const BAD_SIGNATURE = () => new HttpError("The signature didn't check.", 400, "BAD_SIGNATURE");
 
 export async function stripeWebhook(db: DB, request: Request, env: Env = process.env, now = Date.now()): Promise<Response> {
@@ -125,7 +131,8 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
         if (recordSetup(db, event.data.object, typeof event.created === "number" ? event.created * 1000 : now, now, env)) db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, event.id);
         return;
       }
-      if (!subscription) return;
+      // Another business's subscription or invoice, in an account shared with it (TWCN-18): stored, and nothing more.
+      if (!subscription || !isClubs(db, subscription, event.data.object.customer)) return;
       if (event.type === "invoice.payment_failed" || event.type === "invoice.payment_action_required") paymentNeeded(db, event.id, event.type, subscription, event.data.object, env, now);
       // Paid after all, or voided (a failed upgrade tried again): an email asking her to pay it that hasn't gone yet never
       // does (slice B6), and a failure that arrives later sends none (`paymentNeeded`).

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startFakeStripe, stripeSignature, type FakeStripe } from "../../e2e/fake-stripe";
 import { PLAN_KEYS, PLANS } from "@/features/billing/plans";
 import {
+  clubPortalConfiguration, forgetClubPortal,
   cancelSubscription, createCustomer, createPortalSession, createRefund, createSetupCheckout, createSubscription,
   formEncode, listSubscriptions, paymentsEnabled, pricesByLookupKey, retrieveCheckout, retrieveInvoice,
   retrieveSubscription, retryable, setCancelAt, stripeConfig, stripeRequest, type StripeInvoice,
@@ -121,8 +122,12 @@ describe("against the stand-in", () => {
     expect(await createRefund({ paymentIntent: invoice!.payment_intent!, amount: 1 }, "refund:2", o())).toMatchObject({ ok: false, code: "invalid-request" });
     const cancelled = await cancelSubscription(sub.data.id, "cancel:1", o());
     expect(cancelled.ok && cancelled.data.status).toBe("canceled");
-    const portal = await createPortalSession({ customer, returnUrl: "https://x.test/account/billing" }, "portal:1", o());
+    // The club's own portal configuration, never the account's default, which another business may share (TWCN-18).
+    forgetClubPortal();
+    expect(await clubPortalConfiguration(o())).toEqual({ ok: true, data: "bpc_club" });
+    const portal = await createPortalSession({ customer, returnUrl: "https://x.test/account/billing", configuration: "bpc_club" }, "portal:1", o());
     expect(portal.ok && portal.data.url.startsWith(fake.origin)).toBe(true);
+    expect(fake.objects.get(portal.ok ? portal.data.id : "")).toMatchObject({ configuration: "bpc_club" });
   });
 });
 

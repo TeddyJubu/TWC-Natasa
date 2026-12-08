@@ -57,13 +57,25 @@ describe("checkStripeAccount", () => {
     expect(await failed()).toEqual(["customer portal: pausing should be off"]);
   });
 
-  it("fails a statement descriptor a trial's end would cut, and asks for a person to look when the key can't read it", async () => {
-    Object.assign(fake.objects.get("acct_club")!, { settings: { payments: { statement_descriptor: "WOMENS COLLECTIVE" } } });
-    expect(await failed()).toEqual(['statement descriptor: "WOMENS COLLECTIVE" is 17 characters: a charge that ends a free trial keeps only 10, so use 10 or fewer']);
+  it("fails a product with no statement descriptor, or one a trial's end would cut; the account's own is never looked at", async () => {
+    Object.assign(fake.objects.get("twc_business")!, { statement_descriptor: "WOMENS COLLECTIVE" });
+    Object.assign(fake.objects.get("twc_nonprofit")!, { statement_descriptor: null });
     fake.objects.delete("acct_club");
+    expect(await failed()).toEqual([
+      'statement descriptor: twc_business: "WOMENS COLLECTIVE" is 17 characters: a charge that ends a free trial keeps only 10; twc_nonprofit has none, so her statement shows the account\'s',
+    ]);
+  });
+
+  it("passes in an account another business shares, looking only at the club's objects (TWCN-18)", async () => {
+    await fake.stop();
+    fake = await startFakeStripe({ site: SITE, others: true });
     const rows = await checkStripeAccount(fake.key, SITE, fake.origin);
     expect(rows.filter((r) => !r.ok)).toEqual([]);
-    expect(rows.at(-1)).toMatchObject({ check: "statement descriptor", remind: true, detail: expect.stringMatching(/^couldn't read the account \(auth\): check under Settings/) });
+    expect(rows.find((r) => r.check === "customer portal")?.detail).toBe("card and invoices only");
+    // The account's default allows cancelling; it is the other business's, and the site never uses it.
+    expect(fake.objects.get("bpc_default")).toMatchObject({ is_default: true, features: expect.objectContaining({ subscription_cancel: { enabled: true } }) });
+    delete (fake.objects.get("bpc_club")!.metadata as Record<string, string>).twc;
+    expect(await failed()).toEqual(["customer portal: none is marked as the club's (twc=club): run scripts/stripe-setup.ts"]);
   });
 
   it("fails two webhook endpoints sending to the site", async () => {
@@ -84,8 +96,7 @@ describe("checkStripeAccount", () => {
     fake.objects.delete("first_year_2027");
     const rows = await checkStripeAccount("sk_test_x", SITE, fake.origin);
     expect(rows[0]).toEqual({ check: "key", ok: false, detail: "not a restricted key (rk_…): use a restricted key, never the secret key" });
-    expect(rows.filter((r) => !r.remind).every((r) => !r.ok)).toBe(true);
-    expect(rows.filter((r) => r.remind).map((r) => r.check)).toEqual(["statement descriptor"]);
+    expect(rows.every((r) => !r.ok)).toBe(true);
     expect(rows.find((r) => r.check === "price member_monthly")?.detail).toBe("couldn't read prices (auth)");
   });
 });
