@@ -100,18 +100,22 @@ function paymentNeeded(db: DB, event: string, type: string, subscription: string
 const BAD_SIGNATURE = () => new HttpError("The signature didn't check.", 400, "BAD_SIGNATURE");
 const applied = (db: DB, id: string, now: number) => db.prepare("update billing_events set applied_at = ? where stripe_event_id = ?").run(now, id);
 
-/** What an event does, inside the transaction that stored it (or, for one held while payments were off, cleared its hold). */
-function applyEvent(db: DB, event: Event, env: Env, now: number) {
+/**
+ * What an event does, inside the transaction that stored it (or, for one held while payments were off, cleared its
+ * hold). `made` is when Stripe made it, for what is dated by the event (a payment, a refund, a card's save); anything
+ * the site starts from it (a link, a mail, a job) is dated `now`.
+ */
+function applyEvent(db: DB, event: Event, env: Env, now: number, made = now) {
   const subscription = subscriptionOf(event);
   const objectId = typeof event.data.object.id === "string" ? event.data.object.id.slice(0, 255) : null;
   // A one-off payment's Checkout (a ticket, SYE-79, or a headshot, SYE-86): paid or expired, or its charge refunded.
   if (isOneOff(event)) {
-    if (applyOneOff(db, event, now)) applied(db, event.id, now);
+    if (applyOneOff(db, event, made)) applied(db, event.id, now);
     return;
   }
   // A saved card (step 5): the signed intent names the card and the setup, so it is recorded here, with no call.
   if (event.type === "setup_intent.succeeded") {
-    if (recordSetup(db, event.data.object, typeof event.created === "number" ? event.created * 1000 : now, now, env)) applied(db, event.id, now);
+    if (recordSetup(db, event.data.object, typeof event.created === "number" ? Math.min(event.created * 1000, now) : made, now, env)) applied(db, event.id, now);
     return;
   }
   if (!subscription) return;
@@ -184,7 +188,7 @@ export async function replayHeldEvents(db: DB, { env = process.env, now = Date.n
       const made = typeof event?.created === "number" && Number.isFinite(event.created) ? Math.min(event.created * 1000, at) : at;
       tx(db, () => {
         if (!db.prepare("update billing_events set held_at = null where stripe_event_id = ? and held_at is not null").run(id).changes) return;
-        if (event?.id === id) return applyEvent(db, event, env, made);
+        if (event?.id === id) return applyEvent(db, event, env, at, made);
         logAudit(db, { actor: null, kind: "billing.event_lost", subject: { type: "stripe_event", id: id.slice(0, 128) }, detail: { type, code: answer.ok ? "bad-answer" : answer.code } });
       });
     }

@@ -11,12 +11,12 @@ import { queueApprovalEmail } from "@/features/admin/approval-email.server";
 import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 import { runBillingJobs } from "./jobs.server";
-import { payToken } from "./pay-link.server";
+import { payToken, readPayToken } from "./pay-link.server";
 import { FIRST_YEAR_COUPON, FOUNDING_TRIAL_END, PAID_FROM, PLANS } from "./plans";
 import { billingPortal, billingView, cancelMembership, keepMembership, upgradeToBusiness } from "./account.server";
 import { payQuote, startSetup } from "./setup.server";
 import { startIfOwed } from "./start.server";
-import { stripeWebhook } from "./webhook.server";
+import { replayHeldEvents, stripeWebhook } from "./webhook.server";
 
 const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
 const AUTH = ["BETTER", "AUTH", "SECRET"].join("_");
@@ -55,12 +55,12 @@ afterEach(async () => {
   await fake.stop();
 });
 
-async function deliver() {
+async function deliver(to = env) {
   for (const event of fake.events.splice(0)) {
     const body = JSON.stringify(event);
     const res = await stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", {
       method: "POST", body, headers: { "content-length": String(Buffer.byteLength(body)), "stripe-signature": stripeSignature(fake.webhookSecret, body, Math.floor(Date.now() / 1000)) },
-    }), env, Date.now());
+    }), to, Date.now());
     expect(res.status).toBe(200);
   }
 }
@@ -387,6 +387,26 @@ describe("a start never charges a price she did not confirm (the re-confirm ruli
     expect(stripeSubs()).toHaveLength(0);
     expect(asked()).toHaveLength(1);
     expect(mails()).toHaveLength(1);
+  });
+
+  it("dates the link of a card saved while payments were off from when it is read again, not from the card", async () => {
+    cohort("nb50");
+    approve();
+    await settle();
+    const { url } = await startSetup(db, { t: payToken(application, "member", Date.now()), period: "year" }, env, Date.now());
+    fake.complete(url.split("/").pop()!);
+    const made = [...fake.events];
+    await deliver({ ...env, PAYMENTS_ENABLED: "" });
+    fake.events.push(...made);
+    expect(one<{ n: number }>("select count(*) as n from billing_events where held_at is not null").n).toBeGreaterThan(0);
+    cohort(null);
+    vi.setSystemTime(Date.now() + 20 * 86_400_000);
+    expect(await replayHeldEvents(db, { env })).toBe(true);
+    await settle();
+    expect(stripeSubs()).toHaveLength(0);
+    const [mail] = mails();
+    const token = decodeURIComponent(mail!.body.match(/\/join\/pay\?t=([^\s)]+)/)![1]!);
+    expect(readPayToken(token, Date.now() + 29 * 86_400_000)).toEqual({ applicationId: application, plan: "member" });
   });
 
   it("asks once for the same card and terms, however often a start is looked for", async () => {
