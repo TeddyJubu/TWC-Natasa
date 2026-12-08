@@ -122,6 +122,7 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "billing.disputed": return `told the admins a payment${typeof d.cents === "number" ? ` of ${money(d.cents)}` : ""} was disputed (${String(d.reason).replace(/_/g, " ")})`;
     case "billing.refund_failed_later": return `told the admins a refund${typeof d.cents === "number" ? ` of ${money(d.cents)}` : ""} failed after Stripe had reported it done`;
     case "billing.job_failed": return `gave up on a billing job (${String(d.kind)}, ${String(d.code)})`;
+    case "billing.event_lost": return `couldn’t read again a Stripe event held while payments were off (${String(d.type)}, ${String(d.code)}); check it in Stripe’s dashboard`;
     case "billing.start_queued": return `queued the start of ${whose(subject)} subscription (${String(d.reason)})`;
     case "billing.reconfirm_asked": return `held the start of ${whose(subject)} subscription and asked her to confirm her new price`;
     case "billing.start_failed": return `couldn’t start ${whose(subject)} subscription (${String(d.code)})`;
