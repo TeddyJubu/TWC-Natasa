@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startFakeStripe, stripeSignature, type FakeStripe } from "../../../e2e/fake-stripe";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
-import { reviewApplication } from "@/features/admin/admin.server";
+import { adminApplications, reviewApplication } from "@/features/admin/admin.server";
 import { queueApprovalEmail } from "@/features/admin/approval-email.server";
 import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
@@ -15,6 +15,7 @@ import { payToken } from "./pay-link.server";
 import { FOUNDING_TRIAL_END, PAID_FROM, PLANS } from "./plans";
 import { billingPortal, billingView, cancelMembership, keepMembership, upgradeToBusiness } from "./account.server";
 import { payQuote, startSetup } from "./setup.server";
+import { startIfOwed } from "./start.server";
 import { stripeWebhook } from "./webhook.server";
 
 const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
@@ -250,6 +251,165 @@ describe("what she will actually pay (SYE-98)", () => {
     expect(payQuote(db, { t: payToken(application, "member", Date.now()) }, env).year).toBeNull();
     await member("year");
     expect(view().price).toBe("$250 a year");
+  });
+});
+
+describe("a start never charges a price she did not confirm (the re-confirm ruling)", () => {
+  const cohort = (c: string | null) => run("update profiles set founding_cohort = ? where id = ?", c, ROSA);
+  const asked = () => db.prepare("select detail from audit_log where kind = 'billing.reconfirm_asked'").all() as { detail: string }[];
+  const mails = (app = application) => db.prepare("select recipient, subject, body from outbox where topic = ?").all(`reconfirm:${app}`) as { recipient: string; subject: string; body: string }[];
+  const card = (app = application) => adminApplications(as(ADMIN)).find((a) => a.id === app)?.card;
+  const quote = (app = application, plan: "member" | "business" = "member") => payQuote(db, { t: payToken(app, plan, Date.now()) }, env);
+  const later = () => vi.setSystemTime(Date.now() + 60_000);
+
+  it("lost: a founding cohort cleared after her card was saved takes no payment and asks her to confirm the list price", async () => {
+    cohort("nb50");
+    await saveCard("year");
+    cohort(null);
+    approve();
+    await settle();
+    expect(stripeSubs()).toHaveLength(0);
+    expect(asked()).toHaveLength(1);
+    const [mail] = mails();
+    expect(mail).toMatchObject({ recipient: "rosa@x.test", subject: "Please confirm your membership price" });
+    expect(mail!.body).toContain("Your price has changed since you saved your card: it was free until January 1, 2028, then $250 a year, and it is now $250 a year.");
+    expect(mail!.body).toMatch(/https:\/\/club\.test\/join\/pay\?t=/);
+    expect(card()).toBe("reconfirm");
+    expect(quote().changed).toBe("Your price has changed since you saved your card: it was free until January 1, 2028, then $250 a year, and it is now $250 a year.");
+    // Her card stays saved; saving it again on the link confirms the new terms, and that start goes ahead.
+    expect(one<{ n: number }>("select count(*) as n from billing_setups where saved_at is not null and superseded_at is null").n).toBe(1);
+    later();
+    await saveCard("year");
+    await settle();
+    expect(stripeSubs()).toHaveLength(1);
+    expect(sub().trial_end).toBe(PAID_FROM / 1000);
+    expect(view().price).toBe("$250 a year");
+    expect(card()).toBe("saved");
+    expect(quote().changed).toBeUndefined();
+  });
+
+  it("lost, signed out: a founder Business card asks the application's own address to confirm Business at $450", async () => {
+    cohort("nb50");
+    const signedOut = submitApplication(as(null), sampleApplication("Rosa@X.test", { answers: { plan: "business" } }))!.id!;
+    const { url } = await startSetup(db, { t: payToken(signedOut, "business", Date.now()), period: "year" }, env, Date.now());
+    fake.complete(url.split("/").pop()!);
+    await deliver();
+    cohort(null);
+    reviewApplication(as(ADMIN), { id: signedOut, status: "approved" });
+    await settle();
+    expect(stripeSubs()).toHaveLength(0);
+    expect(mails(signedOut)).toHaveLength(1);
+    expect(mails(signedOut)[0]).toMatchObject({ recipient: "rosa@x.test" });
+    expect(mails(signedOut)[0]!.body).toContain("it was free until January 1, 2028, then $295 a year, and it is now $450 a year.");
+    expect(JSON.parse(asked()[0]!.detail)).toMatchObject({ application: signedOut, from: "founder_business_yearly", to: "business_yearly" });
+    expect(card(signedOut)).toBe("reconfirm");
+    expect(quote(signedOut, "business").changed).toContain("it is now $450 a year.");
+  });
+
+  it("gained: a cohort given after her card was saved is not granted until she confirms it", async () => {
+    await saveCard("year");
+    cohort("registered_2026");
+    approve();
+    await settle();
+    expect(stripeSubs()).toHaveLength(0);
+    expect(mails()[0]!.body).toContain("it was $250 a year, and it is now $100 for your first year, then $250 a year.");
+    later();
+    await saveCard("year");
+    await settle();
+    expect(stripeSubs()).toHaveLength(1);
+    expect(view().price).toBe("$100 for your first year, then $250 a year");
+  });
+
+  it("a list price changed since she saved her card: she is asked, and told the price she was quoted", async () => {
+    await saveCard("year");
+    run("update billing_setups set terms = json_set(terms, '$.cents', 22500)");
+    approve();
+    await settle();
+    expect(stripeSubs()).toHaveLength(0);
+    expect(mails()[0]!.body).toContain("it was $225 a year, and it is now $250 a year.");
+  });
+
+  it("checks again on a retry: a coupon cohort cleared between two tries holds the start and releases its claim", async () => {
+    cohort("registered_2026");
+    await saveCard("year");
+    approve();
+    fake.failNext(503);
+    await runBillingJobs(db);
+    expect(one("select count(*) as n from subscriptions where status = 'starting'")).toEqual({ n: 1 });
+    cohort(null);
+    later();
+    await settle();
+    expect(stripeSubs()).toHaveLength(0);
+    expect(one("select status from subscriptions")).toEqual({ status: "start_failed" });
+    expect(mails()[0]!.body).toContain("it was $100 for your first year, then $250 a year, and it is now $250 a year.");
+    later();
+    await saveCard("year");
+    await settle();
+    expect(stripeSubs()).toHaveLength(1);
+    expect(view().price).toBe("$250 a year");
+  });
+
+  it("a card she saves to confirm while her start is asking Stripe replaces the held one, and its start goes ahead", async () => {
+    cohort("registered_2026");
+    await saveCard("year");
+    approve();
+    const real = globalThis.fetch;
+    let saved = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (!saved && String(input instanceof Request ? input.url : input).includes("/v1/prices")) {
+        saved = true;
+        cohort(null);
+        later();
+        await saveCard("year");
+      }
+      return real(input, init);
+    });
+    await settle();
+    expect(saved).toBe(true);
+    expect(stripeSubs()).toHaveLength(1);
+    expect(view().price).toBe("$250 a year");
+    expect(mails()).toHaveLength(0);
+  });
+
+  it("refuses a Stripe price whose amount is not the one she was quoted, and tells the admins", async () => {
+    fake.objects.get("price_member_yearly")!.unit_amount = 27500;
+    await member("year");
+    expect(stripeSubs()).toHaveLength(0);
+    expect(one<{ detail: string }>("select detail from audit_log where kind = 'billing.start_failed'").detail).toContain("price-mismatch");
+  });
+
+  it("checks again when the start runs: a cohort cleared after the approval queued it holds the start", async () => {
+    cohort("nb50");
+    await saveCard("year");
+    approve();
+    cohort(null);
+    await settle();
+    expect(stripeSubs()).toHaveLength(0);
+    expect(asked()).toHaveLength(1);
+    expect(mails()).toHaveLength(1);
+  });
+
+  it("asks once for the same card and terms, however often a start is looked for", async () => {
+    cohort("nb50");
+    await saveCard("year");
+    cohort(null);
+    approve();
+    await settle();
+    expect(startIfOwed(db, ROSA, "card-saved", env)).toBe(false);
+    expect(startIfOwed(db, ROSA, "card-saved", env)).toBe(false);
+    await settle();
+    expect(asked()).toHaveLength(1);
+    expect(mails()).toHaveLength(1);
+  });
+
+  it("unchanged: the terms she confirmed start as before, with nothing asked", async () => {
+    cohort("nb50");
+    await member("year");
+    expect(stripeSubs()).toHaveLength(1);
+    expect(view().price).toBe("Free until January 1, 2028, then $250 a year");
+    expect(asked()).toHaveLength(0);
+    expect(mails()).toHaveLength(0);
+    expect(card()).toBe("saved");
   });
 });
 

@@ -638,7 +638,7 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
       headingId={`application-${app.id}`} title={app.full_name} status={app.closed_as ? CLOSED_AS_DUPLICATE : app.status}
       details={<>
         <p className={cn(meta, "break-words")}>{app.email} · {app.neighborhood || "No neighborhood given"} · Submitted {formatDate(app.created_at)}</p>
-        <p className={meta}>{applicationOrigin(app.answers)} · {planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given"} · {app.user_id ? "Linked to an account" : "No account yet"}{app.card && ` · ${app.card === "saved" ? "Card saved" : "No card"}`}</p>
+        <p className={meta}>{applicationOrigin(app.answers)} · {planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given"} · {app.user_id ? "Linked to an account" : "No account yet"}{app.card && ` · ${app.card === "saved" ? "Card saved" : app.card === "reconfirm" ? "Card saved, waiting for her to confirm her new price" : "No card"}`}</p>
       </>}
     >
       {app.duplicate && (

@@ -9,9 +9,10 @@ import { appUrl } from "@/server/config";
 import { HttpError } from "@/server/request";
 import { createCustomer, createSetupCheckout, paymentsEnabled } from "@/server/stripe.server";
 import { isObject } from "@/server/validate";
-import { planFor, type Cohort, type Period, type PlanKey } from "./plans";
+import { planFor, type Period, type PlanKey } from "./plans";
 import { payPath, readPayToken } from "./pay-link.server";
-import { accountOf, periodOffers } from "./price.server";
+import { accountOf, changedTerms, periodOffers, planOffer, standingOf, termsText } from "./price.server";
+import { changedSentence } from "./reconfirm.server";
 import { startIfOwed } from "./start.server";
 
 type Env = Record<string, string | undefined>;
@@ -42,14 +43,23 @@ function customerRow(db: DB, applicationId: string, userId: string | null, now: 
   });
 }
 
-/** Step 5's quote (`payQuoteFn`): her link's plan per period, worded where her price differs from the list; else nulls. */
-export function payQuote(db: DB, input: unknown, env: Env = process.env, now = Date.now()): Record<Period, string | null> {
+/**
+ * Step 5's quote (`payQuoteFn`): her link's plan per period, worded where her price differs from the list; else nulls.
+ * When the card saved on this application was confirmed at other terms than she qualifies for now, `changed` says
+ * both prices in one sentence (the re-confirm ruling): saving her card again confirms the new ones.
+ */
+export function payQuote(db: DB, input: unknown, env: Env = process.env, now = Date.now()): Record<Period, string | null> & { changed?: string } {
   const none = { month: null, year: null };
   if (!paymentsEnabled(env) || !isObject(input)) return none;
   const link = readPayToken(input.t, now);
   if (!link) return none;
   const app = db.prepare("select user_id, email from applications where id = ?").get(link.applicationId) as { user_id: string | null; email: string } | undefined;
-  return app ? periodOffers(db, accountOf(db, app.user_id, app.email), link.plan, now) : none;
+  if (!app) return none;
+  const account = accountOf(db, app.user_id, app.email);
+  const saved = db.prepare(`select plan, terms from billing_setups where application_id = ? and saved_at is not null and superseded_at is null
+    order by saved_at desc, id desc limit 1`).get(link.applicationId) as { plan: PlanKey; terms: string | null } | undefined;
+  const changed = saved && changedTerms(db, account, saved, now);
+  return { ...periodOffers(db, account, link.plan, now), ...(changed ? { changed: changedSentence(changed) } : {}) };
 }
 
 /**
@@ -72,11 +82,11 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
   }
   // Signed out, her plan follows the verified account that owns the address, as her quote does and her approval will.
   const account = accountOf(db, app.user_id, app.email);
-  const profile = account
-    ? db.prepare("select founding_cohort, nonprofit_verified_at from profiles where id = ?").get(account) as { founding_cohort: Cohort | null; nonprofit_verified_at: string | null } | undefined
-    : undefined;
+  const profile = standingOf(db, account);
   const plan: PlanKey | null = planFor(link.plan, period, { cohort: profile?.founding_cohort ?? null, nonprofitVerified: !!profile?.nonprofit_verified_at });
   if (!plan) throw new HttpError("That plan isn’t available.", 400, "INVALID");
+  // The terms she confirms by saving this card (step 5's quote): her start charges nothing else (reconfirm.server).
+  const terms = termsText(plan, planOffer(profile, plan, now));
 
   const customer = customerRow(db, app.id, app.user_id, now);
   let stripeCustomer = customer.stripe_customer_id;
@@ -86,8 +96,8 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
     stripeCustomer = made.data.id;
     db.prepare("update billing_customers set stripe_customer_id = ? where id = ? and stripe_customer_id is null").run(stripeCustomer, customer.id);
   }
-  const setupId = Number(db.prepare("insert into billing_setups (application_id, billing_customer_id, plan, created_at) values (?, ?, ?, ?)")
-    .run(app.id, customer.id, plan, now).lastInsertRowid);
+  const setupId = Number(db.prepare("insert into billing_setups (application_id, billing_customer_id, plan, terms, created_at) values (?, ?, ?, ?, ?)")
+    .run(app.id, customer.id, plan, terms, now).lastInsertRowid);
   const session = await createSetupCheckout({
     customer: stripeCustomer,
     successUrl: `${appUrl(env)}/join/thanks?setup={CHECKOUT_SESSION_ID}`,
