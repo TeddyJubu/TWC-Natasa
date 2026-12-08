@@ -77,6 +77,7 @@ describe("against the stand-in", () => {
   it("saves a card with no charge, then starts a subscription that charges it once", async () => {
     const { customer, paymentMethod } = await saved();
     expect(fake.events.map((e) => e.type)).toEqual(["setup_intent.succeeded", "checkout.session.completed"]);
+    expect([...fake.objects.values()].find((x) => x.object === "checkout.session")).toMatchObject({ billing_address_collection: "required" });
     const input = { customer, paymentMethod, priceId: "price_member_yearly", metadata: { start: "s1" } };
     const first = await createSubscription(input, "start:s1", o());
     const again = await createSubscription(input, "start:s1", o());
