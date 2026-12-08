@@ -159,28 +159,34 @@ export async function stripeWebhook(db: DB, request: Request, env: Env = process
   }
 }
 
-/** Held events read again per pass: Stripe answers each in well under the worker's tick. */
+/** Held events read again per query: Stripe answers each in well under the worker's tick. */
 export const HELD_BATCH = 20;
 
 /**
- * Once payments are back on, each held event (oldest first) is read again from Stripe, which keeps it 30 days, and
- * applied as if it had just arrived. A read Stripe may answer next time (a timeout, an outage, a key without Events:
- * Read) leaves it held for the worker's next pass; one Stripe no longer has (404) is dropped with an audit row, and the
- * start's resync (`resyncLive`, jobs.server.ts) covers a subscription's.
+ * Once payments are back on, every held event (oldest first) is read again from Stripe, which keeps it 30 days, and
+ * applied as if it had arrived when Stripe made it (its `created`, so a December payment counts in December). A read
+ * Stripe may answer next time (a timeout, an outage, a key without Events: Read) stops the pass and leaves the rest held
+ * for the next; one Stripe no longer has (404) is dropped with an audit row, and the start's resync (`resyncLive`,
+ * jobs.server.ts) covers a subscription's. True once none is held, so the worker starts no subscription before every
+ * card saved while payments were off is in (a newer card replayed later would otherwise be passed over).
  */
-export async function replayHeldEvents(db: DB, { env = process.env, now = Date.now, read = retrieveEvent }: { env?: Env; now?: () => number; read?: typeof retrieveEvent } = {}): Promise<void> {
-  if (!paymentsEnabled(env)) return;
-  const held = db.prepare("select stripe_event_id as id, type from billing_events where held_at is not null order by received_at, stripe_event_id limit ?")
-    .all(HELD_BATCH) as { id: string; type: string }[];
-  for (const { id, type } of held) {
-    const answer = await read(id, { env });
-    if (!answer.ok && answer.status !== 404) return;
-    const event = answer.ok ? asEvent(answer.data) : null;
-    const at = now();
-    tx(db, () => {
-      if (!db.prepare("update billing_events set held_at = null where stripe_event_id = ? and held_at is not null").run(id).changes) return;
-      if (event?.id === id) return applyEvent(db, event, env, at);
-      logAudit(db, { actor: null, kind: "billing.event_lost", subject: { type: "stripe_event", id: id.slice(0, 128) }, detail: { type, code: answer.ok ? "bad-answer" : answer.code } });
-    });
+export async function replayHeldEvents(db: DB, { env = process.env, now = Date.now, read = retrieveEvent }: { env?: Env; now?: () => number; read?: typeof retrieveEvent } = {}): Promise<boolean> {
+  if (!paymentsEnabled(env)) return true;
+  for (;;) {
+    const held = db.prepare("select stripe_event_id as id, type from billing_events where held_at is not null order by received_at, stripe_event_id limit ?")
+      .all(HELD_BATCH) as { id: string; type: string }[];
+    if (!held.length) return true;
+    for (const { id, type } of held) {
+      const answer = await read(id, { env });
+      if (!answer.ok && answer.status !== 404) return false;
+      const event = answer.ok ? asEvent(answer.data) : null;
+      const at = now();
+      const made = typeof event?.created === "number" && Number.isFinite(event.created) ? Math.min(event.created * 1000, at) : at;
+      tx(db, () => {
+        if (!db.prepare("update billing_events set held_at = null where stripe_event_id = ? and held_at is not null").run(id).changes) return;
+        if (event?.id === id) return applyEvent(db, event, env, made);
+        logAudit(db, { actor: null, kind: "billing.event_lost", subject: { type: "stripe_event", id: id.slice(0, 128) }, detail: { type, code: answer.ok ? "bad-answer" : answer.code } });
+      });
+    }
   }
 }

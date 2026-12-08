@@ -34,6 +34,9 @@ export const HANDLERS: Handlers = {
   refund: refundJob,
 };
 
+/** Every handler but a start's: what runs while an event held while payments were off is still to be read again. */
+export const WHILE_HELD: Handlers = Object.fromEntries(Object.entries(HANDLERS).filter(([kind]) => kind !== "start_subscription"));
+
 /**
  * Stores one job inside the caller's transaction; false when its key is already stored (the same decision, again).
  * `payload` holds Stripe's ids and amounts, never a person.
@@ -123,8 +126,10 @@ function tick() {
     w.again = true;
     return;
   }
-  // Events held while payments were off go first, so a sync they queue runs in the same pass.
-  w.running = import("./webhook.server").then(({ replayHeldEvents }) => replayHeldEvents(w.db)).then(() => runBillingJobs(w.db)).catch((error: unknown) => console.error("[billing] run failed:", (error as Error)?.name ?? "Error")).finally(() => {
+  // Events held while payments were off go first, so a sync they queue runs in the same pass; while any is still held,
+  // no subscription starts, since a card saved then may not be in yet.
+  w.running = import("./webhook.server").then(({ replayHeldEvents }) => replayHeldEvents(w.db))
+    .then((allIn) => runBillingJobs(w.db, allIn ? {} : { handlers: WHILE_HELD })).catch((error: unknown) => console.error("[billing] run failed:", (error as Error)?.name ?? "Error")).finally(() => {
     w.running = null;
     if (w.again) {
       w.again = false;

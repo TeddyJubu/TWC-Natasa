@@ -7,7 +7,7 @@ import { openDb, type DB } from "@/server/db";
 import { isPinOpen } from "@/server/pin-open";
 import { createCustomer, createSetupCheckout, createSubscription, retrieveCheckout, retrieveEvent, verifySignature } from "@/server/stripe.server";
 import { csrfChecked } from "@/start";
-import { HANDLERS, LEASE_MS, RETRY_AFTER_MS, enqueueJob, resyncLive, runBillingJobs } from "./jobs.server";
+import { HANDLERS, LEASE_MS, RETRY_AFTER_MS, WHILE_HELD, enqueueJob, resyncLive, runBillingJobs } from "./jobs.server";
 import { applySubscription, tierFor } from "./sync.server";
 import { WEBHOOK_MAX_BYTES, replayHeldEvents, stripeWebhook } from "./webhook.server";
 
@@ -349,8 +349,10 @@ describe("events while payments are off (ruling 5, TWCN-18)", () => {
     fake.events.push(refunded("evt_old"));
     expect((await postOff(refunded("evt_old"))).status).toBe(200);
     fake.failNext(503);
-    await replayHeldEvents(db, { env, now: () => clock });
+    expect(await replayHeldEvents(db, { env, now: () => clock })).toBe(false);
     expect(one("select held_at from billing_events")).toEqual({ held_at: clock });
+    // Until every held event is in, the worker runs everything but a start: a card saved while off may be among them.
+    expect(Object.keys(WHILE_HELD).sort()).toEqual(Object.keys(HANDLERS).filter((k) => k !== "start_subscription").sort());
     clock += 31 * DAY;
     await replayHeldEvents(db, { env, now: () => clock });
     expect(one("select held_at, applied_at from billing_events")).toEqual({ held_at: null, applied_at: null });
@@ -358,6 +360,19 @@ describe("events while payments are off (ruling 5, TWCN-18)", () => {
     expect(one("select kind, subject_type, subject_id, detail from audit_log where kind = 'billing.event_lost'")).toEqual({
       kind: "billing.event_lost", subject_type: "stripe_event", subject_id: "evt_old", detail: JSON.stringify({ type: "charge.refunded", code: "invalid-request" }),
     });
+  });
+
+  it("reads every held event in one pass, past a batch, and applies each as of when Stripe made it", async () => {
+    const made = clock;
+    for (let i = 0; i < 25; i++) {
+      const e = refunded(`evt_b${String(i).padStart(2, "0")}`);
+      fake.events.push(e);
+      expect((await postOff(e)).status).toBe(200);
+    }
+    clock += 2 * DAY;
+    expect(await replayHeldEvents(db, { env, now: () => clock })).toBe(true);
+    expect(one("select count(*) as n from billing_events where held_at is not null")).toEqual({ n: 0 });
+    expect(one("select count(*) as n, min(seen_at) as first, max(seen_at) as last from stripe_refunds_seen")).toEqual({ n: 25, first: made, last: made });
   });
 
   it("syncs every subscription Stripe may still change when the worker starts, once a day", () => {
