@@ -492,6 +492,12 @@ describe("the built server behind the preview PIN", () => {
     expect(asset).toBeTruthy();
     expect((await request(server, asset!)).status).toBe(200);
     expect((await request(server, "/auth")).status).toBe(200);
+    // Admin Mail's Google data page: the consent screen's privacy-policy URL, read by Google without the PIN (SYE-102).
+    const google = await request(server, "/google-data");
+    expect(google.status).toBe(200);
+    const page = await google.text();
+    expect(page).toContain("including the Limited Use requirements");
+    expect(page).toMatch(/name="robots" content="noindex"/);
     expect((await request(server, "/api/auth/get-session")).status).toBe(200);
     expect((await request(server, "/_serverFn/open-applicantFn", { headers: SERVER_FN })).status).toBe(200);
     expect((await post(server, "/api/contact", SAME_ORIGIN)).status).toBe(400);
