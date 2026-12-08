@@ -208,6 +208,16 @@ describe("the built server", () => {
     expectSecurityHeaders(response);
   });
 
+  it("answers admin Mail's Google routes with a 404 that carries the headers and is never stored while Gmail is off (TWCN-17)", async () => {
+    for (const path of ["/api/gmail/callback?state=x&code=y", "/api/gmail/attachment/m1/1"]) {
+      const response = await request(server, path);
+      expect(response.status).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("location")).toBeNull();
+      expectSecurityHeaders(response);
+    }
+  });
+
   it("preloads the very font files its stylesheet loads, the Archivo and Instrument Serif Latin ones (A-75)", async () => {
     const html = await (await request(server, "/")).text();
     const preloads = [...html.matchAll(/<link[^>]*rel="preload"[^>]*>/g)].map((m) => m[0]).filter((tag) => tag.includes('as="font"'));

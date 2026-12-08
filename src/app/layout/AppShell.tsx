@@ -6,7 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTrigger } from "@ui-sdk/react/drawer";
 import { LOCKUP, cn, initials } from "@/index";
 import { Icon, type IconName } from "./icons";
-import { useWaitingCounts } from "@/features/admin/waiting";
+import { useMailOn, useWaitingCounts } from "@/features/admin/waiting";
 import { ADMIN_AREAS, areaOf, sectionItem, type AdminSection, type ShellPage } from "./shell-nav";
 import { ring, secondaryButton } from "./app-classes";
 import { AppFooter } from "./AppLayout";
@@ -188,7 +188,10 @@ export function TopBar({ title, heading, who }: { title: string; heading?: boole
 /** An area's pages as tabs under the top bar. Links, so each keeps its own address; none for a one-page area. */
 export function AreaTabs({ page }: { page: ShellPage }) {
   const area = areaOf(page);
-  if (!area || area.sections.length + (area.forms ? 1 : 0) < 2) return null;
+  // Mail's tab exists only while admin Mail (Gmail) is set up; without it the Inbox area has one page and no tabs.
+  const mailOn = useMailOn();
+  const sections = area?.sections.filter((s) => s !== "mail" || mailOn) ?? [];
+  if (!area || sections.length + (area.forms ? 1 : 0) < 2) return null;
   const cls = (current: boolean) => cn(
     "-mb-px inline-flex min-h-11 items-center border-b-2 px-0.5 text-sm transition-colors duration-150 motion-reduce:transition-none", ring,
     current ? "border-ink font-semibold text-ink" : "border-transparent font-medium text-app-muted hover:text-ink",
@@ -196,7 +199,7 @@ export function AreaTabs({ page }: { page: ShellPage }) {
   return (
     <nav aria-label={`${area.label} pages`} className="flex flex-wrap gap-x-5 border-b border-air-line">
       {area.forms && <Link to="/admin/forms" aria-current={page === "/admin/forms" ? "page" : undefined} className={cls(page === "/admin/forms")}>Forms</Link>}
-      {area.sections.map((s) => (
+      {sections.map((s) => (
         <Link key={s} to="/admin/$section" params={{ section: s }} aria-current={page === `/admin/${s}` ? "page" : undefined} className={cls(page === `/admin/${s}`)}>
           {sectionItem(s).label}
         </Link>

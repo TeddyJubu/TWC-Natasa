@@ -73,6 +73,16 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "application.removed": return `removed ${d.status === "approved" || d.status === "declined" ? `${d.status === "approved" ? "an" : "a"} ${d.status}` : "a pending"} application for good`;
     case "import.removed": return "removed an imported member’s record for good";
     case "inbox.message-removed": return `removed ${d.kind === "partnership" ? "a partnership inquiry" : "a contact message"} for good`;
+    case "inbox.replied": return `answered ${d.kind === "partnership" ? "a partnership inquiry" : "a contact message"} by email`;
+    case "mail.opened": return "opened a message in the club’s mail";
+    case "mail.replied": return `replied to a message in the club’s mail${d.copied === false ? " (no copy in Gmail’s Sent)" : ""}`;
+    case "mail.archived": return "archived a message in the club’s mail";
+    case "mail.unarchived": return "moved a message back to the club’s inbox";
+    case "mail.marked_read": return "marked a message in the club’s mail read";
+    case "mail.marked_unread": return "marked a message in the club’s mail unread";
+    case "mail.attachment_downloaded": return "downloaded an attachment from the club’s mail";
+    case "gmail.connected": return "connected the club’s Gmail to admin Mail";
+    case "gmail.disconnected": return "disconnected the club’s Gmail from admin Mail";
     case "market.item-removed": return `took down ${whose(d.member)} market listing${typeof d.kind === "string" && MARKET[d.kind] ? ` (${MARKET[d.kind]})` : ""}`;
     case "article.removed": return `removed an article by ${person(d.author)}`;
     case "article.limit-lifted": return `lifted ${whose(subject)} article limit for ${String(d.month)}`;

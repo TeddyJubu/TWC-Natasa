@@ -31,6 +31,15 @@ describe("sendEmail", () => {
     });
   });
 
+  it("carries a reply's threading headers, and none when it has none (admin Mail, design TWCN-17 §1)", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));
+    await sendEmail({ ...mail, headers: { "In-Reply-To": "<a@x.test>", References: "<p@x.test> <a@x.test>" } });
+    await sendEmail({ ...mail, headers: {} });
+    const bodies = fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string) as Record<string, unknown>);
+    expect(bodies[0]!.headers).toEqual({ "In-Reply-To": "<a@x.test>", References: "<p@x.test> <a@x.test>" });
+    expect("headers" in bodies[1]!).toBe(false);
+  });
+
   it("uses EMAIL_FROM when set", async () => {
     vi.stubEnv("EMAIL_FROM", "hello@thewomenscollective.club");
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));

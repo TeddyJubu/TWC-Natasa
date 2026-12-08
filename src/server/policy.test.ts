@@ -58,6 +58,9 @@ import {
   adminWeeks, answerWeekly, profileWeekly, removeWeeklyAnswer, removeWeeklyQuestion, setWeeklyQuestion, weeklyQuestion,
 } from "@/features/weekly/weekly.server";
 import { setWeeklyEmail, weeklyEmailSetting } from "@/features/weekly/weekly-email.server";
+import { changeMail, connectGmail, disconnectGmail, mailOverview, openMail, replyMail, replyToInbox } from "@/features/mail/mail.server";
+import { gmailAttachmentRequest } from "@/features/mail/routes.server";
+import { GMAIL_ENV } from "@/test/fake-gmail";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [A, B, C, D, E, F, G] = ["a", "b", "c", "d", "e", "f", "10"].map(id);
@@ -1292,5 +1295,34 @@ describe("own profile: hasApplication", () => {
     expect(ownProfile(as(H))!.hasApplication).toBe(true);
     expect(ownProfile(as(C))!.hasApplication).toBe(false);
     throwsAccess(() => ownProfile(anon()));
+  });
+});
+
+// Admin Mail (design TWCN-17 §6): admins only; nobody else lists, opens, files, answers or connects the club's mail, and
+// a refusal comes before any request reaches Google.
+describe("admin mail", () => {
+  it("refuses anon, a pending and an approved member before Google is asked", async () => {
+    // Not vi.stubEnv: unstubbing would also drop this suite's DATA_DIR.
+    const GMAIL = GMAIL_ENV;
+    Object.assign(process.env, GMAIL);
+    const network = vi.fn(async () => Response.json({}));
+    vi.stubGlobal("fetch", network);
+    try {
+      for (const who of [anon(), as(C), as(B)]) {
+        await expect(mailOverview(who, {})).rejects.toThrow(/sign in|only/i);
+        await expect(openMail(who, { id: "m1" })).rejects.toThrow(/sign in|only/i);
+        await expect(changeMail(who, { id: "m1", action: "archive" })).rejects.toThrow(/sign in|only/i);
+        await expect(replyMail(who, { id: "m1", text: "Hi" })).rejects.toThrow(/sign in|only/i);
+        await expect(replyToInbox(who, { id: "m1", text: "Hi" })).rejects.toThrow(/sign in|only/i);
+        expect(() => connectGmail(who)).toThrow(/sign in|only/i);
+        await expect(disconnectGmail(who)).rejects.toThrow(/sign in|only/i);
+        expect((await gmailAttachmentRequest(who.db, who.actor, "m1", "1")).status).toBeGreaterThanOrEqual(401);
+      }
+      expect(network).not.toHaveBeenCalled();
+      expect((await mailOverview(as(A), {})).connected).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      for (const name of Object.keys(GMAIL)) delete process.env[name];
+    }
   });
 });

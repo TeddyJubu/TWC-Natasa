@@ -37,7 +37,8 @@ import { ArticleLimitLift } from "@/features/articles/ArticleLimitLift";
 import { TIERS, type Tier } from "@/features/lexicon/prompts";
 import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
-import { useWaiting } from "./waiting";
+import { useMailOn, useWaiting } from "./waiting";
+import { InboxReply } from "@/features/mail/InboxReply";
 import { ACTIVITY_MAX_PAGES } from "./activity";
 import { AREAS } from "@/features/applications/schema";
 import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
@@ -540,6 +541,7 @@ export function InboxPanel({ query = "" }: { query?: string }) {
 function InboxRow({ message: m }: { message: InboxMessage }) {
   const archive = useArchiveMessage();
   const remove = useRemoveMessage();
+  const mailOn = useMailOn();
   const about = m.kind === "contact"
     ? m.topic
     : [`Partnership: ${humanizeKey(m.collaboration_type ?? "other")}`, m.business].filter(Boolean).join(" · ");
@@ -548,11 +550,17 @@ function InboxRow({ message: m }: { message: InboxMessage }) {
       headingId={`message-${m.id}`} title={m.name} status={m.kind === "contact" ? "contact" : "partnership"}
       details={<p className={cn(meta, "break-words")}>
         <a className={cn("underline", ring)} href={`mailto:${m.email}`}>{m.email}</a> · {about} · Received {formatDate(m.created_at)}
+        {m.replied_at && <> · Replied {formatDate(m.replied_at)}{m.replied_by ? ` by ${m.replied_by}` : ""}</>}
       </p>}
     >
       <Disclosure label="Message">
         <p className="border-t border-app-rule px-3.5 py-3.5 text-sm break-words whitespace-pre-line text-ink">{m.message}</p>
       </Disclosure>
+      {mailOn && (
+        <Disclosure label="Reply by email">
+          <InboxReply id={m.id} name={m.name} email={m.email} />
+        </Disclosure>
+      )}
       <MutationError mutation={archive} />
       <MutationError mutation={remove} />
       <div className="flex flex-wrap gap-2">

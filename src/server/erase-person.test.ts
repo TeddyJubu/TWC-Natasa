@@ -17,7 +17,7 @@ const ERASED = [
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
   "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off",
-  "event_tickets",
+  "event_tickets", "gmail_messages",
   "guest_invitations", "profile_leads", "profile_stats_daily", "member_badges",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
@@ -31,6 +31,8 @@ const NO_PERSON = [
   "catalogue_seq", "custom_form_old_slugs", "custom_forms", "event_settings", "event_spot_alerts", "events",
   "neighborhoods", "schema_migrations", "form_copy", "forms_state", "eve_proposals", "eve_sessions", "eve_usage",
   "billing_events", "billing_reminders", "weekly_questions", "guest_waiver", "stripe_refunds_seen",
+  // Admin Mail's connection (the club's Gmail account) and an admin's Connect in flight: an admin is never erased.
+  "gmail_state", "gmail_connects",
 ];
 
 const ROSA = "00000000-0000-4000-8000-000000000001";
@@ -64,6 +66,11 @@ function seedAddress(email: string, legacy: string): Marks {
   mark(one(`insert into custom_form_responses (form_id, form_version, answers) values (?, 1, json_object('q1', 'hi', 'q2', ?)) returning id`, form, ` ${email.toUpperCase()}`));
   run(`insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, ?, ?)`, email, AT, AT, AT);
   run(`insert into newsletter_subscribers (email, source, consent) values (?, 'website', 1)`, email);
+  // Admin Mail's header cache (0066): a message she sent the club, and the club's answer to her.
+  run(`insert into gmail_messages (id, thread_id, internal_date, from_addr, to_addr, unread, inbox, sent, spam, trash, attachments) values (?, 't', 1, ?, 'info@club.test', 0, 1, 0, 0, 0, 0)`, `in-${legacy}`, `N <${email.toUpperCase()}>`);
+  run(`insert into gmail_messages (id, thread_id, internal_date, from_addr, to_addr, unread, inbox, sent, spam, trash, attachments) values (?, 't', 2, 'info@club.test', ?, 0, 0, 1, 0, 0, 0)`, `out-${legacy}`, email);
+  // Another person whose address ends in hers is not her.
+  run(`insert into gmail_messages (id, thread_id, internal_date, from_addr, to_addr, unread, inbox, sent, spam, trash, attachments) values (?, 't', 3, ?, 'info@club.test', 0, 1, 0, 0, 0, 0)`, `jo-${legacy}`, `jo${email}`);
   // A member's guest invitation to her address, and its email (SYE-70).
   const inviter = `inviter-${legacy}`;
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'I', ?, 1, ?, ?)`, inviter, `${inviter}@friends.test`, AT, AT);
@@ -208,12 +215,14 @@ describe("erasePerson", () => {
     const others = holding(lena);
     const rosa = seedAddress("rosa@x.test", "old-rosa");
     expect(Object.keys(holding(rosa)).sort()).toEqual([
-      "admin_notes", "applications", "custom_form_responses", "event_waitlist", "guest_invitations", "guest_rsvp_links", "inbox_messages",
+      "admin_notes", "applications", "custom_form_responses", "event_waitlist", "gmail_messages", "guest_invitations", "guest_rsvp_links", "inbox_messages",
       "legacy_members", "newsletter_subscribers", "outbox", "spotlight_answers",
     ]);
     erasePerson(db, { userId: null, email: "Rosa@x.test" });
     await finish();
     expect(holding(rosa)).toEqual({});
+    // Admin Mail's cache: both of hers gone, a "jorosa@" address left.
+    expect(db.prepare("select id from gmail_messages where id like '%-old-rosa' order by id").all().map((r) => ({ ...r }))).toEqual([{ id: "jo-old-rosa" }]);
     expect(holding(lena)).toEqual(others);
   });
 

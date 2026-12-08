@@ -14,6 +14,7 @@ import { startUnverifiedPurge } from "@/server/purge-unverified";
 import { startStatsPrune } from "@/features/leads/leads.server";
 import { startWaitlistPurge } from "@/features/cal/cal.server";
 import { startWeeklyEmail } from "@/features/weekly/weekly-email.server";
+import { startGmailSync } from "@/features/mail/sync.server";
 
 // Also in front of everything: the assistant's tools route answers this machine only.
 export { hostOnly } from "@/server/host-only";
@@ -46,5 +47,8 @@ startTrialSweep(getDb());
 startBillingSweep(getDb());
 // The weekly question's Monday email, only while WEEKLY_EMAIL is "on" (migration 0051): the sweep looks hourly.
 startWeeklyEmail(getDb());
+// Admin Mail's look at Nataša's Gmail, every minute, only while the GMAIL_* settings are set and Gmail is connected; with
+// none set, whatever a past connection kept is dropped (design TWCN-17 §4).
+startGmailSync(getDb());
 
 export default createServerEntry({ fetch: (request) => handler.fetch(request) });

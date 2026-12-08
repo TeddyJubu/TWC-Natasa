@@ -1,5 +1,6 @@
 import { anthropicOwnUrl } from "./ai";
 import { FAKE_AI_MODEL } from "./ai-fake";
+import { gmailPartial } from "./gmail";
 
 /** BETTER_AUTH_SECRET, or a startup error: it signs every session and token, so a missing or short one is fatal. */
 export function authSecret(): string {
@@ -20,7 +21,8 @@ type Env = Record<string, string | undefined>;
  * is set; and, payments on or off, no test Stripe address. With AI_HELPER on, a startup error when ANTHROPIC_BASE_URL
  * points anywhere but Anthropic's own API (members' words go there and nowhere else) or AI_HELPER_MODEL names the local
  * stand-in. A warning when AI_HELPER is on without its key (the AI parts
- * stay off). Outside production it does nothing.
+ * stay off), and one when some of the GMAIL_* settings are set but they don't make a whole (admin Mail stays off; names
+ * only). Outside production it does nothing.
  */
 export function checkProductionEnv(env: Env = process.env, warn: (message: string) => void = console.warn): void {
   if (env.NODE_ENV !== "production") return;
@@ -54,5 +56,8 @@ export function checkProductionEnv(env: Env = process.env, warn: (message: strin
   if (env.MEMBERSHIP_STRIPE_API_URL?.trim()) throw new Error("MEMBERSHIP_STRIPE_API_URL is for tests only: unset it in production.");
   if (!env.CF_EMAIL_ACCOUNT_ID || !env.CF_EMAIL_API_TOKEN) {
     warn("[email] CF_EMAIL_ACCOUNT_ID / CF_EMAIL_API_TOKEN aren't set: no email is sent, so nobody can confirm a new account.");
+  }
+  if (gmailPartial(env)) {
+    warn("[gmail] GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_ACCOUNT and GMAIL_TOKEN_KEY aren't all set and well formed (or CLUB_ADDRESSES isn't a list of addresses): admin Mail stays off.");
   }
 }

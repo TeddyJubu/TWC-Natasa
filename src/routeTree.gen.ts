@@ -85,6 +85,7 @@ import { Route as ApiCalendarTokenRouteImport } from './routes/api/calendar.$tok
 import { Route as ApiEveSplatRouteImport } from './routes/api/eve.$'
 import { Route as ApiFormsSlugRouteImport } from './routes/api/forms.$slug'
 import { Route as ApiGatheringsManageRouteImport } from './routes/api/gatherings.manage'
+import { Route as ApiGmailCallbackRouteImport } from './routes/api/gmail.callback'
 import { Route as ApiLexiconHelpRouteImport } from './routes/api/lexicon.help'
 import { Route as ApiStripeWebhookRouteImport } from './routes/api/stripe.webhook'
 import { Route as ApiTicketsIdRouteImport } from './routes/api/tickets.$id'
@@ -98,6 +99,7 @@ import { Route as AuthenticatedAdminAdminEventsUidRouteImport } from './routes/_
 import { Route as AuthenticatedAdminAdminEventsNewRouteImport } from './routes/_authenticated/_admin/admin_.events.new'
 import { Route as AuthenticatedAdminAdminFormsIndexRouteImport } from './routes/_authenticated/_admin/admin_.forms.index'
 import { Route as AuthenticatedAdminAdminFormsFormIdRouteImport } from './routes/_authenticated/_admin/admin_.forms.$formId'
+import { Route as ApiGmailAttachmentIdPartRouteImport } from './routes/api/gmail.attachment.$id.$part'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -479,6 +481,11 @@ const ApiGatheringsManageRoute = ApiGatheringsManageRouteImport.update({
   path: '/api/gatherings/manage',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiGmailCallbackRoute = ApiGmailCallbackRouteImport.update({
+  id: '/api/gmail/callback',
+  path: '/api/gmail/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiLexiconHelpRoute = ApiLexiconHelpRouteImport.update({
   id: '/api/lexicon/help',
   path: '/api/lexicon/help',
@@ -550,6 +557,12 @@ const AuthenticatedAdminAdminFormsFormIdRoute =
     id: '/admin_/forms/$formId',
     path: '/admin/forms/$formId',
     getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
+const ApiGmailAttachmentIdPartRoute =
+  ApiGmailAttachmentIdPartRouteImport.update({
+    id: '/api/gmail/attachment/$id/$part',
+    path: '/api/gmail/attachment/$id/$part',
+    getParentRoute: () => rootRouteImport,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -627,6 +640,7 @@ export interface FileRoutesByFullPath {
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/api/gatherings/manage': typeof ApiGatheringsManageRoute
+  '/api/gmail/callback': typeof ApiGmailCallbackRoute
   '/api/lexicon/help': typeof ApiLexiconHelpRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/tickets/$id': typeof ApiTicketsIdRoute
@@ -639,6 +653,7 @@ export interface FileRoutesByFullPath {
   '/admin/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/admin/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
   '/admin/forms/$formId': typeof AuthenticatedAdminAdminFormsFormIdRoute
+  '/api/gmail/attachment/$id/$part': typeof ApiGmailAttachmentIdPartRoute
   '/admin/forms/': typeof AuthenticatedAdminAdminFormsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -716,6 +731,7 @@ export interface FileRoutesByTo {
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/api/gatherings/manage': typeof ApiGatheringsManageRoute
+  '/api/gmail/callback': typeof ApiGmailCallbackRoute
   '/api/lexicon/help': typeof ApiLexiconHelpRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/tickets/$id': typeof ApiTicketsIdRoute
@@ -728,6 +744,7 @@ export interface FileRoutesByTo {
   '/admin/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/admin/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
   '/admin/forms/$formId': typeof AuthenticatedAdminAdminFormsFormIdRoute
+  '/api/gmail/attachment/$id/$part': typeof ApiGmailAttachmentIdPartRoute
   '/admin/forms': typeof AuthenticatedAdminAdminFormsIndexRoute
 }
 export interface FileRoutesById {
@@ -808,6 +825,7 @@ export interface FileRoutesById {
   '/api/eve/$': typeof ApiEveSplatRoute
   '/api/forms/$slug': typeof ApiFormsSlugRoute
   '/api/gatherings/manage': typeof ApiGatheringsManageRoute
+  '/api/gmail/callback': typeof ApiGmailCallbackRoute
   '/api/lexicon/help': typeof ApiLexiconHelpRoute
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/api/tickets/$id': typeof ApiTicketsIdRoute
@@ -820,6 +838,7 @@ export interface FileRoutesById {
   '/_authenticated/_admin/admin_/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/_authenticated/_admin/admin_/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
   '/_authenticated/_admin/admin_/forms/$formId': typeof AuthenticatedAdminAdminFormsFormIdRoute
+  '/api/gmail/attachment/$id/$part': typeof ApiGmailAttachmentIdPartRoute
   '/_authenticated/_admin/admin_/forms/': typeof AuthenticatedAdminAdminFormsIndexRoute
 }
 export interface FileRouteTypes {
@@ -899,6 +918,7 @@ export interface FileRouteTypes {
     | '/api/eve/$'
     | '/api/forms/$slug'
     | '/api/gatherings/manage'
+    | '/api/gmail/callback'
     | '/api/lexicon/help'
     | '/api/stripe/webhook'
     | '/api/tickets/$id'
@@ -911,6 +931,7 @@ export interface FileRouteTypes {
     | '/admin/events/$uid'
     | '/admin/events/new'
     | '/admin/forms/$formId'
+    | '/api/gmail/attachment/$id/$part'
     | '/admin/forms/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -988,6 +1009,7 @@ export interface FileRouteTypes {
     | '/api/eve/$'
     | '/api/forms/$slug'
     | '/api/gatherings/manage'
+    | '/api/gmail/callback'
     | '/api/lexicon/help'
     | '/api/stripe/webhook'
     | '/api/tickets/$id'
@@ -1000,6 +1022,7 @@ export interface FileRouteTypes {
     | '/admin/events/$uid'
     | '/admin/events/new'
     | '/admin/forms/$formId'
+    | '/api/gmail/attachment/$id/$part'
     | '/admin/forms'
   id:
     | '__root__'
@@ -1079,6 +1102,7 @@ export interface FileRouteTypes {
     | '/api/eve/$'
     | '/api/forms/$slug'
     | '/api/gatherings/manage'
+    | '/api/gmail/callback'
     | '/api/lexicon/help'
     | '/api/stripe/webhook'
     | '/api/tickets/$id'
@@ -1091,6 +1115,7 @@ export interface FileRouteTypes {
     | '/_authenticated/_admin/admin_/events/$uid'
     | '/_authenticated/_admin/admin_/events/new'
     | '/_authenticated/_admin/admin_/forms/$formId'
+    | '/api/gmail/attachment/$id/$part'
     | '/_authenticated/_admin/admin_/forms/'
   fileRoutesById: FileRoutesById
 }
@@ -1163,6 +1188,7 @@ export interface RootRouteChildren {
   ApiEveSplatRoute: typeof ApiEveSplatRoute
   ApiFormsSlugRoute: typeof ApiFormsSlugRoute
   ApiGatheringsManageRoute: typeof ApiGatheringsManageRoute
+  ApiGmailCallbackRoute: typeof ApiGmailCallbackRoute
   ApiLexiconHelpRoute: typeof ApiLexiconHelpRoute
   ApiStripeWebhookRoute: typeof ApiStripeWebhookRoute
   ApiTicketsIdRoute: typeof ApiTicketsIdRoute
@@ -1171,6 +1197,7 @@ export interface RootRouteChildren {
   ApiGatheringsUidRsvpLinkRoute: typeof ApiGatheringsUidRsvpLinkRoute
   ApiGatheringsUidWaitlistRoute: typeof ApiGatheringsUidWaitlistRoute
   ApiTicketsUidCheckoutRoute: typeof ApiTicketsUidCheckoutRoute
+  ApiGmailAttachmentIdPartRoute: typeof ApiGmailAttachmentIdPartRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1707,6 +1734,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGatheringsManageRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/gmail/callback': {
+      id: '/api/gmail/callback'
+      path: '/api/gmail/callback'
+      fullPath: '/api/gmail/callback'
+      preLoaderRoute: typeof ApiGmailCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/lexicon/help': {
       id: '/api/lexicon/help'
       path: '/api/lexicon/help'
@@ -1797,6 +1831,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/forms/$formId'
       preLoaderRoute: typeof AuthenticatedAdminAdminFormsFormIdRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/api/gmail/attachment/$id/$part': {
+      id: '/api/gmail/attachment/$id/$part'
+      path: '/api/gmail/attachment/$id/$part'
+      fullPath: '/api/gmail/attachment/$id/$part'
+      preLoaderRoute: typeof ApiGmailAttachmentIdPartRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -1921,6 +1962,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiEveSplatRoute: ApiEveSplatRoute,
   ApiFormsSlugRoute: ApiFormsSlugRoute,
   ApiGatheringsManageRoute: ApiGatheringsManageRoute,
+  ApiGmailCallbackRoute: ApiGmailCallbackRoute,
   ApiLexiconHelpRoute: ApiLexiconHelpRoute,
   ApiStripeWebhookRoute: ApiStripeWebhookRoute,
   ApiTicketsIdRoute: ApiTicketsIdRoute,
@@ -1929,10 +1971,12 @@ const rootRouteChildren: RootRouteChildren = {
   ApiGatheringsUidRsvpLinkRoute: ApiGatheringsUidRsvpLinkRoute,
   ApiGatheringsUidWaitlistRoute: ApiGatheringsUidWaitlistRoute,
   ApiTicketsUidCheckoutRoute: ApiTicketsUidCheckoutRoute,
+  ApiGmailAttachmentIdPartRoute: ApiGmailAttachmentIdPartRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
 
 import type { getRouter } from './router.tsx'
 import type { startInstance } from './start.ts'
