@@ -14,6 +14,7 @@ import { runBillingJobs } from "./jobs.server";
 import { payToken, readPayToken } from "./pay-link.server";
 import { FIRST_YEAR_COUPON, FOUNDING_TRIAL_END, PAID_FROM, PLANS } from "./plans";
 import { billingPortal, billingView, cancelMembership, keepMembership, upgradeToBusiness } from "./account.server";
+import { forgetClubPortal } from "@/server/stripe.server";
 import { payQuote, startSetup } from "./setup.server";
 import { startIfOwed } from "./start.server";
 import { replayHeldEvents, stripeWebhook } from "./webhook.server";
@@ -436,9 +437,15 @@ describe("a start never charges a price she did not confirm (the re-confirm ruli
 describe("the portal and Business", () => {
   it("opens Stripe's portal for her customer, returning to her billing page", async () => {
     await member();
+    forgetClubPortal();
     const { url } = await billingPortal(as(ROSA), env);
     const session = fake.objects.get(url.split("/").pop()!)!;
-    expect(session).toMatchObject({ return_url: "https://club.test/account/billing" });
+    // The club's own configuration, never the account's default, which another business may share (TWCN-18).
+    expect(session).toMatchObject({ return_url: "https://club.test/account/billing", configuration: "bpc_club" });
+    fake.objects.get("bpc_club")!.active = false;
+    forgetClubPortal();
+    await expect(billingPortal(as(ROSA), env)).rejects.toMatchObject({ status: 503 });
+    forgetClubPortal();
   });
 
   it("moves Member to Business on the same subscription, and her tier follows Stripe's answer", async () => {

@@ -1,20 +1,22 @@
 // Server-only: the contract check of the club's Stripe account against the code (SYE-88, for B8). Reads only, through
-// `stripeRequest`: every price in PLANS under its lookup key at its amount and interval with `metadata.plan`, the
-// first-year coupon, the webhook endpoint's address, events and API version, and the customer portal's configuration.
+// `stripeRequest`: every price in PLANS under its lookup key at its amount and interval with `metadata.plan`, on one of
+// the club's products, the first-year coupon, the webhook endpoint's address, events and API version, the club's own
+// customer portal configuration and the products' statement descriptor. The account may be shared with another
+// business (TWCN-18): only the club's objects are looked at.
 // scripts/stripe-contract.ts prints its rows; docs/STRIPE-SETUP.md is what it checks against.
-import { PORTAL_CONFIG_VERSION, STRIPE_VERSION, stripeRequest, type StripeList } from "@/server/stripe.server";
+import { CLUB_METADATA, PORTAL_CONFIG_VERSION, STRIPE_VERSION, stripeRequest, type StripeList } from "@/server/stripe.server";
 import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "./plans";
-import { DESCRIPTOR_MAX, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
+import { CLUB_PRODUCT_IDS, DESCRIPTOR_MAX, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
 
 /** `remind`: a check the key couldn't make, printed for a person to do and not counted as a failure. */
 export type ContractRow = { check: string; ok: boolean; detail: string; remind?: true };
 
-type Price = { id: string; lookup_key: string | null; active: boolean; unit_amount: number | null; currency: string; metadata?: Record<string, string>; billing_scheme?: string; transform_quantity?: unknown; recurring: { interval: string; interval_count?: number; usage_type?: string } | null };
+type Price = { id: string; product: string; lookup_key: string | null; active: boolean; unit_amount: number | null; currency: string; metadata?: Record<string, string>; billing_scheme?: string; transform_quantity?: unknown; recurring: { interval: string; interval_count?: number; usage_type?: string } | null };
 type Coupon = { id: string; amount_off: number | null; percent_off?: number | null; currency: string | null; duration: string; valid: boolean; max_redemptions?: number | null; redeem_by?: number | null; applies_to?: { products?: string[] } | null };
 type Endpoint = { id: string; url: string; status: string; enabled_events: string[]; api_version: string | null };
 type Feature = { enabled: boolean };
-export type StripeAccount = { settings?: { payments?: { statement_descriptor?: string | null } | null } | null };
-type Portal = { id: string; active: boolean; is_default: boolean; default_return_url: string | null; features: Record<string, Feature | undefined> };
+type Product = { id: string; statement_descriptor?: string | null };
+type Portal = { id: string; active: boolean; is_default: boolean; default_return_url: string | null; metadata?: Record<string, string> | null; features: Record<string, Feature | undefined> };
 
 const row = (check: string, problems: string[], good: string): ContractRow => ({ check, ok: !problems.length, detail: problems.length ? problems.join("; ") : good });
 const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
@@ -38,6 +40,7 @@ export async function checkStripeAccount(key: string, site: string, api?: string
     const p = found[0];
     const problems = !p ? ["no active price has this lookup key"] : [
       ...(found.length > 1 ? ["more than one active price has this lookup key"] : []),
+      ...(!CLUB_PRODUCT_IDS.includes(p.product) ? [`on another product (${p.product}), not one of the club's`] : []),
       ...(p.unit_amount !== want.cents ? [`amount ${p.unit_amount === null ? "none" : money(p.unit_amount)}, should be ${money(want.cents)}`] : []),
       ...(p.currency !== "usd" ? [`currency ${p.currency}, should be usd`] : []),
       ...(p.recurring?.interval !== want.period || (p.recurring.interval_count ?? 1) !== 1 ? [`interval ${p.recurring ? `${p.recurring.interval_count ?? 1} ${p.recurring.interval}` : "none (one-time)"}, should be every ${want.period}`] : []),
@@ -74,10 +77,12 @@ export async function checkStripeAccount(key: string, site: string, api?: string
     ...(endpoint.api_version !== STRIPE_VERSION ? [`API version ${endpoint.api_version ?? "the account's default"}, should be ${STRIPE_VERSION}`] : []),
   ], `${url}, ${WEBHOOK_EVENTS.length} events, ${STRIPE_VERSION}`));
 
-  const portals = await get<StripeList<Portal>>("/v1/billing_portal/configurations", { is_default: true, limit: 10 }, PORTAL_CONFIG_VERSION);
-  const portal = portals.ok ? portals.data.data.find((c) => c.is_default) : undefined;
+  // The club's own configuration, which the site passes on each session; the account's default is another business's to set.
+  const portals = await get<StripeList<Portal>>("/v1/billing_portal/configurations", { limit: 100 }, PORTAL_CONFIG_VERSION);
+  const clubPortals = portals.ok ? portals.data.data.filter((c) => c.metadata?.twc === CLUB_METADATA.twc) : [];
+  const portal = clubPortals.length === 1 ? clubPortals[0] : undefined;
   const on = (name: string) => portal?.features[name]?.enabled === true;
-  rows.push(row("customer portal", !portals.ok ? [`couldn't read the portal configuration (${portals.code})`] : !portal ? ["no default configuration"] : [
+  rows.push(row("customer portal", !portals.ok ? [`couldn't read the portal configuration (${portals.code})`] : !portal ? [clubPortals.length ? `${clubPortals.length} configurations are marked as the club's (twc=club), so the site would use none` : "none is marked as the club's (twc=club): run scripts/stripe-setup.ts"] : [
     ...(!portal.active ? ["not active"] : []),
     ...(!on("payment_method_update") ? ["card updates should be on"] : []),
     ...(!on("invoice_history") ? ["invoice history should be on"] : []),
@@ -88,11 +93,18 @@ export async function checkStripeAccount(key: string, site: string, api?: string
     ...(portal.default_return_url !== `${site.replace(/\/+$/, "")}${PORTAL_RETURN_PATH}` ? [`return URL ${portal.default_return_url ?? "none"}, should be ${site.replace(/\/+$/, "")}${PORTAL_RETURN_PATH}`] : []),
   ], "card and invoices only"));
 
-  const account = await get<StripeAccount>("/v1/account");
-  const descriptor = account.ok ? account.data.settings?.payments?.statement_descriptor?.trim() ?? "" : "";
-  rows.push(!account.ok
-    ? { check: "statement descriptor", ok: true, remind: true, detail: `couldn't read the account (${account.code}): check under Settings → Business → Public details that it is ${DESCRIPTOR_MAX} characters or fewer` }
-    : row("statement descriptor", !descriptor ? ["none set"] : descriptor.length > DESCRIPTOR_MAX
-      ? [`"${descriptor}" is ${descriptor.length} characters: a charge that ends a free trial keeps only ${DESCRIPTOR_MAX}, so use ${DESCRIPTOR_MAX} or fewer`] : [], `"${descriptor}"`));
+  // What her statement shows for a subscription's charges: each of the club's products' own descriptor, never the
+  // account's, which another business sharing the account may set as it likes. A trial's end keeps its first characters.
+  const products = await Promise.all(CLUB_PRODUCT_IDS.map((id) => get<Product>(`/v1/products/${id}`)));
+  const descriptors = products.map((r, i) => ({ id: CLUB_PRODUCT_IDS[i], r }));
+  rows.push(row("statement descriptor", descriptors.flatMap(({ id, r }) => {
+    if (!r.ok) return [`${id}: couldn't read it (${r.code})`];
+    const d = r.data.statement_descriptor?.trim() ?? "";
+    if (!d) return [`${id} has none, so her statement shows the account's`];
+    return d.length > DESCRIPTOR_MAX ? [`${id}: "${d}" is ${d.length} characters: a charge that ends a free trial keeps only ${DESCRIPTOR_MAX}`] : [];
+  }), (() => {
+    const first = descriptors[0]?.r;
+    return first?.ok ? `"${first.data.statement_descriptor ?? ""}" on the club's products` : "";
+  })()));
   return rows;
 }

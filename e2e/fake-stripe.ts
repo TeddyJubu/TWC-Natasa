@@ -11,7 +11,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "../src/features/billing/plans";
-import { PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "../src/features/billing/stripe-account";
+import { DEFAULT_DESCRIPTOR, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "../src/features/billing/stripe-account";
 
 type Obj = Record<string, unknown>;
 type Answer = { status: number; body: Obj };
@@ -25,6 +25,11 @@ export type FakeStripeOptions = {
    * or webhook endpoint and the customer portal's default configuration as Stripe first saves it, for scripts/stripe-setup.ts.
    */
   account?: "set-up" | "blank";
+  /**
+   * Another business's objects in the same account (TWCN-18): a product and its price, a coupon, a webhook endpoint at
+   * its own address and the portal's default configuration, which the club's code must leave alone.
+   */
+  others?: boolean;
 };
 export type FakeStripe = {
   origin: string; key: string; webhookSecret: string;
@@ -113,24 +118,33 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
   const site = options.site ?? "https://club.test";
   // The account itself: its statement descriptor is set in the Dashboard (step 1), never through the API.
   objects.set("acct_club", { id: "acct_club", object: "account", settings: { payments: { statement_descriptor: "TWC CLUB" } } });
-  if (options.account === "blank") {
-    objects.set("bpc_club", {
-      id: "bpc_club", object: "billing_portal.configuration", active: true, is_default: true, default_return_url: null,
-      features: {
-        payment_method_update: { enabled: true }, invoice_history: { enabled: true }, customer_update: { enabled: true },
-        subscription_cancel: { enabled: true }, subscription_update: { enabled: false }, subscription_pause: { enabled: false },
-      },
-    });
-  } else {
+  // The account's default portal configuration, as Stripe first saves it: the club's code never uses or changes it.
+  objects.set("bpc_default", {
+    id: "bpc_default", object: "billing_portal.configuration", active: true, is_default: true, default_return_url: null, metadata: {},
+    features: {
+      payment_method_update: { enabled: true }, invoice_history: { enabled: true }, customer_update: { enabled: true },
+      subscription_cancel: { enabled: true }, subscription_update: { enabled: false }, subscription_pause: { enabled: false },
+    },
+  });
+  if (options.others) {
+    objects.set("prod_other", { id: "prod_other", object: "product", name: "Other business", active: true, metadata: {} });
+    objects.set("price_other", { id: "price_other", object: "price", product: "prod_other", lookup_key: "other_monthly", metadata: {}, unit_amount: 999, currency: "usd", active: true, recurring: { interval: "month", usage_type: "licensed" } });
+    objects.set("other_coupon", { id: "other_coupon", object: "coupon", amount_off: 500, currency: "usd", duration: "once", valid: true, max_redemptions: null, redeem_by: null, applies_to: null });
+    objects.set("we_other", { id: "we_other", object: "webhook_endpoint", url: "https://other.example/stripe", status: "enabled", enabled_events: ["*"], api_version: "2026-11-18.endive" });
+  }
+  if (options.account !== "blank") {
+    for (const [tier, name] of [["member", "Member"], ["business", "Business"], ["nonprofit", "Nonprofit"], ["founder_business", "Founder Business"]]) {
+      objects.set(`twc_${tier}`, { id: `twc_${tier}`, object: "product", name, active: true, metadata: {}, statement_descriptor: DEFAULT_DESCRIPTOR });
+    }
     for (const plan of PLAN_KEYS) {
-      const { cents, period } = PLANS[plan];
-      objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", lookup_key: plan, metadata: { plan }, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period, usage_type: "licensed" } });
+      const { cents, period, tier, founderOnly } = PLANS[plan];
+      objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", product: `twc_${founderOnly ? "founder_business" : tier}`, lookup_key: plan, metadata: { plan }, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period, usage_type: "licensed" } });
     }
     objects.set(FIRST_YEAR_COUPON, { id: FIRST_YEAR_COUPON, object: "coupon", amount_off: FIRST_YEAR_COUPON_CENTS, currency: "usd", duration: "once", valid: true, max_redemptions: null, redeem_by: null, applies_to: null });
     // The account as docs/STRIPE-SETUP.md sets it up: one webhook endpoint and the portal's default configuration.
     objects.set("we_club", { id: "we_club", object: "webhook_endpoint", url: `${site}${WEBHOOK_PATH}`, status: "enabled", enabled_events: [...WEBHOOK_EVENTS], api_version: "2025-02-24.acacia" });
     objects.set("bpc_club", {
-      id: "bpc_club", object: "billing_portal.configuration", active: true, is_default: true, default_return_url: `${site}${PORTAL_RETURN_PATH}`,
+      id: "bpc_club", object: "billing_portal.configuration", active: true, is_default: false, default_return_url: `${site}${PORTAL_RETURN_PATH}`, metadata: { twc: "club" },
       features: {
         payment_method_update: { enabled: true }, invoice_history: { enabled: true }, customer_update: { enabled: false },
         subscription_cancel: { enabled: false }, subscription_update: { enabled: false }, subscription_pause: { enabled: false },
@@ -229,6 +243,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
         amount_total: amount * Number(item?.quantity ?? 1), currency: "usd", customer_email: p.customer_email ?? null,
         payment_intent: null, success_url: p.success_url, cancel_url: p.cancel_url, metadata: p.metadata ?? {},
         intent_metadata: (p.payment_intent_data as Obj | undefined)?.metadata ?? {}, expires_at: Number(p.expires_at) || null,
+        statement_descriptor_suffix: (p.payment_intent_data as Obj | undefined)?.statement_descriptor_suffix ?? null,
         name: (data.product_data as Obj | undefined)?.name ?? null,
       };
       session.url = `${origin}/checkout/${String(session.id)}`;
@@ -352,7 +367,8 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     }
     if (method === "POST" && path === "/v1/billing_portal/sessions") {
       if (!objects.has(String(p.customer))) return missing("customer");
-      const session = { id: id("bps"), object: "billing_portal.session", customer: p.customer, return_url: p.return_url, url: "" };
+      if (p.configuration !== undefined && objects.get(String(p.configuration))?.object !== "billing_portal.configuration") return missing("billing portal configuration");
+      const session = { id: id("bps"), object: "billing_portal.session", customer: p.customer, return_url: p.return_url, configuration: p.configuration ?? "bpc_default", url: "" };
       session.url = `${origin}/portal/${session.id}`;
       objects.set(session.id, session);
       return { status: 200, body: session };
@@ -365,7 +381,13 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       return { status: 200, body: { object: "list", data: [...objects.values()].filter((o) => o.object === "webhook_endpoint"), has_more: false } };
     }
     if (method === "GET" && path === "/v1/billing_portal/configurations") {
-      return { status: 200, body: { object: "list", data: [...objects.values()].filter((o) => o.object === "billing_portal.configuration").map(portalView), has_more: false } };
+      const data = [...objects.values()].filter((o) => o.object === "billing_portal.configuration"
+        && (p.active === undefined || String(o.active) === p.active) && (p.is_default === undefined || String(o.is_default) === p.is_default));
+      return { status: 200, body: { object: "list", data: data.map(portalView), has_more: false } };
+    }
+    if (method === "GET" && (path === "/v1/products" || path === "/v1/coupons")) {
+      const kind = path === "/v1/products" ? "product" : "coupon";
+      return { status: 200, body: { object: "list", data: [...objects.values()].filter((o) => o.object === kind), has_more: false } };
     }
     if (method === "GET" && path === "/v1/refunds") {
       const data = [...objects.values()].filter((o) => o.object === "refund" && o.payment_intent === p.payment_intent);
@@ -389,7 +411,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     if (method === "POST" && path === "/v1/products") {
       const productId = typeof p.id === "string" ? p.id : id("prod");
       if (objects.has(productId)) return error(400, "invalid_request_error", "Product already exists");
-      const product = { id: productId, object: "product", name: p.name, active: true, metadata: p.metadata ?? {} };
+      const product = { id: productId, object: "product", name: p.name, active: true, metadata: p.metadata ?? {}, statement_descriptor: p.statement_descriptor ?? null };
       objects.set(productId, product);
       return { status: 200, body: product };
     }
@@ -397,6 +419,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       const product = objects.get(m[1]);
       if (product?.object !== "product") return missing("product");
       if (p.active !== undefined) product.active = flag(p.active);
+      if (p.statement_descriptor !== undefined) product.statement_descriptor = p.statement_descriptor || null;
       return { status: 200, body: product };
     }
     if (method === "POST" && path === "/v1/prices") {
@@ -430,6 +453,14 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       objects.set(couponId, coupon);
       return { status: 200, body: coupon };
     }
+    if (method === "POST" && path === "/v1/billing_portal/configurations") {
+      if ((p.features as Obj | undefined)?.subscription_pause !== undefined && !pausing()) return error(400, "invalid_request_error", "Received unknown parameter: features[subscription_pause]");
+      const features: Record<string, Obj> = {};
+      for (const [name, value] of Object.entries((p.features ?? {}) as Record<string, Obj>)) features[name] = { enabled: flag(value.enabled) };
+      const portal = { id: id("bpc"), object: "billing_portal.configuration", active: true, is_default: false, default_return_url: p.default_return_url ?? null, metadata: p.metadata ?? {}, features };
+      objects.set(portal.id, portal);
+      return { status: 200, body: portalView(portal) };
+    }
     if (method === "POST" && (m = path.match(/^\/v1\/billing_portal\/configurations\/(\w+)$/))) {
       const portal = objects.get(m[1]);
       if (portal?.object !== "billing_portal.configuration") return missing("billing portal configuration");
@@ -439,6 +470,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
         features[name] = { ...features[name], ...(value.enabled === undefined ? {} : { enabled: flag(value.enabled) }) };
       }
       if (p.default_return_url !== undefined) portal.default_return_url = p.default_return_url || null;
+      if (p.metadata !== undefined) portal.metadata = { ...(portal.metadata as Obj), ...(p.metadata as Obj) };
       if (p.active !== undefined) portal.active = flag(p.active);
       return { status: 200, body: portalView(portal) };
     }

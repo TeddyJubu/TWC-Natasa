@@ -11,7 +11,7 @@ import type { Ctx } from "@/server/context.server";
 import { requireSession } from "@/server/guard";
 import { enqueueEmail, retireEmails } from "@/server/outbox";
 import { HttpError, rateLimit } from "@/server/request";
-import { changePrice, createPortalSession, paymentsEnabled, pricesByLookupKey, retrieveSubscription, setCancelAt, voidInvoice, type StripeSubscription } from "@/server/stripe.server";
+import { changePrice, clubPortalConfiguration, createPortalSession, forgetClubPortal, paymentsEnabled, pricesByLookupKey, retrieveSubscription, setCancelAt, voidInvoice, type StripeSubscription } from "@/server/stripe.server";
 import { payPath, payToken } from "./pay-link.server";
 import { PLANS, POLICY, isPlanKey, planFor, type Cohort, type PlanKey, type Tier } from "./plans";
 import { formatPrice, priceWording } from "./price";
@@ -183,9 +183,19 @@ export async function billingPortal(c: Ctx, env: Env = process.env, now = Date.n
     order by status in ${LIVE_SQL} desc, id desc limit 1`).get(me.id)
     ?? c.db.prepare("select stripe_customer_id from billing_customers where user_id = ? and stripe_customer_id is not null").get(me.id)) as { stripe_customer_id: string } | undefined;
   if (!customer) throw NOTHING();
-  const made = await createPortalSession({ customer: customer.stripe_customer_id, returnUrl: `${appUrl(env)}/account/billing` },
+  // The club's own portal configuration, never the account's default (TWCN-18): with none, the portal stays shut.
+  const configuration = await clubPortalConfiguration({ env });
+  if (!configuration.ok) throw UNAVAILABLE();
+  if (!configuration.data) {
+    console.warn("[stripe] no club portal configuration: run scripts/stripe-setup.ts");
+    throw new HttpError("Card and invoices aren’t available just now. Please try again later.", 503);
+  }
+  const made = await createPortalSession({ customer: customer.stripe_customer_id, returnUrl: `${appUrl(env)}/account/billing`, configuration: configuration.data },
     `portal:${me.id}:${Math.floor(now / 60_000)}`, { env });
-  if (!made.ok) throw UNAVAILABLE();
+  if (!made.ok) {
+    if (made.code === "invalid-request") forgetClubPortal();
+    throw UNAVAILABLE();
+  }
   return { url: made.data.url };
 }
 

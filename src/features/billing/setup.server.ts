@@ -7,7 +7,7 @@ import { tx, type DB } from "@/server/db";
 import { claimBilling } from "./claim-billing";
 import { appUrl } from "@/server/config";
 import { HttpError } from "@/server/request";
-import { createCustomer, createSetupCheckout, paymentsEnabled } from "@/server/stripe.server";
+import { CLUB_METADATA, createCustomer, createSetupCheckout, paymentsEnabled } from "@/server/stripe.server";
 import { isObject } from "@/server/validate";
 import { planFor, type Period, type PlanKey } from "./plans";
 import { payPath, readPayToken } from "./pay-link.server";
@@ -91,7 +91,7 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
   const customer = customerRow(db, app.id, app.user_id, now);
   let stripeCustomer = customer.stripe_customer_id;
   if (!stripeCustomer) {
-    const made = await createCustomer({ email: app.email, metadata: { customer: String(customer.id) } }, `customer:${customer.id}`, { env });
+    const made = await createCustomer({ email: app.email, metadata: { ...CLUB_METADATA, customer: String(customer.id) } }, `customer:${customer.id}`, { env });
     if (!made.ok) throw UNAVAILABLE();
     stripeCustomer = made.data.id;
     db.prepare("update billing_customers set stripe_customer_id = ? where id = ? and stripe_customer_id is null").run(stripeCustomer, customer.id);
