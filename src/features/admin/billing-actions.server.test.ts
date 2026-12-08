@@ -197,6 +197,19 @@ describe("which payment a refund gives back (MEM-1, MEM-2)", () => {
     expect(sub.refundableUntil).toBe(sub.paidAt! + 14 * DAY);
   });
 
+  it("finds the 1 January payment even when an upgrade is paid before its event is read", async () => {
+    vi.setSystemTime(Date.parse("2026-12-10T12:00:00Z"));
+    await paying("year");
+    vi.setSystemTime(Date.parse("2027-01-01T05:00:01Z"));
+    const id = String(stripeOf("subscription")[0]!.id);
+    fake.bill(id);
+    await upgradeToBusiness(as(ROSA), env);
+    await settle();
+    const cycle = stripeOf("invoice").find((i) => i.billing_reason === "subscription_cycle")!;
+    expect(stripeOf("invoice").find((i) => i.billing_reason === "subscription_update")).toMatchObject({ status: "paid" });
+    expect(standing().subscription).toMatchObject({ plan: "business_yearly", paidCents: cycle.amount_paid, paidAt: Number((cycle.status_transitions as { paid_at: number }).paid_at) * 1000 });
+  });
+
   it("gives back the year she paid for, not an upgrade's proration paid after it", async () => {
     await paying("year");
     const paid = standing().subscription!;

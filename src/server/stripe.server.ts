@@ -218,6 +218,10 @@ export const deleteDiscount = (id: string, key: string, o?: Options) =>
 export const cancelSubscription = (id: string, key: string, o?: Options) =>
   stripeRequest<StripeSubscription>("DELETE", `/v1/subscriptions/${encodeURIComponent(id)}`, {}, key, o);
 
+/** A subscription's paid invoices, newest first: where a sync finds the payment a refund would give back. */
+export const listPaidInvoices = (subscription: string, o?: Options) =>
+  stripeRequest<StripeList<StripeInvoice>>("GET", "/v1/invoices", { subscription, status: "paid", limit: 20 }, undefined, o);
+
 export const retrieveInvoice = (id: string, o?: Options) =>
   stripeRequest<StripeInvoice>("GET", `/v1/invoices/${encodeURIComponent(id)}`, {}, undefined, o);
 

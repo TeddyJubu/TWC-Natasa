@@ -137,7 +137,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
   function invoiceFor(sub: Obj, amount: number, paid: boolean, reason: "subscription_create" | "subscription_cycle" | "subscription_update"): Obj {
     const at = now();
     const invoice: Obj = {
-      id: id("in"), object: "invoice", subscription: sub.id, customer: sub.customer, amount_due: amount, billing_reason: reason,
+      id: id("in"), object: "invoice", created: seconds(at), subscription: sub.id, customer: sub.customer, amount_due: amount, billing_reason: reason,
       amount_paid: paid ? amount : 0, status: paid ? "paid" : "open", payment_intent: amount > 0 ? id("pi") : null,
       hosted_invoice_url: `https://invoice.stripe.com/i/${String(sub.id)}`, status_transitions: { paid_at: paid ? seconds(at) : null },
     };
@@ -276,6 +276,11 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
         emit("customer.subscription.updated", sub);
         return { status: 200, body: expand(sub, p.expand) };
       }
+    }
+    if (method === "GET" && path === "/v1/invoices") {
+      // Newest first, as Stripe lists them.
+      const data = [...objects.values()].filter((o) => o.object === "invoice" && o.subscription === p.subscription && (p.status === undefined || o.status === p.status)).reverse();
+      return { status: 200, body: { object: "list", data: data.slice(0, Number(p.limit ?? 10)), has_more: data.length > Number(p.limit ?? 10) } };
     }
     if (method === "POST" && (m = path.match(/^\/v1\/invoices\/(\w+)\/void$/))) {
       const invoice = objects.get(m[1]);

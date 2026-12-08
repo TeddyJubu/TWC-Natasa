@@ -7,7 +7,7 @@ import { logAudit } from "@/server/audit-log";
 import { appUrl } from "@/server/config";
 import { notifyAdmins } from "@/server/notify";
 import { tx, type DB } from "@/server/db";
-import { deleteDiscount, fromStripeTime, retrieveSubscription, retryable, type StripeInvoice, type StripeSubscription } from "@/server/stripe.server";
+import { deleteDiscount, fromStripeTime, listPaidInvoices, retrieveSubscription, retryable, type StripeInvoice, type StripeSubscription } from "@/server/stripe.server";
 import { FIRST_YEAR_COUPON, PLANS, POLICY, isPlanKey, type PlanKey, type Tier } from "./plans";
 import { itemPrice } from "./price";
 import type { Job, JobResult } from "./jobs.server";
@@ -36,7 +36,7 @@ const PAYMENTS = new Set(["subscription_create", "subscription_cycle"]);
  * it, by the claim's row id in its metadata), then her tier: from her live subscription, or guest when this one has
  * ended and she has no other live one. A subscription that isn't ours is "unknown" and changes nothing.
  */
-export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now()): "applied" | "unknown" {
+export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now(), paid?: StripeInvoice[]): "applied" | "unknown" {
   return tx(db, () => {
     const claimId = Number(sub.metadata?.claim);
     const row = (db.prepare("select id, user_id, plan, status from subscriptions where stripe_subscription_id = ?").get(sub.id)
@@ -53,11 +53,15 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
     const lookup = isPlanKey(price?.lookup_key) ? price.lookup_key : price?.metadata?.plan;
     const known = isPlanKey(lookup);
     const plan = known ? lookup : row.plan;
-    const invoice = sub.latest_invoice && typeof sub.latest_invoice === "object" ? (sub.latest_invoice as StripeInvoice) : null;
     // The payment a refund gives back: her first or a renewal (a trial's end included), never a trial's $0 invoice or an
-    // upgrade's proration, which would otherwise become the latest and be refunded instead of the year she paid for.
-    const paidAt = invoice?.status === "paid" && invoice.amount_paid > 0 && PAYMENTS.has(invoice.billing_reason ?? "")
-      ? fromStripeTime(invoice.status_transitions?.paid_at) : null;
+    // upgrade's proration, which would otherwise become the latest and be refunded instead of the year she paid for. A
+    // sync is given her paid invoices (`paid`), so a payment is found even when an upgrade's has come after it; without
+    // them, the latest invoice is the one looked at.
+    const latest = sub.latest_invoice && typeof sub.latest_invoice === "object" ? [sub.latest_invoice as StripeInvoice] : [];
+    const invoice = (paid ?? latest)
+      .filter((i) => i.status === "paid" && i.amount_paid > 0 && PAYMENTS.has(i.billing_reason ?? "") && typeof i.status_transitions?.paid_at === "number")
+      .sort((a, b) => b.status_transitions.paid_at! - a.status_transitions.paid_at!)[0] ?? null;
+    const paidAt = invoice ? fromStripeTime(invoice.status_transitions.paid_at) : null;
     db.prepare(`update subscriptions set stripe_subscription_id = ?, plan = ?, status = ?, claimed_at = null,
       current_period_start = ?, current_period_end = ?, trial_end = ?, cancel_at = ?, canceled_at = ?,
       price_cents = coalesce(?, price_cents), currency = coalesce(?, currency),
@@ -106,7 +110,9 @@ export async function syncSubscription(db: DB, job: Job): Promise<JobResult> {
   if (typeof id !== "string" || !id.startsWith("sub_")) return { done: false, code: "bad-payload", retry: false };
   const read = await retrieveSubscription(id);
   if (!read.ok) return { done: false, code: read.code, retry: retryable(read.code) };
-  if (applySubscription(db, read.data) === "applied" && keepsCouponOffPlan(read.data)) {
+  const invoices = await listPaidInvoices(id);
+  if (!invoices.ok) return { done: false, code: invoices.code, retry: retryable(invoices.code) };
+  if (applySubscription(db, read.data, Date.now(), invoices.data.data) === "applied" && keepsCouponOffPlan(read.data)) {
     const dropped = await deleteDiscount(id, `drop-coupon:${id}`);
     if (!dropped.ok) return { done: false, code: dropped.code, retry: retryable(dropped.code) };
     logAudit(db, { actor: null, kind: "billing.coupon_dropped", subject: { type: "subscription", id } });
