@@ -217,6 +217,22 @@ describe("what she will actually pay (SYE-98)", () => {
     expect(payQuote(db, { t: payToken(signedOut, "member", Date.now()) }, env).year).toBe("$100 for your first year, then $250 a year");
   });
 
+  it("a signed-out founding Business application saves her card for the founder price she is quoted", async () => {
+    cohort("nb50");
+    const signedOut = submitApplication(as(null), sampleApplication("rosa@x.test", { answers: { plan: "business" } }))!.id!;
+    const t = payToken(signedOut, "business", Date.now());
+    expect(payQuote(db, { t }, env).year).toBe("Free until January 1, 2028, then $295 a year");
+    await startSetup(db, { t, period: "year" }, env, Date.now());
+    expect(one<{ plan: string }>("select plan from billing_setups where application_id = ?", signedOut).plan).toBe("founder_business_yearly");
+  });
+
+  it("no account's standing is quoted for an address two verified accounts share but for case", async () => {
+    cohort("registered_2026");
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('00000000-0000-4000-8000-000000000002', 'N', 'ROSA@x.test', 1, ?, ?)`, AT, AT);
+    const signedOut = submitApplication(as(null), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+    expect(payQuote(db, { t: payToken(signedOut, "member", Date.now()) }, env)).toEqual({ month: null, year: null });
+  });
+
   it("the welcome quotes the card her start will charge: the newest across her open applications", async () => {
     cohort("nb50");
     await saveCard("year");

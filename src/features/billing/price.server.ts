@@ -3,6 +3,7 @@ import type { DB } from "@/server/db";
 import type { AppliedPlan } from "@/features/membership/plans";
 import { FIRST_YEAR_COUPON_CENTS, FOUNDING_COHORTS, FOUNDING_TRIAL_END, PLANS, firstYearCoupon, isPlanKey, planFor, type Cohort, type Period, type PlanKey } from "./plans";
 import { priceWording, type Offer, type SubscriptionPrice } from "./price";
+import { accountFor } from "@/features/members/claim";
 import { usableSetup } from "./start.server";
 import { LIVE } from "./sync.server";
 
@@ -21,13 +22,12 @@ export function subscriptionPrice(db: DB, userId: string): SubscriptionPrice | n
 
 type Standing = { founding_cohort: Cohort | null; first_year_used_at: string | null; nonprofit_verified_at: string | null };
 /**
- * The account an application's price follows: its own, else the verified account that owns its address, which the
- * approval links it to before her start reads her cohort (claimForAccount).
+ * The account an application's price follows: its own, else the verified account that owns its address (`accountFor`:
+ * none when two differ only by case), which the approval links it to before her start reads her cohort (claimForAccount).
+ * Step 5 picks the plan by it too, so the card is saved for the price she is quoted.
  */
 export function accountOf(db: DB, userId: string | null, email: string): string | null {
-  if (userId) return userId;
-  const owner = db.prepare(`select id from "user" where lower(email) = lower(?) and emailVerified = 1`).get(email) as { id: string } | undefined;
-  return owner?.id ?? null;
+  return userId ?? accountFor(db, email) ?? null;
 }
 
 const standingOf = (db: DB, userId: string | null): Standing | undefined => (userId

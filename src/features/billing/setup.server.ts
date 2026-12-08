@@ -70,8 +70,10 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
   if (app.status === "declined" || app.closed_as !== null) {
     throw new HttpError("This application is closed, so there’s nothing to pay for. If that’s a mistake, write to us at info@thewomenscollective.club.", 409, "CLOSED");
   }
-  const profile = app.user_id
-    ? db.prepare("select founding_cohort, nonprofit_verified_at from profiles where id = ?").get(app.user_id) as { founding_cohort: Cohort | null; nonprofit_verified_at: string | null } | undefined
+  // Signed out, her plan follows the verified account that owns the address, as her quote does and her approval will.
+  const account = accountOf(db, app.user_id, app.email);
+  const profile = account
+    ? db.prepare("select founding_cohort, nonprofit_verified_at from profiles where id = ?").get(account) as { founding_cohort: Cohort | null; nonprofit_verified_at: string | null } | undefined
     : undefined;
   const plan: PlanKey | null = planFor(link.plan, period, { cohort: profile?.founding_cohort ?? null, nonprofitVerified: !!profile?.nonprofit_verified_at });
   if (!plan) throw new HttpError("That plan isn’t available.", 400, "INVALID");
