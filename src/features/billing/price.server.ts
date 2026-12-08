@@ -30,7 +30,7 @@ export function accountOf(db: DB, userId: string | null, email: string): string 
   return userId ?? accountFor(db, email) ?? null;
 }
 
-const standingOf = (db: DB, userId: string | null): Standing | undefined => (userId
+export const standingOf = (db: DB, userId: string | null): Standing | undefined => (userId
   ? db.prepare("select founding_cohort, first_year_used_at, nonprofit_verified_at from profiles where id = ?").get(userId) as Standing | undefined
   : undefined);
 
@@ -56,7 +56,7 @@ export function subscriptionOffer(db: DB, userId: string): Offer {
 }
 
 /** What a new subscription to `plan` gives her beyond its list price, by the start's own rules (start.server). */
-function planOffer(standing: Standing | undefined, plan: PlanKey, now: number): Offer {
+export function planOffer(standing: Standing | undefined, plan: PlanKey, now: number): Offer {
   if (standing?.founding_cohort && FOUNDING_COHORTS.includes(standing.founding_cohort) && now < FOUNDING_TRIAL_END) return { freeUntil: FOUNDING_TRIAL_END };
   if (firstYearCoupon(plan, standing?.founding_cohort, standing?.first_year_used_at)) return { firstCents: Math.max(0, PLANS[plan].cents - FIRST_YEAR_COUPON_CENTS) };
   return null;
@@ -94,4 +94,32 @@ export function approvalOffer(db: DB, applicationId: string, now = Date.now()): 
   if (!plan || !isPlanKey(plan)) return null;
   const offer = planOffer(standingOf(db, userId), plan, now);
   return offer ? priceWording({ cents: PLANS[plan].cents, currency: "usd", period: PLANS[plan].period }, offer) : null;
+}
+
+/** What `billing_setups.offer` keeps (migration 0901): the offer step 5 quoted, as JSON; "null" for the list price. */
+export const offerText = (offer: Offer) => JSON.stringify(offer);
+
+const readOffer = (text: string): Offer => {
+  const o = JSON.parse(text) as unknown;
+  if (o && typeof o === "object" && "firstCents" in o && typeof o.firstCents === "number") return { firstCents: o.firstCents };
+  if (o && typeof o === "object" && "freeUntil" in o && typeof o.freeUntil === "number") return { freeUntil: o.freeUntil };
+  return null;
+};
+
+/** What her start would give her now when it differs from what she confirmed: the plan, its offer, and both worded. */
+export type ChangedTerms = { plan: PlanKey | null; offer: Offer; from: string; to: string | null };
+
+/**
+ * The Captain's re-confirm ruling (SYE-57): the plan and offer a saved card was confirmed at (step 5's quote, kept on
+ * the setup) against what she qualifies for now, by the quote's own rules (planFor, planOffer) for the account her price
+ * follows. Null when they match; a setup from before 0901 is compared by its plan alone.
+ */
+export function changedTerms(db: DB, userId: string | null, setup: { plan: PlanKey; offer: string | null }, now = Date.now()): ChangedTerms | null {
+  const standing = standingOf(db, userId);
+  const { tier, period } = PLANS[setup.plan];
+  const plan = planFor(tier, period, { cohort: standing?.founding_cohort ?? null, nonprofitVerified: !!standing?.nonprofit_verified_at });
+  const offer = plan ? planOffer(standing, plan, now) : null;
+  if (plan === setup.plan && (setup.offer === null || setup.offer === offerText(offer))) return null;
+  const listed = (key: PlanKey) => ({ cents: PLANS[key].cents, currency: "usd", period: PLANS[key].period });
+  return { plan, offer, from: priceWording(listed(setup.plan), setup.offer === null ? null : readOffer(setup.offer)), to: plan && priceWording(listed(plan), offer) };
 }

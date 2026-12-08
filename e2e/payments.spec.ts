@@ -1,9 +1,9 @@
 // The payment chain in a browser (SYE-98), on the built server with payments on against the stand-in Stripe
 // (e2e/demo-world.ts with `payments`, e2e/fake-stripe.ts): an application with step 5's card, the admin's approval and
 // the first payment, the billing page's price and dates, founder Business and the first-year coupon, upgrades, cancel
-// and keep, a failed renewal and its recovery, the admin's payment actions, and tickets bought, seated and refunded when
-// the event is cancelled. Stripe's own pages are the stand-in's one-button pages. Each test waits on what a page says
-// or on the database, never on time.
+// and keep, a failed renewal and its recovery, the admin's payment actions, tickets bought, seated and refunded when the
+// event is cancelled, and a start held until she confirms a changed price. Stripe's own pages are the stand-in's
+// one-button pages. Each test waits on what a page says or on the database, never on time.
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { startWorld, type Member, type World } from "./demo-world";
 
@@ -327,4 +327,33 @@ test("7. a member and a visitor buy tickets, come back seated, and both are refu
   await expect(dialog).toBeHidden();
   await expect.poll(() => world.sql("select status from event_tickets order by cents"), { timeout: 60_000 }).toEqual([{ status: "refunded" }, { status: "refunded" }]);
   expect([...stripe().objects.values()].filter((o) => o.object === "refund").map((o) => o.amount)).toEqual(expect.arrayContaining([1500, 3000]));
+});
+
+test("8. a founder whose cohort is cleared before approval pays nothing until she confirms the new price, then starts at it", async ({ browser }) => {
+  const f = world.member(96);
+  world.sql("update profiles set founding_cohort = 'nb50' where id = ?", f.id);
+  const page = await signIn(browser, f);
+  await applyAndSaveCard(page, f, "business", "Yearly", `Yearly, Free until ${day(JAN_2028)}, then $295 a year`);
+  world.sql("update profiles set founding_cohort = null where id = ?", f.id);
+  await approve(f);
+  const sentence = `Your price has changed since you saved your card: it was free until ${day(JAN_2028)}, then $295 a year, and it is now $450 a year.`;
+  await expect.poll(() => world.sql("select body from outbox where topic like 'reconfirm:%' and recipient = ?", f.email).length, { timeout: 30_000 }).toBe(1);
+  const [mail] = world.sql("select body from outbox where topic like 'reconfirm:%' and recipient = ?", f.email) as { body: string }[];
+  expect(mail!.body).toContain(sentence);
+  expect(world.sql("select count(*) as n from subscriptions where user_id = ?", f.id)).toEqual([{ n: 0 }]);
+  await go(admin, "/admin/applications");
+  await expect(admin.getByRole("region", { name: "Applications" }).getByRole("article", { name: f.name }).first())
+    .toContainText("Card saved, waiting for her to confirm her new price");
+
+  const link = new URL(/https?:\/\/\S+\/join\/pay\?t=\S+/.exec(mail!.body)![0]);
+  await go(page, link.pathname + link.search);
+  await expect(page.getByText(sentence)).toBeVisible();
+  await tick(page.getByRole("radio", { name: /^Yearly/ }));
+  await page.getByRole("button", { name: "Save my card on Stripe" }).click();
+  await page.waitForURL((u) => u.pathname.startsWith("/checkout/"));
+  await page.getByRole("button", { name: "Save card" }).click();
+  await page.waitForURL((u) => u.pathname === "/join/thanks");
+  const sub = await subscriptionOf(f);
+  expect((stripe().objects.get(sub)!.items as { data: { price: { lookup_key: string } }[] }).data[0]!.price.lookup_key).toBe("business_yearly");
+  await billing(page, "Price", "$450 a year");
 });

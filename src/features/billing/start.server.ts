@@ -16,6 +16,7 @@ import {
 } from "@/server/stripe.server";
 import { isAppliedPlan } from "@/features/membership/plans";
 import { claimBilling } from "./claim-billing";
+import { holdForTerms } from "./reconfirm.server";
 import { MAX_TRIES, enqueueJob, type Job, type JobResult } from "./jobs.server";
 import { FIRST_YEAR_COUPON, FOUNDING_COHORTS, FOUNDING_TRIAL_END, PAID_FROM, PLANS, firstYearCoupon, type Cohort, type PlanKey } from "./plans";
 import { LIVE, applySubscription } from "./sync.server";
@@ -43,11 +44,11 @@ export function appliedPlan(db: DB, userId: string) {
  * `claimBilling`) decides what the admin's list shows; this reads the cards themselves, so closing or declining the
  * application that held her newest card leaves the card of the one she is approved on.
  */
-type Setup = { id: number; created_at: number; plan: PlanKey; payment_method_id: string; stripe_customer_id: string };
+type Setup = { id: number; created_at: number; plan: PlanKey; offer: string | null; application_id: string; payment_method_id: string; stripe_customer_id: string };
 export function usableSetup(db: DB, userId: string): Setup | undefined {
   const plan = appliedPlan(db, userId);
   if (!plan) return undefined;
-  return db.prepare(`select s.id, s.created_at, s.plan, s.payment_method_id, c.stripe_customer_id from billing_setups s
+  return db.prepare(`select s.id, s.created_at, s.plan, s.offer, s.application_id, s.payment_method_id, c.stripe_customer_id from billing_setups s
     join billing_customers c on c.id = s.billing_customer_id join applications a on a.id = s.application_id
     where s.saved_at is not null and c.stripe_customer_id is not null
       and (c.user_id = ? or a.user_id = ?) and json_extract(a.answers, '$.plan') = ? and a.status <> 'declined' and a.closed_as is null
@@ -65,7 +66,8 @@ const approved = (db: DB, userId: string) => !!db.prepare("select 1 from profile
 
 /**
  * Queues her start when one is owed, inside the caller's transaction: payments on, she is approved, she has a card
- * saved, no live subscription and no start already waiting. Each start is its own generation (its key names the audit
+ * saved at the terms she qualifies for now (else she is asked to confirm them, `holdForTerms`), no live subscription
+ * and no start already waiting. Each start is its own generation (its key names the audit
  * row that records it), so an approval, an undo and a second approval are three. Returns whether one was queued.
  */
 export function startIfOwed(db: DB, userId: string, reason: string, env: Env = process.env, now = Date.now()): boolean {
@@ -73,7 +75,10 @@ export function startIfOwed(db: DB, userId: string, reason: string, env: Env = p
   return tx(db, () => {
     if (!approved(db, userId)) return false;
     claimBilling(db, userId, now);
-    if (hasLive(db, userId) || !usableSetup(db, userId)) return false;
+    const setup = usableSetup(db, userId);
+    if (hasLive(db, userId) || !setup) return false;
+    // Her card was confirmed at other terms than she qualifies for now: she is asked to confirm, and nothing starts.
+    if (holdForTerms(db, userId, setup, now)) return false;
     // A start waiting, or one running that still holds its claim (one that released it finishes without starting).
     if (db.prepare(`select 1 from billing_jobs j where user_id = ? and kind = 'start_subscription' and (status = 'queued'
       or (status = 'running' and not exists (select 1 from subscriptions s where s.job_id = j.id and s.status = 'start_failed')))`).get(userId)) return false;
@@ -153,7 +158,7 @@ function claimStart(db: DB, job: Job, now: number): Claimed | "nothing" {
       db.prepare("update subscriptions set claimed_at = ?, updated_at = ? where id = ?").run(now, now, mine.id);
       return { row: mine.id, resumed: { customer: mine.stripe_customer_id }, userId, setup, cohort: profile.founding_cohort, coupon };
     }
-    if (!setup || hasLive(db, userId)) return "nothing";
+    if (!setup || hasLive(db, userId) || holdForTerms(db, userId, setup, now)) return "nothing";
     const row = Number(db.prepare(`insert into subscriptions (user_id, job_id, stripe_customer_id, plan, status, claimed_at, created_at, updated_at)
       values (?, ?, ?, ?, 'starting', ?, ?, ?)`).run(userId, job.id, setup.stripe_customer_id, setup.plan, now, now, now).lastInsertRowid);
     return { row, resumed: false, userId, setup, cohort: profile.founding_cohort, coupon };
@@ -222,7 +227,8 @@ export async function startSubscription(db: DB, job: Job, now = Date.now()): Pro
   }
   // No card when claimed: one saved while Stripe was asked goes now; with none, the claim is released.
   const setup = claimed.setup ?? tx(db, () => {
-    const found = approved(db, claimed.userId) ? usableSetup(db, claimed.userId) : undefined;
+    const usable = approved(db, claimed.userId) ? usableSetup(db, claimed.userId) : undefined;
+    const found = usable && !holdForTerms(db, claimed.userId, usable, Date.now()) ? usable : undefined;
     if (!found) db.prepare("update subscriptions set status = 'start_failed', claimed_at = null, updated_at = ? where id = ? and status = 'starting' and stripe_subscription_id is null").run(Date.now(), claimed.row);
     return found;
   });
