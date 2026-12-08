@@ -20,6 +20,7 @@ import { prefillProfileFromApplication } from "@/features/members/prefill-from-a
 import { accountFor, claimForAccount } from "@/features/members/claim";
 import { isAppliedPlan, planName } from "@/features/membership/plans";
 import { savedCards } from "@/features/billing/setup.server";
+import { waitingForTerms } from "@/features/billing/reconfirm.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { mailflareConfig } from "@/server/mailflare";
 import { billingDecision } from "@/features/billing/start.server";
@@ -34,8 +35,11 @@ export type AdminApplication = {
   closed_as: "duplicate" | null; closed_at: string | null; closed_by: string | null;
   /** CRM-072/073: set on a pending application that isn't closed (see duplicatesOf). */
   duplicate: Duplicate | null;
-  /** Membership payments (slice B3): a paid plan's card, saved at step 5 or not; null while payments are off or for no plan. */
-  card: "saved" | "none" | null;
+  /**
+   * Membership payments (slice B3): a paid plan's card, saved at step 5 or not; null while payments are off or for no
+   * plan. `reconfirm`: saved, and her start waits for her to confirm the price she now qualifies for (reconfirm.server).
+   */
+  card: "saved" | "reconfirm" | "none" | null;
 };
 /**
  * `email`: her account's address, the one she signs in with (audit A-27); `applicationEmail`: her newest linked
@@ -77,10 +81,11 @@ export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate" | "card"> & { answers: string; idempotency_key?: string | null })[];
   const duplicates = flagDuplicates(db, rows);
   const saved = paymentsEnabled() ? savedCards(db) : null;
+  const waiting = saved ? waitingForTerms(db) : null;
   // The applicant's idempotency key (0033) is hers to replay a send with; it never leaves the server.
   return sortApplications(rows.map(({ idempotency_key: _key, ...row }) => {
     const answers = JSON.parse(row.answers) as { [key: string]: Json };
-    const card = saved && isAppliedPlan(answers.plan) ? (saved.has(row.id) ? "saved" : "none") : null;
+    const card = saved && isAppliedPlan(answers.plan) ? (waiting?.has(row.id) ? "reconfirm" : saved.has(row.id) ? "saved" : "none") : null;
     return { ...row, answers, duplicate: duplicates.get(row.id) ?? null, card };
   }));
 }
