@@ -8,6 +8,7 @@ import type { Browser, Page } from "@playwright/test";
 import { APP_ORIGIN, startBuiltServer, type BuiltServer } from "../test-built/harness";
 import { sendOrigin } from "../scripts/live-check.ts";
 import { startFakeCal, type FakeCal } from "./fake-cal";
+import { startFakeStripe, type FakeStripe, type FakeStripeOptions } from "./fake-stripe";
 
 export const PASSWORD = "a long member-flows password";
 /** The stand-in Cal's event that takes a member's guest (a Coffee Connection), for Bring a guest. */
@@ -19,17 +20,36 @@ export type Member = { id: string; email: string; name: string; first: string; s
 export type World = {
   server: BuiltServer;
   cal: FakeCal;
+  /** The stand-in Stripe, posting its events to the server's webhook: only with `payments`. */
+  stripe?: FakeStripe;
   /** Runs SQL on the server's database (test setup only: tiers, roles, the admin's second factor). */
   sql: (query: string, ...params: (string | number | null)[]) => unknown[];
   member: (index: number) => Member;
   /** A browser page signed in as `email`, sending the app's Origin on its writes as the live check does. */
   signIn: (browser: Browser, email: string, opts?: { admin?: boolean }) => Promise<Page>;
+  /** A browser context with nobody signed in, sending the app's Origin and opening the site's public links on the server. */
+  newContext: (browser: Browser) => Promise<import("@playwright/test").BrowserContext>;
   stop: () => Promise<void>;
 };
 
-export async function startWorld(): Promise<World> {
+/**
+ * `payments` turns membership payments and tickets on against the stand-in Stripe. The server then runs outside
+ * production (NODE_ENV=development), the one way it accepts a stand-in's address and a test key (src/server/secret.ts
+ * refuses both in production), and prints its emails to its log instead of sending them.
+ */
+export async function startWorld({ payments = false }: { payments?: boolean } = {}): Promise<World> {
   const cal = await startFakeCal(Date.now(), [{ uid: COFFEE_EVENT, title: "Coffee Connection", hours: 2 }]);
-  const server = await startBuiltServer({ cal: cal.origin });
+  const stripeOptions: FakeStripeOptions = { site: APP_ORIGIN };
+  const stripe = payments ? await startFakeStripe(stripeOptions) : undefined;
+  const names = (...rest: string[]) => ["MEMBERSHIP", "STRIPE", ...rest].join("_");
+  const server = await startBuiltServer({
+    cal: cal.origin,
+    env: stripe ? Object.fromEntries([
+      ["NODE_ENV", "development"], ["PAYMENTS_ENABLED", "true"],
+      [names("SECRET", "KEY"), stripe.key], [names("WEBHOOK", "SECRET"), stripe.webhookSecret], [names("API", "URL"), stripe.origin],
+    ]) : {},
+  });
+  stripeOptions.webhookUrl = `${server.origin}/api/stripe/webhook`;
   process.env.DATA_DIR = server.dataDir;
   const [{ openDb }, demo] = await Promise.all([import("../src/server/db.ts"), import("../src/server/demo-seed.ts")]);
   const db = openDb(join(server.dataDir, "twc.db"));
@@ -45,9 +65,15 @@ export async function startWorld(): Promise<World> {
     const first = row.name.split(" ")[0]!;
     return { id: row.id, email, name: row.name, first, catalogue: row.catalogue, slug: `${row.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${row.catalogue}` };
   };
-  const signIn = async (browser: Browser, email: string, { admin = false } = {}) => {
+  // Links to the site's public address (Stripe's return pages, emailed links) open on the server.
+  const newContext = async (browser: Browser) => {
     const context = await browser.newContext({ baseURL: server.origin });
     await sendOrigin(context, new URL(server.origin), APP_ORIGIN);
+    await context.route(`${APP_ORIGIN}/**`, (route) => route.fulfill({ status: 302, headers: { location: route.request().url().replace(APP_ORIGIN, server.origin) } }));
+    return context;
+  };
+  const signIn = async (browser: Browser, email: string, { admin = false } = {}) => {
+    const context = await newContext(browser);
     const page = await context.newPage();
     const answer = await context.request.post("/api/auth/sign-in/email", { headers: { origin: APP_ORIGIN }, data: { email, password: PASSWORD } });
     if (!answer.ok()) throw new Error(`Signing in as ${email}: ${answer.status()} ${await answer.text()}`);
@@ -56,7 +82,7 @@ export async function startWorld(): Promise<World> {
     return page;
   };
   return {
-    server, cal, sql, member, signIn,
-    stop: async () => { db.close(); await server.stop(); await cal.stop(); },
+    server, cal, stripe, sql, member, signIn, newContext,
+    stop: async () => { db.close(); await server.stop(); await cal.stop(); await stripe?.stop(); },
   };
 }

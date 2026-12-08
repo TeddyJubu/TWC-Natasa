@@ -174,7 +174,7 @@ Beehiiv with its retries; an opt-in that fails six times is `failed` on its row 
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
 | `bun run start` | Production server (`node server.mjs`) on `HOST:PORT` |
 | `bun run test:built` | The built-server suite (`test-built/`): starts `node server.mjs` over `dist/` on a scratch `DATA_DIR` and checks it over HTTP. Needs `bun run build` first |
-| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`), the member flows (`e2e/member-flows.spec.ts`) and the admin flows (`e2e/admin-flows.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
+| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`), the member flows (`e2e/member-flows.spec.ts`), the admin flows (`e2e/admin-flows.spec.ts`) and the payment chain (`e2e/payments.spec.ts`): the built server in headless Chrome against a stand-in Cal (and Stripe). Needs `bun run build` first and Google Chrome installed |
 | `bun run test:slow` | The same Vitest suite on a slow server: every faked server function answers 60 ms late (`TWC_SLOW_FNS`, `src/test/fake-fns.ts`), so a test that passes only by timing fails. CI runs it in a job of its own |
 | `bun run check` | typecheck + lint + test + build + test:built + test:browser (CI runs the same) |
 
@@ -1378,3 +1378,13 @@ members' CSV downloaded; an event created and its "Who it's for" set to members,
 and paid at the door, each shown on its public page; a form created, opened, answered by a visitor and its answer seen
 and downloaded; a Monday Highlights pick; and the Activity rows those writes leave. Each waits on a role, a status or
 the address, never on time.
+
+The payment chain (`e2e/payments.spec.ts`, SYE-98) runs in the same step on its own world with payments on: the stand-in
+Stripe (`e2e/fake-stripe.ts`, its one-button Checkout pages and its `bill`/`retry` for a trial's end, a renewal and Smart
+Retries) posts its signed events to the server's webhook. Because `src/server/secret.ts` refuses a stand-in's address and
+a test key in production, that world's server runs with `NODE_ENV=development` (emails printed, not sent); everything
+else is the build. It walks an application for Member monthly with step 5's card, the admin's approval, the first
+payment and the billing page's standing, price and dates; founder Business and the first-year coupon; cancel, keep and
+cancel again with the minimum term's wording; upgrades to Business with a card that pays and one that fails then pays
+on the retry; a failed renewal and its recovery; the admin's refund, Code of Conduct cancel and Business month with
+their Activity rows; and a member's and a visitor's tickets, seated, then refunded when the event is cancelled.

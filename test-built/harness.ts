@@ -45,7 +45,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * origin of a stand-in Beehiiv: the server gets keys for it, and `redirect-beehiiv.mjs`, loaded before the app, sends its
  * calls to api.beehiiv.com there (the app always names the real host). The environment is built from scratch: no setting of the developer's shell or of
  * CI reaches the server, and the secret and PIN are random per run (names as data, so the secret scan of tracked
- * files, src/app/secrets.test.ts, never reads an assignment here).
+ * files, src/app/secrets.test.ts, never reads an assignment here). `env` adds or replaces settings, by name.
  */
 export async function startBuiltServer({ withPin = false, cal, beehiiv, env: more = {}, wrap = [] }: {
   withPin?: boolean;
