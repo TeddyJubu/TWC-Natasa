@@ -12,7 +12,7 @@ import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 import { runBillingJobs } from "./jobs.server";
 import { payToken } from "./pay-link.server";
-import { FOUNDING_TRIAL_END, PAID_FROM, PLANS } from "./plans";
+import { FIRST_YEAR_COUPON, FOUNDING_TRIAL_END, PAID_FROM, PLANS } from "./plans";
 import { billingPortal, billingView, cancelMembership, keepMembership, upgradeToBusiness } from "./account.server";
 import { payQuote, startSetup } from "./setup.server";
 import { startIfOwed } from "./start.server";
@@ -489,5 +489,26 @@ describe("the portal and Business", () => {
     await member();
     await cancelMembership(as(ROSA), env);
     await expect(upgradeToBusiness(as(ROSA), env)).rejects.toMatchObject({ status: 409, code: "NO_UPGRADE" });
+  });
+});
+
+// Last in the file, and a quarter of an hour on: her changes are limited per member over 10 minutes, a limit the tests
+// above share.
+describe("the first-year coupon and an upgrade", () => {
+  it("takes the first-year coupon off an upgrade during the free time, so 1 January charges Business's $450 (MEM-3)", async () => {
+    vi.setSystemTime(NOW + 15 * 60_000);
+    run("update profiles set founding_cohort = 'registered_2026' where id = ?", ROSA);
+    await member("year");
+    expect(sub()).toMatchObject({ status: "trialing", discount: { coupon: expect.objectContaining({ id: FIRST_YEAR_COUPON }) } });
+    expect(one("select count(*) as n from audit_log where kind = 'billing.coupon_dropped'")).toEqual({ n: 0 });
+    await upgradeToBusiness(as(ROSA), env);
+    await settle();
+    expect(sub()).toMatchObject({ status: "trialing", discount: null });
+    expect(one("select count(*) as n from audit_log where kind = 'billing.coupon_dropped'")).toEqual({ n: 1 });
+    vi.setSystemTime(PAID_FROM + 60_000);
+    fake.bill(String(sub().id));
+    await settle();
+    expect(fake.objects.get(String(sub().latest_invoice))).toMatchObject({ amount_paid: 45000, billing_reason: "subscription_cycle" });
+    expect(view()).toMatchObject({ price: "$450 a year" });
   });
 });
