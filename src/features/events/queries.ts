@@ -1,5 +1,5 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
-import { bookingFn, eventsFn, plansFn, publicEventsFn, rsvpsFn } from "./fns";
+import { bookingFn, eventsFn, headshotPaymentFn, plansFn, publicEventsFn, rsvpsFn } from "./fns";
 import type { PublicEvent } from "./events.server";
 
 export type { Booking, EventRow, MemberPlan, PublicEvent } from "./events.server";
@@ -44,4 +44,11 @@ export const bookingQuery = (userId: string) =>
   queryOptions({
     queryKey: ["booking", userId],
     queryFn: () => bookingFn(),
+  });
+
+/** What her next headshot request costs (`cents`, null: nothing to pay) and whether her payment is being confirmed (SYE-86). */
+export const headshotPaymentQuery = (userId: string) =>
+  queryOptions({
+    queryKey: ["booking", userId, "payment"],
+    queryFn: () => headshotPaymentFn(),
   });

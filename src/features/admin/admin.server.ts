@@ -4,7 +4,8 @@ import { tx } from "@/server/db";
 import { AccessError, requireAdmin } from "@/server/guard";
 import { checkImage, removeMedia, writeMedia } from "@/server/media";
 import { bad, isObject, oneOf, str, type Json } from "@/server/validate";
-import { checkSize, fileBytes, readForm, respond } from "@/server/request";
+import { HttpError, checkSize, fileBytes, readForm, respond } from "@/server/request";
+import { confirmable } from "@/features/headshot/headshot.server";
 import { toProfile, type MembershipStatus, type Profile } from "@/features/members/members.server";
 import type { Booking } from "@/features/events/events.server";
 import { neighborhoodRows, type NeighborhoodRow } from "@/features/neighborhoods/neighborhoods.server";
@@ -21,6 +22,8 @@ import { isAppliedPlan, planName } from "@/features/membership/plans";
 import { savedCards } from "@/features/billing/setup.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { billingDecision } from "@/features/billing/start.server";
+import { awardedByMember } from "@/features/badges/badges.server";
+import type { AwardedBadge } from "@/features/badges/rules";
 
 
 export type AdminApplication = {
@@ -43,11 +46,14 @@ export type AdminMember = Profile & {
   email: string | null; applicationEmail: string | null; newsletter: { consent: 0 | 1 | null } | null; applications: number;
   /** She holds the admin role, so she can't be removed until it is taken away. */
   admin: boolean;
+  /** The badges an admin has awarded her (Collaborator, Host, Wellness Champion; SYE-87). */
+  awarded: AwardedBadge[];
 };
 /** An old-site member (legacy_members, 0004) with no account here yet: read-only until she signs up. */
 export type ImportedMember = { id: string; email: string; full_name: string; business: string; neighborhood: string | null; member_since: string | null };
 export type AdminNeighborhood = NeighborhoodRow & { logoUrl: string | null };
-export type AdminBooking = Booking;
+/** A request with its payment's state (SYE-86): null when it has none. */
+export type AdminBooking = Booking & { payment_status: string | null; payment_cents: number | null };
 /** Someone who saved a seat: admin-only (the email especially). */
 const STATUSES = ["pending", "approved", "declined"] as const;
 
@@ -87,6 +93,7 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
   const newsletter = new Map((db.prepare("select email, consent from newsletter_subscribers").all() as { email: string; consent: 0 | 1 | null }[])
     .map((n) => [n.email, { consent: n.consent }]));
   const admins = new Set((db.prepare("select user_id from user_roles where role = 'admin'").all() as { user_id: string }[]).map((r) => r.user_id));
+  const awarded = awardedByMember(db);
   return attachEmails(profiles, emails).map(({ email: applied, ...m }) => {
     const signsInWith = accounts.get(m.id);
     const account = signsInWith?.toLowerCase();
@@ -96,6 +103,7 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
     return {
       ...m, email: signsInWith ?? applied, applicationEmail: signsInWith ? applicationEmail : null,
       newsletter: newsletter.get(account ?? "") ?? newsletter.get(applied?.toLowerCase() ?? "") ?? null, applications, admin: admins.has(m.id),
+      awarded: awarded[m.id] ?? [],
     };
   }).sort((a, b) => a.full_name.localeCompare(b.full_name));
 }
@@ -135,7 +143,8 @@ export function adminCounts({ db, actor }: Ctx): AdminCounts {
 
 export function adminBookings({ db, actor }: Ctx): AdminBooking[] {
   requireAdmin(db, actor);
-  return db.prepare("select * from headshot_bookings order by preferred_date").all() as AdminBooking[];
+  return db.prepare(`select b.*, t.status as payment_status, t.cents as payment_cents from headshot_bookings b
+    left join event_tickets t on t.id = b.payment_id order by b.preferred_date`).all() as AdminBooking[];
 }
 
 /** Appends to admin_actions (0007) inside the caller's transaction, so a change and its record land together. */
@@ -318,7 +327,10 @@ export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
   if (!isObject(input)) throw bad("booking");
   const status = oneOf(input.status, ["requested", "confirmed", "declined"] as const, "status");
-  if (db.prepare("update headshot_bookings set status = ? where id = ?").run(status, str(input.id, "booking", 64)).changes === 0) throw noSuch("headshot request");
+  const id = str(input.id, "booking", 64);
+  // A paid session is confirmed only while its payment stands (SYE-86); free, included and older requests as before.
+  if (status === "confirmed" && !confirmable(db, id)) throw new HttpError("This request's payment isn't standing, so it can't be confirmed.", 409, "NOT_PAID");
+  if (db.prepare("update headshot_bookings set status = ? where id = ?").run(status, id).changes === 0) throw noSuch("headshot request");
 }
 
 /** The one check a created or updated neighborhood passes: a value that is sent must be one; only one left out is defaulted. */

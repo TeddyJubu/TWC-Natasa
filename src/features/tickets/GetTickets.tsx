@@ -9,6 +9,7 @@ import { invalidateCal } from "@/features/cal/queries";
 import { formatCents, isEmail, type CalEvent } from "@/features/cal/types";
 import { openCheckout, readTicket, TICKET_POLL_FOR_MS, TICKET_POLL_MS, type TicketState } from "./client";
 import { FormField } from "@/features/cal/ui";
+import { POLICY } from "@/features/billing/plans";
 
 /**
  * The panel's buying part. `signedIn` buys as herself with one button; a visitor fills in her name and address. An event
@@ -68,11 +69,18 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
       )}
     </div>
   );
+  // Her own Can't go frees her seat with no refund (the owner's default 4); the admins can refund one in their list.
+  const noRefund = (
+    <p className="text-sm">
+      Tickets aren’t refunded when you can’t go; write to <a className="twc-link" href={`mailto:${POLICY.cancelAddress}`}>{POLICY.cancelAddress}</a> if something came up.
+    </p>
+  );
   const status = <p role="status" aria-live="polite" className="sr-only">{busy ? "Opening the payment page" : problem?.message ?? ""}</p>;
   if (signedIn) {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm">You pay by card on Stripe’s page, and the ticket is your RSVP. Members of a paid tier pay the member price.</p>
+        {noRefund}
         {notice}
         <button type="button" className="twc-btn w-fit" disabled={busy} onClick={() => void buy()}>{busy ? "Opening…" : "Get tickets"}</button>
         {status}
@@ -90,6 +98,7 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
       <FormField label="Email" required error={errors.email} hint="Your ticket and receipt go here. Only the host sees it.">
         {(p) => <input {...p} type="email" className="twc-input" autoComplete="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />}
       </FormField>
+      {noRefund}
       {notice}
       <button type="submit" className="twc-btn w-fit" disabled={busy}>{busy ? "Opening…" : `Get a ticket, ${formatCents(guestPrice!)}`}</button>
       {status}

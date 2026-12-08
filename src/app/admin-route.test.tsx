@@ -23,6 +23,7 @@ vi.mock("@/features/member-links/fns", async (orig) => (await import("@/test/fak
 vi.mock("@/features/forms/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/forms-state/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/form-copy/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/badges/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 
 import { Route as GuardRoute } from "@/routes/_authenticated/_admin/route";
 import { Route } from "@/routes/_authenticated/_admin/admin";
@@ -613,6 +614,26 @@ describe("/admin", () => {
       expect(fake.calls[0]).toEqual(["setMemberNeighborhoodFn", { id: "u1", neighborhood: "Sunnyside" }]);
     });
 
+    it("a member's Details tick the badges an admin awarded her, and each tick is one call the server checks (SYE-87)", async () => {
+      const rosa = (awarded: string[]) => [member("admin-1", "Natasa Admin"), member("u1", "Rosa Diaz", { email: "rosa@x.test", awarded })];
+      renderAdmin({ members: rosa(["host"]) });
+      const box = () => within(within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!)
+        .getByRole("group", { name: "Badges awarded to Rosa Diaz" });
+      const tick = (name: string) => within(box()).getByRole("checkbox", { name }) as HTMLInputElement;
+      expect([tick("Collaborator").checked, tick("Host").checked, tick("Wellness Champion").checked]).toEqual([false, true, false]);
+      fake.reset();
+      // The answer, then the member list read again (the save marks it stale).
+      fake.results = [["collaborator", "host"], rosa(["collaborator", "host"])];
+      fireEvent.click(tick("Collaborator"));
+      await settle();
+      expect(fake.calls[0]).toEqual(["setAwardedBadgeFn", { id: "u1", badge: "collaborator", awarded: true }]);
+      await waitFor(() => expect(tick("Collaborator").checked).toBe(true));
+      fake.reset();
+      fireEvent.click(tick("Host"));
+      await settle();
+      expect(fake.calls[0]).toEqual(["setAwardedBadgeFn", { id: "u1", badge: "host", awarded: false }]);
+    });
+
     it("a member's Details show her billing standing as stored, and each change is one call the server checks (B7, SYE-63)", async () => {
       const standing = (over: Record<string, unknown> = {}) => ({
         tierSource: "admin", tier: "member", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, registeredBy2026: { account: "2026-06-01T12:00:00.000Z", application: null },
@@ -912,7 +933,7 @@ describe("/admin", () => {
       // The browser makes no second call for the welcome, and no plain status call either.
       expect(emailApproval).not.toHaveBeenCalled();
       expect(fake.calls.some((c) => c[0] === "reviewApplicationFn")).toBe(false);
-      expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row.");
+      await waitFor(() => expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row."));
     });
 
     it("keeps the outcome in the card when the decided row leaves the list, until it is dismissed", async () => {
@@ -927,7 +948,7 @@ describe("/admin", () => {
       ];
       fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
       await waitFor(() => expect(within(card("Applications")).queryByRole("article")).toBeNull());
-      expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row.");
+      await waitFor(() => expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row."));
       fireEvent.click(within(card("Applications")).getByRole("button", { name: "Dismiss this message" }));
       expect(within(card("Applications")).queryByRole("status")).toBeNull();
     });

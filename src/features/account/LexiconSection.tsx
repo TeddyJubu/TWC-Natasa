@@ -15,6 +15,9 @@ import {
   CHOICES, LIMITS, PROMPTS, PROMPT_ORDER, REQUIRED_PROMPTS, STAR_POINTS, TABS, VISIBILITIES, VISIBILITY_LABELS,
   type AnswerValue, type Choice, type OwnLexicon, type Place, type PromptId, type StarPoint, type TabId, type Visibility,
 } from "@/features/lexicon/prompts";
+import { HelpMeWrite } from "@/features/lexicon-ai/HelpMeWrite";
+import { isHelpPrompt } from "@/features/lexicon-ai/help";
+import { helperStateQuery } from "@/features/lexicon-ai/queries";
 import { errorMessage } from "./helpers";
 import { filled, lexiconChanges, rebaseDraft, type Draft } from "./lexicon-draft";
 
@@ -77,13 +80,25 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
     save.mutate(changes, { onSuccess: (next) => { setDraft(next); setDone(true); } });
   }
 
+  const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
   const cover = { headshot: !!avatar, name: !!profile.full_name.trim(), profession: !!profile.role_title.trim(), neighborhood: !!profile.neighborhood };
-  const prompt = (id: PromptId) => (
-    <PromptField
-      key={id} id={id} value={draft.answers[id]} onChange={(v) => setAnswer(id, v)}
-      picked={draft.cardPrompts.includes(id)} canPick={draft.cardPrompts.length < LIMITS.cardAnswers} onPick={() => togglePick(id)}
-    />
-  );
+  const prompt = (id: PromptId) => {
+    const field = (
+      <PromptField
+        key={id} id={id} value={draft.answers[id]} onChange={(v) => setAnswer(id, v)}
+        picked={draft.cardPrompts.includes(id)} canPick={draft.cardPrompts.length < LIMITS.cardAnswers} onPick={() => togglePick(id)}
+      />
+    );
+    if (!helper || !isHelpPrompt(id)) return field;
+    const kind = PROMPTS[id].kind as "line" | "story";
+    const now = draft.answers[id];
+    return (
+      <div key={id} className="grid gap-1.5">
+        {field}
+        <HelpMeWrite prompt={id} left={helper.left} current={now && "text" in now ? now.text : ""} onUse={(text) => setAnswer(id, { kind, text })} />
+      </div>
+    );
+  };
 
   return (
     <form id={FORM} noValidate onSubmit={submit} className="grid gap-8 pt-5">
@@ -262,11 +277,11 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
     case "choice":
       body = <div role="radiogroup" aria-labelledby={fid(`${id}-label`)} className="flex flex-wrap gap-4 text-sm">
         {(Object.keys(CHOICES) as Choice[]).map((c) => (
-          <label key={c} className="flex items-center gap-2">
+          <label key={c} className="air-pick flex items-center gap-2">
             <input type="radio" name={fid(id)} checked={value?.kind === "choice" && value.choice === c} onChange={() => onChange({ kind: "choice", choice: c })} />{CHOICES[c]}
           </label>
         ))}
-        {value && <button type="button" className={cn("air-link", ring)} onClick={() => onChange(undefined)}>Clear</button>}
+        {value && <button type="button" className={cn("air-link min-w-11 justify-center", ring)} onClick={() => onChange(undefined)}>Clear</button>}
       </div>;
       break;
   }
@@ -278,7 +293,7 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
         : <label htmlFor={fid(id)} className="air-lbl">{label}</label>}
       {body}
       {onPick && (answered || picked) && id !== "looking_for" && v.kind !== "link" && (
-        <label className="flex items-center gap-2 text-xs text-app-muted">
+        <label className="air-pick flex items-center gap-2 text-xs text-app-muted">
           <input type="checkbox" checked={picked} disabled={!picked && !canPick} onChange={onPick} />
           Show on my card{!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}
         </label>

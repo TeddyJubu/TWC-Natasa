@@ -41,6 +41,9 @@ vi.mock("@/features/lexicon/fns", () => {
   const page = { card, own: true, star: own.star, tabs: [], youBoth: null, neighbors: [] };
   return { ownLexiconFn: async () => own, saveLexiconFn: async () => own, lexiconDirectoryFn: async () => [], lexiconProfileFn: async () => page, meTooFn: async () => [], setMemberTierFn: async () => null };
 });
+// "Help me write it" (SYE-94): off here, as it is unless the server's AI_HELPER is on (its dialog: HelpMeWrite.test.tsx).
+const helper = vi.hoisted(() => ({ state: null as { left: number | null } | null, read: 0 }));
+vi.mock("@/features/lexicon-ai/fns", () => ({ helperStateFn: async () => { helper.read++; return helper.state; }, youBothSummaryFn: async () => null }));
 // The Guestbook card loads on its own too (its rules: src/features/guestbook/guestbook.test.ts and policy.test.ts).
 vi.mock("@/features/guestbook/fns", () => {
   const own = { visibility: "members", open: true, pending: [], approved: [], declined: [] };
@@ -98,6 +101,7 @@ function renderAccount(
     [["rsvps", "u1"], []],
     [["rsvps", "u1", "plans"], []],
     [["booking", "u1"], null],
+    [["booking", "u1", "payment"], { cents: null, confirming: false }],
     [["intros", "u1", profile.neighborhood], intros],
     [["calendar-feed", "u1"], { on: false, since: null }],
     ...extra,
@@ -648,6 +652,26 @@ describe("/account", () => {
       expect(ids.indexOf("weekly")).toBe(ids.indexOf("lexicon") + 1);
       expect(await screen.findByText("No question this week. A new one comes on Mondays.")).toBeTruthy();
     });
+    it("offers Help me write it beside her business description, story and bio only while the server says it is on", async () => {
+      renderAccount();
+      const lexicon = document.getElementById("lexicon")!;
+      await waitFor(() => expect(lexicon.querySelectorAll("summary").length).toBeGreaterThan(0));
+      await waitFor(() => expect(helper.read).toBeGreaterThan(0));
+      await act(async () => {});
+      expect(within(lexicon).queryByRole("button", { name: /Help me write it/ })).toBeNull();
+      cleanup();
+      helper.state = { left: 3 };
+      try {
+        renderAccount();
+        const on = document.getElementById("lexicon")!;
+        const buttons = await within(on).findAllByRole("button", { name: /Help me write it/, hidden: true });
+        expect(buttons.map((b) => b.textContent)).toEqual(["Help me write it: What do you do, in one line?", "Help me write it: How your business started, in 3 sentences"]);
+        fireEvent.click(button("Edit in your words"));
+        expect(await screen.findByRole("button", { name: /Help me write it.*Your bio/, hidden: true })).toBeTruthy();
+      } finally {
+        helper.state = null;
+      }
+    });
     it("opens each Your lexicon tab from a 44px row", async () => {
       renderAccount();
       const lexicon = document.getElementById("lexicon")!;
@@ -712,6 +736,7 @@ describe("/account", () => {
         [["rsvps", "u1"], []],
         [["rsvps", "u1", "plans"], []],
         [["booking", "u1"], null],
+        [["booking", "u1", "payment"], { cents: null, confirming: false }],
         [["intros", "u1", base.neighborhood], []],
       ]);
       await waitFor(() => expect(fake.calls[0]).toEqual(["eventsFn", { from: expect.any(String) }]));
@@ -879,6 +904,21 @@ describe("/account", () => {
         expect(fake.calls).toContainEqual(["bookHeadshotFn", { preferred_date: "2099-12-03", preferred_time: "Evening", notes: "Bringing cakes" }]),
       );
       expect(await screen.findByText(/request received/i)).toBeTruthy();
+    });
+
+    it("sends a session that is paid first to Stripe's page, at the server's price (SYE-86)", async () => {
+      const assign = vi.fn();
+      vi.stubGlobal("location", { ...window.location, assign });
+      renderAccount(undefined, [], [], false, [[["booking", "u1", "payment"], { cents: 2000, confirming: false }]]);
+      expect(screen.getByText(/write to info@thewomenscollective\.club/i)).toBeTruthy();
+      fireEvent.click(button("Add preferred date"));
+      fireEvent.change(screen.getByLabelText(/preferred date/i), { target: { value: "2099-12-03" } });
+      fake.results = [{ url: "https://checkout.stripe.test/c/1" }];
+      fireEvent.click(button(/pay \$20 and request/i));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.stripe.test/c/1"));
+      expect(fake.calls).toContainEqual(["headshotCheckoutFn", { preferred_date: "2099-12-03", preferred_time: "Morning", notes: "" }]);
+      expect(fake.calls.map(([c]) => c)).not.toContain("bookHeadshotFn");
+      vi.unstubAllGlobals();
     });
 
     // T6: the member sees what an admin decided, not "Request received" forever.

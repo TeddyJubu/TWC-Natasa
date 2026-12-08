@@ -4,11 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { coverVersion } from "@/server/covers";
 import type { Ctx } from "@/server/context.server";
+import { enqueueEmail } from "@/server/outbox";
 import { openDb, type DB } from "@/server/db";
 import {
   addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, guestLinkAgainRequest, guestRsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   businesses, manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
-  seatTicket, ticketEvent,
+  releaseTicketSeat, seatTicket, ticketEvent,
 } from "./cal.server";
 import { eventAccess, setAccess, setDraft, setMembersOnly, setOutsideRsvp, setPlace } from "./event-settings.server";
 import { checkEvent, formatCents, outsideLink, priceCents, type OutsideRsvp } from "./types";
@@ -1300,7 +1301,7 @@ describe("slots and booking", () => {
 });
 
 describe("toPublicEventType", () => {
-  it("never carries a price or currency out (headshot cost is undecided, so no page may name one)", () => {
+  it("never carries Cal’s price or currency out (the headshot price is PRICE.headshot, named only from plans.ts)", () => {
     const raw = { id: 7, slug: "headshot", title: "Headshot session", lengthInMinutes: 30, price: 15000, currency: "usd" };
     const type = toPublicEventType(raw as Parameters<typeof toPublicEventType>[0]);
     expect(type).not.toHaveProperty("price");
@@ -1917,6 +1918,34 @@ describe("who an event is for (SYE-54)", () => {
     answer = (c) => (c.method === "POST" ? new Response("{}", { status: 403 }) : eventsApi(events)(c));
     const quietly = vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, false)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    quietly.mockRestore();
+  });
+
+  it("a refunded ticket's seat (SYE-79): her answer turns Can't go with its name and note kept; nothing to free, nothing written", async () => {
+    const now = new Date().toISOString();
+    const rsvps = (status: string | null) => (c: { method: string; url: URL }) => c.method === "GET" && c.url.pathname.endsWith("/rsvps")
+      ? ok(status ? [{ uid: "r1", name: "Vera V", email: "Vera@X.test", status, plusOnes: 0, note: "step-free", createdAt: now, updatedAt: now }] : []) : null;
+    answer = (c) => rsvps("GOING")(c) ?? (c.method === "POST" ? ok({ uid: "r1", status: "NOT_GOING" }) : ok({}));
+    calls = [];
+    // A move mail with the call's details not yet sent to her never goes, as after any Can't go; another's stays.
+    enqueueEmail(db, { to: "vera@x.test", subject: "Moved", text: "join: https://call.test/x", topic: "event:open" });
+    enqueueEmail(db, { to: "ana@x.test", subject: "Moved", text: "join: https://call.test/x", topic: "event:open" });
+    await releaseTicketSeat(db, "open", "vera@x.test");
+    expect(db.prepare("select recipient from outbox where topic = 'event:open'").all().map((r) => (r as { recipient: string }).recipient)).toEqual(["ana@x.test"]);
+    expect(calls.filter((c) => c.method === "POST").map((c) => [c.url.pathname, c.body]))
+      .toEqual([["/v2/community-events/open/rsvps", { name: "Vera V", email: "Vera@X.test", status: "NOT_GOING", note: "step-free" }]]);
+    for (const status of [null, "NOT_GOING"]) {
+      answer = (c) => rsvps(status)(c) ?? ok({});
+      calls = [];
+      await releaseTicketSeat(db, "open", "vera@x.test");
+      expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    }
+    // A cancelled or ended event has no seat to free; Cal down is tried again by the worker.
+    answer = (c) => rsvps("GOING")(c) ?? (c.method === "POST" ? new Response('{"message":"cancelled"}', { status: 400 }) : ok({}));
+    await expect(releaseTicketSeat(db, "open", "vera@x.test")).resolves.toBeUndefined();
+    answer = (c) => rsvps("GOING")(c) ?? (c.method === "POST" ? new Response("{}", { status: 503 }) : ok({}));
+    const quietly = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(releaseTicketSeat(db, "open", "vera@x.test")).rejects.toMatchObject({ status: 503 });
     quietly.mockRestore();
   });
 

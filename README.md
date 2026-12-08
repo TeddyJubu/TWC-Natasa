@@ -88,7 +88,9 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 | `VITE_GOOGLE_AUTH` | `true` shows "Continue with Google" on `/auth`. Anything else, or unset, hides it. Set the two `GOOGLE_*` server values first. |
 
 **Server (never in a tracked file):** set them in the service's environment or in `.env.local` at the repo root
-(gitignored; `bun run start` and `bun run dev` read it). The shape is in `.env.example`.
+(gitignored; `bun run start` and `bun run dev` read it). The shape is in `.env.example`. A few are described in
+their own sections (`SITE_PIN`, `ADMIN_ALERT_TO`, the outbox's and Eve's); `docs/LAUNCH.md` ("The server's settings on
+launch day") lists every one the server reads, with its value on the live server.
 
 | Variable | Required | What it does |
 |---|---|---|
@@ -104,6 +106,10 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 | `CF_EMAIL_API_TOKEN` | For email | **Secret.** Cloudflare API token with email sending permission. |
 | `BEEHIIV_API_KEY`, `BEEHIIV_PUBLICATION_ID` | For the newsletter | **Secret** (the first; Beehiiv → Settings → API). The second is the publication's `pub_…` id. Both set lets the home page's letter sign-up (`POST /api/newsletter`) and an application that ticked the newsletter and email-consent boxes subscribe the person. Without them nothing is sent or recorded: the sign-up answers 503 ("We couldn't add you just now") and an application's opt-in goes nowhere — after adding them, `scripts/newsletter-backfill.ts` adds those applicants to the list without Beehiiv's confirmation email (a count without `--confirm`). |
 | `EMAIL_FROM` | No | Sender address; defaults to `info@thewomenscollective.club`. |
+| `AI_HELPER` | No | `true` turns on the Lexicon's AI parts, "Help me write it" and the "You both" summary (`docs/superpowers/specs/2026-12-07-lexicon-ai-design.md`), only when `ANTHROPIC_API_KEY` is set too. Unset, nothing calls a model, no button shows and "You both" stays the plain line. |
+| `ANTHROPIC_API_KEY` | With `AI_HELPER` | The model provider's key for the AI parts. Server environment only. |
+| `AI_HELPER_MODEL` | No | The model the AI parts call; `claude-haiku-5-5` when unset. Outside production, `fake` selects a local stand-in (`src/server/ai-fake.ts`) that needs no key and reaches no network: it answers from the prompt, for local runs, renders and e2e. A production start refuses it. |
+| `ANTHROPIC_BASE_URL` | Never in production | Read by the model provider itself. With `AI_HELPER` on, a production start refuses any value but Anthropic's own `https://api.anthropic.com`: members' words go to Anthropic and nowhere else. For a local render, use `AI_HELPER_MODEL=fake` instead. |
 | `PAYMENTS_ENABLED` | No | `true` turns membership payments on (being built: `docs/superpowers/specs/2026-12-07-membership-payments-design.md`). Unset, the site behaves as without them. In production it needs the two values below, or the server refuses to start. |
 | `MEMBERSHIP_STRIPE_SECRET_KEY`, `MEMBERSHIP_STRIPE_WEBHOOK_SECRET` | For payments | **Secret.** The club's own Stripe account (not Cal's): a restricted key (`rk_live_…` in production; `rk_test_…` in a sandbox) and the membership webhook's signing secret (`whsec_…`). `MEMBERSHIP_STRIPE_API_URL` points the client at a stand-in, for tests only; production refuses it. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google | **Secret** (the second). Both set turns on Google sign-in. In Google Cloud, allow the redirect URI `${APP_URL}/api/auth/callback/google`. |
@@ -168,7 +174,7 @@ Beehiiv with its retries; an opt-in that fails six times is `failed` on its row 
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
 | `bun run start` | Production server (`node server.mjs`) on `HOST:PORT` |
 | `bun run test:built` | The built-server suite (`test-built/`): starts `node server.mjs` over `dist/` on a scratch `DATA_DIR` and checks it over HTTP. Needs `bun run build` first |
-| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`) and the member flows (`e2e/member-flows.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
+| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`), the member flows (`e2e/member-flows.spec.ts`) and the admin flows (`e2e/admin-flows.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
 | `bun run test:slow` | The same Vitest suite on a slow server: every faked server function answers 60 ms late (`TWC_SLOW_FNS`, `src/test/fake-fns.ts`), so a test that passes only by timing fails. CI runs it in a job of its own |
 | `bun run check` | typecheck + lint + test + build + test:built + test:browser (CI runs the same) |
 
@@ -293,7 +299,8 @@ Layout on the VPS:
 /opt/twc-natasa-releases/<sha>   a release: the commit's files, installed and built (the newest two are kept)
 /opt/twc-natasa-releases/current the running release (a link; the service's working directory)
 /etc/twc-natasa/app.env          server env: APP_URL, DATA_DIR, BETTER_AUTH_SECRET, CF_EMAIL_*, EMAIL_FROM, HOST,
-                                 PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, CAL_*, GOOGLE_*, BEEHIIV_* (root:www-data, 640)
+                                 PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, CAL_*, GOOGLE_*, BEEHIIV_*,
+                                 EVE_SHARED_SECRET (root:www-data, 640; at launch: docs/LAUNCH.md)
 /var/lib/twc-natasa/data/twc.db  the database (+ -wal/-shm while running); uploads/ beside it
 /etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, ANTHROPIC_API_KEY (root:twc-eve, 640)
 /etc/twc-natasa/offsite.env      the off-site copy's R2 key and bucket (root:root, 600; shape in deploy/twc-natasa/)
@@ -1362,3 +1369,12 @@ live check reads it: nothing while the guest waiver is unwritten, the form once 
 tier's locked directory and composer; and a visitor's 404 on a member's page
 that signs her in and back to it. Each waits on what the page reads or says, never on time, and the whole file takes
 under a minute. An admin's second factor and a member's tier are set in the database, as their own steps would.
+
+The admin flows (`e2e/admin-flows.spec.ts`, SYE-91) run in the same step on the same world, with the stand-in Cal
+keeping the events an admin creates and changes for the run: a member sets up two-step sign-in and signs in with a code;
+an application approved and given a tier, another declined through the email dialog and the decline undone; a contact
+message read and archived in the Inbox; a member's neighborhood and tier changed in People, a review link made and the
+members' CSV downloaded; an event created and its "Who it's for" set to members, guests and ticketed with both prices
+and paid at the door, each shown on its public page; a form created, opened, answered by a visitor and its answer seen
+and downloaded; a Monday Highlights pick; and the Activity rows those writes leave. Each waits on a role, a status or
+the address, never on time.

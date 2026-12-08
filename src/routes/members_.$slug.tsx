@@ -20,7 +20,10 @@ import { guestbookQuery } from "@/features/guestbook/queries";
 import { MarketTab } from "@/features/market/MarketTab";
 import { marketTabQuery } from "@/features/market/queries";
 import { IntroduceButton } from "@/features/introductions/IntroduceButton";
+import { youBothSummaryQuery } from "@/features/lexicon-ai/queries";
 import { BookCoffeeButton } from "@/features/coffee/BookCoffeeButton";
+import { LeadForm } from "@/features/leads/LeadForm";
+import { tierHas } from "@/features/membership/plans";
 import { profileWeeklyQuery } from "@/features/weekly/queries";
 import { mondayOf } from "@/features/weekly/weekly";
 
@@ -90,6 +93,9 @@ function MemberPage() {
   const market = shown(useQuery(marketTabQuery(card.slug)));
   const guestbook = shown(useQuery(guestbookQuery(card.slug)));
   const badges = useQuery(memberBadgesQuery).data;
+  // "You both" in one sentence (SYE-94): cached in the profile, or asked for when the profile says so; the facts' line meanwhile.
+  const asked = useQuery({ ...youBothSummaryQuery(card.slug, profile.youBoth ?? []), enabled: profile.youBothAsk === true }).data;
+  const bothSummary = profile.youBothSummary ?? (profile.youBothAsk ? asked?.summary : undefined);
   const firstName = card.name.trim().split(/\s+/)[0] || card.name;
 
   return (
@@ -111,6 +117,7 @@ function MemberPage() {
               loadMeToo={(prompt) => meTooFn({ data: { slug: card.slug, prompt } })}
               thisWeek={thisWeek}
               badges={badgesOf(badges, card.key)}
+              bothSummary={bothSummary}
               extraTabs={card.basic && !profile.own ? [] : [
                 ...(profile.articles ? [{ id: "articles", label: "Articles and socials", body: <><ProfileSocials profile={profile} name={firstName} /><ArticlesTab slug={card.slug} name={firstName} own={profile.own} /></> }] : []),
                 ...(market ? [{ id: "market", label: "My market", body: <MarketTab slug={card.slug} heading="h3" /> }] : []),
@@ -126,6 +133,9 @@ function MemberPage() {
               )}
               bothAction={profile.own ? undefined : <BookCoffeeButton member={{ name: card.name, catalogueNumber: card.catalogueNumber }} />}
             />
+            {/* The lead form (§8 Business extras) on another member's page when her tier carries it, and nothing on anyone
+                else's: mounted, it also counts this view for her profile stats. The server still decides who may send. */}
+            {!profile.own && tierHas(card.tier, "leadForm") && <div className="mt-8 max-w-[680px]"><LeadForm slug={card.slug} heading="h2" /></div>}
           </div>
         </div>
 

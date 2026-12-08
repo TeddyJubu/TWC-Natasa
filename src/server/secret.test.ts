@@ -65,4 +65,20 @@ describe("checkProductionEnv", () => {
       expect(warn.mock.calls[0]![0]).toMatch(/CF_EMAIL_ACCOUNT_ID/);
     },
   );
+
+  describe("the AI parts", () => {
+    const KEY = ["ANTHROPIC", "API", "KEY"].join("_");
+    const base = { NODE_ENV: "production", APP_URL: "https://thewomenscollective.club", ...email, AI_HELPER: "true", [KEY]: "k" };
+    it("refuse a base URL that is not Anthropic's own, so members' words go nowhere else", () => {
+      for (const ANTHROPIC_BASE_URL of ["http://127.0.0.1:4010", "https://proxy.example.com/v1", "http://api.anthropic.com"]) {
+        expect(() => checkProductionEnv({ ...base, ANTHROPIC_BASE_URL }, vi.fn())).toThrow(/ANTHROPIC_BASE_URL/);
+      }
+      for (const ANTHROPIC_BASE_URL of [undefined, "", "https://api.anthropic.com/v1"]) expect(() => checkProductionEnv({ ...base, ANTHROPIC_BASE_URL }, vi.fn())).not.toThrow();
+      expect(() => checkProductionEnv({ ...base, AI_HELPER: undefined, ANTHROPIC_BASE_URL: "http://127.0.0.1:4010" }, vi.fn())).not.toThrow();
+      expect(() => checkProductionEnv({ NODE_ENV: "development", AI_HELPER: "true", ANTHROPIC_BASE_URL: "http://127.0.0.1:4010" }, vi.fn())).not.toThrow();
+    });
+    it("refuse the local stand-in", () => {
+      expect(() => checkProductionEnv({ ...base, AI_HELPER_MODEL: "fake" }, vi.fn())).toThrow(/AI_HELPER_MODEL/);
+    });
+  });
 });

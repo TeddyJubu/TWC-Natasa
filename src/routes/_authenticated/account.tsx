@@ -191,7 +191,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <VisibilityCard editor={editor} profile={profile} />
         <WhereCard editor={editor} userId={userId} hood={profile.neighborhood || null} approved={approved} avatar={avatar} hoodList={hoodList} />
         <DirectoryCard editor={editor} userId={userId} logoPath={profile.business_logo_url} logoUrl={logoUrl} hoodList={hoodList} />
-        <WordsCard editor={editor} />
+        <WordsCard editor={editor} userId={userId} />
         <MembershipCard profile={profile} applied={applied} />
         <LexiconSection userId={userId} profile={profile} avatar={avatar} no={6} />
         <WeeklySection locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />

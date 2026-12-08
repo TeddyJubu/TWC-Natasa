@@ -1,0 +1,24 @@
+// What the club's Stripe account must hold for the code (membership payments, SYE-88): the webhook's events, its path,
+// and the customer portal's return. docs/STRIPE-SETUP.md tells the owner how to set them up, a test keeps that guide
+// equal to this file and to PLANS, and scripts/stripe-contract.ts checks a real account against both. Client-safe.
+
+/** The events whose subscription is synced from Stripe (`sync_subscription`). */
+export const SYNCED_EVENTS = [
+  "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted",
+  "customer.subscription.paused", "customer.subscription.resumed",
+  "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required", "invoice.voided",
+] as const;
+
+/** A card saved on step 5's Checkout (setup mode), recorded from the signed event. */
+export const SETUP_EVENTS = ["setup_intent.succeeded"] as const;
+
+/** A one-off payment's Checkout (a ticket or a headshot), paid or expired, and a refund made in Stripe's dashboard (`isOneOffEvent`). */
+export const ONE_OFF_EVENTS = ["checkout.session.completed", "checkout.session.expired", "charge.refunded"] as const;
+
+/** Every event the webhook endpoint must send: the code acts on each of these, and stores and ignores any other. */
+export const WEBHOOK_EVENTS: readonly string[] = [...SYNCED_EVENTS, ...SETUP_EVENTS, ...ONE_OFF_EVENTS];
+
+/** The webhook's path on the site. */
+export const WEBHOOK_PATH = "/api/stripe/webhook";
+/** Where the customer portal returns her. */
+export const PORTAL_RETURN_PATH = "/account/billing";

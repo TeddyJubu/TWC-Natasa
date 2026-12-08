@@ -8,6 +8,7 @@ import { erasePerson } from "./erase-person";
 import { runOutbox } from "./outbox";
 
 let starMonths = 0;
+let headshots = 0;
 /** Tables erasePerson empties of her: each is seeded with a row of hers below, and none is left after. */
 const ERASED = [
   "user", "account", "session", "verification", "twoFactor", "user_roles", "profiles", "calendar_feeds",
@@ -15,9 +16,9 @@ const ERASED = [
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
-  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "monday_highlights", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off",
+  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off",
   "event_tickets",
-  "guest_invitations", "profile_leads", "profile_stats_daily",
+  "guest_invitations", "profile_leads", "profile_stats_daily", "member_badges",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -29,7 +30,7 @@ const KEPT: Record<string, string> = {
 const NO_PERSON = [
   "catalogue_seq", "custom_form_old_slugs", "custom_forms", "event_settings", "event_spot_alerts", "events",
   "neighborhoods", "schema_migrations", "form_copy", "forms_state", "eve_proposals", "eve_sessions", "eve_usage",
-  "billing_events", "billing_reminders", "weekly_questions", "guest_waiver",
+  "billing_events", "billing_reminders", "weekly_questions", "guest_waiver", "stripe_refunds_seen",
 ];
 
 const ROSA = "00000000-0000-4000-8000-000000000001";
@@ -119,6 +120,8 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, `friend-1-${id}`, id, `friend-2-${id}`);
   run(`insert into coffee_requests (requester_id, member_id) values (?, ?)`, id, `friend-1-${id}`);
   run(`insert into coffee_requests (requester_id, member_id) values (?, ?)`, `friend-2-${id}`, id);
+  run(`insert into you_both_summaries (reader_id, owner_id, facts_hash, summary) values (?, ?, ?, 'You both love tea.')`, id, `friend-1-${id}`, "a".repeat(64));
+  run(`insert into you_both_summaries (reader_id, owner_id, facts_hash, summary) values (?, ?, ?, 'You both love tea.')`, `friend-2-${id}`, id, "b".repeat(64));
   run(`insert into monday_highlights (week, member_id) select printf('2026-12-%02d', count(*) + 1), ? from monday_highlights`, id);
   run(`insert into market_items (user_id, kind, title) values (?, 'give', 'Monstera cutting')`, id);
   // A guest she invited, and the invitation's email to the friend's address, which names her (SYE-70).
@@ -136,11 +139,14 @@ function seed(id: string, email: string, legacy: string): Marks {
   // Tickets (SYE-79): one bought signed in, one bought as a visitor with her address; both stay as amounts, naming no one.
   run(`insert into event_tickets (id, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at) values (?, 'ev', ?, ?, ?, 'member', 3000, 'seated', 0, 0)`, `ticket-a-${id}`, id, email, `Ticket holder ${id}`);
   run(`insert into event_tickets (id, event_uid, email, name, kind, cents, status, created_at, expires_at) values (?, 'ev2', ?, ?, 'guest', 4500, 'seated', 0, 0)`, `ticket-b-${id}`, email, `Ticket holder ${id}`);
+  // A headshot payment (SYE-86): her request's details sit in `context`, here with her address in the notes.
+  run(`insert into event_tickets (id, purpose, subject, context, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at) values (?, 'headshot', ?, json_object('preferred_date', '2026-12-01', 'preferred_time', 'Morning', 'notes', ?), ?, ?, ?, ?, 'member', 2000, 'seated', 0, 0)`, `headshot-payment-${headshots}`, id, `Call ${email}`, `headshot:headshot-payment-${headshots++}`, id, email, `Headshot sitter ${id}`);
   marks.add(`Ticket holder ${id}`);
   const article = mark(one(`insert into articles (id, author_id, slug, title, body) values (?, ?, ?, 'Hers', 'Words') returning id`, `article-${id}`, id, `hers-${id}`));
   run(`insert into feed_posts (id, author_id, kind, body, article_id) values (?, ?, 'update', 'Hers', ?)`, `apost-${id}`, id, article);
   run(`insert into article_lifts (member_id, month) values (?, '2026-12')`, id);
   run(`insert into star_of_the_month (month, user_id) values (?, ?)`, `2026-${String(++starMonths).padStart(2, "0")}`, id);
+  run(`insert into member_badges (user_id, badge) values (?, 'host')`, id);
   return marks;
 }
 
