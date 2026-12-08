@@ -11,7 +11,7 @@ import { PORTAL_CONFIG_VERSION, STRIPE_VERSION } from "@/server/stripe.server";
 import { checkStripeAccount } from "./contract.server";
 import { PLAN_KEYS } from "./plans";
 import { WEBHOOK_EVENTS } from "./stripe-account";
-import { applyStripeSetup, planStripeSetup, type SetupStep } from "./stripe-setup.server";
+import { applyStripeSetup, descriptorProblem, planStripeSetup, type SetupStep } from "./stripe-setup.server";
 
 const SETUP = ["MEMBERSHIP", "STRIPE", "SETUP", "KEY"].join("_");
 const CONTRACT = ["MEMBERSHIP", "STRIPE", "CONTRACT", "KEY"].join("_");
@@ -37,7 +37,7 @@ describe("planStripeSetup and applyStripeSetup", () => {
     expect(summary(steps)).toEqual([
       "create product Member", "create product Business", "create product Nonprofit", "create product Founder Business",
       ...PLAN_KEYS.map((p) => `create price ${p}`),
-      "create coupon first_year_2027", "update customer portal", "create webhook endpoint",
+      "create coupon first_year_2027", "update customer portal", "create webhook endpoint", "ok statement descriptor",
     ]);
     expect(steps.find((s) => s.what === "customer portal")?.detail).toBe(`customer_update off; subscription_cancel off; return URL ${SITE}/account/billing`);
     expect(writes()).toEqual([]);
@@ -121,6 +121,22 @@ describe("planStripeSetup and applyStripeSetup", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("checks the statement descriptor it can't set, without holding the rest up", async () => {
+    fake = await startFakeStripe({ site: SITE });
+    Object.assign(fake.objects.get("acct_club")!, { settings: { payments: { statement_descriptor: "WOMENS COLLECTIVE" } } });
+    expect((await plan()).filter((s) => s.action !== "ok")).toEqual([expect.objectContaining({
+      action: "by hand", what: "statement descriptor", optional: true,
+      detail: 'it is "WOMENS COLLECTIVE": in Settings → Business → Public details: set the statement descriptor to "TWC CLUB"',
+    })]);
+    expect((await planStripeSetup(fake.key, SITE, fake.origin, "WOMENS COL")).find((s) => s.what === "statement descriptor")?.detail).toMatch(/to "WOMENS COL"$/);
+    fake.objects.delete("acct_club");
+    expect((await plan()).find((s) => s.what === "statement descriptor")).toMatchObject({ action: "by hand", optional: true, detail: expect.stringMatching(/^couldn't read the account \(auth\)/) });
+    expect(descriptorProblem("TWC CLUB")).toBeNull();
+    expect(descriptorProblem("WOMENS COLLECTIVE")).toBe("must be 5 to 10 characters");
+    expect(descriptorProblem("12345")).toBe("needs at least one letter");
+    expect(descriptorProblem("TWC*CLUB")).toMatch(/^may hold only/);
+  });
+
   it("stops at the first write Stripe refuses", async () => {
     fake = await startFakeStripe({ site: SITE, account: "blank" });
     const steps = await plan();
@@ -154,20 +170,24 @@ describe("scripts/stripe-setup.ts", () => {
     const file = join(scratch, "keys", "webhook-secret");
     const first = await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--secret-file", file]);
     expect(first.code).toBe(0);
-    expect(first.out).toContain("The account is set up: all 10 checks match the guide.");
+    expect(first.out).toContain("The account is set up: all 11 checks match the guide.");
     expect(first.out).toMatch(/^done {2}webhook endpoint$/m);
     const secret = readFileSync(file, "utf8").trim();
     expect(secret).toMatch(/^whsec_[0-9a-f]{32}$/);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(first.out).not.toContain(secret);
     expect(first.out).not.toContain(fake.key);
-    expect(await contract()).toMatchObject({ code: 0, out: expect.stringContaining("All 11 checks passed.") });
+    expect(await contract()).toMatchObject({ code: 0, out: expect.stringContaining("All 12 checks passed.") });
 
     const sent = writes().length;
     const second = await run({ [SETUP]: fake.key, APP_URL: SITE });
     expect(second.code).toBe(0);
-    expect(second.out).toContain("The account is set up: all 10 checks match the guide.");
+    expect(second.out).toContain("The account is set up: all 11 checks match the guide.");
     expect(writes()).toHaveLength(sent);
+    const other = await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--descriptor", "TWC NYC"]);
+    expect(other.code).toBe(0);
+    expect(other.out).toContain("The account is set up: all 10 checks match the guide.");
+    expect(other.out).toMatch(/Still to do in the Dashboard:\nby hand {3}statement descriptor +it is "TWC CLUB": in Settings → Business → Public details: set the statement descriptor to "TWC NYC"/);
   });
 
   it("refuses a live key without --live, a missing or unsafe secret file, and a bad address, sending nothing", async () => {
@@ -178,6 +198,7 @@ describe("scripts/stripe-setup.ts", () => {
     expect(await run({ [SETUP]: fake.key, APP_URL: "http://club.test" })).toMatchObject({ code: 2 });
     expect(await run({ [SETUP]: fake.key, APP_URL: "https://thewomenscollective.club" })).toMatchObject({ code: 2 });
     expect(await run({ APP_URL: SITE })).toMatchObject({ code: 2 });
+    expect(await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--dry-run", "--descriptor", "WOMENS COLLECTIVE"])).toMatchObject({ code: 2, out: expect.stringContaining("--descriptor must be 5 to 10 characters") });
     expect(fake.requests).toEqual([]);
 
     const noFile = await run({ [SETUP]: fake.key, APP_URL: SITE });

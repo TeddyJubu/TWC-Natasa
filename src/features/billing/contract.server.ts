@@ -4,14 +4,16 @@
 // scripts/stripe-contract.ts prints its rows; docs/STRIPE-SETUP.md is what it checks against.
 import { PORTAL_CONFIG_VERSION, STRIPE_VERSION, stripeRequest, type StripeList } from "@/server/stripe.server";
 import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "./plans";
-import { PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
+import { DESCRIPTOR_MAX, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
 
-export type ContractRow = { check: string; ok: boolean; detail: string };
+/** `remind`: a check the key couldn't make, printed for a person to do and not counted as a failure. */
+export type ContractRow = { check: string; ok: boolean; detail: string; remind?: true };
 
 type Price = { id: string; lookup_key: string | null; active: boolean; unit_amount: number | null; currency: string; metadata?: Record<string, string>; recurring: { interval: string; interval_count?: number; usage_type?: string } | null };
 type Coupon = { id: string; amount_off: number | null; percent_off?: number | null; currency: string | null; duration: string; valid: boolean; max_redemptions?: number | null; redeem_by?: number | null; applies_to?: { products?: string[] } | null };
 type Endpoint = { id: string; url: string; status: string; enabled_events: string[]; api_version: string | null };
 type Feature = { enabled: boolean };
+export type StripeAccount = { settings?: { payments?: { statement_descriptor?: string | null } | null } | null };
 type Portal = { id: string; active: boolean; is_default: boolean; default_return_url: string | null; features: Record<string, Feature | undefined> };
 
 const row = (check: string, problems: string[], good: string): ContractRow => ({ check, ok: !problems.length, detail: problems.length ? problems.join("; ") : good });
@@ -83,5 +85,12 @@ export async function checkStripeAccount(key: string, site: string, api?: string
     ...(on("subscription_pause") ? ["pausing should be off"] : []),
     ...(portal.default_return_url !== `${site.replace(/\/+$/, "")}${PORTAL_RETURN_PATH}` ? [`return URL ${portal.default_return_url ?? "none"}, should be ${site.replace(/\/+$/, "")}${PORTAL_RETURN_PATH}`] : []),
   ], "card and invoices only"));
+
+  const account = await get<StripeAccount>("/v1/account");
+  const descriptor = account.ok ? account.data.settings?.payments?.statement_descriptor?.trim() ?? "" : "";
+  rows.push(!account.ok
+    ? { check: "statement descriptor", ok: true, remind: true, detail: `couldn't read the account (${account.code}): check under Settings → Business → Public details that it is ${DESCRIPTOR_MAX} characters or fewer` }
+    : row("statement descriptor", !descriptor ? ["none set"] : descriptor.length > DESCRIPTOR_MAX
+      ? [`"${descriptor}" is ${descriptor.length} characters: a charge that ends a free trial keeps only ${DESCRIPTOR_MAX}, so use ${DESCRIPTOR_MAX} or fewer`] : [], `"${descriptor}"`));
   return rows;
 }

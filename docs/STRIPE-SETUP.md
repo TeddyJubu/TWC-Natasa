@@ -17,8 +17,8 @@ code needs. If the club's prices change, the code changes first and this page wi
 `scripts/stripe-setup.ts` makes steps 2 to 5 through Stripe's API, exactly as this guide describes them, so they need
 no clicking: the four products and seven prices under their lookup keys, the coupon, the customer portal's settings and
 the webhook endpoint (at the pinned API version, which the Dashboard may not offer). Step 1 and step 6 stay in the
-Dashboard (the API has no way to set them; the script reminds you of step 6 at the end), and so do the keys of steps 7
-and 8. Do this in the sandbox first, then again in live mode:
+Dashboard (the API has no way to set them; the script checks step 1's statement descriptor and reminds you of step 6
+at the end), and so do the keys of steps 7 and 8. Do this in the sandbox first, then again in live mode:
 
 1. Do step 1 below.
 2. Open **Settings → Billing → Customer portal** and click **Save** once, changing nothing. Stripe makes the portal's
@@ -57,8 +57,11 @@ Steps 2 to 5 below are what the script makes, for reading or for doing by hand.
 
 1. Use the club's own Stripe account, in the club's legal name, with the club's bank account for payouts. It is not
    Cal's account: Cal's paid bookings have their own keys and stay separate.
-2. Under **Settings → Business → Public details**, set the statement descriptor (what appears on her bank statement),
-   for example `WOMENS COLLECTIVE`.
+2. Under **Settings → Business → Public details**, set the statement descriptor (what appears on her bank statement)
+   to `TWC CLUB`, or another of **10 characters or fewer**. Every 1 January charge ends a free trial, and on such a
+   charge Stripe keeps only the first 10 characters and adds `* TRIAL OVER`, so a longer one would read
+   `WOMENS COL* TRIAL OVER`. The API can't set it; the setup script and the contract check read it and say if it is
+   different or too long (`--descriptor` tells the script another one you chose).
 3. For the sandbox: open the account switcher (top left) → **Sandboxes** → create one. Do every step below in it, then
    again in live mode.
 
@@ -218,9 +221,11 @@ needed: no Stripe script runs on the site's pages.
 `scripts/stripe-contract.ts` reads the account through the read-only key and prints one PASS or FAIL line for the
 key, each price (amount, currency, interval, flat rather than metered, `plan` metadata, one active price per lookup key),
 the coupon (amount, once, no product, use or date limits), the webhook endpoint (address, status, exactly the events of
-step 5, API version) and the portal (card and invoices on; customer information, cancelling, switching plans and
-pausing off; return page). It prints no key or id, exits 1 when any line fails, and runs on a live key only with
-`--live`:
+step 5, API version, and only one endpoint at that address), the portal (card and invoices on; customer information,
+cancelling, switching plans and pausing off; return page) and the statement descriptor (set, and 10 characters or
+fewer). When the key may not read the account, the descriptor's line says CHECK instead and is yours to look at in
+the Dashboard; it never fails the run. It prints no key or id, exits 1 when any line fails, and runs on a live key
+only with `--live`:
 
 ```sh
 MEMBERSHIP_STRIPE_CONTRACT_KEY=<the sandbox's rk_test_ key> APP_URL=https://<the sandbox run's address> bun run scripts/stripe-contract.ts

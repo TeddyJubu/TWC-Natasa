@@ -9,29 +9,35 @@
  *   MEMBERSHIP_STRIPE_SETUP_KEY=<sandbox key> APP_URL=https://<the sandbox run's address> bun run scripts/stripe-setup.ts --secret-file ~/twc-webhook-secret
  *
  * MEMBERSHIP_STRIPE_SETUP_KEY is a restricted key with Write on Products, Prices, Coupons, Customer portal and Webhook
- * Endpoints (or the account's secret key), used once and then deleted. A live key needs `--live`.
+ * Endpoints (or the account's secret key), used once and then deleted. A live key needs `--live`. The statement
+ * descriptor, which only the Dashboard sets, is checked against `--descriptor` (default TWC CLUB, at most 10 characters).
  */
 import { closeSync, mkdirSync, openSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, relative, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { applyStripeSetup, BY_HAND_NOTES, planStripeSetup, type SetupStep } from "../src/features/billing/stripe-setup.server";
+import { DEFAULT_DESCRIPTOR, DESCRIPTOR_MAX } from "../src/features/billing/stripe-account";
+import { applyStripeSetup, BY_HAND_NOTES, descriptorProblem, planStripeSetup, type SetupStep } from "../src/features/billing/stripe-setup.server";
 
 // The lookups that find nothing (a product or coupon not made yet) would each log a failed request: every outcome is a
 // row below instead.
 console.warn = () => {};
 
 const args = process.argv.slice(2);
-const known = new Set(["--dry-run", "--live", "--secret-file"]);
+const known = new Set(["--dry-run", "--live", "--secret-file", "--descriptor"]);
+const valued = new Set(["--secret-file", "--descriptor"]);
 const fail = (message: string): never => {
   console.error(message);
   process.exit(2);
 };
-for (const [i, arg] of args.entries()) if (!known.has(arg) && args[i - 1] !== "--secret-file") fail(`Unknown argument ${arg}. Use --dry-run, --live and --secret-file <path>.`);
+for (const [i, arg] of args.entries()) if (!known.has(arg) && !valued.has(args[i - 1])) fail(`Unknown argument ${arg}. Use --dry-run, --live, --secret-file <path> and --descriptor <text>.`);
 const dryRun = args.includes("--dry-run");
 const live = args.includes("--live");
 const secretArg = args.includes("--secret-file") ? args[args.indexOf("--secret-file") + 1] : undefined;
 if (args.includes("--secret-file") && !secretArg) fail("--secret-file needs a path.");
+const descriptor = args.includes("--descriptor") ? args[args.indexOf("--descriptor") + 1]?.trim() ?? "" : DEFAULT_DESCRIPTOR;
+const badDescriptor = descriptorProblem(descriptor);
+if (badDescriptor) fail(`--descriptor ${badDescriptor}: a charge that ends a free trial keeps only its first ${DESCRIPTOR_MAX}.`);
 
 const key = process.env.MEMBERSHIP_STRIPE_SETUP_KEY?.trim();
 const site = process.env.APP_URL?.trim();
@@ -52,11 +58,11 @@ const show = (steps: SetupStep[]) => {
 const notes = () => console.log(`\nStill in the Dashboard, which the API can't set:\n${BY_HAND_NOTES.map((n) => `  - ${n}`).join("\n")}`);
 
 console.log(`Stripe setup for ${origin.origin} (${mode === "live" ? "LIVE" : "sandbox"})${dryRun ? ", dry run" : ""}\n`);
-const plan = await planStripeSetup(key!, origin.origin, process.env.MEMBERSHIP_STRIPE_API_URL);
+const plan = await planStripeSetup(key!, origin.origin, process.env.MEMBERSHIP_STRIPE_API_URL, descriptor);
 show(plan);
 const conflicts = plan.filter((s) => s.action === "conflict").length;
 const unread = plan.filter((s) => s.action === "error").length;
-const blocked = plan.some((s) => s.action === "by hand");
+const blocked = plan.some((s) => s.action === "by hand" && !s.optional);
 const writes = plan.filter((s) => s.run);
 
 if (dryRun) {
@@ -102,13 +108,18 @@ if (secretFd !== undefined) {
 for (const o of outcomes) console.log(`${o.ok ? "done" : "FAILED"}  ${o.step.what}${o.ok ? "" : ` (${o.code}): nothing after it was sent; run this again`}`);
 if (wroteSecret) console.log(`\nThe webhook's signing secret is in ${secretPath}: hand it over as step 9 says, then delete the file.`);
 
-const after = await planStripeSetup(key!, origin.origin, process.env.MEMBERSHIP_STRIPE_API_URL);
-const left = after.filter((s) => s.action !== "ok");
+const after = await planStripeSetup(key!, origin.origin, process.env.MEMBERSHIP_STRIPE_API_URL, descriptor);
+const left = after.filter((s) => s.action !== "ok" && !s.optional);
+const reminders = after.filter((s) => s.action !== "ok" && s.optional);
 if (left.length) {
   console.log("\nStill not as the guide says:");
   show(left);
 } else {
-  console.log(`\nThe account is set up: all ${after.length} checks match the guide.`);
+  console.log(`\nThe account is set up: all ${after.length - reminders.length} checks match the guide.`);
+}
+if (reminders.length) {
+  console.log("\nStill to do in the Dashboard:");
+  show(reminders);
 }
 notes();
 process.exit(left.length ? 1 : 0);

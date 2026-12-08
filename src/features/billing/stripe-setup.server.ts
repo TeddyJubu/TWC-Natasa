@@ -8,7 +8,8 @@
 // or its address. What scripts/stripe-contract.ts checks is what this sets up (stripe-setup.test.ts runs both).
 import { PORTAL_CONFIG_VERSION, STRIPE_VERSION, stripeRequest, type Params, type StripeList, type StripeResult } from "@/server/stripe.server";
 import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS, type PlanKey } from "./plans";
-import { PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
+import { DEFAULT_DESCRIPTOR, DESCRIPTOR_MAX, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
+import type { StripeAccount } from "./contract.server";
 
 export type SetupAction = "ok" | "create" | "update" | "conflict" | "by hand" | "error";
 export type SetupStep = {
@@ -19,6 +20,8 @@ export type SetupStep = {
   run?: (idempotencyKey: string) => Promise<StripeResult<{ secret?: string }>>;
   /** The webhook endpoint's creation, whose answer carries the signing secret (shown by Stripe only then). */
   makesSecret?: true;
+  /** A `by hand` step the rest doesn't wait on (the statement descriptor). */
+  optional?: true;
 };
 
 type Price = { id: string; lookup_key: string | null; active: boolean; unit_amount: number | null; currency: string; metadata?: Record<string, string>; billing_scheme?: string; recurring: { interval: string; interval_count?: number; usage_type?: string } | null };
@@ -47,18 +50,27 @@ export const BY_HAND_NOTES = [
   "Step 6, Billing → Revenue recovery → Emails: failed card payment emails off, 3-D Secure reminders off.",
   "Step 6, Settings → Billing → Email notifications: upcoming renewal emails off, the email before a free trial ends on.",
   "Step 6, Settings → Business → Customer emails: successful payments on and refunds on (the receipts).",
-  "Steps 1, 7 and 8 stay in the Dashboard too: the statement descriptor, the site's restricted key and the read-only key.",
+  "Steps 7 and 8 stay in the Dashboard too: the site's restricted key and the read-only key.",
 ];
 
 const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 const notFound = (r: StripeResult<unknown>) => !r.ok && r.status === 404;
 const step = (action: SetupAction, what: string, detail: string, run?: SetupStep["run"]): SetupStep => ({ action, what, detail, ...(run ? { run } : {}) });
 
+/** Why a statement descriptor can't be used, or null: Stripe's rules for one, and at most DESCRIPTOR_MAX characters. */
+export function descriptorProblem(text: string): string | null {
+  if (text.length < 5 || text.length > DESCRIPTOR_MAX) return `must be 5 to ${DESCRIPTOR_MAX} characters`;
+  if (!/[A-Za-z]/.test(text)) return "needs at least one letter";
+  if (!/^[A-Za-z0-9 .,&+-]+$/.test(text)) return "may hold only letters, digits, spaces and . , & + -";
+  return null;
+}
+
 /**
  * Reads the account `key` reaches and plans its setup for `site` (the server's APP_URL; `api` replaces Stripe's
  * address, for the stand-in). Only reads: the writes are each step's `run`, which `applyStripeSetup` calls.
+ * `descriptor` is the statement descriptor the account should show, which only the Dashboard sets (step 1).
  */
-export async function planStripeSetup(key: string, site: string, api?: string): Promise<SetupStep[]> {
+export async function planStripeSetup(key: string, site: string, api?: string, descriptor = DEFAULT_DESCRIPTOR): Promise<SetupStep[]> {
   const env = Object.fromEntries([["MEMBERSHIP_STRIPE_SECRET_KEY", key], ["MEMBERSHIP_STRIPE_API_URL", api], ["PAYMENTS_ENABLED", "true"]]);
   const get = <T,>(path: string, params: Params = {}, version?: string) => stripeRequest<T>("GET", path, params, undefined, { env, version });
   const post = <T,>(path: string, params: Params, version?: string) => (idempotencyKey: string) => stripeRequest<T>("POST", path, params, idempotencyKey, { env, version });
@@ -191,7 +203,13 @@ export async function planStripeSetup(key: string, site: string, api?: string): 
       hookStep = step("ok", "webhook endpoint", hookGood);
     }
   }
-  return [...products, ...prices, couponStep, portalStep, hookStep];
+  // Step 1's statement descriptor: read when the key may, never written (the API can't change the account's own).
+  const account = await get<StripeAccount>("/v1/account");
+  const shown = account.ok ? account.data.settings?.payments?.statement_descriptor?.trim() ?? "" : null;
+  const where = `Settings → Business → Public details: set the statement descriptor to "${descriptor}"`;
+  const descriptorStep: SetupStep = shown === descriptor ? step("ok", "statement descriptor", `"${descriptor}"`)
+    : { ...step("by hand", "statement descriptor", shown === null ? `couldn't read the account (${account.ok ? "" : account.code}): check under ${where}` : `it is "${shown}": in ${where}`), optional: true };
+  return [...products, ...prices, couponStep, portalStep, hookStep, descriptorStep];
 }
 
 export type ApplyOutcome = { step: SetupStep; ok: boolean; code?: string };

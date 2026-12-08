@@ -111,6 +111,8 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
   let origin = "";
 
   const site = options.site ?? "https://club.test";
+  // The account itself: its statement descriptor is set in the Dashboard (step 1), never through the API.
+  objects.set("acct_club", { id: "acct_club", object: "account", settings: { payments: { statement_descriptor: "TWC CLUB" } } });
   if (options.account === "blank") {
     objects.set("bpc_club", {
       id: "bpc_club", object: "billing_portal.configuration", active: true, is_default: true, default_return_url: null,
@@ -350,6 +352,10 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       const keys = Array.isArray(p.lookup_keys) ? p.lookup_keys : [];
       const data = [...objects.values()].filter((o) => o.object === "price" && keys.includes(o.lookup_key) && (p.active === undefined || String(o.active) === p.active));
       return { status: 200, body: { object: "list", data, has_more: false } };
+    }
+    if (method === "GET" && path === "/v1/account") {
+      const account = objects.get("acct_club");
+      return account ? { status: 200, body: account } : error(403, "invalid_request_error", "The provided key does not have the required permissions");
     }
     // The account's setup (scripts/stripe-setup.ts): products, prices, the coupon, the portal and the webhook endpoint.
     const flag = (value: unknown) => value === "true";

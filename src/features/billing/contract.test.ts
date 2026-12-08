@@ -18,7 +18,7 @@ afterEach(() => fake.stop());
 describe("checkStripeAccount", () => {
   it("passes an account set up as the guide says, one row per check", async () => {
     const rows = await checkStripeAccount(fake.key, `${SITE}/`, fake.origin);
-    expect(rows.map((r) => r.check)).toEqual(["key", ...PLAN_KEYS.map((p) => `price ${p}`), "coupon first_year_2027", "webhook endpoint", "customer portal"]);
+    expect(rows.map((r) => r.check)).toEqual(["key", ...PLAN_KEYS.map((p) => `price ${p}`), "coupon first_year_2027", "webhook endpoint", "customer portal", "statement descriptor"]);
     expect(rows.filter((r) => !r.ok)).toEqual([]);
     expect(rows.find((r) => r.check === "price member_yearly")?.detail).toBe("$250 a year");
   });
@@ -55,6 +55,15 @@ describe("checkStripeAccount", () => {
     expect(await failed()).toEqual(["customer portal: pausing should be off"]);
   });
 
+  it("fails a statement descriptor a trial's end would cut, and asks for a person to look when the key can't read it", async () => {
+    Object.assign(fake.objects.get("acct_club")!, { settings: { payments: { statement_descriptor: "WOMENS COLLECTIVE" } } });
+    expect(await failed()).toEqual(['statement descriptor: "WOMENS COLLECTIVE" is 17 characters: a charge that ends a free trial keeps only 10, so use 10 or fewer']);
+    fake.objects.delete("acct_club");
+    const rows = await checkStripeAccount(fake.key, SITE, fake.origin);
+    expect(rows.filter((r) => !r.ok)).toEqual([]);
+    expect(rows.at(-1)).toMatchObject({ check: "statement descriptor", remind: true, detail: expect.stringMatching(/^couldn't read the account \(auth\): check under Settings/) });
+  });
+
   it("fails two webhook endpoints sending to the site", async () => {
     fake.objects.set("we_twin", { ...fake.objects.get("we_club")!, id: "we_twin" });
     expect(await failed()).toEqual(["webhook endpoint: 2 endpoints send to it, so each event would arrive more than once"]);
@@ -73,7 +82,8 @@ describe("checkStripeAccount", () => {
     fake.objects.delete("first_year_2027");
     const rows = await checkStripeAccount("sk_test_x", SITE, fake.origin);
     expect(rows[0]).toEqual({ check: "key", ok: false, detail: "not a restricted key (rk_…): use a restricted key, never the secret key" });
-    expect(rows.every((r) => !r.ok)).toBe(true);
+    expect(rows.filter((r) => !r.remind).every((r) => !r.ok)).toBe(true);
+    expect(rows.filter((r) => r.remind).map((r) => r.check)).toEqual(["statement descriptor"]);
     expect(rows.find((r) => r.check === "price member_monthly")?.detail).toBe("couldn't read prices (auth)");
   });
 });
@@ -87,13 +97,13 @@ describe("scripts/stripe-contract.ts", () => {
     const pass = await run({ [CONTRACT]: fake.key, APP_URL: SITE });
     expect(pass.code).toBe(0);
     expect(pass.out).toMatch(/^PASS {2}key {2,}restricted, test$/m);
-    expect(pass.out).toContain("All 11 checks passed.");
+    expect(pass.out).toContain("All 12 checks passed.");
     expect(pass.out).not.toContain(fake.key);
     fake.objects.delete("price_member_yearly");
     const fail = await run({ [CONTRACT]: fake.key, APP_URL: SITE });
     expect(fail.code).toBe(1);
     expect(fail.out).toMatch(/^FAIL {2}price member_yearly +no active price has this lookup key$/m);
-    expect(fail.out).toContain("1 of 11 checks failed.");
+    expect(fail.out).toContain("1 of 12 checks failed.");
   });
 
   it("refuses to run without a key or the site, and a live key without --live, calling nothing", async () => {
