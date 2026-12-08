@@ -1,6 +1,6 @@
 // Server-only: the Captain's re-confirm ruling (SYE-57). A start never charges a price she did not confirm and never
 // grants one she no longer qualifies for: when the plan and offer her card was saved at (step 5's quote, kept on the
-// setup since 0901) differ from what she qualifies for when her start would run, in either direction, nothing is
+// setup since 0065) differ from what she qualifies for when her start would run, in either direction, nothing is
 // charged, her card stays saved, and she is emailed her pay link to confirm on the current terms; saving her card there
 // again records the new terms, and that card's start goes ahead. The admin's application says she is waiting.
 import { logAudit } from "@/server/audit-log";

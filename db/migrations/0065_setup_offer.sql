@@ -1,4 +1,4 @@
--- (Named 0901 until the Captain numbers it.)
+-- (Number 0065 is the Captain's.)
 -- The price step 5 quoted her when she saved this card (the Captain's re-confirm ruling, SYE-57): JSON of the offer
 -- (`Offer` in src/features/billing/price.ts), the text 'null' for the list price. Her start compares it, with the plan,
 -- with what she qualifies for when it runs, and charges nothing she did not confirm. A row from before this migration

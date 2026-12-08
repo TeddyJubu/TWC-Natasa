@@ -96,7 +96,7 @@ export function approvalOffer(db: DB, applicationId: string, now = Date.now()): 
   return offer ? priceWording({ cents: PLANS[plan].cents, currency: "usd", period: PLANS[plan].period }, offer) : null;
 }
 
-/** What `billing_setups.offer` keeps (migration 0901): the offer step 5 quoted, as JSON; "null" for the list price. */
+/** What `billing_setups.offer` keeps (migration 0065): the offer step 5 quoted, as JSON; "null" for the list price. */
 export const offerText = (offer: Offer) => JSON.stringify(offer);
 
 const readOffer = (text: string): Offer => {
@@ -112,7 +112,7 @@ export type ChangedTerms = { plan: PlanKey | null; offer: Offer; from: string; t
 /**
  * The Captain's re-confirm ruling (SYE-57): the plan and offer a saved card was confirmed at (step 5's quote, kept on
  * the setup) against what she qualifies for now, by the quote's own rules (planFor, planOffer) for the account her price
- * follows. Null when they match; a setup from before 0901 is compared by its plan alone.
+ * follows. Null when they match; a setup from before 0065 is compared by its plan alone.
  */
 export function changedTerms(db: DB, userId: string | null, setup: { plan: PlanKey; offer: string | null }, now = Date.now()): ChangedTerms | null {
   const standing = standingOf(db, userId);
