@@ -45,7 +45,7 @@ MEMBERSHIP_STRIPE_SETUP_KEY=<sk_test_…> APP_URL=<SANDBOX_URL> bun run scripts/
 The first prints the plan and changes nothing. The second makes the products, prices, coupon, portal and webhook
 endpoint (at `2025-02-24.acacia`), writes the endpoint's signing secret to that file, and lists what is left by hand:
 the portal's **Save** in the Dashboard, the statement descriptor `TWC CLUB` (Settings → Business → Public details) and
-the emails of [step 6](STRIPE-SETUP.md#6-billing-settings). Do those by hand now.
+the emails of [step 6](STRIPE-SETUP.md#6-billing-settings-and-stripes-own-emails). Do those by hand now.
 
 Pass: the run ends with no conflict or error, a second run plans nothing, and the portal accepts the writes made at its
 own version (`PORTAL_CONFIG_VERSION`).
