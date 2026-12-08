@@ -100,6 +100,14 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
   const seen = new Map<string, { fingerprint: string; answer: Answer }>();
   const failures: Answer[] = [];
   let pendingRefunds = false;
+  // The API version the call being answered asked for: the portal's `subscription_pause` exists only from 2026-10-28.
+  let asked = "";
+  const pausing = () => asked >= "2026-10-28";
+  const portalView = (o: Obj): Obj => {
+    if (pausing()) return o;
+    const { subscription_pause: _hidden, ...features } = o.features as Obj;
+    return { ...o, features };
+  };
   let origin = "";
 
   const site = options.site ?? "https://club.test";
@@ -332,7 +340,7 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
       return { status: 200, body: { object: "list", data: [...objects.values()].filter((o) => o.object === "webhook_endpoint"), has_more: false } };
     }
     if (method === "GET" && path === "/v1/billing_portal/configurations") {
-      return { status: 200, body: { object: "list", data: [...objects.values()].filter((o) => o.object === "billing_portal.configuration"), has_more: false } };
+      return { status: 200, body: { object: "list", data: [...objects.values()].filter((o) => o.object === "billing_portal.configuration").map(portalView), has_more: false } };
     }
     if (method === "GET" && path === "/v1/refunds") {
       const data = [...objects.values()].filter((o) => o.object === "refund" && o.payment_intent === p.payment_intent);
@@ -396,13 +404,14 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     if (method === "POST" && (m = path.match(/^\/v1\/billing_portal\/configurations\/(\w+)$/))) {
       const portal = objects.get(m[1]);
       if (portal?.object !== "billing_portal.configuration") return missing("billing portal configuration");
+      if ((p.features as Obj | undefined)?.subscription_pause !== undefined && !pausing()) return error(400, "invalid_request_error", "Received unknown parameter: features[subscription_pause]");
       for (const [name, value] of Object.entries((p.features ?? {}) as Record<string, Obj>)) {
         const features = portal.features as Record<string, Obj>;
         features[name] = { ...features[name], ...(value.enabled === undefined ? {} : { enabled: flag(value.enabled) }) };
       }
       if (p.default_return_url !== undefined) portal.default_return_url = p.default_return_url || null;
       if (p.active !== undefined) portal.active = flag(p.active);
-      return { status: 200, body: portal };
+      return { status: 200, body: portalView(portal) };
     }
     if (method === "POST" && path === "/v1/webhook_endpoints") {
       if (!Array.isArray(p.enabled_events) || typeof p.url !== "string") return error(400, "invalid_request_error", "Missing required param");
@@ -525,7 +534,8 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     const failure = failures.shift();
     if (failure) return send(res, failure);
     const method = req.method ?? "GET";
-    requests.push({ method, path: url.pathname, version: req.headers["stripe-version"] as string | undefined });
+    asked = String(req.headers["stripe-version"] ?? "");
+    requests.push({ method, path: url.pathname, version: asked || undefined });
     const params = method === "GET" ? formDecode(url.searchParams.toString()) : formDecode(body);
     const idem = req.headers["idempotency-key"];
     if (method === "GET" || typeof idem !== "string") return send(res, route(method, url.pathname, params));

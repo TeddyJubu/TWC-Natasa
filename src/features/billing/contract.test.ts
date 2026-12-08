@@ -49,6 +49,17 @@ describe("checkStripeAccount", () => {
       .toBe("none sends to https://elsewhere.test/api/stripe/webhook");
   });
 
+  it("sees pausing turned on in the portal, which only exists at a newer API version than the site's", async () => {
+    const portal = fake.objects.get("bpc_club")!;
+    Object.assign(portal, { features: { ...(portal.features as object), subscription_pause: { enabled: true } } });
+    expect(await failed()).toEqual(["customer portal: pausing should be off"]);
+  });
+
+  it("fails two webhook endpoints sending to the site", async () => {
+    fake.objects.set("we_twin", { ...fake.objects.get("we_club")!, id: "we_twin" });
+    expect(await failed()).toEqual(["webhook endpoint: 2 endpoints send to it, so each event would arrive more than once"]);
+  });
+
   it("fails a webhook sending every event, and a coupon limited to some products, a number of uses or a date", async () => {
     Object.assign(fake.objects.get("we_club")!, { enabled_events: ["*"] });
     Object.assign(fake.objects.get("first_year_2027")!, { applies_to: { products: ["prod_business"] }, max_redemptions: 50, redeem_by: 1_800_000_000 });

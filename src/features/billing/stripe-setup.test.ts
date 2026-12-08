@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startFakeStripe, type FakeStripe } from "../../../e2e/fake-stripe";
-import { STRIPE_VERSION } from "@/server/stripe.server";
+import { PORTAL_CONFIG_VERSION, STRIPE_VERSION } from "@/server/stripe.server";
 import { checkStripeAccount } from "./contract.server";
 import { PLAN_KEYS } from "./plans";
 import { WEBHOOK_EVENTS } from "./stripe-account";
@@ -51,7 +51,8 @@ describe("planStripeSetup and applyStripeSetup", () => {
     expect(await contractFailures()).toEqual([]);
     const hook = [...fake.objects.values()].find((o) => o.object === "webhook_endpoint")!;
     expect(hook).toMatchObject({ url: `${SITE}/api/stripe/webhook`, api_version: STRIPE_VERSION, enabled_events: [...WEBHOOK_EVENTS] });
-    expect(fake.requests.every((r) => r.version === STRIPE_VERSION)).toBe(true);
+    expect(fake.requests.filter((r) => !r.path.startsWith("/v1/billing_portal/")).every((r) => r.version === STRIPE_VERSION)).toBe(true);
+    expect(fake.requests.filter((r) => r.path.startsWith("/v1/billing_portal/")).every((r) => r.version === PORTAL_CONFIG_VERSION)).toBe(true);
     expect(new Set(writes().map((w) => w.path)).size).toBeGreaterThan(1);
 
     const sent = writes().length;

@@ -2,7 +2,7 @@
 // `stripeRequest`: every price in PLANS under its lookup key at its amount and interval with `metadata.plan`, the
 // first-year coupon, the webhook endpoint's address, events and API version, and the customer portal's configuration.
 // scripts/stripe-contract.ts prints its rows; docs/STRIPE-SETUP.md is what it checks against.
-import { STRIPE_VERSION, stripeRequest, type StripeList } from "@/server/stripe.server";
+import { PORTAL_CONFIG_VERSION, STRIPE_VERSION, stripeRequest, type StripeList } from "@/server/stripe.server";
 import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "./plans";
 import { PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
 
@@ -24,7 +24,7 @@ const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}
  */
 export async function checkStripeAccount(key: string, site: string, api?: string): Promise<ContractRow[]> {
   const env = Object.fromEntries([["MEMBERSHIP_STRIPE_SECRET_KEY", key], ["MEMBERSHIP_STRIPE_API_URL", api], ["PAYMENTS_ENABLED", "true"]]);
-  const get = <T,>(path: string, params = {}) => stripeRequest<T>("GET", path, params, undefined, { env });
+  const get = <T,>(path: string, params = {}, version?: string) => stripeRequest<T>("GET", path, params, undefined, { env, version });
   const rows: ContractRow[] = [];
   rows.push(row("key", key.startsWith("rk_") ? [] : ["not a restricted key (rk_…): use a restricted key, never the secret key"], key.startsWith("rk_live_") ? "restricted, live" : "restricted, test"));
 
@@ -58,17 +58,19 @@ export async function checkStripeAccount(key: string, site: string, api?: string
 
   const url = `${site.replace(/\/+$/, "")}${WEBHOOK_PATH}`;
   const endpoints = await get<StripeList<Endpoint>>("/v1/webhook_endpoints", { limit: 100 });
-  const endpoint = endpoints.ok ? endpoints.data.data.find((e) => e.url === url) : undefined;
+  const sending = endpoints.ok ? endpoints.data.data.filter((e) => e.url === url) : [];
+  const endpoint = sending[0];
   const missing = endpoint ? WEBHOOK_EVENTS.filter((e) => !endpoint.enabled_events.includes(e)) : [];
   const extra = endpoint ? endpoint.enabled_events.filter((e) => !WEBHOOK_EVENTS.includes(e)) : [];
   rows.push(row("webhook endpoint", !endpoints.ok ? [`couldn't read webhook endpoints (${endpoints.code})`] : !endpoint ? [`none sends to ${url}`] : [
+    ...(sending.length > 1 ? [`${sending.length} endpoints send to it, so each event would arrive more than once`] : []),
     ...(endpoint.status !== "enabled" ? [`status ${endpoint.status}`] : []),
     ...(missing.length ? [`missing events: ${missing.join(", ")}`] : []),
     ...(extra.length ? [`events not in the guide: ${extra.join(", ")}`] : []),
     ...(endpoint.api_version !== STRIPE_VERSION ? [`API version ${endpoint.api_version ?? "the account's default"}, should be ${STRIPE_VERSION}`] : []),
   ], `${url}, ${WEBHOOK_EVENTS.length} events, ${STRIPE_VERSION}`));
 
-  const portals = await get<StripeList<Portal>>("/v1/billing_portal/configurations", { is_default: true, limit: 10 });
+  const portals = await get<StripeList<Portal>>("/v1/billing_portal/configurations", { is_default: true, limit: 10 }, PORTAL_CONFIG_VERSION);
   const portal = portals.ok ? portals.data.data.find((c) => c.is_default) : undefined;
   const on = (name: string) => portal?.features[name]?.enabled === true;
   rows.push(row("customer portal", !portals.ok ? [`couldn't read the portal configuration (${portals.code})`] : !portal ? ["no default configuration"] : [

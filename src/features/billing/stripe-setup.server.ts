@@ -6,7 +6,7 @@
 // hand), `by hand` (only the Dashboard can do it), or `error` (that part couldn't be read: nothing is written either).
 // Running the plan twice changes nothing the second time: every object is found again by its lookup key, its fixed id
 // or its address. What scripts/stripe-contract.ts checks is what this sets up (stripe-setup.test.ts runs both).
-import { STRIPE_VERSION, stripeRequest, type Params, type StripeList, type StripeResult } from "@/server/stripe.server";
+import { PORTAL_CONFIG_VERSION, STRIPE_VERSION, stripeRequest, type Params, type StripeList, type StripeResult } from "@/server/stripe.server";
 import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS, type PlanKey } from "./plans";
 import { PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
 
@@ -43,8 +43,9 @@ const PORTAL_FEATURES: Record<string, boolean> = {
 
 /** What only the Dashboard can set (step 6): printed after every run, never checked by the API. */
 export const BY_HAND_NOTES = [
-  "Step 6, Settings → Billing → Subscriptions and emails: Smart Retries on (the recommended schedule).",
-  "Step 6, the same page's customer emails: failed payments off, upcoming renewals off, 3-D Secure reminders off.",
+  "Step 6, Billing → Revenue recovery → Retries: Smart Retries on, and if all retries fail, Cancel the subscription.",
+  "Step 6, Billing → Revenue recovery → Emails: failed card payment emails off, 3-D Secure reminders off.",
+  "Step 6, Settings → Billing → Email notifications: upcoming renewal emails off, the email before a free trial ends on.",
   "Step 6, Settings → Business → Customer emails: successful payments on and refunds on (the receipts).",
   "Steps 1, 7 and 8 stay in the Dashboard too: the statement descriptor, the site's restricted key and the read-only key.",
 ];
@@ -59,8 +60,8 @@ const step = (action: SetupAction, what: string, detail: string, run?: SetupStep
  */
 export async function planStripeSetup(key: string, site: string, api?: string): Promise<SetupStep[]> {
   const env = Object.fromEntries([["MEMBERSHIP_STRIPE_SECRET_KEY", key], ["MEMBERSHIP_STRIPE_API_URL", api], ["PAYMENTS_ENABLED", "true"]]);
-  const get = <T,>(path: string, params: Params = {}) => stripeRequest<T>("GET", path, params, undefined, { env });
-  const post = <T,>(path: string, params: Params) => (idempotencyKey: string) => stripeRequest<T>("POST", path, params, idempotencyKey, { env });
+  const get = <T,>(path: string, params: Params = {}, version?: string) => stripeRequest<T>("GET", path, params, undefined, { env, version });
+  const post = <T,>(path: string, params: Params, version?: string) => (idempotencyKey: string) => stripeRequest<T>("POST", path, params, idempotencyKey, { env, version });
   const origin = site.replace(/\/+$/, "");
   const products: SetupStep[] = [];
   const prices: SetupStep[] = [];
@@ -137,8 +138,9 @@ export async function planStripeSetup(key: string, site: string, api?: string): 
       : step("ok", couponLabel, couponGood);
   }
 
-  // Step 4: the portal's default configuration, which only the Dashboard creates.
-  const portals = await get<StripeList<Portal>>("/v1/billing_portal/configurations", { is_default: true, limit: 10 });
+  // Step 4: the portal's default configuration, which only the Dashboard creates, read and written at the version that
+  // has its pausing feature.
+  const portals = await get<StripeList<Portal>>("/v1/billing_portal/configurations", { is_default: true, limit: 10 }, PORTAL_CONFIG_VERSION);
   const portal = portals.ok ? portals.data.data.find((c) => c.is_default) : undefined;
   const returnUrl = `${origin}${PORTAL_RETURN_PATH}`;
   let portalStep: SetupStep;
@@ -160,7 +162,7 @@ export async function planStripeSetup(key: string, site: string, api?: string): 
         features: Object.keys(features).length ? features : undefined,
         default_return_url: portal.default_return_url !== returnUrl ? returnUrl : undefined,
         active: portal.active ? undefined : true,
-      }));
+      }, PORTAL_CONFIG_VERSION));
   }
 
   // Step 5: the webhook endpoint, found by its address. Its API version is fixed when it is made.

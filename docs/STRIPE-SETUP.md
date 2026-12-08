@@ -116,7 +116,9 @@ Customer portal**:
 ## 5. The webhook endpoint
 
 The webhook is how Stripe tells the site that a card was saved, a payment went through or failed, a membership
-changed, or an event ticket was paid for. Under **Developers → Webhooks → Add endpoint** (in Workbench: **Webhooks → Create an event destination**):
+changed, or an event ticket was paid for. Under **Developers → Webhooks → Add endpoint** (in Workbench: **Webhooks → Create an event destination**, with
+**Events from:** your account and **Payload style:** snapshot; a thin payload carries no object and every event would
+be refused). The setup script makes it for you, as a snapshot endpoint:
 
 1. **Endpoint URL:** the site's address (the server's `APP_URL`) followed by `/api/stripe/webhook`, for example
    `https://new.thewomenscollective.club/api/stripe/webhook`. Not the apex `thewomenscollective.club`: it answers that
@@ -150,13 +152,22 @@ doesn't use.
 
 ## 6. Billing settings and Stripe's own emails
 
-The site sends its own emails for a failed payment, a card that needs her to confirm a payment, and the reminder before
-a yearly renewal. Stripe sends the receipts. Under **Settings → Billing**:
+The site sends its own emails for a failed payment, a card that needs her to confirm a payment, the end of the founding
+members' free year and the reminder before a yearly renewal. Stripe sends the receipts. None of this can be set through the API, so
+the setup script only reminds you of it. (Stripe moves these pages now and then: if a name differs, search the
+Dashboard for the setting's own words.)
 
-1. **Subscriptions and emails → Manage failed payments:** turn **Smart Retries** on (the recommended schedule).
-2. Under the same page's customer emails: **Send emails about failed payments** off, **Send emails about upcoming
-   renewals** off, **Send a reminder email when a payment requires 3-D Secure / additional action** off.
-3. **Settings → Business → Customer emails:** **Successful payments** on and **Refunds** on. These are the receipts.
+1. **Billing → Revenue recovery → Retries:** turn **Smart Retries** on (the recommended schedule), and set **If all
+   retries for a payment fail** to **Cancel the subscription**. Any other choice breaks the site's rule: "leave past
+   due" would keep a member who never pays at her tier for good, and "pause" or "mark as unpaid" leaves a subscription
+   behind that blocks or doubles her next one.
+2. **Billing → Revenue recovery → Emails:** **Send emails when card payments fail** off, and the reminder when a payment
+   needs 3-D Secure or another confirmation off.
+3. **Settings → Billing → Email notifications and customer management:** **Send emails about upcoming renewals** off.
+   Leave the email **before a free trial ends** on: the site reminds only the founding members before their free 2027
+   ends, and card networks require a reminder before every free trial turns into a charge, which includes everyone
+   whose card is saved before 1 January 2027.
+4. **Settings → Business → Customer emails:** **Successful payments** on and **Refunds** on. These are the receipts.
    (Whether Stripe or the site sends receipts is open decision 7; until you decide, it is Stripe.)
 
 ## 7. The site's restricted key
