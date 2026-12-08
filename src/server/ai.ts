@@ -2,21 +2,46 @@
 // docs/superpowers/specs/2026-12-07-lexicon-ai-design.md). The one module that reads their switch and key and the one that
 // loads the AI SDK, lazily, so no page carries it. Off unless AI_HELPER is "true" and ANTHROPIC_API_KEY is set; off,
 // `aiModel()` is null and nothing calls a model. Every answer goes through `plainText` before anyone sees it.
+// Members' words go to Anthropic's own API and nowhere else: a production start refuses ANTHROPIC_BASE_URL pointing
+// elsewhere (`anthropicOwnUrl`, checkProductionEnv). Outside production AI_HELPER_MODEL=fake selects a stand-in
+// (ai-fake.ts) that needs no key and reaches no network.
 import type { LanguageModel } from "ai";
+import { FAKE_AI_MODEL, fakeModel } from "./ai-fake";
 
 type Env = Record<string, string | undefined>;
 
 /** The model when AI_HELPER_MODEL names none: Anthropic's small, cheap one. */
 export const DEFAULT_AI_MODEL = "claude-haiku-5-5";
 
-/** Whether the AI parts are on: the switch and a key, both from the server's environment. */
-export const aiHelperOn = (env: Env = process.env): boolean => env.AI_HELPER === "true" && !!env.ANTHROPIC_API_KEY?.trim();
+/** Anthropic's own API, the only address the AI parts call in production. */
+export const ANTHROPIC_API = "https://api.anthropic.com/v1";
+
+/** Whether AI_HELPER_MODEL selects the stand-in: never in production. */
+export const fakeAiOn = (env: Env = process.env): boolean => env.NODE_ENV !== "production" && env.AI_HELPER_MODEL?.trim() === FAKE_AI_MODEL;
+
+/** Whether the AI parts are on: the switch and a key (or, outside production, the stand-in), from the server's environment. */
+export const aiHelperOn = (env: Env = process.env): boolean => env.AI_HELPER === "true" && (!!env.ANTHROPIC_API_KEY?.trim() || fakeAiOn(env));
+
+/**
+ * Whether ANTHROPIC_BASE_URL, which the provider reads on its own, leaves calls on Anthropic's API: unset, or
+ * `https://api.anthropic.com` (with or without `/v1`) and nothing else.
+ */
+export function anthropicOwnUrl(value: string | undefined): boolean {
+  const raw = value?.trim();
+  if (!raw) return true;
+  let url: URL;
+  try { url = new URL(raw); } catch { return false; }
+  return url.protocol === "https:" && url.host === "api.anthropic.com" && !url.username && !url.password && /^\/(v1\/?)?$/.test(url.pathname) && !url.search && !url.hash;
+}
 
 /** The model to call, or null while the parts are off. */
 export async function aiModel(env: Env = process.env): Promise<LanguageModel | null> {
   if (!aiHelperOn(env)) return null;
+  if (fakeAiOn(env)) return fakeModel();
   const { createAnthropic } = await import("@ai-sdk/anthropic");
-  return createAnthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim() })(env.AI_HELPER_MODEL?.trim() || DEFAULT_AI_MODEL);
+  // The address passed explicitly, so a blank ANTHROPIC_BASE_URL means Anthropic's own, as at startup, instead of
+  // the provider's own read of the variable refusing it.
+  return createAnthropic({ apiKey: env.ANTHROPIC_API_KEY!.trim(), baseURL: env.ANTHROPIC_BASE_URL?.trim() || ANTHROPIC_API })(env.AI_HELPER_MODEL?.trim() || DEFAULT_AI_MODEL);
 }
 
 export type Ask = { system: string; prompt: string; maxOutputTokens: number; timeoutMs: number };

@@ -8,7 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { cn } from "@/index";
 import { postApi } from "@/app/api";
 import { fieldClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
-import { HELP_FIELDS, NOTES_MAX, type Draft, type HelpPrompt } from "./help";
+import { asSentence, HELP_FIELDS, NOTES_MAX, type Draft, type HelpPrompt } from "./help";
 const leftLine = (left: number | null) => (left === null ? "" : left === 1 ? "1 draft left today." : `${left} drafts left today.`);
 
 export function HelpMeWrite({ prompt, current, left, onUse }: {
@@ -48,7 +48,7 @@ function HelpDialog({ prompt, current, left, onUse, onClose }: {
       <DialogContent className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(560px,calc(100vw-32px))] overflow-y-auto rounded-lg bg-sb-paper p-6 text-left text-sb-ink shadow-xl backdrop:bg-black/50">
         <DialogTitle className="font-serif text-3xl">Help me write it</DialogTitle>
         <DialogDescription className="mt-2 text-[15px]/[1.5] text-app-muted">
-          {HELP_FIELDS[prompt].label} Give us a few rough notes and we’ll suggest a draft. You edit it, and nothing is saved until you save. Only your notes are sent to the writing helper.
+          {asSentence(HELP_FIELDS[prompt].label)} Give us a few rough notes and we’ll suggest a draft. You edit it, and nothing is saved until you save. Only your notes are sent to the writing helper.
         </DialogDescription>
         <form className="mt-4 grid gap-4" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); if (!write.isPending && notes.trim()) write.mutate(); }}>
           <div className="grid gap-1.5">
