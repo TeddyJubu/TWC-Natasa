@@ -424,6 +424,29 @@ describe("events while payments are off (ruling 5, TWCN-18)", () => {
     expect(one("select held_at, applied_at is not null as applied from billing_events")).toEqual({ held_at: null, applied: 1 });
   });
 
+  it("replays a held dispute after the held Checkout it is on, so a guest's ticket is known as the club's", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`, AT, AT);
+    run("insert into user_roles (user_id, role) values ('adm', 'admin')");
+    const ticket = "t".repeat(16);
+    run(`insert into event_tickets (id, event_uid, email, kind, cents, checkout_session_id, status, created_at, expires_at)
+      values (?, 'panel', 'g@x.test', 'guest', 3000, 'cs_g', 'open', ?, ?)`, ticket, clock, clock + DAY);
+    const made = Math.floor(clock / 1000);
+    // Stripe told of the dispute first, while payments were off; the guest's payment it is on came after.
+    const dispute: FakeEvent = { id: "evt_dispute_first", type: "charge.dispute.created", created: made, data: { object: { id: "dp_g", object: "dispute", amount: 3000, currency: "usd", reason: "general", charge: "ch_guest", payment_intent: "pi_guest" } } };
+    const paid: FakeEvent = { id: "evt_paid_later", type: "checkout.session.completed", created: made, data: { object: {
+      id: "cs_g", object: "checkout.session", mode: "payment", payment_status: "paid", payment_intent: "pi_guest", amount_total: 3000, metadata: { twc: "club", ticket },
+    } } };
+    for (const event of [dispute, paid]) {
+      fake.events.push(event);
+      expect((await postOff(event)).status).toBe(200);
+      clock += 1000;
+    }
+    const read = vi.fn((...args: Parameters<typeof retrieveEvent>) => retrieveEvent(...args));
+    expect(await replayHeldEvents(db, { env, now: () => clock, read })).toBe(true);
+    expect(read.mock.calls.map(([id]) => id)).toEqual(["evt_paid_later", "evt_dispute_first"]);
+    expect(db.prepare("select subject from outbox where subject = 'A payment was disputed'").all()).toHaveLength(1);
+  });
+
   it("reads every held event in one pass, past a batch, and applies each as of when Stripe made it", async () => {
     const made = clock;
     for (let i = 0; i < 25; i++) {
