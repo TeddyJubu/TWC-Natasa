@@ -538,8 +538,8 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     req.on("data", (chunk: string) => (body += chunk));
     req.on("end", () => resolve(body));
   });
-  const send = (res: ServerResponse, { status, body }: Answer) => {
-    res.writeHead(status, { "content-type": "application/json" });
+  const send = (res: ServerResponse, { status, body }: Answer, headers: Record<string, string> = {}) => {
+    res.writeHead(status, { "content-type": "application/json", ...headers });
     res.end(JSON.stringify(body));
   };
 
@@ -561,7 +561,8 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     }
     if (req.headers.authorization !== `Bearer ${key}`) return send(res, error(401, "invalid_request_error", "Invalid API Key provided"));
     const failure = failures.shift();
-    if (failure) return send(res, failure);
+    // A failure it makes up ran nothing and is kept under no key, so it says retrying can work, as Stripe does then.
+    if (failure) return send(res, failure, { "stripe-should-retry": "true" });
     const method = req.method ?? "GET";
     asked = String(req.headers["stripe-version"] ?? "");
     requests.push({ method, path: url.pathname, version: asked || undefined });

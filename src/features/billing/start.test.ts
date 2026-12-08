@@ -292,7 +292,7 @@ describe("which card, and when not", () => {
     expect(stripeSubs()).toHaveLength(1);
     expect(one("select plan from subscriptions")).toEqual({ plan: "member_monthly" });
     const used = one<{ id: number; created_at: number }>("select id, created_at from billing_setups where superseded_at is null");
-    expect(JSON.parse(one<{ payload: string }>("select payload from billing_jobs where kind = 'start_subscription'").payload)).toEqual({ setup: used.id, setup_at: used.created_at });
+    expect(JSON.parse(one<{ payload: string }>("select payload from billing_jobs where kind = 'start_subscription'").payload)).toEqual({ setup: used.id, setup_at: used.created_at, key: `start:${one<{ id: number }>("select id from subscriptions").id}:${used.id}` });
   });
 
   it("never starts again from a card that already started a subscription, at sign-in or on approval", async () => {
@@ -343,6 +343,79 @@ describe("failures", () => {
     await settle();
     expect(stripeSubs()).toHaveLength(1);
     expect(one("select count(*) as n from subscriptions")).toEqual({ n: 1 });
+  });
+
+  it("keeps its claim when Stripe's kept 5xx leaves unknown whether it made the subscription, and the retry finds it (HOOK-6)", async () => {
+    await saveCard();
+    approve();
+    const real = globalThis.fetch;
+    let failed = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const answer = await real(input, init);
+      if (failed || init?.method !== "POST" || !String(input).endsWith("/v1/subscriptions")) return answer;
+      failed = true;
+      return new Response(JSON.stringify({ error: { type: "api_error" } }), { status: 500, headers: { "content-type": "application/json" } });
+    });
+    await runBillingJobs(db);
+    expect(failed).toBe(true);
+    expect(one("select status, last_error from billing_jobs")).toEqual({ status: "queued", last_error: "indeterminate" });
+    expect(one("select count(*) as n from subscriptions where status = 'starting'")).toEqual({ n: 1 });
+    expect(stripeSubs()).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 60_000);
+    await settle();
+    expect(stripeSubs()).toHaveLength(1);
+    expect(one("select status from subscriptions")).toEqual({ status: "trialing" });
+    expect(one("select count(*) as n from audit_log where kind = 'billing.start_failed'")).toEqual({ n: 0 });
+  });
+
+  it("asks again under a fresh key when Stripe's kept 5xx made nothing, so the retry isn't answered with it again (HOOK-6)", async () => {
+    await saveCard();
+    approve();
+    const real = globalThis.fetch;
+    const keys: string[] = [];
+    let failed = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (init?.method !== "POST" || !String(input).endsWith("/v1/subscriptions")) return real(input, init);
+      keys.push(String((init.headers as Record<string, string>)["idempotency-key"]));
+      if (failed) return real(input, init);
+      failed = true;
+      return new Response(JSON.stringify({ error: { type: "api_error" } }), { status: 500, headers: { "content-type": "application/json" } });
+    });
+    await runBillingJobs(db);
+    expect(stripeSubs()).toHaveLength(0);
+    vi.setSystemTime(Date.now() + 60_000);
+    await settle();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(stripeSubs()).toHaveLength(1);
+    expect(one("select status from subscriptions")).toEqual({ status: "trialing" });
+  });
+
+  it("sends the fresh key again when its try is rate-limited, never the one Stripe's 5xx is kept under (HOOK-6)", async () => {
+    await saveCard();
+    approve();
+    const real = globalThis.fetch;
+    const keys: string[] = [];
+    const answers = [500, 429];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (init?.method !== "POST" || !String(input).endsWith("/v1/subscriptions")) return real(input, init);
+      keys.push(String((init.headers as Record<string, string>)["idempotency-key"]));
+      const status = answers.shift();
+      if (!status) return real(input, init);
+      return new Response(JSON.stringify({ error: { type: status === 429 ? "rate_limit_error" : "api_error" } }), { status, headers: { "content-type": "application/json" } });
+    });
+    await runBillingJobs(db);
+    expect(one("select last_error from billing_jobs")).toEqual({ last_error: "indeterminate" });
+    vi.setSystemTime(Date.now() + 60_000);
+    await runBillingJobs(db);
+    expect(one("select last_error from billing_jobs")).toEqual({ last_error: "rate-limited" });
+    vi.setSystemTime(Date.now() + 86_400_000);
+    await settle();
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys[2]).toBe(keys[1]);
+    expect(stripeSubs()).toHaveLength(1);
+    expect(one("select status from subscriptions")).toEqual({ status: "trialing" });
   });
 
   it("finds what a start made before its worker stopped, and makes nothing more", async () => {
