@@ -87,6 +87,46 @@ describe("syncGmail", () => {
     expect((await mailOverview({ db, actor: { id: ADMIN, email: "nat@x.test" } }, {})).connected).toBe(false);
   });
 
+  it("applies a label change Gmail reports as a delta only, keeping the message's other flags", async () => {
+    gmail.add(msg("a", "info@thewomenscollective.club", ["INBOX", "UNREAD"]));
+    await syncGmail(db);
+    gmail.history = [
+      { labelsRemoved: [{ message: { id: "a" }, labelIds: ["INBOX"] }] },
+      { labelsAdded: [{ message: { id: "a" }, labelIds: ["STARRED", "TRASH"] }] },
+    ];
+    await syncGmail(db);
+    expect(db.prepare("select unread, inbox, trash from gmail_messages where id = 'a'").get()).toEqual({ unread: 1, inbox: 0, trash: 1 });
+  });
+
+  it("tries once more with a fresh token when Gmail refuses the one in memory, and marks it disconnected when that fails too", async () => {
+    gmail.add(msg("a", "info@thewomenscollective.club"));
+    await syncGmail(db);
+    const tokens = () => gmail.calls.filter((c) => c.url.hostname === "oauth2.googleapis.com").length;
+    const before = tokens();
+    let refused = 1;
+    gmail.fail = (c) => (c.url.pathname.endsWith("/history") && refused-- > 0 ? new Response("{}", { status: 401 }) : null);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await syncGmail(db);
+    expect(tokens()).toBe(before + 1);
+    expect(gmailState(db)).toMatchObject({ sync_error: null, alerted: 0 });
+
+    gmail.fail = (c) => (c.url.pathname.endsWith("/history") ? new Response("{}", { status: 401 }) : null);
+    await syncGmail(db);
+    expect(gmailState(db)).toMatchObject({ sync_error: "disconnected", alerted: 1 });
+  });
+
+  it("drops and rebuilds the cache when CLUB_ADDRESSES changes, showing nothing admitted under the old list", async () => {
+    gmail.add(msg("a", "info@thewomenscollective.club"), msg("h", "hello@thewomenscollective.club"));
+    await syncGmail(db);
+    expect(cachedIds()).toEqual(["a", "h"]);
+    vi.stubEnv("CLUB_ADDRESSES", "info@thewomenscollective.club");
+    const me = { db, actor: { id: ADMIN, email: "nat@x.test" } };
+    expect((await mailOverview(me, {})).messages).toEqual([]);
+    await syncGmail(db);
+    expect(cachedIds()).toEqual(["a"]);
+    expect((await mailOverview(me, {})).messages.map((m) => m.id)).toEqual(["a"]);
+  });
+
   it("does nothing while not connected", async () => {
     db.prepare("delete from gmail_state").run();
     await syncGmail(db);
@@ -101,6 +141,14 @@ describe("startGmailSync", () => {
     startGmailSync(db);
     expect(gmailState(db)).toBeUndefined();
     expect(cachedIds()).toEqual([]);
+    expect(gmail.calls).toEqual([]);
+  });
+
+  it("drops the same when only CLUB_ADDRESSES is left", () => {
+    vi.unstubAllEnvs();
+    vi.stubEnv("CLUB_ADDRESSES", "info@thewomenscollective.club");
+    startGmailSync(db);
+    expect(gmailState(db)).toBeUndefined();
     expect(gmail.calls).toEqual([]);
   });
 

@@ -14,7 +14,10 @@ create table gmail_state (
   history_id text check (history_id is null or history_id glob '[0-9]*'),
   synced_at text,
   sync_error text check (sync_error is null or sync_error in ('unavailable', 'refused', 'disconnected')),
-  alerted integer not null default 0 check (alerted in (0, 1))
+  alerted integer not null default 0 check (alerted in (0, 1)),
+  -- The club addresses the cached headers were admitted under (CLUB_ADDRESSES, sorted, comma-joined): when the setting
+  -- changes, the cache is dropped and built again, so mail admitted only under a removed address is gone.
+  club text check (club is null or length(club) between 3 and 4000)
 );
 
 -- A Connect in flight: a one-time state bound to the admin who started it, its PKCE verifier, ten minutes.

@@ -4,10 +4,21 @@
 /** The headers the rule reads, lower case. */
 export const CLUB_HEADERS = ["from", "to", "cc", "delivered-to", "x-forwarded-to", "x-original-to"] as const;
 
-const ADDRESS = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/g;
+const LOCAL = "[a-z0-9.!#$%&'*+/=?^_`{|}~-]+";
+const DOMAIN = "[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,}";
+const ADDRESS = new RegExp(`^${LOCAL}@${DOMAIN}$`);
+/** In order: a quoted display name (skipped), an address in angle brackets, or a bare address. */
+const TOKEN = new RegExp(`"(?:[^"\\\\]|\\\\.)*"|<([^<>]*)>|(${LOCAL}@${DOMAIN})`, "g");
 
-/** Every address in a header line (`Maya <maya@x.test>, rosa@y.test`), lower case. */
-export const addressesIn = (line: string): string[] => line.toLowerCase().match(ADDRESS) ?? [];
+/** Every address in a header line (`"O'Brien, Maya" <maya@x.test>, o'brien@y.test`), lower case, in order. */
+export function addressesIn(line: string): string[] {
+  const found: string[] = [];
+  for (const [, angled, bare] of line.toLowerCase().matchAll(TOKEN)) {
+    const address = (angled ?? bare ?? "").trim();
+    if (ADDRESS.test(address)) found.push(address);
+  }
+  return found;
+}
 
 /** The first address in a line, lower case, or "". */
 export const firstAddress = (line: string): string => addressesIn(line)[0] ?? "";

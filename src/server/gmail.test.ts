@@ -15,6 +15,7 @@ describe("gmailConfig", () => {
     expect(gmailConfig(GMAIL_ENV)).toMatchObject({ account: "club.owner@gmail.test", club: ["info@thewomenscollective.club", "support@thewomenscollective.club", "hello@thewomenscollective.club"] });
     expect(gmailConfig({ ...GMAIL_ENV, GMAIL_ACCOUNT: " Club.Owner@Gmail.test ", CLUB_ADDRESSES: "Info@club.test, info@club.test" })).toMatchObject({ account: "club.owner@gmail.test", club: ["info@club.test"] });
     expect(gmailUnset({})).toBe(true);
+    expect(gmailUnset({ CLUB_ADDRESSES: "info@club.test" })).toBe(true);
     expect(gmailPartial({})).toBe(false);
   });
 

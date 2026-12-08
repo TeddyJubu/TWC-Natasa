@@ -14,8 +14,14 @@ import { clubQuery, headerMap, isClubMail } from "./club";
 
 export type GmailStateRow = {
   account: string; token: string; connected_by: string | null; connected_at: string; history_id: string | null;
-  synced_at: string | null; sync_error: "unavailable" | "refused" | "disconnected" | null; alerted: number;
+  synced_at: string | null; sync_error: "unavailable" | "refused" | "disconnected" | null; alerted: number; club: string | null;
 };
+
+/** The club list as the cache records it. */
+export const clubKey = (club: readonly string[]) => [...club].sort().join(",");
+
+/** The cache was built under another club list (CLUB_ADDRESSES changed): nothing in it may be shown until it is rebuilt. */
+export const staleClub = (state: GmailStateRow, club: readonly string[]) => state.club !== null && state.club !== clubKey(club);
 
 export type CachedMessage = {
   id: string; thread_id: string; internal_date: number; from_addr: string; to_addr: string; cc_addr: string; reply_to: string;
@@ -148,11 +154,20 @@ async function backfill(db: DB, config: GmailConfig, access: string): Promise<vo
     if (!gmailState(db)) return;
     db.prepare("delete from gmail_messages").run();
     for (const row of rows) store(db, row);
-    db.prepare("update gmail_state set history_id = ? where id = 1").run(historyId);
+    db.prepare("update gmail_state set history_id = ?, club = ? where id = 1").run(historyId, clubKey(config.club));
   });
 }
 
-const Labelled = z.object({ message: z.object({ id: z.string(), labelIds: z.array(z.string()).optional() }) });
+const Labelled = z.object({ message: z.object({ id: z.string(), labelIds: z.array(z.string()).optional() }), labelIds: z.array(z.string()).optional() });
+const FLAGS: Record<string, string> = { UNREAD: "unread", INBOX: "inbox", SENT: "sent", SPAM: "spam", TRASH: "trash" };
+
+/** A label change as Gmail's event gives it: the labels added or removed, the cached message's other flags kept. */
+function applyDelta(db: DB, id: string, labels: readonly string[], on: boolean): void {
+  for (const label of labels) {
+    const column = FLAGS[label];
+    if (column) db.prepare(`update gmail_messages set ${column} = ? where id = ?`).run(on ? 1 : 0, id);
+  }
+}
 const HistoryAnswer = z.object({
   history: z.array(z.object({
     messagesAdded: z.array(Labelled).optional(), messagesDeleted: z.array(Labelled).optional(),
@@ -177,8 +192,11 @@ async function applyHistory(db: DB, config: GmailConfig, access: string, start: 
         added.delete(message.id);
         db.prepare("delete from gmail_messages where id = ?").run(message.id);
       }
-      for (const { message } of [...(record.labelsAdded ?? []), ...(record.labelsRemoved ?? [])]) {
-        if (message.labelIds) setLabels(db, message.id, message.labelIds);
+      for (const [events, on] of [[record.labelsAdded, true], [record.labelsRemoved, false]] as const) {
+        for (const { message, labelIds } of events ?? []) {
+          if (message.labelIds) setLabels(db, message.id, message.labelIds);
+          else applyDelta(db, message.id, labelIds ?? [], on);
+        }
       }
     }
     if (answer.historyId) latest = answer.historyId;
@@ -188,7 +206,7 @@ async function applyHistory(db: DB, config: GmailConfig, access: string, start: 
   tx(db, () => {
     if (!gmailState(db)) return;
     for (const row of rows) store(db, row);
-    db.prepare("update gmail_state set history_id = ? where id = 1").run(latest);
+    db.prepare("update gmail_state set history_id = ?, club = ? where id = 1").run(latest, clubKey(config.club));
   });
   return true;
 }
@@ -198,13 +216,31 @@ export async function syncGmail(db: DB, now = Date.now()): Promise<void> {
   const config = gmailConfig();
   const state = gmailState(db);
   if (!config || !state || state.sync_error === "disconnected") return;
-  try {
+  if (staleClub(state, config.club)) {
+    tx(db, () => {
+      db.prepare("delete from gmail_messages").run();
+      db.prepare("update gmail_state set history_id = null, club = null where id = 1").run();
+    });
+  }
+  const run = async () => {
     const access = await accessFor(db, config);
-    if (!state.history_id || !(await applyHistory(db, config, access, state.history_id))) await backfill(db, config, access);
+    const history = gmailState(db)?.history_id;
+    if (!history || !(await applyHistory(db, config, access, history))) await backfill(db, config, access);
+  };
+  try {
+    try {
+      await run();
+    } catch (error) {
+      // Gmail refused the access token in memory (revoked since it was issued): once more with a fresh one, whose
+      // refusal marks the connection disconnected (accessFor).
+      if ((error as { code?: string }).code !== "GMAIL_DISCONNECTED" || gmailState(db)?.sync_error === "disconnected") throw error;
+      await run();
+    }
     db.prepare("update gmail_state set synced_at = ?, sync_error = null where id = 1").run(new Date(now).toISOString());
   } catch (error) {
     const code = (error as { code?: string }).code;
-    if (code !== "GMAIL_DISCONNECTED") markError(db, code === "GMAIL_REFUSED" ? "refused" : "unavailable");
+    if (code === "GMAIL_DISCONNECTED") markError(db, "disconnected");
+    else markError(db, code === "GMAIL_REFUSED" ? "refused" : "unavailable");
   }
 }
 

@@ -21,7 +21,7 @@ import { z } from "zod";
 import { addressesIn, clubQuery, firstAddress, headerMap, isClubMail, searchWords } from "./club";
 import { attachmentsOf, rawCopy, textOf, type Attachment } from "./mime";
 import { CONNECT_MS } from "./routes.server";
-import { accessFor, dropGmail, gmailState, listIds, setLabels, type CachedMessage } from "./sync.server";
+import { accessFor, dropGmail, staleClub, gmailState, listIds, setLabels, type CachedMessage } from "./sync.server";
 
 export type MailView = "inbox" | "archived" | "all";
 export type MailFilter = { view?: MailView; q?: string };
@@ -41,6 +41,8 @@ export const LIST_SIZE = 50;
 export const REPLY_MAX = 10_000;
 const TEXT_MAX = 100_000;
 const QUERY_MAX = 200;
+/** The view in Gmail's own words, so a search's hundred hits are all in the view asked for. */
+const SEARCH_IN: Record<MailView, string> = { inbox: "in:inbox ", archived: "-in:inbox ", all: "" };
 const VIEWS: Record<MailView, string> = {
   inbox: "inbox = 1 and spam = 0 and trash = 0",
   archived: "inbox = 0 and spam = 0 and trash = 0",
@@ -91,11 +93,11 @@ export async function mailOverview({ db, actor }: Ctx, input: unknown): Promise<
   const state = gmailState(db);
   const connected = !!state && state.sync_error !== "disconnected" && state.account === c.account;
   const head = { account: c.account, connected, syncedAt: state?.synced_at ?? null, error: state?.sync_error ?? null };
-  if (!connected) return { ...head, messages: [], more: false };
+  if (!connected || staleClub(state, c.club)) return { ...head, messages: [], more: false };
   let rows: CachedMessage[];
   if (q) {
     const words = searchWords(q);
-    const ids = words ? await listIds(await accessFor(db, c), `${clubQuery(c.club)} ${words}`, 100) : [];
+    const ids = words ? await listIds(await accessFor(db, c), `${clubQuery(c.club)} ${SEARCH_IN[view]}${words}`, 100) : [];
     rows = ids.length
       ? db.prepare(`select * from gmail_messages where ${VIEWS[view]} and id in (select value from json_each(?)) order by internal_date desc, id desc limit ?`)
         .all(JSON.stringify(ids), LIST_SIZE + 1) as CachedMessage[]

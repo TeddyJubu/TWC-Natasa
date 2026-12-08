@@ -43,8 +43,9 @@ export function gmailConfig(env: Env = process.env): GmailConfig | null {
 
 export const gmailOn = (env: Env = process.env) => gmailConfig(env) !== null;
 
-const NAMES = ["GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_ACCOUNT", "GMAIL_TOKEN_KEY", "CLUB_ADDRESSES"];
-/** Nothing set at all: the site is as before, and whatever a past connection kept is dropped at start. */
+const NAMES = ["GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_ACCOUNT", "GMAIL_TOKEN_KEY"];
+/** None of the four connection settings (CLUB_ADDRESSES alone doesn't count): the site is as before, and whatever a
+ *  past connection kept is dropped at start. */
 export const gmailUnset = (env: Env = process.env) => !NAMES.some((name) => env[name]?.trim());
 /** Some set but not a whole: the start-up log says so (names only), and Mail stays off. */
 export const gmailPartial = (env: Env = process.env) => !gmailUnset(env) && !gmailOn(env);
@@ -193,7 +194,10 @@ export async function gmailApi(access: string, path: string, { method = "GET", q
   if (response.status === 404) return null;
   if (!response.ok) {
     gmailFailed(response.status, "status");
-    if (response.status === 401) throw gmailDisconnected();
+    if (response.status === 401) {
+      forgetAccess();
+      throw gmailDisconnected();
+    }
     throw response.status >= 500 || response.status === 429 ? gmailUnavailable() : gmailRefused();
   }
   return json(response);

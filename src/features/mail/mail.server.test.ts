@@ -114,6 +114,16 @@ describe("only club mail", () => {
     expect(q.endsWith(` "maya" "OR" "in:anywhere" "x"`)).toBe(true);
     expect(q.startsWith("{to:info@thewomenscollective.club")).toBe(true);
   });
+
+  it("asks Gmail within the view, so the hundred hits are the view's", async () => {
+    const asked = async (view: string) => {
+      await mailOverview(as(ADMIN), { view, q: "membership" });
+      return gmail.calls.at(-1)!.url.searchParams.get("q")!.split("} ")[1];
+    };
+    expect(await asked("inbox")).toBe(`in:inbox "membership"`);
+    expect(await asked("archived")).toBe(`-in:inbox "membership"`);
+    expect(await asked("all")).toBe(`"membership"`);
+  });
 });
 
 describe("lists from the cache", () => {

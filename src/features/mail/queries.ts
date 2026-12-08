@@ -9,6 +9,9 @@ export const mailOverviewQuery = (filter: MailFilter) => queryOptions({
   queryKey: ["admin", "mail", filter],
   queryFn: () => mailOverviewFn({ data: filter }),
   placeholderData: keepPreviousData,
+  // Gmail changes on its own: asked again every minute (the sync's pace) while the page is shown, every five seconds
+  // until the first sync after Connect has landed.
+  refetchInterval: (query) => (query.state.data?.connected && !query.state.data.syncedAt ? 5_000 : 60_000),
 });
 
 /** Opening marks it read in Gmail, so an open is asked once per showing and never kept. */
