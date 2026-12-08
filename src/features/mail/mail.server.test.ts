@@ -91,6 +91,14 @@ describe("mailOverview", () => {
     expect((await mailOverview(as(ADMIN), {})).messages).toHaveLength(LIST_SIZE);
   });
 
+  it("says there is more in Mailflare when what it hides filled the hundred it looked at", async () => {
+    vi.stubEnv("EMAIL_FROM", "site@x.test");
+    mailflare([...Array.from({ length: 99 }, (_, i) => row(`alert${i}`, { fromAddr: "site@x.test" })), row("a")]);
+    expect(await mailOverview(as(ADMIN), {})).toMatchObject({ messages: [{ id: "a" }], more: true });
+    mailflare([row("a")]);
+    expect((await mailOverview(as(ADMIN), {})).more).toBe(false);
+  });
+
   it("passes Mailflare's outage on as its fixed refusal", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     fetchMock.mockRejectedValue(new TypeError("fetch failed"));

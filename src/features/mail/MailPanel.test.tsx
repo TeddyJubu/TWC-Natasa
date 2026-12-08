@@ -21,7 +21,7 @@ const summary = (id: string, over: Record<string, unknown> = {}) => ({
   at: "2026-12-08T10:00:00.000Z", read: false, spam: false, failed: false, ...over,
 });
 const overview = (messages = [summary("a"), summary("b", { read: true, direction: "outbound", to: "rosa@x.test" })]) =>
-  ({ mailboxes: ["info@x.test", "support@x.test"], mailbox: "info@x.test", messages });
+  ({ mailboxes: ["info@x.test", "support@x.test"], mailbox: "info@x.test", messages, more: false });
 const counts = (mailboxes: string[]) => ({ inbox: 1, applications: 0, reviews: 0, bookings: 0, mailboxes });
 const inboxMessage = { id: "m1", kind: "contact", name: "Rosa Diaz", email: "rosa@x.test", topic: "Press", business: null, collaboration_type: null,
   message: "Hello there", status: "new", created_at: "2026-12-01T09:00:00.000Z", replied_at: null, replied_by: null };
@@ -84,6 +84,24 @@ describe("MailPanel", () => {
     fake.results = [detail("a", "Maya Chen <maya@x.test>")];
     fireEvent.click(screen.getByRole("button", { name: /About a/ }));
     expect((await screen.findByLabelText<HTMLTextAreaElement>("Reply to Maya Chen <maya@x.test>")).value).toBe("Half a thought");
+  });
+
+  it("forgets a sent reply even when the list's refresh takes its message away first", async () => {
+    renderWithQueries(<MailPanel />, [[["admin", "mail", {}], overview([summary("a")])]]);
+    const detail = { ...summary("a"), read: true, cc: null, replyTo: "Maya Chen <maya@x.test>", text: "Hi", link: "https://mail.x.test/inbox/a" };
+    fake.results = [detail];
+    fireEvent.click(screen.getByRole("button", { name: /About a/ }));
+    fireEvent.change(await screen.findByLabelText("Reply to Maya Chen <maya@x.test>"), { target: { value: "Welcome!" } });
+    fake.results = [{ sent: true }, overview([])];
+    fireEvent.click(screen.getByRole("button", { name: "Send reply" }));
+    await screen.findByText("No mail here yet.");
+    await waitFor(() => expect(guard).toHaveBeenLastCalledWith(false, "your reply"));
+  });
+
+  it("says older mail is only in Mailflare when the hidden kinds filled the window", async () => {
+    renderWithQueries(<MailPanel />, [[["admin", "mail", {}], { ...overview([]), more: true }]]);
+    expect(screen.getByText(/Older mail is only in Mailflare/)).toBeTruthy();
+    expect(screen.queryByText("No mail here yet.")).toBeNull();
   });
 
   it("says what Mailflare's refusal says, with Try again", async () => {

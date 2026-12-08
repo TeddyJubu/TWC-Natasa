@@ -60,24 +60,30 @@ export function MailPanel() {
           <>
             {overview.isError && <InlineError message={errorMessage(overview.error)} onRetry={() => void overview.refetch()} />}
             {data.messages.length === 0
-              ? <p className={cn(pad, "py-4 text-[15px] text-app-muted")}>{q ? "No messages match." : "No mail here yet."}</p>
+              ? !data.more && <p className={cn(pad, "py-4 text-[15px] text-app-muted")}>{q ? "No messages match." : "No mail here yet."}</p>
               : (
                 <ul className="flex flex-col">
                   {data.messages.map((m) => (
                     <MailRow key={m.id} message={m} open={openId === m.id} filter={{ ...filter, mailbox: data.mailbox }}
                       onToggle={() => setOpenId(openId === m.id ? null : m.id)}
                       draft={drafts[`${data.mailbox} ${m.id}`] ?? ""}
-                      setDraft={(text) => setDrafts((all) => ({ ...all, [`${data.mailbox} ${m.id}`]: text }))} />
+                      setDraft={(text) => setDrafts((all) => ({ ...all, [`${data.mailbox} ${m.id}`]: text }))}
+                      clearDraft={(sent) => setDrafts((all) => {
+                        const key = `${data.mailbox} ${m.id}`;
+                        return all[key] === sent ? { ...all, [key]: "" } : all;
+                      })} />
                   ))}
                 </ul>
               )}
+            {data.more && <p className={cn(pad, "border-t border-app-rule py-4 text-sm text-app-muted")}>Older mail is only in Mailflare from here: search this mailbox to find it.</p>}
           </>
         )}
     </Card>
   );
 }
 
-type Draft = { draft: string; setDraft: (text: string) => void };
+/** A reply's unsent text, kept by the panel; `clearDraft` empties it after a send unless it has changed since. */
+type Draft = { draft: string; setDraft: (text: string) => void; clearDraft: (sent: string) => void };
 
 function MailRow({ message: m, open, filter, onToggle, ...draft }: { message: MailSummary; open: boolean; filter: MailFilter; onToggle: () => void } & Draft) {
   const who = m.direction === "outbound" ? `To ${m.to}` : m.from;
@@ -125,13 +131,15 @@ function MailMessage({ id, filter, ...draft }: { id: string; filter: MailFilter 
   );
 }
 
-function ReplyForm({ id, filter, to, draft: text, setDraft: setText }: { id: string; filter: MailFilter; to: string } & Draft) {
+function ReplyForm({ id, filter, to, draft: text, setDraft: setText, clearDraft }: { id: string; filter: MailFilter; to: string } & Draft) {
   const reply = useReplyMail();
   const fieldId = `mail-reply-${id}`;
   return (
     <form className="flex flex-col gap-2" onSubmit={(e) => {
       e.preventDefault();
-      reply.mutate({ ...filter, id, text }, { onSuccess: () => setText("") });
+      // The send's own promise, not a per-call callback: the list's refresh can take this message away (and this
+      // form with it) before the send settles, and the sent words must not wait there to be sent again.
+      reply.mutateAsync({ ...filter, id, text }).then(() => clearDraft(text), () => undefined);
     }}>
       <label htmlFor={fieldId} className="text-sm font-medium text-ink">Reply to {to}</label>
       <textarea id={fieldId} value={text} rows={6} maxLength={10_000} onChange={(e) => setText(e.currentTarget.value)} className={cn(fieldClass, "min-h-32")} />

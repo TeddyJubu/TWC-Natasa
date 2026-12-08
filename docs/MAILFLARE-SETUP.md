@@ -212,8 +212,9 @@ With the owner's word, on a weekday morning New York time:
 4. Write to `info@` from outside: it arrives in Mailflare and in /admin → Club mail, not in Gmail. Sign up a test
    account on the site: its confirmation arrives (the site's own mail never goes through Mailflare).
    `/status/mail` says `ok`.
-5. If `ADMIN_ALERT_TO` names `info@`, the admins' alerts now land in the info@ mailbox: tell the admins, or point it at
-   their own addresses.
+5. If `ADMIN_ALERT_TO` names `info@` or `support@`, point it at the admins' own addresses before this cutover: Club
+   mail hides the site's own mail, so the alerts would be read nowhere in /admin but the Inbox, and they would crowd the
+   club's own mail out of the hundred messages Club mail looks at.
 
 A copy in Gmail is possible without a licence: the mailbox's routing rules in Mailflare → forward to the Gmail address
 and **keep a copy**. It is the owner's decision 4 (default: no copy).

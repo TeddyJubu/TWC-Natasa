@@ -17,7 +17,9 @@ export type MailSummary = {
   id: string; direction: "inbound" | "outbound"; from: string; to: string; subject: string; snippet: string;
   at: string; read: boolean; spam: boolean; failed: boolean;
 };
-export type MailOverview = { mailboxes: string[]; mailbox: string; messages: MailSummary[] };
+/** `more`: Mailflare's newest 100 held fewer than a list's worth of mail to show (the rest drafts, Trash, spam or the
+ * site's own mail), so older mail is only in Mailflare or a search. */
+export type MailOverview = { mailboxes: string[]; mailbox: string; messages: MailSummary[]; more: boolean };
 /** One message opened: its plain text (null when it has none), where a reply goes, and its address in Mailflare. */
 export type MailDetail = MailSummary & { cc: string | null; replyTo: string; text: string | null; link: string };
 export type MailFilter = { mailbox?: string; q?: string; spam?: boolean };
@@ -71,9 +73,9 @@ function summary(row: MailRow): MailSummary {
   };
 }
 
-async function rows(config: MailflareConfig, mailbox: Mailbox, filter: { q?: string; spam: boolean }): Promise<MailRow[]> {
+async function rows(config: MailflareConfig, mailbox: Mailbox, filter: { q?: string; spam: boolean }): Promise<{ list: MailRow[]; full: boolean }> {
   const all = await listMessages(config, mailbox.id, { q: filter.q, limit: LOOK_AT });
-  return all.filter((row) => shown(row, filter.spam));
+  return { list: all.filter((row) => shown(row, filter.spam)), full: all.length >= LOOK_AT };
 }
 
 /** The chosen mailbox's newest messages, and the club mailboxes to choose from. */
@@ -81,19 +83,22 @@ export async function mailOverview({ db, actor }: Ctx, input: unknown): Promise<
   requireAdmin(db, actor);
   const c = config();
   const mailbox = mailboxOf(c, isObject(input) ? input.mailbox : undefined);
-  const list = await rows(c, mailbox, filterOf(input));
-  return { mailboxes: c.mailboxes.map((m) => m.address), mailbox: mailbox.address, messages: list.slice(0, LIST_SIZE).map(summary) };
+  const { list, full } = await rows(c, mailbox, filterOf(input));
+  return {
+    mailboxes: c.mailboxes.map((m) => m.address), mailbox: mailbox.address, messages: list.slice(0, LIST_SIZE).map(summary),
+    more: full && list.length < LIST_SIZE,
+  };
 }
 
 async function original(c: MailflareConfig, input: Record<string, unknown>): Promise<{ mailbox: Mailbox; row: MailRow }> {
   const mailbox = mailboxOf(c, input.mailbox);
   const id = str(input.id, "message", 200);
   const filter = filterOf({ q: input.q, spam: input.spam });
-  let row = (await rows(c, mailbox, filter)).find((r) => r.id === id);
+  let row = (await rows(c, mailbox, filter)).list.find((r) => r.id === id);
   // Opening a message marks it read, so a search for unread mail no longer finds it: look again without that term.
   const unfiltered = filter.q?.replace(/(^|\s)-?is:(un)?read(?=\s|$)/gi, " ").trim();
   if (!row && unfiltered !== undefined && unfiltered !== filter.q) {
-    row = (await rows(c, mailbox, unfiltered ? { ...filter, q: unfiltered } : { spam: filter.spam })).find((r) => r.id === id);
+    row = (await rows(c, mailbox, unfiltered ? { ...filter, q: unfiltered } : { spam: filter.spam })).list.find((r) => r.id === id);
   }
   if (!row) throw new AccessError("That message isn’t in this list any more. Open the mailbox in Mailflare to find it.", 404);
   return { mailbox, row };
