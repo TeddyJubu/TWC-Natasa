@@ -820,6 +820,33 @@ describe("refunds after the seat (slice T3)", () => {
     expect(tickets()).toHaveLength(1);
   });
 
+  it("refunds only the rest of a cancelled event's ticket when its partial refund was held ahead of its Checkout", async () => {
+    const { ticket } = await buy(rosa);
+    refundEventTickets(db, "panel", null, clock);
+    // Payments off: she pays on the page still open, then an admin returns $10 in Stripe, which Stripe tells first.
+    fake.complete(sessionOf(ticket));
+    const intent = String(fake.objects.get(sessionOf(ticket))!.payment_intent);
+    await dashboardRefund(1000, intent);
+    fake.events.unshift(fake.events.pop()!);
+    const held = [...fake.events];
+    const off = { ...env, PAYMENTS_ENABLED: "" };
+    for (const e of fake.events.splice(0)) {
+      const body = JSON.stringify(e);
+      const res = await stripeWebhook(db, new Request("https://club.test/api/stripe/webhook", {
+        method: "POST", body, headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), "stripe-signature": stripeSignature(fake.webhookSecret, body, Math.floor(clock / 1000)) },
+      }), off, clock);
+      expect(res.status).toBe(200);
+      clock += 1000;
+    }
+    fake.events.push(...held);
+    expect(await replayHeldEvents(db, { env, now: () => clock })).toBe(true);
+    await run();
+    await run();
+    // The worker asked Stripe only for the $20 left: $30 back in all.
+    expect(fake.objects.get(intent)!.amount_refunded).toBe(3000);
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+  });
+
   it("closes a cancelled event's open payment pages at Stripe, and refunds one paid before it closed, telling her", async () => {
     const first = (await buy()).ticket;
     const second = (await buy(rosa)).ticket;

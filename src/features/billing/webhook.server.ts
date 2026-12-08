@@ -204,15 +204,15 @@ export const HELD_BATCH = 20;
  * Stripe may answer next time (a timeout, an outage, a key without Events: Read) stops the pass and leaves the rest held
  * for the next; one Stripe no longer has (404) is dropped with an audit row, and the start's resync (`resyncLive`,
  * jobs.server.ts) covers a subscription's. True once none is held, so the worker starts no subscription before every
- * card saved while payments were off is in (a newer card replayed later would otherwise be passed over). Checkouts come
- * first, since every later event on a one-off payment needs its row's payment recorded, and disputes last (`clubCharge`
- * reads that payment); everything else keeps Stripe's order, so a refund's failure and its replacement stay in theirs.
+ * card saved while payments were off is in (a newer card replayed later would otherwise be passed over). Everything
+ * keeps Stripe's order, which the one-off handling already takes in any order (a refund before its Checkout waits in
+ * `stripe_refunds_seen`), except disputes, which go last: `clubCharge` reads the payment a held Checkout records.
  */
 export async function replayHeldEvents(db: DB, { env = process.env, now = Date.now, read = retrieveEvent }: { env?: Env; now?: () => number; read?: typeof retrieveEvent } = {}): Promise<boolean> {
   if (!paymentsEnabled(env)) return true;
   for (;;) {
     const held = db.prepare(`select stripe_event_id as id, type from billing_events where held_at is not null
-      order by case when type like 'checkout.session.%' then 0 when type = 'charge.dispute.created' then 2 else 1 end, received_at, stripe_event_id limit ?`)
+      order by type = 'charge.dispute.created', received_at, stripe_event_id limit ?`)
       .all(HELD_BATCH) as { id: string; type: string }[];
     if (!held.length) return true;
     for (const { id, type } of held) {
