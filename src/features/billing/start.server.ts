@@ -241,10 +241,14 @@ export async function startSubscription(db: DB, job: Job, now = Date.now()): Pro
   // Stripe's price for the key must be the amount she was quoted (PLANS, which the terms check holds her to): never another.
   if (price.unit_amount !== PLANS[setup.plan].cents) return last("price-mismatch", false);
   const go = tx(db, () => {
-    // Her terms checked again just before Stripe is called (a retry may come after her standing changed): held, the
-    // claim is released, so the card she saves to confirm starts afresh. Her coupon and trial are read here too.
-    if (holdForTerms(db, claimed.userId, setup, Date.now())) {
+    // Her card and terms checked again just before Stripe is called (a retry may come after her standing changed): held,
+    // the claim is released, so the card she saves to confirm starts afresh. Her coupon and trial are read here too.
+    // A card saved while Stripe was asked (one that confirms new terms, say) replaces this one: the claim is released and
+    // her start queued again for the card she has now.
+    const current = approved(db, claimed.userId) ? usableSetup(db, claimed.userId) : undefined;
+    if (!current || current.id !== setup.id || holdForTerms(db, claimed.userId, setup, Date.now())) {
       db.prepare("update subscriptions set status = 'start_failed', claimed_at = null, updated_at = ? where id = ? and status = 'starting' and stripe_subscription_id is null").run(Date.now(), claimed.row);
+      if (current && current.id !== setup.id) startIfOwed(db, claimed.userId, "card-saved", process.env, Date.now());
       return false;
     }
     const { founding_cohort: cohort } = db.prepare("select founding_cohort from profiles where id = ?").get(claimed.userId) as { founding_cohort: Cohort | null };

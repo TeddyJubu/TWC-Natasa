@@ -349,6 +349,28 @@ describe("a start never charges a price she did not confirm (the re-confirm ruli
     expect(view().price).toBe("$250 a year");
   });
 
+  it("a card she saves to confirm while her start is asking Stripe replaces the held one, and its start goes ahead", async () => {
+    cohort("registered_2026");
+    await saveCard("year");
+    approve();
+    const real = globalThis.fetch;
+    let saved = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (!saved && String(input instanceof Request ? input.url : input).includes("/v1/prices")) {
+        saved = true;
+        cohort(null);
+        later();
+        await saveCard("year");
+      }
+      return real(input, init);
+    });
+    await settle();
+    expect(saved).toBe(true);
+    expect(stripeSubs()).toHaveLength(1);
+    expect(view().price).toBe("$250 a year");
+    expect(mails()).toHaveLength(0);
+  });
+
   it("refuses a Stripe price whose amount is not the one she was quoted, and tells the admins", async () => {
     fake.objects.get("price_member_yearly")!.unit_amount = 27500;
     await member("year");
