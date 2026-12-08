@@ -95,12 +95,13 @@ changed, or an event ticket was paid for. Under **Developers → Webhooks → Ad
    - `setup_intent.succeeded`
    - `checkout.session.completed`
    - `checkout.session.expired`
+   - `charge.refunded`
 4. Save, then open the endpoint and **Reveal** its **Signing secret** (it starts with `whsec_`). Hand it over as in
    step 9.
 
-The last two are for event tickets bought online; a saved card for a membership comes from `setup_intent.succeeded`.
-The site stores and ignores any event it doesn't use. When ticket refunds ship, their pull request adds
-`charge.refunded` here and in the code together.
+The last three are for event tickets bought online: a ticket's Checkout paid or expired, and a refund made in Stripe's
+dashboard (in full or in part), which the site applies to the ticket. A saved card for a membership comes from
+`setup_intent.succeeded`. The site stores and ignores any event it doesn't use.
 
 ## 6. Billing settings and Stripe's own emails
 
