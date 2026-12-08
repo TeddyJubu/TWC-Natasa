@@ -115,7 +115,7 @@ function applyEvent(db: DB, event: Event, env: Env, now: number, made = now) {
   }
   // A saved card (step 5): the signed intent names the card and the setup, so it is recorded here, with no call.
   if (event.type === "setup_intent.succeeded") {
-    if (recordSetup(db, event.data.object, typeof event.created === "number" ? Math.min(event.created * 1000, now) : made, now, env)) applied(db, event.id, now);
+    if (recordSetup(db, event.data.object, typeof event.created === "number" ? event.created * 1000 : made, now, env)) applied(db, event.id, now);
     return;
   }
   if (!subscription) return;
