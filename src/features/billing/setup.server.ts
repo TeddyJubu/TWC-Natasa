@@ -11,7 +11,7 @@ import { createCustomer, createSetupCheckout, paymentsEnabled } from "@/server/s
 import { isObject } from "@/server/validate";
 import { planFor, type Cohort, type Period, type PlanKey } from "./plans";
 import { payPath, readPayToken } from "./pay-link.server";
-import { periodOffers } from "./price.server";
+import { accountOf, periodOffers } from "./price.server";
 import { startIfOwed } from "./start.server";
 
 type Env = Record<string, string | undefined>;
@@ -48,8 +48,8 @@ export function payQuote(db: DB, input: unknown, env: Env = process.env, now = D
   if (!paymentsEnabled(env) || !isObject(input)) return none;
   const link = readPayToken(input.t, now);
   if (!link) return none;
-  const app = db.prepare("select user_id from applications where id = ?").get(link.applicationId) as { user_id: string | null } | undefined;
-  return app ? periodOffers(db, app.user_id, link.plan, now) : none;
+  const app = db.prepare("select user_id, email from applications where id = ?").get(link.applicationId) as { user_id: string | null; email: string } | undefined;
+  return app ? periodOffers(db, accountOf(db, app.user_id, app.email), link.plan, now) : none;
 }
 
 /**

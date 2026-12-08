@@ -44,7 +44,7 @@ export function appliedPlan(db: DB, userId: string) {
  * application that held her newest card leaves the card of the one she is approved on.
  */
 type Setup = { id: number; created_at: number; plan: PlanKey; payment_method_id: string; stripe_customer_id: string };
-function usableSetup(db: DB, userId: string): Setup | undefined {
+export function usableSetup(db: DB, userId: string): Setup | undefined {
   const plan = appliedPlan(db, userId);
   if (!plan) return undefined;
   return db.prepare(`select s.id, s.created_at, s.plan, s.payment_method_id, c.stripe_customer_id from billing_setups s

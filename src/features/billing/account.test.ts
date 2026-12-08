@@ -200,6 +200,34 @@ describe("what she will actually pay (SYE-98)", () => {
     expect(view().price).toBe("$250 a year");
   });
 
+  it("no \"then\" once she has cancelled before the charge the offer leads to", async () => {
+    cohort("nb50");
+    await member("year");
+    expect(view().price).toBe("Free until January 1, 2028, then $250 a year");
+    await cancelMembership(as(ROSA), env);
+    await settle();
+    expect(view().endsAt).toBe(FOUNDING_TRIAL_END);
+    expect(view().price).toBe("$250 a year");
+  });
+
+  it("an application sent signed out is quoted for the verified account that owns its address", async () => {
+    cohort("registered_2026");
+    const signedOut = submitApplication(as(null), sampleApplication("Rosa@X.test", { answers: { plan: "member" } }))!.id!;
+    expect(one<{ user_id: string | null }>("select user_id from applications where id = ?", signedOut).user_id).toBeNull();
+    expect(payQuote(db, { t: payToken(signedOut, "member", Date.now()) }, env).year).toBe("$100 for your first year, then $250 a year");
+  });
+
+  it("the welcome quotes the card her start will charge: the newest across her open applications", async () => {
+    cohort("nb50");
+    await saveCard("year");
+    const second = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+    const { url } = await startSetup(db, { t: payToken(second, "member", Date.now()), period: "month" }, env, Date.now() + 1000);
+    fake.complete(url.split("/").pop()!);
+    await deliver();
+    approve();
+    expect(welcome()).toContain("Your membership: Free until January 1, 2028, then $25 a month.");
+  });
+
   it("a coupon used on an earlier subscription is not quoted again", async () => {
     cohort("registered_2026");
     run("update profiles set first_year_used_at = ? where id = ?", "2026-06-01T00:00:00.000Z", ROSA);

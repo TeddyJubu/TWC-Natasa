@@ -12,7 +12,7 @@ import { checkApplication, type ApplicationInput } from "./schema";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { payPath, payToken } from "@/features/billing/pay-link.server";
-import { periodOffers } from "@/features/billing/price.server";
+import { accountOf, periodOffers } from "@/features/billing/price.server";
 import { isAppliedPlan } from "@/features/membership/plans";
 
 export type Applicant = { email: string; fullName: string };
@@ -192,7 +192,8 @@ type Sent = { id: string; answers: string; user_id: string | null; created_at: s
 function payOffers(db: DB, row: Sent): string[] {
   const plan = (JSON.parse(row.answers) as Record<string, unknown>).plan;
   if (!paymentsEnabled() || !isAppliedPlan(plan)) return [];
-  const offers = periodOffers(db, row.user_id, plan);
+  const email = (db.prepare("select email from applications where id = ?").get(row.id) as { email: string }).email;
+  const offers = periodOffers(db, accountOf(db, row.user_id, email), plan);
   return [["Monthly", offers.month], ["Yearly", offers.year]].flatMap(([period, wording]) => (wording ? [`${period}: ${wording}`] : []));
 }
 

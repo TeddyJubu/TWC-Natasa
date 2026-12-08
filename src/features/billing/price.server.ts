@@ -3,6 +3,7 @@ import type { DB } from "@/server/db";
 import type { AppliedPlan } from "@/features/membership/plans";
 import { FIRST_YEAR_COUPON_CENTS, FOUNDING_COHORTS, FOUNDING_TRIAL_END, PLANS, firstYearCoupon, isPlanKey, planFor, type Cohort, type Period, type PlanKey } from "./plans";
 import { priceWording, type Offer, type SubscriptionPrice } from "./price";
+import { usableSetup } from "./start.server";
 import { LIVE } from "./sync.server";
 
 const LIVE_SQL = `(${LIVE.map((s) => `'${s}'`).join(", ")})`;
@@ -19,6 +20,16 @@ export function subscriptionPrice(db: DB, userId: string): SubscriptionPrice | n
 }
 
 type Standing = { founding_cohort: Cohort | null; first_year_used_at: string | null; nonprofit_verified_at: string | null };
+/**
+ * The account an application's price follows: its own, else the verified account that owns its address, which the
+ * approval links it to before her start reads her cohort (claimForAccount).
+ */
+export function accountOf(db: DB, userId: string | null, email: string): string | null {
+  if (userId) return userId;
+  const owner = db.prepare(`select id from "user" where lower(email) = lower(?) and emailVerified = 1`).get(email) as { id: string } | undefined;
+  return owner?.id ?? null;
+}
+
 const standingOf = (db: DB, userId: string | null): Standing | undefined => (userId
   ? db.prepare("select founding_cohort, first_year_used_at, nonprofit_verified_at from profiles where id = ?").get(userId) as Standing | undefined
   : undefined);
@@ -29,10 +40,13 @@ const standingOf = (db: DB, userId: string | null): Standing | undefined => (use
  * yet), or the founding cohorts' free 2027 while that trial runs. Null otherwise, and once the coupon has been charged.
  */
 export function subscriptionOffer(db: DB, userId: string): Offer {
-  const row = db.prepare(`select plan, status, price_cents, trial_end, latest_paid_cents, created_at from subscriptions where user_id = ?
-    order by status in ${LIVE_SQL} desc, id desc limit 1`).get(userId) as
-    { plan: string; status: string; price_cents: number | null; trial_end: number | null; latest_paid_cents: number | null; created_at: number } | undefined;
+  const row = db.prepare(`select plan, status, price_cents, trial_end, current_period_end, cancel_at, latest_paid_cents, created_at from subscriptions
+    where user_id = ? order by status in ${LIVE_SQL} desc, id desc limit 1`).get(userId) as
+    { plan: string; status: string; price_cents: number | null; trial_end: number | null; current_period_end: number | null; cancel_at: number | null; latest_paid_cents: number | null; created_at: number } | undefined;
   if (!row || row.price_cents === null) return null;
+  // Ending before the charge the offer leads to: there is no "then", so the price stands alone.
+  const charge = row.status === "trialing" ? row.trial_end : row.current_period_end;
+  if (row.cancel_at !== null && (charge === null || row.cancel_at <= charge)) return null;
   if (row.status === "trialing" && row.trial_end === FOUNDING_TRIAL_END) return { freeUntil: FOUNDING_TRIAL_END };
   const used = standingOf(db, userId)?.first_year_used_at;
   if (row.plan === "member_yearly" && used && Date.parse(used) >= row.created_at && !(row.latest_paid_cents! > 0)) {
@@ -65,15 +79,19 @@ export function periodOffers(db: DB, userId: string | null, applied: AppliedPlan
 
 /** Her saved card's plan, as her approval's start will charge it, worded when it differs from the list price; else null. */
 export function approvalOffer(db: DB, applicationId: string, now = Date.now()): string | null {
-  const row = db.prepare(`select s.plan, a.user_id from billing_setups s join applications a on a.id = s.application_id
-    where s.application_id = ? and s.saved_at is not null order by s.saved_at desc, s.id desc limit 1`).get(applicationId) as { plan: string; user_id: string | null } | undefined;
-  if (!row || !isPlanKey(row.plan)) return null;
+  const app = db.prepare("select user_id, email from applications where id = ?").get(applicationId) as { user_id: string | null; email: string } | undefined;
+  if (!app) return null;
+  const userId = accountOf(db, app.user_id, app.email);
   // A welcome sent again once her start has run: the subscription it made says it.
-  const made = row.user_id ? subscriptionPrice(db, row.user_id) : null;
-  if (made && row.user_id) {
-    const offer = subscriptionOffer(db, row.user_id);
+  const made = userId ? subscriptionPrice(db, userId) : null;
+  if (made && userId) {
+    const offer = subscriptionOffer(db, userId);
     return offer ? priceWording(made, offer) : null;
   }
-  const offer = planOffer(standingOf(db, row.user_id), row.plan, now);
-  return offer ? priceWording({ cents: PLANS[row.plan].cents, currency: "usd", period: PLANS[row.plan].period }, offer) : null;
+  // The card her start will charge (usableSetup: the newest across her open applications), else this application's own.
+  const own = db.prepare("select plan from billing_setups where application_id = ? and saved_at is not null order by saved_at desc, id desc limit 1").get(applicationId) as { plan: string } | undefined;
+  const plan = (userId ? usableSetup(db, userId)?.plan : undefined) ?? own?.plan;
+  if (!plan || !isPlanKey(plan)) return null;
+  const offer = planOffer(standingOf(db, userId), plan, now);
+  return offer ? priceWording({ cents: PLANS[plan].cents, currency: "usd", period: PLANS[plan].period }, offer) : null;
 }
