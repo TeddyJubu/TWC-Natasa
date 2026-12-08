@@ -39,6 +39,39 @@ test("the live check's member walk: sign in, the Lexicon round trip, a market li
   await context.close();
 });
 
+// SYE-101: the live check's test member is made for the run (docs/LAUNCH.md), so she has nothing filled in: no
+// Lexicon answer, nothing picked for her card, no photo, not in the directory. Her card has no back until the walk's
+// trial answers give it one, and every step has to hold for her as it does for a demo member.
+test("the live check's member walk for a brand-new member with an empty profile", async ({ browser }) => {
+  const email = "fresh-member@load.test";
+  const signUp = await fetch(`${world.server.origin}/api/auth/sign-up/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: APP_ORIGIN },
+    body: JSON.stringify({ name: "Fresh Member", email, password: PASSWORD }),
+  });
+  expect(signUp.status, await signUp.text()).toBe(200);
+  // As the confirmation link and an admin's approve in People would: the approval trigger gives her a catalogue number.
+  world.sql('update "user" set emailVerified = 1 where email = ?', email);
+  world.sql(`update profiles set status = 'approved' where id = (select id from "user" where email = ?)`, email);
+  const [fresh] = world.sql(
+    `select p.card_prompts as picks, p.directory_visible as listed, (select count(*) from lexicon_answers a where a.user_id = p.id) as answers
+       from profiles p join "user" u on u.id = p.id where u.email = ?`, email,
+  ) as { picks: string; listed: number; answers: number }[];
+  expect(fresh).toEqual({ picks: "[]", listed: 0, answers: 0 });
+  const context = await browser.newContext({ baseURL: world.server.origin });
+  const { sendOrigin } = await import("../scripts/live-check.ts");
+  await sendOrigin(context, new URL(world.server.origin), APP_ORIGIN);
+  const page = await context.newPage();
+  const lines: string[] = [];
+  const runner = new Runner([PASSWORD], (l) => lines.push(l));
+  const ok = await runner.run(memberSteps(page, new URL(world.server.origin), { email, password: PASSWORD }, runner, APP_ORIGIN));
+  expect(ok, lines.join("\n")).toBe(true);
+  expect(runner.undone.filter((u) => !u.ok)).toEqual([]);
+  expect(lines.join("\n")).toContain("front only: nothing on her card's back yet");
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+  await context.close();
+});
+
 /** Pages kept signed in across the tests: the owner of the profile the others read, a reader, an admin. */
 const pages = new Map<string, Page>();
 const as = async (browser: import("@playwright/test").Browser, who: "owner" | "reader" | "admin" | "guest") => {

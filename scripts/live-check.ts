@@ -160,17 +160,50 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
   const stamp = `live-check ${new Date().toISOString().slice(0, 16)}`;
   let name = "";
   const lexicon = () => page.getByRole("region", { name: "Your lexicon" });
+  const card = (scope: Locator) => scope.getByRole("article").first();
   const field = (label: string) => lexicon().getByLabel(label, { exact: true });
-  const saveLexicon = async (values: Record<string, string>) => {
+  /** A prompt's "Show on my card" box, there only while the prompt has an answer (Currently has none). */
+  const pick = (label: string) => field(label).locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' grid ')][1]").getByRole("checkbox", { name: /^Show on my card/ });
+  const saveLexicon = async (values: Record<string, string>, picks: Record<string, boolean> = {}) => {
     let changed = false;
     for (const [label, v] of Object.entries(values)) {
       if ((await field(label).inputValue()) !== v) { await field(label).fill(v); changed = true; }
+    }
+    for (const [label, want] of Object.entries(picks)) {
+      const box = pick(label);
+      // A box that isn't there (no answer) or can't be ticked (three answers picked already) is left as it is.
+      if (!(await box.count()) || (await box.isChecked()) === want || (want && await box.isDisabled())) continue;
+      await box.setChecked(want);
+      changed = true;
     }
     if (!changed) return;
     await lexicon().getByRole("button", { name: "Save lexicon" }).click();
     await lexicon().getByRole("status").filter({ hasText: "Saved." }).waitFor();
   };
   const readLexicon = async () => Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, await field(l).inputValue()] as const)));
+  const readPicks = async () => Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, (await pick(l).count()) > 0 && await pick(l).isChecked()] as const)));
+  /**
+   * Whether her card has a back, from what the server holds for her as /account shows it after a load: an answer she
+   * picked for her card, her Looking for, or a Business member's promotion (src/features/directory/LexiconCard.tsx).
+   */
+  const ownCardHasBack = async (dialog: Locator) => {
+    const picked = await lexicon().getByRole("checkbox", { name: /^Show on my card/, checked: true }).count();
+    const looking = lexicon().getByLabel(/What are you looking for right now\?$/);
+    const promotion = lexicon().getByLabel("Your current promotion", { exact: true });
+    const business = await card(dialog).getByRole("img", { name: "Business member" }).count() > 0;
+    const filled = async (l: Locator) => (await l.count()) > 0 && (await l.first().inputValue()).trim() !== "";
+    return picked > 0 || await filled(looking) || (business && await filled(promotion));
+  };
+  const openOwnCard = async () => {
+    await page.getByRole("button", { name: "View directory card" }).first().click();
+    const dialog = page.getByRole("dialog", { name });
+    await dialog.waitFor();
+    return dialog;
+  };
+  const closeOwnCard = async (dialog: Locator) => {
+    await dialog.getByRole("button", { name: "Close your directory card" }).click();
+    await dialog.waitFor({ state: "hidden" });
+  };
   const market = () => page.getByRole("region", { name: "Your market" });
   /** Waits for her market to load (its "N of M listings" line), so a listing missing from it means gone, not unread. */
   const marketLoaded = () => market().getByText(/^\d+ of \d+ listings\./).waitFor().catch(() => {
@@ -185,8 +218,8 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
     await page.getByRole("alertdialog").getByRole("button", { name: "Remove listing" }).click();
     await row.waitFor({ state: "detached" });
   };
-  const card = (scope: Locator) => scope.getByRole("article").first();
-  const turn = async (scope: Locator) => {
+  /** Turns the card over and back; `shows` is text its back must carry. */
+  const turn = async (scope: Locator, shows: string[] = []) => {
     const c = card(scope);
     const who = (await c.getAttribute("aria-label")) ?? "";
     const first = who.split(" ")[0];
@@ -194,6 +227,8 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
     await c.getByRole("button", { name: `Read ${first}’s lexicon` }).click();
     await page.waitForFunction((el) => el?.hasAttribute("data-flipped"), await c.elementHandle());
     check(await c.locator(".lex-front").getAttribute("inert") !== null, "The front stays live while the back shows");
+    const back = ((await c.locator(".lex-back").textContent()) ?? "").replace(/\s+/g, " ");
+    for (const s of shows) check(back.includes(s), `${who}'s card back doesn't show “${s}”`);
     await c.getByRole("button", { name: `Turn ${first}’s card back` }).click();
     await page.waitForFunction((el) => !el?.hasAttribute("data-flipped"), await c.elementHandle());
     return who;
@@ -222,19 +257,30 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       check(listed, "No welcome, yet her card is not in the directory");
       return "not shown: her card is already in the directory";
     } },
-    { name: "account: lexicon save and reload", run: async () => {
+    { name: "account: lexicon save, card and reload", run: async () => {
       const before = await readLexicon();
-      r.undo("lexicon answers", async () => { await go("/account"); await saveLexicon(before); });
+      const beforePicks = await readPicks();
+      r.undo("lexicon answers", async () => { await go("/account"); await saveLexicon(before, beforePicks); });
       const trial = Object.fromEntries(LEXICON_FIELDS.map((l, i) => [l, `${stamp} ${i + 1}`]));
-      await saveLexicon(trial);
+      // Her two prompt answers are picked for her card too, so its back has them whatever she had before.
+      await saveLexicon(trial, Object.fromEntries(LEXICON_FIELDS.map((l) => [l, true])));
       await page.reload({ waitUntil: "networkidle" });
       const after = await readLexicon();
       for (const l of LEXICON_FIELDS) check(after[l] === trial[l], `"${l}" reads back "${after[l]}" after reload`);
+      const picked = Object.entries(await readPicks()).filter(([, p]) => p).map(([l]) => l);
+      check(picked.length > 0 || await lexicon().getByRole("checkbox", { name: /^Show on my card/, checked: true }).count() > 0, "Nothing is picked for her card after saving her answers with Show on my card");
+      // Saved answers picked for her card give it a back: it turns and shows them (none picked here means she has three).
+      const dialog = await openOwnCard();
+      check(await ownCardHasBack(dialog), "With her answers picked for her card, the page says her card has no back");
+      await turn(dialog, picked.map((l) => trial[l]!));
+      await closeOwnCard(dialog);
       await r.undoNow();
       await page.reload({ waitUntil: "networkidle" });
       const restored = await readLexicon();
       for (const l of LEXICON_FIELDS) check(restored[l] === before[l], `"${l}" was not put back`);
-      return "3 answers saved, read back and put back";
+      const restoredPicks = await readPicks();
+      for (const l of LEXICON_FIELDS) check(restoredPicks[l] === beforePicks[l], `"${l}"'s Show on my card was not put back`);
+      return `3 answers saved and read back, ${picked.length} on her card's back, all put back`;
     } },
     { name: "account: market add and remove", run: async () => {
       await go("/account");
@@ -259,23 +305,33 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       return `"${(await week.getByRole("heading", { level: 3 }).innerText()).trim()}"`;
     } },
     { name: "account: directory card", run: async () => {
-      await page.getByRole("button", { name: "View directory card" }).first().click();
-      const dialog = page.getByRole("dialog", { name });
-      await dialog.waitFor();
-      await turn(dialog);
-      await dialog.getByRole("button", { name: "Close your directory card" }).click();
-      await dialog.waitFor({ state: "hidden" });
+      // What her card must show follows from what she has saved: a back to turn, or (nothing picked, no Looking for)
+      // the front alone with Learn more, and the back's absence is the pass.
+      const dialog = await openOwnCard();
+      const back = await ownCardHasBack(dialog);
+      if (back) await turn(dialog);
+      else {
+        const c = card(dialog);
+        check(await c.getByRole("button", { name: /lexicon$|^Turn over/ }).count() === 0, "Her card offers a turn with nothing for its back");
+        check(await c.getAttribute("data-flipped") === null, "Her card with no back shows turned over");
+        await c.getByRole("link", { name: /^Learn more about / }).waitFor();
+      }
+      await closeOwnCard(dialog);
+      return back ? "turned: it has a back" : "front only: nothing on her card's back yet";
     } },
     { name: "directory: cards turn", run: async () => {
       await go("/directory");
       const list = page.getByRole("list", { name: /^Members, page/ });
       await list.waitFor();
       const others = list.getByRole("listitem").filter({ hasNot: page.getByRole("article", { name, exact: true }) });
-      const scope = (await others.count()) ? others.first() : list.getByRole("listitem").first();
-      const who = await turn(scope);
+      // A card turns only when it has a back (LexiconCard.tsx): the first such one turns; a sheet of cards without
+      // backs is a sheet of fronts with Learn more.
+      const withBack = others.filter({ has: page.getByRole("button", { name: /^Turn over/ }) });
+      const scope = (await withBack.count()) ? withBack.first() : (await others.count()) ? others.first() : list.getByRole("listitem").first();
       const link = scope.getByRole("link", { name: /^Learn more about / });
       profilePath = new URL((await link.getAttribute("href")) ?? "", base).pathname;
-      return `turned ${who}'s card`;
+      if (!(await withBack.count())) return `no card on the page has a back; ${(await card(scope).getAttribute("aria-label")) ?? ""}'s front only`;
+      return `turned ${await turn(scope)}'s card`;
     } },
     { name: "profile: tabs", run: async () => {
       check(profilePath.startsWith("/members/"), `No profile link on the directory card (${profilePath})`);
