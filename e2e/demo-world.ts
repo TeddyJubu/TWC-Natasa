@@ -11,6 +11,8 @@ import { startFakeCal, type FakeCal } from "./fake-cal";
 import { startFakeStripe, type FakeStripe, type FakeStripeOptions } from "./fake-stripe";
 
 export const PASSWORD = "a long member-flows password";
+/** The stand-in Cal's event that takes a member's guest (a Coffee Connection), for Bring a guest. */
+export const COFFEE_EVENT = "coffee-connection";
 /** A 1×1 PNG: the feed photos and portraits the seed would otherwise download. */
 const PIXEL = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
 
@@ -36,7 +38,7 @@ export type World = {
  * refuses both in production), and prints its emails to its log instead of sending them.
  */
 export async function startWorld({ payments = false }: { payments?: boolean } = {}): Promise<World> {
-  const cal = await startFakeCal();
+  const cal = await startFakeCal(Date.now(), [{ uid: COFFEE_EVENT, title: "Coffee Connection", hours: 2 }]);
   const stripeOptions: FakeStripeOptions = { site: APP_ORIGIN };
   const stripe = payments ? await startFakeStripe(stripeOptions) : undefined;
   const names = (...rest: string[]) => ["MEMBERSHIP", "STRIPE", ...rest].join("_");
