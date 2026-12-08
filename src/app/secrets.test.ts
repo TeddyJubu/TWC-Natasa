@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 // accounts' password and Cal's database password; last, the club's Stripe key, webhook secret and
 // read-only contract-check key (membership payments); last, admin Mail's Google client secret and the key its stored
 // Gmail token is encrypted with.
-const SECRET_NAMES = "BETTER_AUTH_SECRET|CF_EMAIL_API_TOKEN|GOOGLE_CLIENT_SECRET|BEEHIIV_API_KEY|CAL_API_KEY|CAL_ACCOUNTS|SECRET_ACCESS_KEY|secret_access_key|SITE_PIN|SMOKE_PIN|EVE_SHARED_SECRET|ANTHROPIC_API_KEY|DEMO_PASSWORD|POSTGRES_PASSWORD|MEMBERSHIP_STRIPE_SECRET_KEY|MEMBERSHIP_STRIPE_WEBHOOK_SECRET|MEMBERSHIP_STRIPE_CONTRACT_KEY|GMAIL_CLIENT_SECRET|GMAIL_TOKEN_KEY";
+const SECRET_NAMES = "BETTER_AUTH_SECRET|CF_EMAIL_API_TOKEN|GOOGLE_CLIENT_SECRET|BEEHIIV_API_KEY|CAL_API_KEY|CAL_ACCOUNTS|SECRET_ACCESS_KEY|secret_access_key|SITE_PIN|SMOKE_PIN|EVE_SHARED_SECRET|ANTHROPIC_API_KEY|DEMO_PASSWORD|POSTGRES_PASSWORD|MEMBERSHIP_STRIPE_SECRET_KEY|MEMBERSHIP_STRIPE_WEBHOOK_SECRET|MEMBERSHIP_STRIPE_CONTRACT_KEY|MEMBERSHIP_STRIPE_SETUP_KEY|GMAIL_CLIENT_SECRET|GMAIL_TOKEN_KEY";
 // A value assigned to a secret name in any env/YAML/JSON/TOML/shell form (`KEY=v`, `KEY: v`, `"KEY": "v"`).
 // Not a value: empty, `$VAR`/`${VAR}`, `<placeholder>`, `process.env…` reads, `: string` type annotations, a comment,
 // and the `?message}` of a shell or compose `${NAME:?message}`, which only requires the variable.

@@ -11,6 +11,12 @@ type Env = Record<string, string | undefined>;
 export const STRIPE_API = "https://api.stripe.com";
 /** Pinned: from 2025-03-31 Stripe moved the billing period from the subscription to its items. */
 export const STRIPE_VERSION = "2025-02-24.acacia";
+/**
+ * The portal configuration's version, for the account checks only (contract.server.ts, stripe-setup.server.ts): its
+ * `features.subscription_pause` doesn't exist at STRIPE_VERSION and came back in this one, so read at the pinned one,
+ * pausing turned on in the Dashboard would go unseen. Nothing the site stores is read at it.
+ */
+export const PORTAL_CONFIG_VERSION = "2026-10-28.endive";
 /** How long one call may take, answer and body together. */
 export const STRIPE_TIMEOUT_MS = 10_000;
 
@@ -68,21 +74,21 @@ export function formEncode(params: Params, out = new URLSearchParams(), prefix =
   return out;
 }
 
-type Options = { env?: Env; fetch?: typeof fetch };
+type Options = { env?: Env; fetch?: typeof fetch; /** Another API version than STRIPE_VERSION, for one call. */ version?: string };
 
 /**
  * One call to Stripe, only while PAYMENTS_ENABLED (`disabled` otherwise, sending nothing). A write (POST or DELETE)
  * must carry a non-blank idempotency key and a read none: breaking that is a bug in the caller, and throws. Otherwise it
  * resolves, never rejects: every failure is a fixed code.
  */
-export async function stripeRequest<T>(method: "GET" | "POST" | "DELETE", path: string, params: Params = {}, idempotencyKey?: string, { env = process.env, fetch: send = fetch }: Options = {}): Promise<StripeResult<T>> {
+export async function stripeRequest<T>(method: "GET" | "POST" | "DELETE", path: string, params: Params = {}, idempotencyKey?: string, { env = process.env, fetch: send = fetch, version = STRIPE_VERSION }: Options = {}): Promise<StripeResult<T>> {
   if (method === "GET" ? idempotencyKey !== undefined : !idempotencyKey?.trim()) throw new Error("stripeRequest: a write needs an idempotency key, and a read takes none");
   if (!paymentsEnabled(env)) return { ok: false, code: "disabled", status: 0 };
   const config = stripeConfig(env);
   if (!config) return { ok: false, code: "not-configured", status: 0 };
   const body = formEncode(params).toString();
   const url = method === "GET" && body ? `${config.api}${path}?${body}` : `${config.api}${path}`;
-  const headers: Record<string, string> = { authorization: `Bearer ${config.key}`, "stripe-version": STRIPE_VERSION };
+  const headers: Record<string, string> = { authorization: `Bearer ${config.key}`, "stripe-version": version };
   if (idempotencyKey !== undefined) headers["idempotency-key"] = idempotencyKey;
   if (method !== "GET") headers["content-type"] = "application/x-www-form-urlencoded";
   const fail = (code: StripeErrorCode, status: number): StripeResult<T> => {
