@@ -22,6 +22,10 @@ export function useWaiting() {
   return { inbox, applications, reviews, bookings, counts };
 }
 
+const NO_MAILBOXES: string[] = [];
+/** The club mailboxes while club mail (Mailflare) is set up, else none: the Club mail tab and Reply by email show only then. */
+export const useClubMailboxes = (): string[] => useQuery(adminCountsQuery).data?.mailboxes ?? NO_MAILBOXES;
+
 /** The sidebar's badges: null until the counts have loaded, so "not known yet" never reads as "nothing waiting". */
 export function useWaitingCounts(): Partial<Record<AdminSection, number | null>> {
   const counts = useQuery(adminCountsQuery).data;

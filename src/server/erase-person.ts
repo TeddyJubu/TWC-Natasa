@@ -15,7 +15,8 @@
 // - `eve_*`: admins' own rows; an admin is never erased (it throws), by id or by address.
 // Outside the app: Cal's own record of the events she signed up for, Eve's conversations (ended within 30 days), the
 // backups (30 days), which the account page names, and once payments are on her Customer at Stripe, which holds her
-// address: whether it is deleted or kept for the accounts is the owner's decision 15 in the payments design.
+// address: whether it is deleted or kept for the accounts is the owner's decision 15 in the payments design. While club
+// mail is on, her correspondence in Mailflare too: an admin deletes it there by hand (docs/MAILFLARE-SETUP.md).
 import { rmSync } from "node:fs";
 import { beehiivConfigured } from "./beehiiv.ts";
 import type { DB } from "./db.ts";
@@ -75,7 +76,7 @@ export function erasePerson(db: DB, { userId, email }: Person): void {
     // subscription at Beehiiv is deleted by the outbox (task M-8b), queued below.
     const claimed = mine("delete from newsletter_subscribers where lower(trim(email)) = :address").changes > 0;
     // Mail still waiting for her, an opt-in still to be sent, and the record of what was sent (audit section 4.4).
-    mine("delete from outbox where lower(trim(recipient)) = :address");
+    mine("delete from outbox where lower(trim(recipient)) = :address or reply_to = :address");
     // Queued whenever Beehiiv is set up, since she may be on the list from before this app kept a record, and whenever
     // a claim said she is on it. An opt-in already in flight lands first; this deletes it after.
     if (address !== null && (claimed || beehiivConfigured())) enqueueUnsubscribe(db, address);

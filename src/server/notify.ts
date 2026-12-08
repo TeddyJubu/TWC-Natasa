@@ -47,13 +47,14 @@ function queue(db: DB, mail: Email & { topic?: string }, log: string): boolean {
 }
 
 /**
- * Queues one mail to each recipient; true when at least one was queued. Callers store first, so false is a warning,
+ * Queues one mail to each recipient; true when at least one was queued. `replyTo` (a contact or partnership alert
+ * while Mailflare is on) makes an answer to the alert reach the sender. Callers store first, so false is a warning,
  * not an error. A failed send shows on its outbox row and in the deep check, never here.
  */
-export function notifyAdmins(db: DB, { subject, text }: Pick<Email, "subject" | "text">): boolean {
+export function notifyAdmins(db: DB, { subject, text, replyTo }: Pick<Email, "subject" | "text" | "replyTo">): boolean {
   const to = adminAddresses(db);
   // Which of the recipients (adminAddresses()' order), never the address: the journal is not where it is kept.
-  return to.map((address, i) => queue(db, { to: address, subject, text }, `[notify] admin alert to recipient ${i + 1} of ${to.length}`)).some(Boolean);
+  return to.map((address, i) => queue(db, { to: address, subject, text, ...(replyTo ? { replyTo } : {}) }, `[notify] admin alert to recipient ${i + 1} of ${to.length}`)).some(Boolean);
 }
 
 /**

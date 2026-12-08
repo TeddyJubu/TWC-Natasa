@@ -73,8 +73,8 @@ const ANY_IN_FLIGHT = "('sending', 'posting', 'erasing')";
  */
 export function enqueueEmail(db: DB, email: Email & { topic?: string }, now = Date.now()): number {
   const row = tx(db, () => db.prepare(
-    "insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, ?, ?, ?, ?, ?, ?) returning id",
-  ).get(normalized(email.to), email.subject, email.text, email.topic ?? null, now, now, now) as { id: number });
+    "insert into outbox (kind, recipient, subject, body, topic, reply_to, next_at, created_at, updated_at) values ('email', ?, ?, ?, ?, ?, ?, ?, ?) returning id",
+  ).get(normalized(email.to), email.subject, email.text, email.topic ?? null, email.replyTo ? normalized(email.replyTo) : null, now, now, now) as { id: number });
   wake();
   return row.id;
 }
@@ -112,7 +112,7 @@ export function retireEmails(db: DB, topic: string, recipient?: string): number 
     : db.prepare("delete from outbox where topic = ? and recipient = ? and status in ('pending', 'sending')").run(topic, normalized(recipient))).changes as number);
 }
 
-type Row = { id: number; kind: "email" | "newsletter" | "unsubscribe"; recipient: string; subject: string; body: string; attempts: number; claimed_at: number };
+type Row = { id: number; kind: "email" | "newsletter" | "unsubscribe"; recipient: string; subject: string; body: string; reply_to: string | null; attempts: number; claimed_at: number };
 export type Send = (email: Email) => Promise<EmailResult>;
 export type Subscribe = (address: string, request: SubscriptionRequest) => Promise<EmailResult>;
 export type Unsubscribe = (address: string) => Promise<EmailResult>;
@@ -147,7 +147,7 @@ function takeBackExpired(db: DB, at: number) {
  */
 function claim(db: DB, id: number, at: number, caps: OutboxCaps): Row | "wait" | null {
   return tx(db, () => {
-    const row = db.prepare(`select id, kind, recipient, subject, body, topic, attempts from outbox where id = ? and status in ${ANY_WAITING} and next_at <= ?`).get(id, at) as (Omit<Row, "claimed_at"> & { topic: string | null }) | undefined;
+    const row = db.prepare(`select id, kind, recipient, subject, body, reply_to, topic, attempts from outbox where id = ? and status in ${ANY_WAITING} and next_at <= ?`).get(id, at) as (Omit<Row, "claimed_at"> & { topic: string | null }) | undefined;
     if (!row) return null;
     const mail = row.kind === "email";
     // An opt-in waits behind a deletion of the same address still to be done, so the deletion's retry can't remove it.
@@ -218,7 +218,7 @@ export async function runOutbox(db: DB, { send = sendEmail, subscribe = sendSubs
     try {
       result = row.kind === "newsletter" ? await subscribe(row.recipient, JSON.parse(row.body) as SubscriptionRequest)
         : row.kind === "unsubscribe" ? await unsubscribe(row.recipient)
-        : await send({ to: row.recipient, subject: row.subject, text: row.body });
+        : await send({ to: row.recipient, subject: row.subject, text: row.body, ...(row.reply_to ? { replyTo: row.reply_to } : {}) });
     } catch {
       result = { sent: false, reason: "send-failed" };
     }

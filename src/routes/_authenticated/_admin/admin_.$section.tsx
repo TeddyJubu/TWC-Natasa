@@ -11,10 +11,13 @@ import { AppointmentsPanel, GatheringsPanel } from "@/features/cal/admin-ui";
 import { WeeklyQuestionPanel } from "@/features/weekly/AdminWeekly";
 import { HighlightsPanel } from "@/features/highlights/AdminHighlights";
 import { GuestWaiverPanel } from "@/features/guest-invites/AdminGuestWaiver";
+import { MailPanel } from "@/features/mail/MailPanel";
+import { adminCountsQuery } from "@/features/admin/queries";
 
 /** Each admin section's page: its one-line purpose, its card, and a search box for the cards that filter by one. */
 const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ query?: string }>; search?: boolean; hint?: string }> = {
   inbox: { intro: "Contact messages and partnership inquiries. Archive one once it’s answered.", Panel: InboxPanel, search: true },
+  mail: { intro: "The club’s own mailboxes, kept in Mailflare: read the newest mail, answer it, or open it in Mailflare for the rest.", Panel: MailPanel },
   applications: { intro: "Everyone who has asked to join. Approve or decline, add notes, and download the list.", Panel: ApplicationsPanel, search: true },
   reviews: { intro: "Members’ answers to their review links. Apply what they ask on their profile, then mark it handled.", Panel: MemberReviewsPanel },
   bookings: { intro: "Headshot sessions members have asked for. Confirm or decline each one.", Panel: BookingsPanel },
@@ -32,8 +35,13 @@ const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ 
 
 // `admin_` un-nests it from /admin's page while keeping the `_admin` guard; /admin/forms is a static route, so it wins.
 export const Route = createFileRoute("/_authenticated/_admin/admin_/$section")({
-  beforeLoad: ({ params }) => {
+  beforeLoad: async ({ params, context }) => {
     if (!isAdminSection(params.section)) throw notFound();
+    // Club mail exists only while Mailflare is set up (the counts say so); off, its address is a 404 like any other.
+    if (params.section === "mail") {
+      const counts = await context.queryClient.fetchQuery(adminCountsQuery).catch(() => undefined);
+      if (!counts?.mailboxes.length) throw notFound();
+    }
   },
   head: ({ params }) => ({
     meta: [

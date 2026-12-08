@@ -5,7 +5,7 @@
   - `docs/agents/lexicon.md`: the member card and profile, Share, badges, the weekly question, Introduce me, the Guestbook, My market, the feed and articles.
   - `docs/agents/payments.md`: checkout, subscriptions, refunds, cohorts and anything that takes money.
   - `docs/agents/cal-events.md`: Cal, events and RSVPs, bookings, headshots, the public and private calendar feeds.
-  - `docs/agents/admin.md`: /admin, contact and partnership messages, review and Spotlight links, Beehiiv, the outbox's mail.
+  - `docs/agents/admin.md`: /admin, contact and partnership messages, review and Spotlight links, Beehiiv, the outbox's mail, club mail (Mailflare).
   - `docs/agents/forms.md`: the public forms' errors and idempotency, the pre-launch form pages, custom forms, open/close and built-in wording.
   - `docs/agents/public-site.md`: the canvas design on public pages, the five areas, and the legal pages.
   - `docs/agents/eve.md`: the admin chat, its tools and the Eve service.

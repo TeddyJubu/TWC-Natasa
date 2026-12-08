@@ -31,11 +31,12 @@ const canonical = (hash: string) => LEGACY_ANCHORS[hash] ?? hash;
  * Each section has its own page at /admin/<section>. A section's slug is also its card's id, so an old /admin#<slug>
  * link (in sent emails) forwards there.
  */
-export const ADMIN_SECTIONS = ["inbox", "applications", "reviews", "bookings", "members", "newsletter", "highlights", "spotlight", "question", "guests", "events", "appointments", "neighborhoods", "activity"] as const;
+export const ADMIN_SECTIONS = ["inbox", "mail", "applications", "reviews", "bookings", "members", "newsletter", "highlights", "spotlight", "question", "guests", "events", "appointments", "neighborhoods", "activity"] as const;
 export type AdminSection = (typeof ADMIN_SECTIONS)[number];
 export const isAdminSection = (s: string): s is AdminSection => (ADMIN_SECTIONS as readonly string[]).includes(s);
 const SECTION_ITEMS: Record<AdminSection, { label: string; icon: IconName }> = {
   inbox: { label: "Inbox", icon: "mail" },
+  mail: { label: "Club mail", icon: "mail" },
   applications: { label: "Applications", icon: "notebook-pen" },
   reviews: { label: "Member reviews", icon: "message-circle" },
   bookings: { label: "Headshot bookings", icon: "camera" },
@@ -56,7 +57,7 @@ export const sectionItem = (section: AdminSection) => SECTION_ITEMS[section];
 /** The sidebar after Home: each area opens on its first page, its other pages are tabs. `forms`: /admin/forms is the first tab. */
 export type AdminArea = { label: string; icon: IconName; sections: readonly AdminSection[]; forms?: boolean };
 export const ADMIN_AREAS: AdminArea[] = [
-  { label: "Inbox", icon: "mail", sections: ["inbox"] },
+  { label: "Inbox", icon: "mail", sections: ["inbox", "mail"] },
   { label: "People", icon: "badge-check", sections: ["applications", "members", "newsletter", "highlights", "neighborhoods"] },
   { label: "Calendar", icon: "calendar-days", sections: ["events", "appointments", "bookings"] },
   { label: "Forms", icon: "pencil", sections: ["reviews", "spotlight", "question", "guests"], forms: true },

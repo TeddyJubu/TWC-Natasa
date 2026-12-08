@@ -5,7 +5,8 @@
 
 import { appUrl } from "./config";
 
-export type Email = { to: string; subject: string; text: string };
+/** `replyTo`: the address an answer should go to instead of the sender (a contact alert's sender, design TWCN-17 §4). */
+export type Email = { to: string; subject: string; text: string; replyTo?: string };
 /** Fixed codes, never upstream text, so no secret or provider message reaches a browser. */
 export type EmailResult = { sent: true } | { sent: false; reason: "not-configured" | "send-failed" };
 
@@ -35,7 +36,7 @@ function failed(status: number | "none", why: string | undefined): EmailResult {
   return { sent: false, reason: "send-failed" };
 }
 
-export async function sendEmail({ to, subject, text }: Email): Promise<EmailResult> {
+export async function sendEmail({ to, subject, text, replyTo }: Email): Promise<EmailResult> {
   const accountId = env("CF_EMAIL_ACCOUNT_ID");
   const token = env("CF_EMAIL_API_TOKEN");
   if (!accountId || !token) {
@@ -47,7 +48,7 @@ export async function sendEmail({ to, subject, text }: Email): Promise<EmailResu
     const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/email/sending/send`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: env("EMAIL_FROM") ?? "info@thewomenscollective.club", to: [to], subject, text }),
+      body: JSON.stringify({ from: env("EMAIL_FROM") ?? "info@thewomenscollective.club", to: [to], subject, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
       signal,
     });
     const result = (await response.json().catch(() => null)) as { success?: unknown; errors?: unknown } | null;

@@ -7,6 +7,7 @@ import { AccessError } from "@/server/guard";
 import { confirmFooter, confirmSubmitter, firstName, notifyAdmins, oneLine } from "@/server/notify";
 import { bad, isObject } from "@/server/validate";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
+import { mailflareOn } from "@/server/mailflare";
 import { checkContact, checkPartnership, type ContactInput, type PartnershipInput } from "./schema";
 
 export type InboxKind = "contact" | "partnership";
@@ -52,6 +53,9 @@ export function confirmPartnership(db: DB, input: PartnershipInput): void {
   confirmSubmitter(db, { to: input.email, subject: "Thanks for reaching out about a partnership", text }, "[inbox] partnership");
 }
 
+/** While club mail is on, an answer to the alert goes to her (design TWCN-17 §4); off, the alert is as it always was. */
+const answerTo = (email: string) => (mailflareOn() ? { replyTo: email } : {});
+
 /** True when the hidden honeypot field has anything in it: a bot, so pretend it worked. */
 const isBot = (input: Record<string, unknown>) => input.honeypot !== undefined && input.honeypot !== "" && input.honeypot !== null;
 
@@ -69,7 +73,7 @@ export function receiveMessage({ db }: Ctx, kind: InboxKind, input: unknown): vo
     const v = checked.value;
     tx(db, () => {
       db.prepare("insert into inbox_messages (kind, name, email, topic, message) values ('contact', ?, ?, ?, ?)").run(v.name, v.email, v.topic, v.message);
-      if (!notifyAdmins(db, contactEmail(v))) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
+      if (!notifyAdmins(db, { ...contactEmail(v), ...answerTo(v.email) })) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
       confirmContact(db, v);
     });
     return;
@@ -80,7 +84,7 @@ export function receiveMessage({ db }: Ctx, kind: InboxKind, input: unknown): vo
   tx(db, () => {
     db.prepare("insert into inbox_messages (kind, name, email, business, collaboration_type, message) values ('partnership', ?, ?, ?, ?, ?)")
       .run(v.name, v.email, v.business || null, v.collaboration_type, v.message);
-    if (!notifyAdmins(db, partnershipEmail(v))) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
+    if (!notifyAdmins(db, { ...partnershipEmail(v), ...answerTo(v.email) })) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
     confirmPartnership(db, v);
   });
 }

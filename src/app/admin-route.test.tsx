@@ -226,6 +226,15 @@ describe("/admin", () => {
       expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["Admin activity"]);
     });
 
+    it("the Inbox gets a Club mail tab only while Mailflare is set up (design TWCN-17 §4)", () => {
+      renderAdmin({ counts: { inbox: 0, applications: 0, reviews: 0, bookings: 0, mailboxes: ["info@x.test"] } }, [], sectionPage("inbox"));
+      const tabs = screen.getByRole("navigation", { name: "Inbox pages" });
+      expect(within(tabs).getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([["Inbox", "/admin/inbox"], ["Club mail", "/admin/mail"]]);
+      cleanup();
+      renderAdmin({ counts: { inbox: 0, applications: 0, reviews: 0, bookings: 0, mailboxes: [] } }, [], sectionPage("inbox"));
+      expect(screen.queryByRole("navigation", { name: "Inbox pages" })).toBeNull();
+    });
+
     it("Home shows a card only for what waits, and a failed list is never read as nothing waiting", async () => {
       fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
       renderAdmin({ inbox: FETCH }, [], Page);
@@ -276,10 +285,20 @@ describe("/admin", () => {
       expect(screen.getByRole("searchbox", { name: "Search admin activity" })).toBeTruthy();
     });
 
-    it("an unknown section is a 404", () => {
-      const beforeLoad = SectionRoute.options.beforeLoad as (ctx: { params: { section: string } }) => void;
-      expect(() => beforeLoad({ params: { section: "nope" } })).toThrow();
-      expect(() => beforeLoad({ params: { section: "inbox" } })).not.toThrow();
+    it("an unknown section is a 404", async () => {
+      const beforeLoad = SectionRoute.options.beforeLoad as (ctx: { params: { section: string } }) => Promise<void>;
+      await expect(beforeLoad({ params: { section: "nope" } })).rejects.toBeTruthy();
+      await expect(beforeLoad({ params: { section: "inbox" } })).resolves.toBeUndefined();
+    });
+
+    it("Club mail is a 404 while Mailflare isn't set up (or the counts can't be read), and a page once it is", async () => {
+      type Ctx = { params: { section: string }; context: { queryClient: { fetchQuery: () => Promise<unknown> } } };
+      const beforeLoad = SectionRoute.options.beforeLoad as unknown as (ctx: Ctx) => Promise<void>;
+      const zero = { inbox: 0, applications: 0, reviews: 0, bookings: 0 };
+      const mail = (fetchQuery: () => Promise<unknown>): Ctx => ({ params: { section: "mail" }, context: { queryClient: { fetchQuery } } });
+      await expect(beforeLoad(mail(() => Promise.resolve({ ...zero, mailboxes: [] })))).rejects.toBeTruthy();
+      await expect(beforeLoad(mail(() => Promise.reject(new Error("offline"))))).rejects.toBeTruthy();
+      await expect(beforeLoad(mail(() => Promise.resolve({ ...zero, mailboxes: ["info@x.test"] })))).resolves.toBeUndefined();
     });
 
     it("/admin/forms shows your own forms first, then the built-in ones, each card opening its edit page", () => {
@@ -402,18 +421,19 @@ describe("/admin", () => {
 
     it("archives a message and refetches the inbox", async () => {
       renderAdmin({ inbox: [msg("m1")] });
-      fake.results = [null, []];
+      fake.results = [null, [], { inbox: 0, applications: 0, reviews: 0, bookings: 0, mailboxes: [] }];
       fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Archive the message from Rosa Diaz" }));
-      await waitFor(() => expect(fake.calls).toEqual([["archiveMessageFn", { id: "m1" }], ["adminInboxFn"]]));
+      // Every admin write refreshes the counts too, which the Inbox reads for its club mailboxes.
+      await waitFor(() => expect(fake.calls).toEqual([["archiveMessageFn", { id: "m1" }], ["adminInboxFn"], ["adminCountsFn"]]));
       await waitFor(() => expect(within(card("Inbox")).getByText("Nothing waiting.")).toBeTruthy());
     });
 
     it("deletes a message, new or archived, only after the admin confirms (audit A-28, M-9d)", async () => {
       renderAdmin({ inbox: [msg("m1"), msg("m2", { name: "Ana Ruiz", email: "ana@x.test", status: "archived" })] });
       chooseValue(within(card("Inbox")).getByLabelText("View"), "archived");
-      fake.results = [null, [msg("m1")]];
+      fake.results = [null, [msg("m1")], { inbox: 0, applications: 0, reviews: 0, bookings: 0, mailboxes: [] }];
       fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Ana Ruiz" }));
-      await waitFor(() => expect(fake.calls).toEqual([["removeMessageFn", { id: "m2", confirm: true }], ["adminInboxFn"]]));
+      await waitFor(() => expect(fake.calls).toEqual([["removeMessageFn", { id: "m2", confirm: true }], ["adminInboxFn"], ["adminCountsFn"]]));
       expect(confirm).toHaveBeenLastCalledWith("Delete the message from Ana Ruiz for good? It can’t be restored.");
       await waitFor(() => expect(within(card("Inbox")).getByText("Nothing archived.")).toBeTruthy());
       fake.reset();
@@ -423,9 +443,9 @@ describe("/admin", () => {
       await settle();
       expect(confirm).toHaveBeenLastCalledWith("Delete the message from Rosa Diaz for good? It can’t be restored.");
       expect(fake.calls).toEqual([]);
-      fake.results = [null, []];
+      fake.results = [null, [], { inbox: 0, applications: 0, reviews: 0, bookings: 0, mailboxes: [] }];
       fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Rosa Diaz" }));
-      await waitFor(() => expect(fake.calls).toEqual([["removeMessageFn", { id: "m1", confirm: true }], ["adminInboxFn"]]));
+      await waitFor(() => expect(fake.calls).toEqual([["removeMessageFn", { id: "m1", confirm: true }], ["adminInboxFn"], ["adminCountsFn"]]));
       await waitFor(() => expect(within(card("Inbox")).getByText("Nothing waiting.")).toBeTruthy());
     });
   });

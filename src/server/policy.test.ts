@@ -58,6 +58,7 @@ import {
   adminWeeks, answerWeekly, profileWeekly, removeWeeklyAnswer, removeWeeklyQuestion, setWeeklyQuestion, weeklyQuestion,
 } from "@/features/weekly/weekly.server";
 import { setWeeklyEmail, weeklyEmailSetting } from "@/features/weekly/weekly-email.server";
+import { mailOverview, openMail, replyMail, replyToInbox } from "@/features/mail/mail.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [A, B, C, D, E, F, G] = ["a", "b", "c", "d", "e", "f", "10"].map(id);
@@ -1292,5 +1293,30 @@ describe("own profile: hasApplication", () => {
     expect(ownProfile(as(H))!.hasApplication).toBe(true);
     expect(ownProfile(as(C))!.hasApplication).toBe(false);
     throwsAccess(() => ownProfile(anon()));
+  });
+});
+
+// Club mail (design TWCN-17 §4): admins only; nobody else lists, opens or answers the club's mail, and a refusal comes
+// before any request reaches Mailflare.
+describe("club mail", () => {
+  it("refuses anon, a pending and an approved member before Mailflare is asked", async () => {
+    // Not vi.stubEnv: unstubbing would also drop this suite's DATA_DIR.
+    const MAILFLARE = { MAILFLARE_URL: "https://mail.x.test", MAILFLARE_API_KEY: "mf_key_for_tests", MAILFLARE_MAILBOXES: "info@x.test=mbx_1" };
+    Object.assign(process.env, MAILFLARE);
+    const network = vi.fn(async () => Response.json({ messages: [] }));
+    vi.stubGlobal("fetch", network);
+    try {
+      for (const who of [anon(), as(C), as(B)]) {
+        await expect(mailOverview(who, {})).rejects.toThrow(/sign in|only/i);
+        await expect(openMail(who, { id: "msg_1" })).rejects.toThrow(/sign in|only/i);
+        await expect(replyMail(who, { id: "msg_1", text: "Hi" })).rejects.toThrow(/sign in|only/i);
+        await expect(replyToInbox(who, { id: "m1", text: "Hi" })).rejects.toThrow(/sign in|only/i);
+      }
+      expect(network).not.toHaveBeenCalled();
+      expect((await mailOverview(as(A), {})).mailbox).toBe("info@x.test");
+    } finally {
+      vi.unstubAllGlobals();
+      for (const name of Object.keys(MAILFLARE)) delete process.env[name];
+    }
   });
 });

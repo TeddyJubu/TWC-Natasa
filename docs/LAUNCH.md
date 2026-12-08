@@ -68,6 +68,7 @@ Step 4 changes one line; every other change is a decision of its own, made befor
 | `AI_HELPER`, `AI_HELPER_MODEL` | Unset: the Lexicon's AI parts are off. `AI_HELPER_MODEL=fake` is the local stand-in, which the start refuses. Not before the privacy policy names them (`docs/LEGAL-PAGES-REQUIRED.md`). | The owner. |
 | `ANTHROPIC_BASE_URL` | Unset: calls go to Anthropic's own API. With `AI_HELPER` on, the start refuses any other address, since the privacy policy says members' words go to Anthropic and nowhere else. | Nobody. |
 | `ANTHROPIC_API_KEY` | Unset in `app.env` (Eve's own key is in `eve.env`); needed here only with `AI_HELPER`. | The owner, with `AI_HELPER`. |
+| `MAILFLARE_URL`, `MAILFLARE_API_KEY`, `MAILFLARE_MAILBOXES` | Unset: club mail is off, so /admin has no Club mail tab, the Inbox no Reply by email, and contact alerts carry no Reply-To, exactly as before. Set all three only after `docs/MAILFLARE-SETUP.md`'s pilot (a partial set stays off and the start warns). | The owner, after `docs/MAILFLARE-SETUP.md`. |
 
 Event tickets have no setting of their own: they sell only while `PAYMENTS_ENABLED` is `true`. Bring a guest has
 none either: it is on while an admin's guest waiver on `/admin/guests` is not empty, and off while it is.

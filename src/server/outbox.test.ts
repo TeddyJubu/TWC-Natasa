@@ -79,6 +79,20 @@ describe("the worker", () => {
     expect(row(db, id)).toMatchObject({ status: "sent", attempts: 1, claimed_at: null, last_error: null });
   });
 
+  it("keeps a mail's Reply-To (0066) and hands it to the sender, lower-cased; a mail without one has none", async () => {
+    const db = openDb(":memory:");
+    enqueueEmail(db, { ...mail("admin@x.test", "Alert"), replyTo: " Rosa@X.test " }, T0);
+    enqueueEmail(db, mail("admin@x.test", "Plain"), T0);
+    expect(db.prepare("select reply_to from outbox order by id").all().map((r) => ({ ...r }))).toEqual([{ reply_to: "rosa@x.test" }, { reply_to: null }]);
+    const { sent, send } = provider();
+    await run(db, send, T0);
+    expect(sent).toEqual([
+      { to: "admin@x.test", subject: "Alert", text: "A line.", replyTo: "rosa@x.test" },
+      { to: "admin@x.test", subject: "Plain", text: "A line." },
+    ]);
+    expect(() => db.prepare("insert into outbox (kind, recipient, subject, body, reply_to, next_at, created_at, updated_at) values ('email', 'a@x.test', 's', 'b', ?, 1, 1, 1)").run("Bad Address@x.test")).toThrow(/CHECK/);
+  });
+
   it("retries a failed send after a growing pause, then marks it failed for good, with an audit row and no address", async () => {
     const db = openDb(":memory:");
     const id = enqueueEmail(db, mail(), T0);

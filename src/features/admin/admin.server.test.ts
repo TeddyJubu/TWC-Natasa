@@ -316,6 +316,7 @@ describe("what waits on an admin, counted (the sidebar's badges, audit A-44)", (
         applications: adminApplications(admin()).filter((a) => a.status === "pending" && !a.closed_as).length,
         reviews: adminReviews(admin()).length,
         bookings: adminBookings(admin()).filter((b) => b.status === "requested").length,
+        mailboxes: [],
       });
     } finally {
       db.prepare("delete from inbox_messages where email = 'vi@x.test'").run();
@@ -326,6 +327,19 @@ describe("what waits on an admin, counted (the sidebar's badges, audit A-44)", (
 
   it("is an admin's only", () => {
     expect(() => adminCounts({ db, actor: { id: "00000000-0000-4000-8000-0000000000ff", email: "x@x.test" } })).toThrow();
+  });
+
+  it("names the club mailboxes only while all three Mailflare settings are set (design TWCN-17 §4)", () => {
+    expect(adminCounts(admin()).mailboxes).toEqual([]);
+    vi.stubEnv("MAILFLARE_URL", "https://mail.x.test");
+    vi.stubEnv("MAILFLARE_API_KEY", "mf_key_for_tests");
+    expect(adminCounts(admin()).mailboxes).toEqual([]);
+    vi.stubEnv("MAILFLARE_MAILBOXES", "Info@x.test=mbx_1,support@x.test=mbx_2");
+    try {
+      expect(adminCounts(admin()).mailboxes).toEqual(["info@x.test", "support@x.test"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

@@ -118,6 +118,7 @@ launch day") lists every one the server reads, with its value on the live server
 | `CAL_WEB_URL` | With the key | Cal's public origin: `https://cal.thewomenscollective.club`. |
 | `CAL_WEB_PRIVATE_URL` | On the VPS | Cal's web app on the private network, `http://172.18.0.1:3180`, so an RSVP can pass on the visitor's IP. |
 | `CAL_ACCOUNTS`, `CAL_DEFAULT_ACCOUNT` | No | **Secret** (the first). Several businesses, as JSON `{name: {apiKey, apiUrl?, webUrl?}}`. Replaces `CAL_API_KEY`; turns on the business switcher in admin. |
+| `MAILFLARE_URL`, `MAILFLARE_API_KEY`, `MAILFLARE_MAILBOXES` | For club mail | Club mail (`docs/superpowers/specs/2026-12-08-mailflare-design.md`, set up with `docs/MAILFLARE-SETUP.md`): Mailflare's https origin; **secret**, a key of the club's Mailflare account with the `read`, `send` and `jmap` scopes limited to the club mailboxes; and `info@thewomenscollective.club=<mailbox id>,…`, the first being the default sender. All three set turns on /admin's Club mail tab, the Inbox's Reply by email and a Reply-To on contact and partnership alerts; unset or partly set, none of it (the start warns about a partial set). The site's own mail never goes through Mailflare. |
 
 Emails (all through `sendEmail()` in `src/server/email.ts`, Cloudflare Email Sending): the email-verification link
 on sign-up, the password-reset link, and the welcome email when an admin approves an application (or a member,

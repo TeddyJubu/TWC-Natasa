@@ -156,6 +156,27 @@ describe("POST /api/contact", () => {
     expect(confirm.text).not.toContain("/admin");
   });
 
+  it("gives the admins' alert her address as its Reply-To only while club mail is on (design TWCN-17 §4)", async () => {
+    expect((await send("192.0.2.40")).status).toBe(204);
+    await runOutbox(db);
+    expect(sent.mails.filter((m) => m.replyTo)).toEqual([]);
+    sent.mails = [];
+    vi.stubEnv("MAILFLARE_URL", "https://mail.x.test");
+    vi.stubEnv("MAILFLARE_API_KEY", "mf_key_for_tests");
+    vi.stubEnv("MAILFLARE_MAILBOXES", "info@x.test=mbx_1");
+    try {
+      expect((await send("192.0.2.41")).status).toBe(204);
+      expect((await send("192.0.2.42", partner, "partnership")).status).toBe(204);
+      await runOutbox(db);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const alerts = sent.mails.filter((m) => m.to.startsWith("admin"));
+    expect(alerts.map((m) => m.replyTo).sort()).toEqual(["ana@x.test", "ana@x.test", "rosa@x.test", "rosa@x.test"]);
+    // Her own confirmation is no alert: it carries none.
+    expect(sent.mails.filter((m) => !m.to.startsWith("admin")).every((m) => m.replyTo === undefined)).toBe(true);
+  });
+
   it("still succeeds, stored, when no email goes out (the inbox has it)", async () => {
     sent.result = () => ({ sent: false, reason: "not-configured" });
     expect((await send("192.0.2.11")).status).toBe(204);

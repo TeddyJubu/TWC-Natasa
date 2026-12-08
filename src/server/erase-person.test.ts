@@ -63,6 +63,8 @@ function seedAddress(email: string, legacy: string): Marks {
   // Her address only in a later email question: the lookup email stays empty.
   mark(one(`insert into custom_form_responses (form_id, form_version, answers) values (?, 1, json_object('q1', 'hi', 'q2', ?)) returning id`, form, ` ${email.toUpperCase()}`));
   run(`insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, ?, ?)`, email, AT, AT, AT);
+  // An admins' alert about her contact message, answerable to her (Reply-To, 0066).
+  run(`insert into outbox (kind, recipient, subject, body, reply_to, next_at, created_at, updated_at) values ('email', 'alerts@club.test', 's', 'b', lower(trim(?)), ?, ?, ?)`, email, AT, AT, AT);
   run(`insert into newsletter_subscribers (email, source, consent) values (?, 'website', 1)`, email);
   // A member's guest invitation to her address, and its email (SYE-70).
   const inviter = `inviter-${legacy}`;

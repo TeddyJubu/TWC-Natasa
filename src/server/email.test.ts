@@ -31,6 +31,12 @@ describe("sendEmail", () => {
     });
   });
 
+  it("sends a Reply-To only when the mail has one", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));
+    await sendEmail({ ...mail, replyTo: "maya@x.test" });
+    expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string).reply_to).toBe("maya@x.test");
+  });
+
   it("uses EMAIL_FROM when set", async () => {
     vi.stubEnv("EMAIL_FROM", "hello@thewomenscollective.club");
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));
