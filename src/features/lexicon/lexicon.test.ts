@@ -56,8 +56,10 @@ describe("prompt catalogue", () => {
   it("has the spec's four required prompts (the cover is the fifth) and every prompt in a tab", () => {
     expect(REQUIRED_PROMPTS).toEqual(["live_now", "what_i_do", "looking_for", "spot"]);
     expect(PROMPT_ORDER).toHaveLength(Object.keys(PROMPTS).length);
-    expect(TABS.find((t) => t.id === "business")!.defaultVisibility).toBe("everyone");
-    expect(TABS.filter((t) => t.id !== "business").every((t) => t.defaultVisibility === "members")).toBe(true);
+    // Spec §3: My business and Articles and socials default to Everyone, every other tab to Members.
+    const everyone: string[] = ["business", "articles"];
+    for (const t of everyone) expect(TABS.find((x) => x.id === t)!.defaultVisibility).toBe("everyone");
+    expect(TABS.filter((t) => !everyone.includes(t.id)).every((t) => t.defaultVisibility === "members")).toBe(true);
   });
 });
 
@@ -71,7 +73,8 @@ describe("matching is deterministic on normalised answers", () => {
   });
   it("never matches free text", () => {
     expect(matchKeys("first_job", { kind: "line", text: "Lifeguard" })).toEqual([]);
-    expect(matchKeys("motto", { kind: "line", text: "Carpe diem" })).toEqual([]);
+    // Motto is a favorite, and every favorite has Me too (spec §3, §5): matched only when the whole line is the same, normalised.
+    expect(matchKeys("motto", { kind: "line", text: "Carpe diem!" })).toEqual([{ key: "line:carpe diem", shown: "Carpe diem!" }]);
   });
 });
 
@@ -176,6 +179,15 @@ describe("You both and Me too", () => {
     expect(lexiconProfile(as(ANA), slug(ANA))!.youBoth).toBeNull();
     expect(lexiconProfile(as(ADMIN), slug(ANA))!.youBoth).toEqual([]);
   });
+  it("Me too covers her motto, even one saved before it was matched", () => {
+    save(ANA, { answers: { motto: { kind: "line", text: "Done is better than perfect" } } });
+    save(BEA, { answers: { motto: { kind: "line", text: "Done is better than perfect!" } } });
+    run("delete from lexicon_keys where prompt = 'motto'");
+    const fav = lexiconProfile(as(ADMIN), slug(ANA))!.tabs.find((t) => t.id === "favorites")!;
+    expect(fav.answers.find((a) => a.prompt === "motto")!.meToo).toEqual({ count: 1, you: false });
+    save(ANA, { answers: { motto: null } });
+    save(BEA, { answers: { motto: null } });
+  });
   it("counts other listed members the viewer may see, and says whether she shares it", () => {
     const fav = lexiconProfile(as(BEA), slug(ANA))!.tabs.find((t) => t.id === "favorites")!;
     expect(fav.answers.find((a) => a.prompt === "book")!.meToo).toEqual({ count: 0, you: true }); // Cora: constellation only; Dora unlisted
@@ -211,6 +223,31 @@ describe("the profile star (§6)", () => {
   });
 });
 
+describe("tiers on the card and page (§8)", () => {
+  afterEach(() => run("update profiles set tier = 'member' where id in (?, ?)", ANA, BEA));
+  it("gives a Nonprofit member's card her promotion, as Business", () => {
+    save(BEA, { answers: { promotion: { kind: "promotion", text: "Free consult", ends: "2999-01-01" } } });
+    run("update profiles set tier = 'nonprofit' where id = ?", BEA);
+    expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Bea")!.back.promotion).toBe("Free consult");
+    save(BEA, { answers: { promotion: null } });
+  });
+  it("draws a Guest's basic card and her page's cover only: no back, no Currently, no tabs, no You both", () => {
+    run("update profiles set tier = 'guest' where id = ?", ANA);
+    const card = lexiconDirectory(as(ADMIN)).find((c) => c.name === "Ana")!;
+    expect(card.basic).toBe(true);
+    expect(card.back).toEqual({ answers: [] });
+    expect(card.currently).toBeUndefined();
+    const page = lexiconProfile(as(BEA), slug(ANA))!;
+    expect(page.tabs).toEqual([]);
+    expect(page.youBoth).toBeNull();
+    expect(page.socials).toBeUndefined();
+    const own = lexiconProfile(as(ANA), slug(ANA))!;
+    expect(own.card.basic).toBe(true);
+    expect(own.tabs.map((t) => t.id)).toContain("favorites"); // her own page keeps what she has written, for her alone
+    expect(lexiconDirectory(as(ADMIN)).find((c) => c.name === "Bea")!.basic).toBeUndefined();
+  });
+});
+
 describe("her socials (spec §3, Articles and socials)", () => {
   it("takes only a full https link, and keeps them off My business and the card", () => {
     for (const url of ["http://www.instagram.com/bea", "instagram.com/bea", "javascript:alert(1)", "https://user:pw@example.com", "https://exa mple.com", "https:/www.instagram.com/bea", "https:www.instagram.com/bea"]) {
@@ -226,11 +263,21 @@ describe("her socials (spec §3, Articles and socials)", () => {
     expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Bea")!.back.answers.some((a) => a.prompt === "instagram")).toBe(false);
     expect(ownLexicon(as(BEA)).cardPrompts).not.toContain("instagram");
   });
-  it("go with My business's visibility, and none set sends none", () => {
+  it("go with the Articles and socials tab's own visibility, which the page reads too, and none set sends none", () => {
+    expect(lexiconProfile(as(ANA), slug(BEA))!.articles).toBe(true);
     save(BEA, { visibility: { business: "hidden" } });
+    expect(lexiconProfile(as(ANA), slug(BEA))!.socials).toHaveLength(2);
+    save(BEA, { visibility: { business: "everyone", articles: "hidden" } });
     expect(lexiconProfile(as(ANA), slug(BEA))!.socials).toBeUndefined();
+    expect(lexiconProfile(as(ANA), slug(BEA))!.articles).toBeUndefined();
+    expect(lexiconProfile(as(ANA), slug(BEA))!.tabs.map((t) => t.id)).not.toContain("articles");
     expect(lexiconProfile(as(BEA), slug(BEA))!.socials).toHaveLength(2);
-    save(BEA, { visibility: { business: "everyone" }, answers: { instagram: null, linkedin: null } });
+    expect(lexiconProfile(as(BEA), slug(BEA))!.articles).toBe(true);
+    expect(tabVisibleTo(db, as(ANA).actor, BEA, "articles")).toBe(false);
+    save(BEA, { visibility: { articles: "constellation" } });
+    expect(lexiconProfile(as(ANA), slug(BEA))!.articles).toBe(true);
+    expect(lexiconProfile(as(CORA), slug(BEA))!.articles).toBeUndefined();
+    save(BEA, { visibility: { articles: "everyone" }, answers: { instagram: null, linkedin: null } });
     expect(lexiconProfile(as(ANA), slug(BEA))!.socials).toBeUndefined();
   });
 });

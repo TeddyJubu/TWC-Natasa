@@ -1,0 +1,43 @@
+import type { ToolStub, ToolStubOutcome } from "eve/evals";
+
+// Tool stubs for Eve's evals: the catalogue and each read as the app returns them (`{ data }` from /api/eve-tools).
+const MEMBER = "00000000-0000-4000-8000-00000000000c";
+export const ROSA = { id: MEMBER, full_name: "Rosa Diaz", status: "approved", tier: "nonprofit", catalogue_number: 7 };
+
+const op = (name: string, kind: "read" | "write", area: string, label: string, input: string) => ({ name, kind, area, label, input });
+const CATALOG = {
+  operations: [
+    op("list_members", "read", "people", "List members", "{}"),
+    op("list_events", "read", "events", "List events", "{ tab?: \"upcoming\" | \"past\" }"),
+    op("get_event", "read", "events", "Get one event", "{ uid }"),
+    op("update_event", "write", "events", "Change an event", "{ uid, version, event: { only the fields that change, from: title, …, access: null | { kind: \"members\" | \"guests\" | \"ticketed\", memberPrice: string|null, guestPrice: string|null, atDoor?: true } } }"),
+    op("get_plans", "read", "membership", "Show the membership plans, prices and what each tier includes", "{}"),
+    op("get_member_standing", "read", "membership", "Show one member's tier, cohort, nonprofit check and what her tier gives her", "{ id }"),
+    op("get_member_profile", "read", "members", "Read a member's Lexicon profile page", "{ id }"),
+    op("get_member_guestbook", "read", "members", "Read a member's Guestbook", "{ id }"),
+    op("get_member_market", "read", "members", "Read a member's market listings", "{ id }"),
+    op("list_member_articles", "read", "members", "List a member's published articles", "{ id }"),
+    op("get_article", "read", "members", "Read one article", "{ slug }"),
+    op("get_member_badges", "read", "members", "Show a member's badges, introductions made and published articles", "{ id }"),
+    op("get_badge_rules", "read", "members", "Show how each badge is earned", "{}"),
+    op("list_stars_of_the_month", "read", "members", "List the Stars of the Month", "{}"),
+    op("list_weekly_questions", "read", "members", "List the weekly Lexicon questions and how many answered", "{}"),
+    op("list_admin_activity", "read", "people", "List the admin activity log, newest first", "{ query?: string, pages?: 1-10 }"),
+  ],
+};
+
+export const CHRISTMAS = {
+  uid: "ev-xmas", version: 3, title: "Christmas Supper", startTime: "2026-12-20T23:00:00Z", endTime: "2026-12-21T02:00:00Z", timeZone: "America/New_York",
+  location: "The loft, Greenpoint", visibility: "public", access: { kind: "ticketed", memberPrice: "$30", guestPrice: "$45", atDoor: true },
+};
+
+/** A stub per read the eval names, plus the catalogue, the member list and a proposal that waits for the admin. */
+type Json = Extract<ToolStubOutcome, { response: unknown }>["response"];
+export function clubStubs(reads: Record<string, Json>): ToolStub[] {
+  return [
+    { id: "catalog", tool: "list_capabilities", outcome: { response: CATALOG } },
+    { id: "members", tool: "read_club_data", match: { operation: { const: "list_members" } }, outcome: { response: { data: [ROSA] } } },
+    ...Object.entries(reads).map(([operation, data]) => ({ id: operation, tool: "read_club_data", match: { operation: { const: operation } }, outcome: { response: { data } } })),
+    { id: "propose", tool: "propose_change", outcome: { response: { proposalId: "p1", status: "waiting_for_admin" } } },
+  ];
+}

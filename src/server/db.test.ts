@@ -21,7 +21,7 @@ describe("database", () => {
 
   it("migrates a fresh database to the newest user_version, with foreign keys on", () => {
     const db = openDb(":memory:");
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(54);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(63);
     expect(one<{ foreign_keys: number }>(db, "pragma foreign_keys").foreign_keys).toBe(1);
     expect(one<{ busy_timeout?: number; timeout?: number }>(db, "pragma busy_timeout")).toEqual({ timeout: 5000 });
   });
@@ -41,11 +41,79 @@ describe("database", () => {
     const db = openDb(":memory:");
     const dir = mkdtempSync(join(tmpdir(), "twc-mig-"));
     for (const name of readdirSync(MIGRATIONS_DIR)) copyFileSync(join(MIGRATIONS_DIR, name), join(dir, name));
-    writeFileSync(join(dir, "0055_bad.sql"), "create table half (id integer); select * from missing_table;");
-    expect(() => migrate(db, dir)).toThrow(/0055_bad\.sql/);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(54);
+    writeFileSync(join(dir, "0064_bad.sql"), "create table half (id integer); select * from missing_table;");
+    expect(() => migrate(db, dir)).toThrow(/0064_bad\.sql/);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(63);
     expect(one(db, "select name from sqlite_master where name = 'half'")).toBeUndefined();
-    expect(() => migrate(db, dir)).toThrow(/0055/);
+    expect(() => migrate(db, dir)).toThrow(/0064/);
+  });
+
+  it("0057 gives a ticketed event's price label its cents when the label is exactly an amount, and leaves any other text a label", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma foreign_keys = on");
+    const upTo56 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) <= 56) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo56, name));
+    migrate(db, upTo56);
+    const labels: [string, string | null, string | null, number][] = [
+      ["a", "$30", "$45", 0], ["b", "$12.50", "$1000", 1], ["c", "$15, Zelle", "$30.5", 1], ["d", "$1000.01", "$", 0], ["e", "$1.2.3", null, 0], ["f", "30", "$0", 0],
+    ];
+    for (const [uid, member, guest, door] of labels) {
+      db.prepare("insert into event_settings (event_uid, access, member_price, guest_price, pay_at_door) values (?, 'ticketed', ?, ?, ?)").run(uid, member, guest, door);
+    }
+    db.exec("insert into event_settings (event_uid, access) values ('g', 'members')");
+    migrate(db);
+    expect(db.prepare("select event_uid, member_price, guest_price, member_cents, guest_cents, sell_online, pay_at_door from event_settings order by event_uid").all().map((r) => ({ ...r }))).toEqual([
+      { event_uid: "a", member_price: "$30", guest_price: "$45", member_cents: 3000, guest_cents: 4500, sell_online: 0, pay_at_door: 0 },
+      { event_uid: "b", member_price: "$12.50", guest_price: "$1000", member_cents: 1250, guest_cents: 100000, sell_online: 0, pay_at_door: 1 },
+      { event_uid: "c", member_price: "$15, Zelle", guest_price: "$30.5", member_cents: null, guest_cents: null, sell_online: 0, pay_at_door: 1 },
+      { event_uid: "d", member_price: "$1000.01", guest_price: "$", member_cents: null, guest_cents: null, sell_online: 0, pay_at_door: 0 },
+      { event_uid: "e", member_price: "$1.2.3", guest_price: null, member_cents: null, guest_cents: null, sell_online: 0, pay_at_door: 0 },
+      { event_uid: "f", member_price: "30", guest_price: "$0", member_cents: null, guest_cents: 0, sell_online: 0, pay_at_door: 0 },
+      { event_uid: "g", member_price: null, guest_price: null, member_cents: null, guest_cents: null, sell_online: 0, pay_at_door: 0 },
+    ]);
+  });
+
+  it("0057 keeps the release before it working after a rollback: its event edits clear or recompute the amounts", () => {
+    const db = openDb(":memory:");
+    // The event_settings writer of the release before 0057, which knows nothing of the cents or online sales.
+    const legacy = (uid: string, access: string | null, member: string | null, guest: string | null, door = 0) => db.prepare(
+      `insert into event_settings (event_uid, access, member_price, guest_price, pay_at_door) values (?, ?, ?, ?, ?)
+       on conflict (event_uid) do update set access = excluded.access, member_price = excluded.member_price, guest_price = excluded.guest_price,
+         pay_at_door = excluded.pay_at_door, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    ).run(uid, access, member, guest, door);
+    const row = (uid: string) => ({ ...db.prepare("select member_cents, guest_cents, sell_online from event_settings where event_uid = ?").get(uid) });
+    db.exec("insert into event_settings (event_uid, access, member_price, guest_price, member_cents, guest_cents, sell_online) values ('a', 'ticketed', '$30', '$45', 3000, 4500, 1)");
+    legacy("a", "ticketed", "$60", "$45");
+    expect(row("a")).toEqual({ member_cents: 6000, guest_cents: 4500, sell_online: 1 });
+    legacy("a", "ticketed", "$60", "$45", 1);
+    expect(row("a")).toEqual({ member_cents: 6000, guest_cents: 4500, sell_online: 0 });
+    // A price the site couldn't charge (text, or under Stripe's $0.50) takes online sales off, as this release's check would.
+    for (const [member, guest] of [["$60", "$45, Zelle"], ["$0.40", "$45"], ["$60", null]] as const) {
+      db.exec("update event_settings set member_price = '$30', member_cents = 3000, guest_price = '$45', guest_cents = 4500, pay_at_door = 0, sell_online = 1 where event_uid = 'a'");
+      legacy("a", "ticketed", member, guest);
+      expect(row("a").sell_online, `${member} ${guest}`).toBe(guest === null ? 1 : 0);
+    }
+    // An amount as the editor reads one, with or without its dollar sign, keeps online sales.
+    for (const [member, cents] of [["60", 6000], ["60.00", 6000], ["$ 12.50", 1250], [" 7.05 ", 705], ["1000", 100000]] as const) {
+      db.exec("update event_settings set member_price = '$30', member_cents = 3000, guest_price = '$45', guest_cents = 4500, pay_at_door = 0, sell_online = 1 where event_uid = 'a'");
+      legacy("a", "ticketed", member, "$45");
+      expect(row("a"), member).toEqual({ member_cents: cents, guest_cents: 4500, sell_online: 1 });
+    }
+    for (const member of ["10000", "60.5", "6.0.0", "60.000", "."]) {
+      db.exec("update event_settings set member_price = '$30', member_cents = 3000, guest_price = '$45', guest_cents = 4500, pay_at_door = 0, sell_online = 1 where event_uid = 'a'");
+      legacy("a", "ticketed", member, "$45");
+      expect(row("a"), member).toEqual({ member_cents: null, guest_cents: 4500, sell_online: 0 });
+    }
+    legacy("a", "ticketed", "$60", "$45, Zelle");
+    expect(row("a")).toEqual({ member_cents: 6000, guest_cents: null, sell_online: 0 });
+    legacy("a", "ticketed", "Free for members", null, 0);
+    expect(row("a")).toEqual({ member_cents: null, guest_cents: null, sell_online: 0 });
+    db.exec("update event_settings set member_price = '$12.50', member_cents = 1250, sell_online = 1 where event_uid = 'a'");
+    legacy("a", "guests", null, null);
+    expect(row("a")).toEqual({ member_cents: null, guest_cents: null, sell_online: 0 });
+    // This release's own writes keep the cents it sends.
+    db.exec("update event_settings set access = 'ticketed', member_price = '$30', member_cents = 3000, sell_online = 1 where event_uid = 'a'");
+    expect(row("a")).toEqual({ member_cents: 3000, guest_cents: null, sell_online: 1 });
   });
 
   it("0040 rebuilds the outbox for newsletter rows, keeping every row, its topic and the three indexes", () => {
@@ -88,12 +156,16 @@ describe("database", () => {
     migrate(db, upTo41);
     db.exec(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('u1', 'Ana', 'ana@x.test', 1, '2026-01-01', '2026-01-01')`);
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(54);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(63);
     expect({ ...one<Record<string, unknown>>(db, "select tier, founding, ambassador, currently, card_prompts from profiles where id = 'u1'") })
       .toEqual({ tier: "member", founding: 0, ambassador: 0, currently: "", card_prompts: "[]" });
     expect(() => db.exec("update profiles set tier = 'gold' where id = 'u1'")).toThrow(/CHECK/);
     expect(() => db.exec(`update profiles set card_prompts = '["a","b","c","d"]' where id = 'u1'`)).toThrow(/CHECK/);
     expect(() => db.exec("insert into lexicon_tabs (user_id, tab, visibility) values ('u1', 'story', 'public')")).toThrow(/CHECK/);
+    // 0060: Articles and socials has a visibility of its own; an unknown tab is still refused.
+    db.exec("insert into lexicon_tabs (user_id, tab, visibility) values ('u1', 'articles', 'hidden')");
+    expect(() => db.exec("insert into lexicon_tabs (user_id, tab, visibility) values ('u1', 'market', 'hidden')")).toThrow(/CHECK/);
+    db.exec("delete from lexicon_tabs where user_id = 'u1'");
     db.exec(`insert into lexicon_answers (user_id, prompt, value) values ('u1', 'book', '{"kind":"title","title":"X"}')`);
     db.exec("insert into lexicon_keys (user_id, prompt, key, shown) values ('u1', 'book', 'title:x', 'X')");
     db.exec(`delete from "user" where id = 'u1'`);
@@ -118,6 +190,32 @@ describe("database", () => {
     expect(one(db, "select count(*) as n from guestbook_notes")).toEqual({ n: 0 });
   });
 
+  it("0060 lets Articles and socials keep a narrowed My business for a member with a social link, and keeps every tab row", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma foreign_keys = on");
+    const before60 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) < 60) copyFileSync(join(MIGRATIONS_DIR, name), join(before60, name));
+    migrate(db, before60);
+    for (const id of ["a", "b", "c", "d"]) db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, '2026-01-01', '2026-01-01')`).run(id, `${id}@x.test`);
+    const tab = db.prepare("insert into lexicon_tabs (user_id, tab, visibility) values (?, ?, ?)");
+    const link = db.prepare(`insert into lexicon_answers (user_id, prompt, value) values (?, ?, '{"kind":"link","url":"https://example.com/x"}')`);
+    tab.run("a", "business", "hidden"); link.run("a", "instagram");          // narrowed, with a link: carried over
+    tab.run("b", "business", "constellation"); link.run("b", "linkedin");    // the same, constellation only
+    tab.run("c", "business", "hidden"); tab.run("c", "story", "hidden");     // narrowed, no link: the tab keeps its default
+    tab.run("d", "business", "everyone"); link.run("d", "instagram");        // not narrowed: nothing to carry
+    migrate(db);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(63);
+    expect(db.prepare("select user_id, tab, visibility from lexicon_tabs order by user_id, tab").all().map((r) => ({ ...r }))).toEqual([
+      { user_id: "a", tab: "articles", visibility: "hidden" }, { user_id: "a", tab: "business", visibility: "hidden" },
+      { user_id: "b", tab: "articles", visibility: "constellation" }, { user_id: "b", tab: "business", visibility: "constellation" },
+      { user_id: "c", tab: "business", visibility: "hidden" }, { user_id: "c", tab: "story", visibility: "hidden" },
+      { user_id: "d", tab: "business", visibility: "everyone" },
+    ]);
+    expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);
+    db.exec(`delete from "user" where id = 'a'`);
+    expect(one(db, "select count(*) as n from lexicon_tabs where user_id = 'a'")).toEqual({ n: 0 });
+  });
+
   it("0041 rebuilds the outbox for a Beehiiv deletion, keeping every row of a populated 0040 database, its topic and the three indexes", () => {
     const db = new DatabaseSync(":memory:");
     db.exec("pragma foreign_keys = on");
@@ -136,7 +234,7 @@ describe("database", () => {
     insert.run(13, "newsletter", "fe@x.test", "newsletter", "{}", "failed", 6, null, "send-failed", null);
     const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(54);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(63);
     expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before);
     expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
       .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);

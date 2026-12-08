@@ -82,8 +82,20 @@ describe("CI workflow", () => {
     const app = /^ {2}app:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
     expect(app).toMatch(/^ {4}name: typecheck, lint, test, build$/m);
     expect(app).toMatch(/- run: bun run build\n {6}- run: bun run test:built\n {6}- run: bun run test:browser\n/);
-    expect(scripts["test:browser"]).toBe("playwright test e2e/browser-pass.spec.ts");
+    // The browser pass, since SYE-85 the member flows on the seeded demo community, the admin flows, and since SYE-89 a
+    // camera photo shrunk in the browser for the newsfeed.
+    expect(scripts["test:browser"]).toBe("playwright test e2e/browser-pass.spec.ts e2e/member-flows.spec.ts e2e/admin-flows.spec.ts e2e/feed-photo.spec.ts");
     expect(scripts.check).toMatch(/bun run test:built && bun run test:browser$/);
+  });
+
+  it("runs the unit suite on a slow server in a job beside the required one (SYE-92)", () => {
+    const slow = /^ {2}slow:\n((?: {4,}.*\n|\n)*)/m.exec(code)?.[1] ?? "";
+    expect(slow).toMatch(/^ {4}name: tests on a slow server$/m);
+    expect(slow).toContain("node-version-file: .node-version");
+    expect(slow).toMatch(/- run: bun install --frozen-lockfile\n {6}- run: bun run test:slow\n/);
+    expect(slow).not.toMatch(/needs:/);
+    const scripts = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
+    expect(scripts["test:slow"]).toMatch(/^TWC_SLOW_FNS=\d+ vitest run$/);
   });
 
   it("keeps the required job's name", () => {

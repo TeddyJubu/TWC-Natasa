@@ -59,7 +59,8 @@ export const benefitsOf = (tier: unknown): Benefits => (typeof tier === "string"
 export const FEATURE_IDS = [
   "guestbook", "meToo", "introductions", "share", "weeklyAnswer", "articles", "featuredArticles", "feedPosts", "marketSell",
   "marketOffers", "directory", "citywideDirectory", "fullProfile", "goldRibbon", "firstInSearch", "leadForm", "profileStats",
-  "allConstellationZoom", "bringGuest", "speakHostPitch", "mondayHighlightsGuaranteed",
+  "allConstellationZoom", "bringGuest", "speakHostPitch", "mondayHighlightsGuaranteed", "bookCoffee", "mondayHighlights",
+  "helpMeWrite",
 ] as const;
 export type Feature = (typeof FEATURE_IDS)[number];
 
@@ -86,21 +87,29 @@ export const FEATURES: Readonly<Record<Feature, { from: Exclude<Benefits, "guest
   bringGuest: { from: "member", label: "Bring a guest", spec: "Tiers §2 Bring a guest (Guest: No); §6" },
   speakHostPitch: { from: "member", label: "Speak, host or pitch an idea", spec: "Tiers §2 (Guest: No; Member: can apply; Business: priority)" },
   mondayHighlightsGuaranteed: { from: "business", label: "A guaranteed Monday Highlights spotlight", spec: "Tiers §2 Monday Highlights (Business)" },
+  bookCoffee: { from: "member", label: "Book a coffee", spec: "Lexicon §3 Cover buttons (“Say hi · Book a coffee · …”); §9 “Find out what you share. Book a coffee.”" },
+  mondayHighlights: { from: "member", label: "Picked for Monday Highlights", spec: "Tiers §2 Monday Highlights (Guest: No; Member: “Can be picked”); Lexicon §6 (a full star makes her eligible)" },
+  helpMeWrite: { from: "member", label: "Help me write it", spec: "Lexicon §10 “An optional ‘Help me write it’ button”; §8 Profile tabs (Guest: “Cover only”)" },
 };
 
-export const LIMIT_IDS = ["introductionsPerDay", "articlesPerMonth", "featuredArticlesPerQuarter", "freeWorkshopTicketsPerYear", "headshotRefreshesPerYear"] as const;
+export const LIMIT_IDS = ["coffeeRequestsPerDay", "introductionsPerDay", "articlesPerMonth", "featuredArticlesPerQuarter", "freeWorkshopTicketsPerYear", "headshotRefreshesPerYear", "aiDraftsPerDay", "aiSummariesPerDay"] as const;
 export type Limit = (typeof LIMIT_IDS)[number];
 
 /**
  * Each counted allowance by benefits. The spec names every number but introductions': five a day is the abuse limit
- * "Introduce me" shipped with (SYE-59), the same for every tier that has the feature.
+ * "Introduce me" shipped with (SYE-59), the same for every tier that has the feature, and Book a coffee (SYE-84) has the same.
+ * The AI parts' (SYE-94, off unless the server's AI_HELPER is on) are cost caps: drafts from "Help me write it", and new
+ * "You both" summaries (a cached pair costs nothing), each over the last 24 hours.
  */
 export const LIMITS: Readonly<Record<Limit, Readonly<Record<Benefits, number>>>> = {
+  coffeeRequestsPerDay: { guest: 0, member: 5, business: 5 },
   introductionsPerDay: { guest: 0, member: 5, business: 5 },
   articlesPerMonth: { guest: 0, member: 1, business: 3 },
   featuredArticlesPerQuarter: { guest: 0, member: 0, business: 1 },
   freeWorkshopTicketsPerYear: { guest: 0, member: 0, business: 4 },
   headshotRefreshesPerYear: { guest: 0, member: 0, business: 1 },
+  aiDraftsPerDay: { guest: 0, member: 5, business: 10 },
+  aiSummariesPerDay: { guest: 0, member: 10, business: 20 },
 };
 
 const RANK: Readonly<Record<Benefits, number>> = { guest: 0, member: 1, business: 2 };

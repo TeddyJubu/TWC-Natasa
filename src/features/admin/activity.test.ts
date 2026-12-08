@@ -47,9 +47,22 @@ describe("Activity's sentences", () => {
     expect(say("member.star_of_the_month", { month: "2026-12", from: null, to: "u1" })).toBe("named Rosa Diaz Star of the Month for 2026-12");
     expect(say("member.star_of_the_month", { month: "2026-12", from: "u1", to: "u2" })).toBe("named Ana Ruiz Star of the Month for 2026-12, instead of Rosa Diaz");
     expect(say("member.star_of_the_month", { month: "2026-12", from: "u2", to: null })).toBe("cleared the Star of the Month for 2026-12 (was Ana Ruiz)");
+    expect(say("member.badge", { badge: "host", awarded: true })).toBe("gave Rosa Diaz the Host badge");
+    expect(say("member.badge", { badge: "wellness_champion", awarded: false })).toBe("took the Wellness Champion badge from Rosa Diaz");
     expect(say("member.tier-source", { from: "admin", to: "payment", from_tier: "business", tier: "guest" }))
       .toBe("handed Rosa Diaz’s tier back to her payment, so with no live subscription she went from Business to Guest");
     expect(say("member.tier-source", { from: "payment", to: "admin" })).toBe("took Rosa Diaz’s tier over from her payment");
+  });
+
+  it("says what happened to an event ticket, in dollars and with the refund's reason", () => {
+    expect(say("ticket.paid", { ticket: "t1", cents: 3000 }, ["event", "e1"])).toBe("saw a $30 event ticket paid at Stripe");
+    expect(say("ticket.refunded", { ticket: "t1", cents: 1250, reason: "event_full" }, ["event", "e1"])).toBe("refunded a $12.50 event ticket (the event was full)");
+    expect(say("ticket.refund_queued", { ticket: "t1", cents: 3000, reason: "admin", why: "cant_come" }, ["event", "e1"])).toBe("queued a full refund of a $30 event ticket (an admin refunded it: she can’t come)");
+    expect(say("ticket.refund_queued", { ticket: "t1", cents: 3000, reason: "event_cancelled" }, ["event", "e1"])).toBe("queued a full refund of a $30 event ticket (the event was cancelled)");
+    expect(say("ticket.partly_refunded", { ticket: "t1", cents: 3000, refunded: 1000 }, ["event", "e1"])).toBe("saw $10 of a $30 event ticket refunded in Stripe; the ticket stands");
+    expect(say("ticket.release_failed", { ticket: "t1", code: "UNAVAILABLE" }, ["event", "e1"])).toBe("couldn’t turn a refunded ticket’s RSVP to Can’t go (UNAVAILABLE), and told the admins");
+    expect(say("ticket.details_swept", { tickets: 4, events: 1 })).toBe("cleared the buyer’s name and address from 4 tickets of 1 event that ended over 30 days ago");
+    expect(say("ticket.refund_failed", { ticket: "t1", cents: 1205, code: "STRIPE" }, ["event", "e1"])).toBe("couldn’t refund a $12.05 event ticket (STRIPE)");
   });
 
   it("calls a deleted account a removed account, and names the people in a guestbook note or review", () => {
@@ -69,6 +82,8 @@ describe("Activity's sentences", () => {
     expect(outbox("outbox.failed", { attempts: 5, code: "lease-expired" }, null)).toBe("gave up sending a queued email or newsletter change (lease-expired)");
     expect(outbox("outbox.capped", { cap: 3 }, "email")).toBe("held back an email: its recipient reached the day’s limit of 3");
     expect(say("billing.job_failed", { kind: "sync", code: "stripe-500" }, null)).toBe("gave up on a billing job (sync, stripe-500)");
+    expect(say("billing.cancel_requested", { subscription: 1, at: 0 })).toBe("asked to end Rosa Diaz’s membership at the end of what she has paid for");
+    expect(say("billing.cancel_withdrawn", { subscription: 1 })).toBe("kept Rosa Diaz’s membership after asking to end it");
     expect(say("billing.start_queued", { reason: "approved" })).toBe("queued the start of Rosa Diaz’s subscription (approved)");
     expect(say("billing.start_failed", { code: "invalid-request" })).toBe("couldn’t start Rosa Diaz’s subscription (invalid-request)");
     expect(say("billing.cancel-now", { subscription: 3, reason: "conduct" })).toBe("cancelled Rosa Diaz’s subscription now for breaking the Code of Conduct, with no refund");
@@ -84,6 +99,18 @@ describe("Activity's sentences", () => {
     expect(say("import.removed", {}, ["legacy_member", "l1"])).toBe("removed an imported member’s record for good");
     expect(say("inbox.message-removed", { kind: "partnership" }, ["inbox", "m1"])).toBe("removed a partnership inquiry for good");
     expect(say("inbox.message-removed", { kind: "contact" }, ["inbox", "m1"])).toBe("removed a contact message for good");
+    expect(say("highlight.picked", { week: "2026-12-14", replaced: null })).toBe("picked Rosa Diaz for Monday Highlights on 2026-12-14");
+    expect(say("highlight.picked", { week: "2026-12-14", replaced: "u2" })).toBe("picked Rosa Diaz for Monday Highlights on 2026-12-14, in place of Ana Ruiz");
+    expect(say("highlight.cleared", { week: "2026-12-14" })).toBe("took back Rosa Diaz’s Monday Highlights pick for 2026-12-14");
+    expect(say("coffee.requested", { member: "u2" }, ["coffee_request", "7"])).toBe("asked Ana Ruiz for a coffee");
+    expect(say("ai.draft", { prompt: "business_story" })).toBe("asked the writing helper for a draft of how her business started");
+    expect(say("ai.draft", { prompt: "what_i_do" })).toBe("asked the writing helper for a draft of what she does");
+    expect(say("ai.you_both")).toBe("had a You both sentence written for a member’s page");
+    expect(say("guest.invited", { event: "e1" }, ["guest_invitation", "g1"])).toBe("invited a guest to an event");
+    expect(say("guest.withdrawn", { event: "e1" }, ["guest_invitation", "g1"])).toBe("withdrew a guest invitation to an event");
+    expect(say("guest.accepted", { event: "e1", member: "u1" }, ["guest_invitation", "g1"])).toBe("recorded a guest of Rosa Diaz accepting her invitation to an event");
+    expect(say("guest-waiver.saved", { on: true }, null)).toBe("saved the guest waiver");
+    expect(say("guest-waiver.saved", { on: false }, null)).toBe("cleared the guest waiver");
     expect(say("weekly.question.set", { changed: true }, ["weekly_question", "2026-12-07"])).toBe("changed the weekly question for the week of 2026-12-07");
     expect(say("weekly.question.set", {}, ["weekly_question", "2026-12-07"])).toBe("set the weekly question for the week of 2026-12-07");
     expect(say("weekly.question.removed", { answers: 1 }, ["weekly_question", "2026-12-07"])).toBe("removed the weekly question for the week of 2026-12-07 (1 answer)");

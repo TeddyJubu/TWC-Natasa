@@ -1,0 +1,32 @@
+// @vitest-environment jsdom
+// <BookCoffeeButton> (SYE-84): the dialog says what is shared, sends her line, and shows the server's refusal.
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithQueries } from "@/test/dom";
+
+const bookCoffeeFn = vi.fn();
+vi.mock("./fns", () => ({ bookCoffeeFn: (input: unknown) => bookCoffeeFn(input) }));
+import { BookCoffeeButton } from "./BookCoffeeButton";
+
+afterEach(() => { cleanup(); bookCoffeeFn.mockReset(); });
+const open = () => {
+  renderWithQueries(<BookCoffeeButton member={{ name: "Ana Petrović", catalogueNumber: 7 }} />, []);
+  fireEvent.click(screen.getByRole("button", { name: "Book a coffee" }));
+};
+
+it("says her address is shared, sends her line and confirms", async () => {
+  bookCoffeeFn.mockResolvedValue({ sent: true });
+  open();
+  expect(screen.getByText(/your email address, so she can reply to you directly/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("A line for Ana (optional)"), { target: { value: "Loved your post" } });
+  fireEvent.click(screen.getByRole("button", { name: "Ask for a coffee" }));
+  await waitFor(() => expect(bookCoffeeFn).toHaveBeenCalledWith({ data: { member: 7, note: "Loved your post" } }));
+  expect((await screen.findByRole("status")).textContent).toMatch(/^Sent\. We emailed Ana/);
+});
+
+it("shows the server's refusal in the dialog", async () => {
+  bookCoffeeFn.mockRejectedValue(new Error("You asked Ana for a coffee recently. Give her time to reply."));
+  open();
+  fireEvent.click(screen.getByRole("button", { name: "Ask for a coffee" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("You asked Ana for a coffee recently. Give her time to reply.");
+});

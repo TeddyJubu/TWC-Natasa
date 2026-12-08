@@ -39,8 +39,14 @@ import { calendarFeedResponse, calendarFeedState, mintCalendarFeed, turnOffCalen
 import { adminFormCopy, publicFormCopy, saveFormCopy } from "@/features/form-copy/copy.server";
 import { TINY } from "@/test/images";
 import { introduce, introductionChoices } from "@/features/introductions/introductions.server";
+import { bookCoffee } from "@/features/coffee/coffee.server";
+import { draftFor, helperState, youBothSummary } from "@/features/lexicon-ai/lexicon-ai.server";
+import { adminHighlights, clearHighlight, pickHighlight } from "@/features/highlights/highlights.server";
 import { myEntitlements } from "@/features/membership/membership.server";
 import { marketTab, ownMarket, removeMarketItem, saveMarketItem } from "@/features/market/market.server";
+import {
+  acceptGuestInvite, adminGuestWaiver, bringGuestView, inviteGuest, openGuestInvite, setGuestWaiver, withdrawGuest,
+} from "@/features/guest-invites/guest-invites.server";
 import { lexiconDirectory, lexiconProfile, meToo, ownLexicon, saveLexicon, setMemberTier, tabVisibleTo } from "@/features/lexicon/lexicon.server";
 import {
   liftArticleLimit, memberArticles, myArticles, publishArticle, readArticle, removeArticle, saveArticle, unpublishArticle,
@@ -1028,6 +1034,54 @@ describe("introductions", () => {
   });
 });
 
+// Book a coffee (SYE-84): approved members whose tier has it ask a listed member; nobody else stores or sends anything.
+describe("book a coffee", () => {
+  const [X, Y] = [id("c0f1"), id("c0f2")];
+  beforeAll(() => {
+    for (const [who, mail] of [[X, "coffee-x@x.test"], [Y, "coffee-y@x.test"]] as const) {
+      addUser(who, mail);
+      run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Coffee' where id = ?", who);
+    }
+  });
+  it("refuses anon and a pending member before anything is stored or sent", () => {
+    const before = get<{ n: number }>("select count(*) as n from outbox").n;
+    for (const who of [anon(), as(C)]) throwsAccess(() => bookCoffee(who, { member: cat(Y) }));
+    expect(get<{ n: number }>("select count(*) as n from coffee_requests").n).toBe(0);
+    expect(get<{ n: number }>("select count(*) as n from outbox").n).toBe(before);
+  });
+  it("lets an approved member ask a listed member", () => {
+    expect(bookCoffee(as(X), { member: cat(Y) })).toEqual({ sent: true });
+    expect(get<{ n: number }>("select count(*) as n from coffee_requests where requester_id = ?", X).n).toBe(1);
+  });
+});
+
+// The Lexicon's AI parts (SYE-94): signed in for the helper's state, a member with the feature for a draft, a member for
+// "You both"; refused before any model is looked up (lexicon-ai.test.ts covers them switched on).
+describe("lexicon AI", () => {
+  it("refuses anon everywhere, and a pending account a draft or a summary", async () => {
+    await expect(helperState(anon())).rejects.toThrow(/sign in/i);
+    for (const who of [anon(), as(C)]) {
+      await expect(draftFor(who, { prompt: "what_i_do", notes: "x" })).rejects.toThrow(/sign in|only/i);
+      await expect(youBothSummary(who, "x-1")).rejects.toThrow(/sign in|only/i);
+    }
+    expect(await helperState(as(C))).toBeNull();
+    expect(get<{ n: number }>("select count(*) as n from audit_log where kind like 'ai.%'").n).toBe(0);
+  });
+});
+
+// Monday Highlights (SYE-84): admins only; nobody else reads the list, picks or takes a pick back.
+describe("monday highlights", () => {
+  it("refuses anon, a pending and an approved member; an admin reads it", () => {
+    for (const who of [anon(), as(C), as(B)]) {
+      throwsAccess(() => adminHighlights(who));
+      throwsAccess(() => pickHighlight(who, { week: "2099-01-05", member: B }));
+      throwsAccess(() => clearHighlight(who, { week: "2099-01-05" }));
+    }
+    expect(get<{ n: number }>("select count(*) as n from monday_highlights").n).toBe(0);
+    expect(Array.isArray(adminHighlights(as(A)).candidates)).toBe(true);
+  });
+});
+
 // My market (SYE-65): approved members and admins keep and read listings, only of listed members; only an admin takes one down.
 describe("market", () => {
   const [S, R] = [id("9e71"), id("9e72")];
@@ -1050,6 +1104,41 @@ describe("market", () => {
     const item = ownMarket(as(S)).items[0]!;
     for (const who of [anon(), as(C), as(R)]) throwsAccess(() => removeMarketItem(who, { id: item.id, confirm: true }));
     expect(removeMarketItem(as(A), { id: item.id, confirm: true })).toEqual({ removed: true });
+  });
+});
+
+// Bring a guest (SYE-70): members whose tier has it invite, only admins write the waiver, and a guest's link is the
+// only credential that opens an invitation. Each refusal here comes before Cal is asked.
+describe("bring a guest", () => {
+  const [Gt, Mg] = [id("9f71"), id("9f72")];
+  beforeAll(() => {
+    for (const [who, mail, tier] of [[Gt, "guest-tier@x.test", "guest"], [Mg, "guest-member@x.test", "member"]] as const) {
+      addUser(who, mail);
+      run("update profiles set status = 'approved', tier = ? where id = ?", tier, who);
+    }
+  });
+  it("only an admin reads or writes the waiver", () => {
+    for (const who of [anon(), as(C), as(Mg)]) {
+      throwsAccess(() => adminGuestWaiver(who));
+      throwsAccess(() => setGuestWaiver(who, { body: "Waiver" }));
+    }
+    expect(setGuestWaiver(as(A), { body: "Waiver" }).body).toBe("Waiver");
+  });
+  it("refuses an invitation from anon, a pending account and the Guest tier; withdrawing is members only", async () => {
+    const guest = { eventUid: "ev-9", name: "Fran", email: "fran@x.test" };
+    await expect(inviteGuest(anon(), guest)).rejects.toThrow(/sign in/i);
+    await expect(inviteGuest(as(C), guest)).rejects.toThrow(/Members only/);
+    await expect(inviteGuest(as(Gt), guest)).rejects.toMatchObject({ code: "TIER_LOCKED" });
+    throwsAccess(() => withdrawGuest(anon(), { eventUid: "ev-9" }));
+    throwsAccess(() => withdrawGuest(as(C), { eventUid: "ev-9" }));
+    expect(await bringGuestView(anon(), { eventUid: "ev-9" })).toEqual({ state: "off" });
+    expect(await bringGuestView(as(C), { eventUid: "ev-9" })).toEqual({ state: "off" });
+  });
+  it("opens and accepts nothing without a live guest link", async () => {
+    for (const token of [undefined, "x", "a".repeat(43)]) {
+      expect(await openGuestInvite(anon(), { token }, "policy")).toBeNull();
+      await expect(acceptGuestInvite(anon(), { token, waiver: "Waiver" }, "policy")).rejects.toMatchObject({ status: 404 });
+    }
   });
 });
 
@@ -1088,9 +1177,9 @@ describe("entitlements by tier", () => {
     expect([g.standing, g.tier, g.benefits]).toEqual(["member", "guest", "guest"]);
     expect(Object.values(g.features).some((f) => f.allowed)).toBe(false);
     expect(g.features.guestbook.locked).toBe("Guestbook comes with Member. Become a Member.");
-    expect(g.limits).toEqual({ introductionsPerDay: 0, articlesPerMonth: 0, featuredArticlesPerQuarter: 0, freeWorkshopTicketsPerYear: 0, headshotRefreshesPerYear: 0 });
+    expect(g.limits).toEqual({ introductionsPerDay: 0, articlesPerMonth: 0, featuredArticlesPerQuarter: 0, freeWorkshopTicketsPerYear: 0, headshotRefreshesPerYear: 0, coffeeRequestsPerDay: 0, aiDraftsPerDay: 0, aiSummariesPerDay: 0 });
     const m = myEntitlements(as(Me));
-    for (const f of ["guestbook", "meToo", "introductions", "share", "weeklyAnswer", "articles", "marketSell", "directory"] as const) expect(m.features[f].allowed).toBe(true);
+    for (const f of ["guestbook", "meToo", "introductions", "bookCoffee", "share", "weeklyAnswer", "articles", "marketSell", "directory"] as const) expect(m.features[f].allowed).toBe(true);
     for (const f of ["citywideDirectory", "marketOffers", "leadForm", "profileStats", "goldRibbon", "featuredArticles"] as const) expect(m.features[f].allowed).toBe(false);
     expect(m.features.citywideDirectory.locked).toBe("See all constellations comes with Business. Upgrade to Business.");
     expect([m.limits.introductionsPerDay, m.limits.articlesPerMonth]).toEqual([5, 1]);
@@ -1098,7 +1187,7 @@ describe("entitlements by tier", () => {
       const b = myEntitlements(as(who));
       expect(b.benefits).toBe("business");
       expect(Object.values(b.features).every((f) => f.allowed)).toBe(true);
-      expect(b.limits).toEqual({ introductionsPerDay: 5, articlesPerMonth: 3, featuredArticlesPerQuarter: 1, freeWorkshopTicketsPerYear: 4, headshotRefreshesPerYear: 1 });
+      expect(b.limits).toEqual({ introductionsPerDay: 5, articlesPerMonth: 3, featuredArticlesPerQuarter: 1, freeWorkshopTicketsPerYear: 4, headshotRefreshesPerYear: 1, coffeeRequestsPerDay: 5, aiDraftsPerDay: 10, aiSummariesPerDay: 20 });
     }
     const a = myEntitlements(as(A));
     expect(a.standing).toBe("admin");
@@ -1184,8 +1273,8 @@ async function serverFunctionNames(): Promise<string[]> {
     import("@/features/auth/fns"), import("@/features/members/fns"), import("@/features/events/fns"),
     import("@/features/applications/fns"), import("@/features/neighborhoods/fns"), import("@/features/admin/fns"),
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
-    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/guestbook/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"),
-    import("@/features/membership/fns"), import("@/features/market/fns"), import("@/features/articles/fns"),
+    import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/guestbook/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"), import("@/features/coffee/fns"), import("@/features/highlights/fns"),
+    import("@/features/membership/fns"), import("@/features/market/fns"), import("@/features/articles/fns"), import("@/features/guest-invites/fns"), import("@/features/leads/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }

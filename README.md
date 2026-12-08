@@ -88,7 +88,9 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 | `VITE_GOOGLE_AUTH` | `true` shows "Continue with Google" on `/auth`. Anything else, or unset, hides it. Set the two `GOOGLE_*` server values first. |
 
 **Server (never in a tracked file):** set them in the service's environment or in `.env.local` at the repo root
-(gitignored; `bun run start` and `bun run dev` read it). The shape is in `.env.example`.
+(gitignored; `bun run start` and `bun run dev` read it). The shape is in `.env.example`. A few are described in
+their own sections (`SITE_PIN`, `ADMIN_ALERT_TO`, the outbox's and Eve's); `docs/LAUNCH.md` ("The server's settings on
+launch day") lists every one the server reads, with its value on the live server.
 
 | Variable | Required | What it does |
 |---|---|---|
@@ -104,6 +106,10 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 | `CF_EMAIL_API_TOKEN` | For email | **Secret.** Cloudflare API token with email sending permission. |
 | `BEEHIIV_API_KEY`, `BEEHIIV_PUBLICATION_ID` | For the newsletter | **Secret** (the first; Beehiiv → Settings → API). The second is the publication's `pub_…` id. Both set lets the home page's letter sign-up (`POST /api/newsletter`) and an application that ticked the newsletter and email-consent boxes subscribe the person. Without them nothing is sent or recorded: the sign-up answers 503 ("We couldn't add you just now") and an application's opt-in goes nowhere — after adding them, `scripts/newsletter-backfill.ts` adds those applicants to the list without Beehiiv's confirmation email (a count without `--confirm`). |
 | `EMAIL_FROM` | No | Sender address; defaults to `info@thewomenscollective.club`. |
+| `AI_HELPER` | No | `true` turns on the Lexicon's AI parts, "Help me write it" and the "You both" summary (`docs/superpowers/specs/2026-12-07-lexicon-ai-design.md`), only when `ANTHROPIC_API_KEY` is set too. Unset, nothing calls a model, no button shows and "You both" stays the plain line. |
+| `ANTHROPIC_API_KEY` | With `AI_HELPER` | The model provider's key for the AI parts. Server environment only. |
+| `AI_HELPER_MODEL` | No | The model the AI parts call; `claude-haiku-5-5` when unset. Outside production, `fake` selects a local stand-in (`src/server/ai-fake.ts`) that needs no key and reaches no network: it answers from the prompt, for local runs, renders and e2e. A production start refuses it. |
+| `ANTHROPIC_BASE_URL` | Never in production | Read by the model provider itself. With `AI_HELPER` on, a production start refuses any value but Anthropic's own `https://api.anthropic.com`: members' words go to Anthropic and nowhere else. For a local render, use `AI_HELPER_MODEL=fake` instead. |
 | `PAYMENTS_ENABLED` | No | `true` turns membership payments on (being built: `docs/superpowers/specs/2026-12-07-membership-payments-design.md`). Unset, the site behaves as without them. In production it needs the two values below, or the server refuses to start. |
 | `MEMBERSHIP_STRIPE_SECRET_KEY`, `MEMBERSHIP_STRIPE_WEBHOOK_SECRET` | For payments | **Secret.** The club's own Stripe account (not Cal's): a restricted key (`rk_live_…` in production; `rk_test_…` in a sandbox) and the membership webhook's signing secret (`whsec_…`). `MEMBERSHIP_STRIPE_API_URL` points the client at a stand-in, for tests only; production refuses it. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | For Google | **Secret** (the second). Both set turns on Google sign-in. In Google Cloud, allow the redirect URI `${APP_URL}/api/auth/callback/google`. |
@@ -168,7 +174,8 @@ Beehiiv with its retries; an opt-in that fails six times is `failed` on its row 
 | `bun run build` | Production build: `dist/server/server.js` + `dist/client/` |
 | `bun run start` | Production server (`node server.mjs`) on `HOST:PORT` |
 | `bun run test:built` | The built-server suite (`test-built/`): starts `node server.mjs` over `dist/` on a scratch `DATA_DIR` and checks it over HTTP. Needs `bun run build` first |
-| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
+| `bun run test:browser` | The browser pass (`e2e/browser-pass.spec.ts`), the member flows (`e2e/member-flows.spec.ts`) and the admin flows (`e2e/admin-flows.spec.ts`): the built server in headless Chrome against a stand-in Cal. Needs `bun run build` first and Google Chrome installed |
+| `bun run test:slow` | The same Vitest suite on a slow server: every faked server function answers 60 ms late (`TWC_SLOW_FNS`, `src/test/fake-fns.ts`), so a test that passes only by timing fails. CI runs it in a job of its own |
 | `bun run check` | typecheck + lint + test + build + test:built + test:browser (CI runs the same) |
 
 ## Database
@@ -292,7 +299,8 @@ Layout on the VPS:
 /opt/twc-natasa-releases/<sha>   a release: the commit's files, installed and built (the newest two are kept)
 /opt/twc-natasa-releases/current the running release (a link; the service's working directory)
 /etc/twc-natasa/app.env          server env: APP_URL, DATA_DIR, BETTER_AUTH_SECRET, CF_EMAIL_*, EMAIL_FROM, HOST,
-                                 PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, CAL_*, GOOGLE_*, BEEHIIV_* (root:www-data, 640)
+                                 PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, CAL_*, GOOGLE_*, BEEHIIV_*,
+                                 EVE_SHARED_SECRET (root:www-data, 640; at launch: docs/LAUNCH.md)
 /var/lib/twc-natasa/data/twc.db  the database (+ -wal/-shm while running); uploads/ beside it
 /etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, ANTHROPIC_API_KEY (root:twc-eve, 640)
 /etc/twc-natasa/offsite.env      the off-site copy's R2 key and bucket (root:root, 600; shape in deploy/twc-natasa/)
@@ -778,7 +786,7 @@ It skips itself for any `thewomenscollective.club` site or attendee. Remove the 
 `bun run test:e2e` also runs `e2e/early-click.spec.ts`, which needs nothing set: after `bun run build` it starts the build
 itself and clicks header links with real mouse input 0, 100 and 300 ms after each page's `load` event, counted from when it has
 read the page's heading and found the link (a few milliseconds), so it covers TWCN-8's dead early click from ~0.3 s down.
-With `E2E_BASE_URL` (and `E2E_PIN_COOKIE` behind the PIN) it clicks on that deployment instead, sending nothing.
+Locally it puts the build behind a PIN of its own and takes the cookie the PIN form gives. With `BASE_URL` (and the `twc_pin` cookie as `PIN_COOKIE_VALUE` behind the PIN, the live check's settings; `E2E_BASE_URL` and `E2E_PIN_COOKIE` still work) it clicks on that deployment instead, sending nothing (docs/LAUNCH.md, "The early header click").
 
 ### Cal contract
 
@@ -894,6 +902,15 @@ To turn it on, as root:
    then `install -m 644 /opt/twc-natasa/deploy/eve/twc-eve.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now twc-eve.service && systemctl restart twc-natasa.service`.
    *Undo:* `systemctl disable --now twc-eve.service`.
 6. **Check and deploys back on:** steps 7 and 8 below.
+
+#### Eve evals
+
+`eve/evals/club/` checks that Eve answers from the app's reads and says so when the app doesn't record something:
+one eval per kind of answer, with every tool stubbed with records shaped like the app's reads, so no app and no
+member data are involved. They call the real model, so they are not part of CI. To run them on a developer machine:
+export the Anthropic key in the shell, then `cd eve && node_modules/.bin/eve eval club` (`--list` names them without running). Only
+`eve dev`'s own loopback caller may stub tools (`localDev()` in `eve/agent/channels/eve.ts`); under `eve start`, which
+the server runs, every request still needs the app's token.
 
 #### Limits and retention
 
@@ -1307,6 +1324,10 @@ typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`
 `src/features/eve/genui/spec.test.ts`; after a component change, `WRITE_EVE_SPEC=1 bunx vitest run
 src/features/eve/genui/spec.test.ts` rewrites it.
 A third job,
+"tests on a slow server", runs `bun run test:slow` beside the required job (SYE-92): the unit suite with every faked
+server function answering 60 ms late, so a test that only passes when the answer beats a fixed sleep or a synchronous
+read fails on the pull request instead of at the server's deploy gate, whose test run is slow on CPUs it shares with
+the live app. A fourth job,
 "dependency audit", writes `bun audit` for the app and for `eve/` into the run's summary; it is a report: what it
 finds never fails the run, and it is not a required check. The app's report leaves out the advisories recorded as not
 reaching the server (SYE-40), so any advisory it shows is one not yet triaged; Eve's report leaves out nothing. The
@@ -1335,3 +1356,23 @@ checks the stylesheet tests can't make: the month grid's chip is 11px, one line 
 `scroll-padding-top` is the sticky header's height, full and compact (A-46). The server's APP_URL stays
 `https://built.test`, as production requires https, so the sign-in call is replayed from the test with that Origin.
 It runs last in `bun run check` and in CI, never in the server's deploy, which has no browser.
+
+The member flows (`e2e/member-flows.spec.ts`, SYE-85) run in the same step on their own build and stand-in Cal, with the
+demo community seeded into the scratch database by the preview's own seed (`src/server/demo-seed.ts`, given a one-pixel
+photo pool instead of its downloads, `e2e/demo-world.ts`). The first test is the after-deploy live check's member walk
+(`memberSteps` in `scripts/live-check.ts`), so every build proves that script too; the rest walk what members do: a
+Lexicon answer picked for her card shows on its back and on her profile; another member turns her card, opens each tab,
+shares it, introduces her and leaves a Guestbook note she approves; a market listing added, seen on her profile and
+removed; an article written, published and read on her profile and in the feed; a weekly question an admin sets, she
+answers and another member sees; the guest tier's locked directory and composer; and a visitor's 404 on a member's page
+that signs her in and back to it. Each waits on what the page reads or says, never on time, and the whole file takes
+under a minute. An admin's second factor and a member's tier are set in the database, as their own steps would.
+
+The admin flows (`e2e/admin-flows.spec.ts`, SYE-91) run in the same step on the same world, with the stand-in Cal
+keeping the events an admin creates and changes for the run: a member sets up two-step sign-in and signs in with a code;
+an application approved and given a tier, another declined through the email dialog and the decline undone; a contact
+message read and archived in the Inbox; a member's neighborhood and tier changed in People, a review link made and the
+members' CSV downloaded; an event created and its "Who it's for" set to members, guests and ticketed with both prices
+and paid at the door, each shown on its public page; a form created, opened, answered by a visitor and its answer seen
+and downloaded; a Monday Highlights pick; and the Activity rows those writes leave. Each waits on a role, a status or
+the address, never on time.

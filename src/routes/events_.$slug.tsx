@@ -11,14 +11,15 @@ import { businessParam, isEnded, isFull, placeText, publicLocation, spotsLeft } 
 import { calEventQuery, isEventNotFound } from "@/features/cal/queries";
 import { RsvpPanel } from "@/features/cal/rsvp";
 import { formatRange } from "@/features/cal/time";
-import { ticketsSoon, type CalEventDetail } from "@/features/cal/types";
+import { ticketsOnSale, ticketsSoon, type CalEventDetail } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
 import type { viewerFn } from "@/features/auth/fns";
 import { gatheringsLd } from "@/features/events/structured-data";
+import { BringAGuest } from "@/features/guest-invites/BringAGuest";
 import { viewerQuery } from "@/features/members/queries";
 import { siteUrl } from "@/app/site-url";
 
-type Search = { business?: string };
+type Search = { business?: string; ticket?: string };
 const SITE = "The Women’s Collective";
 type Viewer = Awaited<ReturnType<typeof viewerFn>>;
 /**
@@ -29,7 +30,7 @@ export type EventPageData = { event: CalEventDetail | null; viewer: Viewer | nul
 
 export const Route = createFileRoute("/events_/$slug")({
   validateSearch: (raw: Record<string, unknown>): Search =>
-    ({ business: businessParam(raw.business) }),
+    ({ business: businessParam(raw.business), ticket: ticketParam(raw.ticket) }),
   loaderDeps: ({ search }) => ({ business: search.business }),
   // Who is looking is asked here too, so the server's HTML already holds the right RSVP panel, not "Loading…".
   loader: async ({ context, params, deps }): Promise<EventPageData> => {
@@ -86,7 +87,7 @@ export const Route = createFileRoute("/events_/$slug")({
 
 function GatheringPage() {
   const { slug } = Route.useParams();
-  const { business } = Route.useSearch();
+  const { business, ticket } = Route.useSearch();
   const loaded = Route.useLoaderData();
   // A members-only event or a draft, or a member's copy that holds a call's link, is drawn from the loader but never becomes the
   // query's starting data: a reset (signing out) would put it back, and the loader, run again, would believe it.
@@ -122,7 +123,7 @@ function GatheringPage() {
           </div>
         ) : (
           <>
-            <EventHero event={event} membersOnly={first?.membersOnly}><EarlyRsvp event={event} visitor={!(!who && viewer.isPending) && !(member && !business)} /></EventHero>
+            <EventHero event={event} membersOnly={first?.membersOnly}><EarlyRsvp event={event} business={business} visitor={!(!who && viewer.isPending) && !(member && !business)} /></EventHero>
             <div className="twc-sec grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_420px]">
               <div className="flex min-w-0 flex-col gap-6">
                 <EventDescription text={event.description} />
@@ -131,7 +132,12 @@ function GatheringPage() {
                 <AttendeeList names={event.attendees} />
                 <div><ShareButton title={event.title} path={`/events/${encodeURIComponent(event.slug)}`} /></div>
               </div>
-              <RsvpPanel event={event} business={business} member={member} checking={!who && viewer.isPending} signedIn={who?.signedIn} />
+              {/* Bring a guest (SYE-70) sits under the answer it goes with and sticks with it, so the panel never slides over it;
+                  it draws nothing unless the server offers it, so a visitor never asks. */}
+              <div className="flex min-w-0 flex-col gap-6 self-start lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
+                <RsvpPanel event={event} business={business} member={member} checking={!who && viewer.isPending} signedIn={who?.signedIn} ticket={ticket} />
+                {who?.signedIn && <BringAGuest eventUid={event.uid} />}
+              </div>
             </div>
           </>
         )}
@@ -145,7 +151,12 @@ function GatheringPage() {
  * Below lg the RSVP panel comes after the description, host and guests, so the answer is one tap away in the title
  * band, under the date and place: it scrolls to the panel and moves focus into it (a button, not a #hash link, so the router's route focus stays out).
  */
-function EarlyRsvp({ event, visitor }: { event: CalEventDetail; visitor: boolean }) {
+/** Stripe's return address names her ticket: an id the server minted, anything else is dropped. */
+function ticketParam(value: unknown): string | undefined {
+  return typeof value === "string" && /^[\w-]{16,64}$/.test(value) ? value : undefined;
+}
+
+function EarlyRsvp({ event, business, visitor }: { event: CalEventDetail; business?: string; visitor: boolean }) {
   if (event.status === "CANCELLED" || isEnded(event)) return null;
   const left = spotsLeft(event);
   const go = () => {
@@ -157,7 +168,7 @@ function EarlyRsvp({ event, visitor }: { event: CalEventDetail; visitor: boolean
   };
   return (
     <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 lg:hidden">
-      <button type="button" className="twc-btn" onClick={go}>{ticketsSoon(event.access) ? "See prices" : visitor && event.access?.kind === "members" ? "Join to attend" : isFull(event) ? "Join the waitlist" : visitor && event.access?.kind === "guests" ? "Come as a guest" : "RSVP"}</button>
+      <button type="button" className="twc-btn" onClick={go}>{ticketsOnSale(event.access) && !business ? "Get tickets" : ticketsSoon(event.access) ? "See prices" : visitor && event.access?.kind === "members" ? "Join to attend" : isFull(event) ? "Join the waitlist" : visitor && event.access?.kind === "guests" ? "Come as a guest" : "RSVP"}</button>
       {left !== null && <span className="text-sm">{left === 1 ? "1 spot left" : `${left} spots left`}</span>}
     </div>
   );

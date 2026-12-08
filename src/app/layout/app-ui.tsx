@@ -52,7 +52,7 @@ export function EditButton({ card, editing, onClick }: { card: string; editing: 
 /** A trailing "Add" whose name includes the field. */
 function AddButton({ add, className }: { add: { field: string; onClick: () => void }; className: string }) {
   return (
-    <button type="button" onClick={add.onClick} className={cn(className, "shrink-0")}>
+    <button type="button" onClick={add.onClick} className={cn(className, "min-w-11 shrink-0 justify-center")}>
       Add<span className="sr-only"> {add.field}</span>
     </button>
   );

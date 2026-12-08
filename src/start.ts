@@ -9,7 +9,7 @@ import { trustedOrigins } from "@/server/config";
 // walks the route tree to prove it). `API_ROUTES` stays for the GET requests it has always checked too (the admin's
 // Eve proxy answers GET). Case-insensitive like the router, which serves /API/Feed too; a path the router would read
 // differently from how it was sent never gets here (the door, src/server/canonical.ts).
-const API_ROUTES = /^\/api\/(images|feed|neighborhood-logos|applications|contact|partnerships|newsletter|review|spotlight|forms\/[^/]+|book|booking\/[^/]+|gatherings\/[^/]+\/(?:rsvp|waitlist)|eve\/.+|eve-proposals)\/?$/i;
+const API_ROUTES = /^\/api\/(images|feed|neighborhood-logos|applications|contact|partnerships|newsletter|review|spotlight|forms\/[^/]+|book|booking\/[^/]+|gatherings\/[^/]+\/(?:rsvp|waitlist)|eve\/.+|eve-proposals|lexicon\/help)\/?$/i;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 /** Not checked here: Better Auth's `/api/auth/*` checks origins itself, `/api/eve-tools` is called by the Eve service on this machine, which is no browser (no cookie, no Origin) and sends a signed token with every call, and `/api/stripe/webhook` is Stripe, which sends no Origin and no cookie and signs every event (the signature is its authentication; decided by the Captain, 2026-12-07, membership payments). */
 export const CSRF_EXEMPT = /^\/api\/(auth(\/.*)?|eve-tools\/*|stripe\/webhook\/*)$/i;

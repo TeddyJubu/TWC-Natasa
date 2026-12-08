@@ -13,7 +13,7 @@ import * as admin from "@/features/admin/admin.server";
 import { accountFor } from "@/features/members/claim";
 import * as cal from "@/features/cal/cal.server";
 import { formatRange } from "@/features/cal/time";
-import { checkEvent, checkRsvp, RSVP_PLACE_NAME, type CheckResult, type EventMode, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
+import { checkEvent, checkRsvp, EVENT_ACCESS_LABEL, RSVP_PLACE_NAME, type CheckResult, type EventAccess, type EventMode, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
 import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
 import { saveAdminForm } from "@/features/forms/forms.server";
 import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
@@ -232,8 +232,18 @@ const COPY_FORM: Record<CopyForm, string> = { application: "The Join form", revi
 const seats = (n: number | null) => (n === null ? "One booking per slot" : `${plural(n, "seat")} per slot`);
 const row = (label: string, before: string | undefined | false | null, after: string): CardRow => ({ label, ...(typeof before === "string" ? { before } : {}), after });
 
+/** Who an event is for, as the editor and the event page word it (SYE-54, SYE-69): prices as typed, never worked out. */
+const accessText = ({ access: a, rsvp }: EventView): string => {
+  if (!a) return "Not said";
+  if (a.kind !== "ticketed") return EVENT_ACCESS_LABEL[a.kind];
+  const prices = [a.memberPrice && `member price ${a.memberPrice}`, a.guestPrice && `guest price ${a.guestPrice}`].filter(Boolean).join(", ");
+  // Paid at the door keeps the event's RSVPs where they are: an outside RSVP link stays the way in (RsvpPanel).
+  const answers = rsvp ? `RSVPs on ${RSVP_PLACE_NAME[rsvp.place]}` : "members and guests RSVP here";
+  return `Ticketed${prices ? `: ${prices}` : ""}${a.atDoor ? `, paid at the door (${answers})` : " (tickets open soon: nobody RSVPs)"}`;
+};
+
 /** An event's fields as a card shows them, each with the input keys that set it. */
-type EventView = Pick<cal.ChangePreview["after"], "title" | "startTime" | "endTime" | "timeZone" | "location" | "category" | "capacity" | "visibility" | "showAttendees" | "description" | "coverImageUrl" | "slug" | "rsvp"> & { mode?: EventMode | null; joinDetails?: string | null; placeKept?: boolean };
+type EventView = Pick<cal.ChangePreview["after"], "title" | "startTime" | "endTime" | "timeZone" | "location" | "category" | "capacity" | "visibility" | "showAttendees" | "description" | "coverImageUrl" | "slug" | "rsvp"> & { access?: EventAccess | null; mode?: EventMode | null; joinDetails?: string | null; placeKept?: boolean };
 const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => string; onlyIfSet?: (e: EventView) => boolean }[] = [
   { keys: ["title"], label: "Title", value: (e) => e.title },
   { keys: ["startTime", "endTime", "timeZone"], label: "When", value: (e) => `${formatRange(e.startTime, e.endTime, e.timeZone)} (${e.timeZone})` },
@@ -245,10 +255,12 @@ const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => stri
   { keys: ["slug"], label: "Web address", value: (e) => (e.slug ? `/events/${e.slug}` : "Made from the title") },
   { keys: ["rsvp"], label: "RSVPs", value: (e) => (e.rsvp ? `${RSVP_PLACE_NAME[e.rsvp.place]}: ${e.rsvp.url}${e.rsvp.lumaId ? ` (${e.rsvp.lumaId})` : ""}` : "On this site") },
   { keys: ["showAttendees"], label: "Shows who’s coming", value: (e) => yesNo(e.showAttendees) },
+  { keys: ["access"], label: "Who it’s for", value: accessText },
   { keys: ["description"], label: "Description", value: (e) => e.description ?? "None", onlyIfSet: (e) => !!e.description },
   { keys: ["coverImageUrl"], label: "Cover image", value: (e) => e.coverImageUrl ?? "None", onlyIfSet: (e) => !!e.coverImageUrl },
 ];
-const EVENT_KEYS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "visibility", "showAttendees", "rsvp", "rsvp.place", "rsvp.url", "rsvp.lumaId"].map((k) => `event.${k}`);
+const EVENT_KEYS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "visibility", "showAttendees", "rsvp", "rsvp.place", "rsvp.url", "rsvp.lumaId",
+  "access", "access.kind", "access.memberPrice", "access.guestPrice", "access.atDoor"].map((k) => `event.${k}`);
 export const EVENT_MOVED_ON = "This event has changed since it was read, so this change would be refused. Read the event again (get_event) and make the change on the version it has now.";
 const ONLY_LISTED = "Only what is listed changes: everything else stays as it is.";
 

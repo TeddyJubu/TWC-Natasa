@@ -1,4 +1,7 @@
 import * as React from "react";
+import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { billingQuery } from "@/features/billing/queries";
 import { cn, formatCatalogueNumber, SelectControl } from "@/index";
 import type { Neighborhood } from "@/features/neighborhoods/queries";
 import { pickerNames } from "@/features/neighborhoods/options";
@@ -10,6 +13,8 @@ import type { IconName } from "@/app/layout/icons";
 import { Toggle } from "@/app/layout/app-ui";
 import { EditButton, Field, Letter } from "@/app/layout/app-ui";
 import { PROFILE_FORM, errorMessage, fieldId, monthYear, type ProfileEditor } from "./helpers";
+import { HelpMeWrite } from "@/features/lexicon-ai/HelpMeWrite";
+import { helperStateQuery } from "@/features/lexicon-ai/queries";
 
 type TextRow = {
   key: "full_name" | "role_title" | "business" | "specialty" | "website"; label: string; icon?: IconName; empty: string; max: number;
@@ -119,8 +124,10 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
 }
 
 /** Bio and who she'd like to meet: her words large, the ask beside them. */
-export function WordsCard({ editor }: { editor: ProfileEditor }) {
+export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: string }) {
   const { card, set } = editor;
+  // "Help me write it" for her bio (SYE-94), only while the server says the helper is on for her.
+  const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
   const editing = editor.isEditing("words");
   return (
     <Letter span={7} no={4} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
@@ -131,6 +138,7 @@ export function WordsCard({ editor }: { editor: ProfileEditor }) {
               <label htmlFor={fieldId("bio")} className="air-lbl">Bio</label>
               <textarea id={fieldId("bio")} form={PROFILE_FORM} value={card.bio} maxLength={400} rows={5} aria-describedby="account-bio-count" className={fieldClass} onChange={(e) => set({ bio: e.currentTarget.value })} />
               <p id="account-bio-count" className="mt-1.5 text-right text-xs text-app-muted tabular-nums">{card.bio.length} of 400 characters</p>
+              {helper && <HelpMeWrite prompt="bio" left={helper.left} current={card.bio} onUse={(bio) => set({ bio })} />}
             </>
           ) : (
             <>
@@ -176,6 +184,8 @@ export function MembershipCard({ profile, applied }: { profile: Profile; applied
   const approved = profile.status === "approved";
   const declined = profile.status === "declined";
   const since = approved ? monthYear(profile.member_since) : null;
+  // Membership payments (slice B5): her billing page, and step 5's link while a paid plan waits on a card.
+  const billing = useQuery(billingQuery(profile.id)).data;
   return (
     <Letter id="membership" span={5} no={5} title="Membership" subtitle="Your standing in the collective">
       <dl className="air-rule">
@@ -197,6 +207,15 @@ export function MembershipCard({ profile, applied }: { profile: Profile; applied
           <dt className="air-lbl">Member since</dt>
           <dd className={cn(!since && "text-app-muted")}>{since || "—"}</dd>
         </div>
+        {billing?.enabled && (
+          <div className="air-mrow">
+            <dt className="air-lbl">Billing</dt>
+            <dd className="flex flex-wrap gap-x-4 gap-y-6">
+              {billing.payLink && <a className="twc-link twc-hit" href={billing.payLink}>Finish your payment details</a>}
+              <Link to="/account/billing" className="twc-link twc-hit">Payments and membership</Link>
+            </dd>
+          </div>
+        )}
       </dl>
     </Letter>
   );

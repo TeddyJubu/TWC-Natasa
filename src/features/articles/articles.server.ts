@@ -15,6 +15,7 @@ import { bad, isObject, str } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
 import { memberSlug, catalogueFromSlug } from "@/features/members/map";
+import { tabOpenToAnyone, tabVisibleTo } from "@/features/lexicon/lexicon.server";
 import {
   excerptOf, MAX_BODY, MAX_TITLE, type Allowance, type ArticleRead, type ArticleStatus, type ArticleSummary, type ArticleView, type MyArticles,
 } from "./format";
@@ -58,12 +59,13 @@ const lifted = (db: DB, memberId: string, month: string) => !!db.prepare("select
 /**
  * Her allowance this month: articles first published this month, against her tier's `articlesPerMonth` (the one
  * entitlements table, src/server/entitlements.ts), or none once an admin lifted it. `member` is the account it is
- * for (her own session, or her account as an admin looks at it).
+ * for (her own session, or her account as an admin looks at it). `tierLimit` replaces her session's allowance with one
+ * read elsewhere: Eve's answer about a member takes her stored tier's (`entitlementsOf`), never an admin role's.
  */
-export function allowance(db: DB, member: SignedIn, month = monthOf()): Allowance {
+export function allowance(db: DB, member: SignedIn, month = monthOf(), tierLimit?: number | null): Allowance {
   const used = (db.prepare("select count(*) as n from articles where author_id = ? and first_published_month = ?").get(member.id, month) as { n: number }).n;
   if (lifted(db, member.id, month)) return { month, used, limit: null };
-  const limit = tierAllowance(db, member, "articlesPerMonth");
+  const limit = tierLimit === undefined ? tierAllowance(db, member, "articlesPerMonth") : tierLimit ?? Infinity;
   return { month, used, limit: Number.isFinite(limit) ? limit : null };
 }
 
@@ -114,6 +116,10 @@ export function memberArticles(c: Ctx, input: unknown): ArticleSummary[] {
   if (!readable(c.db, c.actor, owner.id, a)) return [];
   // Another reader sees only a listed member's articles, as she sees only listed members' pages.
   if (c.actor?.id !== owner.id && !listed(a) && !isAdmin(c.db, c.actor)) return [];
+  // Her profile lists them on its Articles and socials tab, under the visibility she set for it (Lexicon §3).
+  // A visitor reads it only when the tab is open to anyone (Everyone, with the Lexicon public). The tab covers this list;
+  // a published article keeps its own link and its feed post (the setting on /account says so).
+  if (c.actor?.id !== owner.id && !tabVisibleTo(c.db, c.actor, owner.id, "articles") && !tabOpenToAnyone(c.db, owner.id, "articles")) return [];
   const rows = c.db.prepare("select * from articles where author_id = ? and status = 'published' order by published_at desc").all(owner.id) as Row[];
   return rows.map((r) => summary(r, insider(c.db, c.actor) || c.actor?.id === owner.id));
 }

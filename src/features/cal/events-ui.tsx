@@ -257,7 +257,8 @@ export function EventHero({ event, membersOnly, children }: { event: CalEvent; m
             <EventDateTime event={event} className="text-base" />
             {event.location && <EventLocation location={event.location} mode={event.mode} map />}
             {event.mode === "hybrid" && !event.joinDetails && <span className="text-sm">Also online</span>}
-            {event.joinDetails && <EventLocation location={event.joinDetails} join map />}
+            {/* 24px apart, so the two links' 44px hit areas (.twc-hit) meet without overlapping */}
+            {event.joinDetails && <span className={event.location ? "mt-4" : undefined}><EventLocation location={event.joinDetails} join map /></span>}
           </div>
           {children}
         </div>
@@ -293,7 +294,7 @@ export function EventLocation({ location, map = false, mode, join = false }: { l
       <Icon name="pin" className="mt-0.5 size-3.5 flex-none" />
       {join && <span className="sr-only">How to join: </span>}
       {href ? (
-        <a href={href} target="_blank" rel="noopener noreferrer" className="twc-link min-w-0 break-words">
+        <a href={href} target="_blank" rel="noopener noreferrer" className="twc-link twc-hit min-w-0 break-words">
           {location}<span className="sr-only">{kind === "place" ? " (opens map)" : " (opens in a new tab)"}</span>
         </a>
       ) : location}
@@ -327,7 +328,7 @@ export function EventAccessFacts({ event, visitor }: { event: Pick<CalEvent, "ac
           <React.Fragment key={who}><dt className="font-medium">{who}</dt><dd>{what}</dd></React.Fragment>
         ))}
       </dl>
-      {access.kind === "ticketed" && <p className="text-sm">{access.atDoor ? "Pay at the door." : "Tickets open soon."}</p>}
+      {access.kind === "ticketed" && !access.online && <p className="text-sm">{access.atDoor ? "Pay at the door." : "Tickets open soon."}</p>}
       {visitor && access.kind === "members" && <div><JoinButton>Join to attend</JoinButton></div>}
     </div>
   );

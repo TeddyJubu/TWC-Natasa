@@ -22,6 +22,7 @@ import { PassDialog } from "@/features/account/MemberPass";
 import { YoureIn } from "@/features/account/YoureIn";
 import { LexiconSection } from "@/features/account/LexiconSection";
 import { GuestbookSection } from "@/features/guestbook/GuestbookSection";
+import { LeadsSection } from "@/features/leads/LeadsSection";
 import { WeeklySection } from "@/features/weekly/WeeklyQuestion";
 import { MarketSection } from "@/features/market/MarketSection";
 import { Locked } from "@/features/account/shared";
@@ -190,7 +191,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <VisibilityCard editor={editor} profile={profile} />
         <WhereCard editor={editor} userId={userId} hood={profile.neighborhood || null} approved={approved} avatar={avatar} hoodList={hoodList} />
         <DirectoryCard editor={editor} userId={userId} logoPath={profile.business_logo_url} logoUrl={logoUrl} hoodList={hoodList} />
-        <WordsCard editor={editor} />
+        <WordsCard editor={editor} userId={userId} />
         <MembershipCard profile={profile} applied={applied} />
         <LexiconSection userId={userId} profile={profile} avatar={avatar} no={6} />
         <WeeklySection locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />
@@ -203,6 +204,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
         <GuestbookSection userId={userId} approved={approved} applied={applied} no={11} />
         <AccountSettings email={email} no={12} />
+        <LeadsSection userId={userId} approved={approved} no={13} />
         <SaveActions
           formId={PROFILE_FORM} dirty={dirty} pending={save.isPending} saved={saved} error={save.isError ? errorMessage(save.error) : null}
           onSubmit={submit} onPreview={preview}

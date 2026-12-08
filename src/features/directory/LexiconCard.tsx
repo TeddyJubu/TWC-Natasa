@@ -13,6 +13,8 @@ import { conName } from "./constellations";
 import type { ConId, LexiconCard as Card } from "./lexicon-shape";
 import { SAY_HI_HREF, stickersOf } from "./lexicon-text";
 import { BadgeStickers } from "@/features/badges/BadgeStickers";
+import { PROMPTS } from "@/features/lexicon/prompts";
+import { tierHas } from "@/features/membership/plans";
 import type { BadgeId } from "@/features/badges/rules";
 
 
@@ -87,15 +89,23 @@ const hoverQuery = "(hover: hover) and (pointer: fine)";
 
 /** One member's card, front and back. */
 export function LexiconCard({ card, version = "member", lead = false, headingLevel = 3, badges, className }: LexiconCardProps) {
-  const [flipped, setFlipped] = React.useState(false);
+  const [turned, setFlipped] = React.useState(false);
   const frontTurn = React.useRef<HTMLButtonElement>(null);
   const backTurn = React.useRef<HTMLButtonElement>(null);
   const hoverTimer = React.useRef<number | undefined>(undefined);
   const H = headingLevel === 2 ? "h2" : "h3";
-  const business = card.tier === "business";
+  // The gold ribbon and the promotion line come with Business benefits, Nonprofit included (§2, Tiers §1).
+  const business = tierHas(card.tier, "goldRibbon");
+  // The Guest tier's basic card (§8): the front only, with no Currently line and nothing to turn over.
+  const basic = card.basic === true;
   const work = [card.role, card.business].filter(Boolean).join(" · ");
   const visitor = version === "visitor";
   const { answers, lookingFor, promotion } = card.back;
+  // A back with nothing on it (no answers she picked, no Looking for, no promotion) isn't offered: the card stays a
+  // front with Learn more, as the basic card does. The visitor's back is the invitation, so it always has one.
+  const noBack = basic || (!visitor && answers.length === 0 && !lookingFor && !(business && promotion));
+  // A card with no back never turns, hover included.
+  const flipped = turned && !noBack;
   const name = first(card.name);
 
   React.useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
@@ -124,8 +134,8 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
       data-con={card.constellation}
       data-flipped={flipped || undefined}
       aria-label={card.name}
-      onPointerEnter={hover(true)}
-      onPointerLeave={hover(false)}
+      onPointerEnter={noBack ? undefined : hover(true)}
+      onPointerLeave={noBack ? undefined : hover(false)}
     >
       <div className="lex-inner">
         <div className="lex-face lex-front" inert={flipped}>
@@ -142,6 +152,13 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
             </p>
           )}
           {card.currently && <p className="lex-currently"><span>Currently:</span> {card.currently}</p>}
+          {noBack ? (
+            <div className="lex-acts lex-basic-acts">
+              <Link to="/members/$slug" params={{ slug: card.slug }} className="twc-btn twc-btn--sm twc-btn--outline">
+                Learn more<span className="sr-only"> about {card.name}</span>
+              </Link>
+            </div>
+          ) : (
           <button
             ref={frontTurn}
             type="button"
@@ -151,9 +168,10 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           >
             <span aria-hidden>Turn over ↻</span>
           </button>
+          )}
         </div>
 
-        <div
+        {!noBack && <div
           className="lex-face lex-back"
           inert={!flipped}
           onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); turn(false); } }}
@@ -171,16 +189,20 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           ) : (
             <>
               <p className="lex-back-title">{name}’s lexicon</p>
-              <div className="lex-back-body" data-sparse={answers.length < 3 || undefined}>
+              {/* "only": no picked answer this reader may see, just Looking for or a promotion, set at the top in the answers'
+                  hand with a plain line pointing to her page (her picks may be on a tab hidden from this reader, so it never
+                  says she has none), never one line floating in a blank card. */}
+              <div className="lex-back-body" data-sparse={answers.length === 0 ? "only" : answers.length < 3 || undefined}>
                 {answers.length > 0 && (
                   <dl className="lex-answers">
                     {answers.slice(0, 3).map((a) => (
-                      <div key={a.prompt}><dt>{a.label}</dt><dd>{a.text}</dd></div>
+                      <div key={a.prompt}><dt>{PROMPTS[a.prompt]?.card ?? a.label}</dt><dd>{a.text}</dd></div>
                     ))}
                   </dl>
                 )}
                 {business && promotion && <p className="lex-promo"><span>Now</span> {promotion}</p>}
-                {lookingFor && <p className="lex-looking"><span>Looking for</span> {lookingFor}</p>}
+                {lookingFor && <p className="lex-looking"><span>Looking for</span> <span className="lex-looking-t">{lookingFor}</span></p>}
+                {answers.length === 0 && <p className="lex-back-note">More of {name}’s lexicon is on her page.</p>}
               </div>
               {(card.neighborhood || card.starFull) && (
                 <p className="lex-meta lex-back-meta">
@@ -198,7 +220,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
               </div>
             </>
           )}
-        </div>
+        </div>}
       </div>
     </article>
   );

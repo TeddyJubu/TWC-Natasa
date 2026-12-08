@@ -143,8 +143,10 @@ export type StripeInvoice = {
 export type StripeSubscription = {
   id: string; customer: string; status: "trialing" | "active" | "past_due" | "paused" | "incomplete" | "incomplete_expired" | "canceled" | "unpaid";
   current_period_start: number; current_period_end: number; trial_end: number | null; cancel_at: number | null; canceled_at: number | null;
-  items: { data: { quantity?: number; price: { id: string; lookup_key: string | null; metadata?: Record<string, string>; unit_amount?: number | null; currency?: string } }[] };
+  items: { data: { id?: string; quantity?: number; price: { id: string; lookup_key: string | null; metadata?: Record<string, string>; unit_amount?: number | null; currency?: string } }[] };
   latest_invoice: string | StripeInvoice | null; metadata: Record<string, string>;
+  /** A price change waiting on its invoice (`pending_if_incomplete`). */
+  pending_update?: unknown;
 };
 export type StripeList<T> = { data: T[]; has_more: boolean };
 export type StripeRefund = { id: string; status: string; amount: number };
@@ -190,12 +192,26 @@ export const listSubscriptions = (customer: string, o?: Options) =>
 export const setCancelAt = (id: string, at: number | null, key: string, o?: Options) =>
   stripeRequest<StripeSubscription>("POST", `/v1/subscriptions/${encodeURIComponent(id)}`, { cancel_at: at === null ? null : toStripeTime(at) }, key, o);
 
+/**
+ * Moves the subscription's one item to another price (an upgrade), prorated and invoiced now; a trial keeps its
+ * `trial_end`, so nothing is charged before it ends. The change waits on that invoice (`pending_if_incomplete`): an
+ * upgrade Stripe can't collect leaves the subscription on its old price, so it never gives a tier she hasn't paid for.
+ */
+export const changePrice = (id: string, input: { item: string; priceId: string }, key: string, o?: Options) =>
+  stripeRequest<StripeSubscription>("POST", `/v1/subscriptions/${encodeURIComponent(id)}`, {
+    items: [{ id: input.item, price: input.priceId }], proration_behavior: "always_invoice", payment_behavior: "pending_if_incomplete",
+  }, key, o);
+
 /** Ends the subscription now, with no proration credit. */
 export const cancelSubscription = (id: string, key: string, o?: Options) =>
   stripeRequest<StripeSubscription>("DELETE", `/v1/subscriptions/${encodeURIComponent(id)}`, {}, key, o);
 
 export const retrieveInvoice = (id: string, o?: Options) =>
   stripeRequest<StripeInvoice>("GET", `/v1/invoices/${encodeURIComponent(id)}`, {}, undefined, o);
+
+/** Voids an open invoice, so it can no longer be paid (a failed upgrade's, before it is tried again). */
+export const voidInvoice = (id: string, key: string, o?: Options) =>
+  stripeRequest<StripeInvoice>("POST", `/v1/invoices/${encodeURIComponent(id)}/void`, {}, key, o);
 
 export const createRefund = (input: { paymentIntent: string; amount: number }, key: string, o?: Options) =>
   stripeRequest<StripeRefund>("POST", "/v1/refunds", { payment_intent: input.paymentIntent, amount: input.amount }, key, o);

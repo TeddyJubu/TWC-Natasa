@@ -4,8 +4,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { setMemberTier } from "@/features/lexicon/lexicon.server";
-import { memberBadges, setStarOfTheMonth, starsOfTheMonth } from "./badges.server";
-import { BADGE_ORDER, NOT_YET, badgesFor, clubMonth, isMonth } from "./rules";
+import { awardedByMember, memberBadges, setAwardedBadge, setStarOfTheMonth, starsOfTheMonth } from "./badges.server";
+import { AWARDED, BADGE_ORDER, badgesFor, clubMonth, isMonth } from "./rules";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ADMIN, ANA, BEA, CORA, DORA, PEN] = ["a1", "b1", "c1", "d1", "e1", "f1"].map(id);
@@ -32,7 +32,7 @@ beforeAll(() => {
   account(PEN, "Pen", "pending");
 });
 afterAll(() => db.close());
-beforeEach(() => { run("delete from star_of_the_month"); run("delete from referrals"); run("delete from articles"); run("update profiles set founding = 0, ambassador = 0"); });
+beforeEach(() => { run("delete from star_of_the_month"); run("delete from member_badges"); run("delete from referrals"); run("delete from articles"); run("update profiles set founding = 0, ambassador = 0"); });
 const introduce = (who: string, times: number) => {
   for (let i = 0; i < times; i++) run("insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)", who, who === CORA ? ANA : CORA, who === DORA ? PEN : DORA);
 };
@@ -41,13 +41,14 @@ describe("the rule", () => {
   it("gives each badge only when its fact holds, in the spec's order", () => {
     expect(badgesFor({ founding: false, referrals: 0, articles: 0, ambassador: false, starOfTheMonth: false })).toEqual([]);
     expect(badgesFor({ founding: true, referrals: 5, articles: 6, ambassador: true, starOfTheMonth: true })).toEqual(["founding", "connector", "storyteller", "ambassador", "star_of_the_month"]);
+    expect(badgesFor({ founding: true, referrals: 5, articles: 6, ambassador: true, starOfTheMonth: true, awarded: ["wellness_champion", "host", "collaborator"] }))
+      .toEqual(["founding", "connector", "collaborator", "storyteller", "host", "wellness_champion", "ambassador", "star_of_the_month"]);
     expect(badgesFor({ founding: false, referrals: 4, articles: 5, ambassador: true, starOfTheMonth: true })).toEqual(["ambassador", "star_of_the_month"]);
     expect(badgesFor({ founding: false, referrals: 9, articles: 0, ambassador: false, starOfTheMonth: false })).toEqual(["connector"]);
-    expect(BADGE_ORDER).toEqual(["founding", "connector", "storyteller", "ambassador", "star_of_the_month"]);
+    expect(BADGE_ORDER).toEqual(["founding", "connector", "collaborator", "storyteller", "host", "wellness_champion", "ambassador", "star_of_the_month"]);
   });
-  it("leaves out, by name, every §7 badge whose fact has no table yet", () => {
-    expect(Object.keys(NOT_YET)).toEqual(["collaborator", "host", "wellness_champion"]);
-    for (const missing of Object.keys(NOT_YET)) expect(BADGE_ORDER).not.toContain(missing);
+  it("has every §7 badge, the three whose facts the app doesn't record awarded by an admin", () => {
+    expect(AWARDED).toEqual(["collaborator", "host", "wellness_champion"]);
   });
   it("counts a month in New York", () => {
     expect(clubMonth(new Date("2026-12-01T04:59:00Z"))).toBe("2026-11"); // 23:59 on 30 November in New York
@@ -138,5 +139,45 @@ describe("Star of the Month", () => {
       expect(() => setStarOfTheMonth(as(ADMIN), input)).toThrow(expect.objectContaining({ status: 400 }));
     expect(() => run("insert into star_of_the_month (month, user_id) values ('2026-13', ?)", ANA)).toThrow(/CHECK/);
     expect(audits()).toHaveLength(before);
+  });
+});
+
+describe("the badges an admin awards (Collaborator, Host, Wellness Champion)", () => {
+  // audit_log is append-only: each test reads the rows written after it started.
+  let since = 0;
+  const awardAudits = () => db.prepare("select actor_id, subject_id, detail from audit_log where kind = 'member.badge' and id > ? order by id").all(since)
+    .map((r) => ({ ...(r as object) })) as { actor_id: string; subject_id: string; detail: string }[];
+  beforeEach(() => { since = (db.prepare("select coalesce(max(id), 0) as n from audit_log").get() as { n: number }).n; });
+
+  it("are given and taken back by an admin only, each change one audit row, and show on her card", () => {
+    expect(() => setAwardedBadge(as(ANA), { id: BEA, badge: "host", awarded: true })).toThrow(expect.objectContaining({ status: 403 }));
+    expect(() => setAwardedBadge(as(null), { id: BEA, badge: "host", awarded: true })).toThrow();
+    expect(setAwardedBadge(as(ADMIN), { id: BEA, badge: "host", awarded: true })).toEqual(["host"]);
+    setAwardedBadge(as(ADMIN), { id: BEA, badge: "collaborator", awarded: true });
+    expect(awardedByMember(db)).toEqual({ [BEA]: ["collaborator", "host"] });
+    expect(memberBadges(as(ANA), DEC)[key(BEA)]).toEqual(["collaborator", "host"]);
+    // Asking for what she already has changes and logs nothing.
+    setAwardedBadge(as(ADMIN), { id: BEA, badge: "host", awarded: true });
+    setAwardedBadge(as(ADMIN), { id: BEA, badge: "host", awarded: false });
+    expect(memberBadges(as(ANA), DEC)[key(BEA)]).toEqual(["collaborator"]);
+    expect(awardAudits().map((a) => [a.actor_id, a.subject_id, JSON.parse(a.detail)])).toEqual([
+      [ADMIN, BEA, { badge: "host", awarded: true }],
+      [ADMIN, BEA, { badge: "collaborator", awarded: true }],
+      [ADMIN, BEA, { badge: "host", awarded: false }],
+    ]);
+  });
+
+  it("are given only to an approved member", () => {
+    for (const who of [PEN, DORA]) expect(() => setAwardedBadge(as(ADMIN), { id: who, badge: "host", awarded: true })).toThrow(expect.objectContaining({ status: 409 }));
+    expect(awardAudits()).toEqual([]);
+  });
+
+  it("take only the three awarded badges, and nothing else in the request", () => {
+    for (const badge of ["founding", "ambassador", "star_of_the_month", "connector", "storyteller", "nope"]) {
+      expect(() => setAwardedBadge(as(ADMIN), { id: BEA, badge, awarded: true })).toThrow(expect.objectContaining({ status: 400 }));
+    }
+    expect(() => setAwardedBadge(as(ADMIN), { id: BEA, badge: "host", awarded: "yes" })).toThrow(expect.objectContaining({ status: 400 }));
+    expect(() => setAwardedBadge(as(ADMIN), { id: BEA, badge: "host", awarded: true, by: ANA })).toThrow(expect.objectContaining({ status: 400 }));
+    expect(awardedByMember(db)).toEqual({});
   });
 });

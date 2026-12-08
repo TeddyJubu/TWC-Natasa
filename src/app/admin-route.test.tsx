@@ -23,6 +23,7 @@ vi.mock("@/features/member-links/fns", async (orig) => (await import("@/test/fak
 vi.mock("@/features/forms/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/forms-state/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/form-copy/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/badges/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 
 import { Route as GuardRoute } from "@/routes/_authenticated/_admin/route";
 import { Route } from "@/routes/_authenticated/_admin/admin";
@@ -204,9 +205,9 @@ describe("/admin", () => {
     });
 
     it.each([
-      ["applications", "People", ["Applications", "All members", "Newsletter", "Neighborhoods"]],
+      ["applications", "People", ["Applications", "All members", "Newsletter", "Monday Highlights", "Neighborhoods"]],
       ["bookings", "Calendar", ["Events", "Appointments", "Headshot bookings"]],
-      ["spotlight", "Forms", ["Forms", "Member reviews", "Spotlight answers", "Weekly question"]],
+      ["spotlight", "Forms", ["Forms", "Member reviews", "Spotlight answers", "Weekly question", "Guest waiver"]],
     ] as const)("/admin/%s sits under %s, with its area's pages as tabs", (section, area, tabs) => {
       renderAdmin({}, [], sectionPage(section));
       expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([area]);
@@ -403,8 +404,7 @@ describe("/admin", () => {
       renderAdmin({ inbox: [msg("m1")] });
       fake.results = [null, []];
       fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Archive the message from Rosa Diaz" }));
-      await settle();
-      expect(fake.calls).toEqual([["archiveMessageFn", { id: "m1" }], ["adminInboxFn"]]);
+      await waitFor(() => expect(fake.calls).toEqual([["archiveMessageFn", { id: "m1" }], ["adminInboxFn"]]));
       await waitFor(() => expect(within(card("Inbox")).getByText("Nothing waiting.")).toBeTruthy());
     });
 
@@ -413,9 +413,8 @@ describe("/admin", () => {
       chooseValue(within(card("Inbox")).getByLabelText("View"), "archived");
       fake.results = [null, [msg("m1")]];
       fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Ana Ruiz" }));
-      await settle();
+      await waitFor(() => expect(fake.calls).toEqual([["removeMessageFn", { id: "m2", confirm: true }], ["adminInboxFn"]]));
       expect(confirm).toHaveBeenLastCalledWith("Delete the message from Ana Ruiz for good? It can’t be restored.");
-      expect(fake.calls).toEqual([["removeMessageFn", { id: "m2", confirm: true }], ["adminInboxFn"]]);
       await waitFor(() => expect(within(card("Inbox")).getByText("Nothing archived.")).toBeTruthy());
       fake.reset();
       chooseValue(within(card("Inbox")).getByLabelText("View"), "new");
@@ -426,8 +425,7 @@ describe("/admin", () => {
       expect(fake.calls).toEqual([]);
       fake.results = [null, []];
       fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Rosa Diaz" }));
-      await settle();
-      expect(fake.calls).toEqual([["removeMessageFn", { id: "m1", confirm: true }], ["adminInboxFn"]]);
+      await waitFor(() => expect(fake.calls).toEqual([["removeMessageFn", { id: "m1", confirm: true }], ["adminInboxFn"]]));
       await waitFor(() => expect(within(card("Inbox")).getByText("Nothing waiting.")).toBeTruthy());
     });
   });
@@ -453,8 +451,7 @@ describe("/admin", () => {
       fake.results = ["n1", [], []];
       fireEvent.change(within(apps).getByLabelText(/Add a note about Pia Baker/), { target: { value: "Wants May salon" } });
       fireEvent.click(within(apps).getByRole("button", { name: "Add note" }));
-      await settle();
-      expect(fake.calls).toEqual([["addNoteFn", { applicationId: "a1", body: "Wants May salon" }], ["adminNotesFn"], ["adminActivityFn", { query: "", pages: 1 }]]);
+      await waitFor(() => expect(fake.calls).toEqual([["addNoteFn", { applicationId: "a1", body: "Wants May salon" }], ["adminNotesFn"], ["adminActivityFn", { query: "", pages: 1 }]]));
     });
 
     it("Download CSV asks the server for that card's export", async () => {
@@ -464,9 +461,8 @@ describe("/admin", () => {
       const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
       fake.results = [{ filename: "twc-members-2026-11-09.csv", csv: "\uFEFF\"Name\"\r\n" }];
       fireEvent.click(within(card("All members")).getByRole("button", { name: "Download CSV of members" }));
-      await settle();
+      await waitFor(() => expect(click).toHaveBeenCalledOnce());
       expect(fake.calls).toEqual([["adminCsvFn", { kind: "members" }]]);
-      expect(click).toHaveBeenCalledOnce();
       click.mockRestore();
     });
   });
@@ -616,6 +612,26 @@ describe("/admin", () => {
       fireEvent.click(save);
       await settle();
       expect(fake.calls[0]).toEqual(["setMemberNeighborhoodFn", { id: "u1", neighborhood: "Sunnyside" }]);
+    });
+
+    it("a member's Details tick the badges an admin awarded her, and each tick is one call the server checks (SYE-87)", async () => {
+      const rosa = (awarded: string[]) => [member("admin-1", "Natasa Admin"), member("u1", "Rosa Diaz", { email: "rosa@x.test", awarded })];
+      renderAdmin({ members: rosa(["host"]) });
+      const box = () => within(within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!)
+        .getByRole("group", { name: "Badges awarded to Rosa Diaz" });
+      const tick = (name: string) => within(box()).getByRole("checkbox", { name }) as HTMLInputElement;
+      expect([tick("Collaborator").checked, tick("Host").checked, tick("Wellness Champion").checked]).toEqual([false, true, false]);
+      fake.reset();
+      // The answer, then the member list read again (the save marks it stale).
+      fake.results = [["collaborator", "host"], rosa(["collaborator", "host"])];
+      fireEvent.click(tick("Collaborator"));
+      await settle();
+      expect(fake.calls[0]).toEqual(["setAwardedBadgeFn", { id: "u1", badge: "collaborator", awarded: true }]);
+      await waitFor(() => expect(tick("Collaborator").checked).toBe(true));
+      fake.reset();
+      fireEvent.click(tick("Host"));
+      await settle();
+      expect(fake.calls[0]).toEqual(["setAwardedBadgeFn", { id: "u1", badge: "host", awarded: false }]);
     });
 
     it("a member's Details show her billing standing as stored, and each change is one call the server checks (B7, SYE-63)", async () => {
@@ -917,7 +933,7 @@ describe("/admin", () => {
       // The browser makes no second call for the welcome, and no plain status call either.
       expect(emailApproval).not.toHaveBeenCalled();
       expect(fake.calls.some((c) => c[0] === "reviewApplicationFn")).toBe(false);
-      expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row.");
+      await waitFor(() => expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row."));
     });
 
     it("keeps the outcome in the card when the decided row leaves the list, until it is dismissed", async () => {
@@ -932,7 +948,7 @@ describe("/admin", () => {
       ];
       fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
       await waitFor(() => expect(within(card("Applications")).queryByRole("article")).toBeNull());
-      expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row.");
+      await waitFor(() => expect(within(card("Applications")).getByRole("status").textContent).toBe("Approved Pia Pending. The welcome email is on its way; whether it went shows on the row."));
       fireEvent.click(within(card("Applications")).getByRole("button", { name: "Dismiss this message" }));
       expect(within(card("Applications")).queryByRole("status")).toBeNull();
     });
@@ -1014,10 +1030,9 @@ describe("/admin", () => {
         const { dialog } = await openDecline();
         fireEvent.click(within(dialog).getByRole("button", { name: "Decline without email" }));
         await waitFor(() => expect(fake.calls).toContainEqual(["reviewApplicationFn", { id: "a1", status: "declined" }]));
-        await settle();
+        await waitFor(() => expect(within(card("Applications")).getByRole("status").textContent).toBe("Declined Pia Pending. No email was sent."));
         expect(sent()).toEqual([]);
         expect(emailApproval).not.toHaveBeenCalled();
-        expect(within(card("Applications")).getByRole("status").textContent).toBe("Declined Pia Pending. No email was sent.");
       });
 
       it("Decline and send email goes through the sending path and says the email is on its way", async () => {
@@ -1622,9 +1637,9 @@ describe("/admin", () => {
       vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL });
       const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
       fireEvent.click(within(card("Answers")).getByRole("button", { name: "Download CSV" }));
-      await waitFor(() => expect(fake.calls).toEqual([["formResponsesCsvFn", { id: "demo0001" }]]));
+      await waitFor(() => expect(click).toHaveBeenCalled());
+      expect(fake.calls).toEqual([["formResponsesCsvFn", { id: "demo0001" }]]);
       expect(createObjectURL).toHaveBeenCalled();
-      expect(click).toHaveBeenCalled();
       click.mockRestore();
       vi.unstubAllGlobals();
     });
