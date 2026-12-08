@@ -151,7 +151,7 @@ sandbox run's `.env.local` instead):
 | Value | Setting |
 | --- | --- |
 | The site's restricted key (step 7) | `MEMBERSHIP_STRIPE_SECRET_KEY` |
-| The webhook's signing secret (step 5) | `MEMBERSHIP_STRIPE_WEBHOOK_SECRET` |
+| The webhook's signing secret (step 5), set as soon as the webhook exists: with payments still off, the site then keeps Stripe's events and applies them when payments go on | `MEMBERSHIP_STRIPE_WEBHOOK_SECRET` |
 | The site's address, already set | `APP_URL` |
 | `true`, only after the live checks pass | `PAYMENTS_ENABLED` |
 
