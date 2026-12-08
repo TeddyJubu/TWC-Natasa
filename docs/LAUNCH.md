@@ -74,6 +74,11 @@ Step 4 changes one line; every other change is a decision of its own, made befor
 Event tickets have no setting of their own: they sell only while `PAYMENTS_ENABLED` is `true`. Bring a guest has
 none either: it is on while an admin's guest waiver on `/admin/guests` is not empty, and off while it is.
 
+Before `PAYMENTS_ENABLED=true` (a blocker, found in the sandbox run, TWCN-18): **the site's key refunds without a
+person's approval.** Make one 50-cent refund on a payment of the club's with the live site key, as
+`docs/STRIPE-SETUP.md` step 7 says. If Stripe answers `approval_required`, every admin **Refund** button fails until
+the approval rule (on the account, or the key's own) is lifted. Payments stay off until it is.
+
 ## Before step 1 (all must be true)
 
 - [ ] **The launch-prep pull request (TeddyJubu/TWC-Natasa#144, which brought this file) is merged and deployed** while the

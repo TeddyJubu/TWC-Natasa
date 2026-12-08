@@ -220,6 +220,17 @@ Everything else stays **None**. Copy the key (it starts with `rk_test_` in the s
 hand it over as in step 9. In live mode, the site refuses to start with payments on unless the key starts with
 `rk_live_` and the signing secret with `whsec_`.
 
+**Its refunds must go through with no person's approval.** In the sandbox run (TWCN-18), every refund from the owner's
+restricted keys was answered `approval_required` ("This action requires human approval before it can be completed. An
+approval request has been created and is awaiting review."), a new key included. The site then marks the refund
+failed and tells the admins, so every **Refund** button fails until someone approves it in Stripe. The rule may be an
+approval rule on the account (Dashboard settings for approvals or team permissions that cover refunds) or a setting of
+the key itself; Stripe's answer names neither. Test it with one refund of 50 cents on a test payment, using the
+site's key:
+`curl https://api.stripe.com/v1/refunds -u <the site's key>: -d payment_intent=<pi_…> -d amount=50`. It passes when
+the answer is a refund (`"object": "refund"`), and fails on `approval_required` or "There is already an approval request
+waiting". Reject any approval request the test leaves.
+
 ## 8. A read-only key for the check
 
 The check in "Check the account" below reads the setup and changes nothing. Make it its own restricted key, named
@@ -284,9 +295,9 @@ before `PAYMENTS_ENABLED=true` goes on the live site. Each one either passes or 
    at the right amount with its `plan` metadata, and `first_year_2027` exists.
 6. **A real run.** In the sandbox: apply with test card `4242 4242 4242 4242`, approve her in the admin, and check that
    her subscription in Stripe has its trial ending on 1 January 2027 (1 January 2028 for a founding member). Then a
-   3-D Secure card, `4000 0027 6000 3184`, for the off-session path: once its invoice is due (end the trial now:
-   `stripe subscriptions update <sub_…> --trial-end=now`; a test clock can't be used, because the site makes its
-   customers without one, and Stripe may hold the invoice as a draft for up to an hour), the site sends the email with Stripe's hosted page,
+   3-D Secure card, `4000 0027 6000 3184`, for the off-session path: once its invoice is due (end the trial a minute
+   ahead, as [the sandbox run's check 4](STRIPE-SANDBOX-RUN.md#4-the-checks) says; a test clock can't be used, because the site makes its
+   customers without one, and Stripe holds the invoice as a draft for up to an hour unless it is finalized), the site sends the email with Stripe's hosted page,
    from `invoice.payment_action_required`. Live: the club's own card through the same steps, then cancel it from the
    admin's Refund (within 14 days) and see the refund in Stripe and the cancellation on her billing page.
 7. **`CLIENT_IP_HEADER` is the header Cloudflare sets** (`cf-connecting-ip`, the default), so the limits on
@@ -296,3 +307,6 @@ before `PAYMENTS_ENABLED=true` goes on the live site. Each one either passes or 
    "Backup"): it ends `PASS restore drill`, and `sqlite3 <scratch>/data/twc.db 'select count(*) from billing_events'` in
    its scratch folder counts the events of check 6, ids intact, so a replay after a restore stays a no-op. Remove the
    scratch folder after.
+9. **Refunds from the site's key need no approval** (a go-live blocker; step 7). The 50-cent test refund of step 7,
+   made with the live `rk_live_` key on the club's own payment of check 6, comes back as a refund, not
+   `approval_required`.
