@@ -340,6 +340,22 @@ describe("the worker", () => {
     expect(devices()).toHaveLength(1);
   });
 
+  it("settles only its own claim: a row deleted during the send, its id reused, is left alone", async () => {
+    const ana = device(ANA);
+    notify(db, mail("message.coffee", ANA), DAY);
+    const [{ id }] = db.prepare("select id from push_outbox").all() as { id: number }[];
+    await runPush(db, {
+      now: () => DAY,
+      send: async (request) => {
+        sent.push(request);
+        run("delete from push_outbox where id = ?", id);
+        run("insert into push_outbox (id, subscription_id, grp, created_at, next_at) values (?, ?, 'events', ?, ?)", id, ana.subscription, DAY, DAY + 60_000);
+        return { status: 201 };
+      },
+    });
+    expect(queued()).toEqual([{ subscription_id: ana.subscription, grp: "events", next_at: DAY + 60_000, attempts: 0 }]);
+  });
+
   it("drops a push the service refuses for another reason, and keeps the device", async () => {
     device(ANA);
     notify(db, mail("message.coffee", ANA), DAY);

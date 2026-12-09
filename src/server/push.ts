@@ -281,13 +281,15 @@ export async function runPush(db: DB, { send = postPush, now = Date.now, config 
     const at = now();
     // A batch that runs into 21:00 stops: the next run holds the rest until 8:00.
     if (isQuiet(at)) break;
+    // The claim is the row's lease: every change after the send names it, so a row deleted meanwhile (a device moved
+    // to another account) and its id reused is never settled by this send.
     if (!db.prepare("update push_outbox set claimed_at = ?, attempts = attempts + 1 where id = ? and claimed_at is null").run(at, id).changes) continue;
     const row = db.prepare(`select o.id, o.subscription_id, o.grp, o.created_at, o.attempts, s.user_id, s.endpoint, s.p256dh, s.auth
       from push_outbox o join push_subscriptions s on s.id = o.subscription_id where o.id = ?`).get(id) as Row | undefined;
     if (!row) continue;
     // Asked again as it goes: she may have turned the group off, or stopped being a member, since it was queued.
     if (!(row.grp in PATH) || !stillWanted(db, row.user_id, row.grp)) {
-      db.prepare("delete from push_outbox where id = ?").run(row.id);
+      db.prepare("delete from push_outbox where id = ? and claimed_at = ?").run(row.id, at);
       continue;
     }
     if (!isPushEndpoint(row.endpoint)) {
@@ -304,20 +306,20 @@ export async function runPush(db: DB, { send = postPush, now = Date.now, config 
     }
     const done = now();
     if (status !== null && status >= 200 && status < 300) {
-      db.prepare("delete from push_outbox where id = ?").run(row.id);
+      db.prepare("delete from push_outbox where id = ? and claimed_at = ?").run(row.id, at);
       db.prepare("update push_subscriptions set last_success_at = ? where id = ?").run(done, row.subscription_id);
     } else if (status === 404 || status === 410) {
       db.prepare("delete from push_subscriptions where id = ?").run(row.subscription_id);
       log(status, "PUSH_GONE");
     } else if (status !== null && status !== 429 && status < 500) {
-      db.prepare("delete from push_outbox where id = ?").run(row.id);
+      db.prepare("delete from push_outbox where id = ? and claimed_at = ?").run(row.id, at);
       log(status, "PUSH_REFUSED");
     } else if (row.attempts >= MAX_TRIES) {
-      db.prepare("delete from push_outbox where id = ?").run(row.id);
+      db.prepare("delete from push_outbox where id = ? and claimed_at = ?").run(row.id, at);
       log(status ?? "-", `${status === null ? failure : "PUSH_RETRY"}_GAVE_UP`);
     } else {
       const pause = RETRY_AFTER_MS[Math.min(row.attempts, RETRY_AFTER_MS.length) - 1]!;
-      db.prepare("update push_outbox set claimed_at = null, next_at = ? where id = ?").run(quietEnd(done + pause), row.id);
+      db.prepare("update push_outbox set claimed_at = null, next_at = ? where id = ? and claimed_at = ?").run(quietEnd(done + pause), row.id, at);
       log(status ?? "-", status === null ? failure : "PUSH_RETRY");
     }
   }
