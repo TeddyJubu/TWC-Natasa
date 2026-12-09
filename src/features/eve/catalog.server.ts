@@ -261,8 +261,14 @@ const OPERATIONS: Record<string, EveOperation> = {
   set_form_open: write("forms", "Open or close a custom form", `{ id, open: boolean, message? }`, (c, i) => setFormOpen(c, i),
     { undo: (c, i) => {
       const was = c.db.prepare("select open, closed_message from custom_forms where id = ?").get(String(i.id)) as { open: number; closed_message: string } | undefined;
-      if (!was || !!was.open === i.open) return null;
-      return { operation: "set_form_open", input: was.open ? { id: i.id, open: true } : { id: i.id, open: false, message: was.closed_message } };
+      if (!was || typeof i.open !== "boolean") return null;
+      // What setFormOpen will store: an empty message on opening keeps the one saved; on closing it clears it.
+      const sent = typeof i.message === "string" ? i.message.trim() : undefined;
+      const message = sent !== undefined && (sent || !i.open) ? sent : was.closed_message;
+      if (!!was.open === i.open && message === was.closed_message) return null;
+      // Both put back exactly: reopening can't clear a message, so a form that was open with none gets no undo once one is set.
+      if (was.open && !was.closed_message && message) return null;
+      return { operation: "set_form_open", input: { id: i.id, open: !!was.open, message: was.closed_message } };
     } }),
   delete_form: write("forms", "Delete a custom form and all its answers", `{ id }`, (c, i) => deleteAdminForm(c, i), { destructive: true }),
   set_membership_form_open: write("forms", "Open or close Join or Review", `{ kind: "application" | "review", open: boolean, message? }`, (c, i) => setMembershipFormOpen(c, i)),

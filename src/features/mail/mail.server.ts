@@ -132,7 +132,8 @@ async function modify(db: DB, access: string, id: string, change: { addLabelIds?
 }
 
 /** Opens one message: its text and attachments, live from Gmail and not stored; marks it read there. */
-export async function openMail({ db, actor }: Ctx, input: unknown): Promise<MailDetail> {
+/** `markRead: false` reads it without touching its unread label in Gmail (Eve's read, which changes nothing, TWCN-20). */
+export async function openMail({ db, actor }: Ctx, input: unknown, { markRead = true }: { markRead?: boolean } = {}): Promise<MailDetail> {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("message");
   const c = config();
@@ -141,13 +142,13 @@ export async function openMail({ db, actor }: Ctx, input: unknown): Promise<Mail
   if (!row) throw gone();
   const access = await accessFor(db, c);
   const message = await fresh(db, c, access, id);
-  if (message.labelIds?.includes("UNREAD")) await modify(db, access, id, { removeLabelIds: ["UNREAD"] }).catch(() => undefined);
+  if (markRead && message.labelIds?.includes("UNREAD")) await modify(db, access, id, { removeLabelIds: ["UNREAD"] }).catch(() => undefined);
   audit(db, me.id, "mail.opened", id);
   const now = cached(db, id) ?? row;
   const h = headerMap(message.payload?.headers);
   const text = textOf(message.payload);
   return {
-    ...summary(now), unread: false, cc: h.get("cc") ?? "", replyTo: replyAddress(now),
+    ...summary(now), unread: markRead ? false : !!message.labelIds?.includes("UNREAD"), cc: h.get("cc") ?? "", replyTo: replyAddress(now),
     text: text === null ? null : text.slice(0, TEXT_MAX), files: attachmentsOf(message.payload),
     link: `https://mail.google.com/mail/?authuser=${encodeURIComponent(c.account)}#all/${encodeURIComponent(message.threadId)}`,
   };
