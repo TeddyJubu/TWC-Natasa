@@ -55,6 +55,13 @@ describe("the bell", () => {
     await screen.findByRole("button", { name: "Notifications" });
   });
 
+  it("keeps a link's search, such as an event's calendar", async () => {
+    fake.results.push(bell({ items: [{ id: 3, text: "An event you said you’d come to was cancelled.", link: "/events/e%201?business=studio", at, read: false }] }));
+    renderWithQueries(<NotificationBell />);
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    expect((await screen.findByRole("link", { name: /was cancelled/ })).getAttribute("href")).toBe("/events/e%201?business=studio");
+  });
+
   it("says so when there is nothing yet", async () => {
     fake.results.push({ unread: 0, items: [] });
     renderWithQueries(<NotificationBell />);

@@ -949,6 +949,10 @@ const moveTopic = (uid: string) => `event:${uid}`;
  * The mails for one change, stored in the outbox in one transaction (audit section 4.4); the worker sends them. With a
  * topic, each replaces any unsent mail under it to the same person: the newest details are the ones she gets.
  */
+/** Where a notice about an event leads on her bell: its page by uid, which an edit to its web address never changes, on its own calendar. */
+const eventPage = (acc: Account, uid: string): `/${string}` =>
+  `/events/${encodeURIComponent(uid)}${acc.name ? `?business=${encodeURIComponent(acc.name)}` : ""}`;
+
 function enqueueAll(db: DB, mails: (Omit<Notice, "topic">)[], topic?: string, link?: Notice["link"]): number {
   return tx(db, () => {
     let queued = 0;
@@ -1117,7 +1121,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
     const people = agreedTo ? fresh.people.filter((p) => agreedTo.has(p.email.trim().toLowerCase())) : fresh.people;
     const { answered } = fresh;
     const forWaiting = <T extends { joinDetails: string | null }>(facts: T): T => ({ ...facts, joinDetails: null });
-    notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(factsBefore, factsNow, p) : changedMail(forWaiting(factsBefore), forWaiting(factsNow), p))), moveTopic(current.uid), `/events/${current.slug}`);
+    notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(factsBefore, factsNow, p) : changedMail(forWaiting(factsBefore), forWaiting(factsNow), p))), moveTopic(current.uid), eventPage(acc, current.uid));
   }
   // A guest's link lasts until the event ends, wherever it moved to.
   if (uid) extendGuestLinks(db, uid, Date.parse(readBack.endTime));
@@ -1213,7 +1217,7 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
     const { told: refunds, sessions } = refundEventTickets(db, uid, me.id, Date.now());
     const told = new Set(people.map((p) => p.email.trim().toLowerCase()));
     const holders = [...refunds].filter(([email]) => !told.has(email)).map(([email, t]) => ({ name: t.name, email }));
-    const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(event, p, note, refunds.get(p.email.trim().toLowerCase())?.cents)), undefined, `/events/${event.slug}`);
+    const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(event, p, note, refunds.get(p.email.trim().toLowerCase())?.cents)), undefined, eventPage(acc, uid));
     logAudit(db, { actor: me.id, kind: "event.cancelled", subject: { type: "event", id: uid }, detail: { calendar: acc.name, emailed: mails, note: mails > 0 && !!note } });
     return { notified: mails, sessions };
   });

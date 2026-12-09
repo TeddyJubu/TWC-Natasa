@@ -4,7 +4,7 @@
 import { KINDS, bellOf, groupOf, isAdminGroup, type Kind } from "./catalogue";
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
-import { isAdmin, requireSession } from "@/server/guard";
+import { isAdmin, requireSession, type SignedIn } from "@/server/guard";
 import { bad, isObject } from "@/server/validate";
 import type { BellView } from "./types";
 
@@ -18,34 +18,41 @@ const isKind = (k: string): k is Kind => Object.hasOwn(KINDS, k);
 /** The kinds an admin group's alerts are written under. */
 const ADMIN_KINDS = (Object.keys(KINDS) as Kind[]).filter((k) => isAdminGroup(groupOf(k)));
 
+/**
+ * The SQL that keeps her bell to what she may see: an admin's alerts only while she may use the admin tools (her second
+ * factor proven, as requireAdmin asks); her member notices always. Reading and marking both use it.
+ */
+function visible(db: DB, me: SignedIn): { sql: string; args: string[] } {
+  const hidden = isAdmin(db, me) ? [] : ADMIN_KINDS;
+  return { sql: hidden.length ? ` and kind not in (${hidden.map(() => "?").join(", ")})` : "", args: hidden };
+}
+
 /** Her bell: the newest notifications (a kind this release doesn't know is left out) and how many are unread. */
 export function bellView({ db, actor }: Ctx): BellView {
   const me = requireSession(actor);
-  // An admin's alerts only while she may use the admin tools (her second factor proven, as requireAdmin asks); her
-  // member notices always.
-  const hidden = isAdmin(db, me) ? [] : ADMIN_KINDS;
-  const only = hidden.length ? ` and kind not in (${hidden.map(() => "?").join(", ")})` : "";
-  const rows = db.prepare(`select id, kind, link, created_at, read_at from notifications where user_id = ?${only} order by created_at desc, id desc limit ?`)
-    .all(me.id, ...hidden, BELL_SHOWN) as { id: number; kind: string; link: string; created_at: number; read_at: number | null }[];
+  const only = visible(db, me);
+  const rows = db.prepare(`select id, kind, link, created_at, read_at from notifications where user_id = ?${only.sql} order by created_at desc, id desc limit ?`)
+    .all(me.id, ...only.args, BELL_SHOWN) as { id: number; kind: string; link: string; created_at: number; read_at: number | null }[];
   const items = rows.flatMap((r) => {
     const bell = isKind(r.kind) ? bellOf(r.kind) : null;
     return bell ? [{ id: r.id, text: bell.text, link: r.link, at: r.created_at, read: r.read_at !== null }] : [];
   });
-  const unread = (db.prepare(`select count(*) as n from notifications where user_id = ? and read_at is null${only}`).get(me.id, ...hidden) as { n: number }).n;
+  const unread = (db.prepare(`select count(*) as n from notifications where user_id = ? and read_at is null${only.sql}`).get(me.id, ...only.args) as { n: number }).n;
   return { unread, items };
 }
 
-/** Marks her notifications read: `{ ids: number[] }` (at most 100, hers only) or `{ all: true }`. Returns her bell. */
+/** Marks her notifications read: `{ ids: number[] }` (at most 100, hers only) or `{ all: true }`, only ones her bell shows. Returns her bell. */
 export function markBellRead(c: Ctx, input: unknown, now = Date.now()): BellView {
   const me = requireSession(c.actor);
   if (!isObject(input)) throw bad("notifications");
+  const only = visible(c.db, me);
   if (input.all === true) {
-    c.db.prepare("update notifications set read_at = ? where user_id = ? and read_at is null").run(now, me.id);
+    c.db.prepare(`update notifications set read_at = ? where user_id = ? and read_at is null${only.sql}`).run(now, me.id, ...only.args);
   } else {
     const ids = input.ids;
     if (!Array.isArray(ids) || ids.length < 1 || ids.length > 100 || !ids.every((i) => Number.isSafeInteger(i) && i > 0)) throw bad("notifications");
-    const mark = c.db.prepare("update notifications set read_at = ? where id = ? and user_id = ? and read_at is null");
-    for (const id of ids as number[]) mark.run(now, id, me.id);
+    const mark = c.db.prepare(`update notifications set read_at = ? where id = ? and user_id = ? and read_at is null${only.sql}`);
+    for (const id of ids as number[]) mark.run(now, id, me.id, ...only.args);
   }
   return bellView(c);
 }

@@ -336,6 +336,11 @@ describe("the bell", () => {
       const v = bellView({ db, actor: { id: ADA, email: `${ADA}@x.test`, unprovenAdmin } });
       expect(v, unprovenAdmin).toMatchObject({ unread: 1, items: [{ link: "/account#leads" }] });
       expect(v.items).toHaveLength(1);
+      const unproven = { db, actor: { id: ADA, email: `${ADA}@x.test`, unprovenAdmin } };
+      markBellRead(unproven, { all: true }, 3_000);
+      markBellRead(unproven, { ids: (db.prepare("select id from notifications where user_id = ?").all(ADA) as { id: number }[]).map((r) => r.id) }, 3_000);
+      expect(bellView(as(ADA)).items.map((i) => [i.link, i.read]), unproven + "").toEqual([["/account#leads", true], ["/admin/applications", false]]);
+      run("update notifications set read_at = null where user_id = ?", ADA);
     }
   });
 
