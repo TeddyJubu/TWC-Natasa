@@ -1,6 +1,7 @@
 // Account → Notifications (TWCN-19; docs/agents/notifications.md): one row per group, read from the server's view of the
 // one default table (catalogue.ts) and her choices. Required groups say they are always on and why; the others offer
-// their email modes and, where the bell shows them, a "Show on the bell" box. The Monday email's own switch and the newsletter (Beehiiv, its own consent) are shown as they stand.
+// their email modes and, where the bell shows them, a "Show on the bell" box, and, once this device has push on, a
+// "Notify my devices" box for a group that pushes (PushSettings.tsx). The Monday email's own switch and the newsletter (Beehiiv, its own consent) are shown as they stand.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SelectControl } from "@/index";
@@ -8,6 +9,7 @@ import { Chip, InlineError } from "@/app/layout/app-ui";
 import { errorMessage } from "@/features/account/helpers";
 import { MondayEmail } from "@/features/weekly/WeeklyQuestion";
 import type { EmailMode } from "./catalogue";
+import { PushBox, PushSettings } from "./PushSettings";
 import { notificationsQuery, useSetNotificationPref, type GroupView } from "./queries";
 
 const MODE_LABEL: Record<EmailMode, string> = { now: "Email at once", daily: "Daily summary email", weekly: "Weekly summary email", off: "No email" };
@@ -27,7 +29,10 @@ function GroupRow({ g }: { g: GroupView }) {
         {set.isError && <span role="alert" className="text-sm text-danger">{errorMessage(set.error)}</span>}
         {bell.isError && <span role="alert" className="text-sm text-danger">{errorMessage(bell.error)}</span>}
       </div>
-      {g.required ? <Chip tone="ok">Always on</Chip> : (
+      {g.required ? (
+        // An admin's money alerts are always emailed without a club inbox, and her devices are still hers to choose.
+        <div className="flex flex-col items-end gap-2"><Chip tone="ok">Always on</Chip><PushBox group={g.group} describedBy={id} /></div>
+      ) : (
         <div className="flex flex-col items-end gap-2">
           <SelectControl aria-labelledby={id} value={value} disabled={set.isPending} onValueChange={(v) => { set.reset(); set.mutate({ group: g.group, email: v as EmailMode }); }}>
             {g.modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
@@ -38,6 +43,7 @@ function GroupRow({ g }: { g: GroupView }) {
               Show on the bell
             </label>
           )}
+          <PushBox group={g.group} describedBy={id} />
         </div>
       )}
     </div>
@@ -63,6 +69,7 @@ export function NotificationPrefs() {
         <div className="air-rule">{v.groups.map((g) => <GroupRow key={g.group} g={g} />)}</div>
         {v.member && <MondayEmail />}
       </section>
+      <PushSettings />
       {v.admin && (
         <section aria-labelledby="notify-admin" className="flex flex-col gap-3">
           <h2 id="notify-admin" className="air-lbl">As an admin</h2>

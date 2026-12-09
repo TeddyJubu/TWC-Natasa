@@ -37,6 +37,8 @@ type GroupDefaults = {
   aboutWithNew?: string;
   /** Whether its notifications show on the bell by default (a required group's always do). */
   inApp: boolean;
+  /** Browser push for a member or an admin with a device turned on: its default (on or off), or null when the group never pushes. */
+  push: boolean | null;
 };
 
 /**
@@ -44,25 +46,25 @@ type GroupDefaults = {
  * already does, which keeps its behaviour). One row per group.
  */
 export const DEFAULTS: Record<Group, GroupDefaults> = {
-  security: { label: "Account and security", about: "Confirming your email and resetting your password.", required: { reason: "We need these to keep your account yours." }, email: "now", modes: ["now"], live: true, inApp: false },
-  decisions: { label: "Your application", about: "We got your application, the welcome, and our decision.", required: { reason: "These tell you where your membership stands." }, email: "now", modes: ["now"], live: true, inApp: true },
-  payments: { label: "Payments and tickets", about: "Payments that need you, renewals, cancellations, ticket confirmations and refunds.", required: { reason: "Receipts and notices about your money are always sent." }, email: "now", modes: ["now"], live: true, inApp: true },
-  messages: { label: "Someone wrote to you", about: "Coffee requests, introductions and messages through your profile.", email: "now", modes: ["now", "off"], newModes: ["now", "daily", "off"], live: true, inApp: true,
+  security: { label: "Account and security", about: "Confirming your email and resetting your password.", required: { reason: "We need these to keep your account yours." }, email: "now", modes: ["now"], live: true, inApp: false, push: null },
+  decisions: { label: "Your application", about: "We got your application, the welcome, and our decision.", required: { reason: "These tell you where your membership stands." }, email: "now", modes: ["now"], live: true, inApp: true, push: null },
+  payments: { label: "Payments and tickets", about: "Payments that need you, renewals, cancellations, ticket confirmations and refunds.", required: { reason: "Receipts and notices about your money are always sent." }, email: "now", modes: ["now"], live: true, inApp: true, push: null },
+  messages: { label: "Someone wrote to you", about: "Coffee requests, introductions and messages through your profile.", email: "now", modes: ["now", "off"], newModes: ["now", "daily", "off"], live: true, inApp: true, push: true,
     aboutWithNew: "Coffee requests, introductions, messages through your profile and Guestbook notes waiting for you." },
-  replies: { label: "Replies", about: "Replies and loves on your posts and your Looking for, and your Guestbook note approved.", email: "daily", modes: ["now", "daily", "off"], live: false, liveWithNew: true, inApp: true },
-  events: { label: "Events", about: "Changes to and cancellations of events you said you’d come to. A cancelled event you paid for is always emailed.", email: "now", modes: ["now", "off"], live: true, inApp: true,
+  replies: { label: "Replies", about: "Replies and loves on your posts and your Looking for, and your Guestbook note approved.", email: "daily", modes: ["now", "daily", "off"], live: false, liveWithNew: true, inApp: true, push: false },
+  events: { label: "Events", about: "Changes to and cancellations of events you said you’d come to. A cancelled event you paid for is always emailed.", email: "now", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "Changes to, cancellations of and a reminder the day before events you said you’d come to, your guest’s answer and your headshot request. A cancelled event you paid for is always emailed." },
-  community: { label: "Community", about: "This week’s Lexicon question and the Monday email.", email: "weekly", modes: ["weekly", "off"], live: true, inApp: true,
+  community: { label: "Community", about: "This week’s Lexicon question and the Monday email.", email: "weekly", modes: ["weekly", "off"], live: true, inApp: true, push: null,
     aboutWithNew: "This week’s Lexicon question, the Monday email, and new members and events in your constellation in one weekly summary." },
-  admin_decisions: { label: "Needs a decision", about: "New applications, member reviews, Spotlight answers and a spot opening on a full event.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true,
+  admin_decisions: { label: "Needs a decision", about: "New applications, member reviews, Spotlight answers and a spot opening on a full event.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "New applications, member reviews, Spotlight answers, a spot opening on a full event, headshot requests and guests accepting an invitation." },
-  admin_messages: { label: "Messages", about: "Contact messages and partnership inquiries.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true,
+  admin_messages: { label: "Messages", about: "Contact messages and partnership inquiries.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "Contact messages, partnership inquiries and answers to the club’s forms." },
-  admin_money: { label: "Money problems", about: "Payments that couldn’t start, failed refunds, disputes and ticket mismatches.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true,
+  admin_money: { label: "Money problems", about: "Payments that couldn’t start, failed refunds, disputes and ticket mismatches.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "Payments that couldn’t start, failed refunds, disputes, ticket mismatches, and a payment job that gave up (on the bell)." },
-  admin_system: { label: "System", about: "Gmail disconnected.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true,
+  admin_system: { label: "System", about: "Gmail disconnected.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: null,
     aboutWithNew: "Gmail disconnected. Emails that couldn’t be sent are in the morning summary." },
-  admin_summary: { label: "Morning summary", about: "What still waits on a decision.", email: "daily", emailWithClubInbox: "off", modes: ["daily", "off"], live: false, liveWithNew: true, inApp: false },
+  admin_summary: { label: "Morning summary", about: "What still waits on a decision.", email: "daily", emailWithClubInbox: "off", modes: ["daily", "off"], live: false, liveWithNew: true, inApp: false, push: null },
 };
 
 /**

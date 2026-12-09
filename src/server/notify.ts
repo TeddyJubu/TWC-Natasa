@@ -11,6 +11,7 @@ import { DEFAULTS, bellOf, bellOnly, defaultEmail, groupOf, isAdminGroup, isNew,
 import type { DB } from "./db";
 import { sendEmail, type Email, type EmailResult } from "./email";
 import { CONFIRMATION, enqueueEmail } from "./outbox";
+import { queuePush } from "./push";
 import { unsubscribeFooter, unsubscribeHeaders } from "./unsubscribe";
 
 /** Header-safe: no CR/LF, other control characters or Unicode line breaks can reach a subject line. */
@@ -77,7 +78,7 @@ export function setInAppChoice(db: DB, userId: string, group: Group, inApp: bool
 
 /** A row with no choice in any channel's column is the default: it goes. A new channel's column joins this test. */
 function dropEmptyChoice(db: DB, userId: string, group: Group) {
-  db.prepare("delete from notification_prefs where user_id = ? and grp = ? and email is null and in_app is null").run(userId, group);
+  db.prepare("delete from notification_prefs where user_id = ? and grp = ? and email is null and in_app is null and push is null").run(userId, group);
 }
 
 /**
@@ -192,6 +193,9 @@ export function notify(db: DB, notice: Notice, now?: number): boolean {
   // Her bell, beside her email: an account that may be told this kind (in, or a required kind), whatever her email choice.
   const account = bellOf(kind) ? accountOf(db, { to: notice.to, userId }) : null;
   if (account && (account.member || isRequired(kind))) ring(db, account.id, kind, at, undefined, { link: notice.link, ref: notice.topic });
+  // Her devices, when her group's push is on; never for a receipt of something she did herself (an RSVP's confirmation),
+  // nor for a bell-only kind.
+  if (!isRequired(kind) && !bellOnly(kind)) queuePush(db, accountOf(db, { to: notice.to, userId }), groupOf(kind), now);
   if (noEmail) return false;
   const d = decide(db, { kind, to: notice.to, userId });
   if (!d.send) return false;
@@ -263,6 +267,7 @@ export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { 
     seen.add(a.email.trim().toLowerCase());
     to.push({ address: a.email, userId: required ? null : a.id });
   }
+  if (!bellOnly(alert.kind)) for (const a of admins) queuePush(db, { id: a.id, member: true }, group, now);
   const mail = { subject: alert.subject, text: alert.text, ...(alert.topic ? { topic: alert.topic } : {}) };
   // Each admin's bell, as she chose (on by default, with or without the club inbox). Never fails the alert.
   for (const a of admins) {

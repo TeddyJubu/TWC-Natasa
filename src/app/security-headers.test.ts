@@ -135,7 +135,7 @@ describe("content security policy", () => {
     expect(contentSecurityPolicy()).toBe(
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data: blob:; connect-src 'self' https://tiles.openfreemap.org; font-src 'self'; " +
-        "frame-src https://luma.com; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'",
+        "frame-src https://luma.com; frame-ancestors 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'",
     );
   });
 

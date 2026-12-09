@@ -11,7 +11,7 @@
 import { serve } from "srvx";
 import { hostOnly } from "./dist/server/server.js";
 import { staticMiddleware } from "srvx/static";
-import app, { MAX_BODY, bodyLimit, canonicalPath, compressResponse, tooLargeResponse, withBodyLimit, pinGate, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withSecurityHeaders, withTextCharset } from "./dist/server/server.js";
+import app, { MAX_BODY, bodyLimit, canonicalPath, compressResponse, tooLargeResponse, withBodyLimit, pinGate, renamedPageRedirect, trailingSlashRedirect, withAppFiles, withAssetCaching, withSecurityHeaders, withTextCharset } from "./dist/server/server.js";
 
 serve({
   hostname: process.env.HOST || "127.0.0.1",
@@ -30,7 +30,10 @@ serve({
     // The assistant's tools route answers this machine only: decided here, from the socket (src/server/host-only.ts).
     (request, next) => hostOnly(request) ?? next(),
     (request, next) => renamedPageRedirect(request) ?? trailingSlashRedirect(request) ?? next(),
-    async (request, next) => withTextCharset(withAssetCaching(new URL(request.url).pathname, await next())),
+    async (request, next) => {
+      const { pathname } = new URL(request.url);
+      return withTextCharset(withAppFiles(pathname, withAssetCaching(pathname, await next())));
+    },
     staticMiddleware({ dir: "dist/client" }),
   ],
   // The app reads the request through withBodyLimit, so a chunked body is cut off at its path's limit too, and a read

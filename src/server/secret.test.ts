@@ -66,6 +66,13 @@ describe("checkProductionEnv", () => {
     },
   );
 
+  it("warns once, names only, when the browser push settings are set but not a whole (TWCN-19)", () => {
+    const warn = vi.fn();
+    checkProductionEnv({ NODE_ENV: "production", APP_URL: "https://thewomenscollective.club", ...email, VAPID_SUBJECT: "mailto:info@club.test" }, warn);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toMatch(/^\[push\] VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT .* browser push stays off\.$/);
+  });
+
   describe("the AI parts", () => {
     const KEY = ["ANTHROPIC", "API", "KEY"].join("_");
     const base = { NODE_ENV: "production", APP_URL: "https://thewomenscollective.club", ...email, AI_HELPER: "true", [KEY]: "k" };

@@ -45,6 +45,8 @@ function expectSecurityHeaders(response: Response) {
   expect(csp).toContain("default-src 'self'");
   expect(csp).toContain("object-src 'none'");
   expect(csp).toContain("frame-ancestors 'self'");
+  expect(csp).toContain("worker-src 'self'");
+  expect(csp).toContain("manifest-src 'self'");
   expect(/script-src[^;]*/.exec(csp)?.[0]).not.toContain("'unsafe-inline'");
   expect(response.headers.get("x-content-type-options")).toBe("nosniff");
   expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
@@ -182,6 +184,25 @@ describe("the built server", () => {
       expect(text, path).not.toMatch(/thewomenscollective\.club\/|\{\{APP_URL\}\}/);
     }
     for (const html of [about, home]) expect(html).not.toContain("new.thewomenscollective.club");
+  });
+
+  // Browser push (TWCN-19): the service worker is asked for again on every check, and the manifest is served as one.
+  it("serves the push service worker and the web app manifest, never kept stale, with the security headers", async () => {
+    const worker = await request(server, "/sw.js");
+    expect(worker.status).toBe(200);
+    expect(worker.headers.get("content-type")).toContain("javascript");
+    expect(worker.headers.get("cache-control")).toBe("no-cache");
+    expectSecurityHeaders(worker);
+    expect(nonceOf(worker)).toBeUndefined();
+    const body = await worker.text();
+    expect(body).toContain('addEventListener("push"');
+    expect(body).not.toContain('addEventListener("fetch"');
+    const manifest = await request(server, "/manifest.webmanifest");
+    expect(manifest.status).toBe(200);
+    expect(manifest.headers.get("content-type")).toBe("application/manifest+json; charset=utf-8");
+    expectSecurityHeaders(manifest);
+    expect(await manifest.json()).toMatchObject({ display: "standalone" });
+    expect(await (await request(server, "/join")).text()).toContain('<link rel="manifest" href="/manifest.webmanifest"');
   });
 
   it("serves a text file as UTF-8 with the security headers", async () => {
@@ -494,6 +515,9 @@ describe("the built server behind the preview PIN", () => {
 
   it("leaves the health check, the form pages, their assets, sign-in and the forms' own functions open", async () => {
     expect((await request(server, "/healthz")).status).toBe(200);
+    // The push service worker and the manifest: a browser fetches them on its own (TWCN-19).
+    expect((await request(server, "/sw.js")).status).toBe(200);
+    expect((await request(server, "/manifest.webmanifest")).status).toBe(200);
     expect((await request(server, "/status/mail")).status).toBe(200); // the outbox's deep check, for an outside monitor (S-14)
     const join = await request(server, "/join");
     expect(join.status).toBe(200);

@@ -173,7 +173,7 @@ describe("docs/LEGAL-PAGES-REQUIRED.md", () => {
   });
 
   it("names every outside party and kind of data added since the drafts", () => {
-    for (const name of ["**Stripe**", "**Anthropic**", "**Beehiiv**", "**Cloudflare**", "**Guests a member invites**", "**The lead form**", "**Profile view counts**"]) {
+    for (const name of ["**Stripe**", "**Anthropic**", "**Beehiiv**", "**Cloudflare**", "**Guests a member invites**", "**The lead form**", "**Profile view counts**", "**Browser push**"]) {
       expect(legal).toContain(name);
     }
   });

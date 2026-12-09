@@ -44,6 +44,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
         { rel: "icon", href: "/favicon.png", type: "image/png", sizes: "192x192" },
         { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+        // The web app manifest (display standalone): an iPhone delivers browser push only to a home-screen web app (TWCN-19).
+        { rel: "manifest", href: "/manifest.webmanifest" },
         ...seo.links,
       ],
     };
