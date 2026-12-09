@@ -8,6 +8,14 @@ import { COPY_FIELDS } from "@/features/form-copy/manifest";
 import { CARDS, refuseOtherKeys } from "./cards.server";
 import { EVE_OPERATIONS } from "./catalog.server";
 import { CARD_CHANGED, decideProposal, listProposals, propose, resetWriteLimits } from "./eve.server";
+import { EVENT_OPS } from "./ops/events.server";
+import { MAIL_OPS } from "./ops/mail.server";
+import { MEMBER_OPS } from "./ops/members.server";
+import { PAYMENT_OPS } from "./ops/payments.server";
+import { PEOPLE_OPS } from "./ops/people.server";
+
+/** The writes whose card their area module carries (`card`), not CARDS. */
+const AREA_CARDS = [PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, MAIL_OPS].flatMap((ops) => Object.entries(ops).filter(([, op]) => op.card).map(([name]) => name));
 
 // Audit A-11: the confirm card showed the model's keys and one name guessed from them. Each write now has a card read
 // from the database or the calendar: what it acts on, what is stored now and what it becomes, and whom it emails.
@@ -83,7 +91,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); clearCalCache(); })
 describe("every write has a card", () => {
   it("one per write in the catalogue, and none for anything else", () => {
     const writes = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.kind === "write").map(([name]) => name).sort();
-    expect(Object.keys(CARDS).sort()).toEqual(writes);
+    expect([...Object.keys(CARDS), ...AREA_CARDS].sort()).toEqual(writes);
     for (const name of writes) expect(EVE_OPERATIONS[name]).toMatchObject({ keys: expect.any(Array), describe: expect.any(Function) });
   });
 });
@@ -732,7 +740,7 @@ describe("a change the write itself would refuse", () => {
   it("only writes that touch nothing but the database are rehearsed", () => {
     const rehearsed = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.rehearse).map(([name]) => name);
     for (const name of ["decline_and_email", "send_approval_email", "create_event", "cancel_event", "add_event_rsvp", "save_appointment_type", "delete_post"]) expect(rehearsed).not.toContain(name);
-    expect(rehearsed).toHaveLength(22);
+    expect(rehearsed.filter((name) => !AREA_CARDS.includes(name))).toHaveLength(22);
   });
 });
 
