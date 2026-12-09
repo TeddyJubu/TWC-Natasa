@@ -28,6 +28,7 @@ import {
   GUEST_NAME_MAX, INVALID_INVITE, WAIVER_MAX, kindWelcomesGuest,
   type AdminGuestWaiver, type BringGuestView, type GuestInviteView,
 } from "./guest-invites";
+import { tellGuestAccepted } from "@/features/notifications/tell.server";
 
 const OFF: BringGuestView = { state: "off" };
 const NOT_FOR_GUESTS = "This event doesn’t take an invited guest.";
@@ -233,7 +234,10 @@ export async function acceptGuestInvite({ db }: Ctx, input: unknown, client: str
     // Only an answer that never came (a timeout, Cal unavailable) may have landed; a refusal (4xx) wrote nothing.
     const unknown = !(error instanceof HttpError) || error.status >= 500;
     if (unknown && await invitedGuestComing(invited.event_uid, invited.guest_email).catch(() => false)) {
-      logAudit(db, { actor: null, kind: "guest.accepted", subject: { type: "guest_invitation", id: invited.id }, detail: { event: invited.event_uid, member: invited.member_id } });
+      tx(db, () => {
+        logAudit(db, { actor: null, kind: "guest.accepted", subject: { type: "guest_invitation", id: invited.id }, detail: { event: invited.event_uid, member: invited.member_id } });
+        tellGuestAccepted(db, invited, event.title);
+      });
       return { emailed: false };
     }
     tx(db, () => {
@@ -242,7 +246,11 @@ export async function acceptGuestInvite({ db }: Ctx, input: unknown, client: str
     });
     throw error;
   }
-  logAudit(db, { actor: null, kind: "guest.accepted", subject: { type: "guest_invitation", id: invited.id }, detail: { event: invited.event_uid, member: invited.member_id } });
+  tx(db, () => {
+    logAudit(db, { actor: null, kind: "guest.accepted", subject: { type: "guest_invitation", id: invited.id }, detail: { event: invited.event_uid, member: invited.member_id } });
+    // Her member and the admins hear of it (TWCN-19).
+    tellGuestAccepted(db, invited, event.title);
+  });
   return result;
 }
 

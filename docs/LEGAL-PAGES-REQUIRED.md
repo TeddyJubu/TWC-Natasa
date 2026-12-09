@@ -68,6 +68,8 @@ without them.
       sends through Cloudflare Email Sending. The outbox keeps each sent mail's address and text 30 days. The bell in
       the site's header lists the same notifications (`notifications`: which kind, where it leads, when, whether she
       read it; no message text), kept 90 days or until her account is deleted, with a choice per group to leave it off.
+      A notification she chose to get in a daily or weekly summary is kept (its email's subject and text) until that
+      summary is sent, at most a week; which events she was reminded of is kept 30 days.
     - **Profile view counts**: for a Business member's page, a count per day of views by approved members and of lead
       messages, never who viewed, kept 400 days (`STATS_DAYS`; older days are dropped the next time her page is counted).
   The policy must name the operator (legal entity), a privacy contact, retention periods, members' rights and how

@@ -6,6 +6,7 @@ import { requireMember } from "@/server/guard";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { HttpError } from "@/server/request";
 import { bookIfCovered, headshotFields, headshotTerms, openHeadshotCheckout } from "@/features/headshot/headshot.server";
+import { tellHeadshotRequest } from "@/features/notifications/tell.server";
 
 export type { MemberPlan } from "@/features/cal/cal.server";
 export type EventRow = GatheringRow;
@@ -43,6 +44,7 @@ export function bookHeadshot({ db, actor }: Ctx, input: unknown): Booking {
        on conflict (user_id) do update set preferred_date = excluded.preferred_date, preferred_time = excluded.preferred_time,
          notes = excluded.notes, status = 'requested'`,
     ).run(me.id, f.preferred_date, f.preferred_time, f.notes);
+    tellHeadshotRequest(db, me.id);
   }
   return db.prepare("select * from headshot_bookings where user_id = ?").get(me.id) as Booking;
 }

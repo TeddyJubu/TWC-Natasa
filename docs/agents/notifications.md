@@ -16,3 +16,25 @@ These rules bind every change in this area exactly as AGENTS.md's do; AGENTS.md 
   - **Reading and marking.** `bellView` and `markBellRead` (`bell.server.ts`) are `requireSession` and touch only her rows. A kind this release doesn't know is left out.
   - **Retention.** Rows go after `BELL_KEEP_DAYS` (90), read or not (`startBellPrune`, at start and daily), and with her account.
   - **What the bell misses.** A sweep that picks recipients by their email choice (the weekly question) rings only those it mails.
+- **The new notifications and the summaries (PR 3).** Every kind added with PR 3 is `new: true` in `KINDS`, and all of them stay off until the owner approves their wording. While `NOTIFY_NEW` is not `on` (`newNotificationsOn()`):
+  - such a kind sends nothing and rings no bell;
+  - the page shows today's groups, modes and descriptions;
+  - a summary choice reads and sends as "at once".
+
+  `isLive`, `modesOf` and `aboutOf` read `liveWithNew`, `newModes` and `aboutWithNew` beside each `DEFAULTS` row, so the switch changes the page in one place. All their wording is in `texts.ts`, the one file the owner approves. Each line names only facts the reader may already see: a first name, an event's title, a form's name. None carries a message's or a note's words, or an address.
+  - **Senders.** `tell.server.ts` has one function per thing that happened, called where it happens, in its transaction:
+    - a reply on her post (`feed.reply`; a Looking for says so) and a love (`feed.love`, bell only);
+    - a Guestbook note left (`guestbook.waiting`) and approved (`guestbook.approved`, only on the change to approved);
+    - an admin's headshot decision (`headshot.decided`, once per change);
+    - a headshot request (`admin.headshot`, from `writeBooking` and the payments-off path);
+    - a guest accepting (`event.guest_accepted` to her member, `admin.guest_accepted`);
+    - a form's answer (`admin.form_answer`).
+
+    A billing job that gave up rings every admin's bell (`ringAdmins`, `admin.job_failed`, bell only). An email that failed for good is in the admins' morning summary, never an alert of its own: an alert about the mail would go through the same mail.
+  - **Summaries.** A member whose group choice is `daily` or `weekly` (`decide()` returns `summary`) gets that group's notices as rows in `notification_digest` (migration 0070: the subject and text her email would have had), not as emails. The bell still rings. A kind marked `summary: false` (the Monday question, its own scheduled mail) never goes into one.
+  - **The sweep.** `summaries.server.ts`'s `sweepNotifications` runs hourly (`startNotificationSweep`) and does each part from 09:00 New York, each part failing on its own:
+    - **Reminders:** each member Going to an event that starts tomorrow, from `eventsTomorrow` (drafts and cancelled events left out), once per event and member (`event_reminders`, kept 30 days).
+    - **Monday's look back:** each listed member approved in the past seven days (`admin_actions`), and each members' event created or published in them that is still to come (`audit_log` and `upcomingListed`, which reads its constellation as the canvas does), told to the members of that constellation as `community.new_member` and `community.new_event`. These go into the weekly summary by default. The run happens once a week, recorded as the `notify.community_week` audit row.
+    - **Daily and weekly summaries:** each member's daily summary, and on Mondays her weekly one. It is one email: her items without their greetings, a one-click line for each group in it, and the RFC 8058 headers when it holds one group. It is sent once per period (outbox topic `summary:<mode>:<day>`), after which her rows are deleted. An account no longer in has hers deleted unsent.
+    - **The admins' morning summary** (`admin.summary`): pending applications, new member reviews and inbox messages, headshot requests, and emails and billing jobs that failed in the last day. It is sent only when one of these is above zero, once a day (topic `admin-summary:<day>`), through `notifyAdmins` (the club inbox, and each admin whose Morning summary choice is daily).
+  - **Tests:** `new-notifications.test.ts`.

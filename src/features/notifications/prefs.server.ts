@@ -1,12 +1,12 @@
 // Server-only: Account → Notifications (TWCN-19; docs/agents/notifications.md). Her view of every group, read from the
 // one default table (catalogue.ts) and her stored choices, as notify.ts reads them; setting a choice; and the
 // one-click unsubscribe (POST /api/unsubscribe), whose signed link is its credential and which works signed out.
-import { ADMIN_GROUPS, DEFAULTS, MEMBER_GROUPS, groupRings, isEmailMode, isGroup, isAdminGroup, type EmailMode, type Group } from "./catalogue";
+import { ADMIN_GROUPS, DEFAULTS, MEMBER_GROUPS, aboutOf, groupRings, isEmailMode, isGroup, isAdminGroup, isLive, modesOf, type EmailMode, type Group } from "./catalogue";
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { AccessError, hasAdminRole, isAdmin, isMember, requireAdmin, requireSession } from "@/server/guard";
 import { tx } from "@/server/db";
-import { clubInbox, emailChoice, inAppChoice, setEmailChoice, setInAppChoice } from "@/server/notify";
+import { clubInbox, emailChoice, inAppChoice, newNotificationsOn, setEmailChoice, setInAppChoice } from "@/server/notify";
 import { retireHerWeeklyEmail } from "@/features/weekly/weekly-email.server";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { readUnsubscribeToken } from "@/server/unsubscribe";
@@ -18,13 +18,16 @@ export const alwaysOn = (group: Group, inbox: boolean): boolean => !!DEFAULTS[gr
 
 function groupView(db: DB, userId: string, group: Group, inbox: boolean): GroupView {
   const d = DEFAULTS[group];
+  const modes = modesOf(group, newNotificationsOn());
+  const choice = emailChoice(db, userId, group, inbox);
   const stored = db.prepare("select email from notification_prefs where user_id = ? and grp = ?").get(userId, group) as { email: EmailMode | null } | undefined;
   const required = alwaysOn(group, inbox);
   return {
-    group, label: d.label, about: d.about,
+    group, label: d.label, about: aboutOf(group, newNotificationsOn()),
     required: required ? d.required!.reason : null,
-    email: required ? "now" : emailChoice(db, userId, group, inbox),
-    modes: required ? ["now"] : [...d.modes],
+    // A summary she chose while the summaries were on reads as "at once" while they are off, as notify() sends it.
+    email: required ? "now" : modes.includes(choice) ? choice : "now",
+    modes: required ? ["now"] : [...modes],
     chosen: !required && !!stored?.email,
     inApp: groupRings(group) ? inAppChoice(db, userId, group, inbox) : null,
   };
@@ -38,13 +41,14 @@ export function notificationsView({ db, actor }: Ctx): NotificationsView {
   const me = requireSession(actor);
   const inbox = clubInbox().length > 0;
   const member = isMember(db, me.id) || isAdmin(db, me);
-  const groups = MEMBER_GROUPS.filter((g) => DEFAULTS[g].live && (member || DEFAULTS[g].required));
+  const on = newNotificationsOn();
+  const groups = MEMBER_GROUPS.filter((g) => isLive(g, on) && (member || DEFAULTS[g].required));
   const admin = hasAdminRole(db, me.id);
   const newsletter = db.prepare("select consent from newsletter_subscribers where email = lower(trim(?))").get(me.email) as { consent: number | null } | undefined;
   return {
     member,
     groups: groups.map((g) => groupView(db, me.id, g, inbox)),
-    admin: admin ? { clubInbox: inbox, groups: ADMIN_GROUPS.filter((g) => DEFAULTS[g].live).map((g) => groupView(db, me.id, g, inbox)) } : null,
+    admin: admin ? { clubInbox: inbox, groups: ADMIN_GROUPS.filter((g) => isLive(g, on)).map((g) => groupView(db, me.id, g, inbox)) } : null,
     newsletter: !newsletter ? "none" : newsletter.consent === 0 ? "off" : "on",
   };
 }
@@ -62,14 +66,14 @@ export function setNotificationPref(c: Ctx, input: unknown, now = Date.now()): N
   const inbox = clubInbox().length > 0;
   if (isAdminGroup(group)) requireAdmin(c.db, c.actor);
   else if (!isMember(c.db, me.id) && !isAdmin(c.db, me)) throw new AccessError("Members choose these once they’re in.", 403);
-  if (!DEFAULTS[group].live) throw bad("choice");
+  if (!isLive(group, newNotificationsOn())) throw bad("choice");
   if (alwaysOn(group, inbox)) throw new AccessError("These are always sent.", 409, "REQUIRED");
   if (bell) {
     if (!groupRings(group)) throw bad("choice");
     setInAppChoice(c.db, me.id, group, input.inApp as boolean, now);
     return notificationsView(c);
   }
-  if (!DEFAULTS[group].modes.includes(input.email as EmailMode)) throw bad("choice");
+  if (!modesOf(group, newNotificationsOn()).includes(input.email as EmailMode)) throw bad("choice");
   store(c.db, me.id, group, input.email as EmailMode, now);
   return notificationsView(c);
 }

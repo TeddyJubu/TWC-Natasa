@@ -13,6 +13,7 @@ import { startBillingSweep } from "@/features/billing/sweep.server";
 import { startUnverifiedPurge } from "@/server/purge-unverified";
 import { startStatsPrune } from "@/features/leads/leads.server";
 import { startBellPrune } from "@/features/notifications/bell.server";
+import { startNotificationSweep } from "@/features/notifications/summaries.server";
 import { startWaitlistPurge } from "@/features/cal/cal.server";
 import { startWeeklyEmail } from "@/features/weekly/weekly-email.server";
 import { startGmailSync } from "@/features/mail/sync.server";
@@ -42,6 +43,8 @@ startUnverifiedPurge(getDb());
 startStatsPrune(getDb());
 // The bell's notifications go 90 days after they were written, at start and daily (TWCN-19).
 startBellPrune(getDb());
+// Event reminders, the daily and weekly summaries and the admins' morning summary, from 09:00 New York, hourly; only while NOTIFY_NEW is "on" (TWCN-19).
+startNotificationSweep(getDb());
 // Waitlists go 30 days after their event (audit A-22, task E-18, question 36).
 startWaitlistPurge(getDb());
 // Business trial months end when they are over, hourly (payments B7b, SYE-75); always, so one given before payments were turned off still ends.

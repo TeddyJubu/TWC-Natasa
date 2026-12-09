@@ -16,6 +16,7 @@ import { conOf } from "@/features/directory/people";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
 import { VISIBILITIES, type Tier, type Visibility } from "@/features/lexicon/prompts";
 import { NOTE_MAX, type GuestbookDecision, type GuestbookNote, type GuestbookView, type OwnGuestbook } from "./types";
+import { tellGuestbookApproved, tellGuestbookWaiting } from "@/features/notifications/tell.server";
 
 type Owner = { id: string; neighborhood: string | null; tier: Tier; guestbook_visibility: Visibility };
 type NoteRow = { id: number; body: string; created_at: string; status: string; writer_id: string; full_name: string | null; catalogue_number: number | null; listed: number };
@@ -126,7 +127,10 @@ export function writeGuestbookNote({ db, actor }: Ctx, input: unknown): Guestboo
   if (db.prepare("select 1 from guestbook_notes where owner_id = ? and writer_id = ?").get(owner.id, me.id)) {
     throw new AccessError("You’ve already left her a note. Delete it to write a new one.", 409);
   }
-  db.prepare("insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, ?)").run(owner.id, me.id, body);
+  tx(db, () => {
+    db.prepare("insert into guestbook_notes (owner_id, writer_id, body) values (?, ?, ?)").run(owner.id, me.id, body);
+    tellGuestbookWaiting(db, owner.id, me.id);
+  });
   return guestbook({ db, actor }, input.slug)!;
 }
 
@@ -153,8 +157,12 @@ export function decideGuestbookNote({ db, actor }: Ctx, input: unknown): OwnGues
   const decision = isObject(input) ? input.decision : undefined;
   if (decision !== "approve" && decision !== "decline") throw bad("decision");
   const status = (decision as GuestbookDecision) === "approve" ? "approved" : "declined";
-  const done = db.prepare("update guestbook_notes set status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ? and owner_id = ?").run(status, id, me.id);
-  if (!done.changes) throw new AccessError("We couldn’t find that note.", 404);
+  tx(db, () => {
+    const was = db.prepare("select status from guestbook_notes where id = ? and owner_id = ?").get(id, me.id) as { status: string } | undefined;
+    const done = db.prepare("update guestbook_notes set status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ? and owner_id = ?").run(status, id, me.id);
+    if (!done.changes) throw new AccessError("We couldn’t find that note.", 404);
+    if (status === "approved" && was?.status !== "approved") tellGuestbookApproved(db, id);
+  });
   return ownGuestbook({ db, actor });
 }
 
