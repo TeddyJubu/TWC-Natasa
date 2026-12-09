@@ -182,3 +182,11 @@ img, svg { display: block; }
 .cs-row__later { margin: 0; font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-sb-muted); text-align: right; }
 @media (max-width: 640px) { .cs-row__later, .cs-row .twc-btn { grid-column: 3; grid-row: 1 / span 2; align-self: center; } }
 @media (prefers-reduced-motion: reduce) { .cs-row--open { transition: none; } .cs-row--open:hover .twc-arrow { translate: none; } }
+
+/* ---- Header with Log in beside Join: keep the row on one line on a phone ---- */
+.cs-tools .twc-btn { white-space: nowrap; }
+@media (max-width: 480px) {
+  .cs-tools { gap: 6px; }
+  .cs-tools .cs-icon-btn { width: 32px; height: 32px; }
+  .cs-tools .twc-btn--sm { padding: 7px 10px; letter-spacing: 0.04em; }
+}
