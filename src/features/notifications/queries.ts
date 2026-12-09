@@ -1,9 +1,9 @@
-// Account → Notifications in the browser (TWCN-19).
+// Account → Notifications and the bell in the browser (TWCN-19).
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { weeklyEmailQuery } from "@/features/weekly/queries";
-import { notificationsFn, pushFn, removePushFn, setNotificationPrefFn, setPushPrefFn, subscribePushFn } from "./fns";
+import { bellFn, markBellReadFn, notificationsFn, pushFn, removePushFn, setNotificationPrefFn, setPushPrefFn, subscribePushFn } from "./fns";
 import type { EmailMode, Group } from "./catalogue";
-import type { NotificationsView, PushView } from "./types";
+import type { BellView, NotificationsView, PushView } from "./types";
 
 export type * from "./types";
 
@@ -16,7 +16,7 @@ export const notificationsQuery = queryOptions({
 export function useSetNotificationPref() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { group: Group; email: EmailMode }) => setNotificationPrefFn({ data: input }),
+    mutationFn: (input: { group: Group; email: EmailMode } | { group: Group; inApp: boolean }) => setNotificationPrefFn({ data: input }),
     onSuccess: (view, input) => {
       qc.setQueryData(notificationsQuery.queryKey, view);
       // Community is the Monday email's too: its checkbox reads both.
@@ -44,3 +44,18 @@ function usePushChange<T>(call: (input: T) => Promise<PushView>) {
 export const useSubscribePush = () => usePushChange((input: { endpoint: string; keys: { p256dh: string; auth: string }; label: string }) => subscribePushFn({ data: input }));
 export const useRemovePush = () => usePushChange((input: { id: number } | { endpoint: string }) => removePushFn({ data: input }));
 export const useSetPushPref = () => usePushChange((input: { group: Group; push: boolean }) => setPushPrefFn({ data: input }));
+/** Her bell: asked again every minute while the page is open, and when she comes back to the tab. */
+export const bellQuery = queryOptions({
+  queryKey: ["notifications", "bell"],
+  queryFn: (): Promise<BellView> => bellFn(),
+  refetchInterval: 60_000,
+});
+
+/** Marks some or all of hers read; the server's answer is the bell. */
+export function useMarkBellRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { ids: number[] } | { all: true }) => markBellReadFn({ data: input }),
+    onSuccess: (view) => qc.setQueryData(bellQuery.queryKey, view),
+  });
+}

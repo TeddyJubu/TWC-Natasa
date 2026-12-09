@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { fake } from "@/test/fake-fns";
 import { renderWithQueries } from "@/test/dom";
-import { DEFAULTS } from "./catalogue";
+import { DEFAULTS, groupRings } from "./catalogue";
 import type { GroupView, NotificationsView } from "./types";
 
 vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
@@ -17,7 +17,8 @@ import { NotificationPrefs } from "./NotificationPrefs";
 
 const row = (group: GroupView["group"], over: Partial<GroupView> = {}): GroupView => ({
   group, label: DEFAULTS[group].label, about: DEFAULTS[group].about, required: DEFAULTS[group].required?.reason ?? null,
-  email: DEFAULTS[group].email, modes: DEFAULTS[group].required ? ["now"] : [...DEFAULTS[group].modes], chosen: false, ...over,
+  email: DEFAULTS[group].email, modes: DEFAULTS[group].required ? ["now"] : [...DEFAULTS[group].modes], chosen: false,
+  inApp: !groupRings(group) ? null : DEFAULTS[group].required ? true : DEFAULTS[group].inApp, ...over,
 });
 const view = (over: Partial<NotificationsView> = {}): NotificationsView => ({
   member: true, groups: [row("security"), row("payments"), row("messages"), row("events")], admin: null, newsletter: "on", ...over,
@@ -48,6 +49,18 @@ describe("Account → Notifications", () => {
     fireEvent.click(await screen.findByRole("option", { name: "No email" }));
     await waitFor(() => expect(screen.getByRole("combobox", { name: DEFAULTS.messages.label }).textContent).toContain("No email"));
     expect(fake.calls).toContainEqual(["setNotificationPrefFn", { group: "messages", email: "off" }]);
+  });
+
+  it("sends her bell choice for a group from its own box", async () => {
+    fake.results.push(view(), { offered: false, on: true });
+    renderWithQueries(<NotificationPrefs />);
+    const boxes = await screen.findAllByRole("checkbox", { name: "Show on the bell" });
+    const messages = boxes.find((b) => b.getAttribute("aria-describedby") === screen.getByText(DEFAULTS.messages.label).id)!;
+    expect((messages as HTMLInputElement).checked).toBe(true);
+    fake.results.push(view({ groups: [row("security"), row("payments"), row("messages", { inApp: false }), row("events")] }));
+    fireEvent.click(messages);
+    await waitFor(() => expect(fake.calls).toContainEqual(["setNotificationPrefFn", { group: "messages", inApp: false }]));
+    expect(screen.getAllByRole("checkbox", { name: "Show on the bell" })).toHaveLength(2);
   });
 
   it("tells a pending account she gets only what's needed", async () => {

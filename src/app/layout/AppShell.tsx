@@ -13,6 +13,7 @@ import { AppFooter } from "./AppLayout";
 import { useSignOut } from "./sign-out";
 import { useButtonSparkles } from "./sparkles";
 import { ConfirmHost } from "./ConfirmHost";
+import { NotificationBell } from "@/features/notifications/Bell";
 
 /** The canvas's lockup (the three stars and the name), linking home. */
 function Brand({ className }: { className?: string }) {
@@ -174,12 +175,15 @@ export function TopBar({ title, heading, who }: { title: string; heading?: boole
     <div ref={bar} className="air-panel z-20 flex flex-wrap items-end justify-between gap-x-5 gap-y-3 border-b border-ink px-4 pt-8 pb-4 sm:px-8 lg:sticky lg:top-0 lg:max-w-250 lg:pt-12">
       <Title className="air-title min-w-0 truncate text-ink">{title}</Title>
       {who && (
-        <Link to="/account" aria-label={`${who.name}, your account`} className={cn("mb-1 flex min-h-11 min-w-0 items-center gap-2.5 rounded-full text-sm font-semibold text-ink underline-offset-4 hover:underline", ring)}>
-          {who.avatar
-            ? <span className="air-avatar"><img src={who.avatar} alt="" /></span>
-            : <span aria-hidden className="air-avatar">{initials(who.name)}</span>}
-          <span className="truncate">{who.name}</span>
-        </Link>
+        <div className="mb-1 flex min-w-0 items-center gap-2">
+          <NotificationBell />
+          <Link to="/account" aria-label={`${who.name}, your account`} className={cn("flex min-h-11 min-w-0 items-center gap-2.5 rounded-full text-sm font-semibold text-ink underline-offset-4 hover:underline", ring)}>
+            {who.avatar
+              ? <span className="air-avatar"><img src={who.avatar} alt="" /></span>
+              : <span aria-hidden className="air-avatar">{initials(who.name)}</span>}
+            <span className="truncate">{who.name}</span>
+          </Link>
+        </div>
       )}
     </div>
   );

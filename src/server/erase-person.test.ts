@@ -16,7 +16,7 @@ const ERASED = [
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
-  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off", "notification_prefs", "push_subscriptions", "push_outbox",
+  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off", "notification_prefs", "notifications", "push_subscriptions", "push_outbox",
   "event_tickets", "gmail_messages",
   "guest_invitations", "profile_leads", "profile_stats_daily", "member_badges",
 ];
@@ -144,6 +144,7 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into weekly_answers (week, user_id, answer) values ('2026-12-07', ?, 'Sesame')`, id);
   run(`insert into weekly_email_off (user_id) values (?)`, id);
   run(`insert into notification_prefs (user_id, grp, email, updated_at) values (?, 'messages', 'off', 1)`, id);
+  run(`insert into notifications (user_id, kind, link, created_at) values (?, 'message.coffee', '/account', 1)`, id);
   // Browser push (TWCN-19): a device of hers and a push waiting for it, gone with her account. The id is one no other seed uses.
   const device = mark(one<{ id: number }>(`insert into push_subscriptions (id, user_id, endpoint, p256dh, auth, label, created_at)
     values ((select coalesce(max(id), 90000) + 1 from push_subscriptions), ?, ?, ?, ?, 'Safari on iPhone', 1) returning id`, id, `https://web.push.apple.com/${hash(id)}`, "B".repeat(87), "A".repeat(22)));

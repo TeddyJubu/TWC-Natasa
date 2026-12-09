@@ -7,7 +7,7 @@
 // unsubscribe for that group alone (a body link and RFC 8058's List-Unsubscribe headers, `unsubscribe.ts`); a pending
 // or declined account, or an address with no account, gets an optional kind only when it is one she asked for (an
 // RSVP's mails, `guests` in the catalogue). A row that can't be stored is logged and never fails the request.
-import { DEFAULTS, defaultEmail, groupOf, isAdminGroup, isRequired, toGuests, type AdminKind, type EmailMode, type Group, type Kind } from "@/features/notifications/catalogue";
+import { DEFAULTS, bellOf, defaultEmail, groupOf, isAdminGroup, isRequired, toGuests, type AdminKind, type EmailMode, type Group, type Kind } from "@/features/notifications/catalogue";
 import type { DB } from "./db";
 import { sendEmail, type Email, type EmailResult } from "./email";
 import { CONFIRMATION, enqueueEmail } from "./outbox";
@@ -58,7 +58,43 @@ export function emailChoice(db: DB, userId: string, group: Group, inbox = clubIn
 export function setEmailChoice(db: DB, userId: string, group: Group, email: EmailMode | null, now = Date.now()): void {
   db.prepare(`insert into notification_prefs (user_id, grp, email, updated_at) values (?, ?, ?, ?)
     on conflict (user_id, grp) do update set email = excluded.email, updated_at = excluded.updated_at`).run(userId, group, email, now);
-  db.prepare("delete from notification_prefs where user_id = ? and grp = ? and email is null and push is null").run(userId, group);
+  dropEmptyChoice(db, userId, group);
+}
+
+/** Stores her bell choice for a group, or clears it (null: back to the default table's), as setEmailChoice does. */
+export function setInAppChoice(db: DB, userId: string, group: Group, inApp: boolean | null, now = Date.now()): void {
+  const v = inApp === null ? null : inApp ? 1 : 0;
+  db.prepare(`insert into notification_prefs (user_id, grp, in_app, updated_at) values (?, ?, ?, ?)
+    on conflict (user_id, grp) do update set in_app = excluded.in_app, updated_at = excluded.updated_at`).run(userId, group, v, now);
+  dropEmptyChoice(db, userId, group);
+}
+
+/** A row with no choice in any channel's column is the default: it goes. A new channel's column joins this test. */
+function dropEmptyChoice(db: DB, userId: string, group: Group) {
+  db.prepare("delete from notification_prefs where user_id = ? and grp = ? and email is null and in_app is null and push is null").run(userId, group);
+}
+
+/**
+ * Whether a group's notifications go on her bell: always for a group that is always on for her (a required member
+ * group; an admin's money or system group while no club inbox is set), else her choice, else the default table's.
+ */
+export function inAppChoice(db: DB, userId: string, group: Group, inbox = clubInbox().length > 0): boolean {
+  if (DEFAULTS[group].required && !(isAdminGroup(group) && inbox)) return true;
+  const row = db.prepare("select in_app from notification_prefs where user_id = ? and grp = ?").get(userId, group) as { in_app: number | null } | undefined;
+  return row?.in_app == null ? DEFAULTS[group].inApp : row.in_app === 1;
+}
+
+/**
+ * Puts one notice on an account's bell, in the caller's transaction: only a kind the bell shows (`bellOf`), and only
+ * while her choice for its group is on. The same notice still unread is moved to the top rather than shown twice.
+ * True when it is on her bell.
+ */
+function ring(db: DB, userId: string, kind: Kind, now: number, inbox?: boolean): boolean {
+  const bell = bellOf(kind);
+  if (!bell || !inAppChoice(db, userId, groupOf(kind), inbox)) return false;
+  const moved = db.prepare("update notifications set created_at = ? where user_id = ? and kind = ? and link = ? and read_at is null").run(now, userId, kind, bell.link);
+  if (!moved.changes) db.prepare("insert into notifications (user_id, kind, link, created_at) values (?, ?, ?, ?)").run(userId, kind, bell.link, now);
+  return true;
 }
 
 /**
@@ -124,6 +160,9 @@ export function decide(db: DB, notice: Pick<Notice, "kind" | "to" | "userId">): 
  */
 export function notify(db: DB, notice: Notice, now?: number): boolean {
   const { kind, userId, ...mail } = notice;
+  // Her bell, beside her email: an account that may be told this kind (in, or a required kind), whatever her email choice.
+  const account = bellOf(kind) ? accountOf(db, { to: notice.to, userId }) : null;
+  if (account && (account.member || isRequired(kind))) ring(db, account.id, kind, now ?? Date.now());
   queuePush(db, accountOf(db, { to: notice.to, userId }), groupOf(kind), now);
   const d = decide(db, { kind, to: notice.to, userId });
   if (!d.send) return false;
@@ -159,6 +198,14 @@ export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { 
   }
   for (const a of admins) queuePush(db, { id: a.id, member: true }, group, now);
   const mail = { subject: alert.subject, text: alert.text };
+  // Each admin's bell, as she chose (on by default, with or without the club inbox). Never fails the alert.
+  for (const a of admins) {
+    try {
+      ring(db, a.id, alert.kind, now ?? Date.now(), inbox.length > 0);
+    } catch (error) {
+      console.warn(`[notify] admin bell not stored: ${(error as Error | null)?.name ?? "error"}`);
+    }
+  }
   // Which of the recipients, never the address: the journal is not where it is kept.
   return to.map((r, i) => queue(db, r.userId ? withUnsubscribe({ to: r.address, ...mail }, r.userId, group) : { to: r.address, ...mail },
     `[notify] admin alert to recipient ${i + 1} of ${to.length}`, now)).some(Boolean);

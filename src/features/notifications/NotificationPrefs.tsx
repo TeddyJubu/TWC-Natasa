@@ -1,6 +1,6 @@
 // Account → Notifications (TWCN-19; docs/agents/notifications.md): one row per group, read from the server's view of the
 // one default table (catalogue.ts) and her choices. Required groups say they are always on and why; the others offer
-// their modes. The Monday email's own switch and the newsletter (Beehiiv, its own consent) are shown as they stand.
+// their email modes and, where the bell shows them, a "Show on the bell" box. The Monday email's own switch and the newsletter (Beehiiv, its own consent) are shown as they stand.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SelectControl } from "@/index";
@@ -15,8 +15,10 @@ const MODE_LABEL: Record<EmailMode, string> = { now: "Email at once", daily: "Da
 
 function GroupRow({ g }: { g: GroupView }) {
   const set = useSetNotificationPref();
+  const bell = useSetNotificationPref();
   const id = React.useId();
-  const value = set.isPending && set.variables?.group === g.group ? set.variables.email : g.email;
+  const value = set.isPending && set.variables && "email" in set.variables ? set.variables.email : g.email;
+  const onBell = bell.isPending && bell.variables && "inApp" in bell.variables ? bell.variables.inApp : g.inApp;
   return (
     <div className="air-mrow flex flex-wrap items-start justify-between gap-3">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -24,11 +26,20 @@ function GroupRow({ g }: { g: GroupView }) {
         <span className="text-sm">{g.about}</span>
         {g.required && <span className="text-sm">{g.required}</span>}
         {set.isError && <span role="alert" className="text-sm text-danger">{errorMessage(set.error)}</span>}
+        {bell.isError && <span role="alert" className="text-sm text-danger">{errorMessage(bell.error)}</span>}
       </div>
       {g.required ? <Chip tone="ok">Always on</Chip> : (
-        <SelectControl aria-labelledby={id} value={value} disabled={set.isPending} onValueChange={(v) => { set.reset(); set.mutate({ group: g.group, email: v as EmailMode }); }}>
-          {g.modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
-        </SelectControl>
+        <div className="flex flex-col items-end gap-2">
+          <SelectControl aria-labelledby={id} value={value} disabled={set.isPending} onValueChange={(v) => { set.reset(); set.mutate({ group: g.group, email: v as EmailMode }); }}>
+            {g.modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
+          </SelectControl>
+          {onBell !== null && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" aria-describedby={id} checked={onBell} disabled={bell.isPending} onChange={(e) => { bell.reset(); bell.mutate({ group: g.group, inApp: e.target.checked }); }} />
+              Show on the bell
+            </label>
+          )}
+        </div>
       )}
     </div>
   );
@@ -48,7 +59,7 @@ export function NotificationPrefs() {
   return (
     <div className="flex flex-col gap-8">
       <section aria-labelledby="notify-member" className="flex flex-col gap-3">
-        <h2 id="notify-member" className="air-lbl">What we email you</h2>
+        <h2 id="notify-member" className="air-lbl">What we tell you</h2>
         {!v.member && <p>Until you’re a member, we send you only what’s needed for your account and your application.</p>}
         <div className="air-rule">{v.groups.map((g) => <GroupRow key={g.group} g={g} />)}</div>
         {v.member && <MondayEmail />}

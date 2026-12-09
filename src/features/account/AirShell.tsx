@@ -13,6 +13,7 @@ import { Icon } from "@/app/layout/icons";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
+import { NotificationBell } from "@/features/notifications/Bell";
 
 /** The signed-in pages on this frame. */
 /** Where she is; "/members" is a member's profile page, which no nav link names. */
@@ -49,6 +50,7 @@ export function AirShell({ page = "/account", admin, declined = false, name, ava
           {NAV.filter((l) => l.to !== "/directory" || flag).map((l) => (
             <Link key={l.to} to={l.to} aria-current={l.to === page ? "page" : undefined} className={ring}>{l.label}</Link>
           ))}
+          <NotificationBell />
           <AccountMenu
             page={page} admin={admin} declined={declined} active={page === "/account" ? active : null} name={name} avatar={avatar} flag={flag}
             onSignOut={signOut}
