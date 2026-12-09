@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MAX_FEED_REQUEST } from "@/features/feed/feed.server";
 import { MAX_ARTICLE_REQUEST } from "@/features/articles/articles.server";
 import { MAX_UPLOAD_REQUEST } from "@/features/members/members.server";
-import { BODY_LIMIT, IMMUTABLE, MAX_BODY, UPLOAD_LIMITS, acceptsGzip, bodyLimit, compressResponse, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withBodyLimit, withTextCharset } from "./edge";
+import { BODY_LIMIT, IMMUTABLE, MAX_BODY, UPLOAD_LIMITS, acceptsGzip, bodyLimit, compressResponse, renamedPageRedirect, trailingSlashRedirect, withAppFiles, withAssetCaching, withBodyLimit, withTextCharset } from "./edge";
 
 const req = (path: string, init: RequestInit = {}) => new Request(`http://club.test${path}`, init);
 
@@ -171,6 +171,19 @@ describe("withAssetCaching", () => {
     const res = withAssetCaching("/assets/x-1.js", Response.redirect("http://club.test/assets/y-2.js", 301));
     expect(res.status).toBe(301);
     expect(withAssetCaching("/assets/x-1.js", Response.json({}, { status: 200 })).headers.get("Cache-Control")).toBe(IMMUTABLE);
+  });
+});
+
+describe("withAppFiles", () => {
+  it("has the push service worker asked for again on every check, and serves the manifest as one (TWCN-19)", () => {
+    expect(withAppFiles("/sw.js", new Response("x", { headers: { "Cache-Control": "max-age=3600" } })).headers.get("Cache-Control")).toBe("no-cache");
+    const manifest = withAppFiles("/manifest.webmanifest", new Response("{}", { headers: { "Content-Type": "application/octet-stream" } }));
+    expect([manifest.headers.get("Content-Type"), manifest.headers.get("Cache-Control")]).toEqual(["application/manifest+json; charset=utf-8", "no-cache"]);
+  });
+
+  it("leaves every other file, and a missing one, alone", () => {
+    expect(withAppFiles("/favicon.png", new Response("x")).headers.get("Cache-Control")).toBeNull();
+    expect(withAppFiles("/sw.js", new Response("no", { status: 404, headers: { "Cache-Control": "no-store" } })).headers.get("Cache-Control")).toBe("no-store");
   });
 });
 

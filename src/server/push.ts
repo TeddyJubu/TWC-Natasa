@@ -124,7 +124,7 @@ export function validKeys(keys: { p256dh?: unknown; auth?: unknown }): keys is D
   const point = fromB64u(keys.p256dh);
   if (point.length !== 65 || point[0] !== 4 || fromB64u(keys.auth).length !== 16) return false;
   try {
-    createECDH("prime256v1").computeSecret(point);
+    createPublicKey({ key: { kty: "EC", crv: "P-256", x: b64u(point.subarray(1, 33)), y: b64u(point.subarray(33)) }, format: "jwk" });
     return true;
   } catch {
     return false;
@@ -185,14 +185,10 @@ export const isQuiet = (at: number) => {
 
 /** The first moment from `at` that is outside quiet hours: `at` itself, or the coming 8:00 New York time. */
 export function quietEnd(at: number): number {
-  let t = at;
-  // A daylight-saving night moves the clock by an hour; looking again lands on 8:00 either way.
-  for (let i = 0; i < 3 && isQuiet(t); i++) {
-    const s = nySeconds(t);
-    t += ((((QUIET_UNTIL * 3600 - s) % 86_400) + 86_400) % 86_400 || 86_400) * 1000;
-    t -= t % 1000;
-  }
-  return t;
+  if (!isQuiet(at)) return at;
+  const t = at - (at % 1000) + ((((QUIET_UNTIL * 3600 - nySeconds(at)) % 86_400) + 86_400) % 86_400) * 1000;
+  // A daylight-saving night is an hour longer or shorter: set the clock right.
+  return t + (QUIET_UNTIL * 3600 - nySeconds(t)) * 1000;
 }
 
 /** Seconds the push service may hold a push sent at `at`: until quiet hours start, and never past its stale limit. */

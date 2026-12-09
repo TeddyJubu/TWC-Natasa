@@ -58,7 +58,7 @@ export function emailChoice(db: DB, userId: string, group: Group, inbox = clubIn
 export function setEmailChoice(db: DB, userId: string, group: Group, email: EmailMode | null, now = Date.now()): void {
   db.prepare(`insert into notification_prefs (user_id, grp, email, updated_at) values (?, ?, ?, ?)
     on conflict (user_id, grp) do update set email = excluded.email, updated_at = excluded.updated_at`).run(userId, group, email, now);
-  db.prepare("delete from notification_prefs where user_id = ? and grp = ? and email is null").run(userId, group);
+  db.prepare("delete from notification_prefs where user_id = ? and grp = ? and email is null and push is null").run(userId, group);
 }
 
 /**

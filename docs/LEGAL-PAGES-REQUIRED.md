@@ -66,6 +66,16 @@ without them.
       an RSVP's confirmation to a guest), what she can turn off (someone wrote to her, events she RSVP'd to, the Monday
       question), that each optional email carries a one-click unsubscribe that works signed out, and that the site
       sends through Cloudflare Email Sending. The outbox keeps each sent mail's address and text 30 days.
+    - **Browser push** (TWCN-19, `docs/agents/notifications.md`): for each device on which a member or admin pressed
+      "Turn on notifications on this device", the push service's address for that browser and the two keys the browser
+      made for it (`push_subscriptions`: the endpoint, its public key and auth secret, a short name such as "Chrome on
+      Mac", when it was turned on and last reached), kept until she turns that device off or removes it, until the
+      push service says the subscription is gone, or until her account is deleted; her push choice per group
+      (`notification_prefs`). The site posts each push to the push service of her browser's maker: **Apple** (Safari,
+      iPhone and iPad), **Google** (Chrome, Android), **Mozilla** (Firefox) or **Microsoft** (Edge), which carry it to
+      her device. A push is encrypted to her device and says only "You have a new notification from The Women’s
+      Collective" with a link to a page of the site, never a name, a message or an event; one waiting to go is kept at
+      most a day.
     - **Profile view counts**: for a Business member's page, a count per day of views by approved members and of lead
       messages, never who viewed, kept 400 days (`STATS_DAYS`; older days are dropped the next time her page is counted).
   The policy must name the operator (legal entity), a privacy contact, retention periods, members' rights and how
