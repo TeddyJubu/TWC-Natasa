@@ -83,8 +83,8 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); clearCalCache(); })
 describe("every write has a card", () => {
   it("one per write in the catalogue, and none for anything else", () => {
     const writes = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.kind === "write").map(([name]) => name).sort();
-    // An area module's write (ops/*.server.ts) carries its own card, tested with its area.
-    expect(Object.keys(CARDS).sort()).toEqual(writes.filter((name) => !EVE_OPERATIONS[name].card));
+    // An area module's write (ops/*.server.ts) carries its own card; every other write has one here.
+    expect(Object.keys(CARDS).sort()).toEqual(writes.filter((name) => !EVE_OPERATIONS[name]!.card));
     for (const name of writes) expect(EVE_OPERATIONS[name]).toMatchObject({ keys: expect.any(Array), describe: expect.any(Function) });
   });
 });
@@ -731,6 +731,7 @@ describe("a change the write itself would refuse", () => {
   });
 
   it("only writes that touch nothing but the database are rehearsed", () => {
+    // The catalogue's own writes; an area module's are counted in its own test.
     const rehearsed = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.rehearse && !op.card).map(([name]) => name);
     for (const name of ["decline_and_email", "send_approval_email", "create_event", "cancel_event", "add_event_rsvp", "save_appointment_type", "delete_post"]) expect(rehearsed).not.toContain(name);
     expect(rehearsed).toHaveLength(22);
