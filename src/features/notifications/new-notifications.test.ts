@@ -14,6 +14,9 @@ import {
 } from "./tell.server";
 import { announceWeek, newYork, sendAdminSummary, sendReminders, sendSummaries, sweepNotifications } from "./summaries.server";
 import { setBookingStatus } from "@/features/admin/admin.server";
+import { nyTomorrow } from "@/features/cal/cal.server";
+import { erasePerson } from "@/server/erase-person";
+import { retireEmails } from "@/server/outbox";
 
 const cal = vi.hoisted(() => ({ tomorrow: [] as unknown[], listed: [] as unknown[] }));
 vi.mock("@/features/cal/cal.server", async (orig) => ({
@@ -204,6 +207,29 @@ describe("the summaries", () => {
     expect(JSON.parse(outbox()[0]!.headers!)).toHaveProperty("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
   });
 
+  it("leaves out a group whose email she turned off since, and sends nothing when that was all", () => {
+    item(ANA, "replies", "daily", "Bea replied");
+    item(ANA, "messages", "daily", "A coffee");
+    setNotificationPref(as(ANA), { group: "replies", email: "off" });
+    expect(sendSummaries(db, "daily", "2026-12-08", TUESDAY_9)).toBe(1);
+    expect(outbox()[0]!.body).toContain("A coffee");
+    expect(outbox()[0]!.body).not.toContain("Bea replied");
+    item(BEA, "replies", "daily", "Only replies");
+    setNotificationPref(as(BEA), { group: "replies", email: "off" });
+    expect(sendSummaries(db, "daily", "2026-12-08", TUESDAY_9)).toBe(0);
+    expect(digest(BEA)).toEqual([]);
+  });
+
+  it("keeps a kept item's topic, so taking its mail back or erasing the other person takes it out of the summary", () => {
+    run("insert into profile_leads (id, owner_id, sender_id, sender_name, message, created_at) values (7, ?, ?, 'Bea', 'Hello', 1)", ANA, BEA);
+    run("insert into notification_digest (user_id, grp, kind, mode, subject, body, topic, created_at) values (?, 'messages', 'message.lead', 'daily', 's', 'b', 'lead:7', 1)", ANA);
+    run("insert into notification_digest (user_id, grp, kind, mode, subject, body, topic, created_at) values (?, 'messages', 'message.lead', 'daily', 's', 'b', 'lead:8', 1)", ANA);
+    expect(retireEmails(db, "lead:8", `${ANA}@x.test`)).toBe(1);
+    expect(digest(ANA)).toHaveLength(1);
+    erasePerson(db, { userId: BEA, email: `${BEA}@x.test` });
+    expect(digest(ANA)).toEqual([]);
+  });
+
   it("deletes unsent the summary of an account no longer in", () => {
     item(PEN, "replies", "daily", "x");
     expect(sendSummaries(db, "daily", "2026-12-08", TUESDAY_9)).toBe(0);
@@ -236,6 +262,18 @@ describe("reminders and Monday's look back", () => {
   beforeEach(on);
   const supper = { uid: "e1", slug: "supper", title: "Supper club", when: "Tue, Dec 8, 7:00 – 9:00 PM EST", where: "The loft" };
 
+  it("takes tomorrow from New York's calendar, the night clocks spring forward too", () => {
+    expect(nyTomorrow(Date.parse("2027-03-14T04:00:00Z"))).toBe("2027-03-14");
+    expect(nyTomorrow(Date.parse("2027-03-13T05:00:00Z"))).toBe("2027-03-14");
+    expect(nyTomorrow(Date.parse("2026-12-31T23:00:00Z"))).toBe("2027-01-01");
+  });
+
+  it("deletes reminder records past their days even when no event is due", async () => {
+    run("insert into event_reminders (event_uid, user_id, sent_at) values ('old', ?, ?)", ANA, MONDAY_9.getTime() - 31 * 86_400_000);
+    expect(await sendReminders(db, MONDAY_9)).toBe(0);
+    expect(db.prepare("select count(*) as n from event_reminders").get()).toEqual({ n: 0 });
+  });
+
   it("reminds each member Going, once per event, and nobody else", async () => {
     cal.tomorrow = [{ ...supper, going: [`${ANA}@x.test`, "guest@else.test", `${PEN}@x.test`] }];
     expect(await sendReminders(db, MONDAY_9)).toBe(1);
@@ -256,6 +294,27 @@ describe("reminders and Monday's look back", () => {
     expect(digest(CY)).toEqual([{ kind: "community.new_event", mode: "weekly", grp: "community" }]);
     expect(digest(id("f1")).map((d) => d.kind)).toEqual(["community.new_event"]);
     expect(await announceWeek(db, MONDAY_9, "2026-12-07")).toBe(0);
+  });
+
+  it("never names new members to the guest tier, which can't read the directory; their events still reach her", async () => {
+    user(id("f1"), "Fay New", "approved", "Long Island City");
+    run("update profiles set directory_visible = 1 where id = ?", id("f1"));
+    run("update profiles set tier = 'guest' where id = ?", ANA);
+    run("insert into admin_actions (actor_id, action, member_id, created_at) values (?, 'approved', ?, ?)", ADA, id("f1"), "2026-12-06T12:00:00.000Z");
+    cal.listed = [{ ...supper, constellation: "Western Queens" }];
+    run("insert into audit_log (kind, subject_type, subject_id, at) values ('event.created', 'event', 'e1', ?)", "2026-12-05T12:00:00.000Z");
+    await announceWeek(db, MONDAY_9, "2026-12-07");
+    expect(digest(ANA).map((d) => d.kind)).toEqual(["community.new_event"]);
+    expect(digest(BEA).map((d) => d.kind)).toEqual(["community.new_member", "community.new_event"]);
+  });
+
+  it("starts each week where the last one stopped, so a later sweep leaves no gap", async () => {
+    user(id("f1"), "Fay New", "approved", "Long Island City");
+    run("update profiles set directory_visible = 1 where id = ?", id("f1"));
+    await announceWeek(db, MONDAY_9, "2026-12-07");
+    run("insert into admin_actions (actor_id, action, member_id, created_at) values (?, 'approved', ?, ?)", ADA, id("f1"), "2026-12-07T14:30:00.000Z");
+    await announceWeek(db, new Date("2026-12-14T15:00:00Z"), "2026-12-14");
+    expect(digest(ANA).map((d) => d.kind)).toEqual(["community.new_member"]);
   });
 });
 

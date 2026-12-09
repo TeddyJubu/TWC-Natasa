@@ -381,6 +381,11 @@ export const isPast = (e: Pick<CalEvent, "endTime">, now = Date.now()) => Date.p
 
 /** A day in New York, as YYYY-MM-DD. */
 const nyDay = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(ms);
+/** The next date on New York's calendar (YYYY-MM-DD), never the date 24 hours on, which skips one as clocks spring forward. */
+export function nyTomorrow(ms: number): string {
+  const [y, m, d] = nyDay(ms).split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! + 1)).toISOString().slice(0, 10);
+}
 
 /** One event as the notifications name it: its title, its time and where, as a visitor reads them (never a call's link). */
 export type NoticeEvent = { uid: string; slug: string; title: string; when: string; where: string | null };
@@ -396,7 +401,7 @@ const noticeEvent = (e: RawEvent, business: string | null | undefined, kept?: Ke
 export async function eventsTomorrow(db: DB, now = Date.now()): Promise<(NoticeEvent & { going: string[] })[]> {
   const acc = account();
   const [drafts, places] = [draftUids(db), eventPlaces(db)];
-  const tomorrow = nyDay(now + 86_400_000);
+  const tomorrow = nyTomorrow(now);
   const due = (await allEvents(acc)).filter((e) => e.status === "SCHEDULED" && !drafts.has(e.uid) && nyDay(Date.parse(e.startTime)) === tomorrow);
   const out: (NoticeEvent & { going: string[] })[] = [];
   for (const e of due) {

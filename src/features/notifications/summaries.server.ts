@@ -6,11 +6,12 @@
 import { tx, type DB } from "@/server/db";
 import { appUrl } from "@/server/config";
 import { logAudit } from "@/server/audit-log";
-import { firstName, newNotificationsOn, notify, notifyAdmins, notifySummary } from "@/server/notify";
+import { emailChoice, firstName, newNotificationsOn, notify, notifyAdmins, notifySummary } from "@/server/notify";
 import { unsubscribeLine } from "@/server/unsubscribe";
 import { conOf } from "@/features/directory/people";
 import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
 import { eventsTomorrow, upcomingListed } from "@/features/cal/cal.server";
+import { readsDirectory } from "@/server/entitlements";
 import { isGroup, type Group } from "./catalogue";
 import { adminSummaryMail, newEventMail, newMemberMail, reminderMail, summaryMail, type Waiting } from "./texts";
 
@@ -36,6 +37,8 @@ const members = (db: DB) => db.prepare(`select u.id, lower(u.email) as email, p.
 
 /** Day-before reminders: each member Going to an event that starts tomorrow, once per event. */
 export async function sendReminders(db: DB, now: Date): Promise<number> {
+  // Old records go first, so a quiet calendar or a Cal outage never keeps them past their days.
+  db.prepare("delete from event_reminders where sent_at < ?").run(now.getTime() - REMINDERS_KEPT_DAYS * DAY_MS);
   const events = await eventsTomorrow(db, now.getTime());
   if (!events.length) return 0;
   const byEmail = new Map(members(db).map((m) => [m.email, m]));
@@ -52,7 +55,6 @@ export async function sendReminders(db: DB, now: Date): Promise<number> {
       });
     }
   }
-  db.prepare("delete from event_reminders where sent_at < ?").run(now.getTime() - REMINDERS_KEPT_DAYS * DAY_MS);
   return sent;
 }
 
@@ -66,15 +68,18 @@ const conIdOf = (name: string) => CONSTELLATIONS.find((c) => c.name === name)?.i
  */
 export async function announceWeek(db: DB, now: Date, week: string): Promise<number> {
   if (db.prepare("select 1 from audit_log where kind = 'notify.community_week' and json_extract(detail, '$.week') = ?").get(week)) return 0;
-  const since = now.getTime() - 7 * DAY_MS;
+  // From where the last week's look stopped (so a week of 169 hours, as the clocks fall back, leaves no gap), else a week.
+  const last = db.prepare("select json_extract(detail, '$.until') as until from audit_log where kind = 'notify.community_week' order by at desc, id desc limit 1").get() as { until: number | null } | undefined;
+  const since = typeof last?.until === "number" && last.until < now.getTime() ? last.until : now.getTime() - 7 * DAY_MS;
+  const [from, to] = [new Date(since).toISOString(), now.toISOString()];
   const joined = db.prepare(`select distinct p.id, p.full_name, p.neighborhood from admin_actions a
     left join applications ap on ap.id = a.application_id
     join profiles p on p.id = coalesce(a.member_id, ap.user_id)
-    where a.action = 'approved' and a.created_at > ? and p.status = 'approved' and p.directory_visible = 1 and p.catalogue_number is not null`)
-    .all(new Date(since).toISOString()) as { id: string; full_name: string | null; neighborhood: string | null }[];
+    where a.action = 'approved' and a.created_at > ? and a.created_at <= ? and p.status = 'approved' and p.directory_visible = 1 and p.catalogue_number is not null`)
+    .all(from, to) as { id: string; full_name: string | null; neighborhood: string | null }[];
   const uids = new Set((db.prepare(`select distinct subject_id as uid from audit_log
-    where kind in ('event.created', 'event.published', 'event.members_only') and subject_type = 'event' and at > ?`)
-    .all(new Date(since).toISOString()) as { uid: string }[]).map((r) => r.uid));
+    where kind in ('event.created', 'event.published', 'event.members_only') and subject_type = 'event' and at > ? and at <= ?`)
+    .all(from, to) as { uid: string }[]).map((r) => r.uid));
   const events = (await upcomingListed(db, uids, now.getTime())).filter((e) => e.constellation);
   let told = 0;
   tx(db, () => {
@@ -82,7 +87,8 @@ export async function announceWeek(db: DB, now: Date, week: string): Promise<num
       const con = m.neighborhood ? conOf(m.neighborhood) : undefined;
       if (!con) continue;
       const first = firstName(m.full_name ?? "");
-      for (const j of joined) {
+      // New members' names only to one who may read the directory (not the guest tier).
+      for (const j of readsDirectory(db, { id: m.id, email: m.email }) ? joined : []) {
         if (j.id === m.id || !j.neighborhood || conOf(j.neighborhood) !== con || !j.full_name) continue;
         if (notify(db, { kind: "community.new_member", to: m.email, userId: m.id, ...newMemberMail(appUrl(), first, j.full_name, conNameOf(con)) }, now.getTime())) told++;
       }
@@ -91,7 +97,7 @@ export async function announceWeek(db: DB, now: Date, week: string): Promise<num
         if (notify(db, { kind: "community.new_event", to: m.email, userId: m.id, ...newEventMail(appUrl(), first, e, e.constellation!) }, now.getTime())) told++;
       }
     }
-    logAudit(db, { actor: null, kind: "notify.community_week", detail: { week, members: joined.length, events: events.length, told } });
+    logAudit(db, { actor: null, kind: "notify.community_week", detail: { week, until: now.getTime(), members: joined.length, events: events.length, told } });
   });
   return told;
 }
@@ -115,8 +121,11 @@ export function sendSummaries(db: DB, mode: "daily" | "weekly", period: string, 
       const drop = () => db.prepare(`delete from notification_digest where id in (${items.map(() => "?").join(",")})`).run(...items.map((i) => i.id));
       if (w.status !== "approved" && !w.admin) return drop();
       if (db.prepare("select 1 from outbox where topic = ? and recipient = ?").get(topic, w.email)) return;
-      const groups = [...new Set(items.map((i) => i.grp))].filter(isGroup) as Group[];
-      const mail = summaryMail(appUrl(), firstName(w.full_name ?? ""), mode, items.map((i) => ({ subject: i.subject, text: i.body })), groups.map((g) => unsubscribeLine(w.id, g)));
+      // Her choice as it is now: a group whose email she turned off since (in settings or by one click) sends nothing.
+      const groups = [...new Set(items.map((i) => i.grp))].filter(isGroup).filter((g) => emailChoice(db, w.id, g) !== "off") as Group[];
+      const kept = items.filter((i) => (groups as string[]).includes(i.grp));
+      if (!kept.length) return drop();
+      const mail = summaryMail(appUrl(), firstName(w.full_name ?? ""), mode, kept.map((i) => ({ subject: i.subject, text: i.body })), groups.map((g) => unsubscribeLine(w.id, g)));
       notifySummary(db, { to: w.email, ...mail, topic }, { userId: w.id, groups }, now.getTime());
       drop();
       sent++;

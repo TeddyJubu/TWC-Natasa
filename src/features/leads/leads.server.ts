@@ -120,7 +120,9 @@ export function sendLead({ db, actor }: Ctx, input: unknown, now = Date.now()): 
     const id = (db.prepare("insert into profile_leads (owner_id, sender_id, sender_name, message, created_at) values (?, ?, ?, ?, ?) returning id")
       .get(owner.id, me.id, sender.name, message, now) as { id: number }).id;
     bump(db, owner.id, "leads", now);
-    const mailed = count("select count(*) as n from outbox where topic like 'lead:%' and recipient = (select lower(trim(email)) from \"user\" where id = ?) and created_at > ?", owner.id, since);
+    // Kept for her summary counts too (TWCN-19): her choice of a daily or weekly email never lets more through.
+    const mailed = count("select count(*) as n from outbox where topic like 'lead:%' and recipient = (select lower(trim(email)) from \"user\" where id = ?) and created_at > ?", owner.id, since)
+      + count("select count(*) as n from notification_digest where topic like 'lead:%' and user_id = ? and created_at > ?", owner.id, since);
     if (mailed >= OWNER_MAILS_PER_DAY) return;
     const to = (db.prepare(`select email from "user" where id = ?`).get(owner.id) as { email: string }).email;
     const slug = listedSlug(db, me.id);
