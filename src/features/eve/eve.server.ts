@@ -436,8 +436,6 @@ const SESSION_PATH = /^v1\/session(?:\/([\w-]{1,128})(?:\/(stream|cancel|end))?)
 export async function proxyEve(c: Ctx & { sessionId?: string }, request: Request, path: string): Promise<Response> {
   try {
     const me = requireAdmin(c.db, c.actor);
-    // Eve may act for her, for a while, through the session that sent this (grantEve).
-    if (c.sessionId) grantEve(me.id, c.sessionId);
     const secret = eveSecret();
     if (!secret) return refusal(new HttpError("Eve isn’t set up yet.", 503));
     const match = SESSION_PATH.exec(path);
@@ -467,6 +465,9 @@ export async function proxyEve(c: Ctx & { sessionId?: string }, request: Request
         if (!counted) throw new HttpError(`That’s today’s ${cap} messages to Eve. She’s back at midnight UTC.`, 429);
       }
     }
+    // A message she may send lets Eve act for her, for a while, through the session that sent it (grantEve); a stream
+    // reconnect, a Stop or an end grants nothing.
+    if (c.sessionId && method === "POST" && !action) grantEve(me.id, c.sessionId);
     const search = new URL(request.url).search;
     const upstream = await fetch(`${eveUrl()}/eve/${path}${action === "stream" ? search : ""}`, {
       method, body, signal: request.signal,

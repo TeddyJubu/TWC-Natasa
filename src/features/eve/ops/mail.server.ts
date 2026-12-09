@@ -136,7 +136,8 @@ const inboxRecipient = (c: Ctx, i: Record<string, unknown>) =>
 
 export const MAIL_OPS: Record<string, EveOperation> = {
   list_mail: read("mail", "List the club's Gmail messages", `{ view?: "inbox" | "archived" | "all", q?: string }`, (c, i) => mailOverview(c, i)),
-  open_mail: read("mail", "Read one Gmail message (marks it read, as opening it on the Mail tab does)", "{ id }", (c, i) => openMail(c, i)),
+  // A read changes nothing: it leaves the message unread in Gmail, where opening it on the Mail tab marks it read.
+  open_mail: read("mail", "Read one Gmail message (it stays unread)", "{ id }", (c, i) => openMail(c, i, { markRead: false })),
   change_mail: write("mail", "Mark a Gmail message read or unread, archive it or move it back to the inbox", `{ id, action: "read" | "unread" | "archive" | "inbox" }`,
     (c, i) => changeMail(c, i), {
       card: changeCard,
