@@ -91,16 +91,23 @@ export function inAppChoice(db: DB, userId: string, group: Group, inbox = clubIn
   return row?.in_app == null ? DEFAULTS[group].inApp : row.in_app === 1;
 }
 
+/** A link a notice may carry: a path on this site (never another's, never a protocol-relative one). */
+const ownPath = (link: string | undefined): link is `/${string}` => !!link && /^\/(?!\/)[^\s\\]{0,299}$/.test(link);
+
 /**
  * Puts one notice on an account's bell, in the caller's transaction: only a kind the bell shows (`bellOf`), and only
- * while her choice for its group is on. The same notice still unread is moved to the top rather than shown twice.
- * True when it is on her bell.
+ * while her choice for its group is on. `ref` (the notice's outbox topic, ids only) says which thing it is about: the
+ * same notice about the same thing, still unread, moves to the top rather than showing twice; distinct ones (two
+ * messages, two events) each have their row. `link` is the notice's own page, else its kind's. True when it rang.
  */
-function ring(db: DB, userId: string, kind: Kind, now: number, inbox?: boolean): boolean {
+function ring(db: DB, userId: string, kind: Kind, now: number, inbox?: boolean, about: { link?: string; ref?: string | null } = {}): boolean {
   const bell = bellOf(kind);
   if (!bell || !inAppChoice(db, userId, groupOf(kind), inbox)) return false;
-  const moved = db.prepare("update notifications set created_at = ? where user_id = ? and kind = ? and link = ? and read_at is null").run(now, userId, kind, bell.link);
-  if (!moved.changes) db.prepare("insert into notifications (user_id, kind, link, created_at) values (?, ?, ?, ?)").run(userId, kind, bell.link, now);
+  const link = ownPath(about.link) ? about.link : bell.link;
+  const ref = about.ref ?? null;
+  const moved = ref === null ? { changes: 0 }
+    : db.prepare("update notifications set created_at = ?, link = ? where user_id = ? and kind = ? and ref = ? and read_at is null").run(now, link, userId, kind, ref);
+  if (!moved.changes) db.prepare("insert into notifications (user_id, kind, link, ref, created_at) values (?, ?, ?, ?, ?)").run(userId, kind, link, ref, now);
   return true;
 }
 
@@ -118,6 +125,8 @@ export type Notice = Email & {
   /** Her account, when the caller knows it; otherwise an account is looked up by the address. */
   userId?: string | null;
   topic?: string;
+  /** Where her bell leads for this one (a path on the site she can open, such as the event's page), else her kind's. */
+  link?: `/${string}`;
 };
 
 type Account = { id: string; member: boolean };
@@ -176,12 +185,12 @@ export function decide(db: DB, notice: Pick<Notice, "kind" | "to" | "userId">, e
  * it announces rolls back with it (a decision and its email land together).
  */
 export function notify(db: DB, notice: Notice, now?: number): boolean {
-  const { kind, userId, ...mail } = notice;
+  const { kind, userId, link: _link, ...mail } = notice;
   if (isNew(kind) && !newNotificationsOn()) return false;
   const at = now ?? Date.now();
   // Her bell, beside her email: an account that may be told this kind (in, or a required kind), whatever her email choice.
   const account = bellOf(kind) ? accountOf(db, { to: notice.to, userId }) : null;
-  if (account && (account.member || isRequired(kind))) ring(db, account.id, kind, at);
+  if (account && (account.member || isRequired(kind))) ring(db, account.id, kind, at, undefined, { link: notice.link, ref: notice.topic });
   // Her devices, when her group's push is on; never for a receipt of something she did herself (an RSVP's confirmation),
   // nor for a bell-only kind.
   if (!isRequired(kind) && !bellOnly(kind)) queuePush(db, accountOf(db, { to: notice.to, userId }), groupOf(kind), now);
@@ -198,22 +207,31 @@ export function notify(db: DB, notice: Notice, now?: number): boolean {
 }
 
 /**
+ * Queues a member's daily or weekly summary (summaries.server.ts), whose items each went through `decide` when they
+ * were kept; with one group in it, that group's one-click unsubscribe headers. In the caller's transaction.
+ */
+export function notifySummary(db: DB, mail: Email & { topic: string }, unsubscribe: { userId: string; groups: Group[] }, now: number): void {
+  const [only, ...more] = unsubscribe.groups;
+  enqueueEmail(db, { ...mail, ...(only && !more.length ? { headers: unsubscribeHeaders(unsubscribe.userId, only) } : {}) }, now);
+}
+
+/**
  * Puts a bell-only notice (`email: false` in KINDS: a love, a payment job that gave up) on one member's bell, as
  * `notify` would: only while it may be sent, to an account that is in, and as her bell choice says. True when it rang.
  */
-export function notifyBell(db: DB, notice: { kind: Kind; userId: string }, now = Date.now()): boolean {
+export function notifyBell(db: DB, notice: { kind: Kind; userId: string; ref?: string }, now = Date.now()): boolean {
   if (!bellOnly(notice.kind) || (isNew(notice.kind) && !newNotificationsOn())) return false;
   const account = accountOf(db, { to: "", userId: notice.userId });
-  return !!account?.member && ring(db, account.id, notice.kind, now);
+  return !!account?.member && ring(db, account.id, notice.kind, now, undefined, { ref: notice.ref });
 }
 
-/** A bell-only admin notice on every admin's bell, as her choice says. Never throws. */
-export function ringAdmins(db: DB, kind: AdminKind, now = Date.now()): void {
+/** A bell-only admin notice on every admin's bell, as her choice says; `ref` as for `ring`. Never throws. */
+export function ringAdmins(db: DB, kind: AdminKind, now = Date.now(), ref?: string): void {
   if (!bellOnly(kind) || (isNew(kind) && !newNotificationsOn())) return;
   const inbox = clubInbox().length > 0;
   for (const a of db.prepare(`select distinct user_id as id from user_roles where role = 'admin'`).all() as { id: string }[]) {
     try {
-      ring(db, a.id, kind, now, inbox);
+      ring(db, a.id, kind, now, inbox, { ref });
     } catch (error) {
       console.warn(`[notify] admin bell not stored: ${(error as Error | null)?.name ?? "error"}`);
     }

@@ -111,9 +111,10 @@ describe("once NOTIFY_NEW is on", () => {
     expect(outbox()[0]!.body).toMatch(/unsubscribe#t=/);
   });
 
-  it("a love: its author's bell only, never an email or a summary", () => {
+  it("a love: its author's bell only, never an email or a summary; more loves on the same post, still unread, stay one row", () => {
     tellLove(db, "p1", BEA);
     tellLove(db, "p1", ANA);
+    tellLove(db, "p1", BEA);
     expect(bell(ANA)).toEqual(["feed.love"]);
     expect(digest(ANA)).toEqual([]);
     expect(outbox()).toEqual([]);

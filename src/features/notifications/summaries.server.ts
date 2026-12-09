@@ -6,9 +6,8 @@
 import { tx, type DB } from "@/server/db";
 import { appUrl } from "@/server/config";
 import { logAudit } from "@/server/audit-log";
-import { enqueueEmail } from "@/server/outbox";
-import { firstName, newNotificationsOn, notify, notifyAdmins } from "@/server/notify";
-import { unsubscribeHeaders, unsubscribeLine } from "@/server/unsubscribe";
+import { firstName, newNotificationsOn, notify, notifyAdmins, notifySummary } from "@/server/notify";
+import { unsubscribeLine } from "@/server/unsubscribe";
 import { conOf } from "@/features/directory/people";
 import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
 import { eventsTomorrow, upcomingListed } from "@/features/cal/cal.server";
@@ -118,7 +117,7 @@ export function sendSummaries(db: DB, mode: "daily" | "weekly", period: string, 
       if (db.prepare("select 1 from outbox where topic = ? and recipient = ?").get(topic, w.email)) return;
       const groups = [...new Set(items.map((i) => i.grp))].filter(isGroup) as Group[];
       const mail = summaryMail(appUrl(), firstName(w.full_name ?? ""), mode, items.map((i) => ({ subject: i.subject, text: i.body })), groups.map((g) => unsubscribeLine(w.id, g)));
-      enqueueEmail(db, { to: w.email, ...mail, topic, ...(groups.length === 1 ? { headers: unsubscribeHeaders(w.id, groups[0]!) } : {}) }, now.getTime());
+      notifySummary(db, { to: w.email, ...mail, topic }, { userId: w.id, groups }, now.getTime());
       drop();
       sent++;
     });

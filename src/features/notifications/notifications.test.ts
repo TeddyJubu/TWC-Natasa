@@ -302,14 +302,41 @@ describe("the bell", () => {
     expect(bellRows(ANA)).toEqual([]);
   });
 
-  it("moves the same notice, still unread, to the top instead of showing it twice", () => {
-    notify(db, mail("event.changed", ANA, ANA), 1_000);
+  it("moves the same notice about the same thing, still unread, to the top instead of showing it twice", () => {
+    notify(db, { ...mail("event.changed", ANA, ANA), topic: "event:e1" }, 1_000);
     notify(db, mail("message.lead", ANA, ANA), 2_000);
-    notify(db, mail("event.changed", ANA, ANA), 3_000);
+    notify(db, { ...mail("event.changed", ANA, ANA), topic: "event:e1" }, 3_000);
     expect(bellRows(ANA).map((r) => r.kind)).toEqual(["event.changed", "message.lead"]);
     markBellRead(as(ANA), { all: true }, 4_000);
-    notify(db, mail("event.changed", ANA, ANA), 5_000);
+    notify(db, { ...mail("event.changed", ANA, ANA), topic: "event:e1" }, 5_000);
     expect(bellRows(ANA).map((r) => r.kind)).toEqual(["event.changed", "event.changed", "message.lead"]);
+  });
+
+  it("keeps distinct notices of one kind apart: two messages, two events, or ones that name no thing", () => {
+    notify(db, { ...mail("message.lead", ANA, ANA), topic: "lead:1" }, 1_000);
+    notify(db, { ...mail("message.lead", ANA, ANA), topic: "lead:2" }, 2_000);
+    notify(db, { ...mail("event.changed", ANA, ANA), topic: "event:e1" }, 3_000);
+    notify(db, { ...mail("event.changed", ANA, ANA), topic: "event:e2" }, 4_000);
+    notify(db, mail("event.cancelled", ANA, ANA), 5_000);
+    notify(db, mail("event.cancelled", ANA, ANA), 6_000);
+    expect(bellView(as(ANA)).unread).toBe(6);
+  });
+
+  it("leads to the notice's own page when the sender names one on this site, else her kind's", () => {
+    notify(db, { ...mail("event.cancelled", ANA, ANA), link: "/events/supper" }, 1_000);
+    for (const link of ["//evil.test/x", "/a b", "/x\\y"]) notify(db, { ...mail("event.changed", ANA, ANA), link: link as `/${string}` }, 2_000);
+    expect(bellRows(ANA).map((r) => r.link)).toEqual(["/account#events", "/account#events", "/account#events", "/events/supper"]);
+  });
+
+  it("shows an admin's alerts only while her second factor is proven; her own notices always, and the count follows", () => {
+    notifyAdmins(db, alert("admin.application"), 1_000);
+    notify(db, mail("message.lead", ADA, ADA), 2_000);
+    expect(bellView(as(ADA))).toMatchObject({ unread: 2, items: [{ link: "/account#leads" }, { link: "/admin/applications" }] });
+    for (const unprovenAdmin of ["second-factor", "expired"] as const) {
+      const v = bellView({ db, actor: { id: ADA, email: `${ADA}@x.test`, unprovenAdmin } });
+      expect(v, unprovenAdmin).toMatchObject({ unread: 1, items: [{ link: "/account#leads" }] });
+      expect(v.items).toHaveLength(1);
+    }
   });
 
   it("rings every admin, with or without a club inbox, unless she turned that group's bell off; money always without an inbox", () => {
