@@ -139,7 +139,8 @@ describe("applications", () => {
     expect(confirmedOps()).toEqual(["close_application_as_duplicate"]);
     const back = await undo(card);
     expect(back).toMatchObject({ label: "Close an application as a duplicate, or reopen it", rows: [expect.anything(), { before: "Yes", after: "No" }] });
-    await confirm(back);
+    // Closing again would record a new date and admin, not the ones it had: a reopen is not undone.
+    expect(await confirm(back)).not.toHaveProperty("undo");
     expect(get<{ closed_as: string | null }>("select closed_as from applications where id = ?", TWIN).closed_as).toBeNull();
   });
 
@@ -217,6 +218,9 @@ describe("removing a member", () => {
     subscribe("member_monthly");
     const card = await cardFor("remove_member", { id: ROSA });
     expect(card.rows).toContainEqual({ label: "Subscription", before: "Member monthly, active", after: "Cancelled at Stripe now, with no refund" });
+    payments(false);
+    expect((await cardFor("remove_member", { id: ROSA })).rows).toContainEqual({ label: "Subscription", before: "Member monthly, active",
+      after: "Cancellation queued, with no refund: payments are off, so Stripe isn’t told, and may go on charging her, until they are on again" });
   });
 
   it("never removes an admin", async () => {
@@ -277,6 +281,8 @@ describe("her tier and standing", () => {
     expect(audits("member.nonprofit-verified")[0]!.detail).toMatchObject({ via: "eve" });
     const back = await undo(card);
     expect(back.rows).toEqual([{ label: "Nonprofit status", before: expect.stringMatching(/^Verified \d{4}-/), after: "Not verified" }]);
+    // Verifying again would record today, not the date she was verified: a clear is not undone.
+    expect(await confirm(back)).not.toHaveProperty("undo");
   });
 
   it("hands her tier back to payment: with no live subscription the card says she becomes a Guest, and she does", async () => {
@@ -332,6 +338,8 @@ describe("payments", () => {
     expect(get("select kind, idempotency_key as key from billing_jobs")).toEqual({ kind: "refund", key: "refund:in_1" });
     expect(audits("billing.refund")[0]!.detail).toMatchObject({ override: true, cents: 10000, via: "eve" });
     await expect(propose(ctx(), "refund_membership_payment", { id: ROSA, attended: false })).rejects.toMatchObject({ status: 409 });
+    // As her Details offer it: no cancel-now while the refund is under way, so a refund that fails leaves her subscription.
+    await expect(propose(ctx(), "cancel_membership_now", { id: ROSA })).rejects.toThrow("A refund is under way");
   });
 
   it("refuses a refund outside its window, or of a monthly payment", async () => {

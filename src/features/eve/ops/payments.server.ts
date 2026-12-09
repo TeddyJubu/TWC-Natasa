@@ -81,6 +81,9 @@ export const PAYMENT_OPS: Record<string, EveOperation> = {
           const s = standingOf(db, i);
           const sub = liveSubscription(db, s.id);
           if (queued(db, `cancel:conduct:${sub.id}`)) throw new AccessError("Her subscription is already being cancelled.", 409, "ALREADY_CANCELLING");
+          // As her Details offer it: not while a refund or another cancellation of it is under way (a refund ends it once it has gone through).
+          if (s.refund_pending) throw new AccessError("A refund is under way; her subscription ends once it has gone through.", 409, "REFUND_PENDING");
+          if (s.cancel_pending) throw new AccessError("Her subscription is already being cancelled.", 409, "ALREADY_CANCELLING");
           const m = memberRow(db, s.id);
           return card(memberLabel(m), [
             { label: "Subscription", before: `${planName(sub.plan)}, ${sub.status}`, after: "Cancelled today, with no refund" },

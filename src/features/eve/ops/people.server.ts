@@ -2,6 +2,7 @@
 // domain function, which starts with requireAdmin. A write carries its confirm card (`card`, cards.server.ts's shape).
 import type { DB } from "@/server/db";
 import { AccessError, hasAdminRole } from "@/server/guard";
+import { paymentsEnabled } from "@/server/stripe.server";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import * as admin from "@/features/admin/admin.server";
 import { removeApplication } from "@/features/admin/remove-application.server";
@@ -83,9 +84,10 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
           ] });
         },
       },
+      // Only a close is undone (reopening clears what it set); closing again after a reopen would record a new date and admin.
       undo: ({ db }, i) => {
         const was = db.prepare("select closed_as from applications where id = ?").get(String(i.id)) as { closed_as: string | null } | undefined;
-        return was && (was.closed_as !== null) !== i.closed ? { operation: "close_application_as_duplicate", input: { id: i.id, closed: was.closed_as !== null } } : null;
+        return was && was.closed_as === null && i.closed === true ? { operation: "close_application_as_duplicate", input: { id: i.id, closed: false } } : null;
       },
     }),
 
@@ -177,11 +179,15 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
           ...([["Applications", applications], ["Notes and logged actions on her", notes + actions], ["Inbox messages from her", messages], ["Form answers", answers]] as const)
             .filter(([, k]) => k > 0).map(([label, k]) => ({ label, before: String(k), after: "Deleted" })),
           ...(newsletter ? [{ label: "Newsletter", before: "Subscribed", after: "Taken off" }] : []),
-          ...(sub ? [{ label: "Subscription", before: `${planName(sub.plan)}, ${sub.status}`, after: "Cancelled at Stripe now, with no refund" }] : []),
+          // erasePerson queues the cancellation; the billing worker runs only while payments are on.
+          ...(sub ? [{ label: "Subscription", before: `${planName(sub.plan)}, ${sub.status}`, after: paymentsEnabled()
+            ? "Cancelled at Stripe now, with no refund"
+            : "Cancellation queued, with no refund: payments are off, so Stripe isn’t told, and may go on charging her, until they are on again" }] : []),
         ], { notes: [
           "Her account, profile, applications, notes, messages and form answers are deleted, she is signed out, her upcoming RSVPs become “can’t go” and she is taken off the newsletter. This can’t be undone.",
           address ? "She is signed out first, then her upcoming RSVPs in the calendar are changed; if the calendar can’t be reached, nothing else is removed and she can sign in again."
             : "Her address was never confirmed, so only what her account holds is removed: the calendar and everything kept under her address are left alone.",
+          "Anything she adds before the removal finishes goes with it.",
           "This site sends her no email about it.",
         ] });
       },
@@ -276,9 +282,10 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
         });
       },
     },
+    // Only a new verification is undone (clearing it): verifying again after a clear would record today, not her date.
     undo: ({ db }, i) => {
       const old = db.prepare("select nonprofit_verified_at as at from profiles where id = ?").get(String(i.id)) as { at: string | null } | undefined;
-      return old && !!old.at !== i.verified ? { operation: "set_nonprofit_verified", input: { id: i.id, verified: !!old.at } } : null;
+      return old && !old.at && i.verified === true ? { operation: "set_nonprofit_verified", input: { id: i.id, verified: false } } : null;
     },
   }),
 
