@@ -119,6 +119,8 @@ export type Notice = Email & {
   topic?: string;
   /** Where her bell leads for this one (a path on the site she can open, such as the event's page), else her kind's. */
   link?: `/${string}`;
+  /** No email for this one (a sender's own cap, such as a lead owner's day), while her bell still rings as she chose. */
+  noEmail?: true;
 };
 
 type Account = { id: string; member: boolean };
@@ -167,10 +169,11 @@ export function decide(db: DB, notice: Pick<Notice, "kind" | "to" | "userId">): 
  * it announces rolls back with it (a decision and its email land together).
  */
 export function notify(db: DB, notice: Notice, now?: number): boolean {
-  const { kind, userId, link: _link, ...mail } = notice;
+  const { kind, userId, link: _link, noEmail, ...mail } = notice;
   // Her bell, beside her email: an account that may be told this kind (in, or a required kind), whatever her email choice.
   const account = bellOf(kind) ? accountOf(db, { to: notice.to, userId }) : null;
   if (account && (account.member || isRequired(kind))) ring(db, account.id, kind, now ?? Date.now(), undefined, { link: notice.link, ref: notice.topic });
+  if (noEmail) return false;
   const d = decide(db, { kind, to: notice.to, userId });
   if (!d.send) return false;
   enqueueEmail(db, d.unsubscribe ? { ...withUnsubscribe(mail, d.unsubscribe.userId, d.unsubscribe.group), topic: mail.topic } : mail, now);
