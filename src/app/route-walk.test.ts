@@ -49,20 +49,22 @@ describe("the route tree", () => {
       }
     }
     // The whole exemption list: Better Auth checks origins itself, the Eve service is no browser, and Stripe's webhook
-    // is signed (the Captain's decision, 2026-12-07, membership payments). A new name here is a decision, not an
-    // oversight; a route on this list must be exempt in every spelling, never in one.
-    expect([...unchecked].sort()).toEqual(["/api/auth/$", "/api/eve-tools", "/api/stripe/webhook"]);
+    // is signed (the Captain's decision, 2026-12-07, membership payments), and an email's one-click unsubscribe is a mail
+    // provider's RFC 8058 POST with no origin, its signed link the credential (TWCN-19, the Captain's brief). A new name
+    // here is a decision, not an oversight; a route on this list must be exempt in every spelling, never in one.
+    expect([...unchecked].sort()).toEqual(["/api/auth/$", "/api/eve-tools", "/api/stripe/webhook", "/api/unsubscribe"]);
     for (const { route, method, path } of writing) {
       if (unchecked.has(route.id)) for (const spelling of spellings(path)) expect(checked(spelling, method), spelling).toBe(false);
     }
   });
 
-  it("exempts only those three routes, not their neighbours", () => {
+  it("exempts only those four routes, not their neighbours", () => {
     for (const path of ["/api/authx", "/api/auth-callback", "/api/eve-tools/extra", "/api/eve-toolsx", "/api/eve-proposals", "/api/eve/v1/session", "/x/api/auth/sign-in",
-      "/api/stripe", "/api/stripe/webhooks", "/api/stripe/webhook/extra", "/api/stripe-webhook", "/x/api/stripe/webhook"]) {
+      "/api/stripe", "/api/stripe/webhooks", "/api/stripe/webhook/extra", "/api/stripe-webhook", "/x/api/stripe/webhook",
+      "/api/unsubscribes", "/api/unsubscribe/extra", "/x/api/unsubscribe", "/unsubscribe"]) {
       expect(checked(path, "POST"), path).toBe(true);
     }
-    for (const path of ["/api/auth", "/api/auth/", "/api/auth/sign-in/email", "/API/Auth/sign-up/email", "/api/eve-tools", "/api/eve-tools/", "/api/stripe/webhook", "/API/Stripe/Webhook/"]) {
+    for (const path of ["/api/auth", "/api/auth/", "/api/auth/sign-in/email", "/API/Auth/sign-up/email", "/api/eve-tools", "/api/eve-tools/", "/api/stripe/webhook", "/API/Stripe/Webhook/", "/api/unsubscribe", "/API/Unsubscribe/"]) {
       expect(checked(path, "POST"), path).toBe(false);
     }
   });

@@ -3,7 +3,7 @@
 // check the admin first (admin.server.ts approvalEmail).
 import { tx, type DB } from "@/server/db";
 import { signupUrl } from "@/server/email";
-import { enqueueEmail } from "@/server/outbox";
+import { notify } from "@/server/notify";
 import { approvalOffer } from "@/features/billing/price.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { welcomeTopic } from "./mail-topics";
@@ -29,7 +29,7 @@ export function queueApprovalEmail(db: DB, applicationId: string): ApprovalEmail
     // Create account, where she types her address (the link carries none): most approved applicants have no account yet.
     // What her saved card will actually be charged, where it differs from the list price (SYE-98).
     const offer = paymentsEnabled() ? approvalOffer(db, applicationId) : null;
-    enqueueEmail(db, { to: app.email, subject: "Welcome to The Women’s Collective", text: welcomeText(app.full_name, signupUrl(), offer), topic });
+    notify(db, { kind: "decision.welcome", to: app.email, subject: "Welcome to The Women’s Collective", text: welcomeText(app.full_name, signupUrl(), offer), topic });
     return { queued: true };
   });
 }

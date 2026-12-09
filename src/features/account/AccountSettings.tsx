@@ -31,6 +31,10 @@ export function AccountSettings({ email, no }: { email?: string; no: number }) {
             </span>
           </div>
         )}
+        <div className="air-mrow">
+          <span className="air-lbl">Notifications</span>
+          <Link to="/account/notifications" className={cn("air-link twc-hit", ring)}>Choose what we email you</Link>
+        </div>
         <ChangePassword />
         {secondFactor && <TwoStepSettings state={secondFactor} email={email} onSignOut={() => void signOut()} signOutError={signOutError} />}
         <DeleteAccount />

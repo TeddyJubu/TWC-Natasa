@@ -56,7 +56,7 @@ export function WeeklySection({ lexicon = true, locked }: { lexicon?: boolean; l
 }
 
 /** Her Monday email, only while the server sends it and she is an approved member: one native checkbox. */
-function MondayEmail() {
+export function MondayEmail() {
   const setting = useQuery(weeklyEmailQuery);
   const change = useSetWeeklyEmail();
   if (setting.isError && !setting.data) return <div className="mt-4"><InlineError message="We couldn’t load your Monday email setting." onRetry={() => void setting.refetch()} /></div>;

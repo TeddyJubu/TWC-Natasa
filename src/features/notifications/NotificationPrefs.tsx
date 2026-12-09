@@ -1,0 +1,70 @@
+// Account → Notifications (TWCN-19; docs/agents/notifications.md): one row per group, read from the server's view of the
+// one default table (catalogue.ts) and her choices. Required groups say they are always on and why; the others offer
+// their modes. The Monday email's own switch and the newsletter (Beehiiv, its own consent) are shown as they stand.
+import * as React from "react";
+import { useQuery } from "@tanstack/react-query";
+import { SelectControl } from "@/index";
+import { Chip, InlineError } from "@/app/layout/app-ui";
+import { errorMessage } from "@/features/account/helpers";
+import { MondayEmail } from "@/features/weekly/WeeklyQuestion";
+import type { EmailMode } from "./catalogue";
+import { notificationsQuery, useSetNotificationPref, type GroupView } from "./queries";
+
+const MODE_LABEL: Record<EmailMode, string> = { now: "Email at once", daily: "Daily summary email", weekly: "Weekly summary email", off: "No email" };
+
+function GroupRow({ g }: { g: GroupView }) {
+  const set = useSetNotificationPref();
+  const id = React.useId();
+  const value = set.isPending && set.variables?.group === g.group ? set.variables.email : g.email;
+  return (
+    <div className="air-mrow flex flex-wrap items-start justify-between gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span id={id} className="font-medium text-ink">{g.label}</span>
+        <span className="text-sm">{g.about}</span>
+        {g.required && <span className="text-sm">{g.required}</span>}
+        {set.isError && <span role="alert" className="text-sm text-danger">{errorMessage(set.error)}</span>}
+      </div>
+      {g.required ? <Chip tone="ok">Always on</Chip> : (
+        <SelectControl aria-labelledby={id} value={value} disabled={set.isPending} onValueChange={(v) => { set.reset(); set.mutate({ group: g.group, email: v as EmailMode }); }}>
+          {g.modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
+        </SelectControl>
+      )}
+    </div>
+  );
+}
+
+const NEWSLETTER = {
+  on: "You get the club’s newsletter. To stop it, use the unsubscribe link at the bottom of any issue.",
+  off: "You said no to the club’s newsletter, and we don’t send it to you.",
+  none: "You aren’t on the club’s newsletter list. It has its own sign-up and consent.",
+} as const;
+
+export function NotificationPrefs() {
+  const view = useQuery(notificationsQuery);
+  if (view.isError && !view.data) return <InlineError message={errorMessage(view.error)} onRetry={() => void view.refetch()} />;
+  if (!view.data) return <p role="status">Loading your notification settings…</p>;
+  const v = view.data;
+  return (
+    <div className="flex flex-col gap-8">
+      <section aria-labelledby="notify-member" className="flex flex-col gap-3">
+        <h2 id="notify-member" className="air-lbl">What we email you</h2>
+        {!v.member && <p>Until you’re a member, we send you only what’s needed for your account and your application.</p>}
+        <div className="air-rule">{v.groups.map((g) => <GroupRow key={g.group} g={g} />)}</div>
+        {v.member && <MondayEmail />}
+      </section>
+      {v.admin && (
+        <section aria-labelledby="notify-admin" className="flex flex-col gap-3">
+          <h2 id="notify-admin" className="air-lbl">As an admin</h2>
+          <p>{v.admin.clubInbox
+            ? "The club inbox gets every admin alert. These are your own copies, off unless you turn them on."
+            : "No club inbox is set, so every admin gets these. Money and system alerts can’t be turned off."}</p>
+          <div className="air-rule">{v.admin.groups.map((g) => <GroupRow key={g.group} g={g} />)}</div>
+        </section>
+      )}
+      <section aria-labelledby="notify-newsletter" className="flex flex-col gap-3">
+        <h2 id="notify-newsletter" className="air-lbl">Newsletter</h2>
+        <p>{NEWSLETTER[v.newsletter]}</p>
+      </section>
+    </div>
+  );
+}

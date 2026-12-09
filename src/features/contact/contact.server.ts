@@ -39,7 +39,7 @@ export function confirmContact(db: DB, input: ContactInput): void {
     "Thanks for writing to The Women's Collective. We've got your message and will reply when we can.", "",
     confirmFooter("contact form"),
   ].join("\n");
-  confirmSubmitter(db, { to: input.email, subject: "We got your message", text }, "[inbox] contact");
+  confirmSubmitter(db, { kind: "confirmation.contact", to: input.email, subject: "We got your message", text }, "[inbox] contact");
 }
 
 /** Queues the confirmation to the partnership submitter (OPS-501 subject). No admin links; never throws. */
@@ -49,7 +49,7 @@ export function confirmPartnership(db: DB, input: PartnershipInput): void {
     "Thanks for writing about a partnership with The Women's Collective. We've got your inquiry and will be in touch.", "",
     confirmFooter("partnerships form"),
   ].join("\n");
-  confirmSubmitter(db, { to: input.email, subject: "Thanks for reaching out about a partnership", text }, "[inbox] partnership");
+  confirmSubmitter(db, { kind: "confirmation.partnership", to: input.email, subject: "Thanks for reaching out about a partnership", text }, "[inbox] partnership");
 }
 
 /** True when the hidden honeypot field has anything in it: a bot, so pretend it worked. */
@@ -69,7 +69,7 @@ export function receiveMessage({ db }: Ctx, kind: InboxKind, input: unknown): vo
     const v = checked.value;
     tx(db, () => {
       db.prepare("insert into inbox_messages (kind, name, email, topic, message) values ('contact', ?, ?, ?, ?)").run(v.name, v.email, v.topic, v.message);
-      if (!notifyAdmins(db, contactEmail(v))) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
+      if (!notifyAdmins(db, { kind: "admin.contact", ...contactEmail(v) })) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
       confirmContact(db, v);
     });
     return;
@@ -80,7 +80,7 @@ export function receiveMessage({ db }: Ctx, kind: InboxKind, input: unknown): vo
   tx(db, () => {
     db.prepare("insert into inbox_messages (kind, name, email, business, collaboration_type, message) values ('partnership', ?, ?, ?, ?, ?)")
       .run(v.name, v.email, v.business || null, v.collaboration_type, v.message);
-    if (!notifyAdmins(db, partnershipEmail(v))) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
+    if (!notifyAdmins(db, { kind: "admin.partnership", ...partnershipEmail(v) })) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
     confirmPartnership(db, v);
   });
 }

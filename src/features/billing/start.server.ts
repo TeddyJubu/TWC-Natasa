@@ -190,6 +190,7 @@ function giveUp(db: DB, claimed: Claimed, code: string, now: number) {
     db.prepare("update subscriptions set status = 'start_failed', claimed_at = null, updated_at = ? where id = ? and status = 'starting'").run(now, claimed.row);
     logAudit(db, { actor: null, kind: "billing.start_failed", subject: { type: "member", id: claimed.userId }, detail: { subscription: claimed.row, code } });
     notifyAdmins(db, {
+      kind: "admin.money",
       subject: "A membership payment couldn’t be started",
       text: [`Stripe refused or couldn't be reached when starting a member's subscription (${code}). She is approved; her tier stays guest until it starts.`, "",
         `See her in All members: ${appUrl()}/admin/members`].join("\n"),

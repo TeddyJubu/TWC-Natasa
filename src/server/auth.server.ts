@@ -7,7 +7,8 @@ import { twoFactor } from "better-auth/plugins";
 import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
 import { afterAccountDelete, beforeAccountDeleteEverywhere, hasPassword } from "./account-delete";
 import { getDb, type DB } from "./db";
-import { appUrl, sendEmail } from "./email";
+import { appUrl } from "./email";
+import { notifyNow } from "./notify";
 import { clearFailures, release, reserve } from "./ceilings";
 import { assertStillProven, beforeVerification, confirming } from "./confirm-email";
 import { sessionProof } from "./guard";
@@ -115,7 +116,7 @@ export function createAuth(db: DB) {
         if (request) confirmedByReset.set(request, user.id);
       },
       sendResetPassword: async ({ user, url }) => {
-        void sendEmail({ to: user.email, subject: "Reset your password", text: resetText(url) });
+        void notifyNow({ kind: "account.reset_password", to: user.email, subject: "Reset your password", text: resetText(url) });
       },
     },
     emailVerification: {
@@ -124,7 +125,7 @@ export function createAuth(db: DB) {
       autoSignInAfterVerification: true,
       // Verifying flips user.emailVerified; the user_verified trigger (0001_init.sql) then links applications.
       sendVerificationEmail: async ({ user, token }) => {
-        void sendEmail({ to: user.email, subject: "Confirm your email", text: verificationText(confirmPage(token)) });
+        void notifyNow({ kind: "account.confirm_email", to: user.email, subject: "Confirm your email", text: verificationText(confirmPage(token)) });
       },
       // Only with the account's password (confirm-email.ts); a bare link verifies nothing.
       beforeEmailVerification: async (user) => {

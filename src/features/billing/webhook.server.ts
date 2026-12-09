@@ -19,7 +19,8 @@ import { POLICY } from "./plans";
 import { recordSetup } from "./setup.server";
 import { clubCharge, disputeAlert, refundFailedAlert } from "./alerts.server";
 import { SYNCED_EVENTS } from "./stripe-account";
-import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { notify } from "@/server/notify";
+import { retireEmails } from "@/server/outbox";
 import { appUrl } from "@/server/config";
 
 type Env = Record<string, string | undefined>;
@@ -83,7 +84,8 @@ function paymentNeeded(db: DB, event: string, type: string, subscription: string
   const stripePage = typeof invoice.hosted_invoice_url === "string" && HOSTED_INVOICE.test(invoice.hosted_invoice_url) ? invoice.hosted_invoice_url : null;
   const first = her.status === "incomplete" || her.status === "starting";
   const confirm = type === "invoice.payment_action_required";
-  enqueueEmail(db, {
+  notify(db, {
+    kind: "payment.failed",
     to: her.email,
     topic,
     subject: first ? "Finish your first membership payment" : "Your membership payment didn’t go through",

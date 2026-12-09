@@ -25,3 +25,7 @@ if (typeof document !== "undefined") {
 }
 
 export {};
+
+// The app's secret signs an optional notification's unsubscribe link (src/server/unsubscribe.ts), so every test that
+// queues one needs it; a test about a missing secret stubs it empty.
+process.env.BETTER_AUTH_SECRET ||= "test-only-secret-that-signs-nothing-real";

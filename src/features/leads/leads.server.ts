@@ -20,7 +20,8 @@ import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, isMember, requireSession, type SignedIn } from "@/server/guard";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject } from "@/server/validate";
-import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { notify } from "@/server/notify";
+import { retireEmails } from "@/server/outbox";
 import { readsDirectory } from "@/server/entitlements";
 import { tierHas } from "@/features/membership/plans";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
@@ -123,8 +124,8 @@ export function sendLead({ db, actor }: Ctx, input: unknown, now = Date.now()): 
     if (mailed >= OWNER_MAILS_PER_DAY) return;
     const to = (db.prepare(`select email from "user" where id = ?`).get(owner.id) as { email: string }).email;
     const slug = listedSlug(db, me.id);
-    enqueueEmail(db, {
-      to, topic: `lead:${id}`,
+    notify(db, {
+      kind: "message.lead", to, userId: owner.id, topic: `lead:${id}`,
       subject: `A message from ${sender.name} through your profile`,
       text: [
         `${sender.name}, a member of the Collective, wrote to you through the lead form on your profile:`, "", message, "",

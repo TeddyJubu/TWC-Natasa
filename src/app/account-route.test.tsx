@@ -209,7 +209,7 @@ describe("/account", () => {
     // The menu offers only what is on the page.
     fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
     const nav = screen.getByRole("navigation", { name: "My account" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Profile", "Account settings"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Profile", "Account settings", "Notifications"]);
   });
 
   const withApplication = (queryClient: QueryClient) =>
@@ -687,9 +687,11 @@ describe("/account", () => {
       expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
         ["Profile", "#profile"], ["Visibility", "#visibility"], ["Directory card", "#directory-card"], ["Membership", "#membership"], ["Your lexicon", "#lexicon"], ["This week’s question", "#weekly"],
         ["Headshot session", "#headshot"], ["Events", "#events"], ["Guestbook", "#guestbook"], ["Account settings", "#settings"],
+        // Then her notification settings, a page of their own (TWCN-19).
+        ["Notifications", "/account/notifications"],
       ]);
       const order = [...document.querySelectorAll("main section[id]")].map((el) => el.id);
-      const anchors = within(nav).getAllByRole("link").map((a) => a.getAttribute("href")!.slice(1));
+      const anchors = within(nav).getAllByRole("link").map((a) => a.getAttribute("href")!).filter((h) => h.startsWith("#")).map((h) => h.slice(1));
       expect(order.filter((id) => anchors.includes(id))).toEqual(anchors);
       expect(within(nav).queryByRole("link", { name: /public/i })).toBeNull();
       expect(within(nav).getByRole("link", { name: "Profile" }).getAttribute("aria-current")).toBe("location");

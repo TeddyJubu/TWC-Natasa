@@ -14,8 +14,7 @@ import type { Ctx } from "@/server/context.server";
 import { now, tx, type DB } from "@/server/db";
 import { appUrl } from "@/server/email";
 import { logAudit } from "@/server/audit-log";
-import { enqueueEmail } from "@/server/outbox";
-import { firstName, oneLine } from "@/server/notify";
+import { firstName, notify, oneLine } from "@/server/notify";
 import { AccessError, isMember, requireAdmin, requireMember, type SignedIn } from "@/server/guard";
 import { requireFeature, standingOf } from "@/server/entitlements";
 import { HttpError, rateLimit } from "@/server/request";
@@ -146,7 +145,7 @@ export async function inviteGuest({ db, actor }: Ctx, input: unknown): Promise<B
       values (?, 'guest', ?, ?, ?, ?) returning id`).get(me.id, hashToken(token), me.id, at, new Date(Date.parse(event.startTime)).toISOString()) as { id: string };
     const { id } = db.prepare(`insert into guest_invitations (member_id, link_id, event_uid, guest_name, guest_email, created_at)
       values (?, ?, ?, ?, ?, ?) returning id`).get(me.id, link.id, uid, name, email, at) as { id: string };
-    enqueueEmail(db, { to: email, ...invitationEmail(member, name, event, `${appUrl()}/guest#token=${token}`), topic: topic(id) });
+    notify(db, { kind: "guest.invitation", to: email, ...invitationEmail(member, name, event, `${appUrl()}/guest#token=${token}`), topic: topic(id) });
     logAudit(db, { actor: me.id, kind: "guest.invited", subject: { type: "guest_invitation", id }, detail: { event: uid } });
   });
   return { state: "invited", title: event.title, guest: { name, email }, acceptedAt: null };

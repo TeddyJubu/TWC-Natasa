@@ -2,7 +2,7 @@
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { appUrl } from "@/server/email";
-import { enqueueEmail } from "@/server/outbox";
+import { notify } from "@/server/notify";
 import { requireAdmin } from "@/server/guard";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { reviewApplication, setMemberStatus } from "./admin.server";
@@ -47,7 +47,7 @@ export async function declineAndEmail(c: Ctx, input: unknown): Promise<DeclineEm
   let result: DeclineEmailResult = { queued: false, reason: "already-declined" };
   const queue = (to: Recipient | undefined) => {
     if (!to?.email) return void (result = { queued: false, reason: "no-address" });
-    enqueueEmail(c.db, { to: to.email, subject: DECLINE_SUBJECT, text: declineText(to.full_name, `${appUrl()}/contact`), topic: to.topic });
+    notify(c.db, { kind: "decision.decline", to: to.email, subject: DECLINE_SUBJECT, text: declineText(to.full_name, `${appUrl()}/contact`), topic: to.topic });
     result = { queued: true, topic: to.topic };
   };
   if (kind === "application") {

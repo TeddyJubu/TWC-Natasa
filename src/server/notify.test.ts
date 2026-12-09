@@ -49,7 +49,7 @@ describe("adminAddresses", () => {
 });
 
 describe("notifyAdmins / confirmSubmitter (outbox rows, task M-7a)", () => {
-  const alert = { subject: "New application: Rosa Diaz", text: "From rosa@x.test" };
+  const alert = { kind: "admin.application" as const, subject: "New application: Rosa Diaz", text: "From rosa@x.test" };
   const queued = (db: DB) => db.prepare("select kind, recipient, subject, status from outbox order by id").all().map((r) => ({ ...r }));
   let db: DB;
   beforeEach(() => {
@@ -90,7 +90,7 @@ describe("notifyAdmins / confirmSubmitter (outbox rows, task M-7a)", () => {
   });
 
   it("queues the submitter's confirmation, its subject cut to what a row holds", () => {
-    confirmSubmitter(db, { to: "Rosa@X.test", subject: "x".repeat(400), text: "Thanks" }, "[test]");
+    confirmSubmitter(db, { kind: "confirmation.contact", to: "Rosa@X.test", subject: "x".repeat(400), text: "Thanks" }, "[test]");
     expect(queued(db)).toEqual([{ kind: "email", recipient: "rosa@x.test", subject: "x".repeat(300), status: "pending" }]);
   });
 });

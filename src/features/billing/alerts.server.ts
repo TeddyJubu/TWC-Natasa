@@ -59,6 +59,7 @@ export function disputeAlert(db: DB, dispute: StripeObject): boolean {
   const dueBy = typeof due === "number" && Number.isFinite(due) ? new Date(due * 1000).toISOString().slice(0, 10) : null;
   logAudit(db, { actor: null, kind: "billing.disputed", subject: { type: "stripe_dispute", id }, detail: { cents: centsOf(dispute.amount), reason, due_by: dueBy } });
   notifyAdmins(db, {
+    kind: "admin.money",
     subject: "A payment was disputed",
     text: [
       `${money(dispute)}${paidFor(db, idOf(dispute.payment_intent))} was disputed with the card's bank (reason: ${reason.replace(/_/g, " ")}).`,
@@ -75,6 +76,7 @@ export function refundFailedAlert(db: DB, refund: StripeObject): boolean {
   if (!id || (refund.metadata as Record<string, unknown> | null | undefined)?.twc !== CLUB_METADATA.twc) return false;
   logAudit(db, { actor: null, kind: "billing.refund_failed_later", subject: { type: "stripe_refund", id }, detail: { cents: centsOf(refund.amount) } });
   notifyAdmins(db, {
+    kind: "admin.money",
     subject: "A refund didn't go through after all",
     text: [
       `${money(refund).replace("payment", "refund")} that Stripe had reported done has failed (a closed card, say), so the money is back in the club's balance.`,

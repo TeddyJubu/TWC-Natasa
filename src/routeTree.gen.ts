@@ -41,6 +41,7 @@ import { Route as RsvpRouteImport } from './routes/rsvp'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as SpotlightRouteImport } from './routes/spotlight'
 import { Route as TypographyRouteImport } from './routes/typography'
+import { Route as UnsubscribeRouteImport } from './routes/unsubscribe'
 import { Route as VerifiedRouteImport } from './routes/verified'
 import { Route as DotwellKnownSecurityDottxtRouteImport } from './routes/[.]well-known/security[.]txt'
 import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/_admin/route'
@@ -64,6 +65,7 @@ import { Route as ApiNewsletterRouteImport } from './routes/api/newsletter'
 import { Route as ApiPartnershipsRouteImport } from './routes/api/partnerships'
 import { Route as ApiReviewRouteImport } from './routes/api/review'
 import { Route as ApiSpotlightRouteImport } from './routes/api/spotlight'
+import { Route as ApiUnsubscribeRouteImport } from './routes/api/unsubscribe'
 import { Route as ArticlesSlugRouteImport } from './routes/articles_.$slug'
 import { Route as BookEventTypeRouteImport } from './routes/book_.$eventType'
 import { Route as BookingUidRouteImport } from './routes/booking.$uid'
@@ -78,6 +80,7 @@ import { Route as NeighborhoodsSlugRouteImport } from './routes/neighborhoods_.$
 import { Route as StatusMailRouteImport } from './routes/status.mail'
 import { Route as AuthenticatedAdminAdminRouteImport } from './routes/_authenticated/_admin/admin'
 import { Route as AuthenticatedAccountBillingRouteImport } from './routes/_authenticated/account_.billing'
+import { Route as AuthenticatedAccountNotificationsRouteImport } from './routes/_authenticated/account_.notifications'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiBillingSetupRouteImport } from './routes/api/billing.setup'
 import { Route as ApiBillingSetupStatusRouteImport } from './routes/api/billing.setup-status'
@@ -261,6 +264,11 @@ const TypographyRoute = TypographyRouteImport.update({
   path: '/typography',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UnsubscribeRoute = UnsubscribeRouteImport.update({
+  id: '/unsubscribe',
+  path: '/unsubscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VerifiedRoute = VerifiedRouteImport.update({
   id: '/verified',
   path: '/verified',
@@ -376,6 +384,11 @@ const ApiSpotlightRoute = ApiSpotlightRouteImport.update({
   path: '/api/spotlight',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiUnsubscribeRoute = ApiUnsubscribeRouteImport.update({
+  id: '/api/unsubscribe',
+  path: '/api/unsubscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ArticlesSlugRoute = ArticlesSlugRouteImport.update({
   id: '/articles_/$slug',
   path: '/articles/$slug',
@@ -445,6 +458,12 @@ const AuthenticatedAccountBillingRoute =
   AuthenticatedAccountBillingRouteImport.update({
     id: '/account_/billing',
     path: '/account/billing',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAccountNotificationsRoute =
+  AuthenticatedAccountNotificationsRouteImport.update({
+    id: '/account_/notifications',
+    path: '/account/notifications',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
@@ -603,6 +622,7 @@ export interface FileRoutesByFullPath {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
   '/typography': typeof TypographyRoute
+  '/unsubscribe': typeof UnsubscribeRoute
   '/verified': typeof VerifiedRoute
   '/.well-known/security.txt': typeof DotwellKnownSecurityDottxtRoute
   '/account': typeof AuthenticatedAccountRoute
@@ -625,6 +645,7 @@ export interface FileRoutesByFullPath {
   '/api/partnerships': typeof ApiPartnershipsRoute
   '/api/review': typeof ApiReviewRoute
   '/api/spotlight': typeof ApiSpotlightRoute
+  '/api/unsubscribe': typeof ApiUnsubscribeRoute
   '/articles/$slug': typeof ArticlesSlugRoute
   '/book/$eventType': typeof BookEventTypeRoute
   '/booking/$uid': typeof BookingUidRoute
@@ -639,6 +660,7 @@ export interface FileRoutesByFullPath {
   '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/account/billing': typeof AuthenticatedAccountBillingRoute
+  '/account/notifications': typeof AuthenticatedAccountNotificationsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/billing/setup': typeof ApiBillingSetupRoute
   '/api/billing/setup-status': typeof ApiBillingSetupStatusRoute
@@ -695,6 +717,7 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
   '/typography': typeof TypographyRoute
+  '/unsubscribe': typeof UnsubscribeRoute
   '/verified': typeof VerifiedRoute
   '/.well-known/security.txt': typeof DotwellKnownSecurityDottxtRoute
   '/account': typeof AuthenticatedAccountRoute
@@ -717,6 +740,7 @@ export interface FileRoutesByTo {
   '/api/partnerships': typeof ApiPartnershipsRoute
   '/api/review': typeof ApiReviewRoute
   '/api/spotlight': typeof ApiSpotlightRoute
+  '/api/unsubscribe': typeof ApiUnsubscribeRoute
   '/articles/$slug': typeof ArticlesSlugRoute
   '/book/$eventType': typeof BookEventTypeRoute
   '/booking/$uid': typeof BookingUidRoute
@@ -731,6 +755,7 @@ export interface FileRoutesByTo {
   '/status/mail': typeof StatusMailRoute
   '/admin': typeof AuthenticatedAdminAdminRoute
   '/account/billing': typeof AuthenticatedAccountBillingRoute
+  '/account/notifications': typeof AuthenticatedAccountNotificationsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/billing/setup': typeof ApiBillingSetupRoute
   '/api/billing/setup-status': typeof ApiBillingSetupStatusRoute
@@ -789,6 +814,7 @@ export interface FileRoutesById {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/spotlight': typeof SpotlightRoute
   '/typography': typeof TypographyRoute
+  '/unsubscribe': typeof UnsubscribeRoute
   '/verified': typeof VerifiedRoute
   '/_authenticated/_admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/.well-known/security.txt': typeof DotwellKnownSecurityDottxtRoute
@@ -812,6 +838,7 @@ export interface FileRoutesById {
   '/api/partnerships': typeof ApiPartnershipsRoute
   '/api/review': typeof ApiReviewRoute
   '/api/spotlight': typeof ApiSpotlightRoute
+  '/api/unsubscribe': typeof ApiUnsubscribeRoute
   '/articles_/$slug': typeof ArticlesSlugRoute
   '/book_/$eventType': typeof BookEventTypeRoute
   '/booking/$uid': typeof BookingUidRoute
@@ -826,6 +853,7 @@ export interface FileRoutesById {
   '/status/mail': typeof StatusMailRoute
   '/_authenticated/_admin/admin': typeof AuthenticatedAdminAdminRoute
   '/_authenticated/account_/billing': typeof AuthenticatedAccountBillingRoute
+  '/_authenticated/account_/notifications': typeof AuthenticatedAccountNotificationsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/billing/setup': typeof ApiBillingSetupRoute
   '/api/billing/setup-status': typeof ApiBillingSetupStatusRoute
@@ -884,6 +912,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/spotlight'
     | '/typography'
+    | '/unsubscribe'
     | '/verified'
     | '/.well-known/security.txt'
     | '/account'
@@ -906,6 +935,7 @@ export interface FileRouteTypes {
     | '/api/partnerships'
     | '/api/review'
     | '/api/spotlight'
+    | '/api/unsubscribe'
     | '/articles/$slug'
     | '/book/$eventType'
     | '/booking/$uid'
@@ -920,6 +950,7 @@ export interface FileRouteTypes {
     | '/status/mail'
     | '/admin'
     | '/account/billing'
+    | '/account/notifications'
     | '/api/auth/$'
     | '/api/billing/setup'
     | '/api/billing/setup-status'
@@ -976,6 +1007,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/spotlight'
     | '/typography'
+    | '/unsubscribe'
     | '/verified'
     | '/.well-known/security.txt'
     | '/account'
@@ -998,6 +1030,7 @@ export interface FileRouteTypes {
     | '/api/partnerships'
     | '/api/review'
     | '/api/spotlight'
+    | '/api/unsubscribe'
     | '/articles/$slug'
     | '/book/$eventType'
     | '/booking/$uid'
@@ -1012,6 +1045,7 @@ export interface FileRouteTypes {
     | '/status/mail'
     | '/admin'
     | '/account/billing'
+    | '/account/notifications'
     | '/api/auth/$'
     | '/api/billing/setup'
     | '/api/billing/setup-status'
@@ -1069,6 +1103,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/spotlight'
     | '/typography'
+    | '/unsubscribe'
     | '/verified'
     | '/_authenticated/_admin'
     | '/.well-known/security.txt'
@@ -1092,6 +1127,7 @@ export interface FileRouteTypes {
     | '/api/partnerships'
     | '/api/review'
     | '/api/spotlight'
+    | '/api/unsubscribe'
     | '/articles_/$slug'
     | '/book_/$eventType'
     | '/booking/$uid'
@@ -1106,6 +1142,7 @@ export interface FileRouteTypes {
     | '/status/mail'
     | '/_authenticated/_admin/admin'
     | '/_authenticated/account_/billing'
+    | '/_authenticated/account_/notifications'
     | '/api/auth/$'
     | '/api/billing/setup'
     | '/api/billing/setup-status'
@@ -1164,6 +1201,7 @@ export interface RootRouteChildren {
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   SpotlightRoute: typeof SpotlightRoute
   TypographyRoute: typeof TypographyRoute
+  UnsubscribeRoute: typeof UnsubscribeRoute
   VerifiedRoute: typeof VerifiedRoute
   DotwellKnownSecurityDottxtRoute: typeof DotwellKnownSecurityDottxtRoute
   ApiSplatRoute: typeof ApiSplatRoute
@@ -1181,6 +1219,7 @@ export interface RootRouteChildren {
   ApiPartnershipsRoute: typeof ApiPartnershipsRoute
   ApiReviewRoute: typeof ApiReviewRoute
   ApiSpotlightRoute: typeof ApiSpotlightRoute
+  ApiUnsubscribeRoute: typeof ApiUnsubscribeRoute
   ArticlesSlugRoute: typeof ArticlesSlugRoute
   BookEventTypeRoute: typeof BookEventTypeRoute
   BookingUidRoute: typeof BookingUidRoute
@@ -1439,6 +1478,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TypographyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/unsubscribe': {
+      id: '/unsubscribe'
+      path: '/unsubscribe'
+      fullPath: '/unsubscribe'
+      preLoaderRoute: typeof UnsubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/verified': {
       id: '/verified'
       path: '/verified'
@@ -1600,6 +1646,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSpotlightRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/unsubscribe': {
+      id: '/api/unsubscribe'
+      path: '/api/unsubscribe'
+      fullPath: '/api/unsubscribe'
+      preLoaderRoute: typeof ApiUnsubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/articles_/$slug': {
       id: '/articles_/$slug'
       path: '/articles/$slug'
@@ -1696,6 +1749,13 @@ declare module '@tanstack/react-router' {
       path: '/account/billing'
       fullPath: '/account/billing'
       preLoaderRoute: typeof AuthenticatedAccountBillingRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/account_/notifications': {
+      id: '/_authenticated/account_/notifications'
+      path: '/account/notifications'
+      fullPath: '/account/notifications'
+      preLoaderRoute: typeof AuthenticatedAccountNotificationsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/api/auth/$': {
@@ -1898,6 +1958,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedFeedRoute: typeof AuthenticatedFeedRoute
   AuthenticatedMyArticlesRoute: typeof AuthenticatedMyArticlesRoute
   AuthenticatedAccountBillingRoute: typeof AuthenticatedAccountBillingRoute
+  AuthenticatedAccountNotificationsRoute: typeof AuthenticatedAccountNotificationsRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
@@ -1908,6 +1969,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedFeedRoute: AuthenticatedFeedRoute,
   AuthenticatedMyArticlesRoute: AuthenticatedMyArticlesRoute,
   AuthenticatedAccountBillingRoute: AuthenticatedAccountBillingRoute,
+  AuthenticatedAccountNotificationsRoute:
+    AuthenticatedAccountNotificationsRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
@@ -1946,6 +2009,7 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   SpotlightRoute: SpotlightRoute,
   TypographyRoute: TypographyRoute,
+  UnsubscribeRoute: UnsubscribeRoute,
   VerifiedRoute: VerifiedRoute,
   DotwellKnownSecurityDottxtRoute: DotwellKnownSecurityDottxtRoute,
   ApiSplatRoute: ApiSplatRoute,
@@ -1963,6 +2027,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPartnershipsRoute: ApiPartnershipsRoute,
   ApiReviewRoute: ApiReviewRoute,
   ApiSpotlightRoute: ApiSpotlightRoute,
+  ApiUnsubscribeRoute: ApiUnsubscribeRoute,
   ArticlesSlugRoute: ArticlesSlugRoute,
   BookEventTypeRoute: BookEventTypeRoute,
   BookingUidRoute: BookingUidRoute,
@@ -1997,7 +2062,6 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
 
 import type { getRouter } from './router.tsx'
 import type { startInstance } from './start.ts'

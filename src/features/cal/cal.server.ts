@@ -6,9 +6,9 @@ import { tx, type DB } from "@/server/db";
 import { coverPath } from "@/server/covers";
 import { appUrl } from "@/server/email";
 import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/server/guard";
-import { notifyAdmins, oneLine } from "@/server/notify";
+import { decide, notify, notifyAdmins, oneLine, type Notice } from "@/server/notify";
 import { logAudit } from "@/server/audit-log";
-import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { retireEmails } from "@/server/outbox";
 import { expireTicketCheckouts, refundEventTickets } from "@/features/tickets/queue.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { extendGuestInvitations, extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
@@ -742,7 +742,7 @@ async function alertOpenSpot(db: DB, acc: Account, uid: string): Promise<void> {
   const mail = await check;
   if (!mail) return;
   try {
-    notifyAdmins(db, mail);
+    notifyAdmins(db, { ...mail, kind: "admin.spot_open" });
   } catch (error) {
     console.error("[cal] spot alert:", (error as Error).message);
   }
@@ -870,6 +870,21 @@ async function peopleOn(db: DB, acc: Account, uid: string): Promise<{ people: Re
 }
 const nobody = { people: [] as Recipient[], answered: new Set<string>() };
 
+/** Who of these a change's mail reaches, as notify() will decide it: a guest always, a member unless her Events email is off. */
+const toldOfChange = (db: DB, people: Recipient[]) => people.filter((p) => decide(db, { kind: "event.changed", to: p.email }).send);
+
+/**
+ * How many a cancel emails, as cancelAdminEvent will queue them: those on it whom notify() lets through, and everyone
+ * holding a paid ticket, on the list or not, whose refund mail is always sent. Read only: nothing is refunded here.
+ */
+function toldOfCancel(db: DB, uid: string, people: Recipient[]): number {
+  const paid = new Set((db.prepare(`select distinct lower(trim(email)) as email from event_tickets
+    where event_uid = ? and status in ('paid', 'seated') and email is not null and cents > refunded_cents`).all(uid) as { email: string }[]).map((t) => t.email));
+  const on = new Set(people.map((p) => p.email.trim().toLowerCase()));
+  return people.filter((p) => paid.has(p.email.trim().toLowerCase()) || decide(db, { kind: "event.cancelled", to: p.email }).send).length
+    + [...paid].filter((e) => !on.has(e)).length;
+}
+
 /** Why a change that would email people stops before anything is written: who they are couldn't be read (audit A-06). */
 const RECIPIENTS_UNREAD = "We couldn’t read who’s on this event to tell them, so nothing was changed. Please try again in a moment.";
 /** peopleOn for a change about to be made: a failed read refuses the change, never sends it to nobody. */
@@ -892,13 +907,15 @@ const moveTopic = (uid: string) => `event:${uid}`;
  * The mails for one change, stored in the outbox in one transaction (audit section 4.4); the worker sends them. With a
  * topic, each replaces any unsent mail under it to the same person: the newest details are the ones she gets.
  */
-function enqueueAll(db: DB, mails: { to: string; subject: string; text: string }[], topic?: string): number {
+function enqueueAll(db: DB, mails: (Omit<Notice, "topic">)[], topic?: string): number {
   return tx(db, () => {
+    let queued = 0;
     for (const mail of mails) {
       if (topic) retireEmails(db, topic, mail.to);
-      enqueueEmail(db, { ...mail, topic });
+      // Her choice for the Events group decides (notify.ts); a guest's always goes. Counted only when it went.
+      if (notify(db, { ...mail, topic })) queued++;
     }
-    return mails.length;
+    return queued;
   });
 }
 
@@ -991,7 +1008,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   const toTell = uid && before && moves(before, change, keptBefore) && !draft ? await peopleToTell(db, acc, uid) : nobody;
   let counted: Awaited<ReturnType<typeof peopleOn>> | undefined;
   if (agreed && uid && before && stored) {
-    counted = toTell;
+    counted = { ...toTell, people: toldOfChange(db, toTell.people) };
     agreed({ before: stored, after: change, current: eventVersion(db, uid) === input.version, emailed: counted.people.length });
   }
   // Taken before anything is written, here or in Cal: of two saves made from the same copy, the second stops here.
@@ -1138,7 +1155,7 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
   // Who to tell is read first: a cancel that couldn't tell anyone is refused, never sent to nobody (audit A-06).
   const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody;
-  agreed?.({ event: toAdminEvent(db, acc.name)(event), emailed: people.length, past: isPast(event) });
+  agreed?.({ event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event) });
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} });
   invalidate(acc);
   // The waitlist goes with the cancel, and the mails to everyone on it are stored in the same transaction, in place of
@@ -1173,7 +1190,7 @@ export async function changePreview({ db, actor }: Ctx, input: unknown): Promise
   const before = toAdminEvent(db, acc.name)(raw);
   const after = checked(checkEvent(laidOver(before, input.event)));
   if (after.visibility === "members" && acc.name !== account().name) throw new CalError(OWN_CALENDAR_ONLY, 400, "BAD_REQUEST");
-  const emailed = moves(raw, after, eventPlaces(db).get(uid)) && after.visibility !== "draft" ? (await peopleOn(db, acc, uid)).people.length : 0;
+  const emailed = moves(raw, after, eventPlaces(db).get(uid)) && after.visibility !== "draft" ? toldOfChange(db, (await peopleOn(db, acc, uid)).people).length : 0;
   return { before, after, current: eventVersion(db, uid) === input.version, emailed };
 }
 
@@ -1184,7 +1201,7 @@ export async function cancelPreview({ db, actor }: Ctx, input: unknown): Promise
   const acc = account(businessOf(input));
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
   const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleOn(db, acc, uid) : nobody;
-  return { event: toAdminEvent(db, acc.name)(event), emailed: people.length, past: isPast(event) };
+  return { event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event) };
 }
 
 export async function adminRsvps({ db, actor }: Ctx, input: unknown): Promise<OwnerRsvp[]> {

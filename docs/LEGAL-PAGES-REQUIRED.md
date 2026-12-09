@@ -60,6 +60,12 @@ without them.
     - **The lead form** (`src/features/leads/`): a member writes to a Business member from her page; the message and the
       sender's name (her profile's, never typed) are kept for the recipient until she deletes it or either account is
       deleted, and emailed to her. Neither learns the other's address.
+    - **Notification choices and emails** (TWCN-19, `docs/agents/notifications.md`): which groups of email a member or
+      admin turned off or on (`notification_prefs`, kept until she changes it or her account is deleted), and every
+      email the site sends: what is always sent (account and security, application decisions, payments and tickets,
+      an RSVP's confirmation to a guest), what she can turn off (someone wrote to her, events she RSVP'd to, the Monday
+      question), that each optional email carries a one-click unsubscribe that works signed out, and that the site
+      sends through Cloudflare Email Sending. The outbox keeps each sent mail's address and text 30 days.
     - **Profile view counts**: for a Business member's page, a count per day of views by approved members and of lead
       messages, never who viewed, kept 400 days (`STATS_DAYS`; older days are dropped the next time her page is counted).
   The policy must name the operator (legal entity), a privacy contact, retention periods, members' rights and how
