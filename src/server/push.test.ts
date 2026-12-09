@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { DEFAULTS, MEMBER_GROUPS, ADMIN_GROUPS } from "@/features/notifications/catalogue";
 import { openDb, tx, type DB } from "./db";
 import { notify, notifyAdmins, setEmailChoice } from "./notify";
@@ -267,7 +267,7 @@ describe("the worker", () => {
     if (status instanceof Error) throw status;
     return { status };
   };
-  let warn: ReturnType<typeof vi.spyOn>;
+  let warn: MockInstance<typeof console.warn>;
   beforeEach(() => {
     sent.length = 0;
     warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);

@@ -44,6 +44,7 @@ function usePushChange<T>(call: (input: T) => Promise<PushView>) {
 export const useSubscribePush = () => usePushChange((input: { endpoint: string; keys: { p256dh: string; auth: string }; label: string }) => subscribePushFn({ data: input }));
 export const useRemovePush = () => usePushChange((input: { id: number } | { endpoint: string }) => removePushFn({ data: input }));
 export const useSetPushPref = () => usePushChange((input: { group: Group; push: boolean }) => setPushPrefFn({ data: input }));
+
 /** Her bell: asked again every minute while the page is open, and when she comes back to the tab. */
 export const bellQuery = queryOptions({
   queryKey: ["notifications", "bell"],

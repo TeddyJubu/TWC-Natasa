@@ -38,6 +38,8 @@ export const setPushPrefFn = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./push.server")]);
     return serve((c) => m.setPushPref(c, data));
+  });
+
 export const bellFn = createServerFn().handler(async () => {
   const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./bell.server")]);
   return serve((c) => m.bellView(c));
