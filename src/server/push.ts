@@ -255,7 +255,14 @@ export function pushRequest(row: { endpoint: string; p256dh: string; auth: strin
   };
 }
 
-type Row = { id: number; subscription_id: number; grp: Group; created_at: number; attempts: number; endpoint: string; p256dh: string; auth: string };
+type Row = { id: number; subscription_id: number; grp: Group; created_at: number; attempts: number; user_id: string; endpoint: string; p256dh: string; auth: string };
+
+/** Whether the device's account still wants this push: in (approved, or an admin) and the group's push on. */
+function stillWanted(db: DB, userId: string, group: Group): boolean {
+  const inside = db.prepare(`select 1 from "user" u left join profiles p on p.id = u.id where u.id = ?
+    and (p.status = 'approved' or exists (select 1 from user_roles r where r.user_id = u.id and r.role = 'admin'))`).get(userId);
+  return !!inside && pushChoice(db, userId, group);
+}
 
 const log = (status: number | string, code: string) => console.warn(`[push] send failed: ${status} ${code}`);
 
@@ -272,11 +279,18 @@ export async function runPush(db: DB, { send = postPush, now = Date.now, config 
   const due = db.prepare("select id from push_outbox where claimed_at is null and next_at <= ? order by next_at, id limit ?").all(start, BATCH) as { id: number }[];
   for (const { id } of due) {
     const at = now();
+    // A batch that runs into 21:00 stops: the next run holds the rest until 8:00.
+    if (isQuiet(at)) break;
     if (!db.prepare("update push_outbox set claimed_at = ?, attempts = attempts + 1 where id = ? and claimed_at is null").run(at, id).changes) continue;
-    const row = db.prepare(`select o.id, o.subscription_id, o.grp, o.created_at, o.attempts, s.endpoint, s.p256dh, s.auth
+    const row = db.prepare(`select o.id, o.subscription_id, o.grp, o.created_at, o.attempts, s.user_id, s.endpoint, s.p256dh, s.auth
       from push_outbox o join push_subscriptions s on s.id = o.subscription_id where o.id = ?`).get(id) as Row | undefined;
     if (!row) continue;
-    if (!isPushEndpoint(row.endpoint) || !(row.grp in PATH)) {
+    // Asked again as it goes: she may have turned the group off, or stopped being a member, since it was queued.
+    if (!(row.grp in PATH) || !stillWanted(db, row.user_id, row.grp)) {
+      db.prepare("delete from push_outbox where id = ?").run(row.id);
+      continue;
+    }
+    if (!isPushEndpoint(row.endpoint)) {
       db.prepare("delete from push_subscriptions where id = ?").run(row.subscription_id);
       log("-", "PUSH_BAD_DEVICE");
       continue;

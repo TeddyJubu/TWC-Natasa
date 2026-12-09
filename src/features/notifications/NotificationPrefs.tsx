@@ -29,7 +29,10 @@ function GroupRow({ g }: { g: GroupView }) {
         {set.isError && <span role="alert" className="text-sm text-danger">{errorMessage(set.error)}</span>}
         {bell.isError && <span role="alert" className="text-sm text-danger">{errorMessage(bell.error)}</span>}
       </div>
-      {g.required ? <Chip tone="ok">Always on</Chip> : (
+      {g.required ? (
+        // An admin's money alerts are always emailed without a club inbox, and her devices are still hers to choose.
+        <div className="flex flex-col items-end gap-2"><Chip tone="ok">Always on</Chip><PushBox group={g.group} describedBy={id} /></div>
+      ) : (
         <div className="flex flex-col items-end gap-2">
           <SelectControl aria-labelledby={id} value={value} disabled={set.isPending} onValueChange={(v) => { set.reset(); set.mutate({ group: g.group, email: v as EmailMode }); }}>
             {g.modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}

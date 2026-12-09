@@ -44,6 +44,8 @@ export function subscribePush(c: Ctx, input: unknown, now = Date.now()): PushVie
   if (!pushConfig()) throw new AccessError("Notifications on this device aren’t available yet.", 409, "PUSH_OFF");
   if (!isObject(input) || !isPushEndpoint(input.endpoint) || !isObject(input.keys) || !validKeys(input.keys)) throw bad("device");
   const { endpoint, keys } = input;
+  // A device moving to another account drops what was waiting for the account it leaves.
+  c.db.prepare("delete from push_outbox where subscription_id in (select id from push_subscriptions where endpoint = ? and user_id <> ?)").run(endpoint, me.id);
   c.db.prepare(`insert into push_subscriptions (user_id, endpoint, p256dh, auth, label, created_at) values (?, ?, ?, ?, ?, ?)
     on conflict (endpoint) do update set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth,
       label = excluded.label, created_at = excluded.created_at, last_success_at = null`)

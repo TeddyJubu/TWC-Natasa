@@ -230,6 +230,13 @@ describe("what notify() queues", () => {
     expect(queued()).toEqual([]);
   });
 
+  it("never pushes a receipt of something she did herself (an RSVP's confirmation)", () => {
+    device(ANA);
+    run("insert into notification_prefs (user_id, grp, push, updated_at) values (?, 'events', 1, 1)", ANA);
+    notify(db, mail("event.rsvp_confirmation", ANA), DAY);
+    expect(queued()).toEqual([]);
+  });
+
   it("waits out quiet hours, and gives a device one waiting push per group", () => {
     device(ANA);
     notify(db, mail("message.coffee", ANA), NIGHT);
@@ -336,6 +343,31 @@ describe("the worker", () => {
     await runPush(db, { send: answer(201), now: () => NIGHT - 3600_000 + STALE_MS + 1 });
     expect(sent).toEqual([]);
     expect(queued()).toEqual([]);
+  });
+
+  it("drops a waiting push she no longer wants: the group turned off, or her membership ended", async () => {
+    device(ANA);
+    device(BEA);
+    notify(db, mail("message.coffee", ANA), DAY);
+    notify(db, mail("message.coffee", BEA), DAY);
+    run("insert into notification_prefs (user_id, grp, push, updated_at) values (?, 'messages', 0, 1)", ANA);
+    run("update profiles set status = 'declined' where id = ?", BEA);
+    await runPush(db, { send: answer(201), now: () => DAY });
+    expect(sent).toEqual([]);
+    expect(queued()).toEqual([]);
+  });
+
+  it("stops a batch that runs into quiet hours, and holds the rest until 8:00", async () => {
+    device(ANA);
+    device(BEA);
+    notify(db, mail("message.coffee", ANA), NIGHT - 2 * 3600_000);
+    notify(db, mail("message.coffee", BEA), NIGHT - 2 * 3600_000);
+    const clock = [NIGHT - 3600_000 - 1000, NIGHT - 3600_000 - 1, NIGHT - 3600_000, NIGHT - 3600_000];
+    await runPush(db, { send: answer(201), now: () => clock.shift() ?? NIGHT });
+    expect(sent).toHaveLength(1);
+    await runPush(db, { send: answer(201), now: () => NIGHT });
+    expect(sent).toHaveLength(1);
+    expect(queued()).toEqual([expect.objectContaining({ next_at: MORNING })]);
   });
 
   it("never posts to an address that isn't a push service's, and forgets it", async () => {

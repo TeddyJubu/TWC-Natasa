@@ -163,7 +163,8 @@ export function notify(db: DB, notice: Notice, now?: number): boolean {
   // Her bell, beside her email: an account that may be told this kind (in, or a required kind), whatever her email choice.
   const account = bellOf(kind) ? accountOf(db, { to: notice.to, userId }) : null;
   if (account && (account.member || isRequired(kind))) ring(db, account.id, kind, now ?? Date.now());
-  queuePush(db, accountOf(db, { to: notice.to, userId }), groupOf(kind), now);
+  // Her devices, when her group's push is on; never for a receipt of something she did herself (an RSVP's confirmation).
+  if (!isRequired(kind)) queuePush(db, accountOf(db, { to: notice.to, userId }), groupOf(kind), now);
   const d = decide(db, { kind, to: notice.to, userId });
   if (!d.send) return false;
   enqueueEmail(db, d.unsubscribe ? { ...withUnsubscribe(mail, d.unsubscribe.userId, d.unsubscribe.group), topic: mail.topic } : mail, now);
