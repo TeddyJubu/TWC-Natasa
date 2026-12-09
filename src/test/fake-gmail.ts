@@ -3,6 +3,7 @@
 // own club check is what keeps personal mail out), get, modify, insert, history, profile and the token endpoints, and
 // records each call.
 import { vi } from "vitest";
+import { pacing, resetPacing } from "@/server/gmail";
 
 export type FakePart = { partId?: string; mimeType: string; filename?: string; text?: string; attachment?: string; headers?: Record<string, string>; parts?: FakePart[] };
 export type FakeMessage = { id: string; threadId?: string; labels: string[]; date?: number; headers: Record<string, string>; body?: FakePart };
@@ -30,6 +31,20 @@ export class FakeGmail {
   tokenError: string | null = null;
   fail: ((call: Call) => Response | null) | null = null;
   inserted: { raw: string; threadId?: string; labelIds?: string[] }[] = [];
+  /** The pacing's virtual clock: every wait the site asked for, and the time it has reached (no real waiting). */
+  waits: number[] = [];
+  clock = 1_765_000_000_000;
+
+  /** Google's answer when the per-user quota is used up, word for word (status and reason; no mail in it). */
+  static quota403 = () => Response.json({
+    error: {
+      code: 403, status: "PERMISSION_DENIED",
+      message: "Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user' of service 'gmail.googleapis.com' for consumer 'project_number:000000000000'.",
+      errors: [{ message: "Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user' of service 'gmail.googleapis.com' for consumer 'project_number:000000000000'.", domain: "usageLimits", reason: "rateLimitExceeded" }],
+      details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "RATE_LIMIT_EXCEEDED", domain: "googleapis.com", metadata: { quota_limit: "UnitsPerMinutePerUser", service: "gmail.googleapis.com" } }],
+    },
+  }, { status: 403 });
+  static tooMany = (retryAfter?: number) => new Response("{}", { status: 429, headers: retryAfter === undefined ? {} : { "Retry-After": String(retryAfter) } });
 
   add(...messages: FakeMessage[]): this {
     for (const m of messages) this.messages.set(m.id, m);
@@ -45,6 +60,10 @@ export class FakeGmail {
   }
 
   install(): this {
+    resetPacing();
+    pacing.now = () => this.clock;
+    pacing.sleep = async (ms) => { this.waits.push(ms); this.clock += ms; };
+    pacing.random = () => 0.5;
     vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => this.answer(new URL(input), init)));
     return this;
   }

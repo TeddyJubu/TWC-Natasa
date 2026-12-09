@@ -42,6 +42,7 @@ export function dropGmail(db: DB): void {
     db.prepare("delete from gmail_messages").run();
     db.prepare("delete from gmail_connects").run();
   });
+  plan = null;
   forgetAccess();
 }
 
@@ -108,54 +109,73 @@ export function setLabels(db: DB, id: string, labels: readonly string[]): void {
 }
 
 /** One message's headers (only those the site reads), or null when Gmail no longer has it. */
-export async function metadata(access: string, id: string): Promise<GmailMessage | null> {
-  const answer = await gmailApi(access, `/messages/${encodeURIComponent(id)}`, { query: { format: "metadata", metadataHeaders: METADATA_HEADERS } });
+export async function metadata(access: string, id: string, background = false): Promise<GmailMessage | null> {
+  const answer = await gmailApi(access, `/messages/${encodeURIComponent(id)}`, { query: { format: "metadata", metadataHeaders: METADATA_HEADERS }, background });
   return answer === null ? null : parseMessage(answer);
 }
 
 const ListAnswer = z.object({ messages: z.array(z.object({ id: z.string().min(1).max(64) })).optional(), nextPageToken: z.string().optional() });
 
 /** Ids of the messages matching a server-built query, newest first, at most `max`. */
-export async function listIds(access: string, q: string, max: number): Promise<string[]> {
+export async function listIds(access: string, q: string, max: number, background = false): Promise<string[]> {
   const ids: string[] = [];
   let pageToken: string | undefined;
   do {
-    const answer = parseOr(ListAnswer, await gmailApi(access, "/messages", { query: { q, maxResults: String(Math.min(500, max - ids.length)), pageToken } }));
+    const answer = parseOr(ListAnswer, await gmailApi(access, "/messages", { query: { q, maxResults: String(Math.min(500, max - ids.length)), pageToken }, background }));
     ids.push(...(answer.messages ?? []).map((m) => m.id));
     pageToken = answer.nextPageToken;
   } while (pageToken && ids.length < max);
   return ids.slice(0, max);
 }
 
-async function inBatches<T>(items: readonly T[], size: number, run: (item: T) => Promise<void>): Promise<void> {
-  for (let i = 0; i < items.length; i += size) await Promise.all(items.slice(i, i + size).map(run));
-}
-
-/** The cache rows of those of `ids` that are club mail (the rest are read and dropped). */
-async function clubRows(access: string, club: readonly string[], ids: readonly string[]): Promise<CachedMessage[]> {
-  const rows: CachedMessage[] = [];
-  await inBatches(ids, 8, async (id) => {
-    const message = await metadata(access, id);
+/** Reads `ids` one at a time under the sync's pace, storing each that is club mail as it comes (the rest are read and
+ *  dropped); `from` is where to start, and `done` hears each one finished, so a stop (Google's quota) loses nothing. */
+async function readInto(db: DB, access: string, club: readonly string[], ids: readonly string[], from = 0, done?: (next: number) => void): Promise<void> {
+  for (let i = from; i < ids.length; i++) {
+    const message = await metadata(access, ids[i]!, true);
     const row = message && rowOf(message, club);
-    if (row) rows.push(row);
-  });
-  return rows;
+    if (row) tx(db, () => { if (gmailState(db)) store(db, row); });
+    done?.(i + 1);
+  }
 }
 
 const Profile = z.object({ emailAddress: z.string(), historyId: z.string().regex(/^\d+$/) });
-export const profile = async (access: string) => parseOr(Profile, await gmailApi(access, "/profile"));
+export const profile = async (access: string, background = false) => parseOr(Profile, await gmailApi(access, "/profile", { background }));
 
-/** Fills the cache from scratch: the history id first, so whatever changes during the backfill is caught next run. */
+/** The backfill under way in this process: the history id taken before the first read, the ids to read, how far it got.
+ *  It belongs to one connection and one club list (`key`); a restart starts it again (re-reading is harmless). */
+let plan: { key: string; historyId: string; ids: string[]; done: number } | null = null;
+const planKey = (state: GmailStateRow, config: GmailConfig) => `${state.account} ${state.connected_at} ${clubKey(config.club)}`;
+
+/** How far the first copy has got, while there is one to make: null once Gmail's history is followed. */
+export function backfillProgress(state: GmailStateRow, config: GmailConfig): { done: number; total: number | null } | null {
+  if (state.history_id) return null;
+  return plan && plan.key === planKey(state, config) ? { done: plan.done, total: plan.ids.length } : { done: 0, total: null };
+}
+
+/** Fills the cache from scratch, resumably: the history id first (so whatever changes during the backfill is caught
+ *  after it), then each message stored as it is read, carrying on next run from where Google's quota stopped it; the
+ *  history id is set, and what Gmail no longer lists dropped, only when the whole set is in. */
 async function backfill(db: DB, config: GmailConfig, access: string): Promise<void> {
-  const { historyId } = await profile(access);
-  const ids = await listIds(access, `${clubQuery(config.club)} ${BACKFILL}`, BACKFILL_MAX);
-  const rows = await clubRows(access, config.club, ids);
+  const state = gmailState(db);
+  if (!state) return;
+  const key = planKey(state, config);
+  if (plan?.key !== key) {
+    const { historyId } = await profile(access, true);
+    const ids = await listIds(access, `${clubQuery(config.club)} ${BACKFILL}`, BACKFILL_MAX, true);
+    plan = { key, historyId, ids, done: 0 };
+    // The club list is recorded before the first row is kept, so a partial copy is dropped like a whole one when
+    // CLUB_ADDRESSES changes (staleClub) and never shown under another list.
+    db.prepare("update gmail_state set club = ? where id = 1").run(clubKey(config.club));
+  }
+  const current = plan;
+  await readInto(db, access, config.club, current.ids, current.done, (next) => { current.done = next; });
   tx(db, () => {
     if (!gmailState(db)) return;
-    db.prepare("delete from gmail_messages").run();
-    for (const row of rows) store(db, row);
-    db.prepare("update gmail_state set history_id = ?, club = ? where id = 1").run(historyId, clubKey(config.club));
+    db.prepare("delete from gmail_messages where id not in (select value from json_each(?))").run(JSON.stringify(current.ids));
+    db.prepare("update gmail_state set history_id = ?, club = ? where id = 1").run(current.historyId, clubKey(config.club));
   });
+  if (plan === current) plan = null;
 }
 
 const Labelled = z.object({ message: z.object({ id: z.string(), labelIds: z.array(z.string()).optional() }), labelIds: z.array(z.string()).optional() });
@@ -183,7 +203,7 @@ async function applyHistory(db: DB, config: GmailConfig, access: string, start: 
   let latest = start;
   const added = new Set<string>();
   do {
-    const raw = await gmailApi(access, "/history", { query: { startHistoryId: start, pageToken, maxResults: "500" } });
+    const raw = await gmailApi(access, "/history", { query: { startHistoryId: start, pageToken, maxResults: "500" }, background: true });
     if (raw === null) return false;
     const answer = parseOr(HistoryAnswer, raw);
     for (const record of answer.history ?? []) {
@@ -202,10 +222,11 @@ async function applyHistory(db: DB, config: GmailConfig, access: string, start: 
     if (answer.historyId) latest = answer.historyId;
     pageToken = answer.nextPageToken;
   } while (pageToken);
-  const rows = await clubRows(access, config.club, [...added]);
+  // Mail already in the cache needs no read (its labels came with the events); the rest is read under the pace.
+  const known = new Set((db.prepare("select id from gmail_messages where id in (select value from json_each(?))").all(JSON.stringify([...added])) as { id: string }[]).map((r) => r.id));
+  await readInto(db, access, config.club, [...added].filter((id) => !known.has(id)));
   tx(db, () => {
     if (!gmailState(db)) return;
-    for (const row of rows) store(db, row);
     db.prepare("update gmail_state set history_id = ?, club = ? where id = 1").run(latest, clubKey(config.club));
   });
   return true;
@@ -239,7 +260,9 @@ export async function syncGmail(db: DB, now = Date.now()): Promise<void> {
     db.prepare("update gmail_state set synced_at = ?, sync_error = null where id = 1").run(new Date(now).toISOString());
   } catch (error) {
     const code = (error as { code?: string }).code;
-    if (code === "GMAIL_DISCONNECTED") markError(db, "disconnected");
+    // Google's quota: a wait, not a failure. What was read is kept, and the next run goes on from there.
+    if (code === "GMAIL_BUSY") db.prepare("update gmail_state set sync_error = null where id = 1 and sync_error is not 'disconnected'").run();
+    else if (code === "GMAIL_DISCONNECTED") markError(db, "disconnected");
     else markError(db, code === "GMAIL_REFUSED" ? "refused" : "unavailable");
   }
 }

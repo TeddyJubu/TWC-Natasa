@@ -24,7 +24,7 @@ const summary = (id: string, over: Record<string, unknown> = {}) => ({
   unread: true, inbox: true, sent: false, attachments: false, ...over,
 });
 const overview = (messages = [summary("a"), summary("b", { unread: false, sent: true, inbox: false, to: "rosa@x.test" })], over: Record<string, unknown> = {}) =>
-  ({ account: ACCOUNT, connected: true, syncedAt: "2026-12-08T12:00:00.000Z", error: null, messages, more: false, ...over });
+  ({ account: ACCOUNT, connected: true, syncedAt: "2026-12-08T12:00:00.000Z", error: null, messages, more: false, fetching: null, ...over });
 const detail = (id: string, over: Record<string, unknown> = {}) => ({
   ...summary(id), unread: false, cc: "", replyTo: "maya@x.test", text: "How do I join?\n<script>x</script>", files: [], link: `https://mail.google.com/mail/?authuser=x#all/t-${id}`, ...over,
 });
@@ -102,6 +102,16 @@ describe("MailPanel", () => {
     expect(await screen.findByText(/the copy in Gmail’s Sent is missing/)).toBeTruthy();
     expect(fake.calls.find((c) => c[0] === "replyMailFn")).toEqual(["replyMailFn", { id: "a", text: "Half a thought" }]);
     await waitFor(() => expect(guard).toHaveBeenLastCalledWith(false, "your reply"));
+  });
+
+  it("says the club's mail is still being fetched, with how far it got, and never asks to reconnect for it", () => {
+    renderWithQueries(<MailPanel />, [[["admin", "mail", {}], overview([summary("a")], { syncedAt: null, fetching: { done: 120, total: 387 } })]]);
+    expect(screen.getByText(/Fetching the club’s mail from Gmail: 120 of 387 so far/)).toBeTruthy();
+    expect(screen.queryByText(/Connect .* again/)).toBeNull();
+    expect(screen.queryByText(/failed/)).toBeNull();
+    cleanup();
+    renderWithQueries(<MailPanel />, [[["admin", "mail", {}], overview([], { syncedAt: null, fetching: { done: 0, total: null } })]]);
+    expect(screen.getByText("Fetching the club’s mail from Gmail…")).toBeTruthy();
   });
 
   it("asks before Disconnect, then disconnects", async () => {

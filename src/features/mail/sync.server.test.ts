@@ -2,7 +2,7 @@
 // backfill when it has expired, a lost token marked once with one alert to the admins, and no setting at all = nothing kept.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
-import { forgetAccess, sealToken } from "@/server/gmail";
+import { forgetAccess, quietUntilAt, sealToken, SYNC_UNITS_PER_MINUTE } from "@/server/gmail";
 import { FakeGmail, GMAIL_ENV, type FakeMessage } from "@/test/fake-gmail";
 import { mailOverview } from "./mail.server";
 import { gmailState, startGmailSync, stopGmailSync, syncGmail } from "./sync.server";
@@ -125,6 +125,97 @@ describe("syncGmail", () => {
     await syncGmail(db);
     expect(cachedIds()).toEqual(["a"]);
     expect((await mailOverview(me, {})).messages.map((m) => m.id)).toEqual(["a"]);
+  });
+
+  it("on Google's quota keeps what it read, never says refused or alerts, and carries on next run from there", async () => {
+    const club = Array.from({ length: 30 }, (_, i) => msg(`c${String(i).padStart(2, "0")}`, "info@thewomenscollective.club"));
+    gmail.add(...club);
+    gmail.historyId = "300";
+    let reads = 0;
+    gmail.fail = (c) => (/\/messages\/c\d+$/.test(c.url.pathname) && ++reads > 11 ? FakeGmail.quota403() : null);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await syncGmail(db);
+    expect(cachedIds()).toHaveLength(11);
+    expect(gmailState(db)).toMatchObject({ history_id: null, synced_at: null, sync_error: null, alerted: 0 });
+    expect(db.prepare("select count(*) as n from outbox").get()).toEqual({ n: 0 });
+    const me = { db, actor: { id: ADMIN, email: "nat@x.test" } };
+    expect(await mailOverview(me, {})).toMatchObject({ connected: true, error: null, fetching: { done: 11, total: 30 } });
+    expect((await mailOverview(me, {})).messages).toHaveLength(11);
+    expect(vi.mocked(console.error).mock.calls.map((c) => String(c[0]))).toContain("[gmail] request failed (status 403, code quota)");
+
+    // Within the quiet, a run asks Google nothing at all.
+    gmail.fail = null;
+    gmail.calls = [];
+    await syncGmail(db);
+    expect(gmail.api()).toEqual([]);
+    expect(cachedIds()).toHaveLength(11);
+
+    // After it, the run reads only the rest (no new profile or list), and the history id is the one taken first.
+    gmail.historyId = "350";
+    gmail.clock = quietUntilAt();
+    await syncGmail(db);
+    expect(gmail.api().filter((c) => c !== "GET /messages/c11" && !/^GET \/messages\/c(1[2-9]|2\d)$/.test(c))).toEqual([]);
+    expect(gmail.api()).toHaveLength(19);
+    expect(cachedIds()).toEqual(club.map((m) => m.id));
+    expect(gmailState(db)).toMatchObject({ history_id: "300", sync_error: null });
+    expect((await mailOverview(me, {})).fetching).toBeNull();
+  });
+
+  it("drops a partial first copy when CLUB_ADDRESSES changes, showing none of it meanwhile", async () => {
+    gmail.add(msg("a", "info@thewomenscollective.club"), msg("h", "hello@thewomenscollective.club"), msg("i", "info@thewomenscollective.club"));
+    let reads = 0;
+    gmail.fail = (c) => (/\/messages\/\w$/.test(c.url.pathname) && ++reads > 2 ? FakeGmail.quota403() : null);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await syncGmail(db);
+    expect(cachedIds()).toEqual(["a", "h"]);
+    vi.stubEnv("CLUB_ADDRESSES", "info@thewomenscollective.club");
+    const me = { db, actor: { id: ADMIN, email: "nat@x.test" } };
+    expect((await mailOverview(me, {})).messages).toEqual([]);
+    gmail.fail = null;
+    gmail.clock = quietUntilAt();
+    await syncGmail(db);
+    expect(cachedIds()).toEqual(["a", "i"]);
+    expect((await mailOverview(me, {})).messages.map((m) => m.id).sort()).toEqual(["a", "i"]);
+  });
+
+  it("waits Retry-After on a 429 the same way, and reads at the sync's pace, never in a burst", async () => {
+    gmail.add(...Array.from({ length: 10 }, (_, i) => msg(`c${i}`, "info@thewomenscollective.club")));
+    let first = true;
+    gmail.fail = (c) => (c.url.pathname.endsWith("/messages/c3") && first ? ((first = false), FakeGmail.tooMany(90)) : null);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const start = gmail.clock;
+    await syncGmail(db);
+    expect(cachedIds()).toHaveLength(3);
+    expect(quietUntilAt()).toBeGreaterThanOrEqual(start + 90_000);
+    gmail.clock = quietUntilAt();
+    await syncGmail(db);
+    expect(cachedIds()).toHaveLength(10);
+    expect(Math.max(...gmail.waits)).toBeLessThanOrEqual((20 * 60_000) / SYNC_UNITS_PER_MINUTE);
+    expect(gmail.waits.filter((w) => w > 0).length).toBeGreaterThan(5);
+  });
+
+  it("catches up history under the same pace: mail already kept isn't read again, and a quota stop loses nothing", async () => {
+    gmail.add(msg("a", "info@thewomenscollective.club"));
+    gmail.historyId = "200";
+    await syncGmail(db);
+    const added = Array.from({ length: 12 }, (_, i) => msg(`n${String(i).padStart(2, "0")}`, i % 2 ? "club.owner@gmail.test" : "hello@thewomenscollective.club"));
+    gmail.add(...added);
+    gmail.history = [{ messagesAdded: [{ message: { id: "a" } }, ...added.map((m) => ({ message: { id: m.id } }))] }];
+    gmail.historyId = "260";
+    let reads = 0;
+    gmail.fail = (c) => (/\/messages\/n\d+$/.test(c.url.pathname) && ++reads > 5 ? FakeGmail.quota403() : null);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await syncGmail(db);
+    expect(gmailState(db)).toMatchObject({ history_id: "200", sync_error: null });
+    expect(cachedIds()).toEqual(["a", "n00", "n02", "n04"]);
+    gmail.fail = null;
+    gmail.calls = [];
+    gmail.clock = quietUntilAt();
+    await syncGmail(db);
+    expect(gmail.api().filter((c) => c.startsWith("GET /messages/"))).toEqual(
+      ["n01", "n03", "n05", "n06", "n07", "n08", "n09", "n10", "n11"].map((id) => `GET /messages/${id}`));
+    expect(cachedIds()).toEqual(["a", "n00", "n02", "n04", "n06", "n08", "n10"]);
+    expect(gmailState(db)!.history_id).toBe("260");
   });
 
   it("does nothing while not connected", async () => {

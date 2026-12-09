@@ -81,6 +81,8 @@ export function openToken(sealed: string, key: Buffer): string | null {
 export const gmailUnavailable = () => new HttpError("Gmail didn’t answer. Try again in a minute.", 502, "GMAIL_UNAVAILABLE");
 export const gmailDisconnected = () => new HttpError("Gmail is disconnected. Connect it again on this page.", 409, "GMAIL_DISCONNECTED");
 export const gmailRefused = () => new HttpError("Gmail refused that. Try again, or open the message in Gmail.", 502, "GMAIL_REFUSED");
+/** Google's per-user quota is used up for the moment (a quota 403 or a 429): wait and go on, never a refusal. */
+export const gmailBusy = () => new HttpError("Gmail asked the site to slow down. Try again in a minute.", 503, "GMAIL_BUSY");
 
 const CODE = /^[\w.-]{1,40}$/;
 export function gmailFailed(status: number | "none", why: string): void {
@@ -174,13 +176,96 @@ export async function revokeToken(token: string): Promise<void> {
   if (response && !response.ok && response.status !== 400) gmailFailed(response.status, "revoke");
 }
 
+// ---------- the quota ----------
+// Google counts "quota units" per user per minute (developers.google.com/workspace/gmail/api/guides/quotas: 6,000 per
+// user per minute on the Standard Tier; messages.get costs 20 with format metadata or minimal and 60 with full or raw,
+// messages.list 5, history.list 2). The sync's calls are paced to SYNC_UNITS_PER_MINUTE, half of that, so an admin
+// using the panel at the same time has the other half; every call, the panel's too, is counted against the sync's pace.
+// A quota answer (a 403 whose reason is a rate limit, or a 429) is a wait, never a refusal: nothing more is asked in
+// the background until Retry-After, else a backoff with jitter that doubles to QUIET_MAX_MS.
+
+export const USER_UNITS_PER_MINUTE = 6000;
+export const SYNC_UNITS_PER_MINUTE = USER_UNITS_PER_MINUTE / 2;
+export const QUIET_MIN_MS = 30_000;
+export const QUIET_MAX_MS = 15 * 60_000;
+
+/** The clock and the wait the pacing uses; tests swap them for a virtual clock. */
+export const pacing = {
+  now: () => Date.now(),
+  sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  random: () => Math.random(),
+};
+let nextAt = 0;
+let quietUntil = 0;
+let quietFor = 0;
+
+/** For tests and a disconnect: the pace and any quota wait forgotten. */
+export function resetPacing(): void {
+  nextAt = 0;
+  quietUntil = 0;
+  quietFor = 0;
+}
+
+/** Until when Google's quota asked the site to wait (0 when it hasn't). */
+export const quietUntilAt = () => quietUntil;
+
+/** What a call costs in Google's quota units (the documented costs; an unlisted method counted high). */
+export function unitsOf(method: string, path: string, query: Record<string, unknown> = {}): number {
+  if (method === "GET" && /^\/messages\/[^/]+$/.test(path)) return query.format === "metadata" || query.format === "minimal" ? 20 : 60;
+  if (method === "GET" && /^\/messages\/[^/]+\/attachments\//.test(path)) return 20;
+  if (method === "GET" && path === "/messages") return 5;
+  if (method === "GET" && path === "/history") return 2;
+  if (method === "GET" && (path === "/profile" || path === "/labels")) return 1;
+  return 25;
+}
+
+/** A background call waits its turn: none while Google asked for quiet (the run stops; the next tick goes on). */
+async function paced(units: number): Promise<void> {
+  if (pacing.now() < quietUntil) throw gmailBusy();
+  const wait = nextAt - pacing.now();
+  if (wait > 0) await pacing.sleep(wait);
+  if (pacing.now() < quietUntil) throw gmailBusy();
+  spend(units);
+}
+
+function spend(units: number): void {
+  nextAt = Math.max(nextAt, pacing.now()) + (units * 60_000) / SYNC_UNITS_PER_MINUTE;
+}
+
+/** Google's quota answered: quiet until Retry-After, else for a backoff with jitter (doubling, capped). */
+function quiet(response: Response): void {
+  const after = Number(response.headers.get("retry-after"));
+  quietFor = Math.min(QUIET_MAX_MS, quietFor ? quietFor * 2 : QUIET_MIN_MS);
+  const ms = Number.isFinite(after) && after > 0 ? Math.min(QUIET_MAX_MS, after * 1000) : quietFor * (0.75 + pacing.random() / 2);
+  quietUntil = Math.max(quietUntil, pacing.now() + ms);
+}
+
+const QUOTA_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "dailyLimitExceeded", "RATE_LIMIT_EXCEEDED"]);
+const ErrorBody = z.object({ error: z.object({
+  status: z.string().optional(),
+  errors: z.array(z.object({ reason: z.string().optional() })).optional(),
+  details: z.array(z.object({ reason: z.string().optional() })).optional(),
+}) });
+
+/** Whether a 403 is Google's quota (wait) rather than a refusal (reason rateLimitExceeded and the like, or RESOURCE_EXHAUSTED). */
+export function isQuotaAnswer(body: unknown): boolean {
+  const parsed = ErrorBody.safeParse(body);
+  if (!parsed.success) return false;
+  const { status, errors, details } = parsed.data.error;
+  return status === "RESOURCE_EXHAUSTED" || [...(errors ?? []), ...(details ?? [])].some((e) => e.reason !== undefined && QUOTA_REASONS.has(e.reason));
+}
+
 // ---------- the API ----------
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
-type Call = { method?: "GET" | "POST"; query?: Record<string, string | string[] | undefined>; body?: unknown; raw?: string };
+/** `background`: the sync's own call, paced under the quota; an admin's call is counted but never made to wait. */
+type Call = { method?: "GET" | "POST"; query?: Record<string, string | string[] | undefined>; body?: unknown; raw?: string; background?: boolean };
 
 /** One call to the Gmail API with the access token; 404 is answered as null for the callers that expect it. */
-export async function gmailApi(access: string, path: string, { method = "GET", query, body }: Call = {}): Promise<unknown> {
+export async function gmailApi(access: string, path: string, { method = "GET", query, body, background = false }: Call = {}): Promise<unknown> {
+  const units = unitsOf(method, path, query);
+  if (background) await paced(units);
+  else spend(units);
   const params = new URLSearchParams();
   for (const [name, value] of Object.entries(query ?? {})) {
     for (const v of Array.isArray(value) ? value : value === undefined ? [] : [value]) params.append(name, v);
@@ -192,6 +277,12 @@ export async function gmailApi(access: string, path: string, { method = "GET", q
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (response.status === 404) return null;
+  if (response.status === 429 || (response.status === 403 && isQuotaAnswer(await response.clone().json().catch(() => null)))) {
+    quiet(response);
+    gmailFailed(response.status, "quota");
+    throw gmailBusy();
+  }
+  if (response.ok) quietFor = 0;
   if (!response.ok) {
     gmailFailed(response.status, "status");
     if (response.status === 401) {

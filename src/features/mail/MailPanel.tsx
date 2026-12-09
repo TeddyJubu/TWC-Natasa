@@ -111,7 +111,11 @@ function Connection({ overview }: { overview: MailOverview }) {
   const disconnect = useDisconnectGmail();
   return (
     <div className={cn(pad, "flex flex-wrap items-center gap-x-4 gap-y-2 pt-4", meta)}>
-      <span>{overview.syncedAt ? `In step with Gmail as of ${when(overview.syncedAt)}` : "Reading the club’s mail from Gmail…"}</span>
+      <span role="status">{overview.fetching
+        ? overview.fetching.total === null
+          ? "Fetching the club’s mail from Gmail…"
+          : `Fetching the club’s mail from Gmail: ${overview.fetching.done} of ${overview.fetching.total} so far. Gmail lets the site read a few a second; the rest appear as they arrive.`
+        : overview.syncedAt ? `In step with Gmail as of ${when(overview.syncedAt)}` : "Reading the club’s mail from Gmail…"}</span>
       {overview.error && <span role="status" className="text-danger">The last look at Gmail failed; it tries again every minute.</span>}
       <button type="button" className={cn(linkClass, ring)} disabled={disconnect.isPending} onClick={() => {
         void askConfirm("Disconnect Gmail? The site stops reading the club’s mail and forgets what it kept. Gmail itself keeps everything.", "Disconnect", true)
