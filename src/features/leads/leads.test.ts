@@ -97,11 +97,16 @@ describe("the lead form", () => {
     for (const s of senders) sendLead(as(s), { slug: slug(popular), message: "Hello" }, NOW);
     expect(all("select count(*) as n from profile_leads where owner_id = ?", popular)).toEqual([{ n: OWNER_MAILS_PER_DAY + 2 }]);
     expect(all("select count(*) as n from outbox where recipient = ?", `${popular}@x.test`)).toEqual([{ n: OWNER_MAILS_PER_DAY }]);
-    // Leads kept for her daily or weekly summary (TWCN-19) count toward the same day's limit.
+    // Past the cap her bell still rings for each (TWCN-19).
+    expect(all("select count(*) as n from notifications where user_id = ? and kind = 'message.lead'", popular)).toEqual([{ n: OWNER_MAILS_PER_DAY + 2 }]);
+    // Leads kept for her daily or weekly summary (TWCN-19) count toward the same day's limit; past it, no email and no
+    // further summary item, but her bell still rings.
     const summarized = member(next + 30, "Sum", "business");
     for (let i = 0; i < OWNER_MAILS_PER_DAY; i++) db.prepare("insert into notification_digest (user_id, grp, kind, mode, subject, body, topic, created_at) values (?, 'messages', 'message.lead', 'daily', 's', 'b', ?, ?)").run(summarized, `lead:x${i}`, NOW);
     sendLead(as(senders[0]!), { slug: slug(summarized), message: "Hello" }, NOW);
     expect(all("select count(*) as n from outbox where recipient = ?", `${summarized}@x.test`)).toEqual([{ n: 0 }]);
+    expect(all("select count(*) as n from notification_digest where user_id = ?", summarized)).toEqual([{ n: OWNER_MAILS_PER_DAY }]);
+    expect(all("select count(*) as n from notifications where user_id = ? and kind = 'message.lead'", summarized)).toEqual([{ n: 1 }]);
   });
 
   it("is hers to read, mark and delete; another member's id is not found, and deleting takes back its unsent mail", () => {

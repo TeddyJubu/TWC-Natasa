@@ -954,9 +954,15 @@ const moveTopic = (uid: string) => `event:${uid}`;
  * The mails for one change, stored in the outbox in one transaction (audit section 4.4); the worker sends them. With a
  * topic, each replaces any unsent mail under it to the same person: the newest details are the ones she gets.
  */
-/** Where a notice about an event leads on her bell: its page by uid, which an edit to its web address never changes, on its own calendar. */
-const eventPage = (acc: Account, uid: string): `/${string}` =>
-  `/events/${encodeURIComponent(uid)}${acc.name ? `?business=${encodeURIComponent(acc.name)}` : ""}`;
+/**
+ * Where a notice about an event leads on her bell: its page by uid, which an edit to its web address never changes, and
+ * `business` only for another business's calendar (the club's own is read without one, so its RSVP stays a member's).
+ */
+function eventPage(acc: Account, uid: string): `/${string}` {
+  const { value } = connect();
+  const other = value instanceof CalAccounts && acc.name !== null && acc.name !== value.defaultAccount;
+  return `/events/${encodeURIComponent(uid)}${other ? `?business=${encodeURIComponent(acc.name!)}` : ""}`;
+}
 
 function enqueueAll(db: DB, mails: (Omit<Notice, "topic">)[], topic?: string, link?: Notice["link"]): number {
   return tx(db, () => {

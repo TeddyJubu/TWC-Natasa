@@ -144,6 +144,21 @@ describe("moving an event", () => {
     ]);
   });
 
+  it("a bell link names another business's calendar, never the club's own, whose page keeps her member RSVP", async () => {
+    const BEA = "00000000-0000-4000-8000-0000000000be";
+    const at = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Bea', 'bea@x.test', 1, ?, ?)`).run(BEA, at, at);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    vi.stubEnv("CAL_ACCOUNTS", JSON.stringify({ Club: { apiKey: "k1", apiUrl: "http://cal.test" }, Shop: { apiKey: "k2", apiUrl: "http://cal.test" } }));
+    vi.stubEnv("CAL_DEFAULT_ACCOUNT", "Club");
+    clearCalCache();
+    await cancelAdminEvent(ctx(), { uid: "e1", business: "Club" });
+    current = stored();
+    clearCalCache();
+    await cancelAdminEvent(ctx(), { uid: "e1", business: "Shop" });
+    expect(db.prepare("select link from notifications where user_id = ? order by id").all(BEA).map((r) => (r as { link: string }).link)).toEqual(["/events/e1", "/events/e1?business=Shop"]);
+  });
+
   it("emails nobody for a new title or description", async () => {
     const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ title: "Supper club II", description: "More" }) });
     await settled();
