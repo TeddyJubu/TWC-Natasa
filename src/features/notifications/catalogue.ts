@@ -64,7 +64,7 @@ export const KINDS = {
   "application.received": { group: "decisions" },
   "decision.welcome": { group: "decisions", bell: "You’re in. Welcome to the Collective.", link: "/account" },
   "decision.decline": { group: "decisions", bell: "There’s news about your application.", link: "/account" },
-  "payment.reconfirm": { group: "payments", bell: "Please confirm your membership price.", link: "/account/billing" },
+  "payment.reconfirm": { group: "payments", bell: "Your membership price changed. The email has the link to confirm it.", link: "/account/billing" },
   "payment.failed": { group: "payments", bell: "Your membership payment needs you.", link: "/account/billing" },
   "payment.renewal": { group: "payments", bell: "Your membership renews soon.", link: "/account/billing" },
   "payment.cancel_confirmed": { group: "payments", bell: "Your membership will end.", link: "/account/billing" },

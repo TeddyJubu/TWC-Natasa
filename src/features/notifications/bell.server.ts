@@ -1,10 +1,10 @@
 // Server-only: the bell (TWCN-19, PR 2; docs/agents/notifications.md). Her newest notifications and how many are
 // unread, marking them read, and the daily prune. notify() writes the rows (src/server/notify.ts); a row is a kind and a
 // link, and its line comes from the catalogue, so the bell never holds a copy of a message, a name or a title.
-import { KINDS, bellOf, type Kind } from "./catalogue";
+import { KINDS, bellOf, groupOf, isAdminGroup, type Kind } from "./catalogue";
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
-import { requireSession } from "@/server/guard";
+import { isAdmin, requireSession } from "@/server/guard";
 import { bad, isObject } from "@/server/validate";
 import type { BellView } from "./types";
 
@@ -15,17 +15,23 @@ export const BELL_KEEP_DAYS = 90;
 const DAY_MS = 86_400_000;
 
 const isKind = (k: string): k is Kind => Object.hasOwn(KINDS, k);
+/** The kinds an admin group's alerts are written under. */
+const ADMIN_KINDS = (Object.keys(KINDS) as Kind[]).filter((k) => isAdminGroup(groupOf(k)));
 
 /** Her bell: the newest notifications (a kind this release doesn't know is left out) and how many are unread. */
 export function bellView({ db, actor }: Ctx): BellView {
   const me = requireSession(actor);
-  const rows = db.prepare(`select id, kind, link, created_at, read_at from notifications where user_id = ? order by created_at desc, id desc limit ?`)
-    .all(me.id, BELL_SHOWN) as { id: number; kind: string; link: string; created_at: number; read_at: number | null }[];
+  // An admin's alerts only while she may use the admin tools (her second factor proven, as requireAdmin asks); her
+  // member notices always.
+  const hidden = isAdmin(db, me) ? [] : ADMIN_KINDS;
+  const only = hidden.length ? ` and kind not in (${hidden.map(() => "?").join(", ")})` : "";
+  const rows = db.prepare(`select id, kind, link, created_at, read_at from notifications where user_id = ?${only} order by created_at desc, id desc limit ?`)
+    .all(me.id, ...hidden, BELL_SHOWN) as { id: number; kind: string; link: string; created_at: number; read_at: number | null }[];
   const items = rows.flatMap((r) => {
     const bell = isKind(r.kind) ? bellOf(r.kind) : null;
     return bell ? [{ id: r.id, text: bell.text, link: r.link, at: r.created_at, read: r.read_at !== null }] : [];
   });
-  const unread = (db.prepare("select count(*) as n from notifications where user_id = ? and read_at is null").get(me.id) as { n: number }).n;
+  const unread = (db.prepare(`select count(*) as n from notifications where user_id = ? and read_at is null${only}`).get(me.id, ...hidden) as { n: number }).n;
   return { unread, items };
 }
 

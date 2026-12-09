@@ -7,6 +7,9 @@ create table notifications (
   user_id text not null references "user"(id) on delete cascade,
   kind text not null check (length(kind) between 1 and 60 and kind glob '[a-z]*' and kind not glob '*[^a-z_.]*'),
   link text not null check (length(link) between 1 and 300 and substr(link, 1, 1) = '/' and substr(link, 2, 1) <> '/'),
+  -- Which thing it is about, as ids (the notice's outbox topic, such as an event's uid): a repeat about the same thing
+  -- moves up instead of showing twice. Null: each one is its own.
+  ref text check (ref is null or length(ref) between 1 and 200),
   created_at integer not null,
   read_at integer
 );
