@@ -127,6 +127,8 @@ export type Notice = Email & {
   topic?: string;
   /** Where her bell leads for this one (a path on the site she can open, such as the event's page), else her kind's. */
   link?: `/${string}`;
+  /** No email for this one (a sender's own cap, such as a lead owner's day), while her bell still rings as she chose. */
+  noEmail?: true;
 };
 
 type Account = { id: string; member: boolean };
@@ -185,7 +187,7 @@ export function decide(db: DB, notice: Pick<Notice, "kind" | "to" | "userId">, e
  * it announces rolls back with it (a decision and its email land together).
  */
 export function notify(db: DB, notice: Notice, now?: number): boolean {
-  const { kind, userId, link: _link, ...mail } = notice;
+  const { kind, userId, link: _link, noEmail, ...mail } = notice;
   if (isNew(kind) && !newNotificationsOn()) return false;
   const at = now ?? Date.now();
   // Her bell, beside her email: an account that may be told this kind (in, or a required kind), whatever her email choice.
@@ -194,6 +196,7 @@ export function notify(db: DB, notice: Notice, now?: number): boolean {
   // Her devices, when her group's push is on; never for a receipt of something she did herself (an RSVP's confirmation),
   // nor for a bell-only kind.
   if (!isRequired(kind) && !bellOnly(kind)) queuePush(db, accountOf(db, { to: notice.to, userId }), groupOf(kind), now);
+  if (noEmail) return false;
   const d = decide(db, { kind, to: notice.to, userId });
   if (!d.send) return false;
   if (d.summary && d.unsubscribe) {
