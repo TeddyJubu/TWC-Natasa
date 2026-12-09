@@ -108,6 +108,7 @@ launch day") lists every one the server reads, with its value on the live server
 | `BEEHIIV_API_KEY`, `BEEHIIV_PUBLICATION_ID` | For the newsletter | **Secret** (the first; Beehiiv → Settings → API). The second is the publication's `pub_…` id. Both set lets the home page's letter sign-up (`POST /api/newsletter`) and an application that ticked the newsletter and email-consent boxes subscribe the person. Without them nothing is sent or recorded: the sign-up answers 503 ("We couldn't add you just now") and an application's opt-in goes nowhere — after adding them, `scripts/newsletter-backfill.ts` adds those applicants to the list without Beehiiv's confirmation email (a count without `--confirm`). |
 | `EMAIL_FROM` | No | Sender address; defaults to `info@thewomenscollective.club`. |
 | `AI_HELPER` | No | `true` turns on the Lexicon's AI parts, "Help me write it" and the "You both" summary (`docs/superpowers/specs/2026-12-07-lexicon-ai-design.md`), only when `ANTHROPIC_API_KEY` is set too. Unset, nothing calls a model, no button shows and "You both" stays the plain line. |
+| `EVE_ADMIN_WRITES` | No | `on` lets Eve, the admin assistant, prepare changes for an admin to confirm (TWCN-20). Off (unset) by default: Eve only reads, lists no change, and Confirm on a change still waiting is refused (Cancel still works). Eve herself is on while `EVE_SHARED_SECRET` is set (README "Eve"); `AI_HELPER` doesn't govern her. |
 | `ANTHROPIC_API_KEY` | With `AI_HELPER` | The model provider's key for the AI parts. Server environment only. |
 | `AI_HELPER_MODEL` | No | The model the AI parts call; `claude-haiku-5-5` when unset. Outside production, `fake` selects a local stand-in (`src/server/ai-fake.ts`) that needs no key and reaches no network: it answers from the prompt, for local runs, renders and e2e. A production start refuses it. |
 | `ANTHROPIC_BASE_URL` | Never in production | Read by the model provider itself. With `AI_HELPER` on, a production start refuses any value but Anthropic's own `https://api.anthropic.com`: members' words go to Anthropic and nowhere else. For a local render, use `AI_HELPER_MODEL=fake` instead. |
@@ -924,6 +925,11 @@ Owner's answer, 2026-12-05 (audit A-37): a daily cap per admin, and conversation
   counts them in `eve_usage` and answers 429 past the cap. A message Eve didn't take is not counted, and Stop is
   never counted. To change the cap, set `EVE_DAILY_MESSAGES=<n>` in `/etc/twc-natasa/app.env` and
   `systemctl restart twc-natasa.service`. *Undo:* remove the line and restart.
+- **Eve acts only for the admin talking to her** (TWCN-20). Each message an admin sends grants Eve her identity for
+  15 minutes, tied to that admin's own session: every call Eve makes re-reads the session, so signing out, the
+  12-hour admin limit or a quiet quarter of an hour ends it, whatever holds `EVE_SHARED_SECRET`. A restart of the app
+  ends every grant; the admin's next message makes a new one. Changes (only with `EVE_ADMIN_WRITES=on`) are capped at
+  30 prepared and 30 confirmed per admin per 10 minutes, and each confirmed one is in /admin → Activity, "through Eve".
 - **A ceiling per conversation.** Once one conversation has spent 400,000 new input or 40,000 output tokens in all
   (`limits.sessionUsage` on `total` in `eve/agent/agent.ts`), Eve pauses with a budget prompt. The chat can't
   answer it: it ends the conversation, says so, and the next message starts a new one.

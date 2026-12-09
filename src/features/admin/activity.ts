@@ -40,6 +40,12 @@ const delivery = (op: string | null | undefined) => (op ? DELIVERY[op] ?? `a ${o
 
 /** The sentence for one audit_log row; a kind it doesn't know yet is still shown, by its name. */
 export function describeAudit(row: AuditRow, names: Names): string {
+  const said = auditSentence(row, names);
+  // A change an admin confirmed on one of Eve's cards (TWCN-20): the page's own row, marked.
+  return row.detail.via === "eve" && !row.kind.startsWith("eve.") ? `${said}, through Eve` : said;
+}
+
+function auditSentence(row: AuditRow, names: Names): string {
   const d = row.detail;
   const person = (id: unknown) => names(id) ?? REMOVED_ACCOUNT;
   const whose = (id: unknown) => `${person(id)}’s`;
@@ -157,6 +163,8 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;
     case "account.unverified_purged": return `removed ${plural(num(d.accounts), "account")} never confirmed in 30 days`;
     case "account.second_factor_reset": return `reset ${whose(subject)} two-step sign-in and ended ${plural(num(d.sessions_ended), "session")}`;
+    case "eve.confirmed": return `confirmed “${typeof d.label === "string" ? d.label : String(d.operation)}” through Eve${d.ok === false ? ", which didn’t fully go through" : ""}`;
+    case "eve.failed": return `confirmed “${typeof d.label === "string" ? d.label : String(d.operation)}” through Eve, which failed`;
     default: return `recorded “${row.kind}”${row.subject_type ? ` on a ${row.subject_type.replace(/_/g, " ")}` : ""}`;
   }
 }

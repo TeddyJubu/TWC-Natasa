@@ -1,0 +1,27 @@
+// The admin actions Eve is not given, each with its reason (TWCN-20); coverage.test.ts fails on any admin action that
+// has neither an operation nor a line here. Keys are `<path under src>#<function>`.
+export const EVE_EXCEPTIONS: Record<string, string> = {
+  // Files: Eve has none to send. The admin uploads on the page; Eve can then set what refers to it.
+  "features/admin/admin.server.ts#neighborhoodLogoRequest": "A neighborhood logo is a file upload from the admin's own device; Eve has no file to send.",
+  "features/admin/admin.server.ts#saveNeighborhoodLogo": "Stores the uploaded logo file for neighborhoodLogoRequest; Eve has no file to send.",
+  "features/members/members.server.ts#uploadImageRequest": "An event cover is a file upload from the admin's own device; Eve has no file to send.",
+  // Downloads: the same rows reach Eve through the list reads.
+  "features/forms/forms.server.ts#formResponsesCsv": "A CSV download for the admin's device; Eve reads the same answers through list_forms.",
+  // Previews the pages show before a save: Eve's confirm card is that preview, read again at Confirm.
+  "features/cal/cal.server.ts#changePreview": "The event page's preview of whom a change emails; update_event's confirm card reads the same guests itself.",
+  "features/cal/cal.server.ts#cancelPreview": "The event page's preview of whom a cancel emails; cancel_event's confirm card reads the same guests itself.",
+  "features/cal/cal.server.ts#eventTypeChange": "The first step of saveEventType (save_appointment_type), which reads the type from Cal afresh; not an action of its own.",
+  "features/admin/billing-actions.server.ts#paymentAction": "The page's one entry point that hands each payment action to its own function; Eve calls those functions directly.",
+  // Google's consent needs the admin in her own browser.
+  "features/mail/mail.server.ts#connectGmail": "Connecting Gmail is Google's consent screen in the admin's own browser; no assistant can give that consent.",
+  "features/mail/mail.server.ts#disconnectGmail": "Disconnecting Gmail can only be undone through Google's consent screen in her own browser, so Eve doesn't do it.",
+  // Her own account settings, not the admin area (Account → Notifications); Eve never acts on an admin's settings.
+  "features/notifications/prefs.server.ts#setNotificationPref": "The admin's own Account → Notifications choices: account settings, outside the admin area, which Eve never changes.",
+  "features/notifications/push.server.ts#setPushPref": "The admin's own browser-push choices on Account → Notifications: account settings, which Eve never changes.",
+  // Eve's own machinery.
+  "features/eve/eve.server.ts#proxyEve": "The admin's chat with Eve itself.",
+  "features/eve/eve.server.ts#toolRequest": "Eve's own calls into the app; every operation goes through it.",
+  "features/eve/eve.server.ts#propose": "Eve preparing a change; every write goes through it.",
+  "features/eve/eve.server.ts#listProposals": "The admin's own list of the changes Eve has prepared for her.",
+  "features/eve/eve.server.ts#decideProposal": "The admin's own Confirm, Cancel or Undo; the model can never reach it.",
+};

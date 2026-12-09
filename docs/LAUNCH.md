@@ -61,6 +61,7 @@ Step 4 changes one line; every other change is a decision of its own, made befor
 | `EVE_SHARED_SECRET` | As today, equal to the one in `/etc/twc-natasa/eve.env`. | Unchanged. |
 | `EVE_URL` | Unset: `http://127.0.0.1:8790`, where `twc-eve` listens. | Unchanged. |
 | `EVE_DAILY_MESSAGES` | Unset: 100 a day per admin. | Unchanged. |
+| `EVE_ADMIN_WRITES` | Unset: Eve only reads (TWCN-20). Before TWCN-20 she could prepare changes with no switch, so this turns that off until it is set. `on`: she prepares changes, every one confirmed by the admin on its card; payment ones still refuse while `PAYMENTS_ENABLED` is off, Mail ones while Gmail isn't connected. *Undo:* remove the line and `systemctl restart twc-natasa.service`. | The owner, when Eve's changes go on. |
 | `CLIENT_IP_HEADER` | Unset: `cf-connecting-ip` (checked before step 1). | Unchanged. |
 | `OUTBOX_PER_RECIPIENT_DAY`, `OUTBOX_PER_HOUR` | Unset: the outbox's defaults (README "Environment", the outbox). | Unchanged. |
 | `LEXICON_EVERYONE` | Unset: "Everyone" reads as "All members" (owner decision 2026-11-24). | The owner, if she changes that decision. |

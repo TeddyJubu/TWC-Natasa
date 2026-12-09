@@ -13,7 +13,7 @@ import { createEveLLM } from "./eve-llm";
 import { ProposalCard, type Proposal } from "./ProposalCard";
 import "./eve.css";
 
-type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown }; outcome?: { text: string; ok: boolean } };
+type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown }; outcome?: { text: string; ok: boolean }; undo?: true };
 
 const STARTERS = ["What’s waiting on me today?", "Find a member by name", "Show upcoming events", "Which forms are open?"];
 const POLL_MS = 2500;
@@ -66,7 +66,7 @@ function Conversation({ onClose }: { onClose: () => void }) {
   const { proposals, refresh } = useProposals();
   const [draft, setDraft] = React.useState("");
   const [busyId, setBusyId] = React.useState<string | null>(null);
-  const [notice, setNotice] = React.useState<{ text: string; url?: string; error?: boolean } | null>(null);
+  const [notice, setNotice] = React.useState<{ text: string; url?: string; error?: boolean; undo?: { id: string; label: string } } | null>(null);
   const log = React.useRef<HTMLDivElement>(null);
   const input = React.useRef<HTMLTextAreaElement>(null);
 
@@ -109,10 +109,22 @@ function Conversation({ onClose }: { onClose: () => void }) {
     // What the change really did (an email that didn't go included), never a bare "Done" over it.
     const did = body.outcome;
     setNotice(body.ok
-      ? { text: url ? `Done: ${proposal.label}. This link is shown only once.` : did ? did.text : `Done: ${proposal.label}.`, url, error: did ? !did.ok : undefined }
+      ? { text: url ? `Done: ${proposal.label}. This link is shown only once.` : did ? did.text : `Done: ${proposal.label}.`, url, error: did ? !did.ok : undefined, undo: body.undo ? { id: proposal.id, label: proposal.label } : undefined }
       : { text: body.error ?? "That didn’t work.", error: true });
     const outcome = !body.ok ? `It failed: ${body.error ?? "unknown error"}.` : did ? `It ran: ${did.text}` : "It succeeded.";
     if (!isRunning) void processMessage({ role: "user", content: `I confirmed “${proposal.label}”. ${outcome}` });
+  };
+
+  // Undo prepares the change that puts it back, as a new card to confirm: the server reads it from what was there before.
+  const undo = async (done: { id: string; label: string }) => {
+    setBusyId(done.id);
+    const response = await fetch("/api/eve-proposals", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: done.id, decision: "undo" }),
+    }).catch(() => null);
+    const body = await response?.json().catch(() => null) as { error?: string } | null | undefined;
+    setBusyId(null);
+    await refresh();
+    setNotice(response?.ok ? { text: `Undo of “${done.label}” is ready below. Confirm it to put things back.` } : { text: body?.error ?? "That couldn’t be undone from here.", error: true });
   };
 
   const visible = messages.filter((m) => m.role === "user" || m.role === "assistant");
@@ -153,6 +165,11 @@ function Conversation({ onClose }: { onClose: () => void }) {
           <div role={notice.error ? "alert" : "status"} className={notice.error ? "eve-warn" : "eve-notice"}>
             <p>{notice.text}</p>
             {notice.url && <input readOnly aria-label="One-time link" value={notice.url} onFocus={(e) => e.currentTarget.select()} className="eve-link" />}
+            {notice.undo && (
+              <div className="flex justify-end">
+                <Button variant="outline" size="sm" aria-label={`Undo: ${notice.undo.label}`} disabled={busyId === notice.undo.id} onClick={() => notice.undo && void undo(notice.undo)}>Undo</Button>
+              </div>
+            )}
           </div>
         )}
         {threadError && <p role="alert" className="eve-warn">{threadError.message}</p>}

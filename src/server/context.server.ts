@@ -14,6 +14,12 @@ export async function actorFrom(headers: Headers): Promise<Actor> {
   return session ? sessionActor(getDb(), session.user, session.session) : null;
 }
 
+/** The actor and the session behind it, for a route that binds something to the session itself (Eve's grant). */
+export async function actorAndSessionFrom(headers: Headers): Promise<{ actor: Actor; sessionId?: string }> {
+  const session = await getAuth().api.getSession({ headers });
+  return session ? { actor: sessionActor(getDb(), session.user, session.session), sessionId: session.session.id } : { actor: null };
+}
+
 export async function ctx(): Promise<Ctx> {
   return { db: getDb(), actor: await actorFrom(getRequestHeaders() as unknown as Headers) };
 }

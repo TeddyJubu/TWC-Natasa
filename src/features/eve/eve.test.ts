@@ -8,7 +8,7 @@ import { setStarOfTheMonth } from "@/features/badges/badges.server";
 import { clubMonth } from "@/features/badges/rules";
 import { mondayOf } from "@/features/weekly/weekly";
 import { EVE_OPERATIONS } from "./catalog.server";
-import { CARD_CHANGED, countMessage, decideProposal, eveCatalog, listProposals, propose, proxyEve, redact, resetSessionSweep, shapeRead, signEveToken, SESSION_AUDIENCE, sweepOldSessions, TOOL_AUDIENCE, toolRequest, uncountMessage, verifyEveToken } from "./eve.server";
+import { CARD_CHANGED, countMessage, grantEve, resetEveGrants, resetWriteLimits, decideProposal, eveCatalog, listProposals, propose, proxyEve, redact, resetSessionSweep, shapeRead, signEveToken, SESSION_AUDIENCE, sweepOldSessions, TOOL_AUDIENCE, toolRequest, uncountMessage, verifyEveToken } from "./eve.server";
 import { isSitePath, safeCssColor, safeCssKey, safeHref, safeImage } from "./genui/safe";
 
 const SECRET = "s".repeat(40);
@@ -40,6 +40,14 @@ beforeEach(() => {
   }
   db.prepare("insert into user_roles (user_id, role) values (?, 'admin'), (?, 'admin')").run(ADMIN, OTHER_ADMIN);
   db.prepare("update profiles set full_name = 'Rosa Member', status = 'approved' where id = ?").run(MEMBER);
+  // Each of them talking to Eve from a session made with her second factor, as the app's /api/eve grants it.
+  resetEveGrants();
+  resetWriteLimits();
+  vi.stubEnv("EVE_ADMIN_WRITES", "on");
+  for (const id of [ADMIN, OTHER_ADMIN, MEMBER]) {
+    db.prepare("insert into session (id, expiresAt, token, createdAt, updatedAt, userId, secondFactor) values (?, '2099-01-01T00:00:00.000Z', ?, ?, ?, ?, 1)").run(`s-${id}`, `t-${id}`, now, now, id);
+    grantEve(id, `s-${id}`);
+  }
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 /** A change stored as an earlier version of the app would have stored it, without today's checks at propose. */
