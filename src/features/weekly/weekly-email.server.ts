@@ -15,7 +15,7 @@ import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { appUrl } from "@/server/email";
 import { requireMember } from "@/server/guard";
-import { emailOnSql, firstName, notify, oneLine } from "@/server/notify";
+import { emailChoice, emailOnSql, firstName, notify, oneLine, setEmailChoice } from "@/server/notify";
 import { outboxCaps } from "@/server/outbox";
 import { bad, isObject } from "@/server/validate";
 import { mondayOf, type WeeklyEmailSetting } from "./weekly";
@@ -157,7 +157,8 @@ export function stopWeeklyEmail(): void {
 export function weeklyEmailSetting({ db, actor }: Ctx): WeeklyEmailSetting {
   const me = requireMember(db, actor);
   const eligible = !!db.prepare(`select 1 from "user" u join profiles p on p.id = u.id where u.id = ? and ${ELIGIBLE}`).get(me.id);
-  const off = !!db.prepare("select 1 from weekly_email_off where user_id = ?").get(me.id);
+  // On only while neither this switch nor her Community choice on Account → Notifications (or its unsubscribe link) says no.
+  const off = !!db.prepare("select 1 from weekly_email_off where user_id = ?").get(me.id) || emailChoice(db, me.id, "community") === "off";
   return { offered: weeklyEmailOn() && eligible, on: !off };
 }
 
@@ -165,7 +166,11 @@ export function weeklyEmailSetting({ db, actor }: Ctx): WeeklyEmailSetting {
 export function setWeeklyEmail(c: Ctx, input: unknown): WeeklyEmailSetting {
   const me = requireMember(c.db, c.actor);
   if (!isObject(input) || typeof input.on !== "boolean") throw bad("on");
-  if (input.on) c.db.prepare("delete from weekly_email_off where user_id = ?").run(me.id);
+  if (input.on) tx(c.db, () => {
+    c.db.prepare("delete from weekly_email_off where user_id = ?").run(me.id);
+    // Ticking it again undoes a Community "No email" too: the box says what she gets.
+    if (emailChoice(c.db, me.id, "community") === "off") setEmailChoice(c.db, me.id, "community", null);
+  });
   else tx(c.db, () => {
     c.db.prepare("insert into weekly_email_off (user_id) values (?) on conflict(user_id) do nothing").run(me.id);
     retireHerWeeklyEmail(c.db, me.id);

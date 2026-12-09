@@ -12,7 +12,7 @@ import { AccessError } from "@/server/guard";
 import { allowance, readsDirectory, requireFeature } from "@/server/entitlements";
 import { logAudit } from "@/server/audit-log";
 import { appUrl } from "@/server/email";
-import { firstName, notify, oneLine } from "@/server/notify";
+import { decide, firstName, notify, oneLine } from "@/server/notify";
 import { bad, isObject } from "@/server/validate";
 import { memberSlug } from "@/features/members/map";
 
@@ -84,6 +84,8 @@ export function bookCoffee(c: Ctx, input: unknown, now = Date.now()): { sent: tr
     const pair = c.db.prepare("select 1 from coffee_requests where requester_id = ? and member_id = ? and created_at > ?")
       .get(me.id, to.id, new Date(now - PAIR_DAYS * DAY_MS).toISOString());
     if (pair) throw new AccessError(`You asked ${firstName(to.full_name)} for a coffee recently. Give her time to reply.`, 409, "ASKED_RECENTLY");
+    // Email is how a request reaches her: one she turned off (Account → Notifications) is refused, never recorded as sent.
+    if (!decide(c.db, { kind: "message.coffee", to: to.email, userId: to.id }).send) throw new AccessError(`${firstName(to.full_name)} isn’t taking coffee requests by email right now.`, 409, "NOT_TAKING");
     const row = c.db.prepare("insert into coffee_requests (requester_id, member_id, created_at) values (?, ?, ?) returning id")
       .get(me.id, to.id, new Date(now).toISOString()) as { id: number };
     notify(c.db, { kind: "message.coffee", to: to.email, userId: to.id, ...coffeeEmail(from, to, note, profileOpensFor(c, from, to)), topic: `coffee:${row.id}` }, now);

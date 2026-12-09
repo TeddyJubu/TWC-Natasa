@@ -310,7 +310,7 @@ export function cancelCard(i: In, { event, emailed, past }: cal.CancelPreview): 
   const cancelled = event.status === "CANCELLED";
   return card(eventLabel(event), [{ label: "Status", before: cancelled ? "Cancelled" : "Scheduled", after: "Cancelled" }, ...business(i)], {
     emails: emailed ? `${plural(emailed, "person", "people")}: everyone Going or Maybe, and everyone on its waitlist` : "",
-    notes: [cancelled ? "It is already cancelled: nobody is emailed." : past ? "It has ended: nobody is emailed." : emailed === 0 && "Nobody has answered or is waiting: nobody is emailed.", "Its waitlist is cleared."],
+    notes: [emailed === 0 && (cancelled ? "It is already cancelled: nobody is emailed." : past ? "It has ended: nobody is emailed." : "Nobody has answered or is waiting: nobody is emailed."), "Its waitlist is cleared."],
   });
 }
 

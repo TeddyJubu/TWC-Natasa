@@ -1,12 +1,13 @@
--- Notification preferences (TWCN-19, PR 1; docs/agents/notifications.md). A row is one choice she made for one group
--- of notifications: what she left alone has no row and follows the default table in code
+-- Notification preferences (TWCN-19, PR 1; docs/agents/notifications.md). A row holds the choices she made for one group
+-- of notifications, a column per channel; a null column (and a group she never touched, which has no row) follows the
+-- default table in code
 -- (`src/features/notifications/catalogue.ts`), so changing a default changes it for everyone who never chose. Required
 -- groups (account and security, decisions, payments) are never stored: the code refuses them. Deleting her account
 -- deletes her rows.
 create table notification_prefs (
   user_id text not null references "user"(id) on delete cascade,
   grp text not null check (length(grp) between 1 and 40 and grp glob '[a-z_]*'),
-  email text not null check (email in ('now', 'daily', 'weekly', 'off')),
+  email text check (email is null or email in ('now', 'daily', 'weekly', 'off')),
   updated_at integer not null,
   primary key (user_id, grp)
 );

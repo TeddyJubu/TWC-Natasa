@@ -5,7 +5,9 @@ import { ADMIN_GROUPS, DEFAULTS, MEMBER_GROUPS, isEmailMode, isGroup, isAdminGro
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { AccessError, hasAdminRole, isAdmin, isMember, requireAdmin, requireSession } from "@/server/guard";
-import { clubInbox, emailChoice } from "@/server/notify";
+import { tx } from "@/server/db";
+import { clubInbox, emailChoice, setEmailChoice } from "@/server/notify";
+import { retireHerWeeklyEmail } from "@/features/weekly/weekly-email.server";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { readUnsubscribeToken } from "@/server/unsubscribe";
 import { bad, isObject } from "@/server/validate";
@@ -16,14 +18,14 @@ export const alwaysOn = (group: Group, inbox: boolean): boolean => !!DEFAULTS[gr
 
 function groupView(db: DB, userId: string, group: Group, inbox: boolean): GroupView {
   const d = DEFAULTS[group];
-  const stored = db.prepare("select email from notification_prefs where user_id = ? and grp = ?").get(userId, group) as { email: EmailMode } | undefined;
+  const stored = db.prepare("select email from notification_prefs where user_id = ? and grp = ?").get(userId, group) as { email: EmailMode | null } | undefined;
   const required = alwaysOn(group, inbox);
   return {
     group, label: d.label, about: d.about,
     required: required ? d.required!.reason : null,
     email: required ? "now" : emailChoice(db, userId, group, inbox),
     modes: required ? ["now"] : [...d.modes],
-    chosen: !required && !!stored,
+    chosen: !required && !!stored?.email,
   };
 }
 
@@ -61,9 +63,12 @@ export function setNotificationPref(c: Ctx, input: unknown, now = Date.now()): N
   return notificationsView(c);
 }
 
+/** Her choice, stored; turning Community off also takes back a Monday email still waiting to go, as its own switch does. */
 function store(db: DB, userId: string, group: Group, email: EmailMode, now: number) {
-  db.prepare(`insert into notification_prefs (user_id, grp, email, updated_at) values (?, ?, ?, ?)
-    on conflict (user_id, grp) do update set email = excluded.email, updated_at = excluded.updated_at`).run(userId, group, email, now);
+  tx(db, () => {
+    setEmailChoice(db, userId, group, email, now);
+    if (group === "community" && email === "off") retireHerWeeklyEmail(db, userId);
+  });
 }
 
 /**
