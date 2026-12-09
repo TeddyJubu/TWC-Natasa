@@ -7,7 +7,7 @@
 // unsubscribe for that group alone (a body link and RFC 8058's List-Unsubscribe headers, `unsubscribe.ts`); a pending
 // or declined account, or an address with no account, gets an optional kind only when it is one she asked for (an
 // RSVP's mails, `guests` in the catalogue). A row that can't be stored is logged and never fails the request.
-import { DEFAULTS, bellOf, defaultEmail, groupOf, isAdminGroup, isRequired, toGuests, type AdminKind, type EmailMode, type Group, type Kind } from "@/features/notifications/catalogue";
+import { DEFAULTS, bellOf, bellOnly, defaultEmail, groupOf, isAdminGroup, isNew, isRequired, summarizes, toGuests, type AdminKind, type EmailMode, type Group, type Kind } from "@/features/notifications/catalogue";
 import type { DB } from "./db";
 import { sendEmail, type Email, type EmailResult } from "./email";
 import { CONFIRMATION, enqueueEmail } from "./outbox";
@@ -31,6 +31,13 @@ export function firstName(name: string): string {
 /** Fixed footer on every confirmation: explains why they got it, and that a stranger can ignore it. */
 export const confirmFooter = (form: string) =>
   `You're getting this because this address was used on our ${form}. If that wasn't you, you can ignore this email; we won't write again unless you do.\n\nThe Women's Collective\n`;
+
+/**
+ * Whether the notifications new with TWCN-19's PR 3 are sent, and the daily and weekly summaries with them: only while
+ * NOTIFY_NEW is "on" in the server's environment, which waits for the owner's yes to their wording (texts.ts).
+ * While it is off, a new kind sends nothing and rings no bell, and a summary choice is read as "at once".
+ */
+export const newNotificationsOn = (env: Record<string, string | undefined> = process.env): boolean => env.NOTIFY_NEW === "on";
 
 /** The club inbox(es) in server env ADMIN_ALERT_TO (comma-separated; only in the server's environment, since this repository is public). */
 export const clubInbox = (): string[] => (process.env.ADMIN_ALERT_TO ?? "").split(",").map((a) => a.trim()).filter(Boolean);
@@ -142,13 +149,23 @@ function withUnsubscribe(mail: Email, userId: string, group: Group): Email {
   return { ...mail, text: `${mail.text.replace(/\s+$/, "")}\n\n${unsubscribeFooter(userId, group)}`, headers: { ...mail.headers, ...unsubscribeHeaders(userId, group) } };
 }
 
-/** What `notify` decides for a notice: send it plainly, with her group's unsubscribe, or not at all. */
-export function decide(db: DB, notice: Pick<Notice, "kind" | "to" | "userId">): { send: false } | { send: true; unsubscribe: { userId: string; group: Group } | null } {
+export type Decision = { send: false } | { send: true; unsubscribe: { userId: string; group: Group } | null; summary?: "daily" | "weekly" };
+
+/**
+ * What `notify` decides for a notice's email: send it plainly, with her group's unsubscribe, gather it into her daily or
+ * weekly summary (her choice for its group, while the summaries are on), or not at all. A new kind while they are off,
+ * and a kind for the bell only, are never emailed.
+ */
+export function decide(db: DB, notice: Pick<Notice, "kind" | "to" | "userId">, env: Record<string, string | undefined> = process.env): Decision {
+  if ((isNew(notice.kind) && !newNotificationsOn(env)) || bellOnly(notice.kind)) return { send: false };
   if (isRequired(notice.kind)) return { send: true, unsubscribe: null };
   const group = groupOf(notice.kind);
   const account = accountOf(db, notice);
   if (account?.member) {
-    return emailChoice(db, account.id, group) === "off" ? { send: false } : { send: true, unsubscribe: { userId: account.id, group } };
+    const choice = emailChoice(db, account.id, group);
+    if (choice === "off") return { send: false };
+    const unsubscribe = { userId: account.id, group };
+    return (choice === "daily" || choice === "weekly") && summarizes(notice.kind) && newNotificationsOn(env) ? { send: true, unsubscribe, summary: choice } : { send: true, unsubscribe };
   }
   return toGuests(notice.kind) ? { send: true, unsubscribe: null } : { send: false };
 }
@@ -160,15 +177,47 @@ export function decide(db: DB, notice: Pick<Notice, "kind" | "to" | "userId">): 
  */
 export function notify(db: DB, notice: Notice, now?: number): boolean {
   const { kind, userId, ...mail } = notice;
+  if (isNew(kind) && !newNotificationsOn()) return false;
+  const at = now ?? Date.now();
   // Her bell, beside her email: an account that may be told this kind (in, or a required kind), whatever her email choice.
   const account = bellOf(kind) ? accountOf(db, { to: notice.to, userId }) : null;
-  if (account && (account.member || isRequired(kind))) ring(db, account.id, kind, now ?? Date.now());
-  // Her devices, when her group's push is on; never for a receipt of something she did herself (an RSVP's confirmation).
-  if (!isRequired(kind)) queuePush(db, accountOf(db, { to: notice.to, userId }), groupOf(kind), now);
+  if (account && (account.member || isRequired(kind))) ring(db, account.id, kind, at);
+  // Her devices, when her group's push is on; never for a receipt of something she did herself (an RSVP's confirmation),
+  // nor for a bell-only kind.
+  if (!isRequired(kind) && !bellOnly(kind)) queuePush(db, accountOf(db, { to: notice.to, userId }), groupOf(kind), now);
   const d = decide(db, { kind, to: notice.to, userId });
   if (!d.send) return false;
+  if (d.summary && d.unsubscribe) {
+    // Kept for her summary (summaries.server.ts), which sends it with the day's or the week's others and its group's unsubscribe.
+    db.prepare("insert into notification_digest (user_id, grp, kind, mode, subject, body, created_at) values (?, ?, ?, ?, ?, ?, ?)")
+      .run(d.unsubscribe.userId, d.unsubscribe.group, kind, d.summary, mail.subject.slice(0, 300), mail.text, at);
+    return true;
+  }
   enqueueEmail(db, d.unsubscribe ? { ...withUnsubscribe(mail, d.unsubscribe.userId, d.unsubscribe.group), topic: mail.topic } : mail, now);
   return true;
+}
+
+/**
+ * Puts a bell-only notice (`email: false` in KINDS: a love, a payment job that gave up) on one member's bell, as
+ * `notify` would: only while it may be sent, to an account that is in, and as her bell choice says. True when it rang.
+ */
+export function notifyBell(db: DB, notice: { kind: Kind; userId: string }, now = Date.now()): boolean {
+  if (!bellOnly(notice.kind) || (isNew(notice.kind) && !newNotificationsOn())) return false;
+  const account = accountOf(db, { to: "", userId: notice.userId });
+  return !!account?.member && ring(db, account.id, notice.kind, now);
+}
+
+/** A bell-only admin notice on every admin's bell, as her choice says. Never throws. */
+export function ringAdmins(db: DB, kind: AdminKind, now = Date.now()): void {
+  if (!bellOnly(kind) || (isNew(kind) && !newNotificationsOn())) return;
+  const inbox = clubInbox().length > 0;
+  for (const a of db.prepare(`select distinct user_id as id from user_roles where role = 'admin'`).all() as { id: string }[]) {
+    try {
+      ring(db, a.id, kind, now, inbox);
+    } catch (error) {
+      console.warn(`[notify] admin bell not stored: ${(error as Error | null)?.name ?? "error"}`);
+    }
+  }
 }
 
 /** A required mail that cannot wait for the outbox (Better Auth's confirmation and reset links): sent now. */
@@ -183,9 +232,9 @@ export function notifyNow(notice: Email & { kind: "account.confirm_email" | "acc
  * whatever she chose). One mail per address. True when at least one was queued. Callers store first, so false is a
  * warning, not an error. A failed send shows on its outbox row and in the deep check, never here.
  */
-export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { kind: AdminKind }, now?: number): boolean {
+export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { kind: AdminKind; topic?: string }, now?: number): boolean {
   const group = groupOf(alert.kind);
-  if (!isAdminGroup(group)) return false;
+  if (!isAdminGroup(group) || (isNew(alert.kind) && !newNotificationsOn())) return false;
   const inbox = clubInbox();
   const admins = db.prepare(`select distinct u.id, u.email from "user" u join user_roles r on r.user_id = u.id where r.role = 'admin' order by u.email`).all() as { id: string; email: string }[];
   const required = !!DEFAULTS[group].required && !inbox.length;
@@ -197,8 +246,8 @@ export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { 
     seen.add(a.email.trim().toLowerCase());
     to.push({ address: a.email, userId: required ? null : a.id });
   }
-  for (const a of admins) queuePush(db, { id: a.id, member: true }, group, now);
-  const mail = { subject: alert.subject, text: alert.text };
+  if (!bellOnly(alert.kind)) for (const a of admins) queuePush(db, { id: a.id, member: true }, group, now);
+  const mail = { subject: alert.subject, text: alert.text, ...(alert.topic ? { topic: alert.topic } : {}) };
   // Each admin's bell, as she chose (on by default, with or without the club inbox). Never fails the alert.
   for (const a of admins) {
     try {
@@ -207,6 +256,7 @@ export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { 
       console.warn(`[notify] admin bell not stored: ${(error as Error | null)?.name ?? "error"}`);
     }
   }
+  if (bellOnly(alert.kind)) return false;
   // Which of the recipients, never the address: the journal is not where it is kept.
   return to.map((r, i) => queue(db, r.userId ? withUnsubscribe({ to: r.address, ...mail }, r.userId, group) : { to: r.address, ...mail },
     `[notify] admin alert to recipient ${i + 1} of ${to.length}`, now)).some(Boolean);

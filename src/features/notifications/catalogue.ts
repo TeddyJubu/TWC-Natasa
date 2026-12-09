@@ -30,6 +30,11 @@ type GroupDefaults = {
   modes: readonly EmailMode[];
   /** Shown on the page only once the site sends something in it. */
   live: boolean;
+  /** Shown once the new notifications are on (NOTIFY_NEW, notify.ts), when it holds only new ones. */
+  liveWithNew?: true;
+  /** The modes and the description once the new notifications are on, where they differ. */
+  newModes?: readonly EmailMode[];
+  aboutWithNew?: string;
   /** Whether its notifications show on the bell by default (a required group's always do). */
   inApp: boolean;
   /** Browser push for a member or an admin with a device turned on: its default (on or off), or null when the group never pushes. */
@@ -41,18 +46,25 @@ type GroupDefaults = {
  * already does, which keeps its behaviour). One row per group.
  */
 export const DEFAULTS: Record<Group, GroupDefaults> = {
-  security: { label: "Account and security", about: "Confirming your email and resetting your password.", required: { reason: "We need these to keep your account yours." }, email: "now", modes: ["now"], live: true, inApp: false , push: null },
-  decisions: { label: "Your application", about: "We got your application, the welcome, and our decision.", required: { reason: "These tell you where your membership stands." }, email: "now", modes: ["now"], live: true, inApp: true , push: null },
-  payments: { label: "Payments and tickets", about: "Payments that need you, renewals, cancellations, ticket confirmations and refunds.", required: { reason: "Receipts and notices about your money are always sent." }, email: "now", modes: ["now"], live: true, inApp: true , push: null },
-  messages: { label: "Someone wrote to you", about: "Coffee requests, introductions and messages through your profile.", email: "now", modes: ["now", "off"], live: true, inApp: true , push: true },
-  replies: { label: "Replies", about: "Replies to your posts and your Looking for.", email: "daily", modes: ["daily", "off"], live: false, inApp: true , push: false },
-  events: { label: "Events", about: "Changes to and cancellations of events you said you’d come to. A cancelled event you paid for is always emailed.", email: "now", modes: ["now", "off"], live: true, inApp: true , push: false },
-  community: { label: "Community", about: "This week’s Lexicon question and the Monday email.", email: "weekly", modes: ["weekly", "off"], live: true, inApp: true , push: null },
-  admin_decisions: { label: "Needs a decision", about: "New applications, member reviews, Spotlight answers and a spot opening on a full event.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true , push: false },
-  admin_messages: { label: "Messages", about: "Contact messages and partnership inquiries.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true , push: false },
-  admin_money: { label: "Money problems", about: "Payments that couldn’t start, failed refunds, disputes and ticket mismatches.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true , push: false },
-  admin_system: { label: "System", about: "Gmail disconnected.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true , push: null },
-  admin_summary: { label: "Morning summary", about: "What still waits on a decision.", email: "daily", emailWithClubInbox: "off", modes: ["daily", "off"], live: false, inApp: false , push: null },
+  security: { label: "Account and security", about: "Confirming your email and resetting your password.", required: { reason: "We need these to keep your account yours." }, email: "now", modes: ["now"], live: true, inApp: false, push: null },
+  decisions: { label: "Your application", about: "We got your application, the welcome, and our decision.", required: { reason: "These tell you where your membership stands." }, email: "now", modes: ["now"], live: true, inApp: true, push: null },
+  payments: { label: "Payments and tickets", about: "Payments that need you, renewals, cancellations, ticket confirmations and refunds.", required: { reason: "Receipts and notices about your money are always sent." }, email: "now", modes: ["now"], live: true, inApp: true, push: null },
+  messages: { label: "Someone wrote to you", about: "Coffee requests, introductions and messages through your profile.", email: "now", modes: ["now", "off"], newModes: ["now", "daily", "off"], live: true, inApp: true, push: true,
+    aboutWithNew: "Coffee requests, introductions, messages through your profile and Guestbook notes waiting for you." },
+  replies: { label: "Replies", about: "Replies and loves on your posts and your Looking for, and your Guestbook note approved.", email: "daily", modes: ["now", "daily", "off"], live: false, liveWithNew: true, inApp: true, push: false },
+  events: { label: "Events", about: "Changes to and cancellations of events you said you’d come to. A cancelled event you paid for is always emailed.", email: "now", modes: ["now", "off"], live: true, inApp: true, push: false,
+    aboutWithNew: "Changes to, cancellations of and a reminder the day before events you said you’d come to, your guest’s answer and your headshot request. A cancelled event you paid for is always emailed." },
+  community: { label: "Community", about: "This week’s Lexicon question and the Monday email.", email: "weekly", modes: ["weekly", "off"], live: true, inApp: true, push: null,
+    aboutWithNew: "This week’s Lexicon question, the Monday email, and new members and events in your constellation in one weekly summary." },
+  admin_decisions: { label: "Needs a decision", about: "New applications, member reviews, Spotlight answers and a spot opening on a full event.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
+    aboutWithNew: "New applications, member reviews, Spotlight answers, a spot opening on a full event, headshot requests and guests accepting an invitation." },
+  admin_messages: { label: "Messages", about: "Contact messages and partnership inquiries.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
+    aboutWithNew: "Contact messages, partnership inquiries and answers to the club’s forms." },
+  admin_money: { label: "Money problems", about: "Payments that couldn’t start, failed refunds, disputes and ticket mismatches.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
+    aboutWithNew: "Payments that couldn’t start, failed refunds, disputes, ticket mismatches, and a payment job that gave up (on the bell)." },
+  admin_system: { label: "System", about: "Gmail disconnected.", required: { reason: "The club inbox always gets these; without one, every admin does." }, email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: null,
+    aboutWithNew: "Gmail disconnected. Emails that couldn’t be sent are in the morning summary." },
+  admin_summary: { label: "Morning summary", about: "What still waits on a decision.", email: "daily", emailWithClubInbox: "off", modes: ["daily", "off"], live: false, liveWithNew: true, inApp: false, push: null },
 };
 
 /**
@@ -81,7 +93,7 @@ export const KINDS = {
   "message.coffee": { group: "messages", bell: "A member would like to meet you for a coffee. The email has her note.", link: "/account" },
   "message.introduction": { group: "messages", bell: "A member introduced you to someone. The email has the details.", link: "/directory" },
   "message.lead": { group: "messages", bell: "You have a new message through your profile.", link: "/account#leads" },
-  "community.weekly_question": { group: "community", bell: "This week’s Lexicon question is up.", link: "/account#weekly" },
+  "community.weekly_question": { group: "community", summary: false, bell: "This week’s Lexicon question is up.", link: "/account#weekly" },
   "guest.invitation": { group: "events", guests: true, required: true },
   "confirmation.contact": { group: "messages", guests: true, required: true },
   "confirmation.partnership": { group: "messages", guests: true, required: true },
@@ -94,7 +106,27 @@ export const KINDS = {
   "admin.partnership": { group: "admin_messages", bell: "A new partnership inquiry.", link: "/admin/inbox" },
   "admin.money": { group: "admin_money", bell: "A payment needs an admin. The club inbox has the details.", link: "/admin/activity" },
   "admin.system": { group: "admin_system", bell: "Something on the site needs an admin.", link: "/admin/activity" },
-} as const satisfies Record<string, { group: Group; guests?: true; direct?: true; required?: true; bell?: string; link?: `/${string}` }>;
+  // New with TWCN-19's PR 3, sent only while NOTIFY_NEW is "on" (the owner approves their wording first: texts.ts).
+  "feed.reply": { group: "replies", new: true, bell: "Someone replied to your post.", link: "/feed" },
+  "feed.love": { group: "replies", new: true, email: false, bell: "Someone loved your post.", link: "/feed" },
+  "guestbook.waiting": { group: "messages", new: true, bell: "A member left a note in your Guestbook. It waits for your yes.", link: "/account#guestbook" },
+  "guestbook.approved": { group: "replies", new: true, bell: "Your Guestbook note was approved.", link: "/directory" },
+  "event.reminder": { group: "events", new: true, bell: "An event you’re going to is tomorrow.", link: "/account#events" },
+  "event.guest_accepted": { group: "events", new: true, bell: "Your guest accepted your invitation.", link: "/account#events" },
+  "headshot.decided": { group: "events", new: true, bell: "There’s news about your headshot request.", link: "/account#headshot" },
+  "community.new_member": { group: "community", new: true, bell: "A new member joined your constellation.", link: "/directory" },
+  "community.new_event": { group: "community", new: true, bell: "There’s a new event in your constellation.", link: "/calendar" },
+  "admin.headshot": { group: "admin_decisions", new: true, bell: "A headshot request came in.", link: "/admin/bookings" },
+  "admin.guest_accepted": { group: "admin_decisions", new: true, bell: "A guest accepted a member’s invitation.", link: "/admin/guests" },
+  "admin.form_answer": { group: "admin_messages", new: true, bell: "A form has a new answer.", link: "/admin/forms" },
+  "admin.job_failed": { group: "admin_money", new: true, email: false, bell: "A payment job gave up. Admin activity has it.", link: "/admin/activity" },
+  "admin.summary": { group: "admin_summary", new: true },
+} as const satisfies Record<string, {
+  group: Group; guests?: true; direct?: true; required?: true; bell?: string; link?: `/${string}`;
+  /** New with PR 3: sent only while NOTIFY_NEW is on. */ new?: true;
+  /** On the bell only, never emailed. */ email?: false;
+  /** Its own scheduled mail (the Monday email): never gathered into a summary. */ summary?: false;
+}>;
 export type Kind = keyof typeof KINDS;
 export type AdminKind = { [K in Kind]: (typeof KINDS)[K]["group"] extends AdminGroup ? K : never }[Kind];
 
@@ -102,6 +134,13 @@ export const groupOf = (kind: Kind): Group => KINDS[kind].group;
 /** Sent whatever she chose: its group is required, or the kind itself is (an RSVP's confirmation carries her link). */
 export const isRequired = (kind: Kind): boolean => !!DEFAULTS[groupOf(kind)].required || ("required" in KINDS[kind] && KINDS[kind].required === true);
 export const toGuests = (kind: Kind): boolean => "guests" in KINDS[kind] && KINDS[kind].guests === true;
+const flag = (kind: Kind, key: "new" | "email" | "summary") => (KINDS[kind] as { new?: true; email?: false; summary?: false })[key];
+/** New with PR 3: sent only while the new notifications are on. */
+export const isNew = (kind: Kind): boolean => flag(kind, "new") === true;
+/** On the bell only: never emailed, at once or in a summary. */
+export const bellOnly = (kind: Kind): boolean => flag(kind, "email") === false;
+/** May go into a daily or weekly summary when her group's choice is one. */
+export const summarizes = (kind: Kind): boolean => flag(kind, "summary") !== false;
 
 /**
  * The bell's line and link for a kind, or null for one the bell never shows (a guest's mail, a security link). The
@@ -114,6 +153,12 @@ export const bellOf = (kind: Kind): { text: string; link: string } | null => {
 
 /** Whether any kind in a group shows on the bell (its row on Account → Notifications offers the bell only then). */
 export const groupRings = (group: Group): boolean => (Object.keys(KINDS) as Kind[]).some((k) => groupOf(k) === group && bellOf(k) !== null);
+
+/** Whether the page shows a group: it sends something today, or it will once the new notifications are on (`on`). */
+export const isLive = (group: Group, on: boolean): boolean => DEFAULTS[group].live || (on && DEFAULTS[group].liveWithNew === true);
+/** The email modes the page offers for a group, and what it says the group covers, as the new notifications stand. */
+export const modesOf = (group: Group, on: boolean): readonly EmailMode[] => (on && DEFAULTS[group].newModes) || DEFAULTS[group].modes;
+export const aboutOf = (group: Group, on: boolean): string => (on && DEFAULTS[group].aboutWithNew) || DEFAULTS[group].about;
 
 /** A group's email default for this reader: an admin group's depends on whether the club inbox is set. */
 export const defaultEmail = (group: Group, clubInbox: boolean): EmailMode =>

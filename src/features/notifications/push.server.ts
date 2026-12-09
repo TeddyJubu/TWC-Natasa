@@ -2,17 +2,18 @@
 // one on (storing the subscription her browser made) or off, and her push choice per group. Reading is any signed-in
 // account's; turning a device on and choosing are an approved member's or an admin's (an admin group's choice needs
 // requireAdmin), since a pending or declined account gets no push.
-import { ADMIN_GROUPS, DEFAULTS, MEMBER_GROUPS, isAdminGroup, isGroup, type Group } from "./catalogue";
+import { ADMIN_GROUPS, DEFAULTS, MEMBER_GROUPS, isAdminGroup, isGroup, isLive, type Group } from "./catalogue";
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { AccessError, isAdmin, isMember, requireAdmin, requireMember, requireSession } from "@/server/guard";
+import { newNotificationsOn } from "@/server/notify";
 import { MAX_DEVICES, isPushEndpoint, pushChoice, pushConfig, validKeys } from "@/server/push";
 import { bad, isObject } from "@/server/validate";
 import type { PushGroupView, PushView } from "./types";
 
 const groupRow = (db: DB, userId: string, group: Group): PushGroupView => ({ group, label: DEFAULTS[group].label, push: pushChoice(db, userId, group) });
 /** A group she can choose push for: it pushes, it is sent today, and it isn't one she can't turn off. */
-const pushable = (group: Group) => DEFAULTS[group].push !== null && DEFAULTS[group].live;
+const pushable = (group: Group) => DEFAULTS[group].push !== null && isLive(group, newNotificationsOn());
 
 /** Her push settings: the site's public key (null while push is off, or for an account not in), her devices, her groups. */
 export function pushView({ db, actor }: Ctx): PushView {

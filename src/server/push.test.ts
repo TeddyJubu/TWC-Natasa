@@ -230,6 +230,21 @@ describe("what notify() queues", () => {
     expect(queued()).toEqual([]);
   });
 
+  it("pushes a new kind only while NOTIFY_NEW is on, and never a bell-only one", () => {
+    device(ANA);
+    device(ADA);
+    run("insert into notification_prefs (user_id, grp, push, updated_at) values (?, 'replies', 1, 1)", ANA);
+    run("insert into notification_prefs (user_id, grp, push, updated_at) values (?, 'admin_money', 1, 1)", ADA);
+    notify(db, mail("feed.reply", ANA), DAY);
+    expect(queued()).toEqual([]);
+    vi.stubEnv("NOTIFY_NEW", "on");
+    notify(db, mail("feed.love", ANA), DAY);
+    notifyAdmins(db, { kind: "admin.job_failed", subject: "A job gave up", text: "See activity." }, DAY);
+    expect(queued()).toEqual([]);
+    notify(db, mail("feed.reply", ANA), DAY);
+    expect(queued().map((r) => r.grp)).toEqual(["replies"]);
+  });
+
   it("never pushes a receipt of something she did herself (an RSVP's confirmation)", () => {
     device(ANA);
     run("insert into notification_prefs (user_id, grp, push, updated_at) values (?, 'events', 1, 1)", ANA);

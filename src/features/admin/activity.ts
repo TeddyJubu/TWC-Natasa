@@ -103,6 +103,7 @@ export function describeAudit(row: AuditRow, names: Names): string {
     case "guest-waiver.saved": return d.on ? "saved the guest waiver" : "cleared the guest waiver";
     case "weekly.question.set": return `${d.changed ? "changed" : "set"} the weekly question for the week of ${row.subject_id}`;
     case "weekly.question.removed": return `removed the weekly question for the week of ${row.subject_id} (${plural(num(d.answers), "answer")})`;
+    case "notify.community_week": return `told members of the new members and events in their constellation for the week of ${String(d.week)} (${plural(num(d.told), "notice")})`;
     case "weekly.email.queued": return `queued the Monday question email for the week of ${String(d.week)} (${plural(num(d.mails), "email")})`;
     case "weekly.answer.removed": return `removed ${whose(subject)} weekly answer for the week of ${String(d.week)}`;
     case "highlight.picked": return `picked ${person(subject)} for Monday Highlights on ${day(d.week)}${d.replaced ? `, in place of ${person(d.replaced)}` : ""}`;

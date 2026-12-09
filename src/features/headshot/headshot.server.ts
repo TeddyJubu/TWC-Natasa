@@ -18,6 +18,7 @@ import { POLICY } from "@/features/billing/plans";
 import { formatCents } from "@/features/cal/types";
 import { LIMITS, PRICE, benefitsOf } from "@/features/membership/plans";
 import { CHECKOUT_MS, markPaid, openCheckout, queueRefund, type OneOffRow, type Purpose } from "@/features/one-off/one-off.server";
+import { tellHeadshotRequest } from "@/features/notifications/tell.server";
 
 type Env = Record<string, string | undefined>;
 
@@ -94,6 +95,7 @@ function writeBooking(db: DB, userId: string, f: HeadshotFields, set: { payment_
      on conflict (user_id) do update set preferred_date = excluded.preferred_date, preferred_time = excluded.preferred_time, notes = excluded.notes, status = 'requested'
      ${"payment_id" in set ? ", payment_id = excluded.payment_id" : ""}${set.included_year ? ", included_year = excluded.included_year" : ""}`)
     .run(userId, f.preferred_date, f.preferred_time, f.notes, set.payment_id ?? null, set.included_year ?? null);
+  tellHeadshotRequest(db, userId);
 }
 
 /**

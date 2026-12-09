@@ -68,6 +68,8 @@ without them.
       sends through Cloudflare Email Sending. The outbox keeps each sent mail's address and text 30 days. The bell in
       the site's header lists the same notifications (`notifications`: which kind, where it leads, when, whether she
       read it; no message text), kept 90 days or until her account is deleted, with a choice per group to leave it off.
+      A notification she chose to get in a daily or weekly summary is kept (its email's subject and text) until that
+      summary is sent, at most a week; which events she was reminded of is kept 30 days.
     - **Browser push** (TWCN-19, `docs/agents/notifications.md`): for each device on which a member or admin pressed
       "Turn on notifications on this device", the push service's address for that browser and the two keys the browser
       made for it (`push_subscriptions`: the endpoint, its public key and auth secret, a short name such as "Chrome on
