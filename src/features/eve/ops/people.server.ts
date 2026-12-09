@@ -62,8 +62,12 @@ const count = (db: DB, sql: string, ...args: (string | null)[]) => (db.prepare(s
 export const PEOPLE_OPS: Record<string, EveOperation> = {
   get_admin_counts: read("people", "Show what is waiting on the admin Home page (new messages, pending applications, reviews, headshot requests)", "{}", (c) => admin.adminCounts(c)),
   list_admin_decisions: read("people", "List the last 100 approvals, declines, notes and neighborhood changes", "{}", (c) => admin.adminActions(c)),
-  list_decision_emails: read("people", "Show whether each welcome and decline email was sent, is waiting or failed", "{}", (c) => admin.decisionMails(c)),
-  list_member_review_history: read("people", "List every member review, past ones included, by member", "{}", (c) => memberReviewHistory(c)),
+  list_decision_emails: read("people", "Show whether each welcome and decline email was sent, is waiting or failed", "{}", 
+    // One row per email, so a search or a page reaches it (the page's own shape is a map by topic).
+    (c) => Object.entries(admin.decisionMails(c)).map(([topic, mail]) => ({ topic, ...mail }))),
+  list_member_review_history: read("people", "List every member review, past ones included, by member", "{}",
+    // One row per review, so a search finds hers and the rest page (the page's own shape is a map by member).
+    (c) => Object.entries(memberReviewHistory(c)).flatMap(([memberId, reviews]) => reviews.map((review) => ({ memberId, ...review })))),
   list_registered_2026: read("people", "List the approved members who registered by 2026, with their founding cohort", "{}", (c) => adminRegistered2026(c)),
 
   close_application_as_duplicate: write("people", "Close an application as a duplicate, or reopen it", "{ id, closed: boolean } (closed: true closes a pending application that another application or a member shares an email with; false reopens it)",
