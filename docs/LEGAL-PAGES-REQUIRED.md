@@ -65,7 +65,9 @@ without them.
       email the site sends: what is always sent (account and security, application decisions, payments and tickets,
       an RSVP's confirmation to a guest), what she can turn off (someone wrote to her, events she RSVP'd to, the Monday
       question), that each optional email carries a one-click unsubscribe that works signed out, and that the site
-      sends through Cloudflare Email Sending. The outbox keeps each sent mail's address and text 30 days.
+      sends through Cloudflare Email Sending. The outbox keeps each sent mail's address and text 30 days. The bell in
+      the site's header lists the same notifications (`notifications`: which kind, where it leads, when, whether she
+      read it; no message text), kept 90 days or until her account is deleted, with a choice per group to leave it off.
     - **Profile view counts**: for a Business member's page, a count per day of views by approved members and of lead
       messages, never who viewed, kept 400 days (`STATS_DAYS`; older days are dropped the next time her page is counted).
   The policy must name the operator (legal entity), a privacy contact, retention periods, members' rights and how

@@ -110,6 +110,20 @@
 /* Avatars: the canvas's round .av, initials on a lime mat (never a stand-in photo). */
 .air-avatar { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; overflow: hidden; border-radius: 50%; background: var(--color-sb-lime); color: var(--bl-air-navy); font: 400 15px var(--font-serif); }
 .air-avatar img { width: 100%; height: 100%; object-fit: cover; }
+/* The bell (TWCN-19): a round button with her unread count, and a popover of her newest notifications. */
+.air-bell { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--bl-air-navy); transition: background-color var(--twc-press-dur); }
+.air-bell:hover, .air-bell[aria-expanded="true"] { background: var(--bl-air-tint); }
+.air-bell-count { position: absolute; top: 4px; right: 2px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--twc-radius-pill); background: var(--bl-air-navy); color: var(--bl-air-paper); font: 600 11px/18px var(--font-sans); text-align: center; }
+.air-bell-panel { z-index: 50; width: min(360px, calc(100vw - 24px)); background: var(--bl-air-paper); color: var(--bl-air-navy); box-shadow: var(--bl-air-shadow-menu); }
+.air-bell-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--bl-air-rule); }
+.air-bell-panel ul { max-height: min(420px, 60vh); overflow-y: auto; }
+.air-bell-panel li + li { border-top: 1px solid var(--bl-air-rule); }
+.air-bell-panel li a { display: grid; gap: 2px; padding: 10px 16px; font-size: 14px; transition: background-color var(--twc-press-dur); }
+.air-bell-panel li a:hover { background: var(--bl-air-tint); }
+.air-bell-panel li a[data-unread] { font-weight: 600; box-shadow: inset 3px 0 0 var(--bl-air-navy); }
+.air-bell-panel time { font-size: 12px; font-weight: 400; }
+.air-bell-note { padding: 14px 16px; font-size: 14px; }
+.air-bell-foot { display: flex; align-items: center; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--bl-air-rule); font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }
 .air-icon-btn { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--bl-air-navy); transition: background-color var(--twc-press-dur), scale var(--twc-press-dur) var(--twc-ease); }
 .air-icon-btn:hover:not(:disabled) { background: var(--bl-air-tint); }
 .air-icon-btn:active:not(:disabled) { scale: 0.97; }
@@ -473,7 +487,7 @@ a.air-entry-name:hover { text-decoration: underline; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-savebar, .air-btn, .air-filter, .air-kind, .air-act, .air-menu a, .air-me-btn, .air-me-chev, .air-icon-btn, .air-slot-ph img, .air-phead-av img { transition: none; }
+  .app-savebar, .air-btn, .air-filter, .air-kind, .air-act, .air-menu a, .air-bell, .air-bell-panel a, .air-me-btn, .air-me-chev, .air-icon-btn, .air-slot-ph img, .air-phead-av img { transition: none; }
   .air-btn:active, .air-filter:active, .air-icon-btn:active { scale: none; }
   .air-slot:hover .air-slot-ph img { transform: none; }
   .air-map-pulse { animation: none; opacity: 0.6; }

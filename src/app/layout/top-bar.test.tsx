@@ -9,6 +9,8 @@ import { cleanup, render, within } from "@testing-library/react";
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 vi.mock("./sign-out", () => ({ useSignOut: () => ({ signOut: () => undefined, error: null }) }));
 vi.mock("@/features/admin/waiting", () => ({ useWaitingCounts: () => ({}) }));
+// The bell reads her notifications (its own test: src/features/notifications/bell.test.tsx); here it is just a box.
+vi.mock("@/features/notifications/Bell", () => ({ NotificationBell: () => <button type="button">Notifications</button> }));
 import { AppShell, TopBar } from "./AppShell";
 
 /** Each observed bar's ResizeObserver callback, and what the layout says of it: is it sticky, how tall is it. */
