@@ -907,13 +907,23 @@ const moveTopic = (uid: string) => `event:${uid}`;
  * The mails for one change, stored in the outbox in one transaction (audit section 4.4); the worker sends them. With a
  * topic, each replaces any unsent mail under it to the same person: the newest details are the ones she gets.
  */
-function enqueueAll(db: DB, mails: (Omit<Notice, "topic">)[], topic?: string): number {
+/**
+ * Where a notice about an event leads on her bell: its page by uid, which an edit to its web address never changes, and
+ * `business` only for another business's calendar (the club's own is read without one, so its RSVP stays a member's).
+ */
+function eventPage(acc: Account, uid: string): `/${string}` {
+  const { value } = connect();
+  const other = value instanceof CalAccounts && acc.name !== null && acc.name !== value.defaultAccount;
+  return `/events/${encodeURIComponent(uid)}${other ? `?business=${encodeURIComponent(acc.name!)}` : ""}`;
+}
+
+function enqueueAll(db: DB, mails: (Omit<Notice, "topic">)[], topic?: string, link?: Notice["link"]): number {
   return tx(db, () => {
     let queued = 0;
     for (const mail of mails) {
       if (topic) retireEmails(db, topic, mail.to);
       // Her choice for the Events group decides (notify.ts); a guest's always goes. Counted only when it went.
-      if (notify(db, { ...mail, topic })) queued++;
+      if (notify(db, { ...mail, topic, ...(link ? { link } : {}) })) queued++;
     }
     return queued;
   });
@@ -1008,8 +1018,9 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   const toTell = uid && before && moves(before, change, keptBefore) && !draft ? await peopleToTell(db, acc, uid) : nobody;
   let counted: Awaited<ReturnType<typeof peopleOn>> | undefined;
   if (agreed && uid && before && stored) {
-    counted = { ...toTell, people: toldOfChange(db, toTell.people) };
-    agreed({ before: stored, after: change, current: eventVersion(db, uid) === input.version, emailed: counted.people.length });
+    // Everyone on it is told (her bell, whatever her email choice); the card counts only those emailed.
+    counted = toTell;
+    agreed({ before: stored, after: change, current: eventVersion(db, uid) === input.version, emailed: toldOfChange(db, toTell.people).length });
   }
   // Taken before anything is written, here or in Cal: of two saves made from the same copy, the second stops here.
   const version = uid ? claimVersion(db, uid, Number.isInteger(input.version) ? (input.version as number) : -1) : 0;
@@ -1074,7 +1085,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
     const people = agreedTo ? fresh.people.filter((p) => agreedTo.has(p.email.trim().toLowerCase())) : fresh.people;
     const { answered } = fresh;
     const forWaiting = <T extends { joinDetails: string | null }>(facts: T): T => ({ ...facts, joinDetails: null });
-    notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(factsBefore, factsNow, p) : changedMail(forWaiting(factsBefore), forWaiting(factsNow), p))), moveTopic(current.uid));
+    notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(factsBefore, factsNow, p) : changedMail(forWaiting(factsBefore), forWaiting(factsNow), p))), moveTopic(current.uid), eventPage(acc, current.uid));
   }
   // A guest's link lasts until the event ends, wherever it moved to.
   if (uid) extendGuestLinks(db, uid, Date.parse(readBack.endTime));
@@ -1170,7 +1181,7 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
     const { told: refunds, sessions } = refundEventTickets(db, uid, me.id, Date.now());
     const told = new Set(people.map((p) => p.email.trim().toLowerCase()));
     const holders = [...refunds].filter(([email]) => !told.has(email)).map(([email, t]) => ({ name: t.name, email }));
-    const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(event, p, note, refunds.get(p.email.trim().toLowerCase())?.cents)));
+    const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(event, p, note, refunds.get(p.email.trim().toLowerCase())?.cents)), undefined, eventPage(acc, uid));
     logAudit(db, { actor: me.id, kind: "event.cancelled", subject: { type: "event", id: uid }, detail: { calendar: acc.name, emailed: mails, note: mails > 0 && !!note } });
     return { notified: mails, sessions };
   });

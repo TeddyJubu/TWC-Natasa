@@ -8,8 +8,9 @@ import type { Ctx } from "@/server/context.server";
 import { decide, emailChoice, notify, notifyAdmins, setEmailChoice } from "@/server/notify";
 import { runOutbox } from "@/server/outbox";
 import { readUnsubscribeToken, unsubscribeToken } from "@/server/unsubscribe";
-import { ADMIN_GROUPS, DEFAULTS, KINDS, MEMBER_GROUPS, defaultEmail, groupOf, isRequired, type Group, type Kind } from "./catalogue";
+import { ADMIN_GROUPS, DEFAULTS, KINDS, MEMBER_GROUPS, bellOf, defaultEmail, groupOf, groupRings, isRequired, type Group, type Kind } from "./catalogue";
 import { notificationsView, setNotificationPref, unsubscribe, unsubscribeRequest } from "./prefs.server";
+import { BELL_KEEP_DAYS, BELL_SHOWN, bellView, markBellRead, pruneBell } from "./bell.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ANA, PEN, DEE, ADA, ODE] = ["a1", "b1", "c1", "d1", "e1"].map(id);
@@ -261,6 +262,172 @@ describe("the one-click unsubscribe", () => {
     for (let i = 0; i < 21; i++) statuses.push((await unsubscribeRequest(db, req("https://club.test/api/unsubscribe?t=nope", { body: "", ip: "9.9.9.9" }))).status);
     expect(statuses.slice(0, 20).every((s) => s === 404)).toBe(true);
     expect(statuses[20]).toBe(429);
+  });
+});
+
+describe("the bell", () => {
+  const bellRows = (who: string) => db.prepare("select kind, link, read_at from notifications where user_id = ? order by created_at desc, id desc").all(who).map((r) => ({ ...r }));
+  const alert = (kind: "admin.application" | "admin.money") => ({ kind, subject: "S", text: "T" });
+
+  it("rings an approved member with a kind and a link only, never the mail's words, whatever her email choice", () => {
+    expect(notify(db, { ...mail("message.coffee", ANA, ANA), subject: "Coffee with Bea Secret", text: "Bea's private note" })).toBe(true);
+    expect(bellRows(ANA)).toEqual([{ kind: "message.coffee", link: bellOf("message.coffee")!.link, read_at: null }]);
+    expect(JSON.stringify(db.prepare("select * from notifications").all())).not.toMatch(/Bea|Secret|private/);
+    setNotificationPref(as(ANA), { group: "events", email: "off" });
+    expect(notify(db, mail("event.changed", ANA))).toBe(false);
+    expect(bellRows(ANA)[0]).toMatchObject({ kind: "event.changed" });
+  });
+
+  it("follows her bell choice for a group, and a required group's always rings", () => {
+    setNotificationPref(as(ANA), { group: "messages", inApp: false });
+    expect(notify(db, mail("message.lead", ANA, ANA))).toBe(true);
+    expect(bellRows(ANA)).toEqual([]);
+    expect(notify(db, mail("payment.failed", ANA, ANA))).toBe(true);
+    expect(bellRows(ANA)).toEqual([{ kind: "payment.failed", link: "/account/billing", read_at: null }]);
+  });
+
+  it("rings a pending or declined account only for a required kind, and no address without an account", () => {
+    notify(db, mail("message.coffee", PEN, PEN));
+    notify(db, mail("event.changed", DEE));
+    notify(db, mail("decision.decline", DEE, DEE));
+    notify(db, mail("event.changed", "stranger"));
+    expect(bellRows(PEN)).toEqual([]);
+    expect(bellRows(DEE)).toEqual([{ kind: "decision.decline", link: "/account", read_at: null }]);
+    expect(db.prepare("select count(*) as n from notifications").get()).toEqual({ n: 1 });
+  });
+
+  it("never rings a kind the bell doesn't show: a security link, a guest's own confirmation", () => {
+    for (const kind of ["account.confirm_email", "event.rsvp_confirmation", "guest.invitation", "confirmation.form", "application.received"] as Kind[]) expect(bellOf(kind), kind).toBeNull();
+    notify(db, mail("event.rsvp_confirmation", ANA, ANA));
+    expect(bellRows(ANA)).toEqual([]);
+  });
+
+  it("moves the same notice about the same thing, still unread, to the top instead of showing it twice", () => {
+    notify(db, { ...mail("event.changed", ANA, ANA), topic: "event:e1" }, 1_000);
+    notify(db, mail("message.lead", ANA, ANA), 2_000);
+    notify(db, { ...mail("event.changed", ANA, ANA), topic: "event:e1" }, 3_000);
+    expect(bellRows(ANA).map((r) => r.kind)).toEqual(["event.changed", "message.lead"]);
+    markBellRead(as(ANA), { all: true }, 4_000);
+    notify(db, { ...mail("event.changed", ANA, ANA), topic: "event:e1" }, 5_000);
+    expect(bellRows(ANA).map((r) => r.kind)).toEqual(["event.changed", "event.changed", "message.lead"]);
+  });
+
+  it("keeps distinct notices of one kind apart: two messages, two events, or ones that name no thing", () => {
+    notify(db, { ...mail("message.lead", ANA, ANA), topic: "lead:1" }, 1_000);
+    notify(db, { ...mail("message.lead", ANA, ANA), topic: "lead:2" }, 2_000);
+    notify(db, { ...mail("event.changed", ANA, ANA), topic: "event:e1" }, 3_000);
+    notify(db, { ...mail("event.changed", ANA, ANA), topic: "event:e2" }, 4_000);
+    notify(db, mail("event.cancelled", ANA, ANA), 5_000);
+    notify(db, mail("event.cancelled", ANA, ANA), 6_000);
+    expect(bellView(as(ANA)).unread).toBe(6);
+  });
+
+  it("leads to the notice's own page when the sender names one on this site, else her kind's", () => {
+    notify(db, { ...mail("event.cancelled", ANA, ANA), link: "/events/supper" }, 1_000);
+    for (const link of ["//evil.test/x", "/a b", "/x\\y"]) notify(db, { ...mail("event.changed", ANA, ANA), link: link as `/${string}` }, 2_000);
+    expect(bellRows(ANA).map((r) => r.link)).toEqual(["/account#events", "/account#events", "/account#events", "/events/supper"]);
+  });
+
+  it("shows an admin's alerts only while her second factor is proven; her own notices always, and the count follows", () => {
+    notifyAdmins(db, alert("admin.application"), 1_000);
+    notify(db, mail("message.lead", ADA, ADA), 2_000);
+    expect(bellView(as(ADA))).toMatchObject({ unread: 2, items: [{ link: "/account#leads" }, { link: "/admin/applications" }] });
+    for (const unprovenAdmin of ["second-factor", "expired"] as const) {
+      const v = bellView({ db, actor: { id: ADA, email: `${ADA}@x.test`, unprovenAdmin } });
+      expect(v, unprovenAdmin).toMatchObject({ unread: 1, items: [{ link: "/account#leads" }] });
+      expect(v.items).toHaveLength(1);
+      const unproven = { db, actor: { id: ADA, email: `${ADA}@x.test`, unprovenAdmin } };
+      markBellRead(unproven, { all: true }, 3_000);
+      markBellRead(unproven, { ids: (db.prepare("select id from notifications where user_id = ?").all(ADA) as { id: number }[]).map((r) => r.id) }, 3_000);
+      expect(bellView(as(ADA)).items.map((i) => [i.link, i.read]), unproven + "").toEqual([["/account#leads", true], ["/admin/applications", false]]);
+      run("update notifications set read_at = null where user_id = ?", ADA);
+    }
+  });
+
+  it("rings every admin, with or without a club inbox, unless she turned that group's bell off; money always without an inbox", () => {
+    vi.stubEnv("ADMIN_ALERT_TO", "inbox@club.test");
+    setNotificationPref(as(ODE), { group: "admin_decisions", inApp: false });
+    notifyAdmins(db, alert("admin.application"));
+    expect([bellRows(ADA).length, bellRows(ODE).length]).toEqual([1, 0]);
+    setNotificationPref(as(ODE), { group: "admin_money", inApp: false });
+    notifyAdmins(db, alert("admin.money"));
+    expect(bellRows(ODE)).toEqual([]);
+    vi.stubEnv("ADMIN_ALERT_TO", "");
+    notifyAdmins(db, alert("admin.money"));
+    expect(bellRows(ODE)).toEqual([{ kind: "admin.money", link: "/admin/activity", read_at: null }]);
+    expect(bellRows(ANA)).toEqual([]);
+  });
+
+  it("shows her own, newest first, each line from the catalogue, and how many are unread; a kind this release doesn't know is left out", () => {
+    notify(db, mail("message.lead", ANA, ANA), 1_000);
+    notify(db, mail("event.cancelled", ANA, ANA), 2_000);
+    notify(db, mail("message.lead", ADA, ADA), 3_000);
+    run("insert into notifications (user_id, kind, link, created_at) values (?, 'future.kind', '/x', 9000)", ANA);
+    const v = bellView(as(ANA));
+    expect(v.unread).toBe(3);
+    expect(v.items.map((i) => [i.text, i.link, i.at, i.read])).toEqual([
+      [bellOf("event.cancelled")!.text, "/account#events", 2_000, false],
+      [bellOf("message.lead")!.text, "/account#leads", 1_000, false],
+    ]);
+    expect(() => bellView(as(null))).toThrow(/sign in/i);
+  });
+
+  it("lists at most BELL_SHOWN", () => {
+    for (let i = 0; i < BELL_SHOWN + 5; i++) run("insert into notifications (user_id, kind, link, created_at) values (?, 'message.lead', '/account#leads', ?)", ANA, i);
+    expect(bellView(as(ANA))).toMatchObject({ unread: BELL_SHOWN + 5 });
+    expect(bellView(as(ANA)).items).toHaveLength(BELL_SHOWN);
+  });
+
+  it("marks her own read, by id or all, never another's, and refuses anything else", () => {
+    notify(db, mail("message.lead", ANA, ANA));
+    notify(db, mail("event.changed", ANA, ANA));
+    notify(db, mail("message.lead", ADA, ADA));
+    const [mine] = bellView(as(ANA)).items;
+    const theirs = bellView(as(ADA)).items[0]!;
+    expect(markBellRead(as(ANA), { ids: [mine!.id, theirs.id] }).unread).toBe(1);
+    expect(bellView(as(ADA)).unread).toBe(1);
+    expect(markBellRead(as(ANA), { all: true }).unread).toBe(0);
+    expect(bellView(as(ADA)).unread).toBe(1);
+    for (const bad of [null, {}, { ids: [] }, { ids: ["1"] }, { ids: [0] }, { ids: Array.from({ length: 101 }, (_, i) => i + 1) }, { all: "yes" }]) {
+      expect(() => markBellRead(as(ANA), bad), JSON.stringify(bad)).toThrow(/Invalid/);
+    }
+    expect(() => markBellRead(as(null), { all: true })).toThrow(/sign in/i);
+  });
+
+  it("keeps rows BELL_KEEP_DAYS, read or not", () => {
+    const now = Date.UTC(2026, 11, 10);
+    const day = 86_400_000;
+    notify(db, mail("message.lead", ANA, ANA), now - BELL_KEEP_DAYS * day - 1);
+    notify(db, mail("event.changed", ANA, ANA), now - BELL_KEEP_DAYS * day + 1);
+    expect(pruneBell(db, now)).toBe(1);
+    expect(bellRows(ANA).map((r) => r.kind)).toEqual(["event.changed"]);
+  });
+
+  it("Account → Notifications shows and stores each group's bell beside its email, and choosing one never fixes the other", () => {
+    const g = (group: Group) => notificationsView(as(ANA)).groups.find((x) => x.group === group)!;
+    expect(g("messages").inApp).toBe(DEFAULTS.messages.inApp);
+    expect(g("payments").inApp).toBe(true);
+    expect(g("security").inApp).toBeNull();
+    setNotificationPref(as(ANA), { group: "messages", inApp: false });
+    expect(g("messages")).toMatchObject({ inApp: false, chosen: false, email: DEFAULTS.messages.email });
+    expect(db.prepare("select email, in_app from notification_prefs where user_id = ? and grp = 'messages'").get(ANA)).toEqual({ email: null, in_app: 0 });
+    setNotificationPref(as(ANA), { group: "messages", email: "off" });
+    setNotificationPref(as(ANA), { group: "messages", inApp: true });
+    expect(g("messages")).toMatchObject({ inApp: true, email: "off" });
+    expect(() => setNotificationPref(as(ANA), { group: "payments", inApp: false })).toThrow(/always sent/);
+    expect(() => setNotificationPref(as(ANA), { group: "messages", inApp: "no" })).toThrow(/Invalid/);
+    expect(() => setNotificationPref(as(ANA), { group: "messages", inApp: true, email: "off" })).toThrow(/Invalid/);
+    expect(() => setNotificationPref(as(PEN), { group: "messages", inApp: false })).toThrow(/once they’re in/);
+    expect(groupRings("security")).toBe(false);
+  });
+
+  it("gives every kind the bell shows a link on the site and a line with no name or placeholder in it", () => {
+    for (const kind of Object.keys(KINDS) as Kind[]) {
+      const bell = bellOf(kind);
+      if (!bell) continue;
+      expect(bell.link, kind).toMatch(/^\/[a-z]/);
+      expect(bell.text, kind).not.toMatch(/[{}$<>]/);
+    }
   });
 });
 

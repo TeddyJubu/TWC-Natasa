@@ -1,12 +1,12 @@
 // Server-only: Account → Notifications (TWCN-19; docs/agents/notifications.md). Her view of every group, read from the
 // one default table (catalogue.ts) and her stored choices, as notify.ts reads them; setting a choice; and the
 // one-click unsubscribe (POST /api/unsubscribe), whose signed link is its credential and which works signed out.
-import { ADMIN_GROUPS, DEFAULTS, MEMBER_GROUPS, isEmailMode, isGroup, isAdminGroup, type EmailMode, type Group } from "./catalogue";
+import { ADMIN_GROUPS, DEFAULTS, MEMBER_GROUPS, groupRings, isEmailMode, isGroup, isAdminGroup, type EmailMode, type Group } from "./catalogue";
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { AccessError, hasAdminRole, isAdmin, isMember, requireAdmin, requireSession } from "@/server/guard";
 import { tx } from "@/server/db";
-import { clubInbox, emailChoice, setEmailChoice } from "@/server/notify";
+import { clubInbox, emailChoice, inAppChoice, setEmailChoice, setInAppChoice } from "@/server/notify";
 import { retireHerWeeklyEmail } from "@/features/weekly/weekly-email.server";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { readUnsubscribeToken } from "@/server/unsubscribe";
@@ -26,6 +26,7 @@ function groupView(db: DB, userId: string, group: Group, inbox: boolean): GroupV
     email: required ? "now" : emailChoice(db, userId, group, inbox),
     modes: required ? ["now"] : [...d.modes],
     chosen: !required && !!stored?.email,
+    inApp: groupRings(group) ? inAppChoice(db, userId, group, inbox) : null,
   };
 }
 
@@ -48,18 +49,28 @@ export function notificationsView({ db, actor }: Ctx): NotificationsView {
   };
 }
 
-/** Stores one choice: `{ group, email }`. A required group, a group not yet sent, or a mode it doesn't offer is refused. */
+/**
+ * Stores one choice: `{ group, email }`, or `{ group, inApp }` for its bell. A required group, a group not yet sent, a
+ * mode it doesn't offer, or a bell for a group the bell never shows is refused.
+ */
 export function setNotificationPref(c: Ctx, input: unknown, now = Date.now()): NotificationsView {
   const me = requireSession(c.actor);
-  if (!isObject(input) || !isGroup(input.group) || !isEmailMode(input.email)) throw bad("choice");
+  if (!isObject(input) || !isGroup(input.group)) throw bad("choice");
+  const bell = "inApp" in input;
+  if (bell ? typeof input.inApp !== "boolean" || "email" in input : !isEmailMode(input.email)) throw bad("choice");
   const group = input.group;
   const inbox = clubInbox().length > 0;
   if (isAdminGroup(group)) requireAdmin(c.db, c.actor);
   else if (!isMember(c.db, me.id) && !isAdmin(c.db, me)) throw new AccessError("Members choose these once they’re in.", 403);
   if (!DEFAULTS[group].live) throw bad("choice");
   if (alwaysOn(group, inbox)) throw new AccessError("These are always sent.", 409, "REQUIRED");
-  if (!DEFAULTS[group].modes.includes(input.email)) throw bad("choice");
-  store(c.db, me.id, group, input.email, now);
+  if (bell) {
+    if (!groupRings(group)) throw bad("choice");
+    setInAppChoice(c.db, me.id, group, input.inApp as boolean, now);
+    return notificationsView(c);
+  }
+  if (!DEFAULTS[group].modes.includes(input.email as EmailMode)) throw bad("choice");
+  store(c.db, me.id, group, input.email as EmailMode, now);
   return notificationsView(c);
 }
 

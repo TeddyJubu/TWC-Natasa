@@ -97,6 +97,8 @@ describe("the lead form", () => {
     for (const s of senders) sendLead(as(s), { slug: slug(popular), message: "Hello" }, NOW);
     expect(all("select count(*) as n from profile_leads where owner_id = ?", popular)).toEqual([{ n: OWNER_MAILS_PER_DAY + 2 }]);
     expect(all("select count(*) as n from outbox where recipient = ?", `${popular}@x.test`)).toEqual([{ n: OWNER_MAILS_PER_DAY }]);
+    // Past the cap her bell still rings for each (TWCN-19).
+    expect(all("select count(*) as n from notifications where user_id = ? and kind = 'message.lead'", popular)).toEqual([{ n: OWNER_MAILS_PER_DAY + 2 }]);
   });
 
   it("is hers to read, mark and delete; another member's id is not found, and deleting takes back its unsent mail", () => {

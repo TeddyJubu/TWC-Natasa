@@ -1,4 +1,4 @@
-// /account/notifications (TWCN-19): what the site emails her and the admins, group by group (NotificationPrefs).
+// /account/notifications (TWCN-19): what the site emails her and puts on her bell, group by group (NotificationPrefs).
 // Signed-in only; the server decides what is required and what each choice may be.
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -27,7 +27,7 @@ function NotificationsPage() {
           <section className="twc-phd">
             <div>
               <span className="twc-eyebrow">Account · Notifications</span>
-              <h1>What we <i>email</i> you</h1>
+              <h1>What we <i>tell</i> you</h1>
             </div>
           </section>
           <section className="air-sec flex max-w-[62ch] flex-col gap-6" aria-live="polite">

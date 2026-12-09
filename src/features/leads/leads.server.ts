@@ -121,11 +121,12 @@ export function sendLead({ db, actor }: Ctx, input: unknown, now = Date.now()): 
       .get(owner.id, me.id, sender.name, message, now) as { id: number }).id;
     bump(db, owner.id, "leads", now);
     const mailed = count("select count(*) as n from outbox where topic like 'lead:%' and recipient = (select lower(trim(email)) from \"user\" where id = ?) and created_at > ?", owner.id, since);
-    if (mailed >= OWNER_MAILS_PER_DAY) return;
+    // Past her day's cap no email goes; her bell still rings.
+    const capped = mailed >= OWNER_MAILS_PER_DAY;
     const to = (db.prepare(`select email from "user" where id = ?`).get(owner.id) as { email: string }).email;
     const slug = listedSlug(db, me.id);
     notify(db, {
-      kind: "message.lead", to, userId: owner.id, topic: `lead:${id}`,
+      kind: "message.lead", to, userId: owner.id, topic: `lead:${id}`, ...(capped ? { noEmail: true as const } : {}),
       subject: `A message from ${sender.name} through your profile`,
       text: [
         `${sender.name}, a member of the Collective, wrote to you through the lead form on your profile:`, "", message, "",

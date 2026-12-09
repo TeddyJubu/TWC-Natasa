@@ -137,6 +137,26 @@ describe("moving an event", () => {
     const agreedCancel = vi.fn();
     expect(await cancelAdminEvent(ctx(), { uid: "e1" }, agreedCancel)).toEqual({ notified: 2 });
     expect(agreedCancel.mock.calls[0]![0]).toMatchObject({ emailed: 2 });
+    // Her bell still rings for both, leading to the event by its uid (an edit to its web address keeps it); the cards counted only the emails.
+    expect(db.prepare("select kind, link from notifications where user_id = ? order by id").all(BEA).map((r) => ({ ...r }))).toEqual([
+      { kind: "event.changed", link: "/events/e1" },
+      { kind: "event.cancelled", link: "/events/e1" },
+    ]);
+  });
+
+  it("a bell link names another business's calendar, never the club's own, whose page keeps her member RSVP", async () => {
+    const BEA = "00000000-0000-4000-8000-0000000000be";
+    const at = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Bea', 'bea@x.test', 1, ?, ?)`).run(BEA, at, at);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    vi.stubEnv("CAL_ACCOUNTS", JSON.stringify({ Club: { apiKey: "k1", apiUrl: "http://cal.test" }, Shop: { apiKey: "k2", apiUrl: "http://cal.test" } }));
+    vi.stubEnv("CAL_DEFAULT_ACCOUNT", "Club");
+    clearCalCache();
+    await cancelAdminEvent(ctx(), { uid: "e1", business: "Club" });
+    current = stored();
+    clearCalCache();
+    await cancelAdminEvent(ctx(), { uid: "e1", business: "Shop" });
+    expect(db.prepare("select link from notifications where user_id = ? order by id").all(BEA).map((r) => (r as { link: string }).link)).toEqual(["/events/e1", "/events/e1?business=Shop"]);
   });
 
   it("emails nobody for a new title or description", async () => {
