@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import { runOutbox } from "@/server/outbox";
-import { addAdminRsvp, adminEvents, cancelAdminEvent, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
+import { addAdminRsvp, adminEvents, cancelAdminEvent, cancelPreview, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
 import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients } from "./event-mail.server";
 import { setOutsideRsvp, setPlace } from "./event-settings.server";
 import { formatRange } from "./time";
@@ -120,6 +120,23 @@ describe("moving an event", () => {
     const move = { startTime: future(3), endTime: future(3.1) };
     expect((await changePreview(ctx(), { uid: "e1", version: 0, event: { ...move, visibility: "draft" } })).emailed).toBe(0);
     expect((await changePreview(ctx(), { uid: "e1", version: 0, event: move })).emailed).toBe(3);
+  });
+
+  it("Eve's cards count only who will be emailed: a member who turned Events email off is left out of a move and a cancel alike (TWCN-19)", async () => {
+    const BEA = "00000000-0000-4000-8000-0000000000be";
+    const at = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Bea', 'bea@x.test', 1, ?, ?)`).run(BEA, at, at);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    db.prepare("insert into notification_prefs (user_id, grp, email, updated_at) values (?, 'events', 'off', 1)").run(BEA);
+    const move = { startTime: future(3), endTime: future(3.1) };
+    expect((await changePreview(ctx(), { uid: "e1", version: 0, event: move })).emailed).toBe(2);
+    const agreedMove = vi.fn();
+    expect((await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input(move) }, agreedMove)).notified).toBe(2);
+    expect(agreedMove.mock.calls[0]![0]).toMatchObject({ emailed: 2 });
+    expect((await cancelPreview(ctx(), { uid: "e1" })).emailed).toBe(2);
+    const agreedCancel = vi.fn();
+    expect(await cancelAdminEvent(ctx(), { uid: "e1" }, agreedCancel)).toEqual({ notified: 2 });
+    expect(agreedCancel.mock.calls[0]![0]).toMatchObject({ emailed: 2 });
   });
 
   it("emails nobody for a new title or description", async () => {

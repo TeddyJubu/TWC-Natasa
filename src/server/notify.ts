@@ -46,8 +46,18 @@ export function adminAddresses(db: DB): string[] {
 
 /** Her stored choice for a group, else the default table's. */
 export function emailChoice(db: DB, userId: string, group: Group, inbox = clubInbox().length > 0): EmailMode {
-  const row = db.prepare("select email from notification_prefs where user_id = ? and grp = ?").get(userId, group) as { email: EmailMode } | undefined;
+  const row = db.prepare("select email from notification_prefs where user_id = ? and grp = ?").get(userId, group) as { email: EmailMode | null } | undefined;
   return row?.email ?? defaultEmail(group, inbox);
+}
+
+/**
+ * Stores her email choice for a group, or clears it (null: back to the default table's). A row left with no choice in
+ * any column is deleted, so "no row" stays "follows the defaults". The caller checks that the choice is allowed.
+ */
+export function setEmailChoice(db: DB, userId: string, group: Group, email: EmailMode | null, now = Date.now()): void {
+  db.prepare(`insert into notification_prefs (user_id, grp, email, updated_at) values (?, ?, ?, ?)
+    on conflict (user_id, grp) do update set email = excluded.email, updated_at = excluded.updated_at`).run(userId, group, email, now);
+  db.prepare("delete from notification_prefs where user_id = ? and grp = ? and email is null").run(userId, group);
 }
 
 /**

@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
-import { decide, notify, notifyAdmins } from "@/server/notify";
+import { decide, emailChoice, notify, notifyAdmins, setEmailChoice } from "@/server/notify";
 import { runOutbox } from "@/server/outbox";
 import { readUnsubscribeToken, unsubscribeToken } from "@/server/unsubscribe";
 import { ADMIN_GROUPS, DEFAULTS, KINDS, MEMBER_GROUPS, defaultEmail, groupOf, isRequired, type Group, type Kind } from "./catalogue";
@@ -97,6 +97,16 @@ describe("notify", () => {
     }
     expect(decide(db, { kind: "event.cancelled", to: "guest@x.test" })).toEqual({ send: true, unsubscribe: null });
     expect(decide(db, { kind: "message.lead", to: "guest@x.test" })).toEqual({ send: false });
+  });
+
+  it("reads a row with no email choice as the default, and a cleared choice leaves no row (another channel's column may hold one)", () => {
+    run("insert into notification_prefs (user_id, grp, email, updated_at) values (?, 'events', null, 1)", ANA);
+    expect(emailChoice(db, ANA, "events")).toBe(defaultEmail("events", false));
+    expect(notify(db, mail("event.changed", ANA, ANA))).toBe(true);
+    setEmailChoice(db, ANA, "events", "off");
+    expect(notify(db, mail("event.changed", ANA, ANA))).toBe(false);
+    setEmailChoice(db, ANA, "events", null);
+    expect(db.prepare("select count(*) as n from notification_prefs where user_id = ?").get(ANA)).toEqual({ n: 0 });
   });
 
   it("throws when the row can't be stored, so the change it announces rolls back with it", () => {

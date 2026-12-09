@@ -60,6 +60,14 @@ describe("who may ask whom", () => {
     expect(mails()).toEqual([]);
     expect(count("select count(*) as n from coffee_requests")).toBe(0);
   });
+  it("refuses a member who turned Someone wrote to you email off, recording nothing against the asker's allowance (TWCN-19)", () => {
+    run("insert into notification_prefs (user_id, grp, email, updated_at) values (?, 'messages', 'off', 1)", ANA);
+    throws(() => bookCoffee(as(CORA), { member: num(ANA) }), /isn’t taking coffee requests/);
+    expect(mails()).toEqual([]);
+    expect(count("select count(*) as n from coffee_requests")).toBe(0);
+    run("delete from notification_prefs where user_id = ?", ANA);
+    expect(bookCoffee(as(CORA), { member: num(ANA) })).toEqual({ sent: true });
+  });
 });
 
 describe("a coffee request", () => {

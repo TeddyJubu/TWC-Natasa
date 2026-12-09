@@ -16,10 +16,10 @@ import { ConfirmHost } from "@/app/layout/ConfirmHost";
 
 /** The signed-in pages on this frame. */
 /** Where she is; "/members" is a member's profile page, which no nav link names. */
-export type AirPage = "/account" | "/feed" | "/directory" | "/calendar" | "/members";
+export type AirPage = "/account" | "/account/notifications" | "/feed" | "/directory" | "/calendar" | "/members";
 
 /** The canvas's member nav (Directory for members and admins only). Rooms and Upgrade are left out: there is no chat and no paid tier behind them. */
-const NAV: { to: Exclude<AirPage, "/members">; label: string }[] = [
+const NAV: { to: Exclude<AirPage, "/members" | "/account/notifications">; label: string }[] = [
   { to: "/feed", label: "Feed" },
   { to: "/directory", label: "Directory" },
   { to: "/calendar", label: "Calendar" },
@@ -92,7 +92,7 @@ function AccountMenu({ page, admin, declined, active, name, avatar, flag, onSign
               )}
             </li>
           ))}
-          <li><Link to="/account/notifications" onClick={close} className={ring}><Icon name="mail" className="size-4" />Notifications</Link></li>
+          <li><Link to="/account/notifications" aria-current={page === "/account/notifications" ? "page" : undefined} onClick={close} className={ring}><Icon name="mail" className="size-4" />Notifications</Link></li>
           {/* UX only: /admin's guard and every admin server function check again. */}
           {admin && <li><Link to="/admin" onClick={close} className={ring}><Icon name="shield-check" className="size-4" />Admin</Link></li>}
           <li><button type="button" onClick={() => { close(); onSignOut(); }} className={ring}><Icon name="log-out" className="size-4" />Sign out</button></li>

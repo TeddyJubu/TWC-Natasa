@@ -9,6 +9,8 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { inSendWindow, setWeeklyEmail, sweepWeeklyEmail, topicOf, weeklyEmailSetting, weeklyText } from "./weekly-email.server";
 import { answerWeekly, removeWeeklyQuestion, setWeeklyQuestion } from "./weekly.server";
+import { setNotificationPref, unsubscribe } from "@/features/notifications/prefs.server";
+import { unsubscribeToken } from "@/server/unsubscribe";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ANA, BEA, CORA, DORA, EVE, FAY, PEN, NEW] = ["a1", "b1", "c1", "d1", "e1", "f1", "p1", "n1"].map(id);
@@ -69,6 +71,24 @@ describe("the Monday email", () => {
     expect(mailed()).toEqual([ANA, EVE].map((w) => `${w}@x.test`));
     const body = (db.prepare("select body from outbox where recipient = ?").get(`${ANA}@x.test`) as { body: string }).body;
     expect(body).toMatch(/\/unsubscribe#t=[^.\s]+\.community\./);
+  });
+
+  it("drops her waiting mail when she turns Community email off, on Account → Notifications or by its link (TWCN-19)", () => {
+    expect(sweepWeeklyEmail(db, MONDAY_9, ON)).toBe(3);
+    setNotificationPref(as(FAY), { group: "community", email: "off" });
+    expect(mailed()).toEqual([ANA, EVE].map((w) => `${w}@x.test`));
+    unsubscribe(db, unsubscribeToken(EVE, "community"));
+    expect(mailed()).toEqual([`${ANA}@x.test`]);
+  });
+
+  it("its checkbox reads her Community choice too, and ticking it undoes a Community \"No email\" (TWCN-19)", () => {
+    vi.stubEnv("WEEKLY_EMAIL", "on");
+    unsubscribe(db, unsubscribeToken(ANA, "community"));
+    expect(weeklyEmailSetting(as(ANA))).toEqual({ offered: true, on: false });
+    expect(setWeeklyEmail(as(ANA), { on: true })).toEqual({ offered: true, on: true });
+    expect(db.prepare("select count(*) as n from notification_prefs where user_id = ?").get(ANA)).toEqual({ n: 0 });
+    expect(sweepWeeklyEmail(db, MONDAY_9)).toBe(3);
+    expect(mailed()).toContain(`${ANA}@x.test`);
   });
 
   it("goes once a week however often the sweep runs, and again the next Monday", () => {

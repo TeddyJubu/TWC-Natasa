@@ -54,6 +54,13 @@ describe("who may introduce whom", () => {
     expect(mails()).toEqual([]);
     expect(db.prepare("select count(*) as n from referrals").get()).toEqual({ n: 0 });
   });
+  it("makes none when either of the two turned Someone wrote to you email off, and records nothing (TWCN-19)", () => {
+    run("insert into notification_prefs (user_id, grp, email, updated_at) values (?, 'messages', 'off', 1)", BEA);
+    throws(() => introduce(as(CORA), { a: num(ANA), b: num(BEA) }), /isn’t taking introductions/);
+    throws(() => introduce(as(CORA), { a: num(BEA), b: num(ANA) }), /isn’t taking introductions/);
+    expect(mails()).toEqual([]);
+    expect(db.prepare("select count(*) as n from referrals").get()).toEqual({ n: 0 });
+  });
   it("offers listed members only, never herself or the member she is introducing", () => {
     expect(introductionChoices(as(CORA), { a: num(ANA) }).map((m) => m.name)).toEqual(["Bea Gomez"]);
     throws(() => introductionChoices(as(PEN), { a: num(ANA) }), /Members only/);

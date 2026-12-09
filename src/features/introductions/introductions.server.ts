@@ -9,7 +9,7 @@ import { AccessError } from "@/server/guard";
 import { allowance, readsDirectory, requireFeature } from "@/server/entitlements";
 import { LIMITS } from "@/features/membership/plans";
 import { appUrl } from "@/server/email";
-import { firstName, notify, oneLine } from "@/server/notify";
+import { decide, firstName, notify, oneLine } from "@/server/notify";
 import { bad, isObject } from "@/server/validate";
 import { memberSlug } from "@/features/members/map";
 
@@ -88,6 +88,10 @@ export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: tru
       `select 1 from referrals where created_at > ? and ((member_a_id = ? and member_b_id = ?) or (member_a_id = ? and member_b_id = ?))`,
     ).get(pairSince, a.id, b.id, b.id, a.id);
     if (pair) throw new AccessError("They were introduced to each other recently.", 409);
+    // An introduction is its two emails: if either of them turned these off (Account → Notifications), none is made.
+    if ([a, b].some((to) => !decide(c.db, { kind: "message.introduction", to: to.email, userId: to.id }).send)) {
+      throw new AccessError("One of them isn’t taking introductions by email right now.", 409, "NOT_TAKING");
+    }
     const row = c.db.prepare("insert into referrals (introducer_id, member_a_id, member_b_id, created_at) values (?, ?, ?, ?) returning id")
       .get(me.id, a.id, b.id, new Date(now).toISOString()) as { id: number };
     // A profile link only for a recipient it opens for: a Guest-tier member reads no profiles, so hers carry none.

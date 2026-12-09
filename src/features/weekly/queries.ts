@@ -31,7 +31,11 @@ export function useSetWeeklyEmail() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (on: boolean) => setWeeklyEmailFn({ data: { on } }),
-    onSuccess: (s) => qc.setQueryData(weeklyEmailQuery.queryKey, s),
+    onSuccess: (s) => {
+      qc.setQueryData(weeklyEmailQuery.queryKey, s);
+      // Ticking it can clear her Community "No email" on Account → Notifications.
+      void qc.invalidateQueries({ queryKey: ["notifications"] });
+    },
   });
 }
 

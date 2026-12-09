@@ -10,7 +10,9 @@ import type { GroupView, NotificationsView } from "./types";
 
 vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/weekly/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
+import { AirShell } from "@/features/account/AirShell";
 import { NotificationPrefs } from "./NotificationPrefs";
 
 const row = (group: GroupView["group"], over: Partial<GroupView> = {}): GroupView => ({
@@ -52,6 +54,14 @@ describe("Account → Notifications", () => {
     fake.results.push(view({ member: false, groups: [row("security")] }));
     renderWithQueries(<NotificationPrefs />);
     expect(await screen.findByText(/Until you’re a member/)).toBeTruthy();
+  });
+
+  it("its account menu leads back to the cards on /account, which this page doesn't hold, and marks Notifications as here", () => {
+    renderWithQueries(<AirShell page="/account/notifications" admin={false} name="Ana" catalogueNumber={1}><main /></AirShell>);
+    const menu = screen.getByRole("navigation", { name: "My account", hidden: true });
+    const links = within(menu).getAllByRole("link", { hidden: true });
+    for (const a of links.filter((l) => l.textContent !== "Notifications")) expect(a.getAttribute("href")).toMatch(/^\/account#/);
+    expect(links.find((l) => l.textContent === "Notifications")!.getAttribute("aria-current")).toBe("page");
   });
 
   it("shows an admin her own copies beside the club inbox", async () => {
