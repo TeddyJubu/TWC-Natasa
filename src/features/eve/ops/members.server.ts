@@ -1,6 +1,7 @@
 // Eve's operations on members' pages and the Lexicon (TWCN-20): badges, Stars of the Month, the Monday highlight,
 // articles, Guestbook notes, market listings and the weekly question. Each calls the admin page's own domain function,
 // and each write carries its confirm card (`card`, cards.server.ts's shape), read from the database.
+import { createHmac, randomBytes } from "node:crypto";
 import { allowance, liftArticleLimit, monthOf, removeArticle } from "@/features/articles/articles.server";
 import { setAwardedBadge, setStarOfTheMonth } from "@/features/badges/badges.server";
 import { AWARDED, BADGES, clubMonth, isAwardedBadge, isMonth } from "@/features/badges/rules";
@@ -34,6 +35,12 @@ const nameOf = (db: DB, id: string) => {
  * stay off the card too: it says why, and still names what is removed.
  */
 const unseen = (why: string) => `Not shown: ${why}`;
+/**
+ * Which version of a row a card was made from, as an opaque mark: keyed with this process's own random key, so it
+ * tells nobody when the row last changed, and an edit after the card changes the card, words shown or not.
+ */
+const REVISION_KEY = randomBytes(32);
+const revision = (...parts: (string | number)[]) => `Revision ${createHmac("sha256", REVISION_KEY).update(parts.join("\u0000")).digest("hex").slice(0, 12)}.`;
 const catalogueOf = (db: DB, id: string) => (db.prepare("select catalogue_number as n from profiles where id = ?").get(id) as { n: number | null } | undefined)?.n ?? null;
 
 // Badges and Stars of the Month (badges.server.ts)
@@ -246,8 +253,7 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
           { label: KIND_LABELS[l.kind] ?? l.kind, before: shown ? `${l.title}${l.price ? `, ${l.price}` : ""}${l.ends_on ? `, until ${l.ends_on}` : ""}` : unseen("her My market tab doesn’t show it to admins."), after: "Removed" },
           ...(shown && l.details ? [{ label: "Details", before: l.details, after: "Removed" }] : []),
         ], { emails: "", notes: [
-          // Its exact time of last change: an edit she makes after this card changes the card, words shown or not.
-          `Last changed ${l.updated_at}.`,
+          revision("market", i.id as number, l.updated_at),
           "It can’t be brought back: she can list it again herself.",
           NO_EMAIL,
         ] });
@@ -349,8 +355,7 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
             { label: "Answer", before: shown ? a.answer : unseen(`she keeps her “${tabLabel(a.tab)}” answers from admins, or isn’t listed.`), after: "Removed" },
           ], { emails: "", notes: [
             `The question: “${a.question}”`,
-            // Its exact time: an answer she changes after this card changes the card, words shown or not.
-            `Answered ${a.answered_at}.`,
+            revision("weekly", owner.id, i.week, a.answered_at),
             "It goes from the feed and from her profile. If it is this week’s question, she may answer it again.",
             NO_EMAIL,
           ] });
