@@ -56,12 +56,17 @@ const WHY_LABEL: Record<AdminRefundWhy, string> = {
 type Ticket = { id: string; event_uid: string; name: string | null; email: string | null; cents: number; status: string };
 const PAYMENTS_OFF = "Payments are off on this site, so a refund can’t be made from here.";
 
-/** As adminRefundTicket reads its input and its ticket. It doesn't check PAYMENTS_ENABLED itself (it only queues), so this does. */
+/**
+ * As adminRefundTicket reads its input and its ticket, and stricter in two ways: it doesn't check PAYMENTS_ENABLED
+ * (it only queues, and the worker sleeps while payments are off), and it would take a headshot payment's id.
+ */
 function ticketOf(db: DB, input: Record<string, unknown>): { ticket: Ticket; why: AdminRefundWhy } {
   if (!paymentsEnabled()) throw new AccessError(PAYMENTS_OFF, 409);
   const why = ADMIN_REFUND_WHY.find((w) => w === input.why);
   if (typeof input.ticket !== "string" || !why) throw refused("Choose the ticket and why it is refunded.", 400, "BAD_REQUEST");
-  const ticket = db.prepare("select id, event_uid, name, email, cents, status from event_tickets where id = ?").get(input.ticket) as Ticket | undefined;
+  // The table holds headshot payments too, which the event's Tickets card never lists: refunding one as a ticket
+  // would leave her headshot request standing, so only a ticket is found here (refund_headshot refunds a session).
+  const ticket = db.prepare("select id, event_uid, name, email, cents, status from event_tickets where id = ? and purpose = 'ticket'").get(input.ticket) as Ticket | undefined;
   if (!ticket) throw refused("That ticket wasn’t found.", 404, "NOT_FOUND");
   if (ticket.status !== "paid" && ticket.status !== "seated") throw refused("Only a paid ticket can be refunded here.", 409, "CONFLICT");
   return { ticket, why };
@@ -90,7 +95,7 @@ const ticketCard: CardSpec = {
 
 type HeadshotPayment = { user_id: string; booking: string; name: string | null; email: string | null; cents: number; status: string; to: string | null };
 
-/** As refundHeadshot reads its input, its request and the payment it refunds. */
+/** As refundHeadshot reads its input, its request and the payment it refunds; a payment already being refunded gets no card. */
 function headshotOf(db: DB, input: Record<string, unknown>): { pay: HeadshotPayment; reason: string } {
   if (!paymentsEnabled()) throw refused("Not found", 404, "NOT_FOUND");
   const id = str(input.id, "booking", 64);
@@ -102,6 +107,8 @@ function headshotOf(db: DB, input: Record<string, unknown>): { pay: HeadshotPaym
   if (b.payment_id !== payment) throw refused("This request has changed since you opened it. Reload the page.", 409, "STALE");
   const row = b.payment_id ? db.prepare("select cents, status, email from event_tickets where id = ?").get(b.payment_id) as { cents: number; status: string; email: string | null } | undefined : undefined;
   if (!row || !["seated", "refunding", "refund_failed"].includes(row.status)) throw refused("This request has no payment to refund.", 409, "NOT_PAID");
+  // refundHeadshot passes over a payment already being refunded, changing nothing: there is no change to confirm.
+  if (row.status === "refunding") throw refused("A refund of this session is already under way.", 409, "CONFLICT");
   const member = db.prepare(`select p.full_name as name, u.email from "user" u left join profiles p on p.id = u.id where u.id = ?`).get(b.user_id) as { name: string | null; email: string } | undefined;
   return { pay: { user_id: b.user_id, booking: b.status, name: member?.name ?? null, email: member?.email ?? null, cents: row.cents, status: row.status, to: row.email }, reason };
 }
@@ -113,7 +120,6 @@ const headshotCard: CardSpec = {
     const { pay, reason } = headshotOf(db, i);
     const amount = formatCents(pay.cents);
     const target = `Headshot request from ${who(pay.name, pay.email)}`;
-    if (pay.status === "refunding") return card(target, [{ label: "Payment", before: "Being refunded", after: "Being refunded" }], { emails: "", notes: ["A refund is already under way: nothing changes."] });
     return card(target, [
       { label: "Payment", before: pay.status === "refund_failed" ? `${amount}, an earlier refund failed` : `Paid ${amount}`, after: `Refunded in full (${amount})` },
       { label: "Request", before: pay.booking, after: "declined" },

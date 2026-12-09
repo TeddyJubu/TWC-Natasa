@@ -112,6 +112,8 @@ describe("refunding a ticket", () => {
     await expect(propose(ctx(), "refund_ticket", { ticket: "tk_nothere000000001", why: "other" })).rejects.toMatchObject({ status: 404 });
     await expect(propose(ctx(), "refund_ticket", { ticket: TICKET, why: "because" })).rejects.toMatchObject({ status: 400 });
     await expect(propose(ctx(), "refund_ticket", { ticket: TICKET, why: "other", confirm: true })).rejects.toThrow("This change doesn’t take “confirm”.");
+    // A headshot payment is in the same table, and the page's function would take its id: it isn't a ticket here.
+    await expect(propose(ctx(), "refund_ticket", { ticket: PAYMENT, why: "other" })).rejects.toThrow("That ticket wasn’t found.");
     db.prepare("update event_tickets set status = 'refunded' where id = ?").run(TICKET);
     await expect(propose(ctx(), "refund_ticket", { ticket: TICKET, why: "other" })).rejects.toMatchObject({ status: 409 });
     expect(await listProposals(ctx())).toEqual([]);
@@ -151,6 +153,10 @@ describe("refunding a headshot session", () => {
     await expect(propose(ctx(), "refund_headshot", { id: "20000000-0000-4000-8000-000000000009", payment: PAYMENT, reason: "x" })).rejects.toMatchObject({ status: 404 });
     await expect(propose(ctx(), "refund_headshot", { id: BOOKING, payment: "pay_other0000000001", reason: "x" })).rejects.toMatchObject({ status: 409 });
     await expect(propose(ctx(), "refund_headshot", { id: BOOKING, payment: PAYMENT, reason: "   " })).rejects.toMatchObject({ status: 400 });
+    // One already being refunded would change nothing, so it is never reported as a refund newly queued.
+    db.prepare("update event_tickets set status = 'refunding' where id = ?").run(PAYMENT);
+    await expect(propose(ctx(), "refund_headshot", { id: BOOKING, payment: PAYMENT, reason: "x" })).rejects.toThrow("A refund of this session is already under way.");
+    db.prepare("update event_tickets set status = 'seated' where id = ?").run(PAYMENT);
     vi.stubEnv("PAYMENTS_ENABLED", "");
     await expect(propose(ctx(), "refund_headshot", { id: BOOKING, payment: PAYMENT, reason: "x" })).rejects.toMatchObject({ status: 404 });
     expect(await listProposals(ctx())).toEqual([]);
