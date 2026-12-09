@@ -11,6 +11,7 @@ import { DEFAULTS, defaultEmail, groupOf, isAdminGroup, isRequired, toGuests, ty
 import type { DB } from "./db";
 import { sendEmail, type Email, type EmailResult } from "./email";
 import { CONFIRMATION, enqueueEmail } from "./outbox";
+import { queuePush } from "./push";
 import { unsubscribeFooter, unsubscribeHeaders } from "./unsubscribe";
 
 /** Header-safe: no CR/LF, other control characters or Unicode line breaks can reach a subject line. */
@@ -113,6 +114,7 @@ export function decide(db: DB, notice: Pick<Notice, "kind" | "to" | "userId">): 
  */
 export function notify(db: DB, notice: Notice, now?: number): boolean {
   const { kind, userId, ...mail } = notice;
+  queuePush(db, accountOf(db, { to: notice.to, userId }), groupOf(kind), now);
   const d = decide(db, { kind, to: notice.to, userId });
   if (!d.send) return false;
   enqueueEmail(db, d.unsubscribe ? { ...withUnsubscribe(mail, d.unsubscribe.userId, d.unsubscribe.group), topic: mail.topic } : mail, now);
@@ -145,6 +147,7 @@ export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { 
     seen.add(a.email.trim().toLowerCase());
     to.push({ address: a.email, userId: required ? null : a.id });
   }
+  for (const a of admins) queuePush(db, { id: a.id, member: true }, group, now);
   const mail = { subject: alert.subject, text: alert.text };
   // Which of the recipients, never the address: the journal is not where it is kept.
   return to.map((r, i) => queue(db, r.userId ? withUnsubscribe({ to: r.address, ...mail }, r.userId, group) : { to: r.address, ...mail },

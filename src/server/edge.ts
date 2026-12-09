@@ -156,6 +156,18 @@ export function withAssetCaching(pathname: string, response: Response): Response
   return setHeaders(response, { "Cache-Control": IMMUTABLE });
 }
 
+/**
+ * The push service worker and the web app manifest (TWCN-19): the worker is asked for again on every check
+ * (`no-cache`), so a new release's reaches her browser at once, and the manifest is served as one (srvx knows no
+ * .webmanifest type).
+ */
+export function withAppFiles(pathname: string, response: Response): Response {
+  if (response.status !== 200 && response.status !== 304) return response;
+  if (pathname === "/sw.js") return setHeaders(response, { "Cache-Control": "no-cache" });
+  if (pathname === "/manifest.webmanifest") return setHeaders(response, { "Content-Type": "application/manifest+json; charset=utf-8", "Cache-Control": "no-cache" });
+  return response;
+}
+
 /** srvx serves a static .txt as bare `text/plain`; ours are UTF-8 (curly quotes, "Nataša"), so say so. */
 export function withTextCharset(response: Response): Response {
   if ((response.headers.get("Content-Type") ?? "").trim().toLowerCase() !== "text/plain") return response;

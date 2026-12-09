@@ -5,6 +5,7 @@ import { authSecret, checkProductionEnv } from "@/server/secret";
 import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 import { startOutbox } from "@/server/outbox";
+import { startPush } from "@/server/push";
 import { startBillingJobs } from "@/features/billing/jobs.server";
 import { startOneOffWork } from "@/features/one-off/purposes.server";
 import { startTicketSweep } from "@/features/tickets/sweep.server";
@@ -21,7 +22,7 @@ export { hostOnly } from "@/server/host-only";
 export { withSecurityHeaders } from "@/app/security-headers";
 export { canonicalPath } from "@/server/canonical";
 export { pinGate } from "@/server/site-pin";
-export { MAX_BODY, bodyLimit, compressResponse, tooLargeResponse, withBodyLimit, renamedPageRedirect, trailingSlashRedirect, withAssetCaching, withTextCharset } from "@/server/edge";
+export { MAX_BODY, bodyLimit, compressResponse, tooLargeResponse, withBodyLimit, renamedPageRedirect, trailingSlashRedirect, withAppFiles, withAssetCaching, withTextCharset } from "@/server/edge";
 
 // Fail at startup, not on the first sign-in.
 authSecret();
@@ -29,6 +30,8 @@ checkProductionEnv();
 checkDemoBeforeLaunch(getDb());
 // The one outbox worker of this process (audit section 4.4): what is due goes out, a restart's unfinished send is taken back.
 startOutbox(getDb());
+// Browser push's worker (TWCN-19): what notify() queued goes out outside quiet hours; only while the VAPID_* settings are set.
+startPush(getDb());
 // Membership payments' calls to Stripe, queued by decisions and webhooks; only while PAYMENTS_ENABLED.
 startBillingJobs(getDb());
 // One-off payments: a paid ticket's Cal seat, or a ticket's or headshot's refund (SYE-79, SYE-86); only while PAYMENTS_ENABLED.

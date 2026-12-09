@@ -28,6 +28,9 @@ export function contentSecurityPolicy({ doop = doopSyncOn(), nonce, inline = fal
     // Luma's RSVP form on an event page, only after someone taps for it (rsvp.tsx).
     "frame-src https://luma.com",
     "frame-ancestors 'self'",
+    // The push service worker (public/sw.js) and the web app manifest, both this site's own files (TWCN-19).
+    "worker-src 'self'",
+    "manifest-src 'self'",
     "base-uri 'self'",
     "form-action 'self'",
     "object-src 'none'",

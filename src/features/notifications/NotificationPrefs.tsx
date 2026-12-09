@@ -8,6 +8,7 @@ import { Chip, InlineError } from "@/app/layout/app-ui";
 import { errorMessage } from "@/features/account/helpers";
 import { MondayEmail } from "@/features/weekly/WeeklyQuestion";
 import type { EmailMode } from "./catalogue";
+import { PushSettings } from "./PushSettings";
 import { notificationsQuery, useSetNotificationPref, type GroupView } from "./queries";
 
 const MODE_LABEL: Record<EmailMode, string> = { now: "Email at once", daily: "Daily summary email", weekly: "Weekly summary email", off: "No email" };
@@ -52,6 +53,7 @@ export function NotificationPrefs() {
         <div className="air-rule">{v.groups.map((g) => <GroupRow key={g.group} g={g} />)}</div>
         {v.member && <MondayEmail />}
       </section>
+      <PushSettings />
       {v.admin && (
         <section aria-labelledby="notify-admin" className="flex flex-col gap-3">
           <h2 id="notify-admin" className="air-lbl">As an admin</h2>

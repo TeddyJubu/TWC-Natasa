@@ -22,3 +22,18 @@ export type NotificationsView = {
   /** The newsletter (Beehiiv, its own consent): subscribed, said no, or never asked. */
   newsletter: "on" | "off" | "none";
 };
+
+/** One device she turned push on for. */
+export type PushDevice = { id: number; endpoint: string; label: string; createdAt: number; lastSuccessAt: number | null };
+export type PushGroupView = { group: Group; label: string; push: boolean };
+
+/** Browser push on Account → Notifications (PR 4). */
+export type PushView = {
+  /** The site's VAPID public key: null while push is off on the server, or for an account that isn't in. */
+  publicKey: string | null;
+  member: boolean;
+  devices: PushDevice[];
+  /** Her member groups that can push, and an admin's own. */
+  groups: PushGroupView[];
+  adminGroups: PushGroupView[];
+};
