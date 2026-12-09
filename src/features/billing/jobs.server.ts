@@ -60,8 +60,8 @@ export function enqueueJob(db: DB, job: { kind: JobKind; userId?: string | null;
 const failed = (db: DB, id: number, kind: string, tries: number, code: string, at: number) => {
   db.prepare("update billing_jobs set status = 'failed', claimed_at = null, last_error = ?, updated_at = ? where id = ?").run(code, at, id);
   logAudit(db, { actor: null, kind: "billing.job_failed", subject: { type: "billing_job", id: String(id) }, detail: { kind, tries, code } });
-  // Every job that gave up is on the admins' bells (TWCN-19); the morning summary counts them too.
-  ringAdmins(db, "admin.job_failed", at);
+  // Every job that gave up is on the admins' bells (TWCN-19), one row while unread; the morning summary counts them.
+  ringAdmins(db, "admin.job_failed", at, "billing-jobs");
   // A sync given up leaves a tier as it was, whatever Stripe now says: the admins are told, without her address.
   if (kind === "sync_subscription" && !notifyAdmins(db, { kind: "admin.money", subject: "A membership couldn't be brought up to date from Stripe", text: [
     `The site couldn't read a subscription from Stripe (${code}) after ${tries} tries, so the member's tier may not match what she has paid for. Check the subscription in Stripe and her standing in the admin.`,

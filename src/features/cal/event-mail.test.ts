@@ -137,6 +137,11 @@ describe("moving an event", () => {
     const agreedCancel = vi.fn();
     expect(await cancelAdminEvent(ctx(), { uid: "e1" }, agreedCancel)).toEqual({ notified: 2 });
     expect(agreedCancel.mock.calls[0]![0]).toMatchObject({ emailed: 2 });
+    // Her bell still rings for both, leading to the event itself; the cards counted only the emails.
+    expect(db.prepare("select kind, link from notifications where user_id = ? order by id").all(BEA).map((r) => ({ ...r }))).toEqual([
+      { kind: "event.changed", link: "/events/supper" },
+      { kind: "event.cancelled", link: "/events/supper" },
+    ]);
   });
 
   it("emails nobody for a new title or description", async () => {

@@ -29,7 +29,7 @@ export function tellReply(db: DB, postId: string, replierId: string, now?: numbe
 /** A love on a feed post: on its author's bell only (never for her own). */
 export function tellLove(db: DB, postId: string, loverId: string, now?: number): void {
   const post = db.prepare("select author_id from feed_posts where id = ?").get(postId) as { author_id: string } | undefined;
-  if (post && post.author_id !== loverId) notifyBell(db, { kind: "feed.love", userId: post.author_id }, now);
+  if (post && post.author_id !== loverId) notifyBell(db, { kind: "feed.love", userId: post.author_id, ref: `feed-love:${postId}` }, now);
 }
 
 /** A Guestbook note left: its owner is told it waits for her yes. */
