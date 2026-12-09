@@ -1,5 +1,4 @@
--- Browser push (TWCN-19, PR 4; docs/agents/notifications.md). Numbered 0901 until 0069 and 0070 are on main; it becomes
--- 0071 then (the Captain's assignment).
+-- Browser push (TWCN-19, PR 4; docs/agents/notifications.md).
 --
 -- A row of push_subscriptions is one browser on one device that she let the site notify: the push service's address
 -- for it (an https URL of Apple's, Google's, Mozilla's or Microsoft's push service, checked in code) and the two keys
