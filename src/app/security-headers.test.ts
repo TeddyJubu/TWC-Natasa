@@ -356,9 +356,9 @@ describe("start instance", () => {
     }
   });
 
-  it("CSRF middleware leaves Better Auth's routes, the Eve service's route and Stripe's webhook to their own checks", async () => {
-    // Better Auth compares the origin with its trusted ones; the Eve service and Stripe are no browser and send none.
-    for (const path of ["/api/auth/sign-in/email", "/api/auth/sign-up/email", "/api/eve-tools", "/api/stripe/webhook"]) {
+  it("CSRF middleware leaves Better Auth's routes, the Eve service's route, Stripe's webhook and the one-click unsubscribe to their own checks", async () => {
+    // Better Auth compares the origin with its trusted ones; the Eve service, Stripe and a mail provider are no browser and send none.
+    for (const path of ["/api/auth/sign-in/email", "/api/auth/sign-up/email", "/api/eve-tools", "/api/stripe/webhook", "/api/unsubscribe"]) {
       expect(responseOf(await run(csrfMiddleware, new Request(`https://example.com${path}`, { method: "POST" }), "router")).status, path).toBe(200);
     }
   });

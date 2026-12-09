@@ -5,8 +5,12 @@
 
 import { appUrl } from "./config";
 
-/** `headers`: threading for a reply from admin Mail (design TWCN-17 §1), on Cloudflare's allowlist. */
-export type Email = { to: string; subject: string; text: string; headers?: { "In-Reply-To"?: string; References?: string } };
+/**
+ * `headers`, each on Cloudflare's allowlist: threading for a reply from admin Mail (design TWCN-17 §1), and an optional
+ * notification's one-click unsubscribe (RFC 8058, TWCN-19: an https List-Unsubscribe and List-Unsubscribe-Post).
+ */
+export type EmailHeaders = { "In-Reply-To"?: string; References?: string; "List-Unsubscribe"?: string; "List-Unsubscribe-Post"?: "List-Unsubscribe=One-Click" };
+export type Email = { to: string; subject: string; text: string; headers?: EmailHeaders };
 /** Fixed codes, never upstream text, so no secret or provider message reaches a browser. */
 export type EmailResult = { sent: true } | { sent: false; reason: "not-configured" | "send-failed" };
 

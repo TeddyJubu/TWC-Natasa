@@ -10,8 +10,7 @@ import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
 import { requireAdmin, requireMember } from "@/server/guard";
 import type { Ctx } from "@/server/context.server";
-import { notifyAdmins, oneLine } from "@/server/notify";
-import { enqueueEmail } from "@/server/outbox";
+import { notify, notifyAdmins, oneLine } from "@/server/notify";
 import { HttpError } from "@/server/request";
 import { paymentsEnabled, stripeConfig } from "@/server/stripe.server";
 import { bad, isObject, str } from "@/server/validate";
@@ -175,8 +174,8 @@ function paid(db: DB, row: OneOffRow, intent: string, now: number) {
   writeBooking(db, userId, f, { payment_id: row.id });
   logAudit(db, { actor: null, kind: "headshot.paid", subject: { type: "member", id: userId }, detail: { payment: row.id, cents: row.cents } });
   if (!row.email) return;
-  enqueueEmail(db, {
-    to: row.email, topic: `headshot:${row.id}`,
+  notify(db, {
+    kind: "headshot.requested", to: row.email, topic: `headshot:${row.id}`,
     subject: "Your headshot request is in",
     text: [
       `We have your request for a headshot session on ${longDay(f.preferred_date)} (${oneLine(f.preferred_time)}).`,
@@ -192,6 +191,7 @@ function paid(db: DB, row: OneOffRow, intent: string, now: number) {
 function unmatched(db: DB, { id, session, cents, subject }: { id: string; session: string; cents: number | null; subject: string | null }) {
   logAudit(db, { actor: null, kind: "headshot.unmatched", subject: subject ? { type: "member", id: subject } : undefined, detail: { payment: id, session, cents } });
   notifyAdmins(db, {
+    kind: "admin.money",
     subject: "A headshot payment didn't match its request",
     text: `Stripe says Checkout ${session} was paid${cents === null ? "" : ` (${formatCents(cents)})`}, but it doesn't match headshot payment ${id}. Check it in Stripe's dashboard and refund it there if it shouldn't stand.`,
   });
@@ -220,8 +220,8 @@ function refunded(db: DB, row: OneOffRow, now: number) {
   if (row.refund_reason === "dashboard") db.prepare("update headshot_bookings set status = 'declined' where payment_id = ?").run(row.id);
   logAudit(db, { actor: null, kind: "headshot.refunded", subject: row.subject ? { type: "member", id: row.subject } : undefined, detail: { payment: row.id, cents: row.cents, reason: row.refund_reason } });
   if (!row.email) return;
-  enqueueEmail(db, {
-    to: row.email, topic: `headshot:${row.id}`,
+  notify(db, {
+    kind: "headshot.refunded", to: row.email, topic: `headshot:${row.id}`,
     subject: "Your headshot payment is refunded",
     text: [
       `We refunded your ${formatCents(row.cents)} headshot payment in full${reasonOf(row) ? `: ${reasonOf(row)}` : ""}.`,
@@ -235,6 +235,7 @@ function refunded(db: DB, row: OneOffRow, now: number) {
 function refundFailed(db: DB, row: OneOffRow, code: string) {
   logAudit(db, { actor: null, kind: "headshot.refund_failed", subject: row.subject ? { type: "member", id: row.subject } : undefined, detail: { payment: row.id, cents: row.cents, code } });
   notifyAdmins(db, {
+    kind: "admin.money",
     subject: "A headshot refund didn't go through",
     text: `A ${formatCents(row.cents)} headshot payment couldn't be refunded (${code}). Press Refund session on the request to try again, or refund it in Stripe's dashboard.`,
   });

@@ -69,7 +69,7 @@ export function submitApplication({ db, actor }: Ctx, input: unknown, key?: stri
 export function alertApplication(db: DB, { fullName }: Pick<Stored, "fullName">): void {
   const text = [`${oneLine(fullName)} has sent a membership application.`, "",
     `Read it in the Applications card: ${appUrl()}/admin/applications`].join("\n");
-  if (!notifyAdmins(db, { subject: oneLine(`New application: ${fullName}`), text })) console.warn("[application] stored, but no admin alert was queued");
+  if (!notifyAdmins(db, { kind: "admin.application", subject: oneLine(`New application: ${fullName}`), text })) console.warn("[application] stored, but no admin alert was queued");
 }
 
 /**
@@ -93,7 +93,7 @@ export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: st
     ...(pay && offers.length ? ["What you'll pay:", ...offers, ""] : []),
     confirmFooter("membership application"),
   ].join("\n");
-  confirmSubmitter(db, { to: email, subject: "We got your application", text }, "[application]");
+  confirmSubmitter(db, { kind: "application.received", to: email, subject: "We got your application", text }, "[application]");
 }
 
 /**

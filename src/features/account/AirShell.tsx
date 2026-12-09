@@ -92,6 +92,7 @@ function AccountMenu({ page, admin, declined, active, name, avatar, flag, onSign
               )}
             </li>
           ))}
+          <li><Link to="/account/notifications" onClick={close} className={ring}><Icon name="mail" className="size-4" />Notifications</Link></li>
           {/* UX only: /admin's guard and every admin server function check again. */}
           {admin && <li><Link to="/admin" onClick={close} className={ring}><Icon name="shield-check" className="size-4" />Admin</Link></li>}
           <li><button type="button" onClick={() => { close(); onSignOut(); }} className={ring}><Icon name="log-out" className="size-4" />Sign out</button></li>

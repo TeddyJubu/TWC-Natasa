@@ -7,7 +7,8 @@
 // record, keeps BILLING_EVENTS_DAYS. Stripe's own renewal reminder stays off (Stripe's settings, README).
 import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
-import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { notify } from "@/server/notify";
+import { retireEmails } from "@/server/outbox";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { formatAmount, formatPrice } from "./price";
 import { FOUNDING_TRIAL_END, PLANS, POLICY, REFUND_DAYS, RENEWAL_NOTICE_DAYS, isPlanKey, type PlanKey } from "./plans";
@@ -76,7 +77,7 @@ export function sendRenewalReminders(db: DB, now = Date.now(), env: Env = proces
         select ?, ?, ? where exists (select 1 from subscriptions s where s.id = ? and s.user_id is not null and ${eligible} and ${end} = ?)
         on conflict do nothing`).run(s.id, s.period_end, now, s.id, s.period_end).changes > 0;
       if (!added) return;
-      enqueueEmail(db, { to: s.email, topic: topicOf(s.id, s.period_end), ...renewalEmail(s.plan, s.period_end, founding, s.price_cents !== null && s.currency !== null ? { cents: s.price_cents, currency: s.currency } : null) }, now);
+      notify(db, { kind: "payment.renewal", to: s.email, topic: topicOf(s.id, s.period_end), ...renewalEmail(s.plan, s.period_end, founding, s.price_cents !== null && s.currency !== null ? { cents: s.price_cents, currency: s.currency } : null) }, now);
       sent++;
     });
   }

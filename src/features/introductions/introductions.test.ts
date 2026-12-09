@@ -82,7 +82,10 @@ describe("an introduction", () => {
       expect(m.body).not.toMatch(/@x\.test/);
       expect(m.topic).toMatch(/^introduction:\d+$/);
     }
-    expect(sent[0]!.body).toBe(sent[1]!.body);
+    // The same email to each, but for the line that turns off her own notifications (TWCN-19).
+    const ownLine = /\n\nTo stop emails like this[\s\S]*$/;
+    expect(sent[0]!.body.replace(ownLine, "")).toBe(sent[1]!.body.replace(ownLine, ""));
+    expect(sent[0]!.body).toMatch(ownLine);
     expect(db.prepare("select kind, introducer_id, member_a_id, member_b_id from referrals").all().map((r) => ({ ...r })))
       .toEqual([{ kind: "introduction", introducer_id: CORA, member_a_id: ANA, member_b_id: BEA }]);
     expect(referralCount(as(CORA), CORA)).toBe(1);

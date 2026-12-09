@@ -72,7 +72,7 @@ export function alertSpotlight(db: DB, spotlightId: string): void {
     if (!r) return;
     const text = [`${oneLine(r.full_name)} has sent a Weekly Spotlight answer.`, "",
       `Read it in the Spotlight answers card: ${appUrl()}/admin/spotlight`].join("\n");
-    if (!notifyAdmins(db, { subject: oneLine(`Spotlight answer: ${r.full_name}`), text })) console.warn("[spotlight] stored, but no admin alert was queued");
+    if (!notifyAdmins(db, { kind: "admin.spotlight", subject: oneLine(`Spotlight answer: ${r.full_name}`), text })) console.warn("[spotlight] stored, but no admin alert was queued");
   } catch {
     console.warn("[spotlight] stored, but the admin alert failed");
   }

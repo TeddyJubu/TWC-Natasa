@@ -152,7 +152,7 @@ export function formRequest(c: Ctx, request: Request, slug: string): Promise<Res
     // The answer and its confirmation are one transaction: the request answers before the mail is sent.
     tx(c.db, () => {
       const confirmation = submitResponse(c, slug, input);
-      if (confirmation) confirmSubmitter(c.db, confirmationEmail(confirmation), `[forms] ${slug} answer`);
+      if (confirmation) confirmSubmitter(c.db, { kind: "confirmation.form", ...confirmationEmail(confirmation) }, `[forms] ${slug} answer`);
     });
   });
 }

@@ -10,8 +10,7 @@ import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
 import { isMember, requireAdmin, type Actor } from "@/server/guard";
 import type { Ctx } from "@/server/context.server";
-import { notifyAdmins, oneLine } from "@/server/notify";
-import { enqueueEmail } from "@/server/outbox";
+import { notify, notifyAdmins, oneLine } from "@/server/notify";
 import { HttpError } from "@/server/request";
 import { createRefund, paymentsEnabled, retrieveRefund, stripeConfig } from "@/server/stripe.server";
 import { CHECKOUT_MS, LEASE_MS, MAX_TRIES, RETRY_MS, listRefunds, markPaid, openCheckout, queueRefund, retryOrGiveUp, runWork, type OneOffRow, type Purpose, type WorkDeps } from "@/features/one-off/one-off.server";
@@ -135,8 +134,8 @@ function recordPayment(db: DB, row: Row, intent: string, now: number) {
     db.prepare("update event_tickets set status = 'refunding', refund_reason = 'event_cancelled', payment_intent_id = ?, paid_at = ?, next_at = ?, tries = 0, lease_until = null, last_error = null where id = ?").run(intent, now, now, id);
     logAudit(db, { actor: null, kind: "ticket.refund_queued", subject: { type: "event", id: row.event_uid }, detail: { ticket: id, cents: row.cents, reason: "event_cancelled" } });
     if (row.email) {
-      enqueueEmail(db, {
-        to: row.email, topic: `ticket:${id}`,
+      notify(db, {
+        kind: "ticket.refunded", to: row.email, topic: `ticket:${id}`,
         subject: "The event was cancelled: your ticket is refunded",
         text: [
           `The event you paid for was cancelled while your payment page was open, so we're refunding your ${formatCents(row.cents)} ticket in full.`,
@@ -165,6 +164,7 @@ function recordPayment(db: DB, row: Row, intent: string, now: number) {
 function unmatched(db: DB, { id: ticket, session, cents, subject: eventUid }: { id: string; session: string; cents: number | null; subject: string | null }) {
   logAudit(db, { actor: null, kind: "ticket.unmatched", subject: eventUid ? { type: "event", id: eventUid } : undefined, detail: { ticket, session, cents } });
   notifyAdmins(db, {
+    kind: "admin.money",
     subject: "A ticket payment didn't match its ticket",
     text: `Stripe says Checkout ${session} was paid${cents === null ? "" : ` (${formatCents(cents)})`}, but it doesn't match ticket ${ticket}. Check it in Stripe's dashboard and refund it there if it shouldn't stand.`,
   });
@@ -205,7 +205,7 @@ async function seat(db: DB, row: Row, deps: Deps, now: number) {
     if (permanent(failure)) return tx(db, () => toRefund(db, row, failure.code === "EVENT_FULL" ? "event_full" : "seat_failed", code, now));
     // Cal refusing our key is ours to fix: the tries buy time, and the admins hear of it once, not once per ticket.
     if (failure.code === "FORBIDDEN" && !db.prepare("select 1 from event_tickets where status = 'paid' and last_error = 'FORBIDDEN'").get()) {
-      notifyAdmins(db, { subject: "Cal refused a paid ticket's RSVP", text: "Cal refused the club's key while writing a paid ticket's RSVP. Check the Cal key; the ticket is tried again for a few hours, then refunded." });
+      notifyAdmins(db, { kind: "admin.money", subject: "Cal refused a paid ticket's RSVP", text: "Cal refused the club's key while writing a paid ticket's RSVP. Check the Cal key; the ticket is tried again for a few hours, then refunded." });
     }
     return retryOrGiveUp(db, row, code, now, () => toRefund(db, row, "seat_failed", code, now));
   }
@@ -217,8 +217,8 @@ async function seat(db: DB, row: Row, deps: Deps, now: number) {
     // Read again: an erasure while Cal was answering took her address, and nothing is sent to it after.
     const to = (db.prepare("select email from event_tickets where id = ?").get(row.id) as { email: string | null } | undefined)?.email;
     if (!to) return;
-    enqueueEmail(db, {
-      to, topic: `ticket:${row.id}`,
+    notify(db, {
+      kind: "ticket.confirmed", to, topic: `ticket:${row.id}`,
       subject: oneLine(`Your ticket: ${event.title}`).slice(0, 200),
       text: [
         `You're going to ${oneLine(event.title)}, ${dateOf(event)}.`,
@@ -248,8 +248,8 @@ function refundedMail(db: DB, row: Row, now: number) {
   // Read again: an erasure while Stripe was answering took her address, and nothing is sent to it after.
   const to = (db.prepare("select email from event_tickets where id = ?").get(row.id) as { email: string | null } | undefined)?.email;
   if (!to) return;
-  enqueueEmail(db, {
-    to, topic: `ticket:${row.id}`,
+  notify(db, {
+    kind: "ticket.refunded", to, topic: `ticket:${row.id}`,
     subject: "Your ticket was refunded",
     text: [
       `We refunded your ${formatCents(row.cents)} ticket in full: ${REASON_WORDS[row.refund_reason ?? ""] ?? "the club refunded it"}.`,
@@ -274,7 +274,7 @@ async function release(db: DB, row: Row, deps: Deps, now: number) {
     return retryOrGiveUp(db, row, code, now, () => {
       done();
       logAudit(db, { actor: null, kind: "ticket.release_failed", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, code } });
-      notifyAdmins(db, { subject: "A refunded ticket still holds a seat", text: `Cal wouldn't turn a refunded ticket's RSVP to Can't go (${code}). Change it in the event's RSVP list; the ticket's id is ${row.id}.` });
+      notifyAdmins(db, { kind: "admin.money", subject: "A refunded ticket still holds a seat", text: `Cal wouldn't turn a refunded ticket's RSVP to Can't go (${code}). Change it in the event's RSVP list; the ticket's id is ${row.id}.` });
     });
   }
   tx(db, done);
@@ -283,6 +283,7 @@ async function release(db: DB, row: Row, deps: Deps, now: number) {
 function refundFailed(db: DB, row: Row, code: string) {
   logAudit(db, { actor: null, kind: "ticket.refund_failed", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, code } });
   notifyAdmins(db, {
+    kind: "admin.money",
     subject: "A ticket refund didn't go through",
     text: `A ${formatCents(row.cents)} ticket couldn't be refunded (${code}). Refund it in Stripe's dashboard; the ticket's id is ${row.id}.`,
   });

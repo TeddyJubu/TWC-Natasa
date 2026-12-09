@@ -70,6 +70,7 @@ function markError(db: DB, error: NonNullable<GmailStateRow["sync_error"]>): voi
     if (error === "disconnected" && !state.alerted) {
       db.prepare("update gmail_state set alerted = 1 where id = 1").run();
       notifyAdmins(db, {
+        kind: "admin.system",
         subject: "Admin Mail: Gmail is disconnected",
         text: "The site can no longer read the club’s mail in Gmail (the connection was removed, or the Google password changed). Nataša can connect it again on /admin → Inbox → Mail.",
       });

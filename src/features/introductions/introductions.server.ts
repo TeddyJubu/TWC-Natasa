@@ -9,8 +9,7 @@ import { AccessError } from "@/server/guard";
 import { allowance, readsDirectory, requireFeature } from "@/server/entitlements";
 import { LIMITS } from "@/features/membership/plans";
 import { appUrl } from "@/server/email";
-import { enqueueEmail } from "@/server/outbox";
-import { firstName, oneLine } from "@/server/notify";
+import { firstName, notify, oneLine } from "@/server/notify";
 import { bad, isObject } from "@/server/validate";
 import { memberSlug } from "@/features/members/map";
 
@@ -92,7 +91,7 @@ export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: tru
     const row = c.db.prepare("insert into referrals (introducer_id, member_a_id, member_b_id, created_at) values (?, ?, ?, ?) returning id")
       .get(me.id, a.id, b.id, new Date(now).toISOString()) as { id: number };
     // A profile link only for a recipient it opens for: a Guest-tier member reads no profiles, so hers carry none.
-    for (const to of [a, b]) enqueueEmail(c.db, { to: to.email, ...introductionEmail(by, a, b, note, readsDirectory(c.db, to)), topic: `introduction:${row.id}` }, now);
+    for (const to of [a, b]) notify(c.db, { kind: "message.introduction", to: to.email, userId: to.id, ...introductionEmail(by, a, b, note, readsDirectory(c.db, to)), topic: `introduction:${row.id}` }, now);
   });
   return { sent: true };
 }

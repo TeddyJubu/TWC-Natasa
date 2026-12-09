@@ -30,6 +30,7 @@ export function changedFacts(before: EventFacts, after: EventFacts): boolean {
 /** `refund`: the cents of a ticket she bought here (SYE-79), which the cancel refunds in full. */
 export function cancelledMail(e: EventFacts, to: Recipient, note: string, refund?: number) {
   return {
+    kind: refund !== undefined ? "event.cancelled_paid" as const : "event.cancelled" as const,
     to: to.email,
     subject: oneLine(`Cancelled: ${e.title}`),
     text: `Hi ${firstName(to.name)},\n\n${oneLine(e.title)} (${when(e)}) has been cancelled.\n\n${note ? `${note}\n\n` : ""}`
@@ -41,6 +42,7 @@ export function cancelledMail(e: EventFacts, to: Recipient, note: string, refund
 export function changedMail(before: EventFacts, after: EventFacts, to: Recipient) {
   const place = (after.location ?? "").trim();
   return {
+    kind: "event.changed" as const,
     to: to.email,
     subject: oneLine(`New details: ${after.title}`),
     text: `Hi ${firstName(to.name)},\n\n${oneLine(after.title)} has new details.\n\n`
@@ -69,6 +71,7 @@ export function rsvpMail(
   const place = (e.location ?? "").trim();
   const join = status !== "NOT_GOING" ? (e.joinDetails ?? "").trim() : "";
   return {
+    kind: "event.rsvp_confirmation" as const,
     to: to.email,
     subject: oneLine(`${SUBJECT[status]}: ${e.title}`),
     text: `Hi ${firstName(to.name)},\n\n${ANSWERED[status]} ${oneLine(e.title)}.\n\n`

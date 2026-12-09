@@ -1,11 +1,17 @@
-// Server-only: emailing the admins, and short confirmation emails to a submitter. Every alert (new contact message,
-// partnership inquiry, application, member review, Spotlight answer) and every confirmation is an outbox row
-// (`enqueueEmail`, audit A-06, task M-7a), stored in the caller's transaction with what it announces: the request
-// answers before any send, and the worker sends, retries and records each one. A row that can't be stored is logged
-// and never fails the request.
+// Server-only: the one way the site notifies anyone (TWCN-19; docs/agents/notifications.md). Every email that tells a
+// member, an applicant, a guest or an admin something goes through `notify()` (or `notifyAdmins()`, its admin form,
+// and `notifyNow()`, for the two Better Auth mails that are sent at once): it reads the kind's group and her choice for
+// it from the one default table (`src/features/notifications/catalogue.ts`) and `notification_prefs`, and queues the
+// outbox row (`enqueueEmail`, in the caller's transaction, audit A-06) or nothing. Required groups are always sent; an
+// optional one is sent to an approved member or an admin unless she turned it off, and then carries a one-click
+// unsubscribe for that group alone (a body link and RFC 8058's List-Unsubscribe headers, `unsubscribe.ts`); a pending
+// or declined account, or an address with no account, gets an optional kind only when it is one she asked for (an
+// RSVP's mails, `guests` in the catalogue). A row that can't be stored is logged and never fails the request.
+import { DEFAULTS, defaultEmail, groupOf, isAdminGroup, isRequired, toGuests, type AdminKind, type EmailMode, type Group, type Kind } from "@/features/notifications/catalogue";
 import type { DB } from "./db";
-import type { Email } from "./email";
+import { sendEmail, type Email, type EmailResult } from "./email";
 import { CONFIRMATION, enqueueEmail } from "./outbox";
+import { unsubscribeFooter, unsubscribeHeaders } from "./unsubscribe";
 
 /** Header-safe: no CR/LF, other control characters or Unicode line breaks can reach a subject line. */
 export const oneLine = (s: string) => s.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
@@ -25,20 +31,58 @@ export function firstName(name: string): string {
 export const confirmFooter = (form: string) =>
   `You're getting this because this address was used on our ${form}. If that wasn't you, you can ignore this email; we won't write again unless you do.\n\nThe Women's Collective\n`;
 
+/** The club inbox(es) in server env ADMIN_ALERT_TO (comma-separated; only in the server's environment, since this repository is public). */
+export const clubInbox = (): string[] => (process.env.ADMIN_ALERT_TO ?? "").split(",").map((a) => a.trim()).filter(Boolean);
+
 /**
- * Who gets the alerts: the club's inbox when server env ADMIN_ALERT_TO is set (comma-separated; it lives only in the
- * server's environment, since this repository is public), otherwise every admin account.
+ * Who gets the alerts by default: the club's inbox when ADMIN_ALERT_TO is set, otherwise every admin account. (What
+ * `notifyAdmins` adds to it: each admin who chose her own copy of a group.)
  */
 export function adminAddresses(db: DB): string[] {
-  const inbox = (process.env.ADMIN_ALERT_TO ?? "").split(",").map((a) => a.trim()).filter(Boolean);
+  const inbox = clubInbox();
   if (inbox.length) return inbox;
   return (db.prepare(`select distinct u.email from "user" u join user_roles r on r.user_id = u.id where r.role = 'admin' order by u.email`).all() as { email: string }[]).map((a) => a.email);
 }
 
+/** Her stored choice for a group, else the default table's. */
+export function emailChoice(db: DB, userId: string, group: Group, inbox = clubInbox().length > 0): EmailMode {
+  const row = db.prepare("select email from notification_prefs where user_id = ? and grp = ?").get(userId, group) as { email: EmailMode } | undefined;
+  return row?.email ?? defaultEmail(group, inbox);
+}
+
+/**
+ * SQL true when the account `userColumn` (e.g. `u.id`) has not turned a group's email off, for a sweep that picks its
+ * recipients in one query (the weekly email): it reads the default from the same table as `emailChoice`.
+ */
+export const emailOnSql = (userColumn: string, group: Group): { sql: string; params: string[] } => ({
+  sql: `coalesce((select np.email from notification_prefs np where np.user_id = ${userColumn} and np.grp = ?), ?) <> 'off'`,
+  params: [group, defaultEmail(group, clubInbox().length > 0)],
+});
+
+export type Notice = Email & {
+  kind: Kind;
+  /** Her account, when the caller knows it; otherwise an account is looked up by the address. */
+  userId?: string | null;
+  topic?: string;
+};
+
+type Account = { id: string; member: boolean };
+
+/** The one account at this address (two that differ only by case make none), and whether she is in: approved, or an admin. */
+function accountOf(db: DB, notice: Pick<Notice, "to" | "userId">): Account | null {
+  const rows = (notice.userId
+    ? db.prepare(`select u.id, p.status, exists (select 1 from user_roles r where r.user_id = u.id and r.role = 'admin') as admin
+        from "user" u left join profiles p on p.id = u.id where u.id = ?`).all(notice.userId)
+    : db.prepare(`select u.id, p.status, exists (select 1 from user_roles r where r.user_id = u.id and r.role = 'admin') as admin
+        from "user" u left join profiles p on p.id = u.id where lower(trim(u.email)) = ? limit 2`).all(notice.to.trim().toLowerCase())) as { id: string; status: string | null; admin: number }[];
+  if (rows.length !== 1) return null;
+  return { id: rows[0]!.id, member: rows[0]!.status === "approved" || rows[0]!.admin === 1 };
+}
+
 /** Stores one mail; false (and one log line, never the address) when the row can't be stored. */
-function queue(db: DB, mail: Email & { topic?: string }, log: string): boolean {
+function queue(db: DB, mail: Email & { topic?: string }, log: string, now?: number): boolean {
   try {
-    enqueueEmail(db, { ...mail, subject: mail.subject.slice(0, 300) });
+    enqueueEmail(db, { ...mail, subject: mail.subject.slice(0, 300) }, now);
     return true;
   } catch (error) {
     console.warn(`${log} not queued: ${(error as Error | null)?.name ?? "error"}`);
@@ -46,20 +90,71 @@ function queue(db: DB, mail: Email & { topic?: string }, log: string): boolean {
   }
 }
 
-/**
- * Queues one mail to each recipient; true when at least one was queued. Callers store first, so false is a warning,
- * not an error. A failed send shows on its outbox row and in the deep check, never here.
- */
-export function notifyAdmins(db: DB, { subject, text }: Pick<Email, "subject" | "text">): boolean {
-  const to = adminAddresses(db);
-  // Which of the recipients (adminAddresses()' order), never the address: the journal is not where it is kept.
-  return to.map((address, i) => queue(db, { to: address, subject, text }, `[notify] admin alert to recipient ${i + 1} of ${to.length}`)).some(Boolean);
+/** The mail as she gets it for an optional group: her group's one-click unsubscribe in the body and the headers. */
+function withUnsubscribe(mail: Email, userId: string, group: Group): Email {
+  return { ...mail, text: `${mail.text.replace(/\s+$/, "")}\n\n${unsubscribeFooter(userId, group)}`, headers: { ...mail.headers, ...unsubscribeHeaders(userId, group) } };
+}
+
+/** What `notify` decides for a notice: send it plainly, with her group's unsubscribe, or not at all. */
+export function decide(db: DB, notice: Pick<Notice, "kind" | "to" | "userId">): { send: false } | { send: true; unsubscribe: { userId: string; group: Group } | null } {
+  if (isRequired(notice.kind)) return { send: true, unsubscribe: null };
+  const group = groupOf(notice.kind);
+  const account = accountOf(db, notice);
+  if (account?.member) {
+    return emailChoice(db, account.id, group) === "off" ? { send: false } : { send: true, unsubscribe: { userId: account.id, group } };
+  }
+  return toGuests(notice.kind) ? { send: true, unsubscribe: null } : { send: false };
 }
 
 /**
- * Queues one plain-text confirmation to the submitter. Never throws: the row it confirms is already stored. Its topic
- * keeps it out of the day's cap for her other mail (outbox.ts): the address was typed into a public form.
+ * Queues one notification's email in the caller's transaction, as `decide` says: true when a row was queued, false
+ * when her choice or her standing says no. A row that can't be stored throws, as `enqueueEmail` does, so the change
+ * it announces rolls back with it (a decision and its email land together).
  */
-export function confirmSubmitter(db: DB, mail: Email, log: string): void {
-  queue(db, { ...mail, topic: CONFIRMATION }, `${log} confirmation`);
+export function notify(db: DB, notice: Notice, now?: number): boolean {
+  const { kind, userId, ...mail } = notice;
+  const d = decide(db, { kind, to: notice.to, userId });
+  if (!d.send) return false;
+  enqueueEmail(db, d.unsubscribe ? { ...withUnsubscribe(mail, d.unsubscribe.userId, d.unsubscribe.group), topic: mail.topic } : mail, now);
+  return true;
+}
+
+/** A required mail that cannot wait for the outbox (Better Auth's confirmation and reset links): sent now. */
+export function notifyNow(notice: Email & { kind: "account.confirm_email" | "account.reset_password" }): Promise<EmailResult> {
+  const { kind: _kind, ...mail } = notice;
+  return sendEmail(mail);
+}
+
+/**
+ * Queues an admin alert: to the club inbox (ADMIN_ALERT_TO) whatever anyone chose, and to each admin whose choice for
+ * the group is on (by default only while no club inbox is set; a money or system alert then reaches every admin
+ * whatever she chose). One mail per address. True when at least one was queued. Callers store first, so false is a
+ * warning, not an error. A failed send shows on its outbox row and in the deep check, never here.
+ */
+export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { kind: AdminKind }, now?: number): boolean {
+  const group = groupOf(alert.kind);
+  if (!isAdminGroup(group)) return false;
+  const inbox = clubInbox();
+  const admins = db.prepare(`select distinct u.id, u.email from "user" u join user_roles r on r.user_id = u.id where r.role = 'admin' order by u.email`).all() as { id: string; email: string }[];
+  const required = !!DEFAULTS[group].required && !inbox.length;
+  const to: { address: string; userId: string | null }[] = inbox.map((address) => ({ address, userId: null }));
+  const seen = new Set(inbox.map((a) => a.toLowerCase()));
+  for (const a of admins) {
+    if (seen.has(a.email.trim().toLowerCase())) continue;
+    if (!required && emailChoice(db, a.id, group, inbox.length > 0) === "off") continue;
+    seen.add(a.email.trim().toLowerCase());
+    to.push({ address: a.email, userId: required ? null : a.id });
+  }
+  const mail = { subject: alert.subject, text: alert.text };
+  // Which of the recipients, never the address: the journal is not where it is kept.
+  return to.map((r, i) => queue(db, r.userId ? withUnsubscribe({ to: r.address, ...mail }, r.userId, group) : { to: r.address, ...mail },
+    `[notify] admin alert to recipient ${i + 1} of ${to.length}`, now)).some(Boolean);
+}
+
+/**
+ * Queues one plain-text confirmation to the submitter of a public form. Never throws: the row it confirms is already
+ * stored. Its topic keeps it out of the day's cap for her other mail (outbox.ts): the address was typed into a form.
+ */
+export function confirmSubmitter(db: DB, mail: Email & { kind: "application.received" | "confirmation.contact" | "confirmation.partnership" | "confirmation.form" }, log: string): void {
+  queue(db, { to: mail.to, subject: mail.subject, text: mail.text, topic: CONFIRMATION }, `${log} confirmation`);
 }

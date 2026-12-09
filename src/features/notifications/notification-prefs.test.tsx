@@ -1,0 +1,63 @@
+// @vitest-environment jsdom
+// Account → Notifications (TWCN-19): required groups read as always on with their reason, a choice goes to the server
+// and the page shows its answer, an admin sees her own copies, the newsletter as it stands.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fake } from "@/test/fake-fns";
+import { renderWithQueries } from "@/test/dom";
+import { DEFAULTS } from "./catalogue";
+import type { GroupView, NotificationsView } from "./types";
+
+vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/weekly/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+
+import { NotificationPrefs } from "./NotificationPrefs";
+
+const row = (group: GroupView["group"], over: Partial<GroupView> = {}): GroupView => ({
+  group, label: DEFAULTS[group].label, about: DEFAULTS[group].about, required: DEFAULTS[group].required?.reason ?? null,
+  email: DEFAULTS[group].email, modes: DEFAULTS[group].required ? ["now"] : [...DEFAULTS[group].modes], chosen: false, ...over,
+});
+const view = (over: Partial<NotificationsView> = {}): NotificationsView => ({
+  member: true, groups: [row("security"), row("payments"), row("messages"), row("events")], admin: null, newsletter: "on", ...over,
+});
+
+afterEach(() => {
+  cleanup();
+  fake.reset();
+});
+
+describe("Account → Notifications", () => {
+  it("shows a required group as always on, with why, and no choice", async () => {
+    fake.results.push(view(), { offered: false, on: true });
+    renderWithQueries(<NotificationPrefs />);
+    const payments = (await screen.findByText(DEFAULTS.payments.label)).closest(".air-mrow") as HTMLElement;
+    expect(within(payments).getByText("Always on")).toBeTruthy();
+    expect(within(payments).getByText(DEFAULTS.payments.required!.reason)).toBeTruthy();
+    expect(within(payments).queryByRole("combobox")).toBeNull();
+    expect(screen.getByText(/You get the club’s newsletter/)).toBeTruthy();
+  });
+
+  it("sends her choice for a group and shows the server's answer", async () => {
+    fake.results.push(view(), { offered: false, on: true });
+    renderWithQueries(<NotificationPrefs />);
+    const trigger = await screen.findByRole("combobox", { name: DEFAULTS.messages.label });
+    fake.results.push(view({ groups: [row("security"), row("payments"), row("messages", { email: "off", chosen: true }), row("events")] }));
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("option", { name: "No email" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: DEFAULTS.messages.label }).textContent).toContain("No email"));
+    expect(fake.calls).toContainEqual(["setNotificationPrefFn", { group: "messages", email: "off" }]);
+  });
+
+  it("tells a pending account she gets only what's needed", async () => {
+    fake.results.push(view({ member: false, groups: [row("security")] }));
+    renderWithQueries(<NotificationPrefs />);
+    expect(await screen.findByText(/Until you’re a member/)).toBeTruthy();
+  });
+
+  it("shows an admin her own copies beside the club inbox", async () => {
+    fake.results.push(view({ admin: { clubInbox: true, groups: [row("admin_money", { required: null, email: "off" })] } }), { offered: false, on: true });
+    renderWithQueries(<NotificationPrefs />);
+    expect(await screen.findByText(/The club inbox gets every admin alert/)).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: DEFAULTS.admin_money.label })).toBeTruthy();
+  });
+});

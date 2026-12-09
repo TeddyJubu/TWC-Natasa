@@ -9,7 +9,8 @@ import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { requireSession } from "@/server/guard";
-import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { notify } from "@/server/notify";
+import { retireEmails } from "@/server/outbox";
 import { HttpError, rateLimit } from "@/server/request";
 import { changePrice, clubPortalConfiguration, createPortalSession, forgetClubPortal, paymentsEnabled, pricesByLookupKey, retrieveSubscription, setCancelAt, voidInvoice, type StripeSubscription } from "@/server/stripe.server";
 import { payPath, payToken } from "./pay-link.server";
@@ -133,7 +134,7 @@ function record(db: DB, userId: string, sub: StripeSubscription, kind: string, d
     logAudit(db, { actor: userId, kind, subject: { type: "member", id: userId }, detail });
     if (email) {
       const to = (db.prepare(`select email from "user" where id = ?`).get(userId) as { email: string } | undefined)?.email;
-      if (to) enqueueEmail(db, { to, ...email });
+      if (to) notify(db, { kind: "payment.cancel_confirmed", to, userId, ...email });
     }
   });
 }

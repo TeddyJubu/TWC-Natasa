@@ -63,6 +63,14 @@ describe("the Monday email", () => {
     expect(audit).toEqual([{ kind: "weekly.email.queued", detail: JSON.stringify({ week: WEEK, mails: 3 }) }]);
   });
 
+  it("leaves out a member who turned Community email off on Account → Notifications, and carries its one-click unsubscribe (TWCN-19)", () => {
+    run("insert into notification_prefs (user_id, grp, email, updated_at) values (?, 'community', 'off', 1)", FAY);
+    expect(sweepWeeklyEmail(db, MONDAY_9, ON)).toBe(2);
+    expect(mailed()).toEqual([ANA, EVE].map((w) => `${w}@x.test`));
+    const body = (db.prepare("select body from outbox where recipient = ?").get(`${ANA}@x.test`) as { body: string }).body;
+    expect(body).toMatch(/\/unsubscribe#t=[^.\s]+\.community\./);
+  });
+
   it("goes once a week however often the sweep runs, and again the next Monday", () => {
     expect(sweepWeeklyEmail(db, MONDAY_9, ON)).toBe(3);
     expect(sweepWeeklyEmail(db, new Date("2026-12-07T20:00:00Z"), ON)).toBe(0);

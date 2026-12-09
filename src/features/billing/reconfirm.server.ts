@@ -6,7 +6,8 @@
 import { logAudit } from "@/server/audit-log";
 import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
-import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { notify } from "@/server/notify";
+import { retireEmails } from "@/server/outbox";
 import { isAppliedPlan } from "@/features/membership/plans";
 import { payPath, payToken } from "./pay-link.server";
 import { POLICY, type PlanKey } from "./plans";
@@ -40,8 +41,8 @@ export function holdForTerms(db: DB, userId: string, setup: { id: number; plan: 
     if (!isAppliedPlan(applied)) return true;
     const topic = `reconfirm:${setup.application_id}`;
     retireEmails(db, topic);
-    enqueueEmail(db, {
-      to: app.email, topic,
+    notify(db, {
+      kind: "payment.reconfirm", to: app.email, topic,
       subject: "Please confirm your membership price",
       text: [
         changedSentence(changed),

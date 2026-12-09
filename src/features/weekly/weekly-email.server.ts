@@ -15,8 +15,8 @@ import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { appUrl } from "@/server/email";
 import { requireMember } from "@/server/guard";
-import { firstName, oneLine } from "@/server/notify";
-import { enqueueEmail, outboxCaps } from "@/server/outbox";
+import { emailOnSql, firstName, notify, oneLine } from "@/server/notify";
+import { outboxCaps } from "@/server/outbox";
 import { bad, isObject } from "@/server/validate";
 import { mondayOf, type WeeklyEmailSetting } from "./weekly";
 
@@ -60,7 +60,7 @@ export function weeklyText(name: string, question: string, choices: string[]): s
   ].join("\n");
 }
 
-type Recipient = { email: string; full_name: string };
+type Recipient = { id: string; email: string; full_name: string };
 
 /** Who is owed the mail, as SQL on `u` ("user") and `p` (profiles): the sweep's rule, and when the checkbox is offered. */
 const ELIGIBLE = `p.status = 'approved' and u.emailVerified = 1
@@ -110,17 +110,20 @@ export function sweepWeeklyEmail(db: DB, now = new Date(), env: Env = process.en
     const waiting = (db.prepare("select count(*) as n from outbox where topic glob 'weekly:*' and status in ('pending', 'sending')").get() as { n: number }).n;
     const room = Math.max(0, Math.ceil(outboxCaps(env).perHour / 2) - waiting);
     if (!room) return 0;
+    // Her Community choice on Account → Notifications too (TWCN-19), read from the same default table as notify().
+    const community = emailOnSql("u.id", "community");
     const owed = db.prepare(
-      `select lower(u.email) as email, p.full_name
+      `select u.id, lower(u.email) as email, p.full_name
        from "user" u join profiles p on p.id = u.id
        where ${ELIGIBLE}
          and not exists (select 1 from weekly_answers w where w.week = ? and w.user_id = u.id)
          and not exists (select 1 from weekly_email_off o where o.user_id = u.id)
+         and ${community.sql}
          and not exists (select 1 from outbox x where x.topic = ? and x.recipient = lower(u.email))
        order by u.id limit ?`,
-    ).all(week, topic, room) as Recipient[];
+    ).all(week, ...community.params, topic, room) as Recipient[];
     const at = now.getTime();
-    for (const r of owed) enqueueEmail(db, { to: r.email, subject: SUBJECT, text: weeklyText(r.full_name ?? "", q.question, choices), topic }, at);
+    for (const r of owed) notify(db, { kind: "community.weekly_question", to: r.email, userId: r.id, subject: SUBJECT, text: weeklyText(r.full_name ?? "", q.question, choices), topic }, at);
     if (owed.length) logAudit(db, { actor: null, kind: "weekly.email.queued", detail: { week, mails: owed.length } });
     return owed.length;
   });

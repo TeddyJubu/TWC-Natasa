@@ -6,9 +6,9 @@ import { tx, type DB } from "@/server/db";
 import { coverPath } from "@/server/covers";
 import { appUrl } from "@/server/email";
 import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/server/guard";
-import { notifyAdmins, oneLine } from "@/server/notify";
+import { notify, notifyAdmins, oneLine, type Notice } from "@/server/notify";
 import { logAudit } from "@/server/audit-log";
-import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { retireEmails } from "@/server/outbox";
 import { expireTicketCheckouts, refundEventTickets } from "@/features/tickets/queue.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { extendGuestInvitations, extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
@@ -742,7 +742,7 @@ async function alertOpenSpot(db: DB, acc: Account, uid: string): Promise<void> {
   const mail = await check;
   if (!mail) return;
   try {
-    notifyAdmins(db, mail);
+    notifyAdmins(db, { ...mail, kind: "admin.spot_open" });
   } catch (error) {
     console.error("[cal] spot alert:", (error as Error).message);
   }
@@ -892,13 +892,15 @@ const moveTopic = (uid: string) => `event:${uid}`;
  * The mails for one change, stored in the outbox in one transaction (audit section 4.4); the worker sends them. With a
  * topic, each replaces any unsent mail under it to the same person: the newest details are the ones she gets.
  */
-function enqueueAll(db: DB, mails: { to: string; subject: string; text: string }[], topic?: string): number {
+function enqueueAll(db: DB, mails: (Omit<Notice, "topic">)[], topic?: string): number {
   return tx(db, () => {
+    let queued = 0;
     for (const mail of mails) {
       if (topic) retireEmails(db, topic, mail.to);
-      enqueueEmail(db, { ...mail, topic });
+      // Her choice for the Events group decides (notify.ts); a guest's always goes. Counted only when it went.
+      if (notify(db, { ...mail, topic })) queued++;
     }
-    return mails.length;
+    return queued;
   });
 }
 

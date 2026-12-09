@@ -410,6 +410,15 @@ describe("the built server", () => {
       expect((await request(server, "/api/not-written-yet", { method: "POST" })).status).toBe(403);
     });
 
+    it("leaves the one-click unsubscribe to its signed link: a mail provider's POST with no origin reaches the handler (TWCN-19)", async () => {
+      // RFC 8058: the provider posts this form body to the List-Unsubscribe address. A forged link is the handler's 404; a 403 would be the filter's.
+      const response = await request(server, "/api/unsubscribe?t=not-a-link", {
+        method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "List-Unsubscribe=One-Click",
+      });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ code: "NOT_FOUND" });
+    });
+
     it("leaves the Eve service's route to its own token: a call with no origin reaches the handler", async () => {
       // Eve is not configured on this server, so the handler's own answer is "not set up"; a 403 would be the filter's.
       const response = await request(server, "/api/eve-tools", { method: "POST", headers: JSON_BODY, body: "{}" });
@@ -502,6 +511,10 @@ describe("the built server behind the preview PIN", () => {
     expect((await request(server, "/_serverFn/open-applicantFn", { headers: SERVER_FN })).status).toBe(200);
     expect((await post(server, "/api/contact", SAME_ORIGIN)).status).toBe(400);
     expect((await post(server, "/api/newsletter", SAME_ORIGIN)).status).toBe(400); // /join's Guest plan is its sign-up
+    // An email's one-click unsubscribe (TWCN-19): the page and the provider's POST, with no PIN cookie.
+    expect((await request(server, "/unsubscribe")).status).toBe(200);
+    const unsubscribe = await request(server, "/api/unsubscribe?t=not-a-link", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "List-Unsubscribe=One-Click" });
+    expect([unsubscribe.status, unsubscribe.headers.get("x-twc-gate")]).toEqual([404, null]);
   });
 
   it("refuses a wrong PIN, and the right one sets a cookie that opens the site", async () => {
