@@ -276,6 +276,10 @@ describe("remove_market_item", () => {
     const shown = await cardFor("remove_market_item", { id });
     expect(shown.rows).toEqual([{ label: "To give away", before: "Not shown: her My market tab doesn’t show it to admins.", after: "Removed" }]);
     expect(JSON.stringify(shown)).not.toContain("Private");
+    // An edit she makes after the card changes it, though its words aren't shown: the old Confirm no longer stands.
+    run("update market_items set title = 'Edited', updated_at = '2099-01-01T00:00:00.000Z' where id = ?", id);
+    await expect(confirm(shown)).rejects.toThrow(CARD_CHANGED);
+    expect(one("select title from market_items where id = ?", id)).toEqual({ title: "Edited" });
   });
 
   it("gets no card for a listing that isn't there", async () => {
@@ -366,6 +370,9 @@ describe("the weekly question", () => {
     const shown = await cardFor("remove_weekly_answer", { week: week(), slug: "rosa-member-12" });
     expect(shown.rows).toEqual([{ label: "Answer", before: "Not shown: she keeps her “Just for fun” answers from admins, or isn’t listed.", after: "Removed" }]);
     expect(JSON.stringify(shown)).not.toContain("Private answer");
+    run("update weekly_answers set answer = 'Changed', answered_at = '2099-01-01T00:00:00.000Z' where user_id = ?", ROSA);
+    await expect(confirm(shown)).rejects.toThrow(CARD_CHANGED);
+    expect(one("select answer from weekly_answers where user_id = ?", ROSA)).toEqual({ answer: "Changed" });
   });
 
   it("gets no card for a question or an answer that isn't there", async () => {

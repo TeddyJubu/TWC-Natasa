@@ -236,8 +236,8 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
       describe: (c, i) => {
         const { db } = c;
         if (typeof i.id !== "number" || !Number.isSafeInteger(i.id)) throw bad("listing");
-        const l = db.prepare("select user_id, kind, title, details, price, ends_on from market_items where id = ?").get(i.id) as
-          | { user_id: string; kind: MarketKind; title: string; details: string; price: string; ends_on: string | null } | undefined;
+        const l = db.prepare("select user_id, kind, title, details, price, ends_on, updated_at from market_items where id = ?").get(i.id) as
+          | { user_id: string; kind: MarketKind; title: string; details: string; price: string; ends_on: string | null; updated_at: string } | undefined;
         if (!l) throw missing("listing");
         // Its words only where her My market tab shows them to this admin.
         const page = catalogueOf(db, l.user_id);
@@ -245,7 +245,12 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
         return card(`Market listing by ${nameOf(db, l.user_id)}`, [
           { label: KIND_LABELS[l.kind] ?? l.kind, before: shown ? `${l.title}${l.price ? `, ${l.price}` : ""}${l.ends_on ? `, until ${l.ends_on}` : ""}` : unseen("her My market tab doesn’t show it to admins."), after: "Removed" },
           ...(shown && l.details ? [{ label: "Details", before: l.details, after: "Removed" }] : []),
-        ], { emails: "", notes: ["It can’t be brought back: she can list it again herself.", NO_EMAIL] });
+        ], { emails: "", notes: [
+          // Its exact time of last change: an edit she makes after this card changes the card, words shown or not.
+          `Last changed ${l.updated_at}.`,
+          "It can’t be brought back: she can list it again herself.",
+          NO_EMAIL,
+        ] });
       },
     },
   }),
@@ -330,8 +335,8 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
           const n = catalogueFromSlug(i.slug);
           const owner = n === null ? undefined : db.prepare("select id, status, directory_visible as listed, neighborhood from profiles where catalogue_number = ?").get(n) as
             | { id: string; status: string; listed: number; neighborhood: string | null } | undefined;
-          const a = owner && db.prepare("select w.answer, q.question, q.tab from weekly_answers w join weekly_questions q on q.week = w.week where w.week = ? and w.user_id = ?").get(i.week, owner.id) as
-            | { answer: string; question: string; tab: WeeklyTab } | undefined;
+          const a = owner && db.prepare("select w.answer, w.answered_at, q.question, q.tab from weekly_answers w join weekly_questions q on q.week = w.week where w.week = ? and w.user_id = ?").get(i.week, owner.id) as
+            | { answer: string; answered_at: string; question: string; tab: WeeklyTab } | undefined;
           if (!owner || !a) throw missing("answer");
           // Her answer is read as the feed and her profile read it: a listed member's, under her setting for the question's tab.
           const setting = (db.prepare("select visibility from lexicon_tabs where user_id = ? and tab = ?").get(owner.id, a.tab) as { visibility: Visibility } | undefined)?.visibility
@@ -344,6 +349,8 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
             { label: "Answer", before: shown ? a.answer : unseen(`she keeps her “${tabLabel(a.tab)}” answers from admins, or isn’t listed.`), after: "Removed" },
           ], { emails: "", notes: [
             `The question: “${a.question}”`,
+            // Its exact time: an answer she changes after this card changes the card, words shown or not.
+            `Answered ${a.answered_at}.`,
             "It goes from the feed and from her profile. If it is this week’s question, she may answer it again.",
             NO_EMAIL,
           ] });
