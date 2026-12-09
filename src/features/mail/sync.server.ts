@@ -164,6 +164,9 @@ async function backfill(db: DB, config: GmailConfig, access: string): Promise<vo
     const { historyId } = await profile(access, true);
     const ids = await listIds(access, `${clubQuery(config.club)} ${BACKFILL}`, BACKFILL_MAX, true);
     plan = { key, historyId, ids, done: 0 };
+    // The club list is recorded before the first row is kept, so a partial copy is dropped like a whole one when
+    // CLUB_ADDRESSES changes (staleClub) and never shown under another list.
+    db.prepare("update gmail_state set club = ? where id = 1").run(clubKey(config.club));
   }
   const current = plan;
   await readInto(db, access, config.club, current.ids, current.done, (next) => { current.done = next; });

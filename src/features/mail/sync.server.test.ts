@@ -161,6 +161,23 @@ describe("syncGmail", () => {
     expect((await mailOverview(me, {})).fetching).toBeNull();
   });
 
+  it("drops a partial first copy when CLUB_ADDRESSES changes, showing none of it meanwhile", async () => {
+    gmail.add(msg("a", "info@thewomenscollective.club"), msg("h", "hello@thewomenscollective.club"), msg("i", "info@thewomenscollective.club"));
+    let reads = 0;
+    gmail.fail = (c) => (/\/messages\/\w$/.test(c.url.pathname) && ++reads > 2 ? FakeGmail.quota403() : null);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await syncGmail(db);
+    expect(cachedIds()).toEqual(["a", "h"]);
+    vi.stubEnv("CLUB_ADDRESSES", "info@thewomenscollective.club");
+    const me = { db, actor: { id: ADMIN, email: "nat@x.test" } };
+    expect((await mailOverview(me, {})).messages).toEqual([]);
+    gmail.fail = null;
+    gmail.clock = quietUntilAt();
+    await syncGmail(db);
+    expect(cachedIds()).toEqual(["a", "i"]);
+    expect((await mailOverview(me, {})).messages.map((m) => m.id).sort()).toEqual(["a", "i"]);
+  });
+
   it("waits Retry-After on a 429 the same way, and reads at the sync's pace, never in a burst", async () => {
     gmail.add(...Array.from({ length: 10 }, (_, i) => msg(`c${i}`, "info@thewomenscollective.club")));
     let first = true;
