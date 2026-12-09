@@ -26,6 +26,7 @@ import { gmailOn } from "@/server/gmail";
 import { billingDecision } from "@/features/billing/start.server";
 import { awardedByMember } from "@/features/badges/badges.server";
 import type { AwardedBadge } from "@/features/badges/rules";
+import { tellHeadshotDecided } from "@/features/notifications/tell.server";
 
 
 export type AdminApplication = {
@@ -338,7 +339,12 @@ export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
   const id = str(input.id, "booking", 64);
   // A paid session is confirmed only while its payment stands (SYE-86); free, included and older requests as before.
   if (status === "confirmed" && !confirmable(db, id)) throw new HttpError("This request's payment isn't standing, so it can't be confirmed.", 409, "NOT_PAID");
-  if (db.prepare("update headshot_bookings set status = ? where id = ?").run(status, id).changes === 0) throw noSuch("headshot request");
+  tx(db, () => {
+    const was = (db.prepare("select status from headshot_bookings where id = ?").get(id) as { status: string } | undefined)?.status;
+    if (db.prepare("update headshot_bookings set status = ? where id = ?").run(status, id).changes === 0) throw noSuch("headshot request");
+    // The member hears of a decision (TWCN-19), once: a status saved again tells her nothing new.
+    if (status !== "requested" && was !== status) tellHeadshotDecided(db, id, status);
+  });
 }
 
 /** The one check a created or updated neighborhood passes: a value that is sent must be one; only one left out is defaulted. */

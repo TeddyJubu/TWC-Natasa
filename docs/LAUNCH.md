@@ -64,6 +64,7 @@ Step 4 changes one line; every other change is a decision of its own, made befor
 | `OUTBOX_PER_RECIPIENT_DAY`, `OUTBOX_PER_HOUR` | Unset: the outbox's defaults (README "Environment", the outbox). | Unchanged. |
 | `LEXICON_EVERYONE` | Unset: "Everyone" reads as "All members" (owner decision 2026-11-24). | The owner, if she changes that decision. |
 | `WEEKLY_EMAIL` | Unset (no Monday email) unless the owner has turned it on; `on` starts it the next Monday. | The owner. |
+| `NOTIFY_NEW` | Unset: the notifications new with TWCN-19 (replies, loves, Guestbook notes, event reminders, guests accepting, headshot decisions, new members and events in a constellation, the admins' headshot, guest and form alerts and morning summary) and the daily and weekly summaries send nothing. `on` once the owner has approved their wording (`src/features/notifications/texts.ts`). | The owner. |
 | `PAYMENTS_ENABLED` | Unset: no membership payment and no ticket sale. `true` only after `docs/STRIPE-SETUP.md`'s setup (one command, `scripts/stripe-setup.ts`), live checks and dry run pass; the start refuses without the two values below. | The owner, after `docs/STRIPE-SETUP.md`. |
 | `MEMBERSHIP_STRIPE_SECRET_KEY`, `MEMBERSHIP_STRIPE_WEBHOOK_SECRET` | Unset until the owner hands them over (`docs/STRIPE-SETUP.md` step 9): the restricted live key and the live webhook's secret. | The owner. |
 | `MEMBERSHIP_STRIPE_API_URL` | Never set in production: the start refuses it. | Nobody. |

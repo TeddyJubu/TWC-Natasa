@@ -28,12 +28,13 @@ export function readUnsubscribeToken(token: unknown): { userId: string; group: G
   return { userId: userId!, group };
 }
 
+/** One group's one-click line. */
+export const unsubscribeLine = (userId: string, group: Group): string =>
+  `To stop emails like this (${DEFAULTS[group].label}), turn them off in one click: ${appUrl()}/unsubscribe#t=${unsubscribeToken(userId, group)}`;
+
 /** The lines added under an optional notification's text. */
 export function unsubscribeFooter(userId: string, group: Group): string {
-  return [
-    `To stop emails like this (${DEFAULTS[group].label}), turn them off in one click: ${appUrl()}/unsubscribe#t=${unsubscribeToken(userId, group)}`,
-    `Choose what we email you: ${appUrl()}/account/notifications`,
-  ].join("\n");
+  return [unsubscribeLine(userId, group), `Choose what we email you: ${appUrl()}/account/notifications`].join("\n");
 }
 
 /** RFC 8058's headers, which Cloudflare Email Sending allows only with an https address: none on an http APP_URL (development). */

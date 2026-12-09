@@ -4,7 +4,7 @@
 // (canSeeFeedFolder). Bodies and photo descriptions are plain text, never HTML.
 import { randomUUID } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
-import type { DB } from "@/server/db";
+import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, requireMember } from "@/server/guard";
 import { readsDirectory, requireFeature } from "@/server/entitlements";
 import { canSeeAvatarFolder, checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
@@ -15,6 +15,7 @@ import { excerptOf } from "@/features/articles/format";
 import { lookingForReadable } from "@/features/lexicon/lexicon.server";
 import { LOOKING_SHOWN } from "./looking-for.server";
 import { FEED_FILTERS, FEED_KINDS, MAX_ALT, MAX_PHOTOS, MAX_POST, MAX_REPLY, type FeedKind } from "./kinds";
+import { tellLove, tellReply } from "@/features/notifications/tell.server";
 
 export type { FeedFilter, FeedKind } from "./kinds";
 const PAGE = 20;
@@ -244,7 +245,10 @@ export function love(c: Ctx, input: unknown): PostLoves {
   const me = requireMember(c.db, c.actor);
   if (!isObject(input) || typeof input.on !== "boolean") throw bad("love");
   const postId = livePost(c, input.postId);
-  if (input.on) c.db.prepare("insert into feed_loves (post_id, member_id) values (?, ?) on conflict do nothing").run(postId, me.id);
+  // A new love is on the post's author's bell (TWCN-19, notifications/tell.server.ts).
+  if (input.on) tx(c.db, () => {
+    if (c.db.prepare("insert into feed_loves (post_id, member_id) values (?, ?) on conflict do nothing").run(postId, me.id).changes) tellLove(c.db, postId, me.id);
+  });
   else c.db.prepare("delete from feed_loves where post_id = ? and member_id = ?").run(postId, me.id);
   return lovesOf(c.db, me.id, [postId]).get(postId)!;
 }
@@ -256,7 +260,10 @@ export function reply(c: Ctx, input: unknown): FeedReply[] {
   const postId = livePost(c, input.postId);
   const body = str(input.body, "reply", MAX_REPLY).trim();
   if (!body) throw new AccessError("Write a reply first.", 400);
-  c.db.prepare("insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, ?)").run(randomUUID(), postId, me.id, body);
+  tx(c.db, () => {
+    c.db.prepare("insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, ?)").run(randomUUID(), postId, me.id, body);
+    tellReply(c.db, postId, me.id);
+  });
   return repliesOf(c, me.id, isAdmin(c.db, me), [postId]).get(postId)!;
 }
 

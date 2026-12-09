@@ -11,6 +11,7 @@ import { confirmFooter, confirmSubmitter, firstName, oneLine } from "@/server/no
 import { checkAnswers, choicesOf, type Answers, type Question } from "./schema";
 import { FORM_CHANGED, VERSION_NEEDED } from "./patch";
 import { saveForm } from "./store";
+import { tellFormAnswer } from "@/features/notifications/tell.server";
 
 export const CLOSED = "This form is closed for now. Thank you for your interest.";
 export const THANKS = "Thank you — we’ve got your answers. A person reads every one.";
@@ -107,6 +108,7 @@ export function submitResponse({ db }: Ctx, slug: string, input: unknown): Confi
   }
   db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values (?, ?, ?, ?)")
     .run(row.id, row.version, JSON.stringify(checked.value), checked.email);
+  tellFormAnswer(db, row.id);
   if (!row.confirm || !checked.email) return null;
   const questions = JSON.parse(row.questions) as Question[];
   const nameKey = questions.find((q) => q.type === "short" && /\bname\b/i.test(q.label))?.key;

@@ -21,7 +21,8 @@ import {
   settledUids, type KeptPlace,
 } from "./event-settings.server";
 import { locationKind, publicLocation } from "./event-state";
-import { monthKey } from "./time";
+import { formatRange, monthKey } from "./time";
+import { constellationName } from "@/app/canvas/program";
 import {
   checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, ticketsSoon, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
@@ -377,6 +378,52 @@ const allEvents = (acc: Account) =>
   }, LIST_TTL, true);
 
 export const isPast = (e: Pick<CalEvent, "endTime">, now = Date.now()) => Date.parse(e.endTime) <= now;
+
+/** A day in New York, as YYYY-MM-DD. */
+const nyDay = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(ms);
+/** The next date on New York's calendar (YYYY-MM-DD), never the date 24 hours on, which skips one as clocks spring forward. */
+export function nyTomorrow(ms: number): string {
+  const [y, m, d] = nyDay(ms).split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! + 1)).toISOString().slice(0, 10);
+}
+
+/** One event as the notifications name it: its title, its time and where, as a visitor reads them (never a call's link). */
+export type NoticeEvent = { uid: string; slug: string; title: string; when: string; where: string | null };
+const noticeEvent = (e: RawEvent, business: string | null | undefined, kept?: KeptPlace): NoticeEvent => {
+  const shown = toPublicEvent(e, business, null, false, kept);
+  return { uid: e.uid, slug: e.slug, title: oneLine(e.title), when: formatRange(e.startTime, e.endTime, e.timeZone, "en-US"), where: shown.location ? oneLine(shown.location) : null };
+};
+
+/**
+ * The club calendar's scheduled events, drafts left out, that start tomorrow in New York, each with the addresses of
+ * everyone Going (TWCN-19's day-before reminder). Cal is read fresh for each one's RSVPs; a failed read throws.
+ */
+export async function eventsTomorrow(db: DB, now = Date.now()): Promise<(NoticeEvent & { going: string[] })[]> {
+  const acc = account();
+  const [drafts, places] = [draftUids(db), eventPlaces(db)];
+  const tomorrow = nyTomorrow(now);
+  const due = (await allEvents(acc)).filter((e) => e.status === "SCHEDULED" && !drafts.has(e.uid) && nyDay(Date.parse(e.startTime)) === tomorrow);
+  const out: (NoticeEvent & { going: string[] })[] = [];
+  for (const e of due) {
+    const rsvps = await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(e.uid)}/rsvps` });
+    out.push({ ...noticeEvent(e, acc.name, places.get(e.uid)), going: rsvps.filter((r) => r.status === "GOING").map((r) => r.email.trim().toLowerCase()) });
+  }
+  return out;
+}
+
+/**
+ * The events listed for members (public or members-only, scheduled and still to come) whose uids are given: the ones
+ * created or published lately, for the weekly summary's new events. Each with the constellation its title or place
+ * names (the canvas's reading, `constellationName`), or null.
+ */
+export async function upcomingListed(db: DB, uids: ReadonlySet<string>, now = Date.now()): Promise<(NoticeEvent & { constellation: string | null })[]> {
+  if (!uids.size) return [];
+  const acc = account();
+  const [show, places] = [forMembers(db), eventPlaces(db)];
+  return (await allEvents(acc))
+    .filter((e) => uids.has(e.uid) && show(e) && e.status === "SCHEDULED" && Date.parse(e.startTime) > now)
+    .map((e) => ({ ...noticeEvent(e, acc.name, places.get(e.uid)), constellation: constellationName(toPublicEvent(e, acc.name, null, false, places.get(e.uid))) }));
+}
 
 /**
  * `after` (a month, YYYY-MM) is the empty month's question, "what comes next?": only events in a later month, in their
