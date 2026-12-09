@@ -212,8 +212,14 @@ describe("remove_article", () => {
     run("insert into feed_posts (id, author_id, kind, body, article_id) values ('post1', ?, 'update', 'Kiln notes', 'art1')", ROSA);
     const shown = await cardFor("remove_article", { id: "art1" });
     expect(shown).toMatchObject({ target: "Article “Kiln notes” by Rosa Member <rosa@x.test>", rows: [{ label: "Status", before: "Published 2026-11-02", after: "Removed" }], emails: "", destructive: true });
-    expect(shown.notes).toContain("Its feed post goes with it, with its replies and loves.");
-    expect(await confirm(shown)).toMatchObject({ ok: true });
+    expect(shown.notes).toContain("Its feed post goes with it, with 0 replies and 0 loves.");
+    // A reply that comes in after the card changes what it would delete: the card the admin saw no longer stands.
+    run("insert into feed_replies (id, post_id, author_id, body) values ('r1', 'post1', ?, 'Lovely piece')", PIA);
+    await expect(confirm(shown)).rejects.toThrow(CARD_CHANGED);
+    expect(one("select 1 from articles where id = 'art1'")).toEqual({ 1: 1 });
+    const again = (await listProposals(ctx())).find((p) => p.id === shown.id)!;
+    expect(again.notes).toContain("Its feed post goes with it, with 1 reply and 0 loves.");
+    expect(await confirm(again)).toMatchObject({ ok: true });
     expect(one("select 1 from articles where id = 'art1'")).toBeUndefined();
     expect(one("select 1 from feed_posts where id = 'post1'")).toBeUndefined();
     expect(audited("article.removed", shown.id)).toEqual([expect.objectContaining({ author: ROSA, status: "published" })]);
@@ -233,6 +239,15 @@ describe("remove_guestbook_note", () => {
     expect(await confirm(shown)).toMatchObject({ ok: true });
     expect(one("select 1 from guestbook_notes where id = ?", id)).toBeUndefined();
     expect(audited("guestbook.remove", shown.id)).toEqual([expect.objectContaining({ owner: ROSA, writer: PIA })]);
+  });
+
+  it("keeps the words of a note her Guestbook doesn't show admins off the card, and still names it", async () => {
+    const id = Number(run("insert into guestbook_notes (owner_id, writer_id, body, status) values (?, ?, 'Private words', 'pending')", ROSA, PIA).lastInsertRowid);
+    const shown = await cardFor("remove_guestbook_note", { id });
+    expect(shown.rows[0]).toEqual({ label: "Note", before: "Not shown: she hasn’t approved it, so only she and its writer read it.", after: "Removed" });
+    expect(JSON.stringify(shown)).not.toContain("Private words");
+    expect(await confirm(shown)).toMatchObject({ ok: true });
+    expect(one("select 1 from guestbook_notes where id = ?", id)).toBeUndefined();
   });
 
   it("gets no card for a note that isn't there, or an id that isn't one", async () => {
@@ -255,6 +270,14 @@ describe("remove_market_item", () => {
     expect(audited("market.item-removed", shown.id)).toEqual([expect.objectContaining({ member: ROSA, kind: "sell" })]);
   });
 
+  it("keeps the words of a listing her My market tab hides from admins off the card", async () => {
+    run("update profiles set market_visibility = 'hidden' where id = ?", ROSA);
+    const id = Number(run("insert into market_items (user_id, kind, title, details) values (?, 'give', 'Private title', 'Private details')", ROSA).lastInsertRowid);
+    const shown = await cardFor("remove_market_item", { id });
+    expect(shown.rows).toEqual([{ label: "To give away", before: "Not shown: her My market tab doesn’t show it to admins.", after: "Removed" }]);
+    expect(JSON.stringify(shown)).not.toContain("Private");
+  });
+
   it("gets no card for a listing that isn't there", async () => {
     await refused("remove_market_item", { id: 999 }, 404);
   });
@@ -264,20 +287,19 @@ describe("the weekly question", () => {
   const week = () => addWeeks(mondayOf(), 1);
   const question = () => one<{ question: string; tab: string; choices: string }>("select question, tab, choices from weekly_questions where week = ?", week());
 
-  it("sets a new week's question as the page stores it, and Undo removes it", async () => {
+  it("sets a new week's question as the page stores it, with no Undo that could take members' answers", async () => {
     const shown = await cardFor("set_weekly_question", { week: week(), question: "  What   are you reading? " });
     expect(shown).toMatchObject({
       target: `The weekly question for the week of ${week()}`, notifies: true, emails: "",
       rows: [{ label: "Question", after: "What are you reading?" }, { label: "Tab her answer follows", after: "Just for fun" }, { label: "Choices", after: "None: a short written answer" }],
     });
     expect(shown.notes[0]).toMatch(/^The Monday email is off/);
-    expect(await confirm(shown)).toMatchObject({ ok: true, undo: true });
+    const done = await confirm(shown);
+    expect(done).toMatchObject({ ok: true });
+    expect(done).not.toHaveProperty("undo");
     expect(question()).toEqual({ question: "What are you reading?", tab: "fun", choices: "[]" });
     expect(audited("weekly.question.set", shown.id)).toEqual([expect.objectContaining({ changed: false })]);
-    const undo = await undoOf(shown);
-    expect(undo).toMatchObject({ label: "Remove a weekly question and its answers", destructive: true, rows: [{ label: "Question", before: "What are you reading?", after: "Removed" }, { label: "Answers", before: "0", after: "Removed" }] });
-    await confirm(undo);
-    expect(question()).toBeUndefined();
+    await expect(decideProposal(ctx(), shown.id, "undo")).rejects.toMatchObject({ status: 409 });
   });
 
   it("rewords one nobody has answered, showing it now and after, and Undo puts the old words back exactly", async () => {
@@ -335,6 +357,15 @@ describe("the weekly question", () => {
     expect(await confirm(shown)).toMatchObject({ ok: true });
     expect(one("select 1 from weekly_answers where user_id = ?", ROSA)).toBeUndefined();
     expect(audited("weekly.answer.removed", shown.id)).toEqual([expect.objectContaining({ week: week() })]);
+  });
+
+  it("keeps an answer she hides from admins off the card", async () => {
+    run("insert into weekly_questions (week, question) values (?, 'Tea or coffee?')", week());
+    run("insert into weekly_answers (week, user_id, answer) values (?, ?, 'Private answer')", week(), ROSA);
+    run("insert into lexicon_tabs (user_id, tab, visibility) values (?, 'fun', 'hidden')", ROSA);
+    const shown = await cardFor("remove_weekly_answer", { week: week(), slug: "rosa-member-12" });
+    expect(shown.rows).toEqual([{ label: "Answer", before: "Not shown: she keeps her “Just for fun” answers from admins, or isn’t listed.", after: "Removed" }]);
+    expect(JSON.stringify(shown)).not.toContain("Private answer");
   });
 
   it("gets no card for a question or an answer that isn't there", async () => {

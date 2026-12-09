@@ -4,15 +4,17 @@
 import { allowance, liftArticleLimit, monthOf, removeArticle } from "@/features/articles/articles.server";
 import { setAwardedBadge, setStarOfTheMonth } from "@/features/badges/badges.server";
 import { AWARDED, BADGES, clubMonth, isAwardedBadge, isMonth } from "@/features/badges/rules";
-import { adminRemoveGuestbookNote } from "@/features/guestbook/guestbook.server";
+import { adminRemoveGuestbookNote, guestbook } from "@/features/guestbook/guestbook.server";
 import { adminHighlights, clearHighlight, pickHighlight } from "@/features/highlights/highlights.server";
-import { removeMarketItem } from "@/features/market/market.server";
+import { marketTab, removeMarketItem } from "@/features/market/market.server";
 import { KIND_LABELS, type MarketKind } from "@/features/market/market";
 import { catalogueFromSlug } from "@/features/members/map";
 import { removeWeeklyAnswer, removeWeeklyQuestion, setWeeklyQuestion } from "@/features/weekly/weekly.server";
 import { topicOf } from "@/features/weekly/weekly-email.server";
 import { isMonday, mondayOf, WEEKLY_TABS, type WeeklyTab } from "@/features/weekly/weekly";
-import { tabLabel } from "@/features/lexicon/prompts";
+import { canSee } from "@/features/lexicon/lexicon.server";
+import { TABS, tabLabel, type Visibility } from "@/features/lexicon/prompts";
+import { conOf } from "@/features/directory/people";
 import { tx, type DB } from "@/server/db";
 import { weeklyEmailOn } from "@/server/config";
 import { AccessError } from "@/server/guard";
@@ -26,6 +28,13 @@ const nameOf = (db: DB, id: string) => {
   const m = db.prepare(`select p.full_name as name, u.email from profiles p left join "user" u on u.id = p.id where p.id = ?`).get(id) as { name: string | null; email: string | null } | undefined;
   return m ? who(m.name, m.email) : "A removed account";
 };
+
+/**
+ * Words a member keeps from the admins' pages (a note she hasn't approved, a tab she hides, a listing only she sees)
+ * stay off the card too: it says why, and still names what is removed.
+ */
+const unseen = (why: string) => `Not shown: ${why}`;
+const catalogueOf = (db: DB, id: string) => (db.prepare("select catalogue_number as n from profiles where id = ?").get(id) as { n: number | null } | undefined)?.n ?? null;
 
 // Badges and Stars of the Month (badges.server.ts)
 const hasBadge = (db: DB, id: string, badge: string) => !!db.prepare("select 1 from member_badges where user_id = ? and badge = ?").get(id, badge);
@@ -179,13 +188,16 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
     card: {
       keys: ["id"],
       describe: ({ db }, i) => {
-        const a = db.prepare("select author_id, title, status, cover, published_at, (select count(*) from feed_posts f where f.article_id = a.id) as posts from articles a where id = ?").get(idOf(i.id, "article")) as
-          | { author_id: string; title: string; status: string; cover: string | null; published_at: string | null; posts: number } | undefined;
+        const a = db.prepare(`select author_id, title, status, cover, published_at, (select count(*) from feed_posts f where f.article_id = a.id) as posts,
+            (select count(*) from feed_replies r join feed_posts f on f.id = r.post_id where f.article_id = a.id) as replies,
+            (select count(*) from feed_loves l join feed_posts f on f.id = l.post_id where f.article_id = a.id) as loves
+          from articles a where id = ?`).get(idOf(i.id, "article")) as
+          | { author_id: string; title: string; status: string; cover: string | null; published_at: string | null; posts: number; replies: number; loves: number } | undefined;
         if (!a) throw missing("article");
         return card(`Article “${a.title}” by ${nameOf(db, a.author_id)}`, [
           { label: "Status", before: a.status === "published" ? `Published${a.published_at ? ` ${day(a.published_at)}` : ""}` : "Draft", after: "Removed" },
         ], { emails: "", notes: [
-          a.posts > 0 && "Its feed post goes with it, with its replies and loves.",
+          a.posts > 0 && `Its feed post goes with it, with ${plural(a.replies, "reply", "replies")} and ${plural(a.loves, "love")}.`,
           a.cover && "Its cover image is deleted.",
           "It can’t be brought back.",
           NO_EMAIL,
@@ -199,13 +211,17 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
     card: {
       rehearse: true,
       keys: ["id"],
-      describe: ({ db }, i) => {
+      describe: (c, i) => {
+        const { db } = c;
         if (typeof i.id !== "number" || !Number.isSafeInteger(i.id) || i.id < 1) throw bad("note");
         const n = db.prepare("select owner_id, writer_id, body, status, created_at from guestbook_notes where id = ?").get(i.id) as
           | { owner_id: string; writer_id: string; body: string; status: string; created_at: string } | undefined;
         if (!n) throw missing("Guestbook note");
+        // Its words only where her Guestbook shows them to this admin.
+        const page = catalogueOf(db, n.owner_id);
+        const shown = page !== null && !!guestbook(c, String(page))?.notes.some((note) => note.id === i.id);
         return card(`Guestbook note on ${nameOf(db, n.owner_id)}’s page, written by ${nameOf(db, n.writer_id)}, ${day(n.created_at)}`, [
-          { label: "Note", before: n.body, after: "Removed" },
+          { label: "Note", before: shown ? n.body : unseen(n.status === "approved" ? "her Guestbook doesn’t show it to admins." : "she hasn’t approved it, so only she and its writer read it."), after: "Removed" },
           { label: "Its state", before: n.status, after: "Removed" },
         ], { emails: "", notes: ["It can’t be brought back.", NO_EMAIL] });
       },
@@ -217,14 +233,18 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
     card: {
       rehearse: true,
       keys: ["id"],
-      describe: ({ db }, i) => {
+      describe: (c, i) => {
+        const { db } = c;
         if (typeof i.id !== "number" || !Number.isSafeInteger(i.id)) throw bad("listing");
         const l = db.prepare("select user_id, kind, title, details, price, ends_on from market_items where id = ?").get(i.id) as
           | { user_id: string; kind: MarketKind; title: string; details: string; price: string; ends_on: string | null } | undefined;
         if (!l) throw missing("listing");
+        // Its words only where her My market tab shows them to this admin.
+        const page = catalogueOf(db, l.user_id);
+        const shown = page !== null && !!marketTab(c, String(page))?.items.some((item) => item.id === i.id);
         return card(`Market listing by ${nameOf(db, l.user_id)}`, [
-          { label: KIND_LABELS[l.kind] ?? l.kind, before: `${l.title}${l.price ? `, ${l.price}` : ""}${l.ends_on ? `, until ${l.ends_on}` : ""}`, after: "Removed" },
-          ...(l.details ? [{ label: "Details", before: l.details, after: "Removed" }] : []),
+          { label: KIND_LABELS[l.kind] ?? l.kind, before: shown ? `${l.title}${l.price ? `, ${l.price}` : ""}${l.ends_on ? `, until ${l.ends_on}` : ""}` : unseen("her My market tab doesn’t show it to admins."), after: "Removed" },
+          ...(shown && l.details ? [{ label: "Details", before: l.details, after: "Removed" }] : []),
         ], { emails: "", notes: ["It can’t be brought back: she can list it again herself.", NO_EMAIL] });
       },
     },
@@ -264,7 +284,8 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
       undo: (c, i) => {
         const week = String(i.week);
         const before = questionRow(c.db, week);
-        if (!before) return { operation: "remove_weekly_question", input: { week } };
+        // A new question has no undo: by then members may have answered it, and removing it would take their answers.
+        if (!before) return null;
         // As setWeeklyQuestion stores it: one trimmed line each, "fun" when no tab is sent, blank choices dropped.
         const line = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ") : v);
         const choices = (Array.isArray(i.choices) ? i.choices : []).map(line).filter(Boolean);
@@ -303,14 +324,25 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
       card: {
         rehearse: true,
         keys: ["week", "slug"],
-        describe: ({ db }, i) => {
+        describe: (c, i) => {
+          const { db } = c;
           if (typeof i.week !== "string" || typeof i.slug !== "string") throw bad("answer");
           const n = catalogueFromSlug(i.slug);
-          const owner = n === null ? undefined : db.prepare("select id from profiles where catalogue_number = ?").get(n) as { id: string } | undefined;
-          const a = owner && db.prepare("select w.answer, q.question from weekly_answers w join weekly_questions q on q.week = w.week where w.week = ? and w.user_id = ?").get(i.week, owner.id) as
-            | { answer: string; question: string } | undefined;
+          const owner = n === null ? undefined : db.prepare("select id, status, directory_visible as listed, neighborhood from profiles where catalogue_number = ?").get(n) as
+            | { id: string; status: string; listed: number; neighborhood: string | null } | undefined;
+          const a = owner && db.prepare("select w.answer, q.question, q.tab from weekly_answers w join weekly_questions q on q.week = w.week where w.week = ? and w.user_id = ?").get(i.week, owner.id) as
+            | { answer: string; question: string; tab: WeeklyTab } | undefined;
           if (!owner || !a) throw missing("answer");
-          return card(`${memberLabel(memberRow(db, owner.id))}, her answer for the week of ${i.week}`, [{ label: "Answer", before: a.answer, after: "Removed" }], { emails: "", notes: [
+          // Her answer is read as the feed and her profile read it: a listed member's, under her setting for the question's tab.
+          const setting = (db.prepare("select visibility from lexicon_tabs where user_id = ? and tab = ?").get(owner.id, a.tab) as { visibility: Visibility } | undefined)?.visibility
+            ?? TABS.find((t) => t.id === a.tab)!.defaultVisibility;
+          const me = c.actor!.id;
+          const mine = (db.prepare("select neighborhood from profiles where id = ?").get(me) as { neighborhood: string | null } | undefined)?.neighborhood;
+          const shown = owner.status === "approved" && owner.listed === 1
+            && canSee({ id: me, admin: true, con: mine ? conOf(mine) : undefined }, { id: owner.id, con: owner.neighborhood ? conOf(owner.neighborhood) : undefined }, setting);
+          return card(`${memberLabel(memberRow(db, owner.id))}, her answer for the week of ${i.week}`, [
+            { label: "Answer", before: shown ? a.answer : unseen(`she keeps her “${tabLabel(a.tab)}” answers from admins, or isn’t listed.`), after: "Removed" },
+          ], { emails: "", notes: [
             `The question: “${a.question}”`,
             "It goes from the feed and from her profile. If it is this week’s question, she may answer it again.",
             NO_EMAIL,
