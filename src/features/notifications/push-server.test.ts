@@ -84,7 +84,7 @@ describe("turning a device on", () => {
 
   it("drops what was waiting for the account a device leaves", () => {
     const [bea] = subscribePush(as(BEA), sub("shared")).devices;
-    run("insert into push_outbox (subscription_id, grp, created_at, next_at) values (?, 'messages', 1, 1)", bea!.id);
+    run("insert into push_outbox (subscription_id, user_id, grp, created_at, next_at) values (?, ?, 'messages', 1, 1)", bea!.id, BEA);
     subscribePush(as(BEA), sub("shared"));
     expect(db.prepare("select count(*) as n from push_outbox").get()).toEqual({ n: 1 });
     subscribePush(as(ANA), sub("shared"));

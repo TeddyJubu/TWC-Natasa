@@ -18,12 +18,14 @@ create table push_subscriptions (
 );
 create index push_subscriptions_user on push_subscriptions (user_id);
 
--- A push waiting to go to one device: only the group it is about (the payload is a fixed line and a link chosen by
--- the group, never a name or a message), when it may go (after quiet hours) and its tries. Sent rows are deleted, and
--- a row older than a day is dropped unsent.
+-- A push waiting to go to one device: the account it is for (a device that moves to another account never gets the
+-- one it left), only the group it is about (the payload is a fixed line and a link chosen by the group, never a name
+-- or a message), when it may go (after quiet hours) and its tries. Sent rows are deleted, and a row older than a day
+-- is dropped unsent.
 create table push_outbox (
   id integer primary key,
   subscription_id integer not null references push_subscriptions(id) on delete cascade,
+  user_id text not null references "user"(id) on delete cascade,
   grp text not null check (length(grp) between 1 and 40 and grp glob '[a-z_]*'),
   created_at integer not null,
   next_at integer not null,

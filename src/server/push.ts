@@ -217,8 +217,8 @@ export function queuePush(db: DB, account: { id: string; member: boolean } | nul
   if (!account?.member || !pushOn()) return 0;
   try {
     if (!pushChoice(db, account.id, group)) return 0;
-    return Number(db.prepare(`insert into push_outbox (subscription_id, grp, created_at, next_at)
-      select s.id, ?, ?, ? from push_subscriptions s where s.user_id = ?
+    return Number(db.prepare(`insert into push_outbox (subscription_id, user_id, grp, created_at, next_at)
+      select s.id, s.user_id, ?, ?, ? from push_subscriptions s where s.user_id = ?
         and not exists (select 1 from push_outbox o where o.subscription_id = s.id and o.grp = ? and o.claimed_at is null)`)
       .run(group, now, quietEnd(now), account.id, group).changes);
   } catch (error) {
@@ -255,7 +255,7 @@ export function pushRequest(row: { endpoint: string; p256dh: string; auth: strin
   };
 }
 
-type Row = { id: number; subscription_id: number; grp: Group; created_at: number; attempts: number; user_id: string; endpoint: string; p256dh: string; auth: string };
+type Row = { id: number; subscription_id: number; owner: string; grp: Group; created_at: number; attempts: number; user_id: string; endpoint: string; p256dh: string; auth: string };
 
 /** Whether the device's account still wants this push: in (approved, or an admin) and the group's push on. */
 function stillWanted(db: DB, userId: string, group: Group): boolean {
@@ -284,11 +284,12 @@ export async function runPush(db: DB, { send = postPush, now = Date.now, config 
     // The claim is the row's lease: every change after the send names it, so a row deleted meanwhile (a device moved
     // to another account) and its id reused is never settled by this send.
     if (!db.prepare("update push_outbox set claimed_at = ?, attempts = attempts + 1 where id = ? and claimed_at is null").run(at, id).changes) continue;
-    const row = db.prepare(`select o.id, o.subscription_id, o.grp, o.created_at, o.attempts, s.user_id, s.endpoint, s.p256dh, s.auth
+    const row = db.prepare(`select o.id, o.subscription_id, o.user_id as owner, o.grp, o.created_at, o.attempts, s.user_id, s.endpoint, s.p256dh, s.auth
       from push_outbox o join push_subscriptions s on s.id = o.subscription_id where o.id = ?`).get(id) as Row | undefined;
     if (!row) continue;
-    // Asked again as it goes: she may have turned the group off, or stopped being a member, since it was queued.
-    if (!(row.grp in PATH) || !stillWanted(db, row.user_id, row.grp)) {
+    // Asked again as it goes: she may have turned the group off, or stopped being a member, since it was queued; and
+    // a device now another account's never gets a push queued for the one it left (a retry of one in flight included).
+    if (row.owner !== row.user_id || !(row.grp in PATH) || !stillWanted(db, row.user_id, row.grp)) {
       db.prepare("delete from push_outbox where id = ? and claimed_at = ?").run(row.id, at);
       continue;
     }

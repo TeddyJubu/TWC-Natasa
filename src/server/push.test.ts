@@ -245,6 +245,12 @@ describe("what notify() queues", () => {
     expect(queued().map((r) => r.grp)).toEqual(["replies"]);
   });
 
+  it("still pushes a notice that skips its email (noEmail: a lead past the day's cap)", () => {
+    device(ANA);
+    expect(notify(db, { ...mail("message.lead", ANA), noEmail: true }, DAY)).toBe(false);
+    expect(queued().map((r) => r.grp)).toEqual(["messages"]);
+  });
+
   it("never pushes a receipt of something she did herself (an RSVP's confirmation)", () => {
     device(ANA);
     run("insert into notification_prefs (user_id, grp, push, updated_at) values (?, 'events', 1, 1)", ANA);
@@ -349,11 +355,28 @@ describe("the worker", () => {
       send: async (request) => {
         sent.push(request);
         run("delete from push_outbox where id = ?", id);
-        run("insert into push_outbox (id, subscription_id, grp, created_at, next_at) values (?, ?, 'events', ?, ?)", id, ana.subscription, DAY, DAY + 60_000);
+        run("insert into push_outbox (id, subscription_id, user_id, grp, created_at, next_at) values (?, ?, ?, 'events', ?, ?)", id, ana.subscription, ANA, DAY, DAY + 60_000);
         return { status: 201 };
       },
     });
     expect(queued()).toEqual([{ subscription_id: ana.subscription, grp: "events", next_at: DAY + 60_000, attempts: 0 }]);
+  });
+
+  it("never retries a push for the account a device has left", async () => {
+    const ana = device(ANA);
+    notify(db, mail("message.coffee", ANA), DAY);
+    await runPush(db, {
+      now: () => DAY,
+      send: async (request) => {
+        sent.push(request);
+        run("update push_subscriptions set user_id = ? where id = ?", BEA, ana.subscription);
+        return { status: 503 };
+      },
+    });
+    expect(queued()).toHaveLength(1);
+    await runPush(db, { send: answer(201), now: () => DAY + 60_000 });
+    expect(sent).toHaveLength(1);
+    expect(queued()).toEqual([]);
   });
 
   it("drops a push the service refuses for another reason, and keeps the device", async () => {

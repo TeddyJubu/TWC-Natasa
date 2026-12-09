@@ -150,7 +150,7 @@ function seed(id: string, email: string, legacy: string): Marks {
   // Browser push (TWCN-19): a device of hers and a push waiting for it, gone with her account. The id is one no other seed uses.
   const device = mark(one<{ id: number }>(`insert into push_subscriptions (id, user_id, endpoint, p256dh, auth, label, created_at)
     values ((select coalesce(max(id), 90000) + 1 from push_subscriptions), ?, ?, ?, ?, 'Safari on iPhone', 1) returning id`, id, `https://web.push.apple.com/${hash(id)}`, "B".repeat(87), "A".repeat(22)));
-  run(`insert into push_outbox (subscription_id, grp, created_at, next_at) values (?, 'messages', 1, 1)`, device);
+  run(`insert into push_outbox (subscription_id, user_id, grp, created_at, next_at) values (?, ?, 'messages', 1, 1)`, device, id);
   // Tickets (SYE-79): one bought signed in, one bought as a visitor with her address; both stay as amounts, naming no one.
   run(`insert into event_tickets (id, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at) values (?, 'ev', ?, ?, ?, 'member', 3000, 'seated', 0, 0)`, `ticket-a-${id}`, id, email, `Ticket holder ${id}`);
   run(`insert into event_tickets (id, event_uid, email, name, kind, cents, status, created_at, expires_at) values (?, 'ev2', ?, ?, 'guest', 4500, 'seated', 0, 0)`, `ticket-b-${id}`, email, `Ticket holder ${id}`);
