@@ -1,19 +1,168 @@
 // Eve's event, ticket and guest operations beyond the catalogue's first ones (TWCN-20). Each calls the admin page's own
-// domain function; refunds refuse while PAYMENTS_ENABLED is off, as the page's buttons do.
+// domain function; refunds refuse while PAYMENTS_ENABLED is off, as the page's buttons do (a ticket's refund only
+// queues, so its card refuses itself). Both refunds only queue the work for the refund worker, in the database, so
+// they are rehearsed; Stripe and the email come after, from the worker.
 import { adminWaitlist } from "@/features/cal/cal.server";
-import { adminGuestWaiver } from "@/features/guest-invites/guest-invites.server";
-import { adminTickets } from "@/features/tickets/tickets.server";
-import { read, type EveOperation } from "../define.server";
+import { formatCents } from "@/features/cal/types";
+import { WAIVER_MAX } from "@/features/guest-invites/guest-invites";
+import { adminGuestWaiver, setGuestWaiver } from "@/features/guest-invites/guest-invites.server";
+import { refundHeadshot } from "@/features/headshot/headshot.server";
+import { ADMIN_REFUND_WHY, adminRefundTicket, adminTickets, type AdminRefundWhy } from "@/features/tickets/tickets.server";
+import type { Ctx } from "@/server/context.server";
+import type { DB } from "@/server/db";
+import { AccessError } from "@/server/guard";
+import { oneLine } from "@/server/notify";
+import { HttpError } from "@/server/request";
+import { paymentsEnabled } from "@/server/stripe.server";
+import { bad, isObject, str } from "@/server/validate";
+import { card, NO_EMAIL, who, type CardSpec } from "../cards.server";
+import { read, write, type EveOperation, type Outcome } from "../define.server";
+
+const refused = (message: string, status: number, code: string) => new HttpError(message, status, code);
+
+/** The waiver as setGuestWaiver stores it. */
+function waiverOf(input: Record<string, unknown>): string {
+  if (typeof input.body !== "string") throw bad("waiver");
+  const body = input.body.replace(/\r\n?/g, "\n").trim();
+  if ([...body].length > WAIVER_MAX) throw new AccessError(`Please keep the waiver under ${WAIVER_MAX.toLocaleString("en-US")} characters.`, 400);
+  return body;
+}
+const storedWaiver = (db: DB) => (db.prepare("select body from guest_waiver where id = 1").get() as { body: string } | undefined)?.body ?? "";
+const OFF = "None: Bring a guest is off";
+
+const waiverCard: CardSpec = {
+  rehearse: true,
+  keys: ["body"],
+  describe: ({ db }, i) => {
+    const body = waiverOf(i);
+    const now = storedWaiver(db);
+    return card("The guest waiver (Bring a guest)", [{ label: "Waiver", before: now || OFF, after: body || OFF }], {
+      emails: "",
+      notes: [
+        body === now && "It already says this: nothing changes.",
+        !body && now && "Emptying it turns Bring a guest off everywhere until it is written again.",
+        body && !now && "Writing it turns Bring a guest on.",
+        NO_EMAIL,
+      ],
+    });
+  },
+};
+
+/** What a ticket's holder sees on the event's Tickets card, and the admin's reasons as she picks them there. */
+const TICKET_STATUS: Record<string, string> = { paid: "Paid (her seat is being saved)", seated: "Paid" };
+const WHY_LABEL: Record<AdminRefundWhy, string> = {
+  cant_come: "She can’t come", host: "The club changed the event", error: "Paid by mistake", other: "Something else",
+};
+type Ticket = { id: string; event_uid: string; name: string | null; email: string | null; cents: number; status: string };
+const PAYMENTS_OFF = "Payments are off on this site, so a refund can’t be made from here.";
+
+/**
+ * As adminRefundTicket reads its input and its ticket, and stricter in two ways: it doesn't check PAYMENTS_ENABLED
+ * (it only queues, and the worker sleeps while payments are off), and it would take a headshot payment's id.
+ */
+function ticketOf(db: DB, input: Record<string, unknown>): { ticket: Ticket; why: AdminRefundWhy } {
+  if (!paymentsEnabled()) throw new AccessError(PAYMENTS_OFF, 409);
+  const why = ADMIN_REFUND_WHY.find((w) => w === input.why);
+  if (typeof input.ticket !== "string" || !why) throw refused("Choose the ticket and why it is refunded.", 400, "BAD_REQUEST");
+  // The table holds headshot payments too, which the event's Tickets card never lists: refunding one as a ticket
+  // would leave her headshot request standing, so only a ticket is found here (refund_headshot refunds a session).
+  const ticket = db.prepare("select id, event_uid, name, email, cents, status from event_tickets where id = ? and purpose = 'ticket'").get(input.ticket) as Ticket | undefined;
+  if (!ticket) throw refused("That ticket wasn’t found.", 404, "NOT_FOUND");
+  if (ticket.status !== "paid" && ticket.status !== "seated") throw refused("Only a paid ticket can be refunded here.", 409, "CONFLICT");
+  return { ticket, why };
+}
+const holder = (t: { name: string | null; email: string | null }) => (t.name || t.email ? who(t.name, t.email) : "A removed account");
+
+const ticketCard: CardSpec = {
+  rehearse: true,
+  keys: ["ticket", "why"],
+  describe: ({ db }, i) => {
+    const { ticket, why } = ticketOf(db, i);
+    const amount = formatCents(ticket.cents);
+    return card(`${holder(ticket)}’s ${amount} ticket for the event ${ticket.event_uid}`, [
+      { label: "Ticket", before: TICKET_STATUS[ticket.status] ?? ticket.status, after: `Refunded in full (${amount})` },
+      { label: "Why", after: WHY_LABEL[why] },
+    ], {
+      emails: ticket.email ? `${ticket.email} once Stripe has refunded it: “We refunded your ${amount} ticket in full: the club refunded it.”` : "",
+      notes: [
+        "Stripe refunds the whole amount. A refund can’t be taken back.",
+        "Once it has gone through, her seat is given back and her RSVP turns to Can’t go.",
+        !ticket.email && "Her address has been cleared, so she isn’t emailed.",
+      ],
+    });
+  },
+};
+
+type HeadshotPayment = { user_id: string; booking: string; name: string | null; email: string | null; cents: number; status: string; to: string | null };
+
+/** As refundHeadshot reads its input, its request and the payment it refunds; a payment already being refunded gets no card. */
+function headshotOf(db: DB, input: Record<string, unknown>): { pay: HeadshotPayment; reason: string } {
+  if (!paymentsEnabled()) throw refused("Not found", 404, "NOT_FOUND");
+  const id = str(input.id, "booking", 64);
+  const payment = str(input.payment, "payment", 64);
+  const reason = oneLine(str(input.reason, "reason", 300));
+  if (!reason) throw refused("Please give the reason she'll read.", 400, "BAD_REQUEST");
+  const b = db.prepare("select status, user_id, payment_id from headshot_bookings where id = ?").get(id) as { status: string; user_id: string; payment_id: string | null } | undefined;
+  if (!b) throw refused("We couldn’t find that headshot request. It may have been removed; reload the page.", 404, "NOT_FOUND");
+  if (b.payment_id !== payment) throw refused("This request has changed since you opened it. Reload the page.", 409, "STALE");
+  const row = b.payment_id ? db.prepare("select cents, status, email from event_tickets where id = ?").get(b.payment_id) as { cents: number; status: string; email: string | null } | undefined : undefined;
+  if (!row || !["seated", "refunding", "refund_failed"].includes(row.status)) throw refused("This request has no payment to refund.", 409, "NOT_PAID");
+  // refundHeadshot passes over a payment already being refunded, changing nothing: there is no change to confirm.
+  if (row.status === "refunding") throw refused("A refund of this session is already under way.", 409, "CONFLICT");
+  const member = db.prepare(`select p.full_name as name, u.email from "user" u left join profiles p on p.id = u.id where u.id = ?`).get(b.user_id) as { name: string | null; email: string } | undefined;
+  return { pay: { user_id: b.user_id, booking: b.status, name: member?.name ?? null, email: member?.email ?? null, cents: row.cents, status: row.status, to: row.email }, reason };
+}
+
+const headshotCard: CardSpec = {
+  rehearse: true,
+  keys: ["id", "payment", "reason"],
+  describe: ({ db }, i) => {
+    const { pay, reason } = headshotOf(db, i);
+    const amount = formatCents(pay.cents);
+    const target = `Headshot request from ${who(pay.name, pay.email)}`;
+    return card(target, [
+      { label: "Payment", before: pay.status === "refund_failed" ? `${amount}, an earlier refund failed` : `Paid ${amount}`, after: `Refunded in full (${amount})` },
+      { label: "Request", before: pay.booking, after: "declined" },
+      { label: "Reason she reads", after: reason },
+    ], {
+      emails: pay.to ? `${pay.to} once Stripe has refunded it: “We refunded your ${amount} headshot payment in full: ${reason}.”` : "",
+      notes: ["Stripe refunds the whole amount. A refund can’t be taken back.", !pay.to && "Her address has been cleared, so she isn’t emailed."],
+    });
+  },
+};
+
+/** A queued refund, as the payment row says after it: Stripe and her email come from the worker, shortly. */
+function queued(c: Ctx, id: string | null, what: string): Outcome {
+  const row = id ? c.db.prepare("select status, cents from event_tickets where id = ?").get(id) as { status: string; cents: number } | undefined : undefined;
+  if (row?.status !== "refunding") return { text: `The ${what} wasn’t queued for a refund. Check the page before trying again.`, ok: false };
+  return { text: `A full refund of ${formatCents(row.cents)} for the ${what} is queued. Stripe refunds it within minutes, and she is emailed once it has gone through.`, ok: true };
+}
+const paymentOf = (c: Ctx, i: Record<string, unknown>) =>
+  (c.db.prepare("select payment_id from headshot_bookings where id = ?").get(String(i.id)) as { payment_id: string | null } | undefined)?.payment_id ?? null;
 
 export const EVENT_OPS: Record<string, EveOperation> = {
   list_event_waitlist: read("events", "List an event's waitlist", "{ uid }", (c, i) => adminWaitlist(c, i)),
   list_event_tickets: read("events", "List an event's paid tickets", "{ uid }", (c, i) => adminTickets(c, i)),
   get_guest_waiver: read("events", "Read the guest waiver and how many guests were invited and accepted", "{}", (c) => adminGuestWaiver(c)),
+  set_guest_waiver: write("events", "Change the guest waiver", `{ body: string } (plain text, the whole waiver as it should read; "" turns Bring a guest off everywhere)`,
+    (c, i) => setGuestWaiver(c, i), {
+      card: waiverCard,
+      undo: (c, i) => {
+        const was = storedWaiver(c.db);
+        return typeof i.body === "string" && i.body.replace(/\r\n?/g, "\n").trim() !== was ? { operation: "set_guest_waiver", input: { body: was } } : null;
+      },
+    }),
+  refund_ticket: write("events", "Refund an event ticket", `{ ticket, why: "cant_come" | "host" | "error" | "other" } (ticket: its id from list_event_tickets; only a paid ticket; Stripe refunds it in full)`,
+    (c, i) => adminRefundTicket(c, i), {
+      card: ticketCard, destructive: true, notifies: true,
+      outcome: (c, i) => queued(c, typeof i.ticket === "string" ? i.ticket : null, "ticket"),
+    }),
+  refund_headshot: write("events", "Refund a headshot session", "{ id, payment, reason } (id and payment: the request's id and payment_id from list_headshot_requests; reason: one line she reads in the refund email; it declines the request)",
+    (c, i) => refundHeadshot(c, { ...(isObject(i) ? i : {}), confirm: true }), {
+      card: headshotCard, destructive: true, notifies: true,
+      outcome: (c, i) => queued(c, paymentOf(c, i), "headshot payment"),
+    }),
 };
 
 /** Admin actions this area has no operation for yet, by `<file>#<function>` (the coverage test reads it). */
-export const EVENTS_PENDING: Record<string, string> = {
-  "features/guest-invites/guest-invites.server.ts#setGuestWaiver": "TWCN-20 Events & Mail PR",
-  "features/tickets/tickets.server.ts#adminRefundTicket": "TWCN-20 Events & Mail PR",
-  "features/headshot/headshot.server.ts#refundHeadshot": "TWCN-20 Events & Mail PR",
-};
+export const EVENTS_PENDING: Record<string, string> = {};
