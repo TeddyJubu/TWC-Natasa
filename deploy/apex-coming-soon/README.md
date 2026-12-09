@@ -4,8 +4,9 @@ The static page served at https://thewomenscollective.club/ until the full site 
 build: nothing in `src/` imports it, and the app never serves it.
 
 The server's copy is the site: every file here but this README and `archivo-OFL.txt` is the file of the same name in
-`/opt/nbwc/site/`, byte for byte (`index.html` as the server had it on 2026-12-06, the rest on 2026-12-06 at 20:55Z,
-after the owner opened the three forming constellations to applications), and a change is made on the server first
+`/opt/nbwc/site/`, byte for byte (the two pages and `site.css` as the server has had them since 2026-12-09 at 21:30Z,
+when a Log in link was added to both headers on the owner's ask; the rest since 2026-12-06 at 20:55Z, after the owner
+opened the three forming constellations to applications), and a change is made on the server first
 and copied back here. The nightly drift check (README "Drift check") compares each with its installed copy and emails
 when one differs or is missing. `src/app/deploy-scripts.test.ts` checks that every local file the two pages and
 `site.css` load is listed in `deploy/installed-files`.
@@ -14,9 +15,9 @@ when one differs or is missing. `src/app/deploy-scripts.test.ts` checks that eve
 
 | File | What |
 |------|------|
-| `index.html` | The coming-soon page, `/` |
-| `constellations/index.html` | The constellations page, `/constellations/`: the two live and three forming constellations, each with its Apply link to `/join?area=…` on the app |
-| `site.css`, `site.js` | The pages' stylesheet and script (loaded with `?v=20261130`) |
+| `index.html` | The coming-soon page, `/`. Its header has Log in (`https://new.thewomenscollective.club/admin`, an outline pill) before the Join pill |
+| `constellations/index.html` | The constellations page, `/constellations/`: the two live and three forming constellations, each with its Apply link to `/join?area=…` on the app; the same Log in link is the last of its header's tools |
+| `site.css`, `site.js` | The pages' stylesheet (loaded with `?v=20261209`; its last block keeps the header's Log in and Join on one line on a phone) and script (`?v=20261130`) |
 | `sitemap.xml` | The apex site's sitemap |
 | `archivo-latin-wdth-normal.woff2` | Archivo variable, latin subset, wght 100–900 and wdth 62–125 (`@fontsource-variable/archivo` 5.3.0) |
 | `instrument-serif-latin-400-normal.woff2`, `instrument-serif-latin-400-italic.woff2` | Instrument Serif, latin (the same files as `src/assets/fonts/instrument-serif/`) |
