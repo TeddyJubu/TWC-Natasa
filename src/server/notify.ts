@@ -198,8 +198,8 @@ export function notify(db: DB, notice: Notice, now?: number): boolean {
   if (!d.send) return false;
   if (d.summary && d.unsubscribe) {
     // Kept for her summary (summaries.server.ts), which sends it with the day's or the week's others and its group's unsubscribe.
-    db.prepare("insert into notification_digest (user_id, grp, kind, mode, subject, body, created_at) values (?, ?, ?, ?, ?, ?, ?)")
-      .run(d.unsubscribe.userId, d.unsubscribe.group, kind, d.summary, mail.subject.slice(0, 300), mail.text, at);
+    db.prepare("insert into notification_digest (user_id, grp, kind, mode, subject, body, topic, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(d.unsubscribe.userId, d.unsubscribe.group, kind, d.summary, mail.subject.slice(0, 300), mail.text, mail.topic ?? null, at);
     return true;
   }
   enqueueEmail(db, d.unsubscribe ? { ...withUnsubscribe(mail, d.unsubscribe.userId, d.unsubscribe.group), topic: mail.topic } : mail, now);

@@ -12,10 +12,11 @@ import { bellQuery, useMarkBellRead } from "./queries";
 
 const when = (at: number) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
 
-/** A stored link as the router takes it: its path and its hash. */
+/** A stored link (a path on this site) as the router takes it: its path, its search and its hash. */
 const target = (link: string) => {
-  const i = link.indexOf("#");
-  return i < 0 ? { to: link, hash: undefined } : { to: link.slice(0, i), hash: link.slice(i + 1) };
+  const url = new URL(link, "https://twc.invalid");
+  const search = Object.fromEntries(url.searchParams);
+  return { to: url.pathname, ...(Object.keys(search).length ? { search } : {}), hash: url.hash ? url.hash.slice(1) : undefined };
 };
 
 export function NotificationBell({ className }: { className?: string }) {

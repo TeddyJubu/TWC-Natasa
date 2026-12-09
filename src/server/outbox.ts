@@ -104,12 +104,15 @@ export function enqueueUnsubscribe(db: DB, address: string, now = Date.now()): n
  * Deletes the unsent mails stored under a topic (migration 0036), or only those to one address, so a mail that no
  * longer holds is never sent or retried: a move's details after the event is cancelled or moved again, a call's link
  * after she withdrew. A row being sent right now goes too, so its failure is never retried; its settle then finds
- * nothing to record. Returns how many were deleted.
+ * nothing to record. One kept for a daily or weekly summary (notification_digest, TWCN-19) goes alike. Returns how
+ * many were deleted.
  */
 export function retireEmails(db: DB, topic: string, recipient?: string): number {
   return tx(db, () => (recipient === undefined
-    ? db.prepare("delete from outbox where topic = ? and status in ('pending', 'sending')").run(topic)
-    : db.prepare("delete from outbox where topic = ? and recipient = ? and status in ('pending', 'sending')").run(topic, normalized(recipient))).changes as number);
+    ? db.prepare("delete from outbox where topic = ? and status in ('pending', 'sending')").run(topic).changes as number
+      + (db.prepare("delete from notification_digest where topic = ?").run(topic).changes as number)
+    : db.prepare("delete from outbox where topic = ? and recipient = ? and status in ('pending', 'sending')").run(topic, normalized(recipient)).changes as number
+      + (db.prepare(`delete from notification_digest where topic = ? and user_id in (select id from "user" where lower(trim(email)) = ?)`).run(topic, normalized(recipient)).changes as number)));
 }
 
 type Row = { id: number; kind: "email" | "newsletter" | "unsubscribe"; recipient: string; subject: string; body: string; headers: string | null; attempts: number; claimed_at: number };
