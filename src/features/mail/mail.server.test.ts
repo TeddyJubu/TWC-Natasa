@@ -64,7 +64,7 @@ describe("off and refusals", () => {
   });
 
   it("says Connect Gmail until it is connected, and asks Google nothing", async () => {
-    expect(await mailOverview(as(ADMIN), {})).toEqual({ account: GMAIL_ENV.GMAIL_ACCOUNT, connected: false, syncedAt: null, error: null, messages: [], more: false });
+    expect(await mailOverview(as(ADMIN), {})).toEqual({ account: GMAIL_ENV.GMAIL_ACCOUNT, connected: false, syncedAt: null, error: null, messages: [], more: false, fetching: null });
     expect(gmail.calls).toEqual([]);
   });
 });

@@ -21,7 +21,7 @@ import { z } from "zod";
 import { addressesIn, clubQuery, firstAddress, headerMap, isClubMail, searchWords } from "./club";
 import { attachmentsOf, rawCopy, textOf, type Attachment } from "./mime";
 import { CONNECT_MS } from "./routes.server";
-import { accessFor, dropGmail, staleClub, gmailState, listIds, setLabels, type CachedMessage } from "./sync.server";
+import { accessFor, backfillProgress, dropGmail, staleClub, gmailState, listIds, setLabels, type CachedMessage } from "./sync.server";
 
 export type MailView = "inbox" | "archived" | "all";
 export type MailFilter = { view?: MailView; q?: string };
@@ -29,9 +29,11 @@ export type MailFilter = { view?: MailView; q?: string };
 export type MailSummary = {
   id: string; from: string; to: string; subject: string; at: string; unread: boolean; inbox: boolean; sent: boolean; attachments: boolean;
 };
-/** `connected`: Gmail is connected; `error`: the last sync's fixed code; `more`: the list was cut at LIST_SIZE. */
+/** `connected`: Gmail is connected; `error`: the last sync's fixed code; `more`: the list was cut at LIST_SIZE;
+ *  `fetching`: the first copy is still being made (how many of how many read; `total` null before the list is in). */
 export type MailOverview = {
   account: string; connected: boolean; syncedAt: string | null; error: string | null; messages: MailSummary[]; more: boolean;
+  fetching: { done: number; total: number | null } | null;
 };
 /** One message opened: its text (null when it has none), where a reply goes, its attachments, its place in Gmail. */
 export type MailDetail = MailSummary & { cc: string; replyTo: string; text: string | null; files: Attachment[]; link: string };
@@ -92,7 +94,10 @@ export async function mailOverview({ db, actor }: Ctx, input: unknown): Promise<
   const { view, q } = filterOf(input);
   const state = gmailState(db);
   const connected = !!state && state.sync_error !== "disconnected" && state.account === c.account;
-  const head = { account: c.account, connected, syncedAt: state?.synced_at ?? null, error: state?.sync_error ?? null };
+  const head = {
+    account: c.account, connected, syncedAt: state?.synced_at ?? null, error: state?.sync_error ?? null,
+    fetching: connected && state ? backfillProgress(state, c) : null,
+  };
   if (!connected || staleClub(state, c.club)) return { ...head, messages: [], more: false };
   let rows: CachedMessage[];
   if (q) {

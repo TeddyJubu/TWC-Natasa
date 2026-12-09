@@ -1,8 +1,11 @@
 // The Gmail client (design TWCN-17 §2, §7): off unless the four settings parse, the stored token sealed with the key,
 // Google's failures as fixed refusals with one log line that names nothing.
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { GMAIL_ENV } from "@/test/fake-gmail";
-import { accessToken, forgetAccess, gmailApi, gmailConfig, gmailPartial, gmailUnset, GMAIL_TIMEOUT_MS, openToken, sealToken } from "./gmail";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeGmail, GMAIL_ENV } from "@/test/fake-gmail";
+import {
+  accessToken, forgetAccess, gmailApi, gmailConfig, gmailPartial, gmailUnset, GMAIL_TIMEOUT_MS, isQuotaAnswer, openToken, pacing, quietUntilAt, QUIET_MAX_MS,
+  QUIET_MIN_MS, resetPacing, sealToken, SYNC_UNITS_PER_MINUTE, unitsOf, USER_UNITS_PER_MINUTE,
+} from "./gmail";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -83,11 +86,89 @@ describe("calls", () => {
     expect(timeout).toHaveBeenCalledWith(GMAIL_TIMEOUT_MS);
   });
 
-  it.each([[401, "GMAIL_DISCONNECTED"], [403, "GMAIL_REFUSED"], [429, "GMAIL_UNAVAILABLE"], [503, "GMAIL_UNAVAILABLE"]])("answers %i as %s, and 404 as nothing", async (status, code) => {
+  it.each([[401, "GMAIL_DISCONNECTED"], [403, "GMAIL_REFUSED"], [429, "GMAIL_BUSY"], [503, "GMAIL_UNAVAILABLE"]])("answers %i as %s, and 404 as nothing", async (status, code) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status })));
     await expect(gmailApi("at", "/messages/x")).rejects.toMatchObject({ code });
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
     expect(await gmailApi("at", "/messages/x")).toBeNull();
+  });
+});
+
+describe("Google's quota", () => {
+  let gmail: FakeGmail;
+  const log = () => vi.mocked(console.error).mock.calls.map((c) => String(c[0]));
+  beforeEach(() => {
+    gmail = new FakeGmail().install();
+    gmail.add({ id: "m", labels: ["INBOX"], headers: { To: "info@thewomenscollective.club" } });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => resetPacing());
+
+  it("tells a quota 403 and a 429 from a refusal: a wait (GMAIL_BUSY), logged with the code quota and no words of Google's", async () => {
+    expect(isQuotaAnswer(await FakeGmail.quota403().json())).toBe(true);
+    expect(isQuotaAnswer({ error: { status: "RESOURCE_EXHAUSTED" } })).toBe(true);
+    expect(isQuotaAnswer({ error: { code: 403, status: "PERMISSION_DENIED", errors: [{ reason: "insufficientPermissions" }] } })).toBe(false);
+    expect(isQuotaAnswer(null)).toBe(false);
+
+    gmail.fail = () => FakeGmail.quota403();
+    await expect(gmailApi("at", "/messages/m")).rejects.toMatchObject({ status: 503, code: "GMAIL_BUSY" });
+    gmail.fail = () => FakeGmail.tooMany();
+    await expect(gmailApi("at", "/messages/m")).rejects.toMatchObject({ code: "GMAIL_BUSY" });
+    gmail.fail = () => Response.json({ error: { code: 403, status: "PERMISSION_DENIED", errors: [{ reason: "insufficientPermissions" }] } }, { status: 403 });
+    await expect(gmailApi("at", "/messages/m")).rejects.toMatchObject({ code: "GMAIL_REFUSED" });
+    expect(log()).toEqual([
+      "[gmail] request failed (status 403, code quota)",
+      "[gmail] request failed (status 429, code quota)",
+      "[gmail] request failed (status 403, code status)",
+    ]);
+  });
+
+  it("asks nothing more in the background until Retry-After, then goes on; an admin's call isn't held", async () => {
+    gmail.fail = () => FakeGmail.tooMany(120);
+    await expect(gmailApi("at", "/messages/m", { background: true })).rejects.toMatchObject({ code: "GMAIL_BUSY" });
+    expect(quietUntilAt()).toBe(gmail.clock + 120_000);
+    gmail.fail = null;
+    const asked = gmail.calls.length;
+    await expect(gmailApi("at", "/messages/m", { background: true })).rejects.toMatchObject({ code: "GMAIL_BUSY" });
+    expect(gmail.calls.length).toBe(asked);
+    expect(await gmailApi("at", "/messages/m")).toMatchObject({ id: "m" });
+    gmail.clock += 120_000;
+    expect(await gmailApi("at", "/messages/m", { background: true })).toMatchObject({ id: "m" });
+  });
+
+  it("without Retry-After backs off with jitter, doubling to a ceiling, and starts again small after a good answer", async () => {
+    gmail.fail = () => FakeGmail.quota403();
+    const quietFor = async () => {
+      const at = gmail.clock;
+      await expect(gmailApi("at", "/messages/m")).rejects.toMatchObject({ code: "GMAIL_BUSY" });
+      return quietUntilAt() - at;
+    };
+    expect(await quietFor()).toBe(QUIET_MIN_MS); // random 0.5: the middle of 0.75–1.25
+    expect(await quietFor()).toBe(QUIET_MIN_MS * 2);
+    for (let i = 0; i < 10; i++) await quietFor();
+    expect(quietUntilAt() - gmail.clock).toBe(QUIET_MAX_MS);
+    gmail.clock = quietUntilAt();
+    pacing.random = () => 0;
+    expect(await quietFor()).toBe(QUIET_MAX_MS * 0.75);
+    gmail.fail = null;
+    gmail.clock = quietUntilAt();
+    await gmailApi("at", "/messages/m");
+    gmail.fail = () => FakeGmail.quota403();
+    pacing.random = () => 0.5;
+    expect(await quietFor()).toBe(QUIET_MIN_MS);
+  });
+
+  it("paces background calls to half of Google's per-user limit, by each call's documented cost", async () => {
+    expect(SYNC_UNITS_PER_MINUTE).toBe(USER_UNITS_PER_MINUTE / 2);
+    expect(unitsOf("GET", "/messages/m", { format: "metadata" })).toBe(20);
+    expect(unitsOf("GET", "/messages/m", { format: "full" })).toBe(60);
+    expect(unitsOf("GET", "/messages")).toBe(5);
+    expect(unitsOf("GET", "/history")).toBe(2);
+    const start = gmail.clock;
+    for (let i = 0; i < 300; i++) await gmailApi("at", "/messages/m", { background: true, query: { format: "metadata" } });
+    // 300 reads at 20 units: 6,000 units, which at 3,000 a minute takes two minutes, less the first read's turn.
+    expect(gmail.clock - start).toBe(2 * 60_000 - (20 * 60_000) / SYNC_UNITS_PER_MINUTE);
+    expect(Math.max(...gmail.waits)).toBeLessThanOrEqual((20 * 60_000) / SYNC_UNITS_PER_MINUTE);
   });
 });
