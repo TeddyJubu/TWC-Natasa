@@ -23,12 +23,13 @@ import { CONNECT_OUTCOMES } from "./words";
 import { namesLine, person } from "./people";
 import { MailReader, type Draft } from "./MailReader";
 import { ComposeDialog, type ComposeWhat } from "./MailCompose";
+import { useNarrow } from "./narrow";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
-export const errorMessage = (error: unknown) => (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
+const errorMessage = (error: unknown) => (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
 const when = (iso: string) => (iso ? postedAt(iso) : "");
 
-export const BOXES: readonly { view: MailView; label: string; icon: IconName }[] = [
+const BOXES: readonly { view: MailView; label: string; icon: IconName }[] = [
   { view: "inbox", label: "Inbox", icon: "inbox" },
   { view: "starred", label: "Starred", icon: "star" },
   { view: "sent", label: "Sent", icon: "send" },
@@ -40,15 +41,6 @@ export const BOXES: readonly { view: MailView; label: string; icon: IconName }[]
 const boxLabel = (view: MailView) => BOXES.find((b) => b.view === view)!.label;
 const ORDERS: readonly { value: MailOrder; label: string }[] = [{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }];
 type Show = "all" | "unread";
-
-// Below lg the panes don't fit beside the admin sidebar: the list, then the conversation, one at a time.
-const NARROW = "not all and (min-width: 64rem)";
-const watchNarrow = (changed: () => void) => {
-  const query = window.matchMedia?.(NARROW);
-  query?.addEventListener?.("change", changed);
-  return () => query?.removeEventListener?.("change", changed);
-};
-const useNarrow = () => React.useSyncExternalStore(watchNarrow, () => window.matchMedia?.(NARROW).matches ?? false, () => false);
 
 function useConnectOutcome(): string | null {
   const [outcome, setOutcome] = React.useState<string | null>(null);
@@ -183,11 +175,11 @@ function MailApp({ overview, state }: { overview: MailOverview; state: MailState
   }
   return (
     <Resizable autoSaveId="twc-admin-mail" className="h-[calc(100dvh_-_var(--twc-header-h,8rem)_-_2rem)] min-h-[34rem] border-y border-ink bg-air-paper">
-      <ResizablePanel id="mail-boxes" defaultSize={19} minSize="176px" maxSize="300px" collapsible collapsedSize="64px" className="group/nav min-w-0 overflow-y-auto bg-sb-ground">
+      <ResizablePanel id="mail-boxes" defaultSize={17} minSize="176px" maxSize="300px" collapsible collapsedSize="64px" className="group/nav min-w-0 overflow-y-auto bg-sb-ground">
         <MailboxNav overview={overview} state={state} />
       </ResizablePanel>
       <ResizableHandle aria-label="Resize mailboxes" className={handle} />
-      <ResizablePanel id="mail-list" defaultSize={33} minSize="264px" className="flex min-w-0 flex-col">
+      <ResizablePanel id="mail-list" defaultSize={31} minSize="264px" className="flex min-w-0 flex-col">
         <ListPane overview={overview} state={state} focusRow={back} />
       </ResizablePanel>
       <ResizableHandle aria-label="Resize the list" className={handle} />

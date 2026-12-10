@@ -13,6 +13,7 @@ import { postedAgo, postedAt } from "@/features/feed/format";
 import { mailThreadQuery, useChangeMail, useReplyMail, type MailAction, type MailDetail, type MailSummary } from "./queries";
 import { sentWords } from "./words";
 import { namesLine, person } from "./people";
+import { useNarrow } from "./narrow";
 
 /** A reply's unsent text, kept by the panel; `clearDraft` empties it after a send unless it has changed since. */
 export type Draft = { draft: string; setDraft: (text: string) => void; clearDraft: (sent: string) => void };
@@ -55,6 +56,7 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
   const [all, setAll] = React.useState(false);
   const box = React.useRef<HTMLTextAreaElement>(null);
   const act = useChangeMail();
+  const narrow = useNarrow();
   const place = latest.trash ? "trash" : latest.spam ? "spam" : "mail";
   const inbox = messages.some((m) => m.inbox);
   const starred = messages.some((m) => m.starred);
@@ -78,14 +80,15 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
         {place === "mail" && (
           <ActionButton icon="star" label={starred ? "Unstar" : "Star"} pressed={starred} busy={act.isPending} onClick={() => run(starred ? "unstar" : "star")} />
         )}
-        <ActionButton icon="mail" label="Mark unread" busy={act.isPending} onClick={() => run("unread", onClose)} />
-        <span aria-hidden className="mx-1 h-6 w-px bg-air-rule" />
+        {!narrow && <ActionButton icon="mail" label="Mark unread" busy={act.isPending} onClick={() => run("unread", onClose)} />}
+        <span aria-hidden className="mx-1 h-6 w-px bg-air-rule max-lg:hidden" />
         {canReply && <ActionButton icon="reply" label="Reply" onClick={() => replyWith(false)} />}
         {canAll && <ActionButton icon="reply-all" label="Reply all" onClick={() => replyWith(true)} />}
         {place === "mail" && <ActionButton icon="forward" label="Forward" onClick={() => onForward(latest.id, subject)} />}
         <Menu>
           <MenuTrigger aria-label="More" title="More" className={cn(iconButton, "ml-auto")}><Icon name="ellipsis" className="size-4.5" /></MenuTrigger>
           <MenuContent align="end" sideOffset={6} className="z-30 min-w-52 bg-air-paper shadow-air-menu">
+            {narrow && <MenuItem value="unread" className={menuItem} onSelect={() => run("unread", onClose)}><Icon name="mail" className="size-4" />Mark unread</MenuItem>}
             {place === "spam"
               ? <MenuItem value="notspam" className={menuItem} onSelect={() => run("notspam")}><Icon name="inbox" className="size-4" />Not spam</MenuItem>
               : place === "mail" && <MenuItem value="spam" className={menuItem} onSelect={() => run("spam")}><Icon name="octagon-alert" className="size-4" />Report spam</MenuItem>}
@@ -99,15 +102,19 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
       <header className="flex items-start gap-3 border-b border-air-rule px-5 py-4">
         <span aria-hidden className="air-avatar max-md:hidden">{initials(toThem ? person(latest.to).name : head.name)}</span>
         <div className="min-w-0 flex-1">
-          <h2 className="font-display text-[26px]/[1.15] break-words text-ink">{subject}</h2>
+          <h2 className="font-display text-[24px]/[1.15] wrap-break-word text-ink">{subject}</h2>
           {toThem
-            ? <p className="mt-1 text-sm font-semibold break-words text-ink"><span className="font-normal text-app-muted">To: </span>{namesLine(latest.to)}</p>
-            : <p className="mt-1 text-sm font-semibold break-words text-ink">{head.name}{head.address !== head.name && <span className="font-normal text-app-muted"> &lt;{head.address}&gt;</span>}</p>}
+            ? <p className="mt-1.5 text-sm font-semibold wrap-break-word text-ink"><span className="font-normal text-app-muted">To: </span>{namesLine(latest.to)}</p>
+            : (
+              <p className="mt-1.5 text-sm font-semibold wrap-break-word text-ink">
+                {head.name}{head.address !== head.name && <span className="block text-[13px] font-normal wrap-anywhere text-app-muted">{head.address}</span>}
+              </p>
+            )}
           {!latest.sent && latest.replyTo && latest.replyTo.toLowerCase() !== head.address.toLowerCase() && (
-            <p className="mt-0.5 text-[13px] break-all text-app-muted">Reply-To: {latest.replyTo}</p>
+            <p className="text-[13px] wrap-anywhere text-app-muted">Reply-To: {latest.replyTo}</p>
           )}
+          <p className="mt-0.5 text-[13px] text-app-muted"><time dateTime={latest.at}>{latest.at ? postedAt(latest.at) : ""}</time></p>
         </div>
-        <time dateTime={latest.at} className="shrink-0 pt-1 text-xs text-app-muted">{latest.at ? postedAt(latest.at) : ""}</time>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
         {earlier.length > 0 && (
