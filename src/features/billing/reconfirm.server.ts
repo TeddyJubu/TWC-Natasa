@@ -42,7 +42,7 @@ export function holdForTerms(db: DB, userId: string, setup: { id: number; plan: 
     const topic = `reconfirm:${setup.application_id}`;
     retireEmails(db, topic);
     notify(db, {
-      kind: "payment.reconfirm", to: app.email, topic,
+      kind: "payment.reconfirm", to: app.email, topic, button: "Save your card",
       subject: "Please confirm your membership price",
       text: [
         changedSentence(changed),

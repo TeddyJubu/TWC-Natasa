@@ -116,7 +116,8 @@ describe("inviting", () => {
     expect(rest).toEqual([]);
     expect(mail).toMatchObject({ recipient: "friend@x.test", subject: "Maya Morales invited you to Coffee Connection: Astoria" });
     expect(mail!.topic).toMatch(/^guest-invite:/);
-    expect(mail!.body).toContain("https://twc.example/guest#token=");
+    expect(mail!.body).toContain("read the guest waiver and accept it:\nhttps://twc.example/guest#token=");
+    expect(JSON.parse((db.prepare("select look from outbox").get() as { look: string }).look)).toEqual({ kind: "guest.invitation", button: "Accept the invitation" });
     expect(mail!.body).toContain("Kinship Coffee, Astoria");
     expect(mail!.body).not.toContain(`${MAYA}@x.test`);
     const token = tokenOf(mail!.body);
