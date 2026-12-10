@@ -36,20 +36,20 @@ export type Person = { userId: string; email: string | null } | { userId: null; 
  * Deletes every row the app keeps about her, in one transaction, the account row included. Without a `userId`, an
  * account with her address is hers, and goes too.
  */
-export function erasePerson(db: DB, { userId, email }: Person): void {
+export function erasePerson(db: DB, { userId, email }: Person, now = Date.now()): void {
   const address = email === null ? null : email.trim().toLowerCase();
   tx(db, () => {
     const id = userId ?? (db.prepare(`select id from "user" where lower(trim(email)) = ?`).get(address) as { id: string } | undefined)?.id ?? "";
     // Admins are never erased: their account goes only after another admin takes the role away.
     if (id && hasAdminRole(db, id)) throw new Error("erasePerson: an admin's account can't be erased");
     // node:sqlite refuses a named parameter the statement doesn't use, so each gets only its own.
-    const mine = (sql: string) => db.prepare(sql).run({ ...(sql.includes(":id") && { id }), ...(sql.includes(":address") && { address }) });
+    const mine = (sql: string) => db.prepare(sql).run({ ...(sql.includes(":id") && { id }), ...(sql.includes(":address") && { address }), ...(sql.includes(":now") && { now }) });
     // Membership payments: her waiting starts are voided, and each live subscription (a start in flight too) gets a
     // `cancel_now` job carrying only Stripe's ids and its row, so nothing bills her once she is gone.
     mine("update billing_jobs set status = 'void', claimed_at = null where user_id = :id and kind = 'start_subscription' and status = 'queued'");
     mine(`insert into billing_jobs (kind, payload, idempotency_key, next_at, created_at, updated_at)
       select 'cancel_now', json_object('subscription', stripe_subscription_id, 'customer', stripe_customer_id, 'claim', id),
-        'cancel:erase:' || id, strftime('%s', 'now') * 1000, strftime('%s', 'now') * 1000, strftime('%s', 'now') * 1000
+        'cancel:erase:' || id, :now, :now, :now
       from subscriptions where user_id = :id and status in ('starting', 'trialing', 'active', 'past_due', 'paused', 'incomplete')
       on conflict (idempotency_key) do nothing`);
     // Imported Spotlight answers point at her imported record by its old id, so they go before it.
