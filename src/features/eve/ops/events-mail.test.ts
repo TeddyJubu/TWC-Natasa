@@ -274,7 +274,7 @@ describe("admin Mail", () => {
     });
     expect(email.send).not.toHaveBeenCalled();
     expect(await confirm(shown.id)).toMatchObject({ ok: true, outcome: { ok: true, text: "Sent to lena@x.test, with a copy in Gmail’s Sent." } });
-    expect(email.send.mock.calls).toEqual([[{ to: "lena@x.test", subject: "Re: Your message to The Women's Collective", text: body }]]);
+    expect(email.send.mock.calls).toEqual([[{ to: "lena@x.test", subject: "Re: Your message to The Women's Collective", text: body, look: { reply: true } }]]);
     expect(JSON.parse(audit("inbox.replied")[0]!.detail)).toMatchObject({ via: "eve", proposal: shown.id });
     await expect(propose(ctx(), "reply_to_inbox_message", { id: "40000000-0000-4000-8000-000000000001", text: "Hi" })).rejects.toThrow("That message is gone.");
     await expect(propose(ctx(), "reply_to_inbox_message", { id: INBOX, text: "  " })).rejects.toThrow("Write something to send.");
@@ -327,7 +327,7 @@ describe("admin Mail", () => {
     });
     expect(email.send).not.toHaveBeenCalled();
     expect(await confirm(shown.id)).toMatchObject({ ok: true, outcome: { ok: true, text: "Sent to lena@x.test, mo@y.test, kit@z.test, with a copy in Gmail’s Sent." } });
-    expect(email.send.mock.calls).toEqual([[{ to: "lena@x.test", moreTo: ["mo@y.test"], cc: ["kit@z.test"], subject: "Welcome night", text: "See you Friday." }]]);
+    expect(email.send.mock.calls).toEqual([[{ to: "lena@x.test", moreTo: ["mo@y.test"], cc: ["kit@z.test"], subject: "Welcome night", text: "See you Friday.", look: { reply: true } }]]);
     expect(gmail.inserted).toHaveLength(1);
     expect(JSON.parse(audit("mail.composed")[0]!.detail)).toMatchObject({ copied: true, recipients: 3, via: "eve", proposal: shown.id });
     await expect(propose(ctx(), "compose_mail", { to: "not an address", subject: "x", text: "y" })).rejects.toThrow("“not” isn’t an email address.");

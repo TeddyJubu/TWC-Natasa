@@ -42,3 +42,4 @@ test-results
 
 # scripts/live-check.ts output (screenshots, results.json)
 live-check-out/
+/email-preview/

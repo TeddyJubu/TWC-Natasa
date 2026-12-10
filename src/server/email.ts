@@ -1,9 +1,12 @@
 // Server-only: the one way the app sends email (verification, password reset, approval welcome), through the
 // Cloudflare Email Sending API. Without CF_EMAIL_ACCOUNT_ID / CF_EMAIL_API_TOKEN nothing is sent: in development
 // the email (and its link) is printed to the server console instead; in production it is simply not-configured.
-
+// Each mail goes as its plain text, as written, and as the same words in the club's HTML layout (email-layout.ts),
+// with the logo as an inline attachment (email-logo.ts).
 
 import { appUrl } from "./config";
+import { emailHtml, type Look } from "./email-layout";
+import { EMAIL_LOGO, EMAIL_LOGO_PNG_BASE64 } from "./email-logo";
 
 /**
  * `headers`, each on Cloudflare's allowlist: threading for a reply from admin Mail (design TWCN-17 §1), and an optional
@@ -12,8 +15,9 @@ import { appUrl } from "./config";
 export type EmailHeaders = { "In-Reply-To"?: string; References?: string; "List-Unsubscribe"?: string; "List-Unsubscribe-Post"?: "List-Unsubscribe=One-Click" };
 /** A file sent with the mail (admin Mail's forward), its content in base64, as Cloudflare's send takes it. */
 export type EmailAttachment = { filename: string; type: string; content: string };
-/** `moreTo`, `cc` and `attachments` are admin Mail's alone: a new message or forward to several, Reply all, a forward's files. */
-export type Email = { to: string; moreTo?: string[]; cc?: string[]; subject: string; text: string; headers?: EmailHeaders; attachments?: EmailAttachment[] };
+/** `look`: what the HTML layout knows of it besides its words (its kind, the person it is about); none renders it plain.
+ *  `moreTo`, `cc` and `attachments` are admin Mail's alone: a new message or forward to several, Reply all, a forward's files. */
+export type Email = { to: string; moreTo?: string[]; cc?: string[]; subject: string; text: string; headers?: EmailHeaders; look?: Look; attachments?: EmailAttachment[] };
 /** Fixed codes, never upstream text, so no secret or provider message reaches a browser. */
 /** `missed`: the addresses Cloudflare took the mail for but never delivered to (a permanent bounce, or suppressed), lower case, when any. */
 export type EmailResult = { sent: true; missed?: string[] } | { sent: false; reason: "not-configured" | "send-failed" };
@@ -48,12 +52,22 @@ function failed(status: number | "none", why: string | undefined): EmailResult {
   return { sent: false, reason: "send-failed" };
 }
 
-export async function sendEmail({ to, moreTo, cc, subject, text, headers, attachments }: Email): Promise<EmailResult> {
+/** The logo, as Cloudflare Email Sending takes an inline image: referenced from the HTML by its content id. */
+const LOGO_ATTACHMENT = { content: EMAIL_LOGO_PNG_BASE64, content_id: EMAIL_LOGO.cid, disposition: "inline", filename: EMAIL_LOGO.filename, type: EMAIL_LOGO.type } as const;
+
+export async function sendEmail({ to, moreTo, cc, subject, text, headers, look, attachments }: Email): Promise<EmailResult> {
   const accountId = env("CF_EMAIL_ACCOUNT_ID");
   const token = env("CF_EMAIL_API_TOKEN");
   if (!accountId || !token) {
     if (!isProduction()) console.info(`[email] not sent (Cloudflare email isn't set up)\nTo: ${[to, ...(moreTo ?? [])].join(", ")}\nSubject: ${subject}\n\n${text}`);
     return { sent: false, reason: "not-configured" };
+  }
+  // The layout never stops a mail: if it fails, the plain text goes alone.
+  let html: string | undefined;
+  try {
+    html = emailHtml({ to, subject, text, look });
+  } catch {
+    html = undefined;
   }
   const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
   try {
@@ -61,9 +75,9 @@ export async function sendEmail({ to, moreTo, cc, subject, text, headers, attach
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        from: siteFrom(), to: [to, ...(moreTo ?? [])], ...(cc?.length ? { cc } : {}), subject, text,
+        from: siteFrom(), to: [to, ...(moreTo ?? [])], ...(cc?.length ? { cc } : {}), subject, text, ...(html ? { html } : {}),
         ...(headers && Object.keys(headers).length ? { headers } : {}),
-        ...(attachments?.length ? { attachments: attachments.map((a) => ({ ...a, disposition: "attachment" })) } : {}),
+        ...(html || attachments?.length ? { attachments: [...(html ? [LOGO_ATTACHMENT] : []), ...(attachments ?? []).map((a) => ({ ...a, disposition: "attachment" }))] } : {}),
       }),
       signal,
     });

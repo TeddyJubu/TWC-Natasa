@@ -88,7 +88,7 @@ export function bookCoffee(c: Ctx, input: unknown, now = Date.now()): { sent: tr
     if (!decide(c.db, { kind: "message.coffee", to: to.email, userId: to.id }).send) throw new AccessError(`${firstName(to.full_name)} isn’t taking coffee requests by email right now.`, 409, "NOT_TAKING");
     const row = c.db.prepare("insert into coffee_requests (requester_id, member_id, created_at) values (?, ?, ?) returning id")
       .get(me.id, to.id, new Date(now).toISOString()) as { id: number };
-    notify(c.db, { kind: "message.coffee", to: to.email, userId: to.id, ...coffeeEmail(from, to, note, profileOpensFor(c, from, to)), topic: `coffee:${row.id}` }, now);
+    notify(c.db, { kind: "message.coffee", to: to.email, userId: to.id, person: from.full_name, ...coffeeEmail(from, to, note, profileOpensFor(c, from, to)), topic: `coffee:${row.id}` }, now);
     logAudit(c.db, { actor: me.id, kind: "coffee.requested", subject: { type: "coffee_request", id: String(row.id) }, detail: { member: to.id } });
   });
   return { sent: true };

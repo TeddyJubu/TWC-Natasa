@@ -19,16 +19,19 @@ afterEach(() => {
 });
 
 describe("sendEmail", () => {
-  it("posts one plain-text email to the Cloudflare Email Sending API", async () => {
+  it("posts one email to the Cloudflare Email Sending API: its text as written, the same words in the layout, the logo inline", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true, result: {} })));
     expect(await sendEmail(mail)).toEqual({ sent: true });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api.cloudflare.com/client/v4/accounts/acct-123/email/sending/send");
     expect(init.method).toBe("POST");
     expect(init.headers).toEqual({ Authorization: "Bearer cf-secret-token", "Content-Type": "application/json" });
-    expect(JSON.parse(init.body as string)).toEqual({
-      from: "info@thewomenscollective.club", to: ["rosa@x.test"], subject: "Hello", text: mail.text,
-    });
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["attachments", "from", "html", "subject", "text", "to"]);
+    expect(body).toMatchObject({ from: "info@thewomenscollective.club", to: ["rosa@x.test"], subject: "Hello", text: mail.text });
+    expect(body.html).toContain('<a href="https://example.test/link"');
+    expect(body.html).toContain('src="cid:twc-logo"');
+    expect(body.attachments).toEqual([{ content: expect.stringMatching(/^iVBORw0KGgo/), content_id: "twc-logo", disposition: "inline", filename: "the-womens-collective.png", type: "image/png" }]);
   });
 
   it("carries a reply's threading headers, and none when it has none (admin Mail, design TWCN-17 §1)", async () => {
@@ -45,9 +48,13 @@ describe("sendEmail", () => {
     await sendEmail({ ...mail, moreTo: ["mo@y.test"], cc: ["kit@z.test"], attachments: [{ filename: "plan.pdf", type: "application/pdf", content: "JVBERi0x" }] });
     await sendEmail(mail);
     const bodies = fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string) as Record<string, unknown>);
-    expect(bodies[0]).toMatchObject({ to: ["rosa@x.test", "mo@y.test"], cc: ["kit@z.test"], attachments: [{ filename: "plan.pdf", type: "application/pdf", content: "JVBERi0x", disposition: "attachment" }] });
+    expect(bodies[0]).toMatchObject({ to: ["rosa@x.test", "mo@y.test"], cc: ["kit@z.test"] });
+    // The layout's inline logo first, then the forward's files as attachments.
+    expect((bodies[0]!.attachments as { disposition: string }[]).map((a) => a.disposition)).toEqual(["inline", "attachment"]);
+    expect((bodies[0]!.attachments as unknown[])[1]).toEqual({ filename: "plan.pdf", type: "application/pdf", content: "JVBERi0x", disposition: "attachment" });
     expect(bodies[1]!.to).toEqual(["rosa@x.test"]);
-    expect("cc" in bodies[1]! || "attachments" in bodies[1]!).toBe(false);
+    expect("cc" in bodies[1]!).toBe(false);
+    expect((bodies[1]!.attachments as { disposition: string }[]).map((a) => a.disposition)).toEqual(["inline"]);
   });
 
   it("names the addresses Cloudflare took but never delivered to (a permanent bounce, or suppressed), lower case", async () => {

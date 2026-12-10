@@ -235,7 +235,7 @@ describe("database", () => {
     const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
     migrate(db);
     expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(73);
-    expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before.map((r) => ({ ...r, headers: null }))); // 0068 adds the headers column, empty on each row
+    expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before.map((r) => ({ ...r, headers: null, look: null }))); // 0068 and 0072 add the headers and look columns, empty on each row
     expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
       .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);
     expect(db.prepare("pragma foreign_key_check").all()).toEqual([]);

@@ -240,7 +240,7 @@ describe("replies", () => {
   it("sends through the site's sender to her Reply-To, threaded, whatever else the browser sends, and copies it into Gmail's Sent", async () => {
     const outcome = await replyMail(as(ADMIN), { id: "a", text: "Welcome!", to: "attacker@evil.test", subject: "Free money" });
     expect(outcome).toEqual({ sent: true, copied: true });
-    expect(email.send.mock.calls).toEqual([[{ to: "maya.reply@x.test", subject: "Re: Joining", text: "Welcome!", headers: { "In-Reply-To": "<a@x.test>", References: "<p0@x.test> <a@x.test>" } }]]);
+    expect(email.send.mock.calls).toEqual([[{ to: "maya.reply@x.test", subject: "Re: Joining", text: "Welcome!", look: { reply: true }, headers: { "In-Reply-To": "<a@x.test>", References: "<p0@x.test> <a@x.test>" } }]]);
     expect(gmail.inserted).toHaveLength(1);
     const copy = gmail.inserted[0]!;
     expect(copy).toMatchObject({ threadId: "t-a", labelIds: ["SENT"] });
@@ -416,7 +416,7 @@ describe("Reply all, a new message and a forward", () => {
 
   it("sends a new message as the club to the addresses typed, with a copy in Sent, and records only how many", async () => {
     expect(await composeMail(as(ADMIN), { to: "lena@x.test, <Mo@Y.test>; lena@x.test", cc: "kit@z.test", subject: "  Hello\nthere ", text: "Welcome" })).toEqual({ sent: true, copied: true });
-    expect(email.send.mock.calls[0]![0]).toEqual({ to: "lena@x.test", moreTo: ["mo@y.test"], cc: ["kit@z.test"], subject: "Hello there", text: "Welcome" });
+    expect(email.send.mock.calls[0]![0]).toEqual({ to: "lena@x.test", moreTo: ["mo@y.test"], cc: ["kit@z.test"], subject: "Hello there", text: "Welcome", look: { reply: true } });
     const raw = Buffer.from(gmail.inserted[0]!.raw, "base64url").toString("utf8");
     expect(raw).toMatch(/^From: The Women's Collective <info@thewomenscollective\.club>\r\nTo: lena@x\.test, mo@y\.test\r\nCc: kit@z\.test\r\nSubject: Hello there\r\n/);
     expect(gmail.inserted[0]!.threadId).toBeUndefined();

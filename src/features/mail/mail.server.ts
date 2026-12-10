@@ -358,8 +358,9 @@ type Outgoing = {
 async function sendAndCopy(access: string, mail: Outgoing): Promise<Sent> {
   if (mail.to.length + (mail.cc?.length ?? 0) > RECIPIENTS_MAX) throw new AccessError(`At most ${RECIPIENTS_MAX} addresses, To and Cc together.`, 400);
   const headers = { ...(mail.inReplyTo ? { "In-Reply-To": mail.inReplyTo } : {}), ...(mail.references ? { References: mail.references } : {}) };
+  // A person's own words: the layout as a letter (no heading, badge or button), the plain text as she wrote it.
   const result = await sendEmail({
-    to: mail.to[0]!, ...(mail.to.length > 1 ? { moreTo: mail.to.slice(1) } : {}), subject: mail.subject, text: mail.text,
+    to: mail.to[0]!, ...(mail.to.length > 1 ? { moreTo: mail.to.slice(1) } : {}), subject: mail.subject, text: mail.text, look: { reply: true },
     ...(mail.cc?.length ? { cc: mail.cc } : {}), ...(Object.keys(headers).length ? { headers } : {}),
     ...(mail.files?.length ? { attachments: mail.files.map((f) => ({ filename: f.name, type: f.type, content: f.data.toString("base64") })) } : {}),
   });
