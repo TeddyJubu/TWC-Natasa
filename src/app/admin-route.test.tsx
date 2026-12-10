@@ -787,6 +787,26 @@ describe("/admin", () => {
       expect(within(rows[2]!).getByText("Details").closest("details")).toBeTruthy();
     });
 
+    it("crossing 78rem draws the rows again but keeps a typed note and a link shown once", async () => {
+      let narrow = false;
+      const heard = new Set<() => void>();
+      window.matchMedia = ((query: string) => ({
+        get matches() { return query.startsWith("not all") ? narrow : query.includes("reduce"); }, media: query, onchange: null,
+        addEventListener: (_: string, f: () => void) => heard.add(f), removeEventListener: (_: string, f: () => void) => heard.delete(f),
+        addListener() {}, removeListener() {}, dispatchEvent: () => false,
+      })) as unknown as typeof window.matchMedia;
+      renderAdmin();
+      const all = card("All members");
+      fireEvent.change(within(all).getByLabelText("Add a note about Rosa Diaz (only admins see it)"), { target: { value: "Met at the salon" } });
+      fake.results = [{ url: "https://x.test/r/once", expires_at: "2026-12-20T00:00:00Z" }, {}];
+      fireEvent.click(within(all).getByRole("button", { name: "Make review link for Rosa Diaz" }));
+      await waitFor(() => expect((within(all).getByLabelText(/Shown once/) as HTMLInputElement).value).toBe("https://x.test/r/once"));
+      act(() => { narrow = true; heard.forEach((f) => f()); });
+      expect(all.querySelector("table")).toBeNull();
+      expect((within(all).getByLabelText("Add a note about Rosa Diaz (only admins see it)") as HTMLTextAreaElement).value).toBe("Met at the salon");
+      expect((within(all).getByLabelText(/Shown once/) as HTMLInputElement).value).toBe("https://x.test/r/once");
+    });
+
     it("a member's tier is picked, then saved with its own button: picking sends nothing (ADM-14)", async () => {
       renderAdmin({ members: [members[0], member("u1", "Rosa Diaz", { email: "rosa@x.test", tier: "member", founding: false, ambassador: false })] });
       const details = memberRow(/Rosa Diaz/).querySelector("details")!;

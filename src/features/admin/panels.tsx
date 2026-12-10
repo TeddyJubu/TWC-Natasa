@@ -379,13 +379,26 @@ function CsvButton({ kind }: { kind: "applications" | "members" }) {
   );
 }
 
+/**
+ * State that outlives a row being drawn again: All members draws each member as a table row or a stacked row (78rem),
+ * and crossing it remounts the rows, so a typed note or a link shown once is kept here, by member, while the card is
+ * open. Outside the card (Applications) it is plain state.
+ */
+const KeptState = React.createContext<Map<string, unknown> | null>(null);
+function useKept<T>(key: string, initial: T): [T, (next: T) => void] {
+  const kept = React.useContext(KeptState);
+  const [value, setValue] = React.useState<T>(() => (kept?.has(key) ? kept.get(key) as T : initial));
+  const set = React.useCallback((next: T) => { kept?.set(key, next); setValue(next); }, [kept, key]);
+  return [value, set];
+}
+
 /** Private admin notes (0006) on one application or member: oldest first, add one, delete one. No editing. */
 function Notes({ subject, name, notes }: { subject: { applicationId: string } | { memberId: string }; name: string; notes: AdminNote[] }) {
   const add = useAddNote();
   const remove = useDeleteNote();
-  const [body, setBody] = React.useState("");
-  const field = React.useRef<HTMLTextAreaElement>(null);
   const id = `note-${"applicationId" in subject ? subject.applicationId : subject.memberId}`;
+  const [body, setBody] = useKept(id, "");
+  const field = React.useRef<HTMLTextAreaElement>(null);
   // Add note is disabled while it saves and again once the field is empty, so focus goes back to the field (ADM-6).
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -806,6 +819,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
     && matchesSearch(query, [m.full_name, m.email, "applicationEmail" in m ? m.applicationEmail : null, m.business]));
   const page = usePage(list);
   const narrow = useNarrow();
+  const [kept] = React.useState(() => new Map<string, unknown>());
   const rows = page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} narrow={narrow} /> : (
     <MemberRow key={m.id} narrow={narrow} member={m} link={links.data?.[m.id] ?? null} spotlight={spotlightLinks.data?.[m.id] ?? null}
       notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decideOn={openAppFor.get(m.id) ?? null} decisions={decisions}
@@ -833,6 +847,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
         <MailsError query={mails} />
         {apps.isError && <InlineError message="We couldn’t load applications right now." onRetry={() => void apps.refetch()} />}
         {reviews.isError && <InlineError message="We couldn’t load member reviews right now." onRetry={() => void reviews.refetch()} />}
+        <KeptState.Provider value={kept}>
         {list.length === 0 ? <Empty>{all.length ? "No members match." : "No member profiles yet."}</Empty> : narrow ? (
           <ul role="list" aria-label="Members">{rows}</ul>
         ) : (
@@ -850,6 +865,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
             </table>
           </div>
         )}
+        </KeptState.Provider>
         {page.more}
       </QueryGate>
     </Card>
@@ -1420,6 +1436,8 @@ function ReviewLink({ memberId, name, link, purpose = "review" }: { memberId: st
   const words = LINK_WORDS[purpose];
   const inputId = `${purpose}-link-${memberId}`;
   const [copied, setCopied] = React.useState(false);
+  // Shown once: kept by member and purpose, so a row drawn again (a resize across 78rem) still shows it.
+  const [shown, setShown] = useKept<typeof mint.data | null>(inputId, null);
   const busy = mint.isPending || revoke.isPending;
   // Its name starts with the words it shows, so a voice command naming the button finds it (WCAG 2.5.3).
   const makeWords = link?.state === "active" ? words.again : words.make;
@@ -1429,24 +1447,24 @@ function ReviewLink({ memberId, name, link, purpose = "review" }: { memberId: st
       {link && <p className={meta}>{LINK_STATE[link.state](link, words.kind)}</p>}
       <div className="flex flex-wrap gap-2.5">
         <button type="button" className={secondaryButton} aria-label={`${makeWords} for ${name}`} disabled={busy}
-          onClick={() => { setCopied(false); revoke.reset(); mint.mutate(memberId); }}>
+          onClick={() => { setCopied(false); setShown(null); revoke.reset(); void mint.mutateAsync(memberId).then(setShown, () => undefined); }}>
           {makeWords}
         </button>
         {link?.state === "active" && (
           <button type="button" className={secondaryButton} aria-label={`Revoke the ${words.revoke} for ${name}`} disabled={busy}
-            onClick={() => { mint.reset(); revoke.mutate(memberId); }}>
+            onClick={() => { mint.reset(); setShown(null); revoke.mutate(memberId); }}>
             Revoke
           </button>
         )}
       </div>
       <MutationError mutation={mint} />
       <MutationError mutation={revoke} />
-      {mint.data && (
+      {shown && (
         <div className="flex flex-col gap-1.5">
-          <label htmlFor={inputId} className={meta}>Shown once — copy it into your own message to {name}. Opens one time, until {formatDate(mint.data.expires_at)}.</label>
+          <label htmlFor={inputId} className={meta}>Shown once — copy it into your own message to {name}. Opens one time, until {formatDate(shown.expires_at)}.</label>
           <div className="flex gap-2">
-            <input id={inputId} readOnly value={mint.data.url} className={cn(fieldClass, "min-w-0 flex-1")} onFocus={(e) => e.currentTarget.select()} />
-            <button type="button" className={secondaryButton} onClick={() => copy(mint.data.url)}>Copy</button>
+            <input id={inputId} readOnly value={shown.url} className={cn(fieldClass, "min-w-0 flex-1")} onFocus={(e) => e.currentTarget.select()} />
+            <button type="button" className={secondaryButton} onClick={() => copy(shown.url)}>Copy</button>
           </div>
           {copied && <p role="status" className={meta}>Copied</p>}
         </div>
