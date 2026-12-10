@@ -43,6 +43,8 @@ const audit = () => (db.prepare("select kind from audit_log where kind like 'tic
 
 beforeEach(async () => {
   clock = NOW;
+  // The checkout asks Stripe for its 30 minutes from the later of its own clock and the wall clock, so the wall clock is held at NOW too.
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   fake = await startFakeStripe({ now: () => clock });
   env = { PAYMENTS_ENABLED: "true", [KEY]: fake.key, [HOOK]: fake.webhookSecret, MEMBERSHIP_STRIPE_API_URL: fake.origin, APP_URL: "https://club.test" };
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
@@ -57,6 +59,7 @@ beforeEach(async () => {
   fresh.read = () => {};
 });
 afterEach(async () => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   await fake.stop();
 });
