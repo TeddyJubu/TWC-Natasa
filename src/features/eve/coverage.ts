@@ -13,6 +13,7 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   "features/cal/cal.server.ts#eventTypeChange": "The first step of saveEventType (save_appointment_type), which reads the type from Cal afresh; not an action of its own.",
   "features/admin/billing-actions.server.ts#paymentAction": "The page's one entry point that hands each payment action to its own function; Eve calls those functions directly.",
   // Google's consent needs the admin in her own browser.
+  "features/mail/mail.server.ts#openThread": "The Mail tab's conversation view, which marks every message in it read; Eve reads a conversation's messages one at a time through open_mail, which leaves them unread.",
   "features/mail/mail.server.ts#connectGmail": "Connecting Gmail is Google's consent screen in the admin's own browser; no assistant can give that consent.",
   "features/mail/mail.server.ts#disconnectGmail": "Disconnecting Gmail can only be undone through Google's consent screen in her own browser, so Eve doesn't do it.",
   // Her own account settings, not the admin area (Account → Notifications); Eve never acts on an admin's settings.

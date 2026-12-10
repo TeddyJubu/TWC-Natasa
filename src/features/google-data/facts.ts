@@ -14,7 +14,7 @@ export const SYNC_EVERY = "about once a minute";
 /** How long the server keeps its nightly database backups (deploy/twc-natasa/twc-natasa-backup). */
 export const BACKUP_DAYS = 30;
 
-/** Each column the site keeps per club message (gmail_messages, migration 0066), in the page's words. */
+/** Each column the site keeps per club message (gmail_messages, migrations 0066 and 0073), in the page's words. */
 export const STORED_MESSAGE: Record<string, string> = {
   id: "Gmail’s message id",
   thread_id: "Gmail’s conversation id",
@@ -32,6 +32,7 @@ export const STORED_MESSAGE: Record<string, string> = {
   spam: "whether it is in spam",
   trash: "whether it is in the trash",
   attachments: "whether it has attachments (yes or no, never the files)",
+  starred: "whether it is starred",
 };
 
 /** Each column the site keeps about the connection itself (gmail_state, migration 0066), in the page's words. */

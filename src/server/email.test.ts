@@ -40,6 +40,16 @@ describe("sendEmail", () => {
     expect("headers" in bodies[1]!).toBe(false);
   });
 
+  it("sends to more than one address, with a Cc and attachments, only when given (admin Mail's compose and forward)", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));
+    await sendEmail({ ...mail, moreTo: ["mo@y.test"], cc: ["kit@z.test"], attachments: [{ filename: "plan.pdf", type: "application/pdf", content: "JVBERi0x" }] });
+    await sendEmail(mail);
+    const bodies = fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string) as Record<string, unknown>);
+    expect(bodies[0]).toMatchObject({ to: ["rosa@x.test", "mo@y.test"], cc: ["kit@z.test"], attachments: [{ filename: "plan.pdf", type: "application/pdf", content: "JVBERi0x", disposition: "attachment" }] });
+    expect(bodies[1]!.to).toEqual(["rosa@x.test"]);
+    expect("cc" in bodies[1]! || "attachments" in bodies[1]!).toBe(false);
+  });
+
   it("uses EMAIL_FROM when set", async () => {
     vi.stubEnv("EMAIL_FROM", "hello@thewomenscollective.club");
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));

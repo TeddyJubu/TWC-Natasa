@@ -32,6 +32,8 @@ const HEADSHOT_REFUND: Record<string, string> = {
 };
 const WHY: Record<string, string> = { cant_come: "she can’t come", host: "the club changed the event", error: "paid by mistake", other: "another reason" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** A mail action's object: one message, or a whole conversation of so many. */
+const mailWhat = (d: Record<string, unknown>) => (typeof d.thread === "number" ? `a conversation (${plural(d.thread, "message")})` : "a message");
 
 /** `op` is the outbox row's kind (email, newsletter, unsubscribe), read now for an outbox row; null once it is gone. */
 export type AuditRow = { kind: string; subject_type: string | null; subject_id: string | null; detail: Record<string, unknown>; op?: string | null };
@@ -80,12 +82,20 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "import.removed": return "removed an imported member’s record for good";
     case "inbox.message-removed": return `removed ${d.kind === "partnership" ? "a partnership inquiry" : "a contact message"} for good`;
     case "inbox.replied": return `answered ${d.kind === "partnership" ? "a partnership inquiry" : "a contact message"} by email`;
-    case "mail.opened": return "opened a message in the club’s mail";
-    case "mail.replied": return `replied to a message in the club’s mail${d.copied === false ? " (no copy in Gmail’s Sent)" : ""}`;
-    case "mail.archived": return "archived a message in the club’s mail";
-    case "mail.unarchived": return "moved a message back to the club’s inbox";
-    case "mail.marked_read": return "marked a message in the club’s mail read";
-    case "mail.marked_unread": return "marked a message in the club’s mail unread";
+    case "mail.opened": return typeof d.thread === "number" ? `opened a conversation in the club’s mail (${plural(num(d.thread), "message")})` : "opened a message in the club’s mail";
+    case "mail.replied": return `${d.all === true ? "replied to everyone on" : "replied to"} a message in the club’s mail${d.copied === false ? " (no copy in Gmail’s Sent)" : ""}`;
+    case "mail.archived": return `archived ${mailWhat(d)} in the club’s mail`;
+    case "mail.unarchived": return `moved ${mailWhat(d)} back to the club’s inbox`;
+    case "mail.marked_read": return `marked ${mailWhat(d)} in the club’s mail read`;
+    case "mail.marked_unread": return `marked ${mailWhat(d)} in the club’s mail unread`;
+    case "mail.starred": return `starred ${mailWhat(d)} in the club’s mail`;
+    case "mail.unstarred": return `took the star off ${mailWhat(d)} in the club’s mail`;
+    case "mail.trashed": return `moved ${mailWhat(d)} in the club’s mail to Trash`;
+    case "mail.untrashed": return `moved ${mailWhat(d)} in the club’s mail out of Trash`;
+    case "mail.marked_spam": return `reported ${mailWhat(d)} in the club’s mail as spam`;
+    case "mail.unmarked_spam": return `moved ${mailWhat(d)} in the club’s mail out of Spam`;
+    case "mail.composed": return `sent a new message from the club’s address to ${plural(num(d.recipients), "address", "addresses")}${d.copied === false ? " (no copy in Gmail’s Sent)" : ""}`;
+    case "mail.forwarded": return `forwarded a message in the club’s mail to ${plural(num(d.recipients), "address", "addresses")}${num(d.attachments) ? `, with ${plural(num(d.attachments), "attachment")}` : ""}${d.copied === false ? " (no copy in Gmail’s Sent)" : ""}`;
     case "mail.attachment_downloaded": return "downloaded an attachment from the club’s mail";
     case "gmail.connected": return "connected the club’s Gmail to admin Mail";
     case "gmail.disconnected": return "disconnected the club’s Gmail from admin Mail";

@@ -143,4 +143,11 @@ describe("attachments", () => {
     expect((await gmailAttachmentRequest(db, actor(MEMBER), "club", "1")).status).toBe(403);
     expect((await gmailAttachmentRequest(db, null, "club", "1")).status).toBe(401);
   });
+
+  it("still hands over an attachment from Trash, where it can be moved back from, but never one from Spam", async () => {
+    db.prepare("update gmail_messages set trash = 1, inbox = 0 where id = 'club'").run();
+    expect((await gmailAttachmentRequest(db, actor(ADMIN), "club", "1")).status).toBe(200);
+    db.prepare("update gmail_messages set trash = 0, spam = 1 where id = 'club'").run();
+    expect((await gmailAttachmentRequest(db, actor(ADMIN), "club", "1")).status).toBe(404);
+  });
 });

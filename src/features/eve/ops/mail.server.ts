@@ -3,7 +3,7 @@
 // instructions (the read envelope says so, eve.server.ts). A reply's card shows where it really goes, under which
 // subject and every word that is sent, read the way replyMail and replyToInbox build them, never from the model.
 import { addressesIn, firstAddress } from "@/features/mail/club";
-import { changeMail, mailOverview, openMail, quoted, replyMail, replyText, replyToInbox, type ReplyOutcome } from "@/features/mail/mail.server";
+import { changeMail, composeMail, forwardMail, mailOverview, openMail, quoted, recipientsOf, replyMail, replyText, replyToInbox, type ForwardOutcome, type ReplyOutcome } from "@/features/mail/mail.server";
 import { gmailState, type CachedMessage } from "@/features/mail/sync.server";
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
@@ -52,6 +52,7 @@ function messageId(input: unknown): string {
   return id;
 }
 const cached = (db: DB, id: string) => db.prepare("select * from gmail_messages where id = ? and spam = 0 and trash = 0").get(id) as CachedMessage | undefined;
+const cachedAny = (db: DB, id: string) => db.prepare("select * from gmail_messages where id = ?").get(id) as CachedMessage | undefined;
 const gone = () => new AccessError("That message isn’t in the club’s mail any more.", 404);
 /** Where replyMail sends: her Reply-To, else her address; the same recipients again for mail sent from here. */
 const replyAddress = (row: CachedMessage) => firstAddress(row.sent ? row.to_addr : row.reply_to || row.from_addr);
@@ -59,28 +60,58 @@ const reSubject = (subject: string) => {
   const s = oneLine(subject) || "(no subject)";
   return (/^re:/i.test(s) ? s : `Re: ${s}`).slice(0, 300);
 };
+const fwdSubject = (subject: string) => {
+  const s = oneLine(subject) || "(no subject)";
+  return (/^fwd?:/i.test(s) ? s : `Fwd: ${s}`).slice(0, 300);
+};
 const messageLabel = (row: CachedMessage) =>
   `Gmail message ${row.sent ? `sent to ${row.to_addr}` : `from ${row.from_addr}`}, “${oneLine(row.subject) || "(no subject)"}”${row.internal_date ? `, ${day(new Date(row.internal_date).toISOString())}` : ""}`;
 
-const ACTIONS = { read: "Read", unread: "Unread", archive: "Archived", inbox: "Back in the inbox" } as const;
+const ACTIONS = {
+  read: "Read", unread: "Unread", archive: "Archived", inbox: "Back in the inbox", star: "Starred", unstar: "Not starred",
+  trash: "In Trash", untrash: "Out of Trash", spam: "In Spam", notspam: "Out of Spam",
+} as const;
 type Action = keyof typeof ACTIONS;
-const OPPOSITE: Record<Action, Action> = { read: "unread", unread: "read", archive: "inbox", inbox: "archive" };
+const OPPOSITE: Record<Action, Action> = {
+  read: "unread", unread: "read", archive: "inbox", inbox: "archive", star: "unstar", unstar: "star",
+  trash: "untrash", untrash: "trash", spam: "notspam", notspam: "spam",
+};
 const isAction = (value: unknown): value is Action => typeof value === "string" && Object.hasOwn(ACTIONS, value);
+/** As changeMail: mail in Spam or Trash is only moved out (or back), read or marked unread, never filed in place. */
+const OUT_OF_BIN: readonly Action[] = ["untrash", "notspam", "trash", "read", "unread"];
+/** The one fact an action changes, as the card shows it: its row's label and whether it holds now and after. */
+function factOf(row: CachedMessage, action: Action): { label: string; now: boolean; after: boolean } {
+  switch (action) {
+    case "read": case "unread": return { label: "Read", now: !row.unread, after: action === "read" };
+    case "archive": case "inbox": return { label: "In the inbox", now: !!row.inbox, after: action === "inbox" };
+    case "star": case "unstar": return { label: "Starred", now: !!row.starred, after: action === "star" };
+    case "trash": case "untrash": return { label: "In Trash", now: !!row.trash, after: action === "trash" };
+    case "spam": case "notspam": return { label: "In Spam", now: !!row.spam, after: action === "spam" };
+  }
+}
+/** The message a change is about, refused exactly where changeMail refuses it. */
+function changeable(db: DB, id: unknown, action: Action): CachedMessage {
+  const row = cachedAny(db, messageId(id));
+  if (!row || ((row.spam || row.trash) && !OUT_OF_BIN.includes(action))) throw gone();
+  return row;
+}
 
 const changeCard: CardSpec = {
   keys: ["id", "action"],
   describe: ({ db }, i) => {
     if (!isAction(i.action)) throw bad("action");
     const c = config();
-    const row = cached(db, messageId(i.id));
-    if (!row) throw gone();
+    const row = changeable(db, i.id, i.action);
     connected(db, c);
-    const reading = i.action === "read" || i.action === "unread";
-    const now = reading ? !row.unread : !!row.inbox;
-    const after = reading ? i.action === "read" : i.action === "inbox";
-    return card(messageLabel(row), [{ label: reading ? "Read" : "In the inbox", before: yesNo(now), after: yesNo(after) }], {
+    const { label, now, after } = factOf(row, i.action);
+    return card(messageLabel(row), [{ label, before: yesNo(now), after: yesNo(after) }], {
       emails: "",
-      notes: [now === after && "It already is: nothing changes.", "Changed in Gmail too.", NO_EMAIL],
+      notes: [
+        now === after && "It already is: nothing changes.", "Changed in Gmail too.",
+        i.action === "trash" && "Gmail deletes mail for good after 30 days in Trash; until then it can be moved back.",
+        i.action === "spam" && "Gmail files mail from this sender as spam from now on, as when Report spam is clicked there.",
+        NO_EMAIL,
+      ],
     });
   },
 };
@@ -141,11 +172,66 @@ const inboxCard: CardSpec = {
   },
 };
 
+/** As composeMail reads its request: the addresses typed, the subject on one line, the words as sent. */
+const composeCard: CardSpec = {
+  keys: ["to", "cc", "subject", "text"],
+  describe: ({ db }, i) => {
+    const to = recipientsOf(i.to, "to");
+    const cc = recipientsOf(i.cc, "cc").filter((a) => !to.includes(a));
+    const subject = oneLine(i.subject === undefined ? "" : str(i.subject, "subject", 300)) || "(no subject)";
+    const text = replyText(i.text);
+    if (to.length + cc.length > 50) throw new AccessError("At most 50 addresses, To and Cc together.", 400);
+    connected(db, config());
+    return card("A new message from the club’s address", [
+      { label: "To", after: to.join(", ") },
+      ...(cc.length ? [{ label: "Cc", after: cc.join(", ") }] : []),
+      { label: "Subject", after: subject },
+      { label: "Message", after: text },
+    ], { emails: [...to, ...cc].join(", "), notes: ["Sent from the club’s own address, with a copy in Gmail’s Sent. Sent mail can’t be taken back."] });
+  },
+};
+
+/** As forwardMail reads its request: the message (club mail, not in Spam or Trash), the addresses, the admin's note. */
+const forwardCard: CardSpec = {
+  keys: ["id", "to", "cc", "text"],
+  describe: ({ db }, i) => {
+    const to = recipientsOf(i.to, "to");
+    const cc = recipientsOf(i.cc, "cc").filter((a) => !to.includes(a));
+    const note = i.text === undefined || i.text === "" ? "" : str(i.text, "reply", 20_000).replace(/\r\n?/g, "\n");
+    if (to.length + cc.length > 50) throw new AccessError("At most 50 addresses, To and Cc together.", 400);
+    const c = config();
+    const row = cached(db, messageId(i.id));
+    if (!row) throw gone();
+    connected(db, c);
+    return card(messageLabel(row), [
+      { label: "To", after: to.join(", ") },
+      ...(cc.length ? [{ label: "Cc", after: cc.join(", ") }] : []),
+      { label: "Subject", after: fwdSubject(row.subject) },
+      { label: "Note above the forwarded message", after: note.trim() ? note : "(none)" },
+    ], {
+      emails: [...to, ...cc].join(", "),
+      notes: [
+        `The whole message goes with it: its sender, date, subject, recipients and text${row.attachments ? ", and its attachments" : ""}.`,
+        "Sent from the club’s own address, in the same thread, with a copy in Gmail’s Sent. Sent mail can’t be taken back.",
+      ],
+    });
+  },
+};
+
 /** What a reply did, from what replyMail or replyToInbox returned: sent, and whether its copy reached Gmail's Sent. */
 function replied(to: string, result: unknown): Outcome {
   const r = result as Partial<ReplyOutcome> | null;
   if (!r?.sent) return { text: "The reply may not have gone out. Check Gmail’s Sent before sending it again.", ok: false };
   return { text: r.copied ? `Sent to ${to}, with a copy in Gmail’s Sent.` : `Sent to ${to}. Its copy in Gmail’s Sent couldn’t be made, but it went: don’t send it again.`, ok: true };
+}
+/** What a new message or a forward did; whom it went to, from its own request. */
+function sentTo(i: Record<string, unknown>, result: unknown): Outcome {
+  let to = "them";
+  try { to = [...recipientsOf(i.to, "to"), ...recipientsOf(i.cc, "cc")].filter((a, n, all) => all.indexOf(a) === n).join(", "); } catch { /* the send already read them */ }
+  const r = result as Partial<ForwardOutcome> | null;
+  if (!r?.sent) return { text: "It may not have gone out. Check Gmail’s Sent before sending it again.", ok: false };
+  const files = r.attachments ? ` with ${r.attachments === 1 ? "its attachment" : `its ${r.attachments} attachments`}` : "";
+  return { text: r.copied ? `Sent to ${to}${files}, with a copy in Gmail’s Sent.` : `Sent to ${to}${files}. Its copy in Gmail’s Sent couldn’t be made, but it went: don’t send it again.`, ok: true };
 }
 const recipient = (c: Ctx, i: Record<string, unknown>) => {
   const row = typeof i.id === "string" ? cached(c.db, i.id) : undefined;
@@ -155,23 +241,27 @@ const inboxRecipient = (c: Ctx, i: Record<string, unknown>) =>
   (c.db.prepare("select email from inbox_messages where id = ?").get(String(i.id)) as { email: string } | undefined)?.email ?? "her";
 
 export const MAIL_OPS: Record<string, EveOperation> = {
-  list_mail: read("mail", "List the club's Gmail messages", `{ view?: "inbox" | "archived" | "all", q?: string }`, (c, i) => mailOverview(c, i)),
+  list_mail: read("mail", "List the club's Gmail messages", `{ view?: "inbox" | "starred" | "sent" | "archived" | "all" | "spam" | "trash", q?: string, unread?: boolean, order?: "newest" | "oldest" }`, (c, i) => mailOverview(c, i)),
   // A read changes nothing: it leaves the message unread in Gmail, where opening it on the Mail tab marks it read.
   open_mail: read("mail", "Read one Gmail message (it stays unread)", `{ id, from?: number } (text comes ${TEXT_PART.toLocaleString("en-US")} characters at a time: when \`textCut\` says it was cut, read on with \`from\` set to its \`textNext\`)`,
     async (c, i) => part(await openMail(c, i, { markRead: false, wholeText: true }), isObject(i) ? i.from : undefined)),
-  change_mail: write("mail", "Mark a Gmail message read or unread, archive it or move it back to the inbox", `{ id, action: "read" | "unread" | "archive" | "inbox" }`,
+  change_mail: write("mail", "Mark a Gmail message read or unread, archive it or move it back to the inbox, star it or not, move it to Trash or Spam or back out", `{ id, action: "read" | "unread" | "archive" | "inbox" | "star" | "unstar" | "trash" | "untrash" | "spam" | "notspam" } (mail in Trash or Spam can only be moved out, read or marked unread; nothing is ever deleted for good)`,
     (c, i) => changeMail(c, i), {
       card: changeCard,
       undo: (c, i) => {
         if (!isAction(i.action) || typeof i.id !== "string") return null;
-        const row = cached(c.db, i.id);
+        const row = cachedAny(c.db, i.id);
         if (!row) return null;
-        const already = i.action === "read" ? !row.unread : i.action === "unread" ? !!row.unread : i.action === "archive" ? !row.inbox : !!row.inbox;
-        return already ? null : { operation: "change_mail", input: { id: i.id, action: OPPOSITE[i.action] } };
+        const { now, after } = factOf(row, i.action);
+        return now === after ? null : { operation: "change_mail", input: { id: i.id, action: OPPOSITE[i.action] } };
       },
     }),
   reply_mail: write("mail", "Reply to a Gmail message", "{ id, text } (text: the whole reply, plain text; it goes to the message's sender (her Reply-To when she set one) under \"Re:\" its subject: no other address or subject can be given)",
     (c, i) => replyMail(c, i), { card: replyCard, notifies: true, destructive: true, outcome: (c, i, result) => replied(recipient(c, i), result) }),
+  compose_mail: write("mail", "Send a new email from the club's address", "{ to, cc?, subject, text } (to, cc: email addresses, separated by commas; at most 50 together; text: the whole message, plain text; a copy goes in Gmail's Sent)",
+    (c, i) => composeMail(c, i), { card: composeCard, notifies: true, destructive: true, outcome: (_c, i, result) => sentTo(i, result) }),
+  forward_mail: write("mail", "Forward a Gmail message, with its attachments", "{ id, to, cc?, text? } (to, cc: email addresses, separated by commas; text: an optional note above the forwarded message; its attachments go with it, up to 10 MB)",
+    (c, i) => forwardMail(c, i), { card: forwardCard, notifies: true, destructive: true, outcome: (_c, i, result) => sentTo(i, result) }),
   reply_to_inbox_message: write("mail", "Reply by email to a contact message or partnership inquiry", "{ id, text } (id: from list_inbox; text: the whole reply, plain text; her message is quoted under it)",
     (c, i) => replyToInbox(c, i), { card: inboxCard, notifies: true, destructive: true, outcome: (c, i, result) => replied(inboxRecipient(c, i), result) }),
 };

@@ -288,16 +288,73 @@ describe("admin Mail", () => {
     expect(audit("eve.confirmed")).toEqual([]);
   });
 
+  it("Star, Trash and Spam each show the one fact they change, run in Gmail, and undo to the opposite; nothing is deleted", async () => {
+    const star = await cardOf("change_mail", { id: "m1", action: "star" });
+    expect(star.rows).toEqual([{ label: "Starred", before: "No", after: "Yes" }]);
+    await confirm(star.id);
+    expect(labels("m1")).toContain("STARRED");
+    const trash = await cardOf("change_mail", { id: "m1", action: "trash" });
+    expect(trash).toMatchObject({ rows: [{ label: "In Trash", before: "No", after: "Yes" }], emails: "", notes: expect.arrayContaining(["Gmail deletes mail for good after 30 days in Trash; until then it can be moved back."]) });
+    expect(await confirm(trash.id)).toMatchObject({ ok: true, undo: true });
+    expect(labels("m1")).toContain("TRASH");
+    expect(JSON.parse(audit("mail.trashed")[0]!.detail)).toMatchObject({ via: "eve", proposal: trash.id });
+    await expect(propose(ctx(), "change_mail", { id: "m1", action: "archive" })).rejects.toThrow("That message isn’t in the club’s mail any more.");
+    await expect(propose(ctx(), "reply_mail", { id: "m1", text: "Hi" })).rejects.toThrow("That message isn’t in the club’s mail any more.");
+    const undone = await decideProposal(ctx(), trash.id, "undo");
+    const back = (await listProposals(ctx())).find((p) => p.id === undone.proposalId)!;
+    expect(back.rows).toEqual([{ label: "In Trash", before: "Yes", after: "No" }]);
+    await confirm(back.id);
+    expect(labels("m1")).not.toContain("TRASH");
+    const spam = await cardOf("change_mail", { id: "planted", action: "spam" });
+    expect(spam).toMatchObject({ rows: [{ label: "In Spam", before: "No", after: "Yes" }], notes: expect.arrayContaining([expect.stringContaining("Report spam")]) });
+    await confirm(spam.id);
+    expect(labels("planted")).toEqual(expect.arrayContaining(["SPAM"]));
+    expect(gmail.api().some((c) => /delete/i.test(c))).toBe(false);
+    expect(email.send).not.toHaveBeenCalled();
+  });
+
+  it("a new message's card shows every address, the subject and the words, and what is sent is exactly that", async () => {
+    const shown = await cardOf("compose_mail", { to: "lena@x.test, Mo@y.test", cc: "kit@z.test; lena@x.test", subject: " Welcome\nnight ", text: "See you Friday." });
+    expect(shown).toMatchObject({
+      target: "A new message from the club’s address",
+      rows: [{ label: "To", after: "lena@x.test, mo@y.test" }, { label: "Cc", after: "kit@z.test" }, { label: "Subject", after: "Welcome night" }, { label: "Message", after: "See you Friday." }],
+      emails: "lena@x.test, mo@y.test, kit@z.test", notifies: true, destructive: true,
+    });
+    expect(email.send).not.toHaveBeenCalled();
+    expect(await confirm(shown.id)).toMatchObject({ ok: true, outcome: { ok: true, text: "Sent to lena@x.test, mo@y.test, kit@z.test, with a copy in Gmail’s Sent." } });
+    expect(email.send.mock.calls).toEqual([[{ to: "lena@x.test", moreTo: ["mo@y.test"], cc: ["kit@z.test"], subject: "Welcome night", text: "See you Friday." }]]);
+    expect(gmail.inserted).toHaveLength(1);
+    expect(JSON.parse(audit("mail.composed")[0]!.detail)).toMatchObject({ copied: true, recipients: 3, via: "eve", proposal: shown.id });
+    await expect(propose(ctx(), "compose_mail", { to: "not an address", subject: "x", text: "y" })).rejects.toThrow("“not” isn’t an email address.");
+    await expect(propose(ctx(), "compose_mail", { to: "lena@x.test", subject: "x", text: " " })).rejects.toThrow("Write something to send.");
+  });
+
+  it("a forward's card shows where it goes, its subject and note, and says the whole message goes with it", async () => {
+    const shown = await cardOf("forward_mail", { id: "planted", to: "lena@x.test", text: "FYI" });
+    expect(shown).toMatchObject({
+      rows: [{ label: "To", after: "lena@x.test" }, { label: "Subject", after: "Fwd: About planted" }, { label: "Note above the forwarded message", after: "FYI" }],
+      emails: "lena@x.test", notifies: true, destructive: true,
+    });
+    expect(shown.notes[0]).toBe("The whole message goes with it: its sender, date, subject, recipients and text.");
+    expect(JSON.stringify(shown)).not.toContain("evil.test");
+    expect(await confirm(shown.id)).toMatchObject({ ok: true, outcome: { ok: true, text: "Sent to lena@x.test, with a copy in Gmail’s Sent." } });
+    const sent = email.send.mock.calls[0]![0] as { to: string; subject: string; text: string };
+    expect(sent).toMatchObject({ to: "lena@x.test", subject: "Fwd: About planted" });
+    expect(sent.text).toMatch(/^FYI\n\n---------- Forwarded message ---------\n/);
+    expect(JSON.parse(audit("mail.forwarded")[0]!.detail)).toMatchObject({ copied: true, recipients: 1, attachments: 0, via: "eve" });
+    await expect(propose(ctx(), "forward_mail", { id: "nothere", to: "lena@x.test" })).rejects.toThrow("That message isn’t in the club’s mail any more.");
+  });
+
   it("every Mail write refuses while Mail isn't set up or Gmail isn't connected, and sends nothing", async () => {
     const waiting = await cardOf("reply_mail", { id: "m1", text: "Hello" });
     db.prepare("delete from gmail_state").run();
-    for (const [operation, input] of [["change_mail", { id: "m1", action: "read" }], ["reply_mail", { id: "m1", text: "Hi" }], ["reply_to_inbox_message", { id: INBOX, text: "Hi" }]] as const) {
+    for (const [operation, input] of [["change_mail", { id: "m1", action: "read" }], ["reply_mail", { id: "m1", text: "Hi" }], ["reply_to_inbox_message", { id: INBOX, text: "Hi" }], ["compose_mail", { to: "lena@x.test", subject: "Hi", text: "Hi" }], ["forward_mail", { id: "m1", to: "lena@x.test" }]] as const) {
       await expect(propose(ctx(), operation, input), operation).rejects.toMatchObject({ status: 409, code: "GMAIL_DISCONNECTED" });
     }
     await expect(confirm(waiting.id)).rejects.toMatchObject({ status: 409 });
     connect();
     vi.stubEnv("GMAIL_TOKEN_KEY", "");
-    for (const [operation, input] of [["change_mail", { id: "m1", action: "read" }], ["reply_mail", { id: "m1", text: "Hi" }], ["reply_to_inbox_message", { id: INBOX, text: "Hi" }]] as const) {
+    for (const [operation, input] of [["change_mail", { id: "m1", action: "read" }], ["reply_mail", { id: "m1", text: "Hi" }], ["reply_to_inbox_message", { id: INBOX, text: "Hi" }], ["compose_mail", { to: "lena@x.test", subject: "Hi", text: "Hi" }], ["forward_mail", { id: "m1", to: "lena@x.test" }]] as const) {
       await expect(propose(ctx(), operation, input), operation).rejects.toThrow("Mail isn’t set up on this site.");
     }
     await expect(confirm(waiting.id)).rejects.toMatchObject({ status: 409 });

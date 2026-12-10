@@ -85,7 +85,11 @@ export class FakeGmail {
     const path = url.pathname.replace("/gmail/v1/users/me", "");
     if (path === "/profile") return Response.json({ emailAddress: this.account, historyId: this.historyId });
     if (path === "/history") return this.history === "expired" ? new Response("{}", { status: 404 }) : Response.json({ history: this.history, historyId: this.historyId });
-    if (path === "/messages" && method === "GET") return Response.json({ messages: [...this.messages.values()].sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).map((m) => ({ id: m.id })) });
+    if (path === "/messages" && method === "GET") {
+      const bins = url.searchParams.get("includeSpamTrash") === "true";
+      const listed = [...this.messages.values()].filter((m) => bins || !m.labels.some((l) => l === "SPAM" || l === "TRASH"));
+      return Response.json({ messages: listed.sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).map((m) => ({ id: m.id })) });
+    }
     if (path === "/messages" && method === "POST") {
       this.inserted.push(body as { raw: string });
       return Response.json({ id: `ins-${this.inserted.length}`, threadId: (body as { threadId?: string }).threadId ?? "t-new", labelIds: ["SENT"] });

@@ -24,7 +24,7 @@ describe("/google-data's facts", () => {
     expect(SYNC_EVERY).toBe("about once a minute");
   });
 
-  it("lists every column the site keeps, and no other (migration 0066)", () => {
+  it("lists every column the site keeps, and no other (migrations 0066 and 0073)", () => {
     expect(Object.keys(STORED_MESSAGE)).toEqual(columns("gmail_messages"));
     expect(Object.keys(STORED_CONNECTION)).toEqual(columns("gmail_state"));
   });
