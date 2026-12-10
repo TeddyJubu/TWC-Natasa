@@ -231,19 +231,24 @@ describe("MailPanel", () => {
     renderWithQueries(<MailPanel />, seed());
     const article = await openB();
     const bar = (name: string) => within(article).getByRole("button", { name });
+    // The bar stays busy until the lists have been asked again; the next click waits for it to be free.
+    const ready = (name: string) => waitFor(() => expect((bar(name) as HTMLButtonElement).disabled).toBe(false));
     fake.results = [{ done: true }, overview()];
     fireEvent.click(bar("Star"));
     expect(await within(article).findByRole("button", { name: "Unstar" })).toBeTruthy();
     expect(bar("Unstar").getAttribute("aria-pressed")).toBe("true");
     fake.results = [{ done: true }, overview()];
+    await ready("Archive");
     fireEvent.click(bar("Archive"));
     expect(await within(article).findByRole("button", { name: "Move to inbox" })).toBeTruthy();
     fake.results = [{ done: true }, overview()];
+    await ready("Trash");
     fireEvent.click(bar("Trash"));
     expect(await within(article).findByRole("button", { name: "Restore" })).toBeTruthy();
     // In Trash it can only come out, or be marked read or unread: no star, archive, reply or forward.
     for (const gone of ["Star", "Unstar", "Archive", "Move to inbox", "Reply", "Forward"]) expect(within(article).queryByRole("button", { name: gone })).toBeNull();
     fake.results = [{ done: true }, overview()];
+    await ready("Restore");
     fireEvent.click(bar("Restore"));
     expect(await within(article).findByRole("button", { name: "Trash" })).toBeTruthy();
     expect(calls("changeMailFn")).toEqual([
@@ -252,6 +257,7 @@ describe("MailPanel", () => {
     ]);
     const star = within(screen.getByRole("list", { name: "Conversations in Inbox" })).getAllByRole("button", { name: "Star" })[2]!;
     expect(star.getAttribute("aria-pressed")).toBe("false");
+    await ready("Trash");
     fake.results = [{ done: true }, overview()];
     fireEvent.click(star);
     await waitFor(() => expect(calls("changeMailFn").at(-1)).toEqual(["changeMailFn", { id: "c", action: "star", thread: true }]));
