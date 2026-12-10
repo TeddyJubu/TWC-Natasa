@@ -88,6 +88,7 @@ function paymentNeeded(db: DB, event: string, type: string, subscription: string
     kind: "payment.failed",
     to: her.email,
     topic,
+    ...(stripePage ? {} : { button: "Update your card" }),
     subject: first ? "Finish your first membership payment" : "Your membership payment didn’t go through",
     text: [
       first

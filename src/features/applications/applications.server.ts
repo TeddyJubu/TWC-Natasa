@@ -93,7 +93,8 @@ export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: st
     ...(pay && offers.length ? ["What you'll pay:", ...offers, ""] : []),
     confirmFooter("membership application"),
   ].join("\n");
-  confirmSubmitter(db, { kind: "application.received", to: email, subject: "We got your application", text }, "[application]");
+  // The login is her one action unless a payment link follows it; then neither is the button.
+  confirmSubmitter(db, { kind: "application.received", to: email, subject: "We got your application", text, ...(pay ? {} : { button: "Create your login" }) }, "[application]");
 }
 
 /**
