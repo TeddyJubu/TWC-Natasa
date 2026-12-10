@@ -64,20 +64,24 @@ export const useChangeMail = () => {
   });
 };
 
+// A send is tried at once even offline (`networkMode: "always"`): it fails with the app's offline sentence instead of
+// waiting, paused, behind a Sending… that nothing can close, and going out later from a draft that was kept.
+const sending = { networkMode: "always" } as const;
+
 export const useReplyMail = () => {
   const refresh = useRefresh();
-  return useMutation({ mutationFn: (data: { id: string; text: string; all?: boolean }) => replyMailFn({ data }), onSuccess: refresh });
+  return useMutation({ ...sending, mutationFn: (data: { id: string; text: string; all?: boolean }) => replyMailFn({ data }), onSuccess: refresh });
 };
 
 /** A new message from the club's address; it shows in Sent once Gmail's copy is in. */
 export const useComposeMail = () => {
   const refresh = useRefresh();
-  return useMutation({ mutationFn: (data: { to: string; cc?: string; subject: string; text: string }) => composeMailFn({ data }), onSuccess: refresh });
+  return useMutation({ ...sending, mutationFn: (data: { to: string; cc?: string; subject: string; text: string }) => composeMailFn({ data }), onSuccess: refresh });
 };
 
 export const useForwardMail = () => {
   const refresh = useRefresh();
-  return useMutation({ mutationFn: (data: { id: string; to: string; cc?: string; text: string }) => forwardMailFn({ data }), onSuccess: refresh });
+  return useMutation({ ...sending, mutationFn: (data: { id: string; to: string; cc?: string; text: string }) => forwardMailFn({ data }), onSuccess: refresh });
 };
 
 /** A reply from the Inbox shows on its row (Replied … by …), and in Gmail's Sent. */

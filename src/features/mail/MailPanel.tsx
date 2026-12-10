@@ -23,7 +23,7 @@ import { CONNECT_OUTCOMES, errorWords } from "./words";
 import { namesLine, person } from "./people";
 import { MailReader, type Draft } from "./MailReader";
 import { ComposeDialog } from "./MailCompose";
-import { draftKey, hasWords, type ComposeDraft, type ComposeWhat } from "./drafts";
+import { draftKey, hasWords, type ComposeDraft, type ComposeWhat, type Source } from "./drafts";
 import { useBelowXl, useFitToScreen, useNarrow } from "./narrow";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
@@ -89,10 +89,12 @@ export function MailPanel() {
     pickView: (next) => { setView(next); setOpenId(null); },
     setShow, setTyped, search: () => setQ(typed.trim()), setOrder, open: setOpenId,
     compose: () => setCompose({ kind: "compose" }),
-    // A Forward kept for an earlier message of the conversation (a reply has come in since) opens for that message.
-    forward: (id, subject, earlier) => {
-      const resume = [id, ...[...earlier].reverse()].find((m) => hasWords(kept[draftKey({ kind: "forward", id: m, subject })]));
-      setCompose({ kind: "forward", id: resume ?? id, subject });
+    // Forward is the newest message's, unless a Forward was kept for an earlier one (a reply has come in since): that one
+    // opens again, and the dialog names the message it forwards.
+    forward: (subject, messages) => {
+      const newest = messages.at(-1)!;
+      const resume = [...messages].reverse().find((m) => hasWords(kept[draftKey({ kind: "forward", id: m.id })])) ?? newest;
+      setCompose({ kind: "forward", subject, ...resume, earlier: resume.id !== newest.id });
     },
     draftFor,
   };
@@ -132,7 +134,7 @@ type MailState = {
   view: MailView; show: Show; typed: string; q: string; order: MailOrder; openId: string | null;
   pickView: (view: MailView) => void; setShow: (show: Show) => void; setTyped: (typed: string) => void; search: () => void;
   setOrder: (order: MailOrder) => void; open: (id: string | null) => void; compose: () => void;
-  forward: (id: string, subject: string, earlier: string[]) => void; draftFor: (key: string) => Draft;
+  forward: (subject: string, messages: Source[]) => void; draftFor: (key: string) => Draft;
 };
 
 function Connect({ overview }: { overview: MailOverview }) {

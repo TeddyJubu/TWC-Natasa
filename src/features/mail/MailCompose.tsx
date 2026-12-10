@@ -9,7 +9,9 @@ import { fieldClass, primaryButton, secondaryButton } from "@/app/layout/app-cla
 import { askConfirm } from "@/app/layout/confirm";
 import { Icon } from "@/app/layout/icons";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
+import { postedAt } from "@/features/feed/format";
 import { addressParts, badAddresses, notAddresses } from "./addresses";
+import { person } from "./people";
 import { EMPTY_DRAFT, hasWords, type ComposeDraft, type ComposeWhat } from "./drafts";
 import { useComposeMail, useForwardMail } from "./queries";
 import { errorWords, forwardWords, sentWords } from "./words";
@@ -87,8 +89,8 @@ export function ComposeDialog({ what, kept, onDirty, onClose }: {
           <button type="button" aria-label="Close" onClick={leave} disabled={send.isPending} className="air-icon-btn shrink-0 text-ink"><Icon name="x" className="size-5" /></button>
         </div>
         <DialogDescription className="mt-2 text-[15px]/[1.5] text-air-muted">
-          {forward
-            ? "Your note goes first, then the message itself with its attachments. It goes out as the club and lands in Gmail’s Sent."
+          {what.kind === "forward"
+            ? `It forwards ${person(what.from).name}’s message of ${what.at ? postedAt(what.at) : "an unknown date"}${what.earlier ? ", an earlier one in this conversation: your kept draft is for it" : ""}. Your note goes first, then the message itself with its attachments. It goes out as the club and lands in Gmail’s Sent.`
             : "It goes out as the club and lands in Gmail’s Sent. Separate addresses with commas."}
         </DialogDescription>
         {done

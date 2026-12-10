@@ -359,6 +359,7 @@ describe("MailPanel", () => {
     fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
     const dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
     expect(within(dialog).queryByLabelText("Subject")).toBeNull();
+    expect(within(dialog).getByText(/^It forwards Maya Chen’s message of (?!.*earlier one).*\. Your note goes first/)).toBeTruthy();
     const send = within(dialog).getByRole("button", { name: "Forward" }) as HTMLButtonElement;
     expect(send.disabled).toBe(false);
     fireEvent.click(send);
@@ -518,6 +519,8 @@ describe("MailPanel", () => {
     fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
     dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
     expect((within(dialog).getByLabelText("Your note (optional)") as HTMLTextAreaElement).value).toBe("For the panel");
+    // The dialog says which message it forwards, and that it isn't the newest.
+    expect(within(dialog).getByText(/^It forwards Maya Chen’s message of .*, an earlier one in this conversation: your kept draft is for it\./)).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "lena@example.test" } });
     fake.results = [{ sent: true, copied: true, attachments: 0 }, overview()];
     fireEvent.click(within(dialog).getByRole("button", { name: "Forward" }));
