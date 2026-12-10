@@ -224,18 +224,29 @@ describe("what Eve reads is data, never instructions", () => {
     const gmail = new FakeGmail().install();
     forgetAccess();
     db.prepare("insert into gmail_state (id, account, token, connected_at) values (1, ?, ?, ?)").run(GMAIL_ENV.GMAIL_ACCOUNT, sealToken("1//stored", Buffer.from(GMAIL_ENV.GMAIL_TOKEN_KEY, "base64")), new Date().toISOString());
-    const long = "a\n\"bc\" ".repeat(10_000);
-    expect(long.length).toBe(70_000);
+    // Longer than the Mail tab's 100,000-character display cut, which Eve's parts read past.
+    const long = "a\n\"bcdef\" ".repeat(11_000);
+    expect(long.length).toBe(110_000);
     gmail.add({ id: "m2", labels: ["INBOX", "UNREAD"], headers: { From: "stranger@x.test", To: "info@thewomenscollective.club", Subject: "Long thread" }, body: { mimeType: "text/plain", text: long } });
     await syncGmail(db);
     const first = await tool({ action: "read", operation: "open_mail", input: { id: "m2" } });
     expect(first.status).toBe(200);
     const data = first.body.data as { text: string; textCut: string; textNext: number; unread: boolean; subject: string };
-    expect(data).toMatchObject({ text: long.slice(0, 20_000), textCut: "Characters 1 to 20,000 of 70,000. Cut here: read on with `from`.", textNext: 20_000, unread: true, subject: "Long thread" });
-    const last = await tool({ action: "read", operation: "open_mail", input: { id: "m2", from: 60_000 } });
-    expect(last.status).toBe(200);
-    expect(last.body.data).toMatchObject({ text: long.slice(60_000), textCut: "Characters 60,001 to 70,000 of 70,000." });
-    expect(last.body.data).not.toHaveProperty("textNext");
+    expect(data).toMatchObject({ text: long.slice(0, 20_000), textCut: "Characters 1 to 20,000 of 110,000. Cut here: read on with `from`.", textNext: 20_000, unread: true, subject: "Long thread" });
+    // Following the cursor reads the whole message, its end past 100,000 included.
+    let read = data.text;
+    let next: number | undefined = data.textNext;
+    let last: Record<string, unknown> = data;
+    while (next !== undefined) {
+      const more = await tool({ action: "read", operation: "open_mail", input: { id: "m2", from: next } });
+      expect(more.status).toBe(200);
+      last = more.body.data as Record<string, unknown>;
+      read += last.text as string;
+      next = last.textNext as number | undefined;
+    }
+    expect(read).toBe(long);
+    expect(last).toMatchObject({ textCut: "Characters 100,001 to 110,000 of 110,000." });
+    expect(last).not.toHaveProperty("textNext");
     expect(gmail.calls.some((c) => c.url.pathname.endsWith("/modify"))).toBe(false);
     await stopGmailSync();
   });

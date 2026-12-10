@@ -79,10 +79,10 @@ const balanceOf = (cents: number, refunded: number) => Math.max(0, cents - refun
 function refundWords(cents: number, refunded: number): { after: string; note: string } {
   const balance = balanceOf(cents, refunded);
   if (refunded <= 0) return { after: `Refunded in full (${formatCents(cents)})`, note: "Stripe refunds the whole amount. A refund can’t be taken back." };
-  if (balance === 0) return { after: `Refunded in full (${formatCents(cents)}, all of it already refunded in Stripe)`, note: `Stripe has already refunded all ${formatCents(cents)}: nothing more is sent, and the refund is recorded once Stripe confirms it. A refund can’t be taken back.` };
+  if (balance === 0) return { after: `Refunded in full (${formatCents(cents)}, all of it already recorded as refunded by Stripe)`, note: `Stripe has already recorded refunds of all ${formatCents(cents)} (some may still be pending there): nothing more is asked for, and the refund is recorded once Stripe confirms it went through. A refund can’t be taken back.` };
   return {
     after: `Refunded in full: the ${formatCents(balance)} left of ${formatCents(cents)}`,
-    note: `Stripe already refunded ${formatCents(refunded)} of the ${formatCents(cents)} earlier, so it refunds the ${formatCents(balance)} left. A refund can’t be taken back.`,
+    note: `Stripe has already recorded ${formatCents(refunded)} of refunds on the ${formatCents(cents)} (made in its dashboard, and possibly still pending there), so only the ${formatCents(balance)} left is asked for. A refund can’t be taken back.`,
   };
 }
 const holder = (t: { name: string | null; email: string | null }) => (t.name || t.email ? who(t.name, t.email) : "A removed account");
@@ -154,8 +154,8 @@ function queued(c: Ctx, id: string | null, what: string): Outcome {
   const balance = balanceOf(row.cents, row.refunded_cents);
   const after = "she is emailed once it has gone through.";
   if (row.refunded_cents <= 0) return { text: `A full refund of ${formatCents(row.cents)} for the ${what} is queued. Stripe refunds it within minutes, and ${after}`, ok: true };
-  if (balance === 0) return { text: `Stripe had already refunded all ${formatCents(row.cents)} of the ${what}: nothing more is sent, the refund is recorded once Stripe confirms it, and ${after}`, ok: true };
-  return { text: `A refund of the ${formatCents(balance)} left of the ${formatCents(row.cents)} ${what} is queued (Stripe already refunded ${formatCents(row.refunded_cents)} earlier). Stripe refunds it within minutes, and ${after}`, ok: true };
+  if (balance === 0) return { text: `Stripe had already recorded refunds of all ${formatCents(row.cents)} of the ${what}: nothing more is asked for, the refund is recorded once Stripe confirms it went through, and ${after}`, ok: true };
+  return { text: `A refund of the ${formatCents(balance)} left of the ${formatCents(row.cents)} ${what} is queued (Stripe had already recorded ${formatCents(row.refunded_cents)} of refunds on it, possibly still pending there). Stripe refunds it within minutes, and ${after}`, ok: true };
 }
 const paymentOf = (c: Ctx, i: Record<string, unknown>) =>
   (c.db.prepare("select payment_id from headshot_bookings where id = ?").get(String(i.id)) as { payment_id: string | null } | undefined)?.payment_id ?? null;

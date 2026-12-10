@@ -132,8 +132,11 @@ async function modify(db: DB, access: string, id: string, change: { addLabelIds?
 }
 
 /** Opens one message: its text and attachments, live from Gmail and not stored; marks it read there. */
-/** `markRead: false` reads it without touching its unread label in Gmail (Eve's read, which changes nothing, TWCN-20). */
-export async function openMail({ db, actor }: Ctx, input: unknown, { markRead = true }: { markRead?: boolean } = {}): Promise<MailDetail> {
+/**
+ * `markRead: false` reads it without touching its unread label in Gmail (Eve's read, which changes nothing, TWCN-20);
+ * `wholeText` skips the Mail tab's display cut, for a caller that hands the text on in parts itself (Eve's open_mail).
+ */
+export async function openMail({ db, actor }: Ctx, input: unknown, { markRead = true, wholeText = false }: { markRead?: boolean; wholeText?: boolean } = {}): Promise<MailDetail> {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("message");
   const c = config();
@@ -149,7 +152,7 @@ export async function openMail({ db, actor }: Ctx, input: unknown, { markRead = 
   const text = textOf(message.payload);
   return {
     ...summary(now), unread: markRead ? false : !!message.labelIds?.includes("UNREAD"), cc: h.get("cc") ?? "", replyTo: replyAddress(now),
-    text: text === null ? null : text.slice(0, TEXT_MAX), files: attachmentsOf(message.payload),
+    text: text === null || wholeText ? text : text.slice(0, TEXT_MAX), files: attachmentsOf(message.payload),
     link: `https://mail.google.com/mail/?authuser=${encodeURIComponent(c.account)}#all/${encodeURIComponent(message.threadId)}`,
   };
 }

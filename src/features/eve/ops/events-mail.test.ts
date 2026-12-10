@@ -115,9 +115,9 @@ describe("refunding a ticket", () => {
     expect(ticketStatus(TICKET)).toBe("seated");
     const shown = (await listProposals(ctx())).find((p) => p.id === before.id)!;
     expect(shown.rows[0]).toEqual({ label: "Ticket", before: "Paid", after: "Refunded in full: the $15 left of $25" });
-    expect(shown.notes).toContain("Stripe already refunded $10 of the $25 earlier, so it refunds the $15 left. A refund can’t be taken back.");
+    expect(shown.notes).toContain("Stripe has already recorded $10 of refunds on the $25 (made in its dashboard, and possibly still pending there), so only the $15 left is asked for. A refund can’t be taken back.");
     const done = await confirm(shown.id);
-    expect(done).toMatchObject({ ok: true, outcome: { ok: true, text: expect.stringContaining("A refund of the $15 left of the $25 ticket is queued (Stripe already refunded $10 earlier)") } });
+    expect(done).toMatchObject({ ok: true, outcome: { ok: true, text: expect.stringContaining("A refund of the $15 left of the $25 ticket is queued (Stripe had already recorded $10 of refunds on it, possibly still pending there)") } });
     expect(ticketStatus(TICKET)).toBe("refunding");
   });
 
@@ -165,8 +165,8 @@ describe("refunding a headshot session", () => {
     db.prepare("update event_tickets set refunded_cents = 5000 where id = ?").run(PAYMENT);
     const shown = await cardOf("refund_headshot", { id: BOOKING, payment: PAYMENT, reason: "The photographer is ill" });
     expect(shown.rows[0]).toEqual({ label: "Payment", before: "Paid $150", after: "Refunded in full: the $100 left of $150" });
-    expect(shown.notes).toContain("Stripe already refunded $50 of the $150 earlier, so it refunds the $100 left. A refund can’t be taken back.");
-    expect(await confirm(shown.id)).toMatchObject({ ok: true, outcome: { ok: true, text: expect.stringContaining("A refund of the $100 left of the $150 headshot payment is queued (Stripe already refunded $50 earlier)") } });
+    expect(shown.notes).toContain("Stripe has already recorded $50 of refunds on the $150 (made in its dashboard, and possibly still pending there), so only the $100 left is asked for. A refund can’t be taken back.");
+    expect(await confirm(shown.id)).toMatchObject({ ok: true, outcome: { ok: true, text: expect.stringContaining("A refund of the $100 left of the $150 headshot payment is queued (Stripe had already recorded $50 of refunds on it, possibly still pending there)") } });
     expect(ticketStatus(PAYMENT)).toBe("refunding");
   });
 
