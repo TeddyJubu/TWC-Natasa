@@ -1,5 +1,6 @@
 import * as React from "react";
 import { createFileRoute, notFound } from "@tanstack/react-router";
+import { cn } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
 import { AppShell, AreaTabs, TopBar } from "@/app/layout/AppShell";
 import { areaOf, isAdminSection, sectionItem, type AdminSection } from "@/app/layout/shell-nav";
@@ -14,10 +15,14 @@ import { GuestWaiverPanel } from "@/features/guest-invites/AdminGuestWaiver";
 import { MailPanel } from "@/features/mail/MailPanel";
 import { adminCountsQuery } from "@/features/admin/queries";
 
-/** Each admin section's page: its one-line purpose, its card, and a search box for the cards that filter by one. */
-const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ query?: string }>; search?: boolean; hint?: string }> = {
+/**
+ * Each admin section's page: its one-line purpose, its card, and a search box for the cards that filter by one. `wide`
+ * gives the card the whole column instead of the reading width, and shows the purpose from lg only: below it the card
+ * says it itself (Mail's panes, whose list must start on a phone's first screen; its Mailboxes drawer has the words).
+ */
+const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ query?: string }>; search?: boolean; hint?: string; wide?: boolean }> = {
   inbox: { intro: "Contact messages and partnership inquiries. Archive one once it’s answered.", Panel: InboxPanel, search: true },
-  mail: { intro: "The club’s mail from Gmail, in step with it both ways: read, answer, archive. Only mail to or from the club’s addresses shows here.", Panel: MailPanel },
+  mail: { intro: "The club’s mail from Gmail, in step with it both ways: read, answer, archive. Only mail to or from the club’s addresses shows here.", Panel: MailPanel, wide: true },
   applications: { intro: "Everyone who has asked to join. Approve or decline, add notes, and download the list.", Panel: ApplicationsPanel, search: true },
   reviews: { intro: "Members’ answers to their review links. Apply what they ask on their profile, then mark it handled.", Panel: MemberReviewsPanel },
   bookings: { intro: "Headshot sessions members have asked for. Confirm or decline each one.", Panel: BookingsPanel },
@@ -55,7 +60,7 @@ export const Route = createFileRoute("/_authenticated/_admin/admin_/$section")({
 function SectionPage() {
   const { user } = Route.useRouteContext();
   const section = Route.useParams().section as AdminSection;
-  const { intro, Panel, search, hint } = PAGES[section];
+  const { intro, Panel, search, hint, wide } = PAGES[section];
   const [query, setQuery] = React.useState("");
   // The router keeps this page mounted from one section to the next: start each one with an empty search.
   React.useEffect(() => { setQuery(""); }, [section]);
@@ -63,10 +68,10 @@ function SectionPage() {
     <AppPage trail={false}>
       <AppShell page={`/admin/${section}`}>
         <main id="main" tabIndex={-1} className="outline-none">
-          <TopBar title={areaOf(`/admin/${section}`)?.label ?? sectionItem(section).label} heading who={{ name: user.name || user.email }} />
-          <div className="flex max-w-250 flex-col gap-6 px-4 pt-5 pb-14 sm:px-8 sm:pt-8">
+          <TopBar title={areaOf(`/admin/${section}`)?.label ?? sectionItem(section).label} heading who={{ name: user.name || user.email }} wide={wide} />
+          <div className={cn("flex flex-col gap-6 px-4 pt-5 pb-14 sm:px-8 sm:pt-8", !wide && "max-w-250")}>
             <AreaTabs page={`/admin/${section}`} />
-            <p className="text-[15px] text-app-muted">{intro}</p>
+            <p className={cn("text-[15px] text-app-muted", wide && "max-lg:hidden")}>{intro}</p>
             {search && <AdminSearch value={query} onChange={setQuery} label={`Search ${sectionItem(section).label.toLowerCase()}`} hint={hint} />}
             <Panel key={section} query={query} />
           </div>

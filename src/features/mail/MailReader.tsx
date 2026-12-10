@@ -11,21 +11,21 @@ import { InlineError } from "@/app/layout/app-ui";
 import { Icon, type IconName } from "@/app/layout/icons";
 import { postedAgo, postedAt } from "@/features/feed/format";
 import { mailThreadQuery, useChangeMail, useReplyMail, type MailAction, type MailDetail, type MailSummary } from "./queries";
-import { sentWords } from "./words";
+import { errorWords, sentWords } from "./words";
 import { namesLine, person } from "./people";
 import { useNarrow } from "./narrow";
+import type { Source } from "./drafts";
 
 /** A reply's unsent text, kept by the panel; `clearDraft` empties it after a send unless it has changed since. */
 export type Draft = { draft: string; setDraft: (text: string) => void; clearDraft: (sent: string) => void };
 
-const errorMessage = (error: unknown) => (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
 const size = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`);
 const iconButton = cn("grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-air-tint disabled:opacity-50 lg:size-9", ring);
 const menuItem = "flex min-h-11 cursor-default items-center gap-2.5 border-t border-air-rule px-4 text-sm text-ink no-underline outline-none first:border-0 data-[highlighted]:bg-air-sky lg:min-h-10";
 
 export function MailReader({ id, row, draftFor, onForward, onClose }: {
   id: string; row: MailSummary | undefined; draftFor: (key: string) => Draft;
-  onForward: (id: string, subject: string) => void; onClose: () => void;
+  onForward: (subject: string, messages: Source[]) => void; onClose: () => void;
 }) {
   const qc = useQueryClient();
   const thread = useQuery(mailThreadQuery(id));
@@ -39,7 +39,7 @@ export function MailReader({ id, row, draftFor, onForward, onClose }: {
   }, [thread.data, qc]);
   if (thread.data === undefined) {
     return thread.isError
-      ? <InlineError message={errorMessage(thread.error)} onRetry={() => void thread.refetch()} />
+      ? <InlineError message={errorWords(thread.error)} onRetry={() => void thread.refetch()} />
       : <p role="status" className="px-5 py-6 text-sm text-app-muted">Opening the conversation…</p>;
   }
   return <Conversation key={thread.data.threadId} id={id} messages={thread.data.messages} subject={thread.data.subject} link={thread.data.link}
@@ -48,7 +48,7 @@ export function MailReader({ id, row, draftFor, onForward, onClose }: {
 
 function Conversation({ id, messages, subject, link, draft, onForward, onClose }: {
   id: string; messages: MailDetail[]; subject: string; link: string; draft: Draft;
-  onForward: (id: string, subject: string) => void; onClose: () => void;
+  onForward: (subject: string, messages: Source[]) => void; onClose: () => void;
 }) {
   const latest = messages.at(-1)!;
   const earlier = messages.slice(0, -1);
@@ -84,7 +84,7 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
         <span aria-hidden className="mx-1 h-6 w-px bg-air-rule max-lg:hidden" />
         {canReply && <ActionButton icon="reply" label="Reply" onClick={() => replyWith(false)} />}
         {canAll && <ActionButton icon="reply-all" label="Reply all" onClick={() => replyWith(true)} />}
-        {place === "mail" && <ActionButton icon="forward" label="Forward" onClick={() => onForward(latest.id, subject)} />}
+        {place === "mail" && <ActionButton icon="forward" label="Forward" onClick={() => onForward(subject, messages.map(({ id: m, from, at }) => ({ id: m, from, at })))} />}
         <Menu>
           <MenuTrigger aria-label="More" title="More" className={cn(iconButton, "ml-auto")}><Icon name="ellipsis" className="size-4.5" /></MenuTrigger>
           <MenuContent align="end" sideOffset={6} className="z-30 min-w-52 bg-air-paper shadow-air-menu">
@@ -98,7 +98,7 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
           </MenuContent>
         </Menu>
       </div>
-      {act.isError && <p role="alert" className="border-b border-air-rule px-5 py-2.5 text-sm text-danger">{errorMessage(act.error)}</p>}
+      {act.isError && <p role="alert" className="border-b border-air-rule px-5 py-2.5 text-sm text-danger">{errorWords(act.error)}</p>}
       <header className="flex items-start gap-3 border-b border-air-rule px-5 py-4">
         <span aria-hidden className="air-avatar max-md:hidden">{initials(toThem ? person(latest.to).name : head.name)}</span>
         <div className="min-w-0 flex-1">
@@ -190,7 +190,7 @@ function ReplyBox({ latest, all, setAll, box, draft: text, setDraft: setText, cl
       <textarea ref={box} id={fieldId} value={text} rows={3} maxLength={10_000} onChange={(e) => setText(e.currentTarget.value)}
         aria-describedby={all ? `${fieldId}-cc` : undefined} placeholder="Write your reply…"
         className={cn(fieldClass, "max-h-48 min-h-20 resize-y")} />
-      {reply.isError && <p role="alert" className="text-sm text-danger">{errorMessage(reply.error)}</p>}
+      {reply.isError && <p role="alert" className="text-sm text-danger">{errorWords(reply.error)}</p>}
       {reply.data && !text && <p role="status" className="text-sm text-app-muted">{sentWords(reply.data)}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         {setAll

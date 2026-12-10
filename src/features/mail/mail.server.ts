@@ -18,6 +18,7 @@ import { oneLine } from "@/server/notify";
 import { HttpError } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { z } from "zod";
+import { addressParts, badAddresses, notAddresses } from "./addresses";
 import { addressesIn, clubQuery, firstAddress, headerMap, isClubMail, searchWords } from "./club";
 import { attachmentsOf, partById, rawCopy, textOf, type Attachment } from "./mime";
 import { CONNECT_MS } from "./routes.server";
@@ -337,7 +338,6 @@ function referencesOf(refs: string, parent: string): string {
 }
 
 const domainOf = (address: string) => address.split("@")[1] || "thewomenscollective.club";
-const ONE_ADDRESS = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/;
 
 /** The addresses an admin typed (commas, semicolons or spaces between them), each checked; none twice. */
 export function recipientsOf(input: unknown, what: "to" | "cc"): string[] {
@@ -346,9 +346,9 @@ export function recipientsOf(input: unknown, what: "to" | "cc"): string[] {
     throw new AccessError("Who is it to? Add an address.", 400);
   }
   const raw = str(input, what, 4000);
-  const parts = raw.split(/[\s,;]+/).map((a) => a.replace(/^<|>$/g, "").trim().toLowerCase()).filter(Boolean);
-  const bad = parts.find((a) => !ONE_ADDRESS.test(a) || a.length > 254);
-  if (bad !== undefined) throw new AccessError(`“${bad.slice(0, 80)}” isn’t an email address.`, 400);
+  const parts = addressParts(raw);
+  const bad = badAddresses(parts);
+  if (bad.length) throw new AccessError(notAddresses(bad.slice(0, 1)), 400);
   if (what === "to" && !parts.length) throw new AccessError("Who is it to? Add an address.", 400);
   return [...new Set(parts)];
 }
