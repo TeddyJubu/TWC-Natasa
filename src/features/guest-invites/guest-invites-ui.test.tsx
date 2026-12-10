@@ -3,7 +3,7 @@
 // waiver, an unticked box, the words she read sent back) and the admin's waiver field (emptying it asks first).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { renderWithQueries } from "@/test/dom";
+import { paragraph, renderWithQueries } from "@/test/dom";
 import type { BringGuestView, GuestInviteView } from "./guest-invites";
 
 const calls: { fn: string; data?: unknown }[] = [];
@@ -55,7 +55,7 @@ describe("BringAGuest", () => {
   it("says which plan has it to a Guest-tier account", async () => {
     view = { state: "locked", locked: "Bring a guest comes with Member. Become a Member." };
     renderWithQueries(<BringAGuest eventUid="ev-1" />);
-    expect(await screen.findByText("Bring a guest comes with Member. Become a Member.")).toBeTruthy();
+    expect(await screen.findByText(paragraph("Bring a guest comes with Member. Become a Member."))).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 

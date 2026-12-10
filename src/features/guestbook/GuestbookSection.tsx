@@ -3,8 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { SelectControl } from "@/index";
 import { EmptySlot, InlineError, Letter } from "@/app/layout/app-ui";
 import { fieldClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { errorMessage } from "@/features/account/helpers";
 import { Locked } from "@/features/account/shared";
+import { lockedWording } from "@/features/membership/plans";
+import { LockedWording } from "@/features/membership/LockedWording";
 import { VISIBILITIES, VISIBILITY_LABELS, type Visibility } from "@/features/lexicon/prompts";
 import { ownGuestbookQuery, useDecideGuestbookNote, useSetGuestbookVisibility, type GuestbookDecision, type GuestbookNote } from "./queries";
 
@@ -15,19 +18,22 @@ export function GuestbookSection({ userId, approved, applied, no }: { userId: st
   const decide = useDecideGuestbookNote(userId);
   const visibility = useSetGuestbookVisibility(userId);
   const own = approved ? state.data : undefined;
+  // A decided note moves to its new list: focus follows it there, to its first button (MEM-1).
+  const land = useFocusLanding();
+  const landing = (id: number) => document.querySelector<HTMLElement>(`#guestbook li[data-note="${id}"] button`) ?? document.getElementById("guestbook-visibility");
 
   const list = (title: string, notes: GuestbookNote[], actions: { label: string; decision: GuestbookDecision; main?: boolean }[]) => notes.length > 0 && (
     <div className="grid gap-3">
       <h3 className="air-lbl">{title}</h3>
       <ul className="grid gap-3">
         {notes.map((n) => (
-          <li key={n.id} className="grid gap-2 border-t border-ink/15 pt-3">
+          <li key={n.id} data-note={n.id} className="grid gap-2 border-t border-ink/15 pt-3">
             <p className="whitespace-pre-line">{n.body}</p>
             <p className="text-sm text-app-muted">{n.writer.name} · {when(n.at)}</p>
             <div className="flex flex-wrap gap-2">
               {actions.map((a) => (
                 <button key={a.label} type="button" className={a.main ? primaryButton : secondaryButton} disabled={decide.isPending}
-                  aria-label={`${a.label}: the note from ${n.writer.name}`} onClick={() => decide.mutate({ id: n.id, decision: a.decision })}>
+                  aria-label={`${a.label}: the note from ${n.writer.name}`} onClick={() => decide.mutate({ id: n.id, decision: a.decision }, { onSuccess: () => land(() => landing(n.id)) })}>
                   {a.label}
                 </button>
               ))}
@@ -43,7 +49,7 @@ export function GuestbookSection({ userId, approved, applied, no }: { userId: st
       {!approved && <Locked applied={applied} declined={false} />}
       {approved && state.isPending && <p className="text-sm text-app-muted">Loading your Guestbook…</p>}
       {approved && state.isError && <InlineError message="We couldn’t load your Guestbook." onRetry={() => void state.refetch()} />}
-      {own && !own.open && <p className="text-sm text-app-muted">The Guestbook comes with a paid membership.</p>}
+      {own && !own.open && <p className="text-sm text-app-muted"><LockedWording text={lockedWording("member", "guestbook")} /></p>}
       {own && own.open && (
         <div className="grid gap-5">
           <div className="grid max-w-xs gap-1">

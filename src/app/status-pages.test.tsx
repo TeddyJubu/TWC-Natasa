@@ -14,6 +14,7 @@ vi.mock("@tanstack/react-router", async (orig) => ({
 }));
 
 import { ErrorPage, NotFound, NotFoundPage } from "@/app/layout/StatusPages";
+import { rememberPreview } from "@/app/site-preview";
 
 afterEach(() => {
   cleanup();
@@ -43,6 +44,41 @@ describe("NotFound", () => {
     }
     renderWithQueries(<NotFound />);
     expect(screen.queryByRole("link", { name: "log in to see it" })).toBeNull();
+  });
+});
+
+describe("NotFound for someone signed in (TWCN-21, MEM-9)", () => {
+  it("keeps the answer but offers her account instead of Join and Sign in, on a member's page and under /events too", async () => {
+    const signedIn: [readonly unknown[], unknown][] = [[["viewer"], { signedIn: true, member: false, admin: false, declined: false }]];
+    window.history.replaceState(null, "", "/events/inner-circle");
+    try {
+      renderWithQueries(<NotFoundPage returnTo="/members/simone-brooks-7" />, signedIn);
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("We couldn’t find that page.");
+      const nav = screen.getByRole("navigation", { name: "Try instead" });
+      await within(nav).findByRole("link", { name: "Back to your account" });
+      expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Events", "/events"], ["Back to your account", "/account"]]);
+      expect(screen.queryByRole("link", { name: "log in to see it" })).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("asks who is looking on a PIN-open address only once the site is public, as the header does", async () => {
+    const signedIn: [readonly unknown[], unknown][] = [[["viewer"], { signedIn: true, member: true, admin: false, declined: false }]];
+    window.history.replaceState(null, "", "/f/spring-survey");
+    try {
+      rememberPreview(false);
+      renderWithQueries(<NotFound />, signedIn);
+      await within(screen.getByRole("navigation", { name: "Try instead" })).findByRole("link", { name: "Back to your account" });
+      cleanup();
+      rememberPreview(true);
+      renderWithQueries(<NotFound />, signedIn);
+      const quick = within(screen.getByRole("navigation", { name: "Try instead" })).getAllByRole("link").map((a) => a.textContent);
+      expect(quick).toEqual(["Events", "Join", "Sign in"]);
+    } finally {
+      rememberPreview(undefined);
+      window.history.replaceState(null, "", "/");
+    }
   });
 });
 

@@ -4,9 +4,11 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { cn } from "@/index";
 import { EmptySlot, InlineError } from "@/app/layout/app-ui";
-import { fieldClass, linkClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
+import { fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { askConfirm } from "@/app/layout/confirm";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { errorMessage } from "@/features/account/helpers";
 import { NOTE_MAX } from "./types";
 import { guestbookQuery, useAdminRemoveGuestbookNote, useDeleteOwnGuestbookNote, useWriteGuestbookNote, type GuestbookNote } from "./queries";
@@ -20,6 +22,9 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
   const adminRemove = useAdminRemoveGuestbookNote();
   const [body, setBody] = React.useState("");
   const id = React.useId();
+  // Send takes the form away; focus goes to the note she just left (MEM-1).
+  const land = useFocusLanding();
+  const mine = React.useRef<HTMLDivElement>(null);
   const view = state.data;
   const length = [...body].length;
 
@@ -29,7 +34,7 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
   const others = view.notes.filter((n) => n.id !== view.mine?.id);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    write.mutate(body, { onSuccess: () => setBody("") });
+    write.mutate(body, { onSuccess: () => { land(() => mine.current); setBody(""); } });
   };
 
   return (
@@ -48,8 +53,8 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
       {adminRemove.isError && <p role="alert" className="text-sm text-danger">{errorMessage(adminRemove.error)}</p>}
 
       {view.mine && (
-        <div className="grid gap-2 rounded-air-md border border-ink/15 p-4">
-          <p className="air-lbl">Your note</p>
+        <div ref={mine} tabIndex={-1} aria-labelledby={`${id}-mine`} role="group" className={cn("grid gap-2 rounded-air-md border border-ink/15 p-4", ring)}>
+          <p id={`${id}-mine`} className="air-lbl">Your note</p>
           <p className="whitespace-pre-line">{view.mine.body}</p>
           <p className="text-sm text-app-muted">{view.mine.shown ? `${name} approved it: it shows on her page.` : `Only you and ${name} can see it until she approves it.`}</p>
           <div>
