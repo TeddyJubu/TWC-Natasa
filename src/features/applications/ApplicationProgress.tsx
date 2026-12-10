@@ -76,7 +76,7 @@ export function ApplicationProgress({ form, errorCount, onShowErrors }: {
             <a
               href="#application-errors"
               onClick={(event) => { event.preventDefault(); onShowErrors(); }}
-              className="text-[13px] font-medium text-sb-danger underline underline-offset-2"
+              className="twc-hit text-[13px] font-medium text-sb-danger underline underline-offset-2"
             >
               {errorCount} to fix
             </a>

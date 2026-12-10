@@ -49,6 +49,24 @@ describe("merged head tags", () => {
     expect(all("meta[charset]")).toHaveLength(1);
   });
 
+  it("an address no route answers is titled as the not-found page, never the home page, and is noindex (PUB-3)", async () => {
+    await openApp("/no-such-page");
+    expect(all("title").map((t) => t.textContent)).toEqual(["Page not found — The Women’s Collective"]);
+    expect(one("robots")).toBe("noindex");
+    expect(canonical()).toEqual([]);
+  });
+
+  it("/auth's title names the form in its mode, and /verified's names an expired link (PUB-3)", async () => {
+    const { router } = await openApp("/auth?mode=signup");
+    expect(all("title").map((t) => t.textContent)).toEqual(["Create Account — The Women’s Collective"]);
+    await router.navigate({ to: "/verified", search: { error: "TOKEN_EXPIRED" } });
+    await settle();
+    expect(all("title").map((t) => t.textContent)).toEqual(["Link Expired — The Women’s Collective"]);
+    await router.navigate({ to: "/verified", search: {} });
+    await settle();
+    expect(all("title").map((t) => t.textContent)).toEqual(["Email Confirmed — The Women’s Collective"]);
+  });
+
   it("a navigation in the browser moves every tag to the next page, search included, and leaves none behind", async () => {
     const { router } = await openApp("/verified");
     expect(one("robots")).toBe("noindex");

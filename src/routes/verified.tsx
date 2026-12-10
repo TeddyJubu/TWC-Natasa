@@ -7,16 +7,20 @@ import { AuthFrame, authAlert, authCard, authEyebrow, authH, slink } from "@/app
 import { Icon } from "@/app/layout/twc";
 import { viewerQuery } from "@/features/members/queries";
 
+const CONFIRMED_TITLE = "Email Confirmed — The Women’s Collective";
+const EXPIRED_TITLE = "Link Expired — The Women’s Collective";
+
 // Where /confirm-email goes once her password has confirmed the address and signed her in; a bad or expired link
 // comes here with ?error=TOKEN_EXPIRED|INVALID_TOKEN, for a fresh one.
 export const Route = createFileRoute("/verified")({
   validateSearch: (search: Record<string, unknown>): { error?: string } =>
     ({ error: typeof search.error === "string" && search.error ? search.error : undefined }), // undefined, not left out (A-43)
-  head: () => ({
+  // A bad or expired link is titled for what it shows (PUB-3), never "confirmed".
+  head: ({ match }) => ({
     meta: [
-      { title: "Email Confirmed — The Women’s Collective" },
+      { title: match.search.error ? EXPIRED_TITLE : CONFIRMED_TITLE },
       { name: "description", content: "Confirm the email address for your Women’s Collective member account." },
-      { property: "og:title", content: "Email Confirmed — The Women’s Collective" },
+      { property: "og:title", content: match.search.error ? EXPIRED_TITLE : CONFIRMED_TITLE },
       { property: "og:description", content: "Confirm the email address for your member account." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -95,7 +99,7 @@ function Resend() {
           Send a new link <Icon name="arrow" className="twc-arrow" />
         </button>
       </form>
-      <p className="text-center"><Link to="/auth" className={slink}>Already confirmed? Sign in</Link></p>
+      <p className="text-center"><Link to="/auth" className={slink}>Already confirmed? Log in</Link></p>
     </div>
   );
 }

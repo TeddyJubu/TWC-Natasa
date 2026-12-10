@@ -64,6 +64,18 @@ function LeadershipPage() {
   const all = groups(roster);
   const [key, setKey] = React.useState("founder");
   const g = all[key];
+  // Below 1100px the team list sits under the portraits: a pick whose team starts above the screen brings it into view,
+  // so she lands on its heading instead of mid-list (PUB-5). Beside the list (the canvas at desktop) nothing moves.
+  const team = React.useRef<HTMLDivElement>(null);
+  const pick = (k: string) => {
+    setKey(k);
+    requestAnimationFrame(() => {
+      const box = team.current;
+      if (!box || !window.matchMedia?.("(max-width: 1100px)").matches || box.getBoundingClientRect().top >= 0) return;
+      const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      box.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+    });
+  };
   return (
     <AppPage>
       <AppNav />
@@ -77,7 +89,7 @@ function LeadershipPage() {
         </section>
         <section className="twc-sec pt-10">
           <div className="twc-lead">
-            <div aria-live="polite">
+            <div ref={team} aria-live="polite" className="scroll-mt-4">
               <h2 className="twc-h3">{g.title}</h2>
               {g.note && <p className="twc-lede mt-2">{g.note}</p>}
               <div className="twc-ports">
@@ -98,7 +110,7 @@ function LeadershipPage() {
               <span className="twc-eyebrow">Meet the team</span>
               <div className="twc-leadnav">
                 {Object.entries(all).map(([k, v]) => (
-                  <button key={k} type="button" aria-pressed={k === key} onClick={() => setKey(k)}>{v.title}</button>
+                  <button key={k} type="button" aria-pressed={k === key} onClick={() => pick(k)}>{v.title}</button>
                 ))}
               </div>
             </nav>

@@ -6,6 +6,7 @@ import { ErrorPage, NotFound } from "@/app/layout/StatusPages";
 import { queryDefaults } from "@/app/query-defaults";
 import { rememberSiteUrl, siteUrl } from "@/app/site-url";
 import { previewOn, rememberPreview } from "@/app/site-preview";
+import { googleOn, rememberGoogle } from "@/app/google-sign-in";
 
 /**
  * The request's CSP nonce from securityHeadersMiddleware (src/app/security-headers.ts), on the server only: the
@@ -33,11 +34,13 @@ export const getRouter = () => {
     defaultErrorComponent: ErrorPage,
     ssr: { nonce: requestNonce() },
     // The site's origin goes to the browser with the page, so a page drawn there has the server's canonicals.
-    // So does whether the PIN is on (src/app/site-preview.ts), so the browser draws the open pages as the server did.
-    dehydrate: () => ({ site: siteUrl() ?? null, preview: previewOn() }),
-    hydrate: (data: { site: string | null; preview?: boolean }) => {
+    // So does whether the PIN is on (src/app/site-preview.ts), so the browser draws the open pages as the server did,
+    // and whether the server can sign in with Google (src/app/google-sign-in.ts).
+    dehydrate: () => ({ site: siteUrl() ?? null, preview: previewOn(), google: googleOn() }),
+    hydrate: (data: { site: string | null; preview?: boolean; google?: boolean }) => {
       rememberSiteUrl(data.site ?? undefined);
       rememberPreview(data.preview);
+      rememberGoogle(data.google);
     },
   });
 

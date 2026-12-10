@@ -41,7 +41,11 @@ export function SecondFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => 
     if (!error) onSignedIn();
     // The step lasts 10 minutes (Better Auth's two-factor cookie); after that her password is asked again.
     else if (error.code === "INVALID_TWO_FACTOR_COOKIE" || error.code === "TWO_FACTOR_NOT_ENABLED") setExpired(true);
-    else setError(said(error));
+    else {
+      setError(said(error));
+      // The disabled button dropped focus to the page: back to the code, which names its error (ADM-6 d).
+      field.current?.focus();
+    }
   }
 
   if (expired) {
@@ -62,8 +66,8 @@ export function SecondFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => 
           aria-invalid={error && error !== UNREACHABLE_TEXT ? true : undefined} aria-describedby={error ? "code-error" : undefined} />
         {error && <p id="code-error" role="alert" className="twc-error">{error}</p>}
       </div>
-      <button type="submit" disabled={busy} aria-busy={busy || undefined} className="twc-btn mt-1 w-full">Sign in</button>
-      <button type="button" onClick={() => { setBackup(!backup); setError(null); }} className="self-center text-sm font-medium text-sb-blue-ink underline underline-offset-[3px]">
+      <button type="submit" disabled={busy} aria-busy={busy || undefined} className="twc-btn mt-1 w-full">Log in</button>
+      <button type="button" onClick={() => { setBackup(!backup); setError(null); }} className="inline-flex min-h-11 items-center self-center text-sm font-medium text-sb-blue-ink underline underline-offset-[3px]">
         {backup ? "Use my authenticator app" : "Use a backup code instead"}
       </button>
     </form>

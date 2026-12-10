@@ -23,6 +23,9 @@ const DEV_URL = "http://localhost:8080";
 /** True while the private-preview PIN is on (`SITE_PIN` set, src/server/site-pin.ts): what pages show changes with it at run time, never at build. */
 export const sitePinOn = (env: Env = process.env) => !!env.SITE_PIN;
 
+/** True when the server can sign in with Google (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET both set, as auth.server.ts needs). */
+export const googleSignInOn = (env: Env = process.env) => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+
 /** APP_URL without a trailing slash, or the dev server's address when it is unset. */
 export const appUrl = (env: Env = process.env) => (env.APP_URL || DEV_URL).replace(/\/+$/, "");
 

@@ -85,7 +85,7 @@ In a sandbox, bun may need writable temp and cache directories, e.g.
 
 | Variable | What it does |
 |---|---|
-| `VITE_GOOGLE_AUTH` | `true` shows "Continue with Google" on `/auth`. Anything else, or unset, hides it. Set the two `GOOGLE_*` server values first. |
+| `VITE_GOOGLE_AUTH` | `true` lets `/auth` show "Continue with Google"; it shows only while the server also has both `GOOGLE_*` values (read at run time). Anything else, or unset, hides it. |
 
 **Server (never in a tracked file):** set them in the service's environment or in `.env.local` at the repo root
 (gitignored; `bun run start` and `bun run dev` read it). The shape is in `.env.example`. A few are described in

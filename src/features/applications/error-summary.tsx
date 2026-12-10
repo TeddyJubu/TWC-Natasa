@@ -13,7 +13,7 @@ export function ErrorSummary({ errors, ref, id, className }: { errors: FieldErro
         {errors.map((error) => (
           <li key={error.key}>
             {error.targetId
-              ? <a href={`#${error.targetId}`} className="underline underline-offset-2" onClick={(event) => { event.preventDefault(); focusField(error.targetId); }}>{error.question}</a>
+              ? <a href={`#${error.targetId}`} className="twc-hit underline underline-offset-2" onClick={(event) => { event.preventDefault(); focusField(error.targetId); }}>{error.question}</a>
               : <span>{error.question}</span>}
             <span className="block text-[13px] text-sb-danger">{error.message}</span>
           </li>

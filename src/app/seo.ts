@@ -21,9 +21,15 @@ export function parseSiteUrl(raw: string | undefined): string | undefined {
 
 type HeadMatch = { pathname: string; status?: string; _notFound?: boolean };
 
+/** The not-found page's tab title, wherever it answers (an unknown address, a loader's notFound(), a preview-only page). */
+export const NOT_FOUND_TITLE = "Page not found — The Women’s Collective";
+
+/** Whether the head context's matches end in the not-found page: an address no route answers, or a loader's notFound(). */
+export const isNotFound = (matches: readonly HeadMatch[]) => matches.some((m) => m._notFound || m.status === "notFound");
+
 /** The current route's pathname from the head context's matches; undefined on a not-found or error page. */
 export function currentPathname(matches: readonly HeadMatch[]): string | undefined {
-  if (matches.some((m) => m._notFound || m.status === "notFound" || m.status === "error")) return undefined;
+  if (isNotFound(matches) || matches.some((m) => m.status === "error")) return undefined;
   return matches.at(-1)?.pathname;
 }
 

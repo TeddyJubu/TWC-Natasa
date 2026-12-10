@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 import { handleAuthEvent, onAuthEvent } from "@/app/auth-events";
-import { OG_IMAGE, currentPathname, siteSeo } from "@/app/seo";
+import { NOT_FOUND_TITLE, OG_IMAGE, currentPathname, isNotFound, siteSeo } from "@/app/seo";
 import { useRouteFocus } from "@/app/layout/route-focus";
 import { PendingLine } from "@/app/layout/PendingLine";
 
@@ -22,11 +22,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: ({ matches }) => {
     // Read per call so tests can stub it; unset or invalid means no absolute-URL tags at all.
     const seo = siteSeo(siteUrl(), currentPathname(matches), OG_IMAGE);
+    // The not-found page has its own title, never the home page's.
+    const missing = isNotFound(matches);
     return {
       meta: [
         { charSet: "utf-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1" },
-        { title: "The Women’s Collective — Brooklyn, Queens and Manhattan" },
+        ...(missing
+          ? [{ title: NOT_FOUND_TITLE }, { name: "robots", content: "noindex" }]
+          : [{ title: "The Women’s Collective — Brooklyn, Queens and Manhattan" }]),
         { name: "description", content: "A community for women founders, entrepreneurs, creatives, freelancers, professionals, and neighbors across Brooklyn, Queens and Manhattan." },
         { property: "og:type", content: "website" },
         { property: "og:site_name", content: "The Women’s Collective" },

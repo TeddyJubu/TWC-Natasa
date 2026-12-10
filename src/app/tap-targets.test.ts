@@ -94,8 +94,32 @@ describe("the Lexicon cover's actions", () => {
   });
 });
 
+describe("the public pages' phone pass (TWCN-21 PUB-4)", () => {
+  const src = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
+  it("/leadership's Meet the team buttons are 44px tall on phones", () => {
+    expect(value("twc-public.css", ".twc-leadnav button", "min-height", true)).toBe("44px");
+  });
+  it.each([
+    ["app/layout/StatusPages.tsx", /className="twc-inlink twc-hit">\{l\.label\}/], // the 404's Events, Join, Log in (20px)
+    ["features/applications/error-summary.tsx", /className="twc-hit underline/], // the summary's links to each field (16px)
+    ["features/applications/ApplicationProgress.tsx", /className="twc-hit text-\[13px\][^"]*"\s*>\s*\{errorCount\} to fix/], // 45×19
+    ["features/auth/SecondFactor.tsx", /className="inline-flex min-h-11 items-center[^"]*">\s*\{backup \? "Use my authenticator app" : "Use a backup code instead"\}/], // 169×20 (ADM-11)
+  ])("%s carries a 44px target", (file, pattern) => {
+    expect(src(file)).toMatch(pattern);
+  });
+  it("the home program's event title stretches its link over the whole event, far past 44px", () => {
+    expect(value("twc-home.css", ".twc-prog__ev", "position", true)).toBe("relative");
+    expect(value("twc-home.css", ".twc-prog__ev h3 a::after", "inset", true)).toBe("0");
+    expect(value("twc-home.css", ".twc-prog__ev h3 a::after", "position", true)).toBe("absolute");
+  });
+  it("/auth's fields take the shared 16px on phones (ADM-12): no sign-in rule sets a smaller size", () => {
+    expect(value("twc.css", ".twc-input", "font-size", true)).toBe("16px");
+    expect(value("twc-forms.css", ".twc-flogin .twc-input", "font-size", true)).toBeUndefined();
+  });
+});
+
 describe("the sign-in pages' text links (SYE-76)", () => {
-  it("are 44px tall: Forgot password?, Back to sign in, Not a member yet? Apply", async () => {
+  it("are 44px tall: Forgot password?, Back to log in, Not a member yet? Apply", async () => {
     const { slink } = await import("./auth-ui");
     expect(slink).toMatch(/\bmin-h-11\b/);
     expect(slink).toMatch(/\binline-flex\b/);

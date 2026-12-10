@@ -48,6 +48,7 @@
 .twc-leadnav button { padding: 9px 0 9px 12px; border: 0; border-bottom: 1px solid var(--color-sb-stone-rule); background: none; color: var(--color-sb-muted); text-align: left; font: inherit; font-size: 14px; cursor: pointer; transition: color var(--twc-tabs-dur) var(--twc-ease); }
 .twc-leadnav button[aria-pressed="true"] { color: var(--color-sb-ink); font-weight: 600; box-shadow: inset 2px 0 0 var(--color-sb-ink); } /* the canvas's sliding bar, at rest */
 @media (max-width: 1100px) { .twc-lead { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .twc-leadnav button { min-height: 44px; } } /* tap targets (PUB-4) */
 
 /* ---- Partner page (canvas partner(): .field-c, .pkg, .two-col, .twc-qlist, #partnerform) ---- */
 .twc-fieldcs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }

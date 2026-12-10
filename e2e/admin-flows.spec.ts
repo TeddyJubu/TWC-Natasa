@@ -97,7 +97,7 @@ test("an admin sets up two-step sign-in, then signs in with her code and reaches
   const again = await visitor(browser);
   await signIn(again);
   await again.getByLabel("Code", { exact: true }).fill(totp(key, 1));
-  await again.getByRole("button", { name: "Sign in", exact: true }).click();
+  await again.getByRole("button", { name: "Log in", exact: true }).click();
   await again.waitForURL((u) => u.pathname === "/account");
   await go(again, "/admin/applications");
   await expect(again.getByRole("heading", { level: 1, name: "People" })).toBeVisible();

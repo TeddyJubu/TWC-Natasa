@@ -190,3 +190,9 @@ img, svg { display: block; }
   .cs-tools .cs-icon-btn { width: 32px; height: 32px; }
   .cs-tools .twc-btn--sm { padding: 7px 10px; letter-spacing: 0.04em; }
 }
+
+/* ---- Header controls: a 44px tap area on a phone without growing the row ---- */
+@media (max-width: 640px) {
+  .cs-tools .cs-icon-btn, .cs-tools .twc-btn--sm { position: relative; }
+  .cs-tools .cs-icon-btn::after, .cs-tools .twc-btn--sm::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)) -3px; }
+}
