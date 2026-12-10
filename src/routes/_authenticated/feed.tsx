@@ -22,6 +22,7 @@ import { feedQuery } from "@/features/feed/queries";
 import { WeeklyFeedItem } from "@/features/weekly/WeeklyQuestion";
 import { areaOfPlace } from "@/features/applications/schema";
 import type { FeedFilter } from "@/features/feed/kinds";
+import { LockedWording } from "@/features/membership/LockedWording";
 
 export const Route = createFileRoute("/_authenticated/feed")({
   head: () => ({
@@ -90,7 +91,7 @@ function FeedPage() {
               )
             ) : (
               <ProfileLinks.Provider value={!viewer.data.locked?.directory}>
-                {viewer.data.locked?.feedPosts ? <p className="twc-notice text-sm">{viewer.data.locked.feedPosts}</p> : <Composer name={name} />}
+                {viewer.data.locked?.feedPosts ? <p className="twc-notice text-sm"><LockedWording text={viewer.data.locked.feedPosts} /></p> : <Composer name={name} />}
                 <div role="group" aria-label="Filter the feed" className="air-feed-filters">
                   {filters.map(([key, label]) => (
                     <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("air-filter", ring)}>{label}</button>

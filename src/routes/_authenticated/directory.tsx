@@ -22,6 +22,7 @@ import { memberBadgesQuery } from "@/features/badges/queries";
 import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
+import { LockedWording } from "@/features/membership/LockedWording";
 
 export const Route = createFileRoute("/_authenticated/directory")({
   head: () => ({
@@ -93,7 +94,7 @@ function DirectoryPage() {
           <section className="air-sec">
             {outsider && (
               locked ? (
-                <p className="twc-notice mb-8 text-sm">{locked}</p>
+                <p className="twc-notice mb-8 text-sm"><LockedWording text={locked} /></p>
               ) : viewer.data.declined ? (
                 <div className="twc-notice mb-8 text-sm">
                   <p>The directory is for members, and your application wasn’t approved.</p>

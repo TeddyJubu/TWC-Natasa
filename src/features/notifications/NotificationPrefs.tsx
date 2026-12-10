@@ -23,9 +23,9 @@ function GroupRow({ g }: { g: GroupView }) {
   return (
     <div className="air-mrow flex flex-wrap items-start justify-between gap-3">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span id={id} className="font-medium text-ink">{g.label}</span>
-        <span className="text-sm">{g.about}</span>
-        {g.required && <span className="text-sm">{g.required}</span>}
+        <span id={id} className="font-semibold text-ink">{g.label}</span>
+        <span className="text-sm font-normal text-app-muted">{g.about}</span>
+        {g.required && <span className="text-sm font-normal text-app-muted">{g.required}</span>}
         {set.isError && <span role="alert" className="text-sm text-danger">{errorMessage(set.error)}</span>}
         {bell.isError && <span role="alert" className="text-sm text-danger">{errorMessage(bell.error)}</span>}
       </div>
@@ -34,7 +34,7 @@ function GroupRow({ g }: { g: GroupView }) {
         <div className="flex flex-col items-end gap-2"><Chip tone="ok">Always on</Chip><PushBox group={g.group} describedBy={id} /></div>
       ) : (
         <div className="flex flex-col items-end gap-2">
-          <SelectControl aria-labelledby={id} value={value} disabled={set.isPending} onValueChange={(v) => { set.reset(); set.mutate({ group: g.group, email: v as EmailMode }); }}>
+          <SelectControl aria-labelledby={id} className="air-mode" value={value} disabled={set.isPending} onValueChange={(v) => { set.reset(); set.mutate({ group: g.group, email: v as EmailMode }); }}>
             {g.modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
           </SelectControl>
           {onBell !== null && (
@@ -64,7 +64,7 @@ export function NotificationPrefs() {
   return (
     <div className="flex flex-col gap-8">
       <section aria-labelledby="notify-member" className="flex flex-col gap-3">
-        <h2 id="notify-member" className="air-lbl">What we tell you</h2>
+        <h2 id="notify-member" className="air-lbl">Emails and the bell</h2>
         {!v.member && <p>Until you’re a member, we send you only what’s needed for your account and your application.</p>}
         <div className="air-rule">{v.groups.map((g) => <GroupRow key={g.group} g={g} />)}</div>
         {v.member && <MondayEmail />}

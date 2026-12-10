@@ -14,6 +14,7 @@ import { MiniStamp } from "@/features/feed/FeedPost";
 import { ProfileLinks } from "@/features/feed/profile-links";
 import { tabLabel } from "@/features/lexicon/prompts";
 import { lockedWording } from "@/features/membership/plans";
+import { LockedWording } from "@/features/membership/LockedWording";
 import { useAnswerWeekly, useRemoveWeeklyAnswer, useSetWeeklyEmail, weeklyEmailQuery, weeklyQuestionQuery } from "./queries";
 import { WEEKLY_LIMITS, weekLabel, type WeeklyAnswerView, type WeeklyQuestion } from "./weekly";
 
@@ -91,7 +92,7 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
     <div className="flex flex-col gap-3">
       <H id={headingId} className="font-serif text-[26px]/[1.15]">{q.question}</H>
       {!q.canAnswer && q.mine === null ? (
-        <p className="text-[13px]/[1.5] text-app-muted">{lockedWording("member", "weeklyAnswer")}</p>
+        <p className="text-[13px]/[1.5] text-app-muted"><LockedWording text={lockedWording("member", "weeklyAnswer")} /></p>
       ) : q.choices.length > 0 ? (
         <div role="group" aria-labelledby={headingId} className="flex flex-wrap gap-2">
           {q.choices.map((c) => (

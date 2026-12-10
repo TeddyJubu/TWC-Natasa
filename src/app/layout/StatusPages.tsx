@@ -1,16 +1,23 @@
 // The live site's 404 and error pages, wired as the router defaults in `src/router.tsx`.
 import * as React from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useLocation, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { ConstellationLogo } from "@/index";
 import { isPinOpen } from "@/server/pin-open";
 import { AppFooter, AppNav, AppPage } from "./AppLayout";
 import { signInNext } from "@/app/same-site-path";
+import { previewOn } from "@/app/site-preview";
+import { viewerQuery } from "@/features/members/queries";
 import { Icon } from "./twc";
 
 const QUICK = [
   { label: "Events", to: "/events" },
   { label: "Join", to: "/join" },
   { label: "Sign in", to: "/account" },
+] as const;
+const SIGNED_IN = [
+  { label: "Events", to: "/events" },
+  { label: "Back to your account", to: "/account" },
 ] as const;
 
 /** The canvas page head on its own: an eyebrow, the h1, a message and the actions, with the mark at the side.
@@ -40,18 +47,31 @@ export function StatusPage({ script, title, intro, children, bare: asked }: {
   );
 }
 
+const noSubscribe = () => () => {};
+
+/** Whether someone is signed in, known only in the browser (as the header's nav knows it), and never asked on a bare page. */
+function useSignedIn(ask: boolean) {
+  const hydrated = React.useSyncExternalStore(noSubscribe, () => true, () => false);
+  const viewer = useQuery({ ...viewerQuery, staleTime: 60_000, enabled: ask }).data;
+  return ask && hydrated && viewer?.signedIn === true;
+}
+
 // Both load their links from the server, which also asks for the PIN where one is needed.
 export function NotFound() {
   return <NotFoundPage />;
 }
 
 // `returnTo` (a member's page, which answers a visitor with this 404) makes Sign in come back to it; only a same-site
-// path that is not sign-in or an API is taken (`signInNext`), anything else keeps the plain /account.
+// path that is not sign-in or an API is taken (`signInNext`), anything else keeps the plain /account. Someone signed in
+// (an applicant opening a member's link, say) gets the same answer without Join or Sign in: her way back is her account.
 export function NotFoundPage({ returnTo }: { returnTo?: string }) {
   const { pathname, href } = useLocation();
-  const underEvents = pathname.startsWith("/events/");
+  // Asked wherever the header asks: anywhere but a PIN-open address while the PIN is on (AppNav's own bare rule).
+  const signedIn = useSignedIn(!(isPinOpen(pathname) && previewOn()));
+  const underEvents = pathname.startsWith("/events/") && !signedIn;
   const back = signInNext(returnTo);
-  const quick = back ? QUICK.map((l) => (l.label === "Sign in" ? { ...l, to: `/auth?next=${encodeURIComponent(back)}` } : l)) : QUICK;
+  const quick = signedIn ? SIGNED_IN
+    : back ? QUICK.map((l) => (l.label === "Sign in" ? { ...l, to: `/auth?next=${encodeURIComponent(back)}` } : l)) : QUICK;
   return (
     <StatusPage
       script="page not found"
