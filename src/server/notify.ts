@@ -129,6 +129,10 @@ export type Notice = Email & {
   link?: `/${string}`;
   /** No email for this one (a sender's own cap, such as a lead owner's day), while her bell still rings as she chose. */
   noEmail?: true;
+  /** The person the notice is about (who wrote, replied, joined), for her initials in the email's layout; never a portrait. */
+  person?: string;
+  /** The email layout's button label for a mail whose main link stands alone on its line (the welcome's sign-in). */
+  button?: string;
 };
 
 type Account = { id: string; member: boolean };
@@ -187,7 +191,8 @@ export function decide(db: DB, notice: Pick<Notice, "kind" | "to" | "userId">, e
  * it announces rolls back with it (a decision and its email land together).
  */
 export function notify(db: DB, notice: Notice, now?: number): boolean {
-  const { kind, userId, link: _link, noEmail, ...mail } = notice;
+  const { kind, userId, link: _link, noEmail, person, button, look: _look, ...text } = notice;
+  const mail: Email & { topic?: string } = { ...text, look: { kind, ...(person?.trim() ? { person: person.trim() } : {}), ...(button ? { button } : {}) } };
   if (isNew(kind) && !newNotificationsOn()) return false;
   const at = now ?? Date.now();
   // Her bell, beside her email: an account that may be told this kind (in, or a required kind), whatever her email choice.
@@ -243,8 +248,9 @@ export function ringAdmins(db: DB, kind: AdminKind, now = Date.now(), ref?: stri
 
 /** A required mail that cannot wait for the outbox (Better Auth's confirmation and reset links): sent now. */
 export function notifyNow(notice: Email & { kind: "account.confirm_email" | "account.reset_password" }): Promise<EmailResult> {
-  const { kind: _kind, ...mail } = notice;
-  return sendEmail(mail);
+  const { kind, ...mail } = notice;
+  // Its link is a bare address; the layout's button is labelled with the mail's own subject ("Confirm your email").
+  return sendEmail({ ...mail, look: { kind, button: mail.subject } });
 }
 
 /**
@@ -268,7 +274,7 @@ export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { 
     to.push({ address: a.email, userId: required ? null : a.id });
   }
   if (!bellOnly(alert.kind)) for (const a of admins) queuePush(db, { id: a.id, member: true }, group, now);
-  const mail = { subject: alert.subject, text: alert.text, ...(alert.topic ? { topic: alert.topic } : {}) };
+  const mail = { subject: alert.subject, text: alert.text, look: { kind: alert.kind }, ...(alert.topic ? { topic: alert.topic } : {}) };
   // Each admin's bell, as she chose (on by default, with or without the club inbox). Never fails the alert.
   for (const a of admins) {
     try {
@@ -288,5 +294,5 @@ export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { 
  * stored. Its topic keeps it out of the day's cap for her other mail (outbox.ts): the address was typed into a form.
  */
 export function confirmSubmitter(db: DB, mail: Email & { kind: "application.received" | "confirmation.contact" | "confirmation.partnership" | "confirmation.form" }, log: string): void {
-  queue(db, { to: mail.to, subject: mail.subject, text: mail.text, topic: CONFIRMATION }, `${log} confirmation`);
+  queue(db, { to: mail.to, subject: mail.subject, text: mail.text, look: { kind: mail.kind }, topic: CONFIRMATION }, `${log} confirmation`);
 }

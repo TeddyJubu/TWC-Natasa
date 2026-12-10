@@ -9,6 +9,7 @@ import { afterAccountDelete, beforeAccountDeleteEverywhere, hasPassword } from "
 import { getDb, type DB } from "./db";
 import { appUrl } from "./email";
 import { notifyNow } from "./notify";
+import { resetText, verificationText } from "./auth-texts";
 import { clearFailures, release, reserve } from "./ceilings";
 import { assertStillProven, beforeVerification, confirming } from "./confirm-email";
 import { sessionProof } from "./guard";
@@ -19,14 +20,6 @@ import { NAME_MAX } from "@/features/members/profile-name";
 
 const env = (name: string) => process.env[name] || undefined;
 
-const verificationText = (url: string) => `Welcome to The Women’s Collective!
-
-Confirm your email address to finish creating your account. You’ll be asked for the password you chose:
-${url}
-
-If you didn’t sign up, you can ignore this email.
-`;
-
 // Every confirmation link, whichever flow sent it (sign-up, an unverified sign-in, a resend), opens /confirm-email,
 // which asks for the password before anything is verified (confirm-email.ts, audit A-09). The token rides in the
 // fragment, which no request, log or Referer carries.
@@ -35,13 +28,6 @@ const confirmPage = (token: string) => `${appUrl()}/confirm-email#token=${encode
 /** Better Auth's own context, for the hooks that need its adapter or password check after it is built. */
 type Late = { internalAdapter: { updateUser(id: string, data: { emailVerified: boolean }): Promise<unknown> }; password: { verify(input: { hash: string; password: string }): Promise<boolean> } };
 
-const resetText = (url: string) => `Someone asked to reset the password for your Women’s Collective account.
-
-Choose a new password here (the link expires in an hour):
-${url}
-
-If it wasn’t you, ignore this email; your password stays the same.
-`;
 
 /** A failed claim never fails the sign-in: she is signed in, and the next sign-in or an admin's decision tries again. */
 function claimAtSignIn(db: DB, userId: string): void {

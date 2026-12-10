@@ -205,7 +205,8 @@ const domainOf = (address: string) => address.split("@")[1] || "thewomenscollect
 /** Sends through the site's sender, then puts the copy into Gmail's Sent; only the send can fail the call. */
 async function sendAndCopy(db: DB, c: GmailConfig, access: string, mail: { to: string; subject: string; text: string; threadId?: string; inReplyTo?: string; references?: string }): Promise<boolean> {
   const headers = { ...(mail.inReplyTo ? { "In-Reply-To": mail.inReplyTo } : {}), ...(mail.references ? { References: mail.references } : {}) };
-  const result = await sendEmail({ to: mail.to, subject: mail.subject, text: mail.text, ...(Object.keys(headers).length ? { headers } : {}) });
+  // A person's own words: the layout as a letter (no heading, badge or button), the plain text as she wrote it.
+  const result = await sendEmail({ to: mail.to, subject: mail.subject, text: mail.text, look: { reply: true }, ...(Object.keys(headers).length ? { headers } : {}) });
   if (!result.sent) {
     throw result.reason === "not-configured"
       ? new HttpError("The site’s own mail isn’t set up, so nothing was sent.", 503, "MAIL_NOT_CONFIGURED")

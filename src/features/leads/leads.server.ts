@@ -128,7 +128,7 @@ export function sendLead({ db, actor }: Ctx, input: unknown, now = Date.now()): 
     const to = (db.prepare(`select email from "user" where id = ?`).get(owner.id) as { email: string }).email;
     const slug = listedSlug(db, me.id);
     notify(db, {
-      kind: "message.lead", to, userId: owner.id, topic: `lead:${id}`, ...(capped ? { noEmail: true as const } : {}),
+      kind: "message.lead", to, userId: owner.id, topic: `lead:${id}`, person: sender.name, ...(capped ? { noEmail: true as const } : {}),
       subject: `A message from ${sender.name} through your profile`,
       text: [
         `${sender.name}, a member of the Collective, wrote to you through the lead form on your profile:`, "", message, "",
