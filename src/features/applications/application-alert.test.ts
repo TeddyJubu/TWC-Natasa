@@ -150,6 +150,7 @@ describe("application confirmation to the applicant", () => {
     expect(confirm!.text).toContain("We've received your application");
     expect(confirm!.text).toContain("membership application");
     expect(confirm!.text).not.toContain("/admin");
+    expect(confirm!.look).toEqual({ kind: "application.received", button: "Create your login" });
     expect(confirm!.text).not.toContain("private notes");
   });
 

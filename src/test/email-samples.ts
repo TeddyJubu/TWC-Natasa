@@ -51,7 +51,7 @@ export function emailSamples(): Sample[] {
       "1. The collective reads every application and replies by email.",
       "2. Once you're approved, we send a welcome email, and your member card, events and the members' directory open to you.",
       "3. You can create your login now, with this email address:", `${base}/auth?mode=signup`, "", confirmFooter("membership application"),
-    ].join("\n"), undefined, true),
+    ].join("\n"), { kind: "application.received", button: "Create your login" }, true),
     s("decision.welcome", "decision.welcome", "Welcome to The Women’s Collective", `Dear Ana Lima,
 
 Your application to The Women’s Collective has been approved. Welcome!
@@ -70,7 +70,7 @@ The Women’s Collective
     s("payment.failed", "payment.failed", "Your membership payment didn’t go through", [
       "We couldn’t take your membership payment. Stripe will try again over the next days; you keep your membership meanwhile.", "",
       "Sign in to see your membership and update your card:", `${base}/account`, "", "Questions? Write to info@thewomenscollective.club.",
-    ].join("\n"), undefined, true),
+    ].join("\n"), { kind: "payment.failed", button: "Update your card" }, true),
     s("ticket.confirmed", "ticket.confirmed", "Your ticket: Supper club", [
       "You're going to Supper club, Tue, Dec 15.", "Paid: $30.00, a member ticket. Stripe sends your receipt.", "",
       `Your RSVP is on your account: ${base}/account`, "", "Tickets aren't refunded when you can't go. If the event is cancelled, your ticket is refunded in full.",
@@ -81,7 +81,7 @@ The Women’s Collective
     opt("event.cancelled", "event.cancelled", cancelledMail(supper, { name: "Ana Lima", email: to }, "The venue flooded. We're so sorry.")),
     opt("event.reminder", "event.reminder", reminderMail(base, "Ana", { title: "Supper club", when: "Tue, Dec 15, 7:00 – 9:00 PM EST", where: "The Loft, 12 Main St", slug: "supper-club" })),
     opt("event.guest_accepted", "event.guest_accepted", guestAcceptedMail(base, "Ana", "Gia", "Supper club"), "Gia"),
-    s("guest.invitation", "guest.invitation", invitation.subject, invitation.text),
+    s("guest.invitation", "guest.invitation", invitation.subject, invitation.text, { kind: "guest.invitation", button: "Accept the invitation" }),
     opt("headshot.decided", "headshot.decided", headshotDecidedMail(base, "Ana", true)),
     opt("message.coffee", "message.coffee", coffee, "Bea Ruiz"),
     opt("message.introduction", "message.introduction", intro, "Bea Ruiz"),
@@ -112,7 +112,7 @@ The Women’s Collective
       "The price of your membership changed since you saved your card.", "",
       "We haven’t charged you, and your card stays saved. To go on at the new price, choose how to pay and save your card again here (the link works for 30 days):",
       `${base}/pay#t=sample`, "", "Questions? Write to info@thewomenscollective.club.",
-    ].join("\n"), undefined, true),
+    ].join("\n"), { kind: "payment.reconfirm", button: "Save your card" }, true),
     s("payment.cancel_confirmed", "payment.cancel_confirmed", "Your membership will end", [
       "You asked to end your membership. It stays active until January 1, 2027, and nothing more is charged.", "",
       `Changed your mind? Choose "Keep my membership" before then: ${base}/account/billing`,

@@ -1,5 +1,12 @@
 // Admin Mail's words shared by the Mail page and the Inbox's Reply by email.
+import { UNREACHABLE } from "@/app/api";
+import { Refusal } from "@/app/refusal";
 import type { ForwardOutcome, ReplyOutcome } from "./mail.server";
+
+/** A failure in words: no answer at all (offline, the connection dropped) is the app's own sentence, never the browser's "Failed to fetch". */
+export const errorWords = (error: unknown) => error instanceof TypeError || (error instanceof Refusal && error.status === 0)
+  ? UNREACHABLE
+  : (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
 
 /** "Hi Maya," for a plain first name; "Hi," otherwise. Only a starting point: she edits it. */
 export const greeting = (name: string) => {

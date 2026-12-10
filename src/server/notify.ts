@@ -293,6 +293,6 @@ export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { 
  * Queues one plain-text confirmation to the submitter of a public form. Never throws: the row it confirms is already
  * stored. Its topic keeps it out of the day's cap for her other mail (outbox.ts): the address was typed into a form.
  */
-export function confirmSubmitter(db: DB, mail: Email & { kind: "application.received" | "confirmation.contact" | "confirmation.partnership" | "confirmation.form" }, log: string): void {
-  queue(db, { to: mail.to, subject: mail.subject, text: mail.text, look: { kind: mail.kind }, topic: CONFIRMATION }, `${log} confirmation`);
+export function confirmSubmitter(db: DB, mail: Email & { kind: "application.received" | "confirmation.contact" | "confirmation.partnership" | "confirmation.form"; button?: string }, log: string): void {
+  queue(db, { to: mail.to, subject: mail.subject, text: mail.text, look: { kind: mail.kind, ...(mail.button ? { button: mail.button } : {}) }, topic: CONFIRMATION }, `${log} confirmation`);
 }

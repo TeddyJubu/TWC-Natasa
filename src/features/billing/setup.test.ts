@@ -326,6 +326,7 @@ describe("/join's answer and the admin's list", () => {
     const mail = one<{ body: string }>("select body from outbox where subject = 'We got your application'");
     expect(mail.body).toContain("Finish your payment details");
     expect(mail.body).toContain("https://club.test/join/pay?t=");
+    expect(JSON.parse(one<{ look: string }>("select look from outbox where subject = 'We got your application'").look)).toEqual({ kind: "application.received" });
   });
 
   it("says card saved or no card beside a paid plan, and nothing while payments are off", async () => {
