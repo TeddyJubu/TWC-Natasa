@@ -8,6 +8,7 @@ import { cn, SelectControl } from "@/index";
 import { InlineError, Letter } from "@/app/layout/app-ui";
 import { fieldClass, mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Icon } from "@/app/layout/icons";
 import type { Profile } from "@/features/members/queries";
 import { ownLexiconQuery, useSaveLexicon } from "@/features/lexicon/queries";
@@ -65,6 +66,10 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
   const changes = lexiconChanges(saved, draft);
   const dirty = Object.keys(changes).length > 0;
   useUnsavedGuard(dirty, "your lexicon");
+  const land = useFocusLanding();
+  const savedNote = React.useRef<HTMLParagraphElement>(null);
+  // Like the profile's save bar, this one is there only while there is something to say.
+  const open = dirty || save.isPending || save.isError;
 
   const setAnswer = (id: PromptId, v: AnswerValue | undefined) => {
     setDone(false);
@@ -77,7 +82,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!dirty) return;
-    save.mutate(changes, { onSuccess: (next) => { setDraft(next); setDone(true); } });
+    save.mutate(changes, { onSuccess: (next) => { land(() => savedNote.current); setDraft(next); setDone(true); } });
   }
 
   const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
@@ -166,12 +171,18 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
       })}
 
       </fieldset>
-      <div className="air-savebar flex flex-wrap items-center gap-4">
-        <button type="submit" disabled={!dirty || save.isPending} className={mainButton}>{save.isPending ? "Saving…" : "Save lexicon"}</button>
-        {dirty && <button type="button" className={secondaryButton} onClick={() => { save.reset(); setDraft(saved); }}>Discard</button>}
-        {done && !dirty && <p role="status" className="text-sm">Saved.</p>}
-        {save.isError && <p role="alert" className="w-full text-sm text-danger">{errorMessage(save.error)}</p>}
-      </div>
+      {(open || done) && (
+        <div className="air-savebar flex flex-wrap items-center gap-4">
+          {open && <button type="submit" disabled={!dirty || save.isPending} className={mainButton}>{save.isPending ? "Saving…" : "Save lexicon"}</button>}
+          {dirty && (
+            <button type="button" className={secondaryButton} onClick={() => { land(() => document.querySelector<HTMLElement>(`#${FORM} details:last-of-type > summary`)); save.reset(); setDraft(saved); }}>
+              Discard
+            </button>
+          )}
+          {done && !dirty && <p ref={savedNote} role="status" tabIndex={-1} className={cn("rounded-sm text-sm", ring)}>Saved.</p>}
+          {save.isError && <p role="alert" className="w-full text-sm text-danger">{errorMessage(save.error)}</p>}
+        </div>
+      )}
     </form>
   );
 }

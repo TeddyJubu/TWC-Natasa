@@ -41,9 +41,9 @@ export function Card({ children, ...letter }: Omit<React.ComponentProps<typeof L
  * "Edit" / "Done editing" in a card head; the accessible name carries the card ("Edit directory card"). "Done editing"
  * only closes the fields — the page's save bar saves — so it never reads like Save.
  */
-export function EditButton({ card, editing, onClick }: { card: string; editing: boolean; onClick: () => void }) {
+export function EditButton({ id, card, editing, onClick }: { id?: string; card: string; editing: boolean; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className={cn(secondaryButton, "shrink-0")}>
+    <button id={id} type="button" onClick={onClick} className={cn(secondaryButton, "shrink-0")}>
       <Icon name={editing ? "check" : "pencil"} />{editing ? "Done editing" : "Edit"}<span className="sr-only"> {card}</span>
     </button>
   );

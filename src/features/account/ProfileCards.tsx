@@ -12,7 +12,7 @@ import { fieldClass, ring } from "@/app/layout/app-classes";
 import type { IconName } from "@/app/layout/icons";
 import { Toggle } from "@/app/layout/app-ui";
 import { EditButton, Field, Letter } from "@/app/layout/app-ui";
-import { PROFILE_FORM, errorMessage, fieldId, monthYear, type ProfileEditor } from "./helpers";
+import { PROFILE_FORM, editButtonId, errorMessage, fieldId, monthYear, type ProfileEditor } from "./helpers";
 import { HelpMeWrite } from "@/features/lexicon-ai/HelpMeWrite";
 import { helperStateQuery } from "@/features/lexicon-ai/queries";
 
@@ -62,7 +62,7 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
   return (
     // Named for where it shows: the members-only directory. Nothing here is public. An old #public-card link lands
     // here too (LEGACY_ANCHORS in shell-nav.ts).
-    <Letter id="directory-card" no={3} title="Directory card" subtitle="How neighbors see you in the member directory" action={<EditButton card="directory card" editing={editing} onClick={() => editor.toggle("directory")} />}>
+    <Letter id="directory-card" no={3} title="Directory card" subtitle="How neighbors see you in the member directory" action={<EditButton id={editButtonId("directory")} card="directory card" editing={editing} onClick={() => editor.toggle("directory")} />}>
       <dl className="air-form">
       {CARD_ROWS.map(text)}
       <Field
@@ -89,7 +89,7 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
   const remove = useRemoveLogo(userId);
   const failed = upload.isError ? upload.error : remove.isError ? remove.error : null;
   const pick = (verb: string) => (
-    <label className="air-link shrink-0 cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink has-[:disabled]:opacity-50">
+    <label className="air-link min-w-11 shrink-0 cursor-pointer justify-center has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink has-[:disabled]:opacity-50">
       {verb}<span className="sr-only"> business logo</span>
       <input
         type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={upload.isPending}
@@ -130,7 +130,7 @@ export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: s
   const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
   const editing = editor.isEditing("words");
   return (
-    <Letter span={7} no={4} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
+    <Letter span={7} no={4} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton id={editButtonId("words")} card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
       <div className="air-letter air-rule">
         <div className="min-w-0">
           {editing ? (

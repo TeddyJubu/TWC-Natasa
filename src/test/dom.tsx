@@ -45,6 +45,9 @@ export function installDomStubs() {
  * fresh for their 30 s; a failed read is tried once more unless it was refused), with no wait before that retry.
  * Neighborhoods are always seeded fresh: their mount fetch would otherwise take a queued fake result.
  */
+/** A paragraph whose whole text is `text`, links inside it included (a locked line's "Become a Member." is a link). */
+export const paragraph = (text: string) => (_: string, el: Element | null) => el?.tagName === "P" && el.textContent === text;
+
 export function renderWithQueries(ui: React.ReactElement, seed: [readonly unknown[], unknown][] = []) {
   installDomStubs();
   const queryClient = new QueryClient({ defaultOptions: { queries: { ...queryDefaults.queries, retryDelay: 0 } } });

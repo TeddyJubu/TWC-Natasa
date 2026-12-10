@@ -8,6 +8,7 @@ import { cn } from "@/index";
 import { errorMessage } from "@/features/account/helpers";
 import { GUEST_NAME_MAX, type BringGuestView } from "./guest-invites";
 import { bringGuestQuery, useInviteGuest, useWithdrawGuest } from "./queries";
+import { LockedWording } from "@/features/membership/LockedWording";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -19,7 +20,7 @@ export function BringAGuest({ eventUid, className }: { eventUid: string; classNa
   return (
     <section aria-labelledby={`bring-guest-${eventUid}`} className={cn("twc-card flex flex-col gap-4", className)}>
       <h2 id={`bring-guest-${eventUid}`} className="twc-label">Bring a guest</h2>
-      {data.state === "locked" && <p className="twc-hint">{data.locked}</p>}
+      {data.state === "locked" && <p className="twc-hint"><LockedWording text={data.locked} /></p>}
       {data.state === "open" && <InviteForm eventUid={eventUid} />}
       {data.state === "invited" && <Invited eventUid={eventUid} view={data} />}
     </section>
