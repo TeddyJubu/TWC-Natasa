@@ -24,6 +24,16 @@ it("says her address is shared, sends her line and confirms", async () => {
   expect((await screen.findByRole("status")).textContent).toMatch(/^Sent\. We emailed Ana/);
 });
 
+it("hands focus to Done once \"Sent.\" replaces the form, never to the page's body (TWCN-21, MEM-1)", async () => {
+  bookCoffeeFn.mockResolvedValue({ sent: true });
+  open();
+  const ask = screen.getByRole("button", { name: "Ask for a coffee" });
+  ask.focus();
+  fireEvent.click(ask);
+  await screen.findByRole("status");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Done" })));
+});
+
 it("shows the server's refusal in the dialog", async () => {
   bookCoffeeFn.mockRejectedValue(new Error("You asked Ana for a coffee recently. Give her time to reply."));
   open();

@@ -50,9 +50,13 @@ describe("the bell", () => {
     await screen.findByRole("button", { name: "Notifications, 1 unread" });
     fireEvent.click(screen.getByRole("button", { name: "Notifications, 1 unread" }));
     fake.results.push(bell({ unread: 0, items: bell().items.map((i) => ({ ...i, read: true })) }));
-    fireEvent.click(await screen.findByRole("button", { name: "Mark all read" }));
+    const all = await screen.findByRole("button", { name: "Mark all read" });
+    all.focus();
+    fireEvent.click(all);
     await waitFor(() => expect(fake.calls).toContainEqual(["markBellReadFn", { all: true }]));
     await screen.findByRole("button", { name: "Notifications" });
+    // The button leaves with nothing left to mark: focus goes to the panel's heading, not the page's body (TWCN-21, MEM-1).
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Notifications" }));
   });
 
   it("keeps a link's search, such as an event's calendar", async () => {

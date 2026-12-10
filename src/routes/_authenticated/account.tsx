@@ -27,7 +27,8 @@ import { WeeklySection } from "@/features/weekly/WeeklyQuestion";
 import { MarketSection } from "@/features/market/MarketSection";
 import { Locked } from "@/features/account/shared";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
-import { PROFILE_FORM, changedFields, errorMessage, fieldId, type CardKey, type ProfileEditor } from "@/features/account/helpers";
+import { PROFILE_FORM, changedFields, errorMessage, fieldId, landingAfterSave, type CardKey, type ProfileEditor } from "@/features/account/helpers";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 
 export const Route = createFileRoute("/_authenticated/account")({
   head: () => ({
@@ -128,6 +129,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   // confirm dialog, closing or reloading the tab gets the browser's own prompt. "Done editing" only closes a card's
   // fields, so the draft (and this question) stays until Save or Discard. Moving between this page's own cards never asks.
   useUnsavedGuard(dirty, "your profile");
+  const land = useFocusLanding();
 
   // "Add" opens a card and focuses its field once it has rendered.
   React.useLayoutEffect(() => {
@@ -146,8 +148,10 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!dirty) return;
+    const landing = landingAfterSave(editing, changes);
     save.mutate(changes, {
       onSuccess: (next) => {
+        land(landing);
         // Keep only what still differs from the saved row (typing during the save survives), and show values again.
         setDraft((d) => changedFields(next, d));
         setEditing({});
@@ -208,7 +212,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <SaveActions
           formId={PROFILE_FORM} dirty={dirty} pending={save.isPending} saved={saved} error={save.isError ? errorMessage(save.error) : null}
           onSubmit={submit} onPreview={preview}
-          onDiscard={() => { save.reset(); setDraft({}); setEditing({}); }}
+          onDiscard={() => { land(landingAfterSave(editing, changes)); save.reset(); setDraft({}); setEditing({}); }}
         />
       </div>
       <MemberDialog member={openMember} onClose={() => setOpenMember(null)} />
