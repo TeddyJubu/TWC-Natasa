@@ -30,6 +30,8 @@ export class FakeGmail {
   refreshToken = "1//refresh-from-google";
   tokenError: string | null = null;
   fail: ((call: Call) => Response | null) | null = null;
+  /** Which messages a list answers with (Gmail's query window, as a test sets it); every one when unset. */
+  list: ((message: FakeMessage) => boolean) | null = null;
   inserted: { raw: string; threadId?: string; labelIds?: string[] }[] = [];
   /** The pacing's virtual clock: every wait the site asked for, and the time it has reached (no real waiting). */
   waits: number[] = [];
@@ -85,17 +87,32 @@ export class FakeGmail {
     const path = url.pathname.replace("/gmail/v1/users/me", "");
     if (path === "/profile") return Response.json({ emailAddress: this.account, historyId: this.historyId });
     if (path === "/history") return this.history === "expired" ? new Response("{}", { status: 404 }) : Response.json({ history: this.history, historyId: this.historyId });
-    if (path === "/messages" && method === "GET") return Response.json({ messages: [...this.messages.values()].sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).map((m) => ({ id: m.id })) });
+    if (path === "/messages" && method === "GET") {
+      const bins = url.searchParams.get("includeSpamTrash") === "true";
+      const listed = [...this.messages.values()].filter((m) => (bins || !m.labels.some((l) => l === "SPAM" || l === "TRASH")) && (this.list?.(m) ?? true));
+      return Response.json({ messages: listed.sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).map((m) => ({ id: m.id })) });
+    }
     if (path === "/messages" && method === "POST") {
       this.inserted.push(body as { raw: string });
       return Response.json({ id: `ins-${this.inserted.length}`, threadId: (body as { threadId?: string }).threadId ?? "t-new", labelIds: ["SENT"] });
     }
-    const m = /^\/messages\/([^/]+)(\/modify|\/attachments\/([^/]+))?$/.exec(path);
+    const thread = /^\/threads\/([^/]+)$/.exec(path);
+    if (thread && method === "GET") {
+      const id = decodeURIComponent(thread[1]!);
+      const format = url.searchParams.get("format") ?? "full";
+      const messages = [...this.messages.values()].filter((m) => (m.threadId ?? `t-${m.id}`) === id).sort((a, b) => (a.date ?? 0) - (b.date ?? 0));
+      return messages.length ? Response.json({ id, messages: messages.map((m) => this.json(m, format)) }) : new Response("{}", { status: 404 });
+    }
+    const m = /^\/messages\/([^/]+)(\/modify|\/trash|\/untrash|\/attachments\/([^/]+))?$/.exec(path);
     const message = m ? this.messages.get(decodeURIComponent(m[1]!)) : undefined;
     if (!m || !message) return new Response("{}", { status: 404 });
     if (m[2] === "/modify") {
       const change = body as { addLabelIds?: string[]; removeLabelIds?: string[] };
       message.labels = [...new Set([...message.labels.filter((l) => !change.removeLabelIds?.includes(l)), ...(change.addLabelIds ?? [])])];
+      return Response.json({ id: message.id, labelIds: message.labels });
+    }
+    if (m[2] === "/trash" || m[2] === "/untrash") {
+      message.labels = m[2] === "/trash" ? [...new Set([...message.labels, "TRASH"])] : message.labels.filter((l) => l !== "TRASH");
       return Response.json({ id: message.id, labelIds: message.labels });
     }
     if (m[3]) {

@@ -43,6 +43,27 @@ describe("sendEmail", () => {
     expect("headers" in bodies[1]!).toBe(false);
   });
 
+  it("sends to more than one address, with a Cc and attachments, only when given (admin Mail's compose and forward)", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));
+    await sendEmail({ ...mail, moreTo: ["mo@y.test"], cc: ["kit@z.test"], attachments: [{ filename: "plan.pdf", type: "application/pdf", content: "JVBERi0x" }] });
+    await sendEmail(mail);
+    const bodies = fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string) as Record<string, unknown>);
+    expect(bodies[0]).toMatchObject({ to: ["rosa@x.test", "mo@y.test"], cc: ["kit@z.test"] });
+    // The layout's inline logo first, then the forward's files as attachments.
+    expect((bodies[0]!.attachments as { disposition: string }[]).map((a) => a.disposition)).toEqual(["inline", "attachment"]);
+    expect((bodies[0]!.attachments as unknown[])[1]).toEqual({ filename: "plan.pdf", type: "application/pdf", content: "JVBERi0x", disposition: "attachment" });
+    expect(bodies[1]!.to).toEqual(["rosa@x.test"]);
+    expect("cc" in bodies[1]!).toBe(false);
+    expect((bodies[1]!.attachments as { disposition: string }[]).map((a) => a.disposition)).toEqual(["inline"]);
+  });
+
+  it("names the addresses Cloudflare took but never delivered to (a permanent bounce, or suppressed), lower case", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: true, result: { delivered: ["rosa@x.test"], permanent_bounces: ["Mo@y.test"], queued: [], suppressed_recipients: ["kit@z.test"] } })));
+    expect(await sendEmail({ ...mail, moreTo: ["mo@y.test"], cc: ["kit@z.test"] })).toEqual({ sent: true, missed: ["mo@y.test", "kit@z.test"] });
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: true, result: { delivered: [], permanent_bounces: [], queued: ["rosa@x.test"], suppressed_recipients: [] } })));
+    expect(await sendEmail(mail)).toEqual({ sent: true });
+  });
+
   it("uses EMAIL_FROM when set", async () => {
     vi.stubEnv("EMAIL_FROM", "hello@thewomenscollective.club");
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));

@@ -19,37 +19,69 @@ import { HttpError } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { z } from "zod";
 import { addressesIn, clubQuery, firstAddress, headerMap, isClubMail, searchWords } from "./club";
-import { attachmentsOf, rawCopy, textOf, type Attachment } from "./mime";
+import { attachmentsOf, partById, rawCopy, textOf, type Attachment } from "./mime";
 import { CONNECT_MS } from "./routes.server";
-import { accessFor, backfillProgress, dropGmail, staleClub, gmailState, listIds, setLabels, type CachedMessage } from "./sync.server";
+import { accessFor, backfillProgress, dropGmail, gmailState, listIds, rowOf, setLabels, staleClub, store, type CachedMessage } from "./sync.server";
 
-export type MailView = "inbox" | "archived" | "all";
-export type MailFilter = { view?: MailView; q?: string };
-/** One message as a list shows it. */
+/** The mailboxes the header cache can back: Gmail's own labels on club mail (Drafts aren't kept: a draft isn't mail). */
+export type MailView = "inbox" | "starred" | "sent" | "archived" | "all" | "spam" | "trash";
+export const MAIL_VIEWS: readonly MailView[] = ["inbox", "starred", "sent", "archived", "all", "spam", "trash"];
+export type MailOrder = "newest" | "oldest";
+/** `unread`: only unread mail; `threads`: one row per conversation (its newest message in the view), with its size. */
+export type MailFilter = { view?: MailView; q?: string; unread?: boolean; order?: MailOrder; threads?: boolean };
+/** One message as a list shows it; `threadCount`: the club messages of its conversation in the same place (1 unless `threads`). */
 export type MailSummary = {
-  id: string; from: string; to: string; subject: string; at: string; unread: boolean; inbox: boolean; sent: boolean; attachments: boolean;
+  id: string; threadId: string; threadCount: number; from: string; to: string; subject: string; at: string;
+  unread: boolean; inbox: boolean; sent: boolean; starred: boolean; spam: boolean; trash: boolean; attachments: boolean;
 };
+export type MailBoxCount = { total: number; unread: number };
 /** `connected`: Gmail is connected; `error`: the last sync's fixed code; `more`: the list was cut at LIST_SIZE;
- *  `fetching`: the first copy is still being made (how many of how many read; `total` null before the list is in). */
+ *  `fetching`: the first copy is still being made (how many of how many read; `total` null before the list is in);
+ *  `counts`: every mailbox's messages and unread ones, from the cache. */
 export type MailOverview = {
   account: string; connected: boolean; syncedAt: string | null; error: string | null; messages: MailSummary[]; more: boolean;
-  fetching: { done: number; total: number | null } | null;
+  fetching: { done: number; total: number | null } | null; counts: Record<MailView, MailBoxCount>;
 };
-/** One message opened: its text (null when it has none), where a reply goes, its attachments, its place in Gmail. */
-export type MailDetail = MailSummary & { cc: string; replyTo: string; text: string | null; files: Attachment[]; link: string };
-export type ReplyOutcome = { sent: true; copied: boolean };
+/** One message opened: its text (null when it has none), where a reply goes (and Reply all's copies), its attachments,
+ *  its place in Gmail. */
+export type MailDetail = MailSummary & { cc: string; replyTo: string; replyAllCc: string[]; text: string | null; files: Attachment[]; link: string };
+/** A conversation opened: its club messages, oldest first (the one asked for included); the rest of it never leaves Gmail. */
+export type MailThread = { threadId: string; subject: string; link: string; messages: MailDetail[] };
+/** `missed`: the addresses it never reached (a permanent bounce, or on the sender's suppression list), when any. */
+export type ReplyOutcome = { sent: true; copied: boolean; missed?: string[] };
+export type ForwardOutcome = ReplyOutcome & { attachments: number };
 
 export const LIST_SIZE = 50;
 export const REPLY_MAX = 10_000;
 const TEXT_MAX = 100_000;
 const QUERY_MAX = 200;
+/** Recipients one new message may have, To and Cc together. */
+export const RECIPIENTS_MAX = 50;
+/** What a forward may carry along, the original's attachments together (Cloudflare's send takes the files inline). */
+export const FORWARD_FILES_MAX = 10 * 1024 * 1024;
+const SUBJECT_MAX = 300;
+/** A search's hits asked of Gmail: as many as the first copy keeps, so Unread and Oldest first order every match the
+ *  cache holds, not the newest hundred (four list calls of 500, 5 quota units each). */
+const SEARCH_HITS = 2000;
 /** The view in Gmail's own words, so a search's hundred hits are all in the view asked for. */
-const SEARCH_IN: Record<MailView, string> = { inbox: "in:inbox ", archived: "-in:inbox ", all: "" };
+const SEARCH_IN: Record<MailView, string> = {
+  inbox: "in:inbox ", starred: "is:starred ", sent: "in:sent ", archived: "-in:inbox ", all: "", spam: "in:spam ", trash: "in:trash ",
+};
+/** Where each mailbox's mail sits in the cache: Spam and Trash only in their own boxes, as in Gmail. */
 const VIEWS: Record<MailView, string> = {
   inbox: "inbox = 1 and spam = 0 and trash = 0",
+  starred: "starred = 1 and spam = 0 and trash = 0",
+  sent: "sent = 1 and spam = 0 and trash = 0",
   archived: "inbox = 0 and spam = 0 and trash = 0",
   all: "spam = 0 and trash = 0",
+  spam: "spam = 1 and trash = 0",
+  trash: "trash = 1",
 };
+/** A mailbox's condition on one table alias of gmail_messages. */
+const on = (cond: string, t: string) => cond.replace(/\b(inbox|starred|sent|spam|trash|unread)\b/g, `${t}.$1`);
+/** The part of the cache a conversation is counted in, for each view: the ordinary mail, Spam, or Trash. */
+const PLACE = (view: MailView, t: string) =>
+  view === "trash" ? `${t}.trash = 1` : view === "spam" ? `${t}.spam = 1 and ${t}.trash = 0` : `${t}.spam = 0 and ${t}.trash = 0`;
 
 function config(): GmailConfig {
   const config = gmailConfig();
@@ -57,20 +89,28 @@ function config(): GmailConfig {
   return config;
 }
 
-const summary = (row: CachedMessage): MailSummary => ({
-  id: row.id, from: row.from_addr, to: row.to_addr, subject: row.subject.trim() || "(no subject)",
-  at: row.internal_date ? new Date(row.internal_date).toISOString() : "", unread: !!row.unread, inbox: !!row.inbox, sent: !!row.sent, attachments: !!row.attachments,
+/** A list row: one message, or a conversation's newest, starred when any of its messages there is (as the reading pane says). */
+const summary = (row: CachedMessage & { thread_count?: number; thread_starred?: number }): MailSummary => ({
+  id: row.id, threadId: row.thread_id, threadCount: row.thread_count ?? 1, from: row.from_addr, to: row.to_addr, subject: row.subject.trim() || "(no subject)",
+  at: row.internal_date ? new Date(row.internal_date).toISOString() : "", unread: !!row.unread, inbox: !!row.inbox, sent: !!row.sent,
+  starred: !!(row.thread_starred ?? row.starred), spam: !!row.spam, trash: !!row.trash, attachments: !!row.attachments,
 });
 
-function filterOf(input: unknown): { view: MailView; q: string } {
+function filterOf(input: unknown): { view: MailView; q: string; unread: boolean; order: MailOrder; threads: boolean } {
   if (input !== undefined && !isObject(input)) throw bad("filter");
   const view = input?.view ?? "inbox";
-  if (typeof view !== "string" || !(view in VIEWS)) throw bad("filter");
+  if (typeof view !== "string" || !Object.hasOwn(VIEWS, view)) throw bad("filter");
   const q = input?.q === undefined ? "" : oneLine(str(input.q, "search", QUERY_MAX));
-  return { view: view as MailView, q };
+  const order = input?.order ?? "newest";
+  if (order !== "newest" && order !== "oldest") throw bad("filter");
+  for (const flag of [input?.unread, input?.threads]) if (flag !== undefined && typeof flag !== "boolean") throw bad("filter");
+  return { view: view as MailView, q, unread: input?.unread === true, order, threads: input?.threads === true };
 }
 
+/** A cached (so club) message the list and Eve may act on: never one in Spam or Trash. */
 const cached = (db: DB, id: string) => db.prepare("select * from gmail_messages where id = ? and spam = 0 and trash = 0").get(id) as CachedMessage | undefined;
+/** Any cached message, Spam and Trash included: what the page's mailboxes show and may move back. */
+const cachedAny = (db: DB, id: string) => db.prepare("select * from gmail_messages where id = ?").get(id) as CachedMessage | undefined;
 const gone = () => new AccessError("That message isn’t in the club’s mail any more.", 404);
 
 function idOf(input: unknown): string {
@@ -79,38 +119,54 @@ function idOf(input: unknown): string {
   return id;
 }
 
-function audit(db: DB, actor: string, kind: string, id: string, detail?: Record<string, boolean>): void {
+function audit(db: DB, actor: string, kind: string, id: string | null, detail?: Record<string, boolean | number>): void {
   try {
-    tx(db, () => logAudit(db, { actor, kind, subject: { type: "gmail_message", id }, ...(detail ? { detail } : {}) }));
+    tx(db, () => logAudit(db, { actor, kind, ...(id ? { subject: { type: "gmail_message", id } } : {}), ...(detail ? { detail } : {}) }));
   } catch (error) {
     console.warn(`[mail] ${kind} done, but its audit row was not written: ${(error as Error | null)?.name ?? "error"}`);
   }
 }
 
-/** The club's mail from the cache, newest first; a search asks Gmail and keeps only what the cache holds. */
+const NO_COUNTS = Object.fromEntries(MAIL_VIEWS.map((v) => [v, { total: 0, unread: 0 }])) as Record<MailView, MailBoxCount>;
+
+/** Every mailbox's size and unread count, in one read of the cache. */
+function countsOf(db: DB): Record<MailView, MailBoxCount> {
+  const columns = MAIL_VIEWS.flatMap((v) => [`sum(case when ${VIEWS[v]} then 1 else 0 end) as "${v}"`, `sum(case when ${VIEWS[v]} and unread = 1 then 1 else 0 end) as "${v}_unread"`]);
+  const row = db.prepare(`select ${columns.join(", ")} from gmail_messages`).get() as Record<string, number | null>;
+  return Object.fromEntries(MAIL_VIEWS.map((v) => [v, { total: row[v] ?? 0, unread: row[`${v}_unread`] ?? 0 }])) as Record<MailView, MailBoxCount>;
+}
+
+/** The club's mail from the cache; a search asks Gmail and keeps only what the cache holds. */
 export async function mailOverview({ db, actor }: Ctx, input: unknown): Promise<MailOverview> {
   requireAdmin(db, actor);
   const c = config();
-  const { view, q } = filterOf(input);
+  const { view, q, unread, order, threads } = filterOf(input);
   const state = gmailState(db);
   const connected = !!state && state.sync_error !== "disconnected" && state.account === c.account;
   const head = {
     account: c.account, connected, syncedAt: state?.synced_at ?? null, error: state?.sync_error ?? null,
     fetching: connected && state ? backfillProgress(state, c) : null,
   };
-  if (!connected || staleClub(state, c.club)) return { ...head, messages: [], more: false };
-  let rows: CachedMessage[];
+  if (!connected || staleClub(state, c.club)) return { ...head, messages: [], more: false, counts: NO_COUNTS };
+  let ids: string[] | null = null;
   if (q) {
     const words = searchWords(q);
-    const ids = words ? await listIds(await accessFor(db, c), `${clubQuery(c.club)} ${SEARCH_IN[view]}${words}`, 100) : [];
-    rows = ids.length
-      ? db.prepare(`select * from gmail_messages where ${VIEWS[view]} and id in (select value from json_each(?)) order by internal_date desc, id desc limit ?`)
-        .all(JSON.stringify(ids), LIST_SIZE + 1) as CachedMessage[]
-      : [];
-  } else {
-    rows = db.prepare(`select * from gmail_messages where ${VIEWS[view]} order by internal_date desc, id desc limit ?`).all(LIST_SIZE + 1) as CachedMessage[];
+    ids = words ? await listIds(await accessFor(db, c), `${clubQuery(c.club)} ${SEARCH_IN[view]}${unread ? "is:unread " : ""}${words}`, SEARCH_HITS, false, view === "spam" || view === "trash") : [];
   }
-  return { ...head, messages: rows.slice(0, LIST_SIZE).map(summary), more: rows.length > LIST_SIZE };
+  const base = `${VIEWS[view]}${unread ? " and unread = 1" : ""}`;
+  const where = (t: string) => `${on(base, t)}${ids ? ` and ${t}.id in (select value from json_each(:ids))` : ""}`;
+  const dir = order === "oldest" ? "asc" : "desc";
+  // One row per conversation: its newest message among those the view shows, with how many club messages it has there.
+  const sql = threads
+    ? `select m.*, (select count(*) from gmail_messages t where t.thread_id = m.thread_id and ${PLACE(view, "t")}) as thread_count,
+       (select max(t.starred) from gmail_messages t where t.thread_id = m.thread_id and ${PLACE(view, "t")}) as thread_starred
+       from gmail_messages m where ${where("m")}
+       and not exists (select 1 from gmail_messages n where n.thread_id = m.thread_id and ${where("n")}
+         and (n.internal_date > m.internal_date or (n.internal_date = m.internal_date and n.id > m.id)))
+       order by m.internal_date ${dir}, m.id ${dir} limit :limit`
+    : `select m.* from gmail_messages m where ${where("m")} order by m.internal_date ${dir}, m.id ${dir} limit :limit`;
+  const rows = ids && !ids.length ? [] : db.prepare(sql).all({ limit: LIST_SIZE + 1, ...(ids ? { ids: JSON.stringify(ids) } : {}) }) as (CachedMessage & { thread_count?: number; thread_starred?: number })[];
+  return { ...head, messages: rows.slice(0, LIST_SIZE).map(summary), more: rows.length > LIST_SIZE, counts: countsOf(db) };
 }
 
 /** The message as Gmail holds it now, only if it is still club mail; null when it isn't (its cache row goes). */
@@ -126,9 +182,34 @@ async function fresh(db: DB, c: GmailConfig, access: string, id: string): Promis
 
 const LabelAnswer = z.object({ labelIds: z.array(z.string()).optional() });
 
-async function modify(db: DB, access: string, id: string, change: { addLabelIds?: readonly string[]; removeLabelIds?: readonly string[] }): Promise<void> {
-  const answer = parseOr(LabelAnswer, await gmailApi(access, `/messages/${encodeURIComponent(id)}/modify`, { method: "POST", body: change }));
+/** A label change in Gmail (or Trash and back, which are their own calls), and the cache set from Gmail's answer. */
+async function modify(db: DB, access: string, id: string, change: { addLabelIds?: readonly string[]; removeLabelIds?: readonly string[]; call?: "trash" | "untrash" }): Promise<void> {
+  const { call, ...labels } = change;
+  const path = `/messages/${encodeURIComponent(id)}/${call ?? "modify"}`;
+  const answer = parseOr(LabelAnswer, await gmailApi(access, path, { method: "POST", ...(call ? {} : { body: labels }) }));
   setLabels(db, id, answer.labelIds ?? []);
+}
+
+/** Where a reply goes: her Reply-To, else her address; the same recipients again for mail sent from here. */
+const replyAddress = (row: CachedMessage) => firstAddress(row.sent ? row.to_addr : row.reply_to || row.from_addr);
+
+/** Reply all's copies: everyone else the message was between, never the club's own addresses or the one answered. */
+function replyAllCc(row: CachedMessage, club: readonly string[], account: string): string[] {
+  const to = replyAddress(row);
+  const own = new Set([...club, account, to]);
+  const all = [...addressesIn(row.from_addr), ...addressesIn(row.to_addr), ...addressesIn(row.cc_addr)];
+  return [...new Set(all)].filter((a) => !own.has(a)).slice(0, RECIPIENTS_MAX - 1);
+}
+
+function detailOf(c: GmailConfig, row: CachedMessage & { thread_count?: number }, message: GmailMessage, { markRead, wholeText }: { markRead: boolean; wholeText: boolean }): MailDetail {
+  const h = headerMap(message.payload?.headers);
+  const text = textOf(message.payload);
+  return {
+    ...summary(row), unread: markRead ? false : !!message.labelIds?.includes("UNREAD"), cc: h.get("cc") ?? "", replyTo: replyAddress(row),
+    replyAllCc: replyAllCc(row, c.club, c.account),
+    text: text === null || wholeText ? text : text.slice(0, TEXT_MAX), files: attachmentsOf(message.payload),
+    link: `https://mail.google.com/mail/?authuser=${encodeURIComponent(c.account)}#all/${encodeURIComponent(message.threadId)}`,
+  };
 }
 
 /** Opens one message: its text and attachments, live from Gmail and not stored; marks it read there. */
@@ -147,14 +228,49 @@ export async function openMail({ db, actor }: Ctx, input: unknown, { markRead = 
   const message = await fresh(db, c, access, id);
   if (markRead && message.labelIds?.includes("UNREAD")) await modify(db, access, id, { removeLabelIds: ["UNREAD"] }).catch(() => undefined);
   audit(db, me.id, "mail.opened", id);
-  const now = cached(db, id) ?? row;
-  const h = headerMap(message.payload?.headers);
-  const text = textOf(message.payload);
-  return {
-    ...summary(now), unread: markRead ? false : !!message.labelIds?.includes("UNREAD"), cc: h.get("cc") ?? "", replyTo: replyAddress(now),
-    text: text === null || wholeText ? text : text.slice(0, TEXT_MAX), files: attachmentsOf(message.payload),
-    link: `https://mail.google.com/mail/?authuser=${encodeURIComponent(c.account)}#all/${encodeURIComponent(message.threadId)}`,
-  };
+  return detailOf(c, cached(db, id) ?? row, message, { markRead, wholeText });
+}
+
+/** Which part of the mail a message is in, as the mailboxes keep them apart. */
+const placeOf = (m: Pick<CachedMessage, "spam" | "trash">) => (m.trash ? "trash" : m.spam ? "spam" : "mail");
+/**
+ * Opens a conversation for the page: the messages of it the site holds (club mail, in the same mailbox as the one asked
+ * for), each read from Gmail on its own, oldest first, and checked against the club rule again. Nothing else in the
+ * thread is ever asked for, so a personal message's body never reaches the server and mail erased with an account
+ * never comes back. Its unread messages are marked read in Gmail.
+ */
+export async function openThread({ db, actor }: Ctx, input: unknown): Promise<MailThread> {
+  const me = requireAdmin(db, actor);
+  if (!isObject(input)) throw bad("message");
+  const c = config();
+  const id = idOf(input.id);
+  const row = cachedAny(db, id);
+  if (!row) throw gone();
+  const held = (db.prepare("select id from gmail_messages where thread_id = ? and spam = ? and trash = ? order by internal_date, id")
+    .all(row.thread_id, row.spam, row.trash) as { id: string }[]).map((r) => r.id);
+  const access = await accessFor(db, c);
+  const details: MailDetail[] = [];
+  for (const each of held) {
+    let message: GmailMessage;
+    try {
+      message = await fresh(db, c, access, each);
+    } catch (error) {
+      if (each !== id && error instanceof AccessError && error.status === 404) continue;
+      throw error;
+    }
+    const stored = rowOf(message, c.club);
+    if (stored) tx(db, () => store(db, stored));
+    // Moved to or out of Spam or Trash in Gmail since the last sync: kept as Gmail has it, never opened or marked read here.
+    if (each !== id && stored && placeOf(stored) !== placeOf(row)) continue;
+    const unread = !!message.labelIds?.includes("UNREAD");
+    if (unread) await modify(db, access, message.id, { removeLabelIds: ["UNREAD"] }).catch(() => undefined);
+    const now = cachedAny(db, message.id) ?? stored;
+    if (now) details.push(detailOf(c, now, message, { markRead: unread, wholeText: false }));
+  }
+  if (!details.length) throw gone();
+  audit(db, me.id, "mail.opened", id, { thread: details.length });
+  const latest = details.at(-1)!;
+  return { threadId: row.thread_id, subject: latest.subject, link: latest.link, messages: details };
 }
 
 const ACTIONS = {
@@ -162,25 +278,41 @@ const ACTIONS = {
   unread: { addLabelIds: ["UNREAD"], kind: "mail.marked_unread" },
   archive: { removeLabelIds: ["INBOX"], kind: "mail.archived" },
   inbox: { addLabelIds: ["INBOX"], kind: "mail.unarchived" },
+  star: { addLabelIds: ["STARRED"], kind: "mail.starred" },
+  unstar: { removeLabelIds: ["STARRED"], kind: "mail.unstarred" },
+  trash: { call: "trash", kind: "mail.trashed" },
+  untrash: { call: "untrash", kind: "mail.untrashed" },
+  spam: { addLabelIds: ["SPAM"], removeLabelIds: ["INBOX"], kind: "mail.marked_spam" },
+  notspam: { addLabelIds: ["INBOX"], removeLabelIds: ["SPAM"], kind: "mail.unmarked_spam" },
 } as const;
 export type MailAction = keyof typeof ACTIONS;
+export const MAIL_ACTIONS = Object.keys(ACTIONS) as MailAction[];
+/** The actions on mail in Spam or Trash: moving it out (or back), never filing it in place. */
+const OUT_OF_BIN: readonly MailAction[] = ["untrash", "notspam", "trash", "read", "unread"];
 
-/** Read, unread, archive or back to the inbox: the same label change in Gmail at once, and in the cache. */
+/**
+ * A label change in Gmail at once, and in the cache: read, unread, archive, back to the inbox, star, unstar, Trash and
+ * back, Spam and back (never a permanent delete: gmail.modify can't). `thread: true` does it to every club message of
+ * the conversation the site holds. Only mail in Spam or Trash may be moved out of it.
+ */
 export async function changeMail({ db, actor }: Ctx, input: unknown): Promise<{ done: true }> {
   const me = requireAdmin(db, actor);
-  if (!isObject(input) || typeof input.action !== "string" || !(input.action in ACTIONS)) throw bad("action");
+  if (!isObject(input) || typeof input.action !== "string" || !Object.hasOwn(ACTIONS, input.action)) throw bad("action");
+  if (input.thread !== undefined && typeof input.thread !== "boolean") throw bad("action");
+  const action = input.action as MailAction;
   const c = config();
   const id = idOf(input.id);
-  if (!cached(db, id)) throw gone();
-  const { kind, ...change } = ACTIONS[input.action as MailAction];
+  const row = cachedAny(db, id);
+  if (!row || ((row.spam || row.trash) && !OUT_OF_BIN.includes(action))) throw gone();
+  const ids = input.thread
+    ? (db.prepare("select id from gmail_messages where thread_id = ? and spam = ? and trash = ?").all(row.thread_id, row.spam, row.trash) as { id: string }[]).map((r) => r.id)
+    : [id];
+  const { kind, ...change } = ACTIONS[action];
   const access = await accessFor(db, c);
-  await modify(db, access, id, change);
-  audit(db, me.id, kind, id);
+  for (const each of ids) await modify(db, access, each, change);
+  audit(db, me.id, kind, id, input.thread ? { thread: ids.length } : undefined);
   return { done: true };
 }
-
-/** Where a reply goes: her Reply-To, else her address; the same recipients again for mail sent from here. */
-const replyAddress = (row: CachedMessage) => firstAddress(row.sent ? row.to_addr : row.reply_to || row.from_addr);
 
 export function replyText(input: unknown): string {
   const text = str(input, "reply", REPLY_MAX).replace(/\r\n?/g, "\n");
@@ -190,7 +322,11 @@ export function replyText(input: unknown): string {
 
 const reSubject = (subject: string) => {
   const s = oneLine(subject) || "(no subject)";
-  return (/^re:/i.test(s) ? s : `Re: ${s}`).slice(0, 300);
+  return (/^re:/i.test(s) ? s : `Re: ${s}`).slice(0, SUBJECT_MAX);
+};
+const fwdSubject = (subject: string) => {
+  const s = oneLine(subject) || "(no subject)";
+  return (/^fwd?:/i.test(s) ? s : `Fwd: ${s}`).slice(0, SUBJECT_MAX);
 };
 
 /** References for the reply: the original's own, then its Message-ID, kept within Cloudflare's 2,048 bytes. */
@@ -201,35 +337,71 @@ function referencesOf(refs: string, parent: string): string {
 }
 
 const domainOf = (address: string) => address.split("@")[1] || "thewomenscollective.club";
+const ONE_ADDRESS = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}$/;
+
+/** The addresses an admin typed (commas, semicolons or spaces between them), each checked; none twice. */
+export function recipientsOf(input: unknown, what: "to" | "cc"): string[] {
+  if (input === undefined || input === null || input === "") {
+    if (what === "cc") return [];
+    throw new AccessError("Who is it to? Add an address.", 400);
+  }
+  const raw = str(input, what, 4000);
+  const parts = raw.split(/[\s,;]+/).map((a) => a.replace(/^<|>$/g, "").trim().toLowerCase()).filter(Boolean);
+  const bad = parts.find((a) => !ONE_ADDRESS.test(a) || a.length > 254);
+  if (bad !== undefined) throw new AccessError(`“${bad.slice(0, 80)}” isn’t an email address.`, 400);
+  if (what === "to" && !parts.length) throw new AccessError("Who is it to? Add an address.", 400);
+  return [...new Set(parts)];
+}
+
+type Outgoing = {
+  to: string[]; cc?: string[]; subject: string; text: string; threadId?: string; inReplyTo?: string; references?: string;
+  files?: { name: string; type: string; data: Buffer }[];
+};
 
 /** Sends through the site's sender, then puts the copy into Gmail's Sent; only the send can fail the call. */
-async function sendAndCopy(db: DB, c: GmailConfig, access: string, mail: { to: string; subject: string; text: string; threadId?: string; inReplyTo?: string; references?: string }): Promise<boolean> {
+async function sendAndCopy(access: string, mail: Outgoing): Promise<Sent> {
+  if (mail.to.length + (mail.cc?.length ?? 0) > RECIPIENTS_MAX) throw new AccessError(`At most ${RECIPIENTS_MAX} addresses, To and Cc together.`, 400);
   const headers = { ...(mail.inReplyTo ? { "In-Reply-To": mail.inReplyTo } : {}), ...(mail.references ? { References: mail.references } : {}) };
   // A person's own words: the layout as a letter (no heading, badge or button), the plain text as she wrote it.
-  const result = await sendEmail({ to: mail.to, subject: mail.subject, text: mail.text, look: { reply: true }, ...(Object.keys(headers).length ? { headers } : {}) });
+  const result = await sendEmail({
+    to: mail.to[0]!, ...(mail.to.length > 1 ? { moreTo: mail.to.slice(1) } : {}), subject: mail.subject, text: mail.text, look: { reply: true },
+    ...(mail.cc?.length ? { cc: mail.cc } : {}), ...(Object.keys(headers).length ? { headers } : {}),
+    ...(mail.files?.length ? { attachments: mail.files.map((f) => ({ filename: f.name, type: f.type, content: f.data.toString("base64") })) } : {}),
+  });
   if (!result.sent) {
     throw result.reason === "not-configured"
       ? new HttpError("The site’s own mail isn’t set up, so nothing was sent.", 503, "MAIL_NOT_CONFIGURED")
-      : new HttpError("The reply couldn’t be sent. Nothing went out; try again in a minute.", 502, "SEND_FAILED");
+      : new HttpError("It couldn’t be sent. Nothing went out; try again in a minute.", 502, "SEND_FAILED");
+  }
+  const missed = result.missed ?? [];
+  if (missed.length && [...mail.to, ...(mail.cc ?? [])].every((a) => missed.includes(a.toLowerCase()))) {
+    throw new HttpError("It wasn’t delivered: every address bounced or is blocked by the site’s mail service. Nothing went out.", 502, "UNDELIVERED");
   }
   // Sent: from here on nothing may throw, so the admin never sends it twice.
   try {
     const raw = rawCopy({
-      from: siteFrom(), to: mail.to, subject: mail.subject, text: mail.text, date: new Date(),
-      messageId: `<${randomUUID()}@${domainOf(firstAddress(siteFrom()))}>`, inReplyTo: mail.inReplyTo, references: mail.references,
+      from: siteFrom(), to: mail.to.join(", "), ...(mail.cc?.length ? { cc: mail.cc.join(", ") } : {}), subject: mail.subject, text: mail.text, date: new Date(),
+      messageId: `<${randomUUID()}@${domainOf(firstAddress(siteFrom()))}>`, inReplyTo: mail.inReplyTo, references: mail.references, files: mail.files,
     });
     const answer = await gmailApi(access, "/messages", { method: "POST", query: { internalDateSource: "dateHeader" }, body: { raw, labelIds: ["SENT"], ...(mail.threadId ? { threadId: mail.threadId } : {}) } });
-    return answer !== null;
+    return { copied: answer !== null, missed };
   } catch {
     gmailFailed("none", "copy");
-    return false;
+    return { copied: false, missed };
   }
 }
+type Sent = { copied: boolean; missed: string[] };
+/** The outcome the page reads: sent, whether its copy is in Sent, and the addresses it never reached, when any. */
+const outcome = ({ copied, missed }: Sent): ReplyOutcome => ({ sent: true, copied, ...(missed.length ? { missed } : {}) });
+/** The audit's facts about a send: whether it was copied, and how many addresses it missed (never which). */
+const sentFacts = ({ copied, missed }: Sent) => ({ copied, ...(missed.length ? { missed: missed.length } : {}) });
 
-/** Replies to one club message: recipient, subject and threading from the original, the words from the admin. */
+/** Replies to one club message: recipient, subject and threading from the original, the words from the admin;
+ *  `all: true` copies everyone else it was between (never the club's own addresses). */
 export async function replyMail({ db, actor }: Ctx, input: unknown): Promise<ReplyOutcome> {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("reply");
+  if (input.all !== undefined && typeof input.all !== "boolean") throw bad("reply");
   const text = replyText(input.text);
   const c = config();
   const id = idOf(input.id);
@@ -237,14 +409,87 @@ export async function replyMail({ db, actor }: Ctx, input: unknown): Promise<Rep
   if (!row) throw gone();
   const to = replyAddress(row);
   if (!to) throw new AccessError("That message has no address to answer.", 400);
+  const cc = input.all ? replyAllCc(row, c.club, c.account) : [];
   const access = await accessFor(db, c);
   const parent = /^<[^<>\s]{1,996}>$/.test(row.message_id.trim()) ? row.message_id.trim() : undefined;
-  const copied = await sendAndCopy(db, c, access, {
-    to, subject: reSubject(row.subject), text, threadId: row.thread_id,
+  const sent = await sendAndCopy(access, {
+    to: [to], cc, subject: reSubject(row.subject), text, threadId: row.thread_id,
     ...(parent ? { inReplyTo: parent, references: referencesOf(row.refs, parent) } : {}),
   });
-  audit(db, me.id, "mail.replied", id, { copied });
-  return { sent: true, copied };
+  audit(db, me.id, "mail.replied", id, input.all ? { ...sentFacts(sent), all: true } : sentFacts(sent));
+  return outcome(sent);
+}
+
+/** A new message from the club's address to anyone: the admin's addresses, subject and words, a copy in Gmail's Sent. */
+export async function composeMail({ db, actor }: Ctx, input: unknown): Promise<ReplyOutcome> {
+  const me = requireAdmin(db, actor);
+  if (!isObject(input)) throw bad("message");
+  const to = recipientsOf(input.to, "to");
+  const cc = recipientsOf(input.cc, "cc").filter((a) => !to.includes(a));
+  const subject = oneLine(input.subject === undefined ? "" : str(input.subject, "subject", SUBJECT_MAX)) || "(no subject)";
+  const text = replyText(input.text);
+  const c = config();
+  const access = await accessFor(db, c);
+  const sent = await sendAndCopy(access, { to, cc, subject, text });
+  audit(db, me.id, "mail.composed", null, { ...sentFacts(sent), recipients: to.length + cc.length });
+  return outcome(sent);
+}
+
+const AttachmentAnswer = z.object({ data: z.string() });
+
+/** The original's files as a forward carries them, read from Gmail; refused (nothing sent) past FORWARD_FILES_MAX. */
+async function filesOf(access: string, message: GmailMessage): Promise<{ name: string; type: string; data: Buffer }[]> {
+  const files: { name: string; type: string; data: Buffer }[] = [];
+  let total = 0;
+  for (const file of attachmentsOf(message.payload)) {
+    const part = partById(message.payload, file.part);
+    if (!part) continue;
+    if ((total += part.body?.size ?? 0) > FORWARD_FILES_MAX) throw tooBig();
+    let data = part.body?.data;
+    if (!data && part.body?.attachmentId) {
+      const answer = await gmailApi(access, `/messages/${encodeURIComponent(message.id)}/attachments/${encodeURIComponent(part.body.attachmentId)}`);
+      if (answer === null) continue;
+      data = parseOr(AttachmentAnswer, answer).data;
+    }
+    const bytes = Buffer.from(data ?? "", "base64url");
+    files.push({ name: file.name, type: file.type, data: bytes });
+  }
+  if (files.reduce((n, f) => n + f.data.length, 0) > FORWARD_FILES_MAX) throw tooBig();
+  return files;
+}
+const tooBig = () => new HttpError(`Its attachments are over ${FORWARD_FILES_MAX / 1024 / 1024} MB together, too much to forward from here. Forward it from Gmail.`, 413, "TOO_LARGE");
+
+/** The original under a forward, as mail programs write it. */
+export function forwarded(message: { from: string; to: string; cc: string; subject: string; at: string; text: string | null }): string {
+  return [
+    "---------- Forwarded message ---------", `From: ${oneLine(message.from)}`, `Date: ${message.at ? new Date(message.at).toUTCString() : ""}`,
+    `Subject: ${oneLine(message.subject)}`, `To: ${oneLine(message.to)}`, ...(message.cc ? [`Cc: ${oneLine(message.cc)}`] : []), "", message.text ?? "",
+  ].join("\n");
+}
+
+/** Forwards one club message to anyone: the admin's words, then the original with its attachments; a copy in Sent. */
+export async function forwardMail({ db, actor }: Ctx, input: unknown): Promise<ForwardOutcome> {
+  const me = requireAdmin(db, actor);
+  if (!isObject(input)) throw bad("message");
+  const to = recipientsOf(input.to, "to");
+  const cc = recipientsOf(input.cc, "cc").filter((a) => !to.includes(a));
+  const note = input.text === undefined || input.text === "" ? "" : str(input.text, "reply", REPLY_MAX).replace(/\r\n?/g, "\n");
+  const c = config();
+  const id = idOf(input.id);
+  const row = cached(db, id);
+  if (!row) throw gone();
+  const access = await accessFor(db, c);
+  const message = await fresh(db, c, access, id);
+  const h = headerMap(message.payload?.headers);
+  const files = await filesOf(access, message);
+  const body = `${note.trimEnd()}${note.trim() ? "\n\n" : ""}${forwarded({ ...summary(row), cc: h.get("cc") ?? "", text: textOf(message.payload) })}`;
+  const parent = /^<[^<>\s]{1,996}>$/.test(row.message_id.trim()) ? row.message_id.trim() : undefined;
+  const sent = await sendAndCopy(access, {
+    to, cc, subject: fwdSubject(row.subject), text: body, threadId: row.thread_id, files,
+    ...(parent ? { inReplyTo: parent, references: referencesOf(row.refs, parent) } : {}),
+  });
+  audit(db, me.id, "mail.forwarded", id, { ...sentFacts(sent), recipients: to.length + cc.length, attachments: files.length });
+  return { ...outcome(sent), attachments: files.length };
 }
 
 type InboxRow = { id: string; kind: "contact" | "partnership"; name: string; email: string; message: string; created_at: string };
@@ -273,13 +518,13 @@ export async function replyToInbox({ db, actor }: Ctx, input: unknown): Promise<
   if (!row) throw new AccessError("That message is gone.", 404);
   if (addressesIn(row.email).length !== 1) throw new AccessError("That message has no address to answer.", 400);
   const access = await accessFor(db, c);
-  const copied = await sendAndCopy(db, c, access, { to: row.email, subject: SUBJECTS[row.kind], text: `${text.trimEnd()}\n\n${quoted(row)}` });
+  const sent = await sendAndCopy(access, { to: [row.email], subject: SUBJECTS[row.kind], text: `${text.trimEnd()}\n\n${quoted(row)}` });
   try {
-    tx(db, () => logAudit(db, { actor: me.id, kind: "inbox.replied", subject: { type: "inbox_message", id: row.id }, detail: { kind: row.kind, copied } }));
+    tx(db, () => logAudit(db, { actor: me.id, kind: "inbox.replied", subject: { type: "inbox_message", id: row.id }, detail: { kind: row.kind, ...sentFacts(sent) } }));
   } catch (error) {
     console.warn(`[mail] inbox.replied done, but its audit row was not written: ${(error as Error | null)?.name ?? "error"}`);
   }
-  return { sent: true, copied };
+  return outcome(sent);
 }
 
 // ---------- connecting ----------

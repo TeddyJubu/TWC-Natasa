@@ -1,9 +1,13 @@
 // Admin Mail's queries and mutations (design TWCN-17 §6). Every change asks the list again, since Gmail now holds it.
 import { keepPreviousData, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import { changeMailFn, connectGmailFn, disconnectGmailFn, mailOverviewFn, openMailFn, replyMailFn, replyToInboxFn } from "./fns";
-import type { MailAction, MailDetail, MailFilter } from "./mail.server";
+import {
+  changeMailFn, composeMailFn, connectGmailFn, disconnectGmailFn, forwardMailFn, mailOverviewFn, openMailFn, openThreadFn, replyMailFn, replyToInboxFn,
+} from "./fns";
+import type { MailAction, MailDetail, MailFilter, MailThread } from "./mail.server";
 
-export type { MailDetail, MailOverview, MailSummary, MailView, ReplyOutcome } from "./mail.server";
+export type {
+  ForwardOutcome, MailAction, MailBoxCount, MailDetail, MailFilter, MailOrder, MailOverview, MailSummary, MailThread, MailView, ReplyOutcome,
+} from "./mail.server";
 
 export const mailOverviewQuery = (filter: MailFilter) => queryOptions({
   queryKey: ["admin", "mail", filter],
@@ -22,6 +26,20 @@ export const openMailQuery = (id: string) => queryOptions({
   staleTime: Infinity,
 });
 
+/** A conversation opened: like a message, asked once per showing (opening marks it read) and never kept. */
+export const mailThreadQuery = (id: string) => queryOptions({
+  queryKey: ["admin", "mail", "open", "thread", id],
+  queryFn: () => openThreadFn({ data: { id } }),
+  gcTime: 0,
+  staleTime: Infinity,
+});
+
+/** What an action leaves a message showing, set on an open message or conversation without asking again. */
+const flagsAfter = (action: MailAction): Partial<MailDetail> => ({
+  read: { unread: false }, unread: { unread: true }, archive: { inbox: false }, inbox: { inbox: true }, star: { starred: true }, unstar: { starred: false },
+  trash: { trash: true }, untrash: { trash: false }, spam: { spam: true, inbox: false }, notspam: { spam: false, inbox: true },
+} satisfies Record<MailAction, Partial<MailDetail>>)[action];
+
 /** The lists asked again; an open message is not (asking would mark it read again), its flags are set here instead. */
 const useRefresh = () => {
   const qc = useQueryClient();
@@ -35,12 +53,12 @@ export const useChangeMail = () => {
   const qc = useQueryClient();
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: (data: { id: string; action: MailAction }) => changeMailFn({ data }),
-    onSuccess: (_, { id, action }) => {
-      qc.setQueryData<MailDetail>(openMailQuery(id).queryKey, (d) => d && {
-        ...d,
-        ...(action === "archive" || action === "inbox" ? { inbox: action === "inbox" } : { unread: action === "unread" }),
-      });
+    mutationFn: (data: { id: string; action: MailAction; thread?: boolean }) => changeMailFn({ data }),
+    onSuccess: (_, { id, action, thread }) => {
+      qc.setQueryData<MailDetail>(openMailQuery(id).queryKey, (d) => d && { ...d, ...flagsAfter(action) });
+      qc.setQueriesData<MailThread>({ queryKey: ["admin", "mail", "open", "thread"] }, (t) => t?.messages.some((m) => m.id === id)
+        ? { ...t, messages: t.messages.map((m) => (thread || m.id === id ? { ...m, ...flagsAfter(action) } : m)) }
+        : t);
       return refresh();
     },
   });
@@ -48,7 +66,18 @@ export const useChangeMail = () => {
 
 export const useReplyMail = () => {
   const refresh = useRefresh();
-  return useMutation({ mutationFn: (data: { id: string; text: string }) => replyMailFn({ data }), onSuccess: refresh });
+  return useMutation({ mutationFn: (data: { id: string; text: string; all?: boolean }) => replyMailFn({ data }), onSuccess: refresh });
+};
+
+/** A new message from the club's address; it shows in Sent once Gmail's copy is in. */
+export const useComposeMail = () => {
+  const refresh = useRefresh();
+  return useMutation({ mutationFn: (data: { to: string; cc?: string; subject: string; text: string }) => composeMailFn({ data }), onSuccess: refresh });
+};
+
+export const useForwardMail = () => {
+  const refresh = useRefresh();
+  return useMutation({ mutationFn: (data: { id: string; to: string; cc?: string; text: string }) => forwardMailFn({ data }), onSuccess: refresh });
 };
 
 /** A reply from the Inbox shows on its row (Replied … by …), and in Gmail's Sent. */

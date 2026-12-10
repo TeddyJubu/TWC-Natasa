@@ -72,15 +72,32 @@ export function encodeWord(value: string): string {
   return `=?UTF-8?B?${Buffer.from(clean, "utf8").toString("base64")}?=`;
 }
 
-export type Copy = { from: string; to: string; subject: string; text: string; date: Date; messageId: string; inReplyTo?: string; references?: string };
+export type Copy = {
+  from: string; to: string; cc?: string; subject: string; text: string; date: Date; messageId: string; inReplyTo?: string; references?: string;
+  files?: { name: string; type: string; data: Buffer }[];
+};
 
-/** The reply as Gmail's messages.insert takes it: RFC 822, base64url, plain text in UTF-8. */
+const base64Lines = (bytes: Buffer) => (bytes.toString("base64").match(/.{1,76}/g) ?? [""]).join("\r\n");
+const quotedName = (name: string) => name.replace(/[\r\n"\\]/g, "_");
+
+/** The mail as Gmail's messages.insert takes it: RFC 822, base64url, plain text in UTF-8, and a forward's files. */
 export function rawCopy(m: Copy): string {
-  const lines = [
-    `From: ${encodeWord(m.from)}`, `To: ${encodeWord(m.to)}`, `Subject: ${encodeWord(m.subject)}`, `Date: ${m.date.toUTCString().replace("GMT", "+0000")}`,
+  const head = [
+    `From: ${encodeWord(m.from)}`, `To: ${encodeWord(m.to)}`, ...(m.cc ? [`Cc: ${encodeWord(m.cc)}`] : []), `Subject: ${encodeWord(m.subject)}`,
+    `Date: ${m.date.toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: ${m.messageId}`, ...(m.inReplyTo ? [`In-Reply-To: ${m.inReplyTo}`] : []), ...(m.references ? [`References: ${m.references}`] : []),
-    "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "",
-    (Buffer.from(m.text, "utf8").toString("base64").match(/.{1,76}/g) ?? [""]).join("\r\n"),
+    "MIME-Version: 1.0",
   ];
-  return Buffer.from(lines.join("\r\n"), "utf8").toString("base64url");
+  const textPart = ["Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", base64Lines(Buffer.from(m.text, "utf8"))];
+  if (!m.files?.length) return Buffer.from([...head, ...textPart].join("\r\n"), "utf8").toString("base64url");
+  const boundary = `twc-${m.messageId.replace(/[^\w]/g, "").slice(0, 40)}`;
+  const parts = [
+    textPart.join("\r\n"),
+    ...m.files.map((f) => [
+      `Content-Type: ${f.type.replace(/[^\w.+/-]/g, "") || "application/octet-stream"}; name="${encodeWord(quotedName(f.name))}"`,
+      `Content-Disposition: attachment; filename="${encodeWord(quotedName(f.name))}"`, "Content-Transfer-Encoding: base64", "", base64Lines(f.data),
+    ].join("\r\n")),
+  ];
+  const body = [`Content-Type: multipart/mixed; boundary="${boundary}"`, "", ...parts.map((p) => `--${boundary}\r\n${p}`), `--${boundary}--`, ""];
+  return Buffer.from([...head, ...body].join("\r\n"), "utf8").toString("base64url");
 }

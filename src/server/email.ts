@@ -13,10 +13,14 @@ import { EMAIL_LOGO, EMAIL_LOGO_PNG_BASE64 } from "./email-logo";
  * notification's one-click unsubscribe (RFC 8058, TWCN-19: an https List-Unsubscribe and List-Unsubscribe-Post).
  */
 export type EmailHeaders = { "In-Reply-To"?: string; References?: string; "List-Unsubscribe"?: string; "List-Unsubscribe-Post"?: "List-Unsubscribe=One-Click" };
-/** `look`: what the HTML layout knows of it besides its words (its kind, the person it is about); none renders it plain. */
-export type Email = { to: string; subject: string; text: string; headers?: EmailHeaders; look?: Look };
+/** A file sent with the mail (admin Mail's forward), its content in base64, as Cloudflare's send takes it. */
+export type EmailAttachment = { filename: string; type: string; content: string };
+/** `look`: what the HTML layout knows of it besides its words (its kind, the person it is about); none renders it plain.
+ *  `moreTo`, `cc` and `attachments` are admin Mail's alone: a new message or forward to several, Reply all, a forward's files. */
+export type Email = { to: string; moreTo?: string[]; cc?: string[]; subject: string; text: string; headers?: EmailHeaders; look?: Look; attachments?: EmailAttachment[] };
 /** Fixed codes, never upstream text, so no secret or provider message reaches a browser. */
-export type EmailResult = { sent: true } | { sent: false; reason: "not-configured" | "send-failed" };
+/** `missed`: the addresses Cloudflare took the mail for but never delivered to (a permanent bounce, or suppressed), lower case, when any. */
+export type EmailResult = { sent: true; missed?: string[] } | { sent: false; reason: "not-configured" | "send-failed" };
 
 const env = (name: string) => process.env[name] || undefined;
 
@@ -51,11 +55,11 @@ function failed(status: number | "none", why: string | undefined): EmailResult {
 /** The logo, as Cloudflare Email Sending takes an inline image: referenced from the HTML by its content id. */
 const LOGO_ATTACHMENT = { content: EMAIL_LOGO_PNG_BASE64, content_id: EMAIL_LOGO.cid, disposition: "inline", filename: EMAIL_LOGO.filename, type: EMAIL_LOGO.type } as const;
 
-export async function sendEmail({ to, subject, text, headers, look }: Email): Promise<EmailResult> {
+export async function sendEmail({ to, moreTo, cc, subject, text, headers, look, attachments }: Email): Promise<EmailResult> {
   const accountId = env("CF_EMAIL_ACCOUNT_ID");
   const token = env("CF_EMAIL_API_TOKEN");
   if (!accountId || !token) {
-    if (!isProduction()) console.info(`[email] not sent (Cloudflare email isn't set up)\nTo: ${to}\nSubject: ${subject}\n\n${text}`);
+    if (!isProduction()) console.info(`[email] not sent (Cloudflare email isn't set up)\nTo: ${[to, ...(moreTo ?? [])].join(", ")}\nSubject: ${subject}\n\n${text}`);
     return { sent: false, reason: "not-configured" };
   }
   // The layout never stops a mail: if it fails, the plain text goes alone.
@@ -71,13 +75,18 @@ export async function sendEmail({ to, subject, text, headers, look }: Email): Pr
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        from: siteFrom(), to: [to], subject, text, ...(html ? { html, attachments: [LOGO_ATTACHMENT] } : {}),
+        from: siteFrom(), to: [to, ...(moreTo ?? [])], ...(cc?.length ? { cc } : {}), subject, text, ...(html ? { html } : {}),
         ...(headers && Object.keys(headers).length ? { headers } : {}),
+        ...(html || attachments?.length ? { attachments: [...(html ? [LOGO_ATTACHMENT] : []), ...(attachments ?? []).map((a) => ({ ...a, disposition: "attachment" }))] } : {}),
       }),
       signal,
     });
-    const result = (await response.json().catch(() => null)) as { success?: unknown; errors?: unknown } | null;
-    if (result?.success === true) return { sent: true };
+    const result = (await response.json().catch(() => null)) as { success?: unknown; errors?: unknown; result?: { permanent_bounces?: unknown; suppressed_recipients?: unknown } | null } | null;
+    if (result?.success === true) {
+      const missed = [result.result?.permanent_bounces, result.result?.suppressed_recipients]
+        .flatMap((list) => (Array.isArray(list) ? list.filter((a): a is string => typeof a === "string").map((a) => a.toLowerCase()) : []));
+      return missed.length ? { sent: true, missed: [...new Set(missed)] } : { sent: true };
+    }
     if (signal.aborted) return failed(response.status, "timeout");
     const first: unknown = Array.isArray(result?.errors) ? result.errors[0] : undefined;
     return failed(response.status, code((first as { code?: unknown } | undefined)?.code));

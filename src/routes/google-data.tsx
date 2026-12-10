@@ -58,7 +58,8 @@ function GoogleDataPage() {
               </p>
               <p>
                 It asks for one permission, <code>{GOOGLE_SCOPE}</code>, which Google describes as: “{GOOGLE_SCOPE_WORDS}”
-                The site does not send mail through Gmail and never deletes mail. It shows and keeps only mail to or
+                The site does not send mail through Gmail and never deletes mail for good: mail an admin moves to Trash
+                stays in Gmail’s Trash, which Gmail itself empties after 30 days. It shows and keeps only mail to or
                 from the club’s addresses. To tell which new mail that is, the server reads the headers of each new
                 message in the account (sender, recipients, subject) and drops those of any other mail at once, without
                 reading its body; the server checks every message, list, search and attachment against the club’s
@@ -69,9 +70,11 @@ function GoogleDataPage() {
             <Part id="use" title="How it uses it">
               <p>
                 Admins of The Women’s Collective read and answer mail addressed to the club inside the admin panel: they
-                see the list, open a message as plain text, download its attachments, reply, archive it, move it back to
-                the inbox and mark it read or unread. Those changes are made in Gmail too. A reply is sent by the site’s
-                own email service, and a copy is then added to the Gmail account’s Sent.
+                see the list, open a message or a conversation as plain text, download its attachments, reply to the
+                sender or to everyone on it, forward it with its attachments, write a new message from the club’s
+                address, archive it, move it back to the inbox, star it, mark it read or unread, and move it to Trash or
+                Spam and back out. Those changes are made in Gmail too. Replies, forwards and new messages are sent by the
+                site’s own email service, and a copy is then added to the Gmail account’s Sent.
               </p>
               <p>
                 Nothing else. It is not used for advertising, not sold, and not given to any AI system or used to train
@@ -88,12 +91,13 @@ function GoogleDataPage() {
               <p>
                 It never stores a message’s body or its attachments: a body is fetched from Gmail when an admin opens it
                 and shown as plain text, with no remote images loaded, and an attachment is passed straight to the admin
-                who downloads it.
+                who downloads it, or, when an admin forwards the message, to the site’s email service that sends it.
               </p>
               <p>About the connection it keeps: {list(STORED_CONNECTION)}.</p>
               <p>
-                The admin panel’s activity log records which admin opened, changed or answered which message, by
-                Gmail’s message id only, never its content. These records stay in the site’s own database. Its nightly
+                The admin panel’s activity log records which admin opened, changed, answered or forwarded which message,
+                by Gmail’s message id only, never its content, and how many addresses each new message or forward went
+                to, never which. These records stay in the site’s own database. Its nightly
                 backups, which include them, are kept on the server until the nightly cleanup finds them more than
                 {" "}{BACKUP_DAYS} full days old, and an encrypted copy of each is kept off-site.
               </p>
@@ -105,11 +109,13 @@ function GoogleDataPage() {
 
             <Part id="share" title="Who it is shared with">
               <p>
-                No one, beyond what answering mail takes. A reply goes to the person it answers, and it carries what
-                any email reply does: the original’s subject and its Message-ID and References headers, so it stays in
-                the same conversation. The site’s own service providers handle the data only to run the site:
-                Cloudflare carries the site’s traffic, sends the replies admins write (with that subject, those
-                headers and the address they answer) and holds the encrypted off-site backups.
+                No one, beyond what answering mail takes. A reply goes to the person it answers (and, when an admin
+                replies to all, to the others it was sent to), and it carries what any email reply does: the original’s
+                subject and its Message-ID and References headers, so it stays in the same conversation. A forward goes
+                only to the addresses the admin types, with the original’s sender, date, subject, recipients, text and
+                attachments, as any forwarded email does. The site’s own service providers handle the data only to run
+                the site: Cloudflare carries the site’s traffic, sends the replies, forwards and new messages admins
+                write (with what each carries and the addresses it goes to) and holds the encrypted off-site backups.
               </p>
             </Part>
 

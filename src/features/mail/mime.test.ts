@@ -64,4 +64,16 @@ describe("the Sent copy", () => {
       Buffer.from("Hi ✨").toString("base64"),
     ].join("\r\n"));
   });
+
+  it("carries a Cc and, for a forward, each file as an attachment part of a multipart/mixed message", () => {
+    const raw = Buffer.from(rawCopy({
+      from: "TWC <info@club.test>", to: "lena@x.test, mo@y.test", cc: "kit@z.test", subject: "Fwd: CV", text: "FYI", date: new Date("2026-12-08T12:00:00Z"), messageId: "<f@club.test>",
+      files: [{ name: "cv \"final\".pdf", type: "application/pdf", data: Buffer.from("%PDF-1") }],
+    }), "base64url").toString("utf8");
+    expect(raw).toContain("To: lena@x.test, mo@y.test\r\nCc: kit@z.test\r\nSubject: Fwd: CV\r\n");
+    expect(raw).toContain('Content-Type: multipart/mixed; boundary="twc-fclubtest"\r\n');
+    expect(raw).toContain(`--twc-fclubtest\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from("FYI").toString("base64")}`);
+    expect(raw).toContain(`Content-Disposition: attachment; filename="cv _final_.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from("%PDF-1").toString("base64")}`);
+    expect(raw.endsWith("--twc-fclubtest--\r\n")).toBe(true);
+  });
 });

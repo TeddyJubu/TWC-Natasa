@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// /admin/mail and the Inbox's Reply by email (design TWCN-17 §6), against faked server functions.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// /admin/mail on the mail-app layout and the Inbox's Reply by email (design TWCN-17 §6), against faked server functions.
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
@@ -15,24 +15,55 @@ vi.mock("@/app/layout/confirm", async (orig) => ({ ...(await orig<object>()), as
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { MailPanel } from "./MailPanel";
-import { greeting, sentWords } from "./words";
+import { forwardWords, greeting, sentWords } from "./words";
+import { namesLine, person } from "./people";
 import { InboxPanel } from "@/features/admin/panels";
 
 const ACCOUNT = "club.owner@gmail.test";
+const COUNTS = {
+  inbox: { total: 3, unread: 2 }, starred: { total: 1, unread: 0 }, sent: { total: 4, unread: 0 }, archived: { total: 9, unread: 1 },
+  all: { total: 12, unread: 3 }, spam: { total: 2, unread: 2 }, trash: { total: 0, unread: 0 },
+};
 const summary = (id: string, over: Record<string, unknown> = {}) => ({
-  id, from: "Maya Chen <maya@x.test>", to: "info@thewomenscollective.club", subject: `About ${id}`, at: "2026-12-08T10:00:00.000Z",
-  unread: true, inbox: true, sent: false, attachments: false, ...over,
+  id, threadId: `t-${id}`, threadCount: 1, from: "Maya Chen <maya@x.test>", to: "info@thewomenscollective.club", subject: `About ${id}`,
+  at: "2026-12-08T10:00:00.000Z", unread: false, inbox: true, sent: false, starred: false, spam: false, trash: false, attachments: false, ...over,
 });
-const overview = (messages = [summary("a"), summary("b", { unread: false, sent: true, inbox: false, to: "rosa@x.test" })], over: Record<string, unknown> = {}) =>
-  ({ account: ACCOUNT, connected: true, syncedAt: "2026-12-08T12:00:00.000Z", error: null, messages, more: false, fetching: null, ...over });
+const ROWS = () => [summary("a", { unread: true }), summary("b", { threadCount: 3, attachments: true, from: "\"Rosa Diaz\" <rosa@x.test>" }), summary("c", { from: "ana@x.test" })];
+const overview = (messages = ROWS(), over: Record<string, unknown> = {}) =>
+  ({ account: ACCOUNT, connected: true, syncedAt: "2026-12-08T12:00:00.000Z", error: null, messages, more: false, fetching: null, counts: COUNTS, ...over });
 const detail = (id: string, over: Record<string, unknown> = {}) => ({
-  ...summary(id), unread: false, cc: "", replyTo: "maya@x.test", text: "How do I join?\n<script>x</script>", files: [], link: `https://mail.google.com/mail/?authuser=x#all/t-${id}`, ...over,
+  ...summary(id, { threadId: "t-b" }), cc: "", replyTo: "maya@x.test", replyAllCc: [], text: `Text of ${id}\n<script>x</script>`, files: [],
+  link: "https://mail.google.com/mail/?authuser=x#all/t-b", ...over,
 });
+const thread = (messages = [detail("b1"), detail("b2"), detail("b")], over: Record<string, unknown> = {}) =>
+  ({ threadId: "t-b", subject: "About b", link: "https://mail.google.com/mail/?authuser=x#all/t-b", messages, ...over });
+const key = (over: Record<string, unknown> = {}) => ["admin", "mail", { view: "inbox", threads: true, ...over }];
+const seed = (data: unknown = overview()) => [[key(), data]] as [readonly unknown[], unknown][];
 const counts = (mail: boolean) => ({ inbox: 1, applications: 0, reviews: 0, bookings: 0, mail });
 const inboxMessage = { id: "m1", kind: "contact", name: "Rosa Diaz", email: "rosa@x.test", topic: "Press", business: null, collaboration_type: null,
   message: "Hello there", status: "new", created_at: "2026-12-01T09:00:00.000Z", replied_at: null, replied_by: null };
 
-beforeEach(() => { fake.reset(); guard.mockReset(); confirm.mockClear(); window.history.replaceState(null, "", "/admin/mail"); });
+/** Opens row b (read, so nothing is asked again) and waits for its conversation. */
+async function openB(t = thread()) {
+  fake.results = [t];
+  fireEvent.click(screen.getByRole("button", { name: /Rosa Diaz/ }));
+  return screen.findByRole("article", { name: "About b" });
+}
+const calls = (name: string) => fake.calls.filter((c) => c[0] === name);
+
+/** Below lg: the media query the panel watches matches. */
+function phone() {
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes("64rem") || query.includes("reduce"), media: query, onchange: null,
+    addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+}
+
+beforeEach(() => {
+  fake.reset(); guard.mockReset(); confirm.mockClear(); localStorage.clear();
+  window.history.replaceState(null, "", "/admin/mail");
+  delete (window as { matchMedia?: unknown }).matchMedia;
+});
 afterEach(cleanup);
 
 describe("MailPanel", () => {
@@ -40,8 +71,9 @@ describe("MailPanel", () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign, hash: "" });
     try {
-      renderWithQueries(<MailPanel />, [[["admin", "mail", {}], overview([], { connected: false })]]);
+      renderWithQueries(<MailPanel />, seed(overview([], { connected: false })));
       expect(screen.getByText(/Connect club.owner@gmail.test to see the club’s mail here/)).toBeTruthy();
+      expect(screen.queryByRole("navigation", { name: "Mailboxes" })).toBeNull();
       fake.results = [{ url: "https://accounts.google.com/o/oauth2/v2/auth?state=s" }];
       fireEvent.click(screen.getByRole("button", { name: "Connect Gmail" }));
       await waitFor(() => expect(assign).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/v2/auth?state=s"));
@@ -53,69 +85,24 @@ describe("MailPanel", () => {
 
   it("says how Connect went, from the address Google's return left, and clears it", async () => {
     window.history.replaceState(null, "", "/admin/mail#gmail-wrong-account");
-    renderWithQueries(<MailPanel />, [[["admin", "mail", {}], overview([], { connected: false })]]);
+    renderWithQueries(<MailPanel />, seed(overview([], { connected: false })));
     expect(await screen.findByText(/That Google account isn’t the club’s/)).toBeTruthy();
     expect(window.location.hash).toBe("");
   });
 
-  it("lists the club's mail, opens one as text with its attachments, and archives it in Gmail", async () => {
-    renderWithQueries(<MailPanel />, [[["admin", "mail", {}], overview()]]);
-    const mail = screen.getByRole("region", { name: "Mail" });
-    expect(within(mail).getByText(/In step with Gmail as of/)).toBeTruthy();
-    expect(within(mail).getByText("Unread")).toBeTruthy();
-    expect(within(mail).getByText("Sent")).toBeTruthy();
-    fake.results = [detail("a", { files: [{ part: "1", name: "cv.pdf", size: 120_000, type: "application/pdf" }] })];
-    fireEvent.click(within(mail).getByRole("button", { name: /About a/ }));
-    await within(mail).findByRole("link", { name: "Open in Gmail" });
-    expect(fake.calls).toEqual([["openMailFn", { id: "a" }]]);
-    // Plain text: the markup is shown as words, never run.
-    expect(within(mail).getByText(/<script>x<\/script>/)).toBeTruthy();
-    expect(document.querySelector("script")).toBeNull();
-    expect(within(mail).getByRole("link", { name: "Open in Gmail" }).getAttribute("rel")).toBe("noopener noreferrer");
-    const file = within(mail).getByRole("link", { name: "cv.pdf" });
-    expect(file.getAttribute("href")).toBe("/api/gmail/attachment/a/1");
-    expect(file.hasAttribute("download")).toBe(true);
-    fake.results = [{ done: true }, overview([summary("a", { inbox: false }), summary("b")])];
-    fireEvent.click(within(mail).getByRole("button", { name: "Archive" }));
-    // The open message isn't asked again (that would mark it read again): its button turns on Gmail's answer.
-    expect(await within(mail).findByRole("button", { name: "Move to inbox" })).toBeTruthy();
-    expect(fake.calls.slice(1)).toEqual([["changeMailFn", { id: "a", action: "archive" }], ["mailOverviewFn", {}]]);
-  });
-
-  it("replies with only the words, says a missing Sent copy plainly, and keeps a draft while another message is open", async () => {
-    renderWithQueries(<MailPanel />, [[["admin", "mail", {}], overview()]]);
-    fake.results = [detail("a", { replyTo: "maya.reply@x.test", from: "Maya Chen <maya@x.test>" })];
-    fireEvent.click(screen.getByRole("button", { name: /About a/ }));
-    expect(await screen.findByText("Reply-To")).toBeTruthy();
-    const box = screen.getByLabelText("Reply to maya.reply@x.test");
-    fireEvent.change(box, { target: { value: "Half a thought" } });
-    expect(guard).toHaveBeenLastCalledWith(true, "your reply");
-    fake.results = [detail("b", { replyTo: "rosa@x.test" })];
-    fireEvent.click(screen.getByRole("button", { name: /About b/ }));
-    await screen.findByLabelText("Reply to rosa@x.test");
-    fake.results = [detail("a", { replyTo: "maya.reply@x.test" })];
-    fireEvent.click(screen.getByRole("button", { name: /About a/ }));
-    const again = await screen.findByLabelText<HTMLTextAreaElement>("Reply to maya.reply@x.test");
-    expect(again.value).toBe("Half a thought");
-    fake.results = [{ sent: true, copied: false }, overview()];
-    fireEvent.click(screen.getAllByRole("button", { name: "Send reply" })[0]!);
-    expect(await screen.findByText(/the copy in Gmail’s Sent is missing/)).toBeTruthy();
-    expect(fake.calls.find((c) => c[0] === "replyMailFn")).toEqual(["replyMailFn", { id: "a", text: "Half a thought" }]);
-    await waitFor(() => expect(guard).toHaveBeenLastCalledWith(false, "your reply"));
-  });
-
-  it("says the club's mail is still being fetched, with how far it got, and never asks to reconnect for it", () => {
-    renderWithQueries(<MailPanel />, [[["admin", "mail", {}], overview([summary("a")], { syncedAt: null, fetching: { done: 120, total: 387 } })]]);
+  it("says the club's mail is still being fetched, with how far it got, and that the last look failed", () => {
+    renderWithQueries(<MailPanel />, seed(overview(ROWS(), { syncedAt: null, fetching: { done: 120, total: 387 } })));
     expect(screen.getByText(/Fetching the club’s mail from Gmail: 120 of 387 so far/)).toBeTruthy();
     expect(screen.queryByText(/Connect .* again/)).toBeNull();
     expect(screen.queryByText(/failed/)).toBeNull();
     cleanup();
-    renderWithQueries(<MailPanel />, [[["admin", "mail", {}], overview([], { syncedAt: null, fetching: { done: 0, total: null } })]]);
+    renderWithQueries(<MailPanel />, seed(overview([], { syncedAt: null, fetching: { done: 0, total: null }, error: "busy" })));
     expect(screen.getByText("Fetching the club’s mail from Gmail…")).toBeTruthy();
+    expect(screen.getByText("The last look at Gmail failed; it tries again every minute.")).toBeTruthy();
   });
 
   it("asks before Disconnect, then disconnects", async () => {
-    renderWithQueries(<MailPanel />, [[["admin", "mail", {}], overview()]]);
+    renderWithQueries(<MailPanel />, seed());
     fake.results = [{ done: true }, overview([], { connected: false })];
     fireEvent.click(screen.getByRole("button", { name: "Disconnect Gmail" }));
     await waitFor(() => expect(fake.calls[0]).toEqual(["disconnectGmailFn"]));
@@ -128,7 +115,324 @@ describe("MailPanel", () => {
     expect(await screen.findByText("Gmail didn’t answer. Try again in a minute.")).toBeTruthy();
     fake.results = [overview()];
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await screen.findByRole("button", { name: /About a/ });
+    await screen.findByRole("button", { name: /Rosa Diaz/ });
+    expect(fake.calls.at(-1)).toEqual(["mailOverviewFn", { view: "inbox", threads: true }]);
+  });
+
+  it("lists the mailboxes with their unread counts, and switches mailbox", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    const nav = screen.getByRole("navigation", { name: "Mailboxes" });
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(
+      ["Inbox2, 2 unread", "Starred", "Sent", "Archived1, 1 unread", "All mail3, 3 unread", "Spam2, 2 unread", "Trash"]);
+    expect(within(nav).getByRole("button", { name: /^Inbox/ }).getAttribute("aria-current")).toBe("true");
+    expect(screen.getByRole("heading", { level: 2, name: "Inbox" })).toBeTruthy();
+    fake.results = [overview([summary("d", { inbox: false })])];
+    fireEvent.click(within(nav).getByRole("button", { name: /^Archived/ }));
+    expect(await screen.findByRole("heading", { level: 2, name: "Archived" })).toBeTruthy();
+    await waitFor(() => expect(fake.calls).toEqual([["mailOverviewFn", { view: "archived", threads: true }]]));
+    expect(within(nav).getByRole("button", { name: /^Archived/ }).getAttribute("aria-current")).toBe("true");
+  });
+
+  it("draws a row per conversation: who, when, the subject with its size, unread in bold, attachments; no preview line", () => {
+    renderWithQueries(<MailPanel />, seed(overview([...ROWS(), summary("s", { sent: true, inbox: false, to: "Lena Ortiz <lena@x.test>, Kim <kim@x.test>" })])));
+    const list = screen.getByRole("list", { name: "Conversations in Inbox" });
+    const [a, b, c, s] = within(list).getAllByRole("button", { name: /About/ });
+    expect(a!.textContent).toMatch(/^MCUnread, Maya Chen.*About a$/);
+    expect(a!.querySelector(".font-semibold")).toBeTruthy();
+    expect(b!.textContent).toMatch(/^RDRosa Diaz.*About b\(3\) messages, with attachments$/);
+    expect(b!.querySelector(".font-semibold")).toBeNull();
+    expect(c!.textContent).toMatch(/^Aana@x\.test/);
+    expect(s!.textContent).toMatch(/To: Lena Ortiz and 1 other/);
+    expect(screen.queryByText(/How do I join/)).toBeNull();
+  });
+
+  it("filters by Unread, searches on the server and sorts, each as the overview's filter", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    const unread = screen.getByRole("tab", { name: "Unread (2)" });
+    fake.results = [overview([summary("a", { unread: true })])];
+    fireEvent.click(unread);
+    await waitFor(() => expect(fake.calls).toEqual([["mailOverviewFn", { view: "inbox", threads: true, unread: true }]]));
+    expect(unread.getAttribute("aria-selected")).toBe("true");
+    fake.results = [overview([summary("g", { subject: "Garden party" })])];
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search the club’s mail" }), { target: { value: " garden " } });
+    await waitFor(() => expect(fake.calls.at(-1)).toEqual(["mailOverviewFn", { view: "inbox", threads: true, unread: true, q: "garden" }]));
+    expect(await screen.findByRole("button", { name: /Garden party/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sort: Newest first" }));
+    fake.results = [overview()];
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Oldest first" }));
+    await waitFor(() => expect(fake.calls.at(-1)).toEqual(["mailOverviewFn", { view: "inbox", threads: true, unread: true, q: "garden", order: "oldest" }]));
+    expect(screen.getByRole("button", { name: "Sort: Oldest first" })).toBeTruthy();
+  });
+
+  it("says when nothing matches, and when the list was cut at 50", async () => {
+    renderWithQueries(<MailPanel />, seed(overview([])));
+    expect(screen.getByText("No messages")).toBeTruthy();
+    expect(screen.getByText("This mailbox is empty.")).toBeTruthy();
+    cleanup();
+    renderWithQueries(<MailPanel />, seed(overview(ROWS(), { more: true })));
+    expect(screen.getByText("Showing the newest 3. Search to find older mail.")).toBeTruthy();
+  });
+
+  it("moves through the rows with the arrow keys, one tab stop for the list", () => {
+    renderWithQueries(<MailPanel />, seed());
+    const list = screen.getByRole("list", { name: "Conversations in Inbox" });
+    const rows = within(list).getAllByRole("button", { name: /About/ });
+    expect(rows.map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+    rows[0]!.focus();
+    fireEvent.keyDown(rows[0]!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rows[1]);
+    fireEvent.keyDown(rows[1]!, { key: "ArrowDown" });
+    fireEvent.keyDown(rows[2]!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rows[2]);
+    fireEvent.keyDown(rows[2]!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(rows[1]);
+    expect(rows.map((r) => r.tabIndex)).toEqual([-1, 0, -1]);
+    fireEvent.keyDown(rows[1]!, { key: "Home" });
+    expect(document.activeElement).toBe(rows[0]);
+    // Enter on the focused row is the button's own: it opens the conversation.
+    expect(rows[0]!.tagName).toBe("BUTTON");
+  });
+
+  it("opens a conversation with its earlier messages folded, as text, and unfolds them", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    expect(screen.getByText("No message selected")).toBeTruthy();
+    const t = thread([detail("b1", { from: "Ana Ruiz <ana@x.test>" }), detail("b2"), detail("b", { replyTo: "maya.reply@x.test",
+      files: [{ part: "1", name: "cv.pdf", size: 120_000, type: "application/pdf" }] })]);
+    const article = await openB(t);
+    expect(fake.calls).toEqual([["openThreadFn", { id: "b" }]]);
+    expect(within(article).getByRole("heading", { level: 2, name: "About b" })).toBeTruthy();
+    expect(within(article).getByText("Reply-To: maya.reply@x.test")).toBeTruthy();
+    expect(within(article).getByText(/Text of b\b/)).toBeTruthy();
+    expect(within(article).queryByText(/Text of b1/)).toBeNull();
+    const fold = within(article).getByRole("button", { name: "2 earlier messages" });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(fold);
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    expect(within(article).getByRole("region", { name: /^Ana Ruiz/ })).toBeTruthy();
+    expect(within(article).getByText(/Text of b1/)).toBeTruthy();
+    // Plain text: the markup is shown as words, never run.
+    expect(within(article).getAllByText(/<script>x<\/script>/)).toHaveLength(3);
+    expect(document.querySelector("script")).toBeNull();
+    const file = within(article).getByRole("link", { name: "cv.pdf" });
+    expect(file.getAttribute("href")).toBe("/api/gmail/attachment/b/1");
+    expect(file.hasAttribute("download")).toBe(true);
+    expect(screen.getByRole("button", { name: /Rosa Diaz/ }).getAttribute("aria-current")).toBe("true");
+  });
+
+  it("asks the lists again once an unread conversation is opened, since Gmail now has it read", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    fake.results = [thread([detail("a")], { threadId: "t-a", subject: "About a" }), overview()];
+    fireEvent.click(screen.getByRole("button", { name: /Maya Chen/ }));
+    await screen.findByRole("article", { name: "About a" });
+    await waitFor(() => expect(fake.calls).toEqual([["openThreadFn", { id: "a" }], ["mailOverviewFn", { view: "inbox", threads: true }]]));
+  });
+
+  it("stars, archives, trashes and restores the whole conversation, and stars from the list", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    const article = await openB();
+    const bar = (name: string) => within(article).getByRole("button", { name });
+    // The bar stays busy until the lists have been asked again; the next click waits for it to be free.
+    const ready = (name: string) => waitFor(() => expect((bar(name) as HTMLButtonElement).disabled).toBe(false));
+    fake.results = [{ done: true }, overview()];
+    fireEvent.click(bar("Star"));
+    expect(await within(article).findByRole("button", { name: "Unstar" })).toBeTruthy();
+    expect(bar("Unstar").getAttribute("aria-pressed")).toBe("true");
+    fake.results = [{ done: true }, overview()];
+    await ready("Archive");
+    fireEvent.click(bar("Archive"));
+    expect(await within(article).findByRole("button", { name: "Move to inbox" })).toBeTruthy();
+    fake.results = [{ done: true }, overview()];
+    await ready("Trash");
+    fireEvent.click(bar("Trash"));
+    expect(await within(article).findByRole("button", { name: "Restore" })).toBeTruthy();
+    // In Trash it can only come out, or be marked read or unread: no star, archive, reply or forward.
+    for (const gone of ["Star", "Unstar", "Archive", "Move to inbox", "Reply", "Forward"]) expect(within(article).queryByRole("button", { name: gone })).toBeNull();
+    fake.results = [{ done: true }, overview()];
+    await ready("Restore");
+    fireEvent.click(bar("Restore"));
+    expect(await within(article).findByRole("button", { name: "Trash" })).toBeTruthy();
+    expect(calls("changeMailFn")).toEqual([
+      ["changeMailFn", { id: "b", action: "star", thread: true }], ["changeMailFn", { id: "b", action: "archive", thread: true }],
+      ["changeMailFn", { id: "b", action: "trash", thread: true }], ["changeMailFn", { id: "b", action: "untrash", thread: true }],
+    ]);
+    const star = within(screen.getByRole("list", { name: "Conversations in Inbox" })).getAllByRole("button", { name: "Star" })[2]!;
+    expect(star.getAttribute("aria-pressed")).toBe("false");
+    await ready("Trash");
+    fake.results = [{ done: true }, overview()];
+    fireEvent.click(star);
+    await waitFor(() => expect(calls("changeMailFn").at(-1)).toEqual(["changeMailFn", { id: "c", action: "star", thread: true }]));
+  });
+
+  it("marks the conversation unread and goes back to no message selected", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    const article = await openB();
+    fake.results = [{ done: true }, overview()];
+    fireEvent.click(within(article).getByRole("button", { name: "Mark unread" }));
+    expect(await screen.findByText("No message selected")).toBeTruthy();
+    expect(calls("changeMailFn")).toEqual([["changeMailFn", { id: "b", action: "unread", thread: true }]]);
+  });
+
+  it("reports spam from More, and in Spam offers Not spam with no attachments shown", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    let article = await openB();
+    fireEvent.click(within(article).getByRole("button", { name: "More" }));
+    expect((await screen.findByRole("menuitem", { name: "Open in Gmail" })).getAttribute("href")).toBe("https://mail.google.com/mail/?authuser=x#all/t-b");
+    fake.results = [{ done: true }, overview()];
+    fireEvent.click(screen.getByRole("menuitem", { name: "Report spam" }));
+    await waitFor(() => expect(calls("changeMailFn")).toEqual([["changeMailFn", { id: "b", action: "spam", thread: true }]]));
+    cleanup();
+    fake.reset();
+    renderWithQueries(<MailPanel />, seed());
+    const spam = (id: string) => detail(id, { spam: true, inbox: false, files: [{ part: "1", name: "invoice.zip", size: 9_000, type: "application/zip" }] });
+    article = await openB(thread([spam("b")]));
+    expect(within(article).queryByRole("link", { name: "invoice.zip" })).toBeNull();
+    for (const gone of ["Archive", "Move to inbox", "Star", "Reply", "Reply all", "Forward"]) expect(within(article).queryByRole("button", { name: gone })).toBeNull();
+    expect(within(article).queryByRole("textbox")).toBeNull();
+    fireEvent.click(within(article).getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("menuitem", { name: "Report spam" })).toBeNull();
+    fake.results = [{ done: true }, overview()];
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Not spam" }));
+    await waitFor(() => expect(calls("changeMailFn")).toEqual([["changeMailFn", { id: "b", action: "notspam", thread: true }]]));
+  });
+
+  it("replies to the newest message, says a missing Sent copy plainly, and keeps a draft per conversation", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    let article = await openB();
+    // Without anyone else on it there is no Reply all, nowhere.
+    expect(within(article).queryByRole("button", { name: "Reply all" })).toBeNull();
+    expect(within(article).queryByRole("switch")).toBeNull();
+    const box = within(article).getByLabelText("Reply to maya@x.test");
+    fireEvent.click(within(article).getByRole("button", { name: "Reply" }));
+    expect(document.activeElement).toBe(box);
+    fireEvent.change(box, { target: { value: "Half a thought" } });
+    expect(guard).toHaveBeenLastCalledWith(true, "your reply");
+    fake.results = [thread([detail("c")], { threadId: "t-c", subject: "About c" })];
+    fireEvent.click(screen.getByRole("button", { name: /ana@x.test/ }));
+    await screen.findByRole("article", { name: "About c" });
+    article = await openB();
+    const again = within(article).getByLabelText<HTMLTextAreaElement>("Reply to maya@x.test");
+    expect(again.value).toBe("Half a thought");
+    fake.results = [{ sent: true, copied: false }, overview()];
+    fireEvent.click(within(article).getByRole("button", { name: "Send" }));
+    expect(await screen.findByText(/the copy in Gmail’s Sent is missing/)).toBeTruthy();
+    expect(screen.getByText(/Don’t send it again/)).toBeTruthy();
+    expect(calls("replyMailFn")).toEqual([["replyMailFn", { id: "b", text: "Half a thought", all: false }]]);
+    await waitFor(() => expect(guard).toHaveBeenLastCalledWith(false, "your reply"));
+  });
+
+  it("replies to all with the copies shown first", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    const article = await openB(thread([detail("b1"), detail("b", { replyAllCc: ["rosa@x.test", "ana@x.test"] })]));
+    const all = within(article).getByRole("switch", { name: "Reply all" });
+    expect(all.getAttribute("aria-checked")).toBe("false");
+    expect(within(article).queryByText("rosa@x.test, ana@x.test")).toBeNull();
+    fireEvent.click(within(article).getByRole("button", { name: "Reply all" }));
+    expect(all.getAttribute("aria-checked")).toBe("true");
+    expect(within(article).getByText("rosa@x.test, ana@x.test")).toBeTruthy();
+    fireEvent.change(within(article).getByLabelText("Reply to maya@x.test"), { target: { value: "Thanks, all" } });
+    fake.results = [{ sent: true, copied: true }, overview()];
+    fireEvent.click(within(article).getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Sent. It’s in Gmail’s Sent too.")).toBeTruthy();
+    expect(calls("replyMailFn")).toEqual([["replyMailFn", { id: "b", text: "Thanks, all", all: true }]]);
+  });
+
+  it("forwards the newest message with a note, and says how many attachments went", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    const article = await openB();
+    fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
+    const dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
+    expect(within(dialog).queryByLabelText("Subject")).toBeNull();
+    const send = within(dialog).getByRole("button", { name: "Forward" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: " lena@example.test, kim@example.test " } });
+    fireEvent.change(within(dialog).getByLabelText("Cc"), { target: { value: "jo@example.test" } });
+    fireEvent.change(within(dialog).getByLabelText("Your note (optional)"), { target: { value: "For the panel" } });
+    expect(guard).toHaveBeenCalledWith(true, "your message");
+    fake.results = [{ sent: true, copied: true, attachments: 2 }, overview()];
+    fireEvent.click(send);
+    expect(await within(dialog).findByText("Its 2 attachments went with it. Sent. It’s in Gmail’s Sent too.")).toBeTruthy();
+    expect(calls("forwardMailFn")).toEqual([["forwardMailFn", { id: "b", to: "lena@example.test, kim@example.test", cc: "jo@example.test", text: "For the panel" }]]);
+    expect(within(dialog).queryByRole("button", { name: "Forward" })).toBeNull();
+  });
+
+  it("composes a new message: the server's refusal in its words, then the missing-copy wording", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+    const dialog = await screen.findByRole("dialog", { name: "New message" });
+    fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "lena@example.test" } });
+    fireEvent.change(within(dialog).getByLabelText("Subject"), { target: { value: "Spring salon" } });
+    fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "Join us?" } });
+    fake.results = [new Refusal("“lena@example” isn’t an email address.", 400, "INVALID")];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    expect(await within(dialog).findByText("“lena@example” isn’t an email address.")).toBeTruthy();
+    fake.results = [{ sent: true, copied: false }, overview()];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    expect(await within(dialog).findByText(sentWords({ sent: true, copied: false }))).toBeTruthy();
+    expect(calls("composeMailFn")).toEqual([
+      ["composeMailFn", { to: "lena@example.test", subject: "Spring salon", text: "Join us?" }],
+      ["composeMailFn", { to: "lena@example.test", subject: "Spring salon", text: "Join us?" }],
+    ]);
+    expect(guard).toHaveBeenLastCalledWith(false, "your message");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("sizes the panes with two named splitters the keyboard moves", async () => {
+    // jsdom lays nothing out: the panes share a 1200px row, as at 1440px beside the sidebar.
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, top: 0, left: 0, right: 1200, bottom: 700, width: 1200, height: 700, toJSON: () => ({}) });
+    onTestFinished(() => rect.mockRestore());
+    renderWithQueries(<MailPanel />, seed());
+    // The group measures itself once it is in the page, then names each handle's range.
+    await waitFor(() => expect(screen.getByRole("separator", { name: "Resize the list" }).getAttribute("aria-valuenow")).not.toBeNull());
+    const boxes = screen.getByRole("separator", { name: "Resize mailboxes" });
+    const list = screen.getByRole("separator", { name: "Resize the list" });
+    expect(boxes.getAttribute("aria-orientation")).toBe("vertical");
+    expect(list.getAttribute("aria-valuemin")).not.toBeNull();
+    expect(list.getAttribute("aria-valuemax")).not.toBeNull();
+    const before = Number(list.getAttribute("aria-valuenow"));
+    list.focus();
+    fireEvent.keyDown(list, { key: "ArrowRight" });
+    fireEvent.keyUp(list, { key: "ArrowRight" });
+    expect(Number(list.getAttribute("aria-valuenow"))).toBeGreaterThan(before);
+    fireEvent.keyDown(list, { key: "ArrowLeft" });
+    fireEvent.keyDown(list, { key: "ArrowLeft" });
+    fireEvent.keyUp(list, { key: "ArrowLeft" });
+    expect(Number(list.getAttribute("aria-valuenow"))).toBeLessThan(before);
+    // The sizes are kept for the next visit.
+    expect(Object.keys(localStorage).some((k) => k.includes("twc-admin-mail"))).toBe(true);
+  });
+
+  it("below lg: the list, then the conversation with Back, and the mailboxes in a drawer", async () => {
+    phone();
+    renderWithQueries(<MailPanel />, seed());
+    expect(screen.queryByRole("separator")).toBeNull();
+    expect(screen.queryByText("No message selected")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Mailboxes" })).toBeNull();
+    fake.results = [thread()];
+    fireEvent.click(screen.getByRole("button", { name: /Rosa Diaz/ }));
+    await screen.findByRole("article", { name: "About b" });
+    expect(screen.queryByRole("list", { name: "Conversations in Inbox" })).toBeNull();
+    const back = screen.getByRole("button", { name: "Back to Inbox" });
+    expect(document.activeElement).toBe(back);
+    fireEvent.click(back);
+    expect(screen.queryByRole("article")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /Rosa Diaz/ })));
+    fireEvent.click(screen.getByRole("button", { name: "Mailboxes" }));
+    const drawer = await screen.findByRole("dialog", { name: "Mailboxes" });
+    expect(within(drawer).getByRole("button", { name: "Compose" })).toBeTruthy();
+    fake.results = [overview([summary("s", { sent: true, inbox: false, to: "Lena Ortiz <lena@x.test>" })])];
+    fireEvent.click(within(within(drawer).getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: "Sent" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "Sent" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Mailboxes" })).toBeNull());
+    expect(fake.calls.at(-1)).toEqual(["mailOverviewFn", { view: "sent", threads: true }]);
+  });
+
+  it("reads names from the raw headers, and says a forward's attachments", () => {
+    expect(person("\"Lee, Maya\" <maya@x.test>")).toEqual({ name: "Lee, Maya", address: "maya@x.test" });
+    expect(person("maya@x.test")).toEqual({ name: "maya@x.test", address: "maya@x.test" });
+    expect(namesLine("A <a@x.test>, \"B, C\" <b@x.test>, d@x.test")).toBe("A and 2 others");
+    expect(forwardWords({ sent: true, copied: true, attachments: 1 })).toBe("Its 1 attachment went with it. Sent. It’s in Gmail’s Sent too.");
+    expect(forwardWords({ sent: true, copied: false, attachments: 0 })).toMatch(/^Sent, but the copy/);
   });
 });
 

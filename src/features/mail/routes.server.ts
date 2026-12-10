@@ -89,7 +89,7 @@ export async function gmailAttachmentRequest(db: DB, actor: Actor, messageId: st
   if (!actor) return plain(401, "Sign in first.");
   if (!isAdmin(db, actor)) return plain(403, "Only admins can do that.");
   if (!ID.test(messageId) || !PART.test(partId)) return notFound();
-  if (!db.prepare("select 1 from gmail_messages where id = ? and spam = 0 and trash = 0").get(messageId)) return notFound();
+  if (!db.prepare("select 1 from gmail_messages where id = ? and spam = 0").get(messageId)) return notFound();
   try {
     const access = await accessFor(db, c);
     const raw = await gmailApi(access, `/messages/${encodeURIComponent(messageId)}`, { query: { format: "full" } });

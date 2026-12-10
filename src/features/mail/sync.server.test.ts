@@ -95,7 +95,55 @@ describe("syncGmail", () => {
       { labelsAdded: [{ message: { id: "a" }, labelIds: ["STARRED", "TRASH"] }] },
     ];
     await syncGmail(db);
-    expect(db.prepare("select unread, inbox, trash from gmail_messages where id = 'a'").get()).toEqual({ unread: 1, inbox: 0, trash: 1 });
+    expect(db.prepare("select unread, inbox, trash, starred from gmail_messages where id = 'a'").get()).toEqual({ unread: 1, inbox: 0, trash: 1, starred: 1 });
+    gmail.history = [{ labelsRemoved: [{ message: { id: "a" }, labelIds: ["STARRED"] }] }];
+    await syncGmail(db);
+    expect(db.prepare("select starred from gmail_messages where id = 'a'").get()).toEqual({ starred: 0 });
+  });
+
+  it("a later first copy reads again what it held beyond its reach: still in Gmail, kept with Gmail's flags; gone, dropped", async () => {
+    gmail.add({ ...msg("old", "info@thewomenscollective.club"), date: 1_700_000_000_000 }, { ...msg("new", "info@thewomenscollective.club"), date: 1_765_000_000_000 }, { ...msg("gone", "info@thewomenscollective.club"), date: 1_765_000_000_100 });
+    await syncGmail(db);
+    // Past the window now: Gmail's bounded list no longer has the old one, and the third was deleted.
+    gmail.messages.delete("gone");
+    gmail.list = (m) => m.id !== "old";
+    gmail.messages.get("old")!.labels = ["STARRED"];
+    db.prepare("update gmail_state set history_id = null").run();
+    await syncGmail(db);
+    expect(cachedIds()).toEqual(["new", "old"]);
+    expect(db.prepare("select inbox, unread, starred from gmail_messages where id = 'old'").get()).toEqual({ inbox: 0, unread: 0, starred: 1 });
+  });
+
+  it("never stores again a held row erased while its refresh waited (an account deleted mid-copy)", async () => {
+    gmail.add({ ...msg("old", "info@thewomenscollective.club"), date: 1_700_000_000_000 }, { ...msg("new", "info@thewomenscollective.club"), date: 1_765_000_000_000 });
+    await syncGmail(db);
+    gmail.list = (m) => m.id !== "old";
+    db.prepare("update gmail_state set history_id = null").run();
+    gmail.fail = (c) => (c.url.pathname.endsWith("/messages/old") ? FakeGmail.quota403() : null);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await syncGmail(db);
+    db.prepare("delete from gmail_messages where id = 'old'").run();
+    gmail.fail = null;
+    gmail.clock = quietUntilAt();
+    await syncGmail(db);
+    expect(gmail.api()).toContain("GET /messages/old");
+    expect(cachedIds()).toEqual(["new"]);
+    expect(gmailState(db)?.history_id).not.toBeNull();
+  });
+
+  it("copies Spam and Trash in the first copy, with the star, and never keeps a draft", async () => {
+    gmail.add(
+      msg("s", "info@thewomenscollective.club", ["SPAM"]), msg("t", "info@thewomenscollective.club", ["TRASH", "STARRED"]),
+      msg("d", "info@thewomenscollective.club", ["DRAFT"]), msg("i", "info@thewomenscollective.club", ["INBOX", "STARRED"]),
+    );
+    await syncGmail(db);
+    expect(db.prepare("select id, inbox, spam, trash, starred from gmail_messages order by id").all().map((r) => ({ ...r }))).toEqual([
+      { id: "i", inbox: 1, spam: 0, trash: 0, starred: 1 }, { id: "s", inbox: 0, spam: 1, trash: 0, starred: 0 }, { id: "t", inbox: 0, spam: 0, trash: 1, starred: 1 },
+    ]);
+    gmail.add(msg("d2", "info@thewomenscollective.club", ["DRAFT"]));
+    gmail.history = [{ messagesAdded: [{ message: { id: "d2" } }] }];
+    await syncGmail(db);
+    expect(cachedIds()).toEqual(["i", "s", "t"]);
   });
 
   it("tries once more with a fresh token when Gmail refuses the one in memory, and marks it disconnected when that fails too", async () => {
