@@ -83,14 +83,14 @@ function prefill(id: string, value: string | undefined) {
 }
 
 /** The form's own check before anything is sent (PUB-6): one message under each field, as the other public forms do. */
-function checkFields(mode: Mode, f: FormData): FieldErrors {
+function checkFields(mode: Mode, f: FormData, emailMismatch = false): FieldErrors {
   const errors: FieldErrors = {};
   const name = String(f.get("name") ?? "").trim();
   const email = String(f.get("email") ?? "").trim();
   const password = String(f.get("password") ?? "");
   if (mode === "signup" && !name) errors.name = "Please tell us your name.";
   if (!email) errors.email = "Please enter your email.";
-  else if (!EMAIL.test(email)) errors.email = "Please check your email: it should look like name@example.com.";
+  else if (emailMismatch || !EMAIL.test(email)) errors.email = "Please check your email: it should look like name@example.com.";
   if (mode === "signin" && !password) errors.password = "Please enter your password.";
   if (mode === "signup" && password.length < 8) errors.password = "Please choose a password of at least 8 characters.";
   return errors;
@@ -147,6 +147,17 @@ function AuthPage() {
     if (failures) errorRef.current?.focus({ preventScroll: true });
   }, [failures]);
   const [fieldErrors, setFieldErrors] = React.useState<FieldErrors>({});
+  // Bumped by each submit the form's own check stopped: once the messages are in the page, focus goes to the first field
+  // in error, taken off and put back when she is already on it, so its label, error and invalid state are read again.
+  const [checks, setChecks] = React.useState(0);
+  React.useEffect(() => {
+    if (!checks) return;
+    const first = (["name", "email", "password"] as const).find((k) => fieldErrors[k]);
+    const input = first && document.getElementById(first);
+    if (!input) return;
+    if (document.activeElement === input) input.blur();
+    input.focus();
+  }, [checks, fieldErrors]);
   React.useEffect(() => {
     document.title = TITLES[secondStep ? "code" : mode];
   }, [mode, secondStep]);
@@ -185,12 +196,13 @@ function AuthPage() {
     const f = new FormData(e.currentTarget);
     const email = String(f.get("email") ?? "").trim();
     const password = String(f.get("password") ?? "");
-    const invalid = checkFields(mode, f);
+    // The browser's own reading of the address too (typeMismatch), so noValidate lets through nothing it used to stop.
+    const emailInput = e.currentTarget.elements.namedItem("email");
+    const invalid = checkFields(mode, f, emailInput instanceof HTMLInputElement && emailInput.validity.typeMismatch);
     setFieldErrors(invalid);
-    const first = (["name", "email", "password"] as const).find((k) => invalid[k]);
-    if (first) {
+    if (Object.keys(invalid).length) {
       setError(null); setNotice(null);
-      document.getElementById(first)?.focus();
+      setChecks((n) => n + 1);
       return;
     }
     setBusy(true); setError(null); setNotice(null);

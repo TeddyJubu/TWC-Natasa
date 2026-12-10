@@ -533,7 +533,31 @@ describe("/auth's own check before sending (PUB-6)", () => {
       expect(ids.map((id) => document.getElementById(id)?.textContent)).toContain(words);
     }
     expect(password.getAttribute("aria-describedby")).toContain("password-hint");
-    expect(document.activeElement).toBe(name);
+    await vi.waitFor(() => expect(document.activeElement).toBe(name));
+    expect(auth.signUp.email).not.toHaveBeenCalled();
+  });
+
+  it("focuses the first field only once its message is tied to it, and again when she is already on it", async () => {
+    renderWithQueries(<Page />);
+    const email = screen.getByLabelText(/^email/i);
+    const described: (string | null)[] = [];
+    email.addEventListener("focus", () => described.push(email.getAttribute("aria-describedby")));
+    submit(/^log in$/i);
+    await vi.waitFor(() => expect(document.activeElement).toBe(email));
+    expect(described).toEqual(["email-error"]);
+    fireEvent.submit(email.closest("form")!); // Enter in the field she is on
+    await vi.waitFor(() => expect(described).toHaveLength(2));
+    expect(document.activeElement).toBe(email);
+  });
+
+  it("takes an address the browser itself would refuse (rosa@example!.com) as a field error, sending nothing", async () => {
+    search.mockReturnValue({ mode: "signup" });
+    renderWithQueries(<Page />);
+    fill(/full name/i, "Rosa");
+    fill(/^email/i, "rosa@example!.com");
+    fill(/^password/i, "longenough");
+    submit(/^create account$/i);
+    expect(screen.getByText("Please check your email: it should look like name@example.com.")).toBeTruthy();
     expect(auth.signUp.email).not.toHaveBeenCalled();
   });
 
@@ -547,7 +571,7 @@ describe("/auth's own check before sending (PUB-6)", () => {
     submit(/^create account$/i);
     expect(screen.getByText("Please check your email: it should look like name@example.com.")).toBeTruthy();
     expect(screen.getByText("Please choose a password of at least 8 characters.")).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByLabelText(/^email/i));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^email/i)));
     expect(screen.getByLabelText(/full name/i).getAttribute("aria-invalid")).toBeNull();
     fill(/^email/i, "rosa@x.test");
     fill(/^password/i, "longenough");
@@ -556,12 +580,12 @@ describe("/auth's own check before sending (PUB-6)", () => {
     expect(screen.queryByText(/please check your email/i)).toBeNull();
   });
 
-  it("Log in asks for both fields, but leaves a short password to the server; the messages go with a tab switch", () => {
+  it("Log in asks for both fields, but leaves a short password to the server; the messages go with a tab switch", async () => {
     renderWithQueries(<Page />);
     submit(/^log in$/i);
     expect(screen.getByText("Please enter your email.")).toBeTruthy();
     expect(screen.getByText("Please enter your password.")).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByLabelText(/^email/i));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^email/i)));
     expect(auth.signIn.email).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("tab", { name: "Create account" }));
     expect(screen.queryByText(/please enter your/i)).toBeNull();

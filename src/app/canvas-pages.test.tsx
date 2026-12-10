@@ -252,7 +252,11 @@ describe("/leadership", () => {
 
   // Below 1100px the team list sits under the portraits: a pick whose team starts above the screen brings its heading
   // into view (PUB-5); beside the list, nothing moves.
+  const stacked = (on: boolean) => vi.stubGlobal("matchMedia", (q: string) => ({ matches: on && q === "(max-width: 1100px)", media: q }));
+  afterEach(() => vi.unstubAllGlobals());
+
   it("brings the picked team into view when it starts above the screen, and only then", async () => {
+    stacked(true);
     show(Leadership, ROSTER);
     const team = screen.getByRole("heading", { level: 2 }).parentElement!;
     const scrolled: unknown[] = [];
@@ -267,6 +271,20 @@ describe("/leadership", () => {
     await new Promise((r) => requestAnimationFrame(r));
     await new Promise((r) => requestAnimationFrame(r));
     expect(scrolled).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 2, name: "Awards Committee" })).toBeTruthy();
+  });
+
+  it("beside the list (above 1100px) never scrolls, even with the team's heading above the screen", async () => {
+    stacked(false);
+    show(Leadership, ROSTER);
+    const team = screen.getByRole("heading", { level: 2 }).parentElement!;
+    const scrolled: unknown[] = [];
+    team.scrollIntoView = (o?: unknown) => void scrolled.push(o);
+    team.getBoundingClientRect = () => ({ top: -400 }) as DOMRect;
+    fireEvent.click(screen.getByRole("button", { name: "Awards Committee" }));
+    await new Promise((r) => requestAnimationFrame(r));
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(scrolled).toEqual([]);
     expect(screen.getByRole("heading", { level: 2, name: "Awards Committee" })).toBeTruthy();
   });
 

@@ -71,7 +71,7 @@ function LeadershipPage() {
     setKey(k);
     requestAnimationFrame(() => {
       const box = team.current;
-      if (!box || box.getBoundingClientRect().top >= 0) return;
+      if (!box || !window.matchMedia?.("(max-width: 1100px)").matches || box.getBoundingClientRect().top >= 0) return;
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       box.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
     });
