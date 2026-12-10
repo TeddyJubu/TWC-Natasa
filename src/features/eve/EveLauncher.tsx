@@ -34,7 +34,7 @@ function EveDock() {
       >
         {opened && (
           <React.Suspense fallback={<p role="status" className="p-4 text-sm">Opening Eve…</p>}>
-            <EveChat onClose={close} />
+            <EveChat open={open} onClose={close} />
           </React.Suspense>
         )}
       </CollapsiblePanel>

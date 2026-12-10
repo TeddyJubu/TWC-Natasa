@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 // Undo after a confirmed change stays offered while the admin goes on talking to Eve (TWCN-20): it is kept apart from
-// the passing notice, which her next message clears.
+// the passing notice, which her next message clears. A decision keeps keyboard focus in the panel and says what it did
+// (TWCN-21).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { renderWithQueries } from "@/test/dom";
 import EveChat from "./EveChat";
 
@@ -37,5 +39,81 @@ describe("Eve's Undo", () => {
     fireEvent.click(undo);
     await waitFor(() => expect(posts).toContainEqual({ id: "p1", decision: "undo" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: `Undo: ${PROPOSAL.label}` })).toBeNull());
+  });
+});
+
+/** Eve's proposals route and her chat route, answering as the server would; returns what the chat sent. */
+function serve(decided: Record<string, unknown>, after: unknown[] = []) {
+  let waiting: unknown[] = [PROPOSAL];
+  const sent: { url: string; body: unknown }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/eve-proposals" && (!init || init.method !== "POST")) return Response.json({ proposals: waiting });
+    sent.push({ url, body: JSON.parse(String(init?.body ?? "{}")) });
+    if (url === "/api/eve-proposals") { waiting = after; return Response.json(decided); }
+    return new Response("{}", { status: 503 });
+  }));
+  return sent;
+}
+
+describe("after a decision", () => {
+  it("focus lands on the line that says what was done, naming what and how, said once (ADM-5, ADM-10)", async () => {
+    serve({ ok: true, label: PROPOSAL.label, undo: true });
+    renderWithQueries(<EveChat onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    const said = "Done: Set a member's neighborhood. Member: Rosa; Neighborhood: None → Greenpoint.";
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(said));
+    expect(screen.getAllByText(/^Done:/)).toHaveLength(1);
+    expect(document.activeElement?.closest(".eve-log")).toBeTruthy();
+  });
+
+  it("a cancel puts focus on its outcome line, and Undo on the card it prepared (ADM-5)", async () => {
+    serve({ ok: false, label: PROPOSAL.label });
+    renderWithQueries(<EveChat onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe(`Cancelled: ${PROPOSAL.label}.`));
+    cleanup();
+
+    const back = { ...PROPOSAL, id: "p2", rows: [{ label: "Neighborhood", before: "Greenpoint", after: "None" }] };
+    let decided: Record<string, unknown> = { ok: true, label: PROPOSAL.label, undo: true };
+    let waiting: unknown[] = [PROPOSAL];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/eve-proposals" && (!init || init.method !== "POST")) return Response.json({ proposals: waiting });
+      if (url === "/api/eve-proposals") {
+        const body = JSON.parse(String(init?.body)) as { decision: string };
+        if (body.decision === "confirm") { waiting = []; return Response.json(decided); }
+        waiting = [back]; decided = {};
+        return Response.json({ ok: true, label: PROPOSAL.label, proposalId: "p2" });
+      }
+      return new Response("{}", { status: 503 });
+    }));
+    renderWithQueries(<EveChat onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Undo: ${PROPOSAL.label}` }));
+    await waitFor(() => expect(document.activeElement?.getAttribute("data-focus")).toBe("card-p2"));
+  });
+
+  it("tells Eve in a note of its own, not as the admin's message, naming the proposal for the proxy (ADM-9)", async () => {
+    const note = "I confirmed “Set a member's neighborhood”. It succeeded.";
+    const sent = serve({ ok: true, label: PROPOSAL.label, note });
+    renderWithQueries(<EveChat onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(sent.find((s) => s.url.startsWith("/api/eve/"))?.body).toEqual({ message: note, note: "p1" }));
+    const line = await screen.findByText(note);
+    expect(line.className).toBe("eve-system");
+    expect(document.querySelector(".eve-user")).toBeNull();
+  });
+});
+
+describe("opening Eve", () => {
+  it("puts focus in the message field every time (ADM-13)", async () => {
+    serve({});
+    const { rerender, queryClient } = renderWithQueries(<EveChat open onClose={() => {}} />);
+    const shown = (open: boolean) => rerender(<QueryClientProvider client={queryClient}><EveChat open={open} onClose={() => {}} /></QueryClientProvider>);
+    const field = screen.getByRole("textbox", { name: "Message Eve" });
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    shown(false);
+    field.blur();
+    shown(true);
+    await waitFor(() => expect(document.activeElement).toBe(field));
   });
 });

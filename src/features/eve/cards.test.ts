@@ -153,6 +153,7 @@ describe("people", () => {
     expect(shown.emails).toBe("Pia Applicant <pia.applies@x.test>: the welcome email, with a link to create her account");
     expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toEqual({
       ok: true, label: "Set an application's status", outcome: { text: "Approved Pia Applicant. The welcome email is on its way; whether it went shows on the row.", ok: true },
+      note: "I confirmed “Set an application's status”. It ran: Approved Pia Applicant. The welcome email is on its way; whether it went shows on the row.",
     });
     await runOutbox(db);
     expect(send.mock.calls.map((c) => [c[0].to, c[0].subject])).toEqual([["pia.applies@x.test", "Welcome to The Women’s Collective"]]);
