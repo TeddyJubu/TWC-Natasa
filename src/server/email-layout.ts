@@ -66,16 +66,20 @@ const ownUrl = (url: string) => {
   const base = appUrl();
   return url === base || url.startsWith(`${base}/`) || url.startsWith(`${base}?`);
 };
+/** An address wraps to its own line first and breaks inside only when it can't fit there (never mid-word on a line that had room). */
+const WRAP = "overflow-wrap:anywhere;word-break:break-word;";
+/** A link that stands alone on its line (a paragraph's own, a list item's, or the footer's) is a 44px touch target on a phone: 12px above and below its line. */
+const TAP = "display:inline-block;padding:12px 0;";
 const link = (href: string, label: string, style = "") =>
   `<a href="${esc(href)}" class="lnk" style="color:${C.cobalt};text-decoration:underline;${style}">${label}</a>`;
 
 /** One line of text, escaped, each address in it linked as itself. */
-function inline(line: string): string {
+function inline(line: string, style = WRAP): string {
   let out = "";
   let at = 0;
   for (const m of line.matchAll(URL_RE)) {
     const url = trimUrl(m[0]);
-    out += esc(line.slice(at, m.index)) + link(url, esc(url), "word-break:break-all;");
+    out += esc(line.slice(at, m.index)) + link(url, esc(url), style);
     at = m.index + url.length;
   }
   return out + esc(line.slice(at));
@@ -87,8 +91,8 @@ const labelled = (line: string) => {
   const m = LABELLED.exec(line);
   return m && !/[.!?]\s/.test(m[1]!) && ownUrl(m[2]!) && trimUrl(m[2]!) === m[2]! ? { label: m[1]!, url: m[2]! } : null;
 };
-/** A button's label is short; a longer label stays a linked phrase. */
-const BUTTON_MAX = 48;
+/** A button's label is short, one line on a 375px phone; a longer label (a clause) stays a linked phrase. */
+export const BUTTON_MAX = 33;
 const BARE = /^https?:\/\/\S+$/;
 /** "When: …", "Where: …": a short label before a value that isn't an address. */
 const FACT = /^([A-Z][A-Za-z’' ]{0,18}):\s+(?!https?:\/\/)(.+)$/;
@@ -141,7 +145,11 @@ const button = (url: string, label: string) =>
   `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 20px"><tr><td class="btn" bgcolor="${C.ink}" style="background:${C.ink};border-radius:999px;mso-padding-alt:13px 26px"><a href="${esc(url)}" class="btn-a" style="display:inline-block;padding:13px 26px;font-family:${SANS};font-size:16px;line-height:18px;font-weight:600;color:${C.paper};text-decoration:none;border-radius:999px">${esc(label)}</a></td></tr></table>`;
 
 const P = `margin:0 0 16px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}`;
+/** A paragraph that is one standalone link: its link's 12px padding stands in for the paragraph's margin below it. */
+const PL = `margin:0 0 4px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}`;
 const F = `margin:0 0 8px;font-family:${SANS};font-size:13px;line-height:1.55;color:${C.muted}`;
+/** A footer link's paragraph: its link's padding keeps it apart from the next, so the paragraphs touch. */
+const FL = `margin:0;font-family:${SANS};font-size:13px;line-height:1.55;color:${C.muted}`;
 
 /** The first ordinary sentence of the text, for the inbox's preview line (never the greeting, never an address). */
 function preheader(blocks: Block[]): string {
@@ -185,7 +193,7 @@ export function emailHtml(mail: { to: string; subject: string; text: string; loo
     if (b.kind === "list") {
       const items = b.items.map((item) => {
         const m = labelled(item);
-        return `<li style="margin:0 0 8px">${m ? link(m.url, esc(m.label)) : inline(item)}</li>`;
+        return m ? `<li style="margin:0">${link(m.url, esc(m.label), TAP)}</li>` : `<li style="margin:0 0 8px">${inline(item)}</li>`;
       }).join("");
       return `<ul class="ink" style="margin:0 0 16px;padding:0 0 0 20px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}">${items}</ul>`;
     }
@@ -204,8 +212,8 @@ export function emailHtml(mail: { to: string; subject: string; text: string; loo
       }
       flush();
       if (l === primary) out.push(button(l.url, l.label ?? look.button!));
-      else if (l.label !== null) out.push(`<p class="ink" style="${P}">${link(l.url, esc(l.label))}</p>`);
-      else out.push(`<p class="ink" style="${P}">${inline(l.raw.trim())}</p>`);
+      else if (l.label !== null) out.push(`<p class="ink" style="${PL}">${link(l.url, esc(l.label), TAP)}</p>`);
+      else out.push(`<p class="ink" style="${PL}">${inline(l.raw.trim(), TAP + WRAP)}</p>`);
     }
     flush();
     return out.join("");
@@ -225,7 +233,7 @@ export function emailHtml(mail: { to: string; subject: string; text: string; loo
   const why = kind && group && isRequired(kind) ? DEFAULTS[group].required?.reason : undefined;
   const contact = contactAddress();
   const foot = [
-    ...footer.map((f) => `<p class="muted" style="${F}">${link(f.url, esc(f.label), `color:${C.muted};`)}</p>`),
+    ...footer.map((f) => `<p class="muted" style="${FL}">${link(f.url, esc(f.label), `color:${C.muted};${TAP}`)}</p>`),
     why ? `<p class="muted" style="${F}">${esc(why)}</p>` : "",
     `<p class="muted" style="${F}">This email was sent to ${esc(mail.to)}. Questions? Write to ${link(`mailto:${contact}`, esc(contact), `color:${C.muted};`)}.</p>`,
     `<p class="muted" style="${F};font-family:${MONO};font-size:11px;letter-spacing:.08em;text-transform:uppercase">The Women’s Collective · New York</p>`,
