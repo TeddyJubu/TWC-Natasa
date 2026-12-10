@@ -19,14 +19,14 @@ import {
   mailOverviewQuery, useChangeMail, useConnectGmail, useDisconnectGmail,
   type MailBoxCount, type MailFilter, type MailOrder, type MailOverview, type MailSummary, type MailView,
 } from "./queries";
-import { CONNECT_OUTCOMES } from "./words";
+import { CONNECT_OUTCOMES, errorWords } from "./words";
 import { namesLine, person } from "./people";
 import { MailReader, type Draft } from "./MailReader";
-import { ComposeDialog, type ComposeWhat } from "./MailCompose";
+import { ComposeDialog } from "./MailCompose";
+import { draftKey, hasWords, type ComposeDraft, type ComposeWhat } from "./drafts";
 import { useNarrow } from "./narrow";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
-const errorMessage = (error: unknown) => (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
 const when = (iso: string) => (iso ? postedAt(iso) : "");
 
 const BOXES: readonly { view: MailView; label: string; icon: IconName }[] = [
@@ -62,9 +62,13 @@ export function MailPanel() {
   const [order, setOrder] = React.useState<MailOrder>("newest");
   const [openId, setOpenId] = React.useState<string | null>(null);
   const [compose, setCompose] = React.useState<ComposeWhat | null>(null);
-  // Unsent replies live here, by conversation, so reading another one, searching or changing mailbox keeps them.
+  // Unsent replies live here, by conversation, so reading another one, searching or changing mailbox keeps them; so do
+  // a closed Compose's and Forward's (the open one guards its own).
   const [drafts, setDrafts] = React.useState<Record<string, string>>({});
-  useUnsavedGuard(Object.values(drafts).some((text) => text.trim() !== ""), "your reply");
+  const [kept, setKept] = React.useState<Record<string, ComposeDraft>>({});
+  const replying = Object.values(drafts).some((text) => text.trim() !== "");
+  const keeping = !compose && Object.values(kept).some(hasWords);
+  useUnsavedGuard(replying || keeping, keeping && !replying ? "your message" : "your reply");
   React.useEffect(() => {
     const wait = setTimeout(() => setQ(typed.trim()), 400);
     return () => clearTimeout(wait);
@@ -90,18 +94,29 @@ export function MailPanel() {
       {outcome && <p role="status" className="text-sm text-ink">{outcome}</p>}
       {data === undefined
         ? overview.isError
-          ? <InlineError message={errorMessage(overview.error)} onRetry={() => void overview.refetch()} />
+          ? <InlineError message={errorWords(overview.error)} onRetry={() => void overview.refetch()} />
           : <p role="status" className="py-4 text-sm text-app-muted">Loading mail…</p>
         : !data.connected
           ? <Connect overview={data} />
           : (
             <>
               <Connection overview={data} />
-              {overview.isError && <InlineError message={errorMessage(overview.error)} onRetry={() => void overview.refetch()} />}
+              {overview.isError && <InlineError message={errorWords(overview.error)} onRetry={() => void overview.refetch()} />}
               <MailApp overview={data} state={state} />
             </>
           )}
-      {compose && <ComposeDialog what={compose} onClose={() => setCompose(null)} />}
+      {compose && (
+        <ComposeDialog key={draftKey(compose)} what={compose} kept={kept[draftKey(compose)]} onClose={(keep) => {
+          const at = draftKey(compose);
+          setKept((all) => {
+            const next = { ...all };
+            if (keep) next[at] = keep;
+            else delete next[at];
+            return next;
+          });
+          setCompose(null);
+        }} />
+      )}
     </section>
   );
 }
@@ -121,7 +136,7 @@ function Connect({ overview }: { overview: MailOverview }) {
         ? `Gmail is disconnected (the permission was removed, or the Google password changed). Connect ${overview.account} again to see the club’s mail here.`
         : `Connect ${overview.account} to see the club’s mail here. Only mail to or from the club’s addresses ever reaches this site.`}</p>
       <p className="twc-hint">Google asks the account’s owner to sign in and allow it; it says the app isn’t verified (it is the club’s own). Choose Advanced, then continue.</p>
-      {connect.isError && <p role="alert" className="text-sm text-danger">{errorMessage(connect.error)}</p>}
+      {connect.isError && <p role="alert" className="text-sm text-danger">{errorWords(connect.error)}</p>}
       <div><button type="button" className={primaryButton} disabled={connect.isPending} onClick={() => connect.mutate()}>{connect.isPending ? "Opening Google…" : "Connect Gmail"}</button></div>
     </div>
   );
@@ -142,7 +157,7 @@ function Connection({ overview }: { overview: MailOverview }) {
         void askConfirm("Disconnect Gmail? The site stops reading the club’s mail and forgets what it kept. Gmail itself keeps everything.", "Disconnect", true)
           .then((yes) => { if (yes) disconnect.mutate(); });
       }}>Disconnect Gmail</button>
-      {disconnect.isError && <span role="alert" className="text-danger">{errorMessage(disconnect.error)}</span>}
+      {disconnect.isError && <span role="alert" className="text-danger">{errorWords(disconnect.error)}</span>}
     </div>
   );
 }
@@ -366,7 +381,7 @@ function MailList({ overview, state, focusRow }: { overview: MailOverview; state
             onStar={m.spam || m.trash ? undefined : () => star.mutate({ id: m.id, action: m.starred ? "unstar" : "star", thread: true })} />
         ))}
       </ul>
-      {star.isError && <p role="alert" className="px-4 py-3 text-sm text-danger">{errorMessage(star.error)}</p>}
+      {star.isError && <p role="alert" className="px-4 py-3 text-sm text-danger">{errorWords(star.error)}</p>}
       {overview.more && (
         <p className="border-t border-air-rule px-4 py-4 text-[13px] text-app-muted">
           {state.order === "oldest" ? `Showing the oldest ${rows.length}. Search to find newer mail.` : `Showing the newest ${rows.length}. Search to find older mail.`}

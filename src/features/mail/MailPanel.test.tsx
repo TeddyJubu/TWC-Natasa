@@ -343,7 +343,11 @@ describe("MailPanel", () => {
     const dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
     expect(within(dialog).queryByLabelText("Subject")).toBeNull();
     const send = within(dialog).getByRole("button", { name: "Forward" }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    expect(within(dialog).getByLabelText("To").getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(within(dialog).getByLabelText("To"));
+    expect(calls("forwardMailFn")).toEqual([]);
     fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: " lena@example.test, kim@example.test " } });
     fireEvent.change(within(dialog).getByLabelText("Cc"), { target: { value: "jo@example.test" } });
     fireEvent.change(within(dialog).getByLabelText("Your note (optional)"), { target: { value: "For the panel" } });
@@ -375,6 +379,80 @@ describe("MailPanel", () => {
     expect(guard).toHaveBeenLastCalledWith(false, "your message");
     fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("marks each wrong field itself and focuses the first: every bad address named, an empty Subject and Message", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+    const dialog = await screen.findByRole("dialog", { name: "New message" });
+    const to = within(dialog).getByLabelText("To");
+    const send = within(dialog).getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    fireEvent.change(to, { target: { value: "not-an-address, ana@, lena@example.test" } });
+    fireEvent.change(within(dialog).getByLabelText("Cc"), { target: { value: "jo@" } });
+    fireEvent.click(send);
+    expect(to.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(to.getAttribute("aria-describedby")!)?.textContent).toBe("“not-an-address” and “ana@” aren’t email addresses.");
+    expect(document.activeElement).toBe(to);
+    const cc = within(dialog).getByLabelText("Cc");
+    expect(document.getElementById(cc.getAttribute("aria-describedby")!)?.textContent).toBe("“jo@” isn’t an email address.");
+    const subject = within(dialog).getByLabelText("Subject");
+    expect(subject.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(subject.getAttribute("aria-describedby")!)?.textContent).toBe("Add a subject.");
+    expect(within(dialog).getByLabelText("Message").getAttribute("aria-invalid")).toBe("true");
+    // Mending a field clears its own mark; the next press focuses the first still wrong.
+    fireEvent.change(to, { target: { value: "lena@example.test" } });
+    expect(to.getAttribute("aria-invalid")).toBeNull();
+    expect(to.getAttribute("aria-describedby")).toBeNull();
+    fireEvent.change(cc, { target: { value: "" } });
+    fireEvent.click(send);
+    expect(document.activeElement).toBe(subject);
+    expect(calls("composeMailFn")).toEqual([]);
+  });
+
+  it("asks before closing Compose or Forward with words typed: Keep draft brings them back, Discard drops them", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    const openCompose = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+      return screen.findByRole("dialog", { name: "New message" });
+    };
+    // Nothing typed: it closes without a question.
+    fireEvent.click(within(await openCompose()).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(confirm).not.toHaveBeenCalled();
+    // Escape with words typed asks; Keep draft (the safe answer) closes it and Compose opens with them again.
+    let dialog = await openCompose();
+    fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "lena@example.test" } });
+    fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "Join us?" } });
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.keyDown(within(dialog).getByLabelText("Message"), { key: "Escape" });
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0] as unknown[]).toEqual(["Discard this message? Or keep it as a draft: Compose opens with it again.", "Discard", true, "Keep draft"]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(guard).toHaveBeenLastCalledWith(true, "your message");
+    dialog = await openCompose();
+    expect((within(dialog).getByLabelText("To") as HTMLInputElement).value).toBe("lena@example.test");
+    expect((within(dialog).getByLabelText("Message") as HTMLTextAreaElement).value).toBe("Join us?");
+    // The ✕ asks too; Discard drops the words.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(confirm).toHaveBeenCalledTimes(2);
+    dialog = await openCompose();
+    expect((within(dialog).getByLabelText("To") as HTMLInputElement).value).toBe("");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Forward keeps its own draft, by message, and Cancel asks.
+    const article = await openB();
+    fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
+    dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
+    fireEvent.change(within(dialog).getByLabelText("Your note (optional)"), { target: { value: "For the panel" } });
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((confirm.mock.calls.at(-1) as unknown[] | undefined)?.[0]).toBe("Discard this message? Or keep it as a draft: Forward opens with it again.");
+    fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
+    dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
+    expect((within(dialog).getByLabelText("Your note (optional)") as HTMLTextAreaElement).value).toBe("For the panel");
   });
 
   it("sizes the panes with two named splitters the keyboard moves", async () => {
