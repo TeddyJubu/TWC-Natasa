@@ -10,7 +10,7 @@ import { BUILT_IN_INFO, isBuiltIn } from "@/features/form-copy/manifest";
 export const Route = createFileRoute("/_authenticated/_admin/admin_/forms/$formId")({
   head: () => ({
     meta: [
-      { title: "Edit form — The Women’s Collective" },
+      { title: "Edit form — Admin — The Women’s Collective" },
       { name: "robots", content: "noindex" },
     ],
   }),

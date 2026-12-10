@@ -124,6 +124,7 @@ describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
     ["features/account/AccountSettings.tsx", /"air-link twc-hit"[^>]*>Need to change it\? Contact us/], // 185×20
     ["features/account/ProfileCards.tsx", /"twc-link twc-hit">Payments and membership/], // 181×21
     ["routes/_authenticated/account_.billing.tsx", /"twc-link twc-hit self-start">Back to your account/], // 139×22
+    ["features/cal/admin-ui.tsx", /className=\{cn\("twc-hit font-display text-lg[^"]*", ring\)\}>\{e\.title\}<\/Link>/], // the events list's titles (84×24, ADM-11)
   ])("%s carries .twc-hit", (file, pattern) => {
     expect(src(file)).toMatch(pattern);
   });
@@ -151,7 +152,7 @@ describe("admin on a phone (SYE-96)", () => {
   it("a form card's 32px Duplicate and Delete take 44px-tall hit areas that meet in their 6px gap, never past the card", () => {
     const src = panels();
     expect(src.match(/relative z-10 grid size-8 [^"]*after:absolute after:-inset-x-\[3px\] after:-inset-y-1\.5 after:content-\[''\]/g)).toHaveLength(2);
-    expect(src).toMatch(/<div className="flex min-w-0 flex-wrap items-center gap-1\.5">\s*<StatusChip status=\{status\} \/>/); // 3px + 3px
+    expect(src).toMatch(/<div className="flex min-w-0 flex-wrap items-center gap-1\.5">\s*<FormStatusChip status=\{status\} \/>/); // 3px + 3px
   });
   it("a form card's title row wraps, so its status and actions drop under a long title in a narrow card instead of overflowing it", () => {
     expect(panels()).toMatch(/<div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">\s*<h3 id=\{headingId\}/);

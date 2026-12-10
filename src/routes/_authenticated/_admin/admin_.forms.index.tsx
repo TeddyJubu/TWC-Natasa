@@ -7,7 +7,7 @@ import { FormsListPanel } from "@/features/admin/panels";
 export const Route = createFileRoute("/_authenticated/_admin/admin_/forms/")({
   head: () => ({
     meta: [
-      { title: "Forms — The Women’s Collective" },
+      { title: "Forms — Admin — The Women’s Collective" },
       { name: "robots", content: "noindex" },
     ],
   }),

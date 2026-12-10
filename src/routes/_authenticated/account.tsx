@@ -11,6 +11,7 @@ import { profileQuery, viewerQuery, type Profile } from "@/features/members/quer
 import { useSaveProfile, type ProfilePatch } from "@/features/members/mutations";
 import { AccountHeader } from "@/features/account/AccountHeader";
 import { AccountSettings } from "@/features/account/AccountSettings";
+import { useSettledHash } from "@/features/account/settled-hash";
 import { AirShell } from "@/features/account/AirShell";
 import { DirectoryCard, MembershipCard, VisibilityCard, WordsCard } from "@/features/account/ProfileCards";
 import { GatheringsList } from "@/features/account/GatheringsList";
@@ -52,6 +53,7 @@ function AccountPage() {
   const admin = useQuery(viewerQuery).data?.admin === true;
   const profile = profileState.data?.profile;
   const avatar = profileState.data?.avatarUrl;
+  useSettledHash(!!profile);
 
   // The not-found screen's own Sign out; the shell has its own.
   const { signOut, error: signOutError } = useSignOut();

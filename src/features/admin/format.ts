@@ -113,6 +113,10 @@ export function reviewerName(reviewedBy: string | null, members: { id: string; f
 export const formatDate = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—";
 
+/** A moment as its date and the time of day it happened, where the order within a day matters (Activity). */
+export const formatDateTime = (iso: string | null | undefined) =>
+  iso ? `${formatDate(iso)}, ${new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : "—";
+
 /** A calendar date (YYYY-MM-DD) read at local noon, so it never shifts a day. */
 export const formatDay = (day: string) =>
   new Date(`${day}T12:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
