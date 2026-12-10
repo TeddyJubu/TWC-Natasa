@@ -83,7 +83,7 @@ describe("the events list", () => {
     // A long word breaks inside the row, and Safari keeps the list's role without its markers.
     expect(rows[0].className).toMatch(/wrap-anywhere .*\*:max-w-full/);
     expect(screen.getByRole("list", { name: "Upcoming events" }).getAttribute("role")).toBe("list");
-    expect(readFileSync("src/features/cal/admin-ui.tsx", "utf8")).toContain('const NARROW = "not all and (min-width: 78rem)";');
+    expect(readFileSync("src/app/layout/narrow.ts", "utf8")).toContain('export const NARROW = "not all and (min-width: 78rem)";');
     expect(rows[0].innerHTML).not.toMatch(/min-w-\[/);
   });
 

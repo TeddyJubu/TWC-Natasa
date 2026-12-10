@@ -1,4 +1,5 @@
 import * as React from "react";
+import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
@@ -114,8 +115,7 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
     setBusy(false);
     if (error) {
       setError(error.code === "INVALID_PASSWORD" ? "That password didn’t match. Try again." : said(error));
-      first.current?.focus();
-      return;
+      return first.current?.focus(); // the button was disabled while it asked, so focus goes back to the field (ADM-6)
     }
     const { totpURI, backupCodes } = data as { totpURI: string; backupCodes: string[] };
     setSetup({ uri: totpURI, codes: backupCodes });
@@ -130,8 +130,7 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
     setBusy(false);
     if (error) {
       setError(said(error));
-      first.current?.focus(); // the disabled button dropped focus to the page (ADM-6 c)
-      return;
+      return first.current?.focus();
     }
     setStep("done");
     emitAuthEvent("SIGNED_IN"); // her session was replaced by one made with the code: every page asks again
@@ -233,9 +232,13 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
         </form>
       )}
       {step === "done" && (
-        <p aria-live="polite" className={cn("text-[13px] font-medium text-ink")}>
-          Two-step sign-in is on. Your app will ask for a code each time you sign in; keep your backup codes safe.
-        </p>
+        <div className="flex flex-col items-start gap-3">
+          <p aria-live="polite" className={cn("text-[13px] font-medium text-ink")}>
+            Two-step sign-in is on. Your app will ask for a code each time you sign in; keep your backup codes safe.
+          </p>
+          {/* Only an admin account has this row, and /admin is likely what sent her here (ADM-15). */}
+          <Link to="/admin" className={primaryButton}>Go to admin</Link>
+        </div>
       )}
     </section>
   );

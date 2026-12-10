@@ -5,9 +5,10 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { cn, SelectControl } from "@/index";
 import { postApi } from "@/app/api";
 import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
-import { fieldClass, linkClass, primaryButton, mainButton, secondaryButton } from "@/app/layout/app-classes";
+import { dangerButton, fieldClass, linkClass, primaryButton, mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, EmptySlot, InlineError, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { Icon } from "@/app/layout/icons";
+import { useNarrow } from "@/app/layout/narrow";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { matchCategory, nextWeekly, rsvpCsv, rsvpTotals, STATUS_LABEL, useAdminBusiness } from "./admin-state";
 import { addCalRsvpFn, cancelCalEventFn, saveCalEventFn, saveCalEventTypeFn } from "./fns";
@@ -25,19 +26,23 @@ import { useToast } from "./use-toast";
 
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
 
-// Below 78rem (the sidebar, the room kept for Eve and the events table at its natural width, about 1220px) a table has no room for its columns:
-// its rows are drawn as a list of stacked rows instead (one or the other, never both).
-const NARROW = "not all and (min-width: 78rem)";
-const watchNarrow = (changed: () => void) => {
-  const query = window.matchMedia?.(NARROW);
-  query?.addEventListener?.("change", changed);
-  return () => query?.removeEventListener?.("change", changed);
-};
-const useNarrow = () => React.useSyncExternalStore(watchNarrow, () => window.matchMedia?.(NARROW).matches ?? false, () => false);
 
 const region = "overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent";
 // Long words (a link in a note, an address) break instead of pushing the row past the page, which would clip them.
 const stackedRow = "flex flex-col items-start gap-2.5 border-b border-app-rule px-4 py-4 wrap-anywhere last:border-0 *:max-w-full";
+
+/**
+ * After a save the checks refuse, focus goes to the first field they name, in the order the form shows them, so the
+ * message is where she is (ADM-3): Save sits far below Title, Starts and Ends.
+ */
+function useFirstInvalid() {
+  const form = React.useRef<HTMLFormElement>(null);
+  const [refusals, setRefusals] = React.useState(0);
+  React.useEffect(() => {
+    if (refusals) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [refusals]);
+  return { form, refused: () => setRefusals((n) => n + 1) };
+}
 
 /** A date on two lines that never break inside: the day over its times, or the start over the end when it runs past midnight. */
 function When({ start, end, timeZone }: { start: string; end: string; timeZone: string }) {
@@ -101,7 +106,7 @@ export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[];
     return {
       name: (
         <>
-          <Link to="/admin/events/$uid" params={{ uid: e.uid }} className="font-display text-lg text-ink underline-offset-2 hover:underline">{e.title}</Link>
+          <Link to="/admin/events/$uid" params={{ uid: e.uid }} className={cn("twc-hit font-display text-lg text-ink underline-offset-2 hover:underline", ring)}>{e.title}</Link>
           {e.visibility !== "public" && <span className="ml-2 align-middle"><Chip>{VISIBILITY_LABEL[e.visibility]}</Chip></span>}
           {e.rsvp && <span className="ml-2 align-middle"><Chip>RSVP on {RSVP_PLACE_NAME[e.rsvp.place]}</Chip></span>}
           {e.category && <span className="block text-sm text-app-muted">{e.category}</span>}
@@ -274,6 +279,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
   const known = useQuery({ ...adminCalEventsQuery({ tab: "upcoming", skip: 0, ...(business ? { business } : {}) }), retry: false }).data?.categories ?? [];
   const listId = React.useId();
   const [errors, setErrors] = React.useState<Record<string, string>>({});
+  const invalid = useFirstInvalid();
   const zones = React.useMemo(() => timeZones(d.timeZone), [d.timeZone]);
   // Edited since it opened, was saved or took the latest copy: what the admin typed, not what the form follows by itself.
   // Counted, so a save clears it only when nothing was typed while it was on its way (that typing is still unsaved).
@@ -355,6 +361,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     };
     const checked = checkEvent(raw);
     // The address is `location` to the check.
+    if (!checked.ok) invalid.refused();
     if (!checked.ok) return setErrors({ ...checked.errors, ...(checked.errors.location ? { address: checked.errors.location } : {}) });
     setErrors({});
     sentAt.current = edits.current;
@@ -367,7 +374,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     </FormField>
   );
   return (
-    <form noValidate aria-label={event ? `Edit ${event.title}` : template ? `Copy of ${template.title}` : "New event"} className="flex flex-col gap-5 p-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form ref={invalid.form} noValidate aria-label={event ? `Edit ${event.title}` : template ? `Copy of ${template.title}` : "New event"} className="flex flex-col gap-5 p-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {template && !event && <p className="text-sm">A copy of <strong>{template.title}</strong>, a week on. Check the date, then create it; its RSVPs and waitlist stay with the original.</p>}
       {text("title", "Title", undefined, true)}
       {text("slug", "Web address", d.slug ? `/events/${slugify(d.slug)}` : template && !event ? "Made from the title and date when left blank." : "Made from the title when left blank.")}
@@ -553,17 +560,20 @@ export function CancelEventDialog({ event, business }: { event: AdminCalEvent; b
   });
   if (event.status === "CANCELLED") return toastNode;
   const ended = Date.parse(event.endTime) <= Date.now();
+  // Nobody going, maybe or waiting, and no ticket paid online: nobody to email, so no note and no promise of one (ADM-8).
+  const nobody = event.goingCount + event.maybeCount + (event.waiting ?? 0) === 0 && !event.access?.online;
+  const emails = !ended && !nobody;
   return (
     <>
-      <button type="button" className={secondaryButton} onClick={() => setOpen(true)}>Cancel event</button>
+      <button type="button" className={cn(dangerButton, "air-btn--sm")} onClick={() => setOpen(true)}>Cancel event</button>
       <ConfirmDialog
-        form open={open} title={`Cancel ${event.title}?`} confirmLabel={ended ? "Cancel event" : "Cancel and email"} cancelLabel="Keep it" danger busy={cancel.isPending}
+        form open={open} title={`Cancel ${event.title}?`} confirmLabel={emails ? "Cancel and email" : "Cancel event"} cancelLabel="Keep it" danger busy={cancel.isPending}
         onClose={() => setOpen(false)} onConfirm={() => cancel.mutate()}
       >
         <p>It stays on the calendar marked cancelled, and no one can RSVP. {event.goingCount} {event.goingCount === 1 ? "person is" : "people are"} going.</p>
         {event.rsvp && <p>Guests on {RSVP_PLACE_NAME[event.rsvp.place]} must be told there.</p>}
         {event.access?.online && <p>Every ticket paid online is refunded in full, and its email says so.</p>}
-        {!ended && (
+        {emails && (
           <FormField label="A note for them (optional)" hint="Everyone going, maybe or on the waitlist gets an email saying it’s cancelled, with this note.">
             {(p) => <textarea {...p} className={fieldClass} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}
           </FormField>
@@ -798,18 +808,22 @@ export function EventTypeEditor({ type, business, onDone }: { type?: EditableEve
     seatsPerSlot: type?.seatsPerSlot ? String(type.seatsPerSlot) : "", showAttendeeInfo: type?.showAttendeeInfo ?? false, showAvailabilityCount: type?.showAvailabilityCount ?? true,
   });
   const [errors, setErrors] = React.useState<Record<string, string>>({});
+  const invalid = useFirstInvalid();
   const save = useMutation({
     mutationFn: (eventType: unknown) => saveCalEventTypeFn({ data: { eventType, ...(business ? { business } : {}) } }),
     onSuccess: async () => { await invalidateCal(queryClient); onDone(); },
   });
   const submit = () => {
     const checked = checkEventType({ ...v, ...(type ? { id: type.id } : {}) });
-    if (!checked.ok) return setErrors(checked.errors);
+    if (!checked.ok) {
+      invalid.refused();
+      return setErrors(checked.errors);
+    }
     setErrors({});
     return save.mutate(checked.value);
   };
   return (
-    <form noValidate aria-label={type ? `Edit ${type.title}` : "New appointment type"} className="flex flex-col gap-4 border-t border-app-rule p-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form ref={invalid.form} noValidate aria-label={type ? `Edit ${type.title}` : "New appointment type"} className="flex flex-col gap-4 border-t border-app-rule p-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <FormField label="Title" required error={errors.title}>{(p) => <input {...p} className={fieldClass} value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} />}</FormField>
       <FormField label="Web address" hint={`/book/${slugify(v.slug || v.title) || "…"}`} error={errors.slug}>{(p) => <input {...p} className={fieldClass} value={v.slug} onChange={(e) => setV({ ...v, slug: e.target.value })} />}</FormField>
       <FormField label="Description">{(p) => <textarea {...p} className={fieldClass} maxLength={2000} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} />}</FormField>

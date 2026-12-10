@@ -239,7 +239,7 @@ test("6. the admin's payment actions: a refund, a Code of Conduct cancel, a Busi
   const details = async (who: Member) => {
     await go(admin, "/admin/members");
     await admin.getByRole("searchbox", { name: "Search all members" }).fill(who.name);
-    const row = admin.getByRole("table", { name: "Every member profile" }).getByRole("row").filter({ has: admin.getByRole("rowheader", { name: who.name, exact: true }) });
+    const row = admin.getByRole("table", { name: "Every member profile" }).getByRole("rowgroup").filter({ has: admin.getByRole("rowheader", { name: who.name, exact: true }) });
     await expect(row).toHaveCount(1);
     await row.getByText("Details", { exact: true }).click();
     return row.getByRole("region", { name: `Payments for ${who.name}` });

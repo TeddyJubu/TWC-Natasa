@@ -104,19 +104,21 @@ export function Field({ label, htmlFor, icon, empty, add, className, children }:
  * Chip tones, as the canvas's badges (.dbadge): waiting on someone is butter, settled is ink, a no is wine, anything
  * else is a plain outline. Every fill keeps ink text (wine and ink carry white).
  */
-export type ChipTone = "pending" | "ok" | "gel" | "gel-green" | "no" | "muted";
+export type ChipTone = "pending" | "ok" | "gel" | "gel-green" | "gel-off" | "no" | "muted";
 const TONE: Record<ChipTone, string> = {
   pending: "bg-app-pending text-ink shadow-[inset_0_0_0_1px_var(--color-ink)]",
   ok: "bg-air-navy text-air-paper",
   gel: "twc-gel",
   "gel-green": "twc-gel twc-gel--green",
+  // The canvas chip as it is drawn: paper with an ink ring, a form's closed (or no page) pill beside the gel ones.
+  "gel-off": "",
   no: "bg-air-red text-white",
   muted: "bg-air-paper text-ink shadow-[inset_0_0_0_1px_var(--color-ink)]",
 };
 
-/** A small status badge in tracked capitals. The gel tones are a form's open/always-on pill. */
+/** A small status badge in tracked capitals. The gel tones are a form's open/always-on/closed pill. */
 export function Chip({ tone = "muted", className, children }: { tone?: ChipTone; className?: string; children: React.ReactNode }) {
-  const gel = tone === "gel" || tone === "gel-green";
+  const gel = tone === "gel" || tone === "gel-green" || tone === "gel-off";
   return (
     <span className={cn(
       "inline-flex min-h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 whitespace-nowrap",

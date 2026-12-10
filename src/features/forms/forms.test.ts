@@ -301,6 +301,40 @@ describe("setFormOpen", () => {
   });
 });
 
+describe("Admin activity: a form created, opened or closed (ADM-16)", () => {
+  const admin = () => ({ db, actor: ADMIN });
+  const logged = () => db.prepare("select actor_id, kind, subject_type, subject_id, detail from audit_log where subject_type = 'form' order by id").all()
+    .map((r) => {
+      const row = r as { actor_id: string; kind: string; subject_type: string; subject_id: string; detail: string };
+      return { ...row, detail: JSON.parse(row.detail) as unknown };
+    });
+  const questions = [{ key: "name", type: "short" as const, label: "Your name", required: true }];
+
+  it("records a new form with its name and whether it opened", () => {
+    const { id } = saveAdminForm(admin(), { name: "Coffee chat", slug: "coffee-chat", open: false, questions });
+    expect(logged()).toEqual([{ actor_id: "a1", kind: "form.created", subject_type: "form", subject_id: id, detail: { name: "Coffee chat", open: false } }]);
+  });
+
+  it("records the switch only when it moves, from Settings' switch or a save", () => {
+    setFormOpen(admin(), { id: "demo0001", open: false });
+    setFormOpen(admin(), { id: "demo0001", open: false, message: "Still closed." });
+    setFormOpen(admin(), { id: "demo0001", open: true });
+    const version = () => (db.prepare("select version from custom_forms where id = 'demo0001'").get() as { version: number }).version;
+    saveAdminForm(admin(), { id: "demo0001", expected_version: version(), open: false });
+    saveAdminForm(admin(), { id: "demo0001", expected_version: version(), intro: "Hello." });
+    const name = (db.prepare("select name from custom_forms where id = 'demo0001'").get() as { name: string }).name;
+    expect(logged().map((r) => [r.kind, r.subject_id, r.detail])).toEqual([
+      ["form.closed", "demo0001", { name }], ["form.opened", "demo0001", { name }], ["form.closed", "demo0001", { name }],
+    ]);
+  });
+
+  it("writes nothing when the change is refused", () => {
+    expect(() => saveAdminForm(admin(), { id: "demo0001", expected_version: 99, open: false })).toThrow();
+    expect(() => setFormOpen(ctx(), { id: "demo0001", open: false })).toThrow();
+    expect(logged()).toEqual([]);
+  });
+});
+
 describe("deleteAdminForm", () => {
   const admin = () => ({ db, actor: ADMIN });
   const count = (table: string) => (db.prepare(`select count(*) as n from ${table} where form_id = 'demo0001'`).get() as { n: number }).n;

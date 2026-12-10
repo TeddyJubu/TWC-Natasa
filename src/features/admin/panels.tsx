@@ -9,6 +9,7 @@ import { cn, constellationLogoSrcSet, initials, SelectControl } from "@/index";
 import { dangerButton, fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, InlineError, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { Icon } from "@/app/layout/icons";
+import { useNarrow } from "@/app/layout/narrow";
 import { sectionItem, type AdminSection } from "@/app/layout/shell-nav";
 import { toneFor } from "@/features/neighborhoods/tone";
 import { useNeighborhoods } from "@/features/neighborhoods/queries";
@@ -45,7 +46,7 @@ import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations"
 import { conOf, conOfApplication } from "@/features/directory/people";
 import { PLANS, isAppliedPlan, planName } from "@/features/membership/plans";
 import {
-  applicationOrigin, checkLogo, DUPLICATE_TEXT, formatAnswers, formatDate, formatDay, humanizeKey,
+  applicationOrigin, checkLogo, DUPLICATE_TEXT, formatAnswers, formatDate, formatDateTime, formatDay, humanizeKey,
   LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, matchesSearch, newestByUser, newsletterLabel, subscriberConsentLabel,
   isWaiting, reviewerName, answerTitle, FORM_TABS, NO_NAME, type AnswerEntry, type FormTab, type LoggedActionKind,
 } from "./format";
@@ -124,12 +125,18 @@ function useDecisions<R extends Review>(mutation: UseMutationResult<Decision, Er
 /** The outcome line: what the decision did, as an alert when the person still hasn't been told or it was refused. */
 function DecisionOutcome({ name, decision, error, onDismiss }: { name: string; decision: Decision | undefined; error: unknown; onDismiss: () => void }) {
   const ref = React.useRef<HTMLDivElement>(null);
-  // The button that was pressed may be gone with its row, so the answer is brought into view.
-  React.useEffect(() => { ref.current?.scrollIntoView?.({ block: "nearest" }); }, []);
+  const line = React.useRef<HTMLParagraphElement>(null);
+  // The button that was pressed may be gone with its row, so the answer is brought into view, and takes the focus
+  // the pressed button lost (ADM-6), never focus she has since put somewhere else.
+  React.useEffect(() => {
+    ref.current?.scrollIntoView?.({ block: "nearest" });
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (lost) line.current?.focus({ preventScroll: true });
+  }, []);
   const said = decision ? decisionText(name, decision) : { text: `${name}: ${errorMessage(error)}`, ok: false };
   return (
     <div ref={ref} className={cn(pad, "flex scroll-mt-28 flex-wrap items-center gap-2.5 border-b border-app-rule py-3.5")}>
-      <p role={said.ok ? "status" : "alert"} className={cn("min-w-0 flex-1 basis-64 text-sm", said.ok ? "text-ink" : "text-danger")}>{said.text}</p>
+      <p ref={line} tabIndex={-1} role={said.ok ? "status" : "alert"} className={cn("min-w-0 flex-1 basis-64 text-sm", ring, said.ok ? "text-ink" : "text-danger")}>{said.text}</p>
       <button type="button" className={secondaryButton} aria-label="Dismiss this message" onClick={onDismiss}>Dismiss</button>
     </div>
   );
@@ -189,13 +196,23 @@ function StatusChip({ status }: { status: string }) {
   return <Chip tone={STATUS_TONE[status] ?? "muted"}>{humanizeKey(status)}</Chip>;
 }
 
+/** A form's status (open, always on, closed, no page): one pill shape for all of them (ADM-18). */
+const FORM_TONE: Record<string, ChipTone> = { open: "gel", always_on: "gel-green" };
+function FormStatusChip({ status }: { status: string }) {
+  return <Chip tone={FORM_TONE[status] ?? "gel-off"}>{humanizeKey(status)}</Chip>;
+}
+
 function Empty({ children }: { children: React.ReactNode }) {
   return <p className={cn(pad, "py-4 text-[15px] text-app-muted")}>{children}</p>;
 }
 
-/** Confirm copy for a decision (CRM-071). Undo-decline names the restore; everything else is "Label name?". */
-function decisionConfirm(label: string, status: string, subject: string): string {
+/**
+ * Confirm copy for a decision (CRM-071). Undo-decline names the restore; everything else is "Label name?", and an
+ * approval that writes a welcome says where it goes (ADM-7), as Decline's dialog shows its email.
+ */
+function decisionConfirm(label: string, status: string, subject: string, welcomeTo?: string | null): string {
   if (status === "pending") return `Undo decline for ${subject}? She’ll go back to pending.`;
+  if (status === "approved" && welcomeTo) return `${label} ${subject}? We’ll email the welcome to ${welcomeTo}.`;
   return `${label} ${subject}?`;
 }
 
@@ -203,9 +220,11 @@ function decisionConfirm(label: string, status: string, subject: string): string
  * Buttons for every outcome except the current one; confirm first (CRM-071); disabled while a change is in flight.
  * With `declineTo` (a person, not a booking), Decline opens the dialog that shows the email and makes sending it a choice.
  */
-function Decisions<S extends string>({ current, options, subject, pending, onDecide, declineTo, children }: {
+function Decisions<S extends string>({ current, options, subject, pending, onDecide, declineTo, welcomeTo, children }: {
   current: string; options: { status: S; label: string }[]; subject: string; pending: boolean;
   onDecide: (status: S, sendDeclineEmail?: boolean) => void; declineTo?: { name: string; email: string | null };
+  /** Where Approve's welcome is written: the application it is decided on. */
+  welcomeTo?: string | null;
   /** More buttons for the same row, after the decisions. */
   children?: React.ReactNode;
 }) {
@@ -222,7 +241,7 @@ function Decisions<S extends string>({ current, options, subject, pending, onDec
           disabled={pending}
           onClick={() => {
             if (declineTo && o.status === "declined") setDeclining(o.status);
-            else void askConfirm(decisionConfirm(o.label, o.status, subject), o.status === "pending" ? "Undo decline" : o.label, o.status === "declined").then((yes) => { if (yes) onDecide(o.status); });
+            else void askConfirm(decisionConfirm(o.label, o.status, subject, welcomeTo), o.status === "pending" ? "Undo decline" : o.label, o.status === "declined").then((yes) => { if (yes) onDecide(o.status); });
           }}
         >
           {o.label}
@@ -360,16 +379,34 @@ function CsvButton({ kind }: { kind: "applications" | "members" }) {
   );
 }
 
+/**
+ * State that outlives a row being drawn again: All members draws each member as a table row or a stacked row (78rem),
+ * and crossing it remounts the rows, so a typed note or a link shown once is kept here, by member, while the card is
+ * open. Outside the card (Applications) it is plain state.
+ */
+const KeptState = React.createContext<Map<string, unknown> | null>(null);
+function useKept<T>(key: string, initial: T): [T, (next: T) => void] {
+  const kept = React.useContext(KeptState);
+  const [value, setValue] = React.useState<T>(() => (kept?.has(key) ? kept.get(key) as T : initial));
+  const set = React.useCallback((next: T) => { kept?.set(key, next); setValue(next); }, [kept, key]);
+  return [value, set];
+}
+
 /** Private admin notes (0006) on one application or member: oldest first, add one, delete one. No editing. */
 function Notes({ subject, name, notes }: { subject: { applicationId: string } | { memberId: string }; name: string; notes: AdminNote[] }) {
   const add = useAddNote();
   const remove = useDeleteNote();
-  const [body, setBody] = React.useState("");
   const id = `note-${"applicationId" in subject ? subject.applicationId : subject.memberId}`;
+  const [body, setBody] = useKept(id, "");
+  const field = React.useRef<HTMLTextAreaElement>(null);
+  // Add note is disabled while it saves and again once the field is empty, so focus goes back to the field (ADM-6).
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!body.trim()) return;
-    add.mutate({ ...subject, body } as NoteInput, { onSuccess: () => setBody("") });
+    add.mutate({ ...subject, body } as NoteInput, { onSuccess: () => setBody(""), onSettled: () => {
+      const at = document.activeElement;
+      if (!at || at === document.body || at === field.current?.form?.querySelector("button[type=submit]")) field.current?.focus();
+    } });
   };
   return (
     <Disclosure label={`Notes (${notes.length})`}>
@@ -388,7 +425,7 @@ function Notes({ subject, name, notes }: { subject: { applicationId: string } | 
         ))}
         <form onSubmit={submit} className="flex flex-col gap-2">
           <label htmlFor={id} className={meta}>Add a note about {name} (only admins see it)</label>
-          <textarea id={id} rows={2} maxLength={5000} value={body} onChange={(e) => setBody(e.currentTarget.value)} className={fieldClass} />
+          <textarea ref={field} id={id} rows={2} maxLength={5000} value={body} onChange={(e) => setBody(e.currentTarget.value)} className={fieldClass} />
           <div><button type="submit" className={secondaryButton} disabled={add.isPending || !body.trim()}>Add note</button></div>
         </form>
         <MutationError mutation={add} />
@@ -684,6 +721,7 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
           subject={app.full_name}
           pending={decisions.pending}
           declineTo={{ name: app.full_name, email: app.email }}
+          welcomeTo={app.email}
           onDecide={(status, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, sendDeclineEmail })}
         >
           {/* Only where the server would agree it is one: the flag and closeAsDuplicate read the same facts. */}
@@ -780,6 +818,14 @@ export function MembersPanel({ query = "" }: { query?: string }) {
     && conMatches(memberCon(m), con)
     && matchesSearch(query, [m.full_name, m.email, "applicationEmail" in m ? m.applicationEmail : null, m.business]));
   const page = usePage(list);
+  const narrow = useNarrow();
+  const [kept] = React.useState(() => new Map<string, unknown>());
+  const rows = page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} narrow={narrow} /> : (
+    <MemberRow key={m.id} narrow={narrow} member={m} link={links.data?.[m.id] ?? null} spotlight={spotlightLinks.data?.[m.id] ?? null}
+      notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decideOn={openAppFor.get(m.id) ?? null} decisions={decisions}
+      mails={{ ...mailsFor(mails.data, m.full_name || "Unnamed member", appIdsFor.get(m.id) ?? [], m.id), resendable: m.status === "approved" }}
+      reviews={reviews.isSuccess ? reviews.data?.[m.id] ?? [] : null} />
+  )));
   return (
     <>
     <Card id="members" title="All members" action={<CsvButton kind="members" />}
@@ -801,10 +847,13 @@ export function MembersPanel({ query = "" }: { query?: string }) {
         <MailsError query={mails} />
         {apps.isError && <InlineError message="We couldn’t load applications right now." onRetry={() => void apps.refetch()} />}
         {reviews.isError && <InlineError message="We couldn’t load member reviews right now." onRetry={() => void reviews.refetch()} />}
-        {list.length === 0 ? <Empty>{all.length ? "No members match." : "No member profiles yet."}</Empty> : (
+        <KeptState.Provider value={kept}>
+        {list.length === 0 ? <Empty>{all.length ? "No members match." : "No member profiles yet."}</Empty> : narrow ? (
+          <ul role="list" aria-label="Members">{rows}</ul>
+        ) : (
           // `relative` contains the sr-only (absolute) caption and header, or they escape the scroll clip and widen the page.
           <div role="region" aria-label="Members" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent">
-            <table className="w-full min-w-[60rem] text-left text-[15px]">
+            <table className="w-full text-left text-[15px]">
               <caption className="sr-only">Every member profile</caption>
               <thead>
                 <tr className="border-b border-app-rule">
@@ -812,15 +861,11 @@ export function MembersPanel({ query = "" }: { query?: string }) {
                   <th scope="col" className={headCell}><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody>{page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} /> : (
-                <MemberRow key={m.id} member={m} link={links.data?.[m.id] ?? null} spotlight={spotlightLinks.data?.[m.id] ?? null}
-                  notes={notesFor(notes.data, "member_id", m.id)} actions={actionsFor(logged.data, "member_id", m.id)} app={appFor.get(m.id) ?? null} decideOn={openAppFor.get(m.id) ?? null} decisions={decisions}
-                  mails={{ ...mailsFor(mails.data, m.full_name || "Unnamed member", appIdsFor.get(m.id) ?? [], m.id), resendable: m.status === "approved" }}
-                  reviews={reviews.isSuccess ? reviews.data?.[m.id] ?? [] : null} />
-              )))}</tbody>
+              {rows}
             </table>
           </div>
         )}
+        </KeptState.Provider>
         {page.more}
       </QueryGate>
     </Card>
@@ -829,21 +874,64 @@ export function MembersPanel({ query = "" }: { query?: string }) {
   );
 }
 
-/** No account yet, so nothing to approve, edit or link: signing up with this email claims the record (0004). */
-function ImportedRow({ member }: { member: ImportedMember }) {
+// Long words (an address) break inside the row instead of pushing it past the page.
+const stackedRow = "flex flex-col items-start gap-2.5 border-b border-app-rule px-4 py-4 wrap-anywhere last:border-0 *:max-w-full";
+const catalogueText = (n: number | null) => (n === null ? "—" : `Nº ${String(n).padStart(3, "0")}`);
+
+/**
+ * One member: a table row from 78rem, a stacked row below it (her actions at its start, where the floating Eve button
+ * never is), the way the events lists switch (ADM-1). Details and Notes (`more`) open across the whole width, under
+ * her row, never inside the actions cell.
+ */
+function MemberEntry({ narrow, name, status, neighborhood, listed, catalogue, email, actions, more }: {
+  narrow: boolean; name: string; status: React.ReactNode; neighborhood: string | null; listed: boolean; catalogue: number | null;
+  email: React.ReactNode; actions: React.ReactNode; more?: React.ReactNode;
+}) {
+  // Open, a disclosure takes the whole line, and the other one goes under it.
+  const disclosures = more && <div className="flex flex-wrap gap-2 *:min-w-60 *:flex-1 [&>details[open]]:basis-full">{more}</div>;
+  if (narrow) {
+    return (
+      <li className={stackedRow}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <h3 className="text-base font-medium text-ink">{name}</h3>
+          {status}
+        </div>
+        <p className={meta}>{neighborhood ?? "No neighborhood"} · {listed ? "Listed in the directory" : "Not listed"} · {catalogueText(catalogue)}</p>
+        <div className="text-[15px] break-all">{email}</div>
+        {actions}
+        {disclosures && <div className="self-stretch">{disclosures}</div>}
+      </li>
+    );
+  }
   return (
-    <tr className="border-b border-app-rule align-top last:border-0">
-      <th scope="row" className={cn(cell, "font-medium text-ink")}>{member.full_name || "Unnamed member"}</th>
-      <td className={cell}><Chip>Not signed up yet</Chip></td>
-      <td className={cell}>{member.neighborhood ?? "—"}</td>
-      <td className={cell}>No</td>
-      <td className={cn(cell, "twc-index whitespace-nowrap")}>—</td>
-      <td className={cn(cell, "break-all")}>{member.email}</td>
-      <td className={cell}>
-        <p className={meta}>Approved automatically when they sign up with this email.</p>
-        <RemoveImported id={member.id} name={member.full_name || "Unnamed member"} />
-      </td>
-    </tr>
+    <tbody className="border-b border-app-rule last:border-0">
+      <tr className="align-top">
+        <th scope="row" className={cn(cell, "min-w-40 font-medium text-ink")}>{name}</th>
+        <td className={cell}>{status}</td>
+        <td className={cell}>{neighborhood ?? "—"}</td>
+        <td className={cell}>{listed ? "Yes" : "No"}</td>
+        <td className={cn(cell, "twc-index whitespace-nowrap")}>{catalogueText(catalogue)}</td>
+        <td className={cn(cell, "min-w-44 break-all")}>{email}</td>
+        <td className={cell}>{actions}</td>
+      </tr>
+      {disclosures && <tr><td colSpan={7} className={cn(pad, "pb-4")}>{disclosures}</td></tr>}
+    </tbody>
+  );
+}
+
+/** No account yet, so nothing to approve, edit or link: signing up with this email claims the record (0004). */
+function ImportedRow({ member, narrow }: { member: ImportedMember; narrow: boolean }) {
+  return (
+    <MemberEntry
+      narrow={narrow} name={member.full_name || "Unnamed member"} status={<Chip>Not signed up yet</Chip>} neighborhood={member.neighborhood ?? null}
+      listed={false} catalogue={null} email={member.email}
+      actions={(
+        <div>
+          <p className={meta}>Approved automatically when they sign up with this email.</p>
+          <RemoveImported id={member.id} name={member.full_name || "Unnamed member"} />
+        </div>
+      )}
+    />
   );
 }
 
@@ -865,40 +953,40 @@ function RemoveImported({ id, name }: { id: string; name: string }) {
 }
 
 /** `app` is her newest application on file (her Details); `decideOn`, the newest open one, which a decision on her writes to. */
-function MemberRow({ member, link, spotlight, notes, actions, app, decideOn, decisions, reviews, mails }: {
-  member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[];
+function MemberRow({ narrow, member, link, spotlight, notes, actions, app, decideOn, decisions, reviews, mails }: {
+  narrow: boolean; member: AdminMember; link: LinkState | null; spotlight: LinkState | null; notes: AdminNote[]; actions: LoggedAction[];
   app: AdminApplication | null; decideOn: AdminApplication | null; decisions: Decide<MemberReview>; reviews: PastReview[] | null; mails: PersonMails;
 }) {
   const name = member.full_name || "Unnamed member";
   return (
-    <tr className="border-b border-app-rule align-top last:border-0">
-      <th scope="row" className={cn(cell, "font-medium text-ink")}>{name}</th>
-      <td className={cell}><StatusChip status={member.status} /></td>
-      <td className={cell}>{member.neighborhood ?? "—"}</td>
-      <td className={cell}>{member.directory_visible ? "Yes" : "No"}</td>
-      <td className={cn(cell, "twc-index whitespace-nowrap")}>{member.catalogue_number === null ? "—" : `Nº ${String(member.catalogue_number).padStart(3, "0")}`}</td>
-      <td className={cn(cell, "break-all")}>
+    <MemberEntry
+      narrow={narrow} name={name} status={<StatusChip status={member.status} />} neighborhood={member.neighborhood ?? null}
+      listed={member.directory_visible} catalogue={member.catalogue_number}
+      email={<>
         {member.email ?? "—"}
         {member.applicationEmail && <span className={cn("block", meta)}>Applied as {member.applicationEmail}</span>}
-      </td>
-      <td className={cell}>
-        <div className="flex flex-col gap-2">
+      </>}
+      actions={(
+        <div className="flex flex-col items-start gap-2">
           <Decisions
             current={member.status}
             options={reviewOptions(member.status)}
             subject={name}
             pending={decisions.pending}
             declineTo={{ name: decideOn?.full_name ?? member.full_name, email: decideOn?.email ?? member.email ?? null }}
+            welcomeTo={decideOn?.email}
             onDecide={(status, sendDeclineEmail) => decisions.decide(name, { id: member.id, status, sendDeclineEmail })}
           />
           <DecisionMails {...mails} />
           {member.status === "approved" && <ReviewLink memberId={member.id} name={name} link={link} />}
           {member.status === "approved" && <ReviewLink purpose="spotlight" memberId={member.id} name={name} link={spotlight} />}
-          <MemberDetails member={member} name={name} app={app} actions={actions} reviews={reviews} />
-          <Notes subject={{ memberId: member.id }} name={name} notes={notes} />
         </div>
-      </td>
-    </tr>
+      )}
+      more={<>
+        <MemberDetails member={member} name={name} app={app} actions={actions} reviews={reviews} />
+        <Notes subject={{ memberId: member.id }} name={name} notes={notes} />
+      </>}
+    />
   );
 }
 
@@ -964,13 +1052,21 @@ function MemberDetails({ member, name, app, actions, reviews }: {
 function MemberTier({ member, name }: { member: AdminMember; name: string }) {
   const save = useSetMemberTier();
   const id = React.useId();
+  // Picked, then saved with its own button, as her neighborhood is (ADM-14): a slip on the list changes nothing she gets.
+  const [tier, setTier] = React.useState<Tier>(member.tier);
+  React.useEffect(() => { setTier(member.tier); }, [member.tier]);
   const set = (input: { tier?: Tier; founding?: boolean; ambassador?: boolean }) => { save.reset(); save.mutate({ id: member.id, ...input }); };
   return (
     <div className="flex flex-col gap-2 border-t border-app-rule px-3.5 py-3.5">
-      <label htmlFor={id} className={meta}>Tier for {name}</label>
-      <SelectControl id={id} value={member.tier} disabled={save.isPending} onValueChange={(next) => set({ tier: next as Tier })} className={cn(fieldClass, "min-w-0")}>
-        {TIERS.map((t) => <option key={t} value={t}>{TIER_LABELS[t]}</option>)}
-      </SelectControl>
+      <form onSubmit={(e) => { e.preventDefault(); set({ tier }); }} className="flex flex-col gap-2">
+        <label htmlFor={id} className={meta}>Tier for {name}</label>
+        <div className="flex flex-wrap gap-2">
+          <SelectControl id={id} value={tier} disabled={save.isPending} onValueChange={(next) => { save.reset(); setTier(next as Tier); }} className={cn(fieldClass, "min-w-40 flex-1")}>
+            {TIERS.map((t) => <option key={t} value={t}>{TIER_LABELS[t]}</option>)}
+          </SelectControl>
+          <button type="submit" className={secondaryButton} disabled={save.isPending || tier === member.tier}>Save tier</button>
+        </div>
+      </form>
       <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
         <label className="air-pick flex items-center gap-2"><input type="checkbox" checked={member.founding} disabled={save.isPending} onChange={(e) => set({ founding: e.currentTarget.checked })} />Founding member</label>
         <label className="air-pick flex items-center gap-2"><input type="checkbox" checked={member.ambassador} disabled={save.isPending} onChange={(e) => set({ ambassador: e.currentTarget.checked })} />Ambassador</label>
@@ -1302,7 +1398,7 @@ export function ActivityPanel({ query = "" }: { query?: string }) {
             {list.map((a) => (
               <li key={a.key} className={cn(pad, "border-b border-app-rule py-3 text-sm break-words text-ink last:border-0")}>
                 <span className="font-medium">{a.actor}</span> {a.text}
-                <span className={meta}> · {formatDate(a.at)}</span>
+                <span className={meta}> · <time dateTime={a.at}>{formatDateTime(a.at)}</time></span>
               </li>
             ))}
           </ol>
@@ -1340,6 +1436,10 @@ function ReviewLink({ memberId, name, link, purpose = "review" }: { memberId: st
   const words = LINK_WORDS[purpose];
   const inputId = `${purpose}-link-${memberId}`;
   const [copied, setCopied] = React.useState(false);
+  // Shown once: kept by member and purpose, so a row drawn again (a resize across 78rem) still shows it.
+  const [kept, setShown] = useKept<typeof mint.data | null>(inputId, null);
+  // Only while it is still her live link: one revoked or replaced since (Eve, another tab) is never offered again.
+  const shown = kept && (kept === mint.data || (link?.state === "active" && link.expires_at === kept.expires_at)) ? kept : null;
   const busy = mint.isPending || revoke.isPending;
   // Its name starts with the words it shows, so a voice command naming the button finds it (WCAG 2.5.3).
   const makeWords = link?.state === "active" ? words.again : words.make;
@@ -1349,24 +1449,24 @@ function ReviewLink({ memberId, name, link, purpose = "review" }: { memberId: st
       {link && <p className={meta}>{LINK_STATE[link.state](link, words.kind)}</p>}
       <div className="flex flex-wrap gap-2.5">
         <button type="button" className={secondaryButton} aria-label={`${makeWords} for ${name}`} disabled={busy}
-          onClick={() => { setCopied(false); revoke.reset(); mint.mutate(memberId); }}>
+          onClick={() => { setCopied(false); setShown(null); revoke.reset(); void mint.mutateAsync(memberId).then(setShown, () => undefined); }}>
           {makeWords}
         </button>
         {link?.state === "active" && (
           <button type="button" className={secondaryButton} aria-label={`Revoke the ${words.revoke} for ${name}`} disabled={busy}
-            onClick={() => { mint.reset(); revoke.mutate(memberId); }}>
+            onClick={() => { mint.reset(); setShown(null); revoke.mutate(memberId); }}>
             Revoke
           </button>
         )}
       </div>
       <MutationError mutation={mint} />
       <MutationError mutation={revoke} />
-      {mint.data && (
+      {shown && (
         <div className="flex flex-col gap-1.5">
-          <label htmlFor={inputId} className={meta}>Shown once — copy it into your own message to {name}. Opens one time, until {formatDate(mint.data.expires_at)}.</label>
+          <label htmlFor={inputId} className={meta}>Shown once — copy it into your own message to {name}. Opens one time, until {formatDate(shown.expires_at)}.</label>
           <div className="flex gap-2">
-            <input id={inputId} readOnly value={mint.data.url} className={cn(fieldClass, "min-w-0 flex-1")} onFocus={(e) => e.currentTarget.select()} />
-            <button type="button" className={secondaryButton} onClick={() => copy(mint.data.url)}>Copy</button>
+            <input id={inputId} readOnly value={shown.url} className={cn(fieldClass, "min-w-0 flex-1")} onFocus={(e) => e.currentTarget.select()} />
+            <button type="button" className={secondaryButton} onClick={() => copy(shown.url)}>Copy</button>
           </div>
           {copied && <p role="status" className={meta}>Copied</p>}
         </div>
@@ -1556,7 +1656,7 @@ function FormCard({ id, title, status, where, note, stub, onDuplicate, onDelete,
             <Link to="/admin/forms/$formId" params={{ formId: id }} className="outline-none after:absolute after:inset-0 after:content-['']">{title}</Link>
           </h3>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <StatusChip status={status} />
+            <FormStatusChip status={status} />
             {onDuplicate && (
               <button type="button" aria-label={`Duplicate ${title}`} title="Duplicate" onClick={onDuplicate}
                 className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-x-[3px] after:-inset-y-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink", ring)}>
@@ -1749,7 +1849,7 @@ export function BuiltInFormPanel({ kind }: { kind: BuiltIn }) {
         </div>
       )}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <StatusChip status={status} />
+          <FormStatusChip status={status} />
           <p className="text-[15px] text-ink">{STATUS_LINE[status]}</p>
         </div>
         {info.href
@@ -1934,7 +2034,7 @@ function FormWorkspace({ form: f, tab, onTab }: { form: AdminForm; tab: FormTab;
         </div>
       )}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <StatusChip status={status} />
+          <FormStatusChip status={status} />
           <p className="text-[15px] text-ink">{STATUS_LINE[status]}</p>
           <button type="button" className={cn(linkClass, "inline-flex min-h-11 items-center")} onClick={() => select("settings")}>Change in Settings</button>
         </div>
@@ -1961,7 +2061,7 @@ function AnswersCard({ form: f }: { form: AdminForm }) {
     return (
       <Card id="answers" title="Answers">
         <div className={cn(pad, "flex flex-col gap-2 py-8")}>
-          <p className="font-display text-[26px]/[1.1] font-extrabold [font-stretch:75%] text-app-accent">No answers yet</p>
+          <p className="font-display text-[26px]/[1.1] font-extrabold [font-stretch:75%] text-ink">No answers yet</p>
           <p className="max-w-[60ch] text-[15px] text-ink">
             {f.state === "open" ? "Share the link above. Each answer lands here the moment it’s sent." : "Nobody can answer it right now. Check Settings, then share the link above."}
           </p>

@@ -3,6 +3,7 @@
 // definitions through saveForm, read answers and download CSV (requireAdmin).
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
+import { logAudit } from "@/server/audit-log";
 import { AccessError, requireAdmin } from "@/server/guard";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
@@ -239,7 +240,7 @@ const NEW_FORM = { intro: "", thanks: "", closed_message: "", open: 1, one_per_e
  * No drafts or restore — publish is this write. Hold/delete-for-good stay out (no columns).
  */
 export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
-  requireAdmin(db, actor);
+  const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("form");
   const existingId = input.id === undefined || input.id === null || input.id === "" ? null : str(input.id, "form", 8);
   if (existingId !== null && existingId.length !== 8) throw bad("form");
@@ -299,6 +300,8 @@ export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
       if (message && !/^SQLITE/i.test(message)) throw new AccessError(message, 400);
       throw error;
     }
+    if (!stored) logAudit(db, { actor: me.id, kind: "form.created", subject: { type: "form", id }, detail: { name, open } });
+    else if ((stored.open === 1) !== open) logAudit(db, { actor: me.id, kind: open ? "form.opened" : "form.closed", subject: { type: "form", id }, detail: { name } });
     return { id };
   });
 }
@@ -310,13 +313,13 @@ export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
  * is told so (saveAdminForm's 409) instead of flipping it back.
  */
 export function setFormOpen({ db, actor }: Ctx, input: unknown): void {
-  requireAdmin(db, actor);
+  const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("form");
   const id = str(input.id, "form", 8);
   if (id.length !== 8) throw bad("form");
   if (input.open !== true && input.open !== false) throw bad("open");
   const open = input.open;
-  const row = db.prepare("select closed_message from custom_forms where id = ?").get(id) as { closed_message: string } | undefined;
+  const row = db.prepare("select name, open, closed_message from custom_forms where id = ?").get(id) as { name: string; open: number; closed_message: string } | undefined;
   if (!row) throw bad("form");
   let message = row.closed_message;
   if (input.message !== undefined) {
@@ -324,8 +327,12 @@ export function setFormOpen({ db, actor }: Ctx, input: unknown): void {
     // Empty on open keeps the last message (CRM-100); empty on close clears to the public default.
     if (next || !open) message = next;
   }
-  db.prepare(`update custom_forms set open = ?, closed_message = ?, version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ?`)
-    .run(open ? 1 : 0, message, id);
+  // Activity records the switch, in the same transaction, only when it moved.
+  tx(db, () => {
+    db.prepare(`update custom_forms set open = ?, closed_message = ?, version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ?`)
+      .run(open ? 1 : 0, message, id);
+    if ((row.open === 1) !== open) logAudit(db, { actor: me.id, kind: open ? "form.opened" : "form.closed", subject: { type: "form", id }, detail: { name: row.name } });
+  });
 }
 
 /**

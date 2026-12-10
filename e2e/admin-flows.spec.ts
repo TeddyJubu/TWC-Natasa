@@ -38,11 +38,11 @@ const go = async (page: Page, path: string) => {
   const answer = await page.goto(path, { waitUntil: "networkidle" });
   expect(answer?.status(), path).toBe(200);
 };
-/** Her row on All members, found by the page's own search. */
+/** Her row group on All members (her row, and her Details and Notes across the table under it), found by the page's own search. */
 async function memberRow(name: string) {
   await go(admin, "/admin/members");
   await admin.getByRole("searchbox", { name: "Search all members" }).fill(name);
-  const row = admin.getByRole("table", { name: "Every member profile" }).getByRole("row").filter({ has: admin.getByRole("rowheader", { name, exact: true }) });
+  const row = admin.getByRole("table", { name: "Every member profile" }).getByRole("rowgroup").filter({ has: admin.getByRole("rowheader", { name, exact: true }) });
   await expect(row).toHaveCount(1);
   return row;
 }
@@ -127,6 +127,7 @@ test("applications: approve one and set her tier, decline one with its email, th
   const row = await memberRow("Stella Murphy (Demo)");
   await row.getByText("Details", { exact: true }).click();
   await choose(row.getByRole("combobox", { name: "Tier for Stella Murphy (Demo)" }), "Business");
+  await row.getByRole("button", { name: "Save tier" }).click();
   await expect(row.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   });
 
@@ -155,9 +156,10 @@ test("people: a member's neighborhood and tier, a review link, and the members C
   await row.getByText("Details", { exact: true }).click();
   await choose(row.getByRole("combobox", { name: "Neighborhood for Adaeze Gallagher (Demo)" }), "Sunnyside");
   await row.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(row.getByRole("cell", { name: "Sunnyside" })).toBeVisible();
+  await expect(row.getByRole("cell", { name: "Sunnyside", exact: true })).toBeVisible();
   await expect(row.getByRole("status").filter({ hasText: "Saved" })).toHaveCount(1);
   await choose(row.getByRole("combobox", { name: "Tier for Adaeze Gallagher (Demo)" }), "Nonprofit");
+  await row.getByRole("button", { name: "Save tier" }).click();
   // The neighborhood's "Saved" and now the tier's.
   await expect(row.getByRole("status").filter({ hasText: "Saved" })).toHaveCount(2);
 

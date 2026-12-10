@@ -21,6 +21,12 @@ export function AccountSettings({ email, no }: { email?: string; no: number }) {
   const { signOut, error: signOutError } = useSignOut();
   return (
     <Letter id="settings" no={no} title="Account settings" subtitle="How you sign in, and your account">
+      {/* An admin whose session can't open admin pages yet is sent here from them: this says why (ADM-2). */}
+      {(secondFactor === "set-up" || secondFactor === "sign-in-again") && (
+        <p className="mb-4 bg-air-tint px-4 py-3 text-sm text-ink">
+          {secondFactor === "set-up" ? "Admin pages need two-step sign-in. Set it up below." : "Admin pages need a sign-in with your authenticator code. Sign in again below."}
+        </p>
+      )}
       <div className="air-rule">
         {email && (
           <div className="air-mrow">
