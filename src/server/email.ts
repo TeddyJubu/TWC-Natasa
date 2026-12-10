@@ -15,7 +15,8 @@ export type EmailAttachment = { filename: string; type: string; content: string 
 /** `moreTo`, `cc` and `attachments` are admin Mail's alone: a new message or forward to several, Reply all, a forward's files. */
 export type Email = { to: string; moreTo?: string[]; cc?: string[]; subject: string; text: string; headers?: EmailHeaders; attachments?: EmailAttachment[] };
 /** Fixed codes, never upstream text, so no secret or provider message reaches a browser. */
-export type EmailResult = { sent: true } | { sent: false; reason: "not-configured" | "send-failed" };
+/** `missed`: the addresses Cloudflare took the mail for but never delivered to (a permanent bounce, or suppressed), lower case, when any. */
+export type EmailResult = { sent: true; missed?: string[] } | { sent: false; reason: "not-configured" | "send-failed" };
 
 const env = (name: string) => process.env[name] || undefined;
 
@@ -66,8 +67,12 @@ export async function sendEmail({ to, moreTo, cc, subject, text, headers, attach
       }),
       signal,
     });
-    const result = (await response.json().catch(() => null)) as { success?: unknown; errors?: unknown } | null;
-    if (result?.success === true) return { sent: true };
+    const result = (await response.json().catch(() => null)) as { success?: unknown; errors?: unknown; result?: { permanent_bounces?: unknown; suppressed_recipients?: unknown } | null } | null;
+    if (result?.success === true) {
+      const missed = [result.result?.permanent_bounces, result.result?.suppressed_recipients]
+        .flatMap((list) => (Array.isArray(list) ? list.filter((a): a is string => typeof a === "string").map((a) => a.toLowerCase()) : []));
+      return missed.length ? { sent: true, missed: [...new Set(missed)] } : { sent: true };
+    }
     if (signal.aborted) return failed(response.status, "timeout");
     const first: unknown = Array.isArray(result?.errors) ? result.errors[0] : undefined;
     return failed(response.status, code((first as { code?: unknown } | undefined)?.code));

@@ -12,7 +12,7 @@ import {
 } from "./mail.server";
 import { syncGmail } from "./sync.server";
 
-const email = vi.hoisted(() => ({ send: vi.fn<(m: unknown) => Promise<{ sent: true } | { sent: false; reason: "not-configured" | "send-failed" }>>() }));
+const email = vi.hoisted(() => ({ send: vi.fn<(m: unknown) => Promise<{ sent: true; missed?: string[] } | { sent: false; reason: "not-configured" | "send-failed" }>>() }));
 vi.mock("@/server/email", async (orig) => ({ ...(await orig<object>()), sendEmail: email.send, siteFrom: () => "The Women's Collective <info@thewomenscollective.club>" }));
 
 const ADMIN = "00000000-0000-4000-8000-00000000000a";
@@ -119,7 +119,7 @@ describe("only club mail", () => {
     expect(q.startsWith("{to:info@thewomenscollective.club")).toBe(true);
   });
 
-  it("asks Gmail within the view, so the hundred hits are the view's", async () => {
+  it("asks Gmail within the view, so the hits are the view's", async () => {
     const asked = async (view: string) => {
       await mailOverview(as(ADMIN), { view, q: "membership" });
       return gmail.calls.at(-1)!.url.searchParams.get("q")!.split("} ")[1];
@@ -127,6 +127,13 @@ describe("only club mail", () => {
     expect(await asked("inbox")).toBe(`in:inbox "membership"`);
     expect(await asked("archived")).toBe(`-in:inbox "membership"`);
     expect(await asked("all")).toBe(`"membership"`);
+  });
+
+  it("asks Gmail for every unread match, and up to 2,000 hits, so Unread and Oldest first order every match held", async () => {
+    await mailOverview(as(ADMIN), { view: "inbox", q: "membership", unread: true, order: "oldest" });
+    const list = gmail.calls.at(-1)!.url;
+    expect(list.searchParams.get("q")!.split("} ")[1]).toBe(`in:inbox is:unread "membership"`);
+    expect(list.searchParams.get("maxResults")).toBe("500");
   });
 });
 
@@ -343,10 +350,25 @@ describe("conversations, Star, Trash and Spam", () => {
     expect(gmail.messages.get("q1")!.labels).not.toContain("UNREAD");
     expect(gmail.messages.get("qp")!.labels).toContain("UNREAD");
     expect(thread.messages.at(-1)!.replyAllCc).toEqual(["rosa@x.test"]);
-    expect(gmail.api().filter((c) => c.startsWith("GET"))).toEqual(["GET /threads/tq"]);
+    // Only the messages the site holds are asked for: never the personal one or the draft in the same thread.
+    expect(gmail.api().filter((c) => c.startsWith("GET"))).toEqual(["GET /messages/q1", "GET /messages/q2", "GET /messages/q4"]);
     expect(audit()).toEqual([{ actor_id: ADMIN, kind: "mail.opened", subject_type: "gmail_message", subject_id: "q4", detail: JSON.stringify({ thread: 3 }) }]);
     await expect(openThread(as(ADMIN), { id: "qp" })).rejects.toMatchObject({ status: 404 });
     await expect(openThread(as(MEMBER), { id: "q4" })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("never brings back a message of the conversation the site no longer holds (erased with an account)", async () => {
+    db.prepare("delete from gmail_messages where id = 'q1'").run();
+    const thread = await openThread(as(ADMIN), { id: "q4" });
+    expect(thread.messages.map((m) => m.id)).toEqual(["q2", "q4"]);
+    expect(db.prepare("select count(*) as n from gmail_messages where id = 'q1'").get()).toEqual({ n: 0 });
+    expect(gmail.api()).not.toContain("GET /messages/q1");
+  });
+
+  it("stars a conversation's row in the list when any of its messages is starred, as the reading pane does", async () => {
+    await changeMail(as(ADMIN), { id: "q1", action: "star" });
+    const row = (await mailOverview(as(ADMIN), { view: "all", threads: true })).messages.find((m) => m.threadId === "tq")!;
+    expect([row.id, row.starred]).toEqual(["q4", true]);
   });
 
   it("stars, trashes, restores and reports spam in Gmail, for one message or the whole conversation, each recorded", async () => {
@@ -417,6 +439,25 @@ describe("Reply all, a new message and a forward", () => {
     expect(raw).toContain('Content-Disposition: attachment; filename="plan.pdf"');
     expect(gmail.inserted[0]!.threadId).toBe("t-a");
     expect(audit().at(-1)).toMatchObject({ kind: "mail.forwarded", subject_id: "a", detail: JSON.stringify({ copied: true, recipients: 1, attachments: 1 }) });
+  });
+
+  it("puts the forward's Sent copy in the original's conversation with its threading headers", async () => {
+    await forwardMail(as(ADMIN), { id: "a", to: "lena@x.test" });
+    const raw = Buffer.from(gmail.inserted[0]!.raw, "base64url").toString("utf8");
+    expect(raw).toContain("In-Reply-To: <a@x.test>\r\nReferences: <a@x.test>\r\n");
+    expect(email.send.mock.calls[0]![0]).toMatchObject({ headers: { "In-Reply-To": "<a@x.test>", References: "<a@x.test>" } });
+  });
+
+  it("says which addresses a send never reached, and refuses as unsent when it reached none, with no copy", async () => {
+    email.send.mockResolvedValue({ sent: true, missed: ["rosa@x.test"] });
+    expect(await composeMail(as(ADMIN), { to: "lena@x.test", cc: "Rosa@x.test", subject: "Hi", text: "Welcome" })).toEqual({ sent: true, copied: true, missed: ["rosa@x.test"] });
+    expect(audit().at(-1)).toMatchObject({ kind: "mail.composed", detail: JSON.stringify({ copied: true, missed: 1, recipients: 2 }) });
+    expect(gmail.inserted).toHaveLength(1);
+    email.send.mockResolvedValue({ sent: true, missed: ["maya@x.test"] });
+    await expect(replyMail(as(ADMIN), { id: "a", text: "Hi" })).rejects.toMatchObject({ status: 502, code: "UNDELIVERED" });
+    email.send.mockResolvedValue({ sent: true, missed: ["lena@x.test"] });
+    await expect(forwardMail(as(ADMIN), { id: "a", to: "LENA@x.test" })).rejects.toMatchObject({ status: 502, code: "UNDELIVERED" });
+    expect(gmail.inserted).toHaveLength(1);
   });
 
   it("counts a new message or forward as sent when only the copy fails, and never sends it twice", async () => {

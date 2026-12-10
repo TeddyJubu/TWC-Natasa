@@ -222,7 +222,7 @@ const forwardCard: CardSpec = {
 function replied(to: string, result: unknown): Outcome {
   const r = result as Partial<ReplyOutcome> | null;
   if (!r?.sent) return { text: "The reply may not have gone out. Check Gmail’s Sent before sending it again.", ok: false };
-  return { text: r.copied ? `Sent to ${to}, with a copy in Gmail’s Sent.` : `Sent to ${to}. Its copy in Gmail’s Sent couldn’t be made, but it went: don’t send it again.`, ok: true };
+  return { text: `${r.copied ? `Sent to ${to}, with a copy in Gmail’s Sent.` : `Sent to ${to}. Its copy in Gmail’s Sent couldn’t be made, but it went: don’t send it again.`}${missedWords(r.missed)}`, ok: true };
 }
 /** What a new message or a forward did; whom it went to, from its own request. */
 function sentTo(i: Record<string, unknown>, result: unknown): Outcome {
@@ -231,8 +231,10 @@ function sentTo(i: Record<string, unknown>, result: unknown): Outcome {
   const r = result as Partial<ForwardOutcome> | null;
   if (!r?.sent) return { text: "It may not have gone out. Check Gmail’s Sent before sending it again.", ok: false };
   const files = r.attachments ? ` with ${r.attachments === 1 ? "its attachment" : `its ${r.attachments} attachments`}` : "";
-  return { text: r.copied ? `Sent to ${to}${files}, with a copy in Gmail’s Sent.` : `Sent to ${to}${files}. Its copy in Gmail’s Sent couldn’t be made, but it went: don’t send it again.`, ok: true };
+  return { text: `${r.copied ? `Sent to ${to}${files}, with a copy in Gmail’s Sent.` : `Sent to ${to}${files}. Its copy in Gmail’s Sent couldn’t be made, but it went: don’t send it again.`}${missedWords(r.missed)}`, ok: true };
 }
+/** The addresses a send never reached, as the outcome says them. */
+const missedWords = (missed: string[] | undefined) => (missed?.length ? ` It didn’t reach ${missed.join(", ")} (bounced or blocked by the site’s mail service).` : "");
 const recipient = (c: Ctx, i: Record<string, unknown>) => {
   const row = typeof i.id === "string" ? cached(c.db, i.id) : undefined;
   return row ? replyAddress(row) || "her" : "her";
@@ -253,6 +255,8 @@ export const MAIL_OPS: Record<string, EveOperation> = {
         const row = cachedAny(c.db, i.id);
         if (!row) return null;
         const { now, after } = factOf(row, i.action);
+        // Not spam puts it in the inbox, so Report spam undoes only for mail that was there.
+        if (i.action === "spam" && !row.inbox) return null;
         return now === after ? null : { operation: "change_mail", input: { id: i.id, action: OPPOSITE[i.action] } };
       },
     }),

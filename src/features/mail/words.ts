@@ -8,9 +8,11 @@ export const greeting = (name: string) => {
 };
 
 /** A sent reply's outcome, in words: a missing Sent copy is said, and the reply is never sent again. */
-export const sentWords = (r: ReplyOutcome) => (r.copied
+export const sentWords = (r: ReplyOutcome) => `${r.copied
   ? "Sent. It’s in Gmail’s Sent too."
-  : "Sent, but the copy in Gmail’s Sent is missing (Gmail didn’t take it). Don’t send it again: it went out.");
+  : "Sent, but the copy in Gmail’s Sent is missing (Gmail didn’t take it). Don’t send it again: it went out."}${r.missed?.length
+  ? ` It didn’t reach ${r.missed.join(", ")}: ${r.missed.length === 1 ? "that address" : "those addresses"} bounced or ${r.missed.length === 1 ? "is" : "are"} blocked by the site’s mail service.`
+  : ""}`;
 
 /** A forward's outcome: how many of the original's attachments went with it, then the reply's words. */
 export const forwardWords = (r: ForwardOutcome) => `${r.attachments ? `Its ${r.attachments} ${r.attachments === 1 ? "attachment" : "attachments"} went with it. ` : ""}${sentWords(r)}`;

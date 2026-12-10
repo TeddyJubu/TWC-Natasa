@@ -50,6 +50,13 @@ describe("sendEmail", () => {
     expect("cc" in bodies[1]! || "attachments" in bodies[1]!).toBe(false);
   });
 
+  it("names the addresses Cloudflare took but never delivered to (a permanent bounce, or suppressed), lower case", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: true, result: { delivered: ["rosa@x.test"], permanent_bounces: ["Mo@y.test"], queued: [], suppressed_recipients: ["kit@z.test"] } })));
+    expect(await sendEmail({ ...mail, moreTo: ["mo@y.test"], cc: ["kit@z.test"] })).toEqual({ sent: true, missed: ["mo@y.test", "kit@z.test"] });
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ success: true, result: { delivered: [], permanent_bounces: [], queued: ["rosa@x.test"], suppressed_recipients: [] } })));
+    expect(await sendEmail(mail)).toEqual({ sent: true });
+  });
+
   it("uses EMAIL_FROM when set", async () => {
     vi.stubEnv("EMAIL_FROM", "hello@thewomenscollective.club");
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));

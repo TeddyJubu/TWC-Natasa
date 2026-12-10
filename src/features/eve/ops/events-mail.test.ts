@@ -310,6 +310,11 @@ describe("admin Mail", () => {
     await confirm(spam.id);
     expect(labels("planted")).toEqual(expect.arrayContaining(["SPAM"]));
     expect(gmail.api().some((c) => /delete/i.test(c))).toBe(false);
+    // Not spam puts mail in the inbox: Report spam on archived mail offers no undo, which would move it there.
+    await confirm((await cardOf("change_mail", { id: "m1", action: "archive" })).id);
+    const reported = await confirm((await cardOf("change_mail", { id: "m1", action: "spam" })).id);
+    expect(reported).toMatchObject({ ok: true });
+    expect("undo" in reported).toBe(false);
     expect(email.send).not.toHaveBeenCalled();
   });
 
