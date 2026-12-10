@@ -348,7 +348,7 @@ export function recipientsOf(input: unknown, what: "to" | "cc"): string[] {
   const raw = str(input, what, 4000);
   const parts = addressParts(raw);
   const bad = badAddresses(parts);
-  if (bad.length) throw new AccessError(notAddresses(bad), 400);
+  if (bad.length) throw new AccessError(notAddresses(bad.slice(0, 1)), 400);
   if (what === "to" && !parts.length) throw new AccessError("Who is it to? Add an address.", 400);
   return [...new Set(parts)];
 }

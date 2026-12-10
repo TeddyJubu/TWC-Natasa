@@ -24,7 +24,7 @@ import { namesLine, person } from "./people";
 import { MailReader, type Draft } from "./MailReader";
 import { ComposeDialog } from "./MailCompose";
 import { draftKey, hasWords, type ComposeDraft, type ComposeWhat } from "./drafts";
-import { useNarrow } from "./narrow";
+import { useBelowXl, useFitToScreen, useNarrow } from "./narrow";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const when = (iso: string) => (iso ? postedAt(iso) : "");
@@ -142,23 +142,33 @@ function Connect({ overview }: { overview: MailOverview }) {
   );
 }
 
+/** The account, how far the copy has got and Disconnect; below lg only the status, the rest in the Mailboxes drawer. */
 function Connection({ overview }: { overview: MailOverview }) {
-  const disconnect = useDisconnectGmail();
+  const narrow = useNarrow();
   return (
     <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1", meta)}>
-      <span className="font-medium text-ink">{overview.account}</span>
+      {!narrow && <span className="font-medium text-ink">{overview.account}</span>}
       <span role="status">{overview.fetching
         ? overview.fetching.total === null
           ? "Fetching the club’s mail from Gmail…"
           : `Fetching the club’s mail from Gmail: ${overview.fetching.done} of ${overview.fetching.total} so far. Gmail lets the site read a few a second; the rest appear as they arrive.`
         : overview.syncedAt ? `In step with Gmail as of ${when(overview.syncedAt)}` : "Reading the club’s mail from Gmail…"}</span>
       {overview.error && <span role="status" className="text-danger">The last look at Gmail failed; it tries again every minute.</span>}
+      {!narrow && <Disconnect />}
+    </div>
+  );
+}
+
+function Disconnect() {
+  const disconnect = useDisconnectGmail();
+  return (
+    <>
       <button type="button" className={cn(linkClass, "inline-flex min-h-11 items-center lg:min-h-0")} disabled={disconnect.isPending} onClick={() => {
         void askConfirm("Disconnect Gmail? The site stops reading the club’s mail and forgets what it kept. Gmail itself keeps everything.", "Disconnect", true)
           .then((yes) => { if (yes) disconnect.mutate(); });
       }}>Disconnect Gmail</button>
       {disconnect.isError && <span role="alert" className="text-danger">{errorWords(disconnect.error)}</span>}
-    </div>
+    </>
   );
 }
 
@@ -167,41 +177,45 @@ const handle = cn(
   "data-[hovering]:bg-ink data-[dragging]:bg-ink focus-visible:bg-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-app-accent",
 );
 
+const fitted = "h-[calc(100dvh_-_var(--mail-top,8rem)_-_1rem)] min-h-[34rem] border-y border-ink bg-air-paper";
+
 function MailApp({ overview, state }: { overview: MailOverview; state: MailState }) {
   const narrow = useNarrow();
+  const single = useBelowXl() || narrow;
   const back = React.useRef<string | null>(null);
+  const fit = useFitToScreen<HTMLDivElement>(narrow ? "narrow" : single ? "single" : "three");
   const open = state.openId ? overview.messages.find((m) => m.id === state.openId) : undefined;
   const reader = state.openId
     ? <MailReader key={state.openId} id={state.openId} row={open} draftFor={state.draftFor} onForward={state.forward} onClose={() => state.open(null)} />
     : null;
-  if (narrow) {
-    return state.openId
-      ? (
-        <div className="flex flex-col border-t border-ink">
-          <BackButton label={boxLabel(state.view)} onBack={() => { back.current = state.openId; state.open(null); }} />
-          {reader}
-        </div>
-      )
-      : (
-        <div className="flex flex-col border-t border-ink">
-          <ListPane overview={overview} state={state} focusRow={back} lead={<MailboxDrawer overview={overview} state={state} />} />
-        </div>
-      );
+  if (single) {
+    // Below xl the panes would squeeze the conversation under 400px: the list and the conversation take turns, in
+    // one pane sized to the screen from lg (on a phone the page itself scrolls).
+    return (
+      <div ref={fit} className={narrow ? "flex flex-col border-t border-ink" : cn("flex flex-col", fitted)}>
+        {state.openId
+          ? <><BackButton label={boxLabel(state.view)} onBack={() => { back.current = state.openId; state.open(null); }} />{reader}</>
+          : <ListPane overview={overview} state={state} focusRow={back} lead={<MailboxDrawer overview={overview} state={state} />} />}
+      </div>
+    );
   }
+  const reading = reader ?? <Empty icon="mail" title="No message selected" line="Choose a conversation to read it here." />;
   return (
-    <Resizable autoSaveId="twc-admin-mail" className="h-[calc(100dvh_-_var(--twc-header-h,8rem)_-_2rem)] min-h-[34rem] border-y border-ink bg-air-paper">
-      <ResizablePanel id="mail-boxes" defaultSize={17} minSize="176px" maxSize="300px" collapsible collapsedSize="64px" className="group/nav min-w-0 overflow-y-auto bg-sb-ground">
-        <MailboxNav overview={overview} state={state} />
-      </ResizablePanel>
-      <ResizableHandle aria-label="Resize mailboxes" className={handle} />
-      <ResizablePanel id="mail-list" defaultSize={31} minSize="264px" className="flex min-w-0 flex-col">
-        <ListPane overview={overview} state={state} focusRow={back} />
-      </ResizablePanel>
-      <ResizableHandle aria-label="Resize the list" className={handle} />
-      <ResizablePanel id="mail-reader" minSize="320px" className="flex min-w-0 flex-col">
-        {reader ?? <Empty icon="mail" title="No message selected" line="Choose a conversation to read it here." />}
-      </ResizablePanel>
-    </Resizable>
+    <div ref={fit} className={fitted}>
+      <Resizable autoSaveId="twc-admin-mail" className="h-full">
+        <ResizablePanel id="mail-boxes" defaultSize={17} minSize="176px" maxSize="300px" collapsible collapsedSize="64px" className="group/nav min-w-0 overflow-y-auto bg-sb-ground">
+          <MailboxNav overview={overview} state={state} />
+        </ResizablePanel>
+        <ResizableHandle aria-label="Resize mailboxes" className={handle} />
+        <ResizablePanel id="mail-list" defaultSize={31} minSize="264px" className="flex min-w-0 flex-col">
+          <ListPane overview={overview} state={state} focusRow={back} />
+        </ResizablePanel>
+        <ResizableHandle aria-label="Resize the list" className={handle} />
+        <ResizablePanel id="mail-reader" minSize="320px" className="flex min-w-0 flex-col">
+          {reading}
+        </ResizablePanel>
+      </Resizable>
+    </div>
   );
 }
 
@@ -258,6 +272,7 @@ function BoxButton({ box, count, here, onPick }: { box: (typeof BOXES)[number]; 
         "relative flex min-h-11 w-full items-center gap-3 pr-3 pl-4 text-left text-sm/[1.3] transition-colors duration-150 motion-reduce:transition-none lg:min-h-9",
         "before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:bg-ink before:opacity-0 group-data-[collapsed]/nav:justify-center group-data-[collapsed]/nav:px-0",
         here ? "bg-air-tint font-semibold text-ink before:opacity-100" : "font-medium text-app-muted hover:bg-air-sky hover:text-ink", ring,
+        "focus-visible:-outline-offset-2",
       )}>
       <Icon name={box.icon} className="size-4" />
       <span className="flex-1 truncate group-data-[collapsed]/nav:sr-only">{box.label}</span>
@@ -272,6 +287,7 @@ function BoxButton({ box, count, here, onPick }: { box: (typeof BOXES)[number]; 
 
 function MailboxDrawer({ overview, state }: { overview: MailOverview; state: MailState }) {
   const [open, setOpen] = React.useState(false);
+  const narrow = useNarrow();
   return (
     <Drawer side="left" open={open} onOpenChange={setOpen}>
       <DrawerTrigger aria-label="Mailboxes" className={cn("grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-air-tint", ring)}>
@@ -286,6 +302,13 @@ function MailboxDrawer({ overview, state }: { overview: MailOverview; state: Mai
           </DrawerClose>
         </div>
         <MailboxNav overview={overview} state={state} onPicked={() => setOpen(false)} />
+        {narrow && (
+          <div className={cn("flex flex-col gap-1 border-t border-air-rule px-4 py-3", meta)}>
+            <span className="font-medium break-all text-ink">{overview.account}</span>
+            <p>Only mail to or from the club’s addresses shows here.</p>
+            <div className="flex flex-col items-start gap-1"><Disconnect /></div>
+          </div>
+        )}
       </DrawerContent>
     </Drawer>
   );
@@ -306,7 +329,7 @@ function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview;
         {lead}
         <h2 className="min-w-0 flex-1 truncate font-display text-[26px]/[1.1] text-ink">{title}</h2>
         <TabsList aria-label="Show" className="flex gap-0.5 rounded-full p-0.5 shadow-[inset_0_0_0_1.5px_var(--color-ink)]">
-          <TabsTab value="all" className={tabClass(state.show === "all")}>All mail</TabsTab>
+          <TabsTab value="all" className={tabClass(state.show === "all")}>All</TabsTab>
           <TabsTab value="unread" className={tabClass(state.show === "unread")}>Unread{unread > 0 ? ` (${unread})` : ""}</TabsTab>
         </TabsList>
       </div>
@@ -361,7 +384,7 @@ function MailList({ overview, state, focusRow }: { overview: MailOverview; state
     list.current?.querySelector<HTMLButtonElement>(`button[data-row="${CSS.escape(id)}"]`)?.focus();
   }, [focusRow]);
   if (rows.length === 0) {
-    return <Empty icon="inbox" title="No messages" line={state.q ? `Nothing here matches “${state.q}”.` : state.show === "unread" ? "Nothing unread here." : "This mailbox is empty."} />;
+    return <Empty icon="inbox" title="No messages" line={state.q ? `Nothing here matches “${state.q}”.` : overview.fetching ? "Still bringing the mail in from Gmail…" : state.show === "unread" ? "Nothing unread here." : "This mailbox is empty."} />;
   }
   const move = (e: React.KeyboardEvent) => {
     const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>("button[data-row]") ?? [])];
@@ -403,7 +426,7 @@ function MailRow({ message: m, view, selected, tabbable, onFocus, onOpen, onStar
       selected ? "bg-air-tint before:opacity-100" : "before:opacity-0 hover:bg-air-sky",
     )}>
       <button type="button" data-row={m.id} tabIndex={tabbable ? 0 : -1} aria-current={selected ? "true" : undefined} onFocus={onFocus} onClick={onOpen}
-        className={cn("flex w-full items-start gap-3 py-3 pr-12 pl-4 text-left focus-visible:-outline-offset-2", ring)}>
+        className={cn("flex w-full items-start gap-3 py-3 pr-12 pl-4 text-left", ring, "focus-visible:-outline-offset-2")}>
         <span aria-hidden className="air-avatar">{initials(face)}</span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-baseline gap-2">

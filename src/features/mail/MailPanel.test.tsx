@@ -52,9 +52,9 @@ async function openB(t = thread()) {
 const calls = (name: string) => fake.calls.filter((c) => c[0] === name);
 
 /** Below lg: the media query the panel watches matches. */
-function phone() {
+function phone(below = "64rem") {
   window.matchMedia = ((query: string) => ({
-    matches: query.includes("64rem") || query.includes("reduce"), media: query, onchange: null,
+    matches: query.includes(below) || query.includes("reduce"), media: query, onchange: null,
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia;
 }
@@ -99,6 +99,9 @@ describe("MailPanel", () => {
     renderWithQueries(<MailPanel />, seed(overview([], { syncedAt: null, fetching: { done: 0, total: null }, error: "busy" })));
     expect(screen.getByText("Fetching the club’s mail from Gmail…")).toBeTruthy();
     expect(screen.getByText("The last look at Gmail failed; it tries again every minute.")).toBeTruthy();
+    // Nothing in yet is not an empty mailbox.
+    expect(screen.getByText("Still bringing the mail in from Gmail…")).toBeTruthy();
+    expect(screen.queryByText("This mailbox is empty.")).toBeNull();
   });
 
   it("asks before Disconnect, then disconnects", async () => {
@@ -144,10 +147,24 @@ describe("MailPanel", () => {
     expect(c!.textContent).toMatch(/^Aana@x\.test/);
     expect(s!.textContent).toMatch(/To: Lena Ortiz and 1 other/);
     expect(screen.queryByText(/How do I join/)).toBeNull();
+    // The focus ring is drawn inside the row, so the list's scroll box can't clip it (twMerge keeps the last offset).
+    expect(a!.className).toContain("focus-visible:-outline-offset-2");
+    expect(a!.className).not.toMatch(/(^|\s)focus-visible:outline-offset-2/);
+  });
+
+  it("says a dropped connection in the app's own words, never the browser's", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    fake.results = [new TypeError("Failed to fetch"), new TypeError("Failed to fetch")];
+    fireEvent.click(screen.getByRole("button", { name: /Rosa Diaz/ }));
+    expect(await screen.findByText("We couldn’t reach the server. Check your connection and try again.", undefined, { timeout: 3000 })).toBeTruthy();
+    expect(screen.queryByText("Failed to fetch")).toBeNull();
   });
 
   it("filters by Unread, searches on the server and sorts, each as the overview's filter", async () => {
     renderWithQueries(<MailPanel />, seed());
+    // The tab is All, so it never shares its name with the All mail mailbox.
+    expect(screen.getByRole("tab", { name: "All" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getAllByRole("button", { name: /^All mail/ })).toHaveLength(1);
     const unread = screen.getByRole("tab", { name: "Unread (2)" });
     fake.results = [overview([summary("a", { unread: true })])];
     fireEvent.click(unread);
@@ -495,14 +512,37 @@ describe("MailPanel", () => {
     fireEvent.click(back);
     expect(screen.queryByRole("article")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /Rosa Diaz/ })));
+    // The first screen is the list: only the sync line above it; the account and Disconnect are in the drawer.
+    expect(screen.getByText(/In step with Gmail/)).toBeTruthy();
+    expect(screen.queryByText(ACCOUNT)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Disconnect Gmail" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Mailboxes" }));
     const drawer = await screen.findByRole("dialog", { name: "Mailboxes" });
     expect(within(drawer).getByRole("button", { name: "Compose" })).toBeTruthy();
+    expect(within(drawer).getByText(ACCOUNT)).toBeTruthy();
+    expect(within(drawer).getByText("Only mail to or from the club’s addresses shows here.")).toBeTruthy();
+    expect(within(drawer).getByRole("button", { name: "Disconnect Gmail" })).toBeTruthy();
     fake.results = [overview([summary("s", { sent: true, inbox: false, to: "Lena Ortiz <lena@x.test>" })])];
     fireEvent.click(within(within(drawer).getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: "Sent" }));
     expect(await screen.findByRole("heading", { level: 2, name: "Sent" })).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Mailboxes" })).toBeNull());
     expect(fake.calls.at(-1)).toEqual(["mailOverviewFn", { view: "sent", threads: true }]);
+  });
+
+  it("from lg to xl: the list and the conversation take turns in a pane sized to the screen, the mailboxes in the drawer", async () => {
+    phone("80rem");
+    renderWithQueries(<MailPanel />, seed());
+    expect(screen.queryByRole("separator")).toBeNull();
+    expect(screen.getByText(ACCOUNT)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Disconnect Gmail" })).toBeTruthy();
+    const pane = screen.getByRole("list", { name: "Conversations in Inbox" }).closest("[class*='--mail-top']")!;
+    expect(pane).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mailboxes" })).toBeTruthy();
+    fake.results = [thread()];
+    fireEvent.click(screen.getByRole("button", { name: /Rosa Diaz/ }));
+    await screen.findByRole("article", { name: "About b" });
+    expect(screen.queryByRole("list", { name: "Conversations in Inbox" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back to Inbox" }));
   });
 
   it("reads names from the raw headers, and says a forward's attachments", () => {
