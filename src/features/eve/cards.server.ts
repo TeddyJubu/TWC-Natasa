@@ -29,6 +29,11 @@ export type EveCard = {
   notes: string[];
   /** The club's own record it changes (a form, an event, a neighborhood…), named for the audit row; never set for a person. */
   about?: string;
+  /**
+   * Set only by a card whose rows are the whole of what its write changes, when none of them moves: confirming would do
+   * nothing, so the chat offers only Dismiss (ADM-17). Any other card keeps Confirm, whatever its rows say.
+   */
+  nothing?: true;
 };
 type In = Record<string, unknown>;
 export type Describe = (c: Ctx, input: In) => EveCard | Promise<EveCard>;
@@ -58,8 +63,10 @@ export function refuseOtherKeys(input: unknown, keys: readonly string[], prefix 
   }
 }
 
-const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[]; about?: string } = {}): EveCard =>
-  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n), ...(more.about ? { about: more.about } : {}) });
+const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[]; about?: string; nothing?: boolean } = {}): EveCard =>
+  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n), ...(more.about ? { about: more.about } : {}), ...(more.nothing ? { nothing: true as const } : {}) });
+/** Rows that are a write's whole change and none of which moves (`nothing`). */
+const unmoved = (rows: CardRow[]) => rows.every((r) => r.before !== undefined && r.before === r.after);
 const missing = (what: string) => new AccessError(`That ${what} wasn’t found.`, 404);
 const idOf = (value: unknown, what: string): string => {
   if (typeof value !== "string" || !value || value.length > 64) throw bad(what);
@@ -681,7 +688,8 @@ export const CARDS = {
     keys: ["id", "open", "message"],
     describe: ({ db }, i) => {
       const f = formRow(db, i.id);
-      return card(formLabel(f), openRows(i, { open: f.open === 1, message: f.closed_message }), { about: formAbout(f) });
+      const rows = openRows(i, { open: f.open === 1, message: f.closed_message });
+      return card(formLabel(f), rows, { about: formAbout(f), nothing: unmoved(rows) });
     },
   },
   delete_form: {
@@ -700,7 +708,8 @@ export const CARDS = {
       const state = db.prepare("select open, message from forms_state where kind = ?").get(i.kind) as { open: number; message: string } | undefined;
       // No row means open, with the default words.
       const name = i.kind === "application" ? "The Join form (/join)" : "The member review form (/review)";
-      return card(name, openRows(i, { open: state ? state.open === 1 : true, message: state?.message ?? "" }), { about: name });
+      const rows = openRows(i, { open: state ? state.open === 1 : true, message: state?.message ?? "" });
+      return card(name, rows, { about: name, nothing: unmoved(rows) });
     },
   },
   save_form_wording: {

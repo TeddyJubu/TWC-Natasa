@@ -9,6 +9,8 @@ export type Proposal = {
   /** Names what the card says: Confirm sends it back, and the server runs the change only if it would still say the same. */
   seen: string;
   problem?: string;
+  /** Set by the server only when confirming would change nothing. */
+  nothing?: true;
 };
 
 export function ProposalCard({ proposal, busy, onDecide }: { proposal: Proposal; busy: boolean; onDecide: (decision: "confirm" | "cancel") => void }) {

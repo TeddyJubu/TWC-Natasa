@@ -12,8 +12,7 @@ export function changeOf(proposal: Pick<Proposal, "target" | "rows">): string {
 }
 
 /**
- * A card whose every row stays as it is, that emails nobody and removes nothing: confirming it would do nothing, so it
- * says so and offers only Dismiss (ADM-17).
+ * A card the server marked as changing nothing (`nothing`: its rows are the whole write, and none moves): it says so
+ * and offers only Dismiss (ADM-17). The rows alone never decide it, since some writes change more than their rows show.
  */
-export const changesNothing = (proposal: Proposal): boolean =>
-  !proposal.problem && proposal.rows.length > 0 && !proposal.rows.some(changed) && !proposal.emails && !(proposal.notifies && proposal.emails === null) && !proposal.destructive;
+export const changesNothing = (proposal: Proposal): boolean => proposal.nothing === true && !proposal.problem;

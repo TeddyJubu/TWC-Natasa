@@ -42,17 +42,18 @@ describe("Eve's confirm card", () => {
 
   it("a change that changes nothing says so and offers only Dismiss (ADM-17)", () => {
     const decide = vi.fn();
-    const same = { ...proposal, notifies: false, destructive: false, emails: "", notes: [], rows: [{ label: "Open", before: "No", after: "No" }] };
+    const same = { ...proposal, notifies: false, destructive: false, emails: "", notes: [], rows: [{ label: "Open", before: "No", after: "No" }], nothing: true as const };
     render(<ProposalCard proposal={same} busy={false} onDecide={decide} />);
     expect(screen.getByText("Nothing would change: it is already this way.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(decide).toHaveBeenCalledWith("cancel");
     cleanup();
-    // One that still emails someone, or changes a row, is a change.
-    render(<ProposalCard proposal={{ ...same, emails: "Rosa <r@x.test>" }} busy={false} onDecide={vi.fn()} />);
+    // Rows alone never decide it: only the server's mark does, since a write may change more than its rows show.
+    const { nothing: _mark, ...unmarked } = same;
+    render(<ProposalCard proposal={unmarked} busy={false} onDecide={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Confirm" })).toBeTruthy();
-    expect(changesNothing({ ...same, rows: [...same.rows, { label: "Closed message", after: "Back soon" }] })).toBe(false);
+    expect(changesNothing({ ...same, problem: "gone" })).toBe(false);
   });
 
   it("a change that can't be shown says why and can only be cancelled", () => {

@@ -690,6 +690,9 @@ describe("forms and the feed", () => {
       target: "Form: Supper RSVP (/f/supper-rsvp), 2 answers", rows: [{ label: "Open", before: "No", after: "Yes" }, { label: "Closed message", before: "We’re full.", after: "We’re full." }],
     });
     expect((await cardFor("set_form_open", { id, open: false, message: "" })).rows[1]).toEqual({ label: "Closed message", before: "We’re full.", after: "The default words" });
+    // Only a card whose rows are the whole write, none moving, is marked as changing nothing (ADM-17).
+    expect((await cardFor("set_form_open", { id, open: false, message: "" })).nothing).toBeUndefined();
+    expect((await cardFor("set_form_open", { id, open: false })).nothing).toBe(true);
     expect(await cardFor("delete_form", { id })).toMatchObject({ rows: [{ label: "Form", before: "Supper RSVP", after: "Deleted" }, { label: "Answers", before: "2", after: "Deleted" }], destructive: true });
     await expect(propose(ctx(), "delete_form", { id: "aaaaaaaa" })).rejects.toThrow("Invalid form.");
   });
