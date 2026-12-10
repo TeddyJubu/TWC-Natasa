@@ -123,6 +123,7 @@ export function MailPanel() {
             else delete next[at];
             return next;
           });
+          setEditing(false);
           setCompose(null);
         }} />
       )}
