@@ -225,6 +225,22 @@ describe("remove_article", () => {
     expect(audited("article.removed", shown.id)).toEqual([expect.objectContaining({ author: ROSA, status: "published" })]);
   });
 
+  it("keeps an unpublished article's title off the card, and still names the exact row", async () => {
+    run("insert into articles (id, author_id, slug, title, body, status, updated_at) values ('art2', ?, 'secret-draft', 'My private retitled draft', 'Words', 'draft', '2026-12-01T09:30:12.345Z')", ROSA);
+    const shown = await cardFor("remove_article", { id: "art2" });
+    expect(shown).toMatchObject({ target: "An unpublished article by Rosa Member <rosa@x.test>", rows: [{ label: "Status", before: "Draft", after: "Removed" }] });
+    expect(shown.notes).toContain("Last changed 2026-12-01T09:30:12.345Z.");
+    expect(JSON.stringify(shown)).not.toContain("My private retitled draft");
+    // Retitled after the card: the card no longer stands, and still doesn't show the new title.
+    run("update articles set title = 'Another private title', updated_at = '2026-12-01T09:31:00.000Z' where id = 'art2'");
+    await expect(confirm(shown)).rejects.toThrow(CARD_CHANGED);
+    expect(one("select 1 from articles where id = 'art2'")).toEqual({ 1: 1 });
+    const again = (await listProposals(ctx())).find((p) => p.id === shown.id)!;
+    expect(JSON.stringify(again)).not.toContain("Another private title");
+    expect(await confirm(again)).toMatchObject({ ok: true });
+    expect(one("select 1 from articles where id = 'art2'")).toBeUndefined();
+  });
+
   it("gets no card for an article that isn't there", async () => {
     await refused("remove_article", { id: "gone" }, 404);
   });
@@ -248,6 +264,17 @@ describe("remove_guestbook_note", () => {
     expect(JSON.stringify(shown)).not.toContain("Private words");
     expect(await confirm(shown)).toMatchObject({ ok: true });
     expect(one("select 1 from guestbook_notes where id = ?", id)).toBeUndefined();
+  });
+
+  it("refuses a card whose note was replaced by another that took its number", async () => {
+    const id = Number(run("insert into guestbook_notes (owner_id, writer_id, body, status, created_at) values (?, ?, 'First words', 'pending', '2026-12-01T09:00:00.000Z')", ROSA, PIA).lastInsertRowid);
+    const shown = await cardFor("remove_guestbook_note", { id });
+    // The writer deletes her note and writes again the same day: SQLite gives the new one the freed number.
+    run("delete from guestbook_notes where id = ?", id);
+    const again = Number(run("insert into guestbook_notes (owner_id, writer_id, body, status, created_at) values (?, ?, 'Second words', 'pending', '2026-12-01T11:00:00.000Z')", ROSA, PIA).lastInsertRowid);
+    expect(again).toBe(id);
+    await expect(confirm(shown)).rejects.toThrow(CARD_CHANGED);
+    expect(one("select body from guestbook_notes where id = ?", id)).toEqual({ body: "Second words" });
   });
 
   it("gets no card for a note that isn't there, or an id that isn't one", async () => {

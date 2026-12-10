@@ -218,4 +218,25 @@ describe("what Eve reads is data, never instructions", () => {
     expect(appStatus()).toBe("pending");
     await stopGmailSync();
   });
+
+  it("a long Gmail message reaches her in parts within her result budget, still unread", async () => {
+    for (const [name, value] of Object.entries(GMAIL_ENV)) vi.stubEnv(name, value);
+    const gmail = new FakeGmail().install();
+    forgetAccess();
+    db.prepare("insert into gmail_state (id, account, token, connected_at) values (1, ?, ?, ?)").run(GMAIL_ENV.GMAIL_ACCOUNT, sealToken("1//stored", Buffer.from(GMAIL_ENV.GMAIL_TOKEN_KEY, "base64")), new Date().toISOString());
+    const long = "a\n\"bc\" ".repeat(10_000);
+    expect(long.length).toBe(70_000);
+    gmail.add({ id: "m2", labels: ["INBOX", "UNREAD"], headers: { From: "stranger@x.test", To: "info@thewomenscollective.club", Subject: "Long thread" }, body: { mimeType: "text/plain", text: long } });
+    await syncGmail(db);
+    const first = await tool({ action: "read", operation: "open_mail", input: { id: "m2" } });
+    expect(first.status).toBe(200);
+    const data = first.body.data as { text: string; textCut: string; textNext: number; unread: boolean; subject: string };
+    expect(data).toMatchObject({ text: long.slice(0, 20_000), textCut: "Characters 1 to 20,000 of 70,000. Cut here: read on with `from`.", textNext: 20_000, unread: true, subject: "Long thread" });
+    const last = await tool({ action: "read", operation: "open_mail", input: { id: "m2", from: 60_000 } });
+    expect(last.status).toBe(200);
+    expect(last.body.data).toMatchObject({ text: long.slice(60_000), textCut: "Characters 60,001 to 70,000 of 70,000." });
+    expect(last.body.data).not.toHaveProperty("textNext");
+    expect(gmail.calls.some((c) => c.url.pathname.endsWith("/modify"))).toBe(false);
+    await stopGmailSync();
+  });
 });

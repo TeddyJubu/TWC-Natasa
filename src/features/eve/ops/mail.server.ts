@@ -10,9 +10,29 @@ import type { DB } from "@/server/db";
 import { gmailConfig, gmailDisconnected, openToken, type GmailConfig } from "@/server/gmail";
 import { AccessError } from "@/server/guard";
 import { oneLine } from "@/server/notify";
-import { bad, str } from "@/server/validate";
+import { bad, isObject, str } from "@/server/validate";
 import { card, day, NO_EMAIL, who, yesNo, type CardSpec } from "../cards.server";
 import { read, write, type EveOperation, type Outcome } from "../define.server";
+
+/** How much of a message's text one read hands Eve: well inside her result budget, escaping and the rest included. */
+export const TEXT_PART = 20_000;
+const PART_JSON = 40_000;
+/** One part of a message's text, from `from`, with a notice and where to read on when there is more. */
+function part<T extends { text: string | null }>(message: T, from: unknown): T & { textCut?: string; textNext?: number } {
+  const { text } = message;
+  if (text === null) return message;
+  const start = Number.isSafeInteger(from) && (from as number) > 0 ? Math.min(from as number, text.length) : 0;
+  let end = Math.min(text.length, start + TEXT_PART);
+  while (end > start && JSON.stringify(text.slice(start, end)).length > PART_JSON) end = start + Math.floor((end - start) / 2);
+  if (end < text.length && end > start && /[\uD800-\uDBFF]/.test(text[end - 1])) end -= 1;
+  if (start === 0 && end === text.length) return message;
+  const total = text.length.toLocaleString("en-US");
+  return {
+    ...message, text: text.slice(start, end),
+    textCut: `Characters ${(start + 1).toLocaleString("en-US")} to ${end.toLocaleString("en-US")} of ${total}.${end < text.length ? " Cut here: read on with `from`." : ""}`,
+    ...(end < text.length ? { textNext: end } : {}),
+  };
+}
 
 // ---- As mail.server.ts reads a request, so a card is refused exactly where the page's function refuses ----
 
@@ -137,7 +157,8 @@ const inboxRecipient = (c: Ctx, i: Record<string, unknown>) =>
 export const MAIL_OPS: Record<string, EveOperation> = {
   list_mail: read("mail", "List the club's Gmail messages", `{ view?: "inbox" | "archived" | "all", q?: string }`, (c, i) => mailOverview(c, i)),
   // A read changes nothing: it leaves the message unread in Gmail, where opening it on the Mail tab marks it read.
-  open_mail: read("mail", "Read one Gmail message (it stays unread)", "{ id }", (c, i) => openMail(c, i, { markRead: false })),
+  open_mail: read("mail", "Read one Gmail message (it stays unread)", `{ id, from?: number } (text comes ${TEXT_PART.toLocaleString("en-US")} characters at a time: when \`textCut\` says it was cut, read on with \`from\` set to its \`textNext\`)`,
+    async (c, i) => part(await openMail(c, i, { markRead: false }), isObject(i) ? i.from : undefined)),
   change_mail: write("mail", "Mark a Gmail message read or unread, archive it or move it back to the inbox", `{ id, action: "read" | "unread" | "archive" | "inbox" }`,
     (c, i) => changeMail(c, i), {
       card: changeCard,

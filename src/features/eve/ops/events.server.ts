@@ -53,7 +53,7 @@ const TICKET_STATUS: Record<string, string> = { paid: "Paid (her seat is being s
 const WHY_LABEL: Record<AdminRefundWhy, string> = {
   cant_come: "She can’t come", host: "The club changed the event", error: "Paid by mistake", other: "Something else",
 };
-type Ticket = { id: string; event_uid: string; name: string | null; email: string | null; cents: number; status: string };
+type Ticket = { id: string; event_uid: string; name: string | null; email: string | null; cents: number; refunded_cents: number; status: string };
 const PAYMENTS_OFF = "Payments are off on this site, so a refund can’t be made from here.";
 
 /**
@@ -66,10 +66,24 @@ function ticketOf(db: DB, input: Record<string, unknown>): { ticket: Ticket; why
   if (typeof input.ticket !== "string" || !why) throw refused("Choose the ticket and why it is refunded.", 400, "BAD_REQUEST");
   // The table holds headshot payments too, which the event's Tickets card never lists: refunding one as a ticket
   // would leave her headshot request standing, so only a ticket is found here (refund_headshot refunds a session).
-  const ticket = db.prepare("select id, event_uid, name, email, cents, status from event_tickets where id = ? and purpose = 'ticket'").get(input.ticket) as Ticket | undefined;
+  const ticket = db.prepare("select id, event_uid, name, email, cents, refunded_cents, status from event_tickets where id = ? and purpose = 'ticket'").get(input.ticket) as Ticket | undefined;
   if (!ticket) throw refused("That ticket wasn’t found.", 404, "NOT_FOUND");
   if (ticket.status !== "paid" && ticket.status !== "seated") throw refused("Only a paid ticket can be refunded here.", 409, "CONFLICT");
   return { ticket, why };
+}
+/**
+ * What the refund worker asks Stripe for (one-off.server.ts's refund): the payment less what Stripe has already
+ * refunded, so a card after a partial refund in Stripe's dashboard says that balance, never the whole payment.
+ */
+const balanceOf = (cents: number, refunded: number) => Math.max(0, cents - refunded);
+function refundWords(cents: number, refunded: number): { after: string; note: string } {
+  const balance = balanceOf(cents, refunded);
+  if (refunded <= 0) return { after: `Refunded in full (${formatCents(cents)})`, note: "Stripe refunds the whole amount. A refund can’t be taken back." };
+  if (balance === 0) return { after: `Refunded in full (${formatCents(cents)}, all of it already refunded in Stripe)`, note: `Stripe has already refunded all ${formatCents(cents)}: nothing more is sent, and the refund is recorded once Stripe confirms it. A refund can’t be taken back.` };
+  return {
+    after: `Refunded in full: the ${formatCents(balance)} left of ${formatCents(cents)}`,
+    note: `Stripe already refunded ${formatCents(refunded)} of the ${formatCents(cents)} earlier, so it refunds the ${formatCents(balance)} left. A refund can’t be taken back.`,
+  };
 }
 const holder = (t: { name: string | null; email: string | null }) => (t.name || t.email ? who(t.name, t.email) : "A removed account");
 
@@ -79,13 +93,14 @@ const ticketCard: CardSpec = {
   describe: ({ db }, i) => {
     const { ticket, why } = ticketOf(db, i);
     const amount = formatCents(ticket.cents);
+    const refund = refundWords(ticket.cents, ticket.refunded_cents);
     return card(`${holder(ticket)}’s ${amount} ticket for the event ${ticket.event_uid}`, [
-      { label: "Ticket", before: TICKET_STATUS[ticket.status] ?? ticket.status, after: `Refunded in full (${amount})` },
+      { label: "Ticket", before: TICKET_STATUS[ticket.status] ?? ticket.status, after: refund.after },
       { label: "Why", after: WHY_LABEL[why] },
     ], {
       emails: ticket.email ? `${ticket.email} once Stripe has refunded it: “We refunded your ${amount} ticket in full: the club refunded it.”` : "",
       notes: [
-        "Stripe refunds the whole amount. A refund can’t be taken back.",
+        refund.note,
         "Once it has gone through, her seat is given back and her RSVP turns to Can’t go.",
         !ticket.email && "Her address has been cleared, so she isn’t emailed.",
       ],
@@ -93,7 +108,7 @@ const ticketCard: CardSpec = {
   },
 };
 
-type HeadshotPayment = { user_id: string; booking: string; name: string | null; email: string | null; cents: number; status: string; to: string | null };
+type HeadshotPayment = { user_id: string; booking: string; name: string | null; email: string | null; cents: number; refunded: number; status: string; to: string | null };
 
 /** As refundHeadshot reads its input, its request and the payment it refunds; a payment already being refunded gets no card. */
 function headshotOf(db: DB, input: Record<string, unknown>): { pay: HeadshotPayment; reason: string } {
@@ -105,12 +120,12 @@ function headshotOf(db: DB, input: Record<string, unknown>): { pay: HeadshotPaym
   const b = db.prepare("select status, user_id, payment_id from headshot_bookings where id = ?").get(id) as { status: string; user_id: string; payment_id: string | null } | undefined;
   if (!b) throw refused("We couldn’t find that headshot request. It may have been removed; reload the page.", 404, "NOT_FOUND");
   if (b.payment_id !== payment) throw refused("This request has changed since you opened it. Reload the page.", 409, "STALE");
-  const row = b.payment_id ? db.prepare("select cents, status, email from event_tickets where id = ?").get(b.payment_id) as { cents: number; status: string; email: string | null } | undefined : undefined;
+  const row = b.payment_id ? db.prepare("select cents, refunded_cents, status, email from event_tickets where id = ?").get(b.payment_id) as { cents: number; refunded_cents: number; status: string; email: string | null } | undefined : undefined;
   if (!row || !["seated", "refunding", "refund_failed"].includes(row.status)) throw refused("This request has no payment to refund.", 409, "NOT_PAID");
   // refundHeadshot passes over a payment already being refunded, changing nothing: there is no change to confirm.
   if (row.status === "refunding") throw refused("A refund of this session is already under way.", 409, "CONFLICT");
   const member = db.prepare(`select p.full_name as name, u.email from "user" u left join profiles p on p.id = u.id where u.id = ?`).get(b.user_id) as { name: string | null; email: string } | undefined;
-  return { pay: { user_id: b.user_id, booking: b.status, name: member?.name ?? null, email: member?.email ?? null, cents: row.cents, status: row.status, to: row.email }, reason };
+  return { pay: { user_id: b.user_id, booking: b.status, name: member?.name ?? null, email: member?.email ?? null, cents: row.cents, refunded: row.refunded_cents, status: row.status, to: row.email }, reason };
 }
 
 const headshotCard: CardSpec = {
@@ -119,23 +134,28 @@ const headshotCard: CardSpec = {
   describe: ({ db }, i) => {
     const { pay, reason } = headshotOf(db, i);
     const amount = formatCents(pay.cents);
+    const refund = refundWords(pay.cents, pay.refunded);
     const target = `Headshot request from ${who(pay.name, pay.email)}`;
     return card(target, [
-      { label: "Payment", before: pay.status === "refund_failed" ? `${amount}, an earlier refund failed` : `Paid ${amount}`, after: `Refunded in full (${amount})` },
+      { label: "Payment", before: pay.status === "refund_failed" ? `${amount}, an earlier refund failed` : `Paid ${amount}`, after: refund.after },
       { label: "Request", before: pay.booking, after: "declined" },
       { label: "Reason she reads", after: reason },
     ], {
       emails: pay.to ? `${pay.to} once Stripe has refunded it: “We refunded your ${amount} headshot payment in full: ${reason}.”` : "",
-      notes: ["Stripe refunds the whole amount. A refund can’t be taken back.", !pay.to && "Her address has been cleared, so she isn’t emailed."],
+      notes: [refund.note, !pay.to && "Her address has been cleared, so she isn’t emailed."],
     });
   },
 };
 
 /** A queued refund, as the payment row says after it: Stripe and her email come from the worker, shortly. */
 function queued(c: Ctx, id: string | null, what: string): Outcome {
-  const row = id ? c.db.prepare("select status, cents from event_tickets where id = ?").get(id) as { status: string; cents: number } | undefined : undefined;
+  const row = id ? c.db.prepare("select status, cents, refunded_cents from event_tickets where id = ?").get(id) as { status: string; cents: number; refunded_cents: number } | undefined : undefined;
   if (row?.status !== "refunding") return { text: `The ${what} wasn’t queued for a refund. Check the page before trying again.`, ok: false };
-  return { text: `A full refund of ${formatCents(row.cents)} for the ${what} is queued. Stripe refunds it within minutes, and she is emailed once it has gone through.`, ok: true };
+  const balance = balanceOf(row.cents, row.refunded_cents);
+  const after = "she is emailed once it has gone through.";
+  if (row.refunded_cents <= 0) return { text: `A full refund of ${formatCents(row.cents)} for the ${what} is queued. Stripe refunds it within minutes, and ${after}`, ok: true };
+  if (balance === 0) return { text: `Stripe had already refunded all ${formatCents(row.cents)} of the ${what}: nothing more is sent, the refund is recorded once Stripe confirms it, and ${after}`, ok: true };
+  return { text: `A refund of the ${formatCents(balance)} left of the ${formatCents(row.cents)} ${what} is queued (Stripe already refunded ${formatCents(row.refunded_cents)} earlier). Stripe refunds it within minutes, and ${after}`, ok: true };
 }
 const paymentOf = (c: Ctx, i: Record<string, unknown>) =>
   (c.db.prepare("select payment_id from headshot_bookings where id = ?").get(String(i.id)) as { payment_id: string | null } | undefined)?.payment_id ?? null;

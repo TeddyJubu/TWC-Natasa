@@ -195,15 +195,19 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
     card: {
       keys: ["id"],
       describe: ({ db }, i) => {
-        const a = db.prepare(`select author_id, title, status, cover, published_at, (select count(*) from feed_posts f where f.article_id = a.id) as posts,
+        const a = db.prepare(`select author_id, title, status, cover, published_at, updated_at, (select count(*) from feed_posts f where f.article_id = a.id) as posts,
             (select count(*) from feed_replies r join feed_posts f on f.id = r.post_id where f.article_id = a.id) as replies,
             (select count(*) from feed_loves l join feed_posts f on f.id = l.post_id where f.article_id = a.id) as loves
           from articles a where id = ?`).get(idOf(i.id, "article")) as
-          | { author_id: string; title: string; status: string; cover: string | null; published_at: string | null; posts: number; replies: number; loves: number } | undefined;
+          | { author_id: string; title: string; status: string; cover: string | null; published_at: string | null; updated_at: string; posts: number; replies: number; loves: number } | undefined;
         if (!a) throw missing("article");
-        return card(`Article “${a.title}” by ${nameOf(db, a.author_id)}`, [
-          { label: "Status", before: a.status === "published" ? `Published${a.published_at ? ` ${day(a.published_at)}` : ""}` : "Draft", after: "Removed" },
+        // An unpublished article is its author's alone (readArticle): its title stays off the card, which still names the row.
+        const published = a.status === "published";
+        return card(published ? `Article “${a.title}” by ${nameOf(db, a.author_id)}` : `An unpublished article by ${nameOf(db, a.author_id)}`, [
+          { label: "Status", before: published ? `Published${a.published_at ? ` ${day(a.published_at)}` : ""}` : "Draft", after: "Removed" },
         ], { emails: "", notes: [
+          !published && `Last changed ${a.updated_at}.`,
+          revision("article", idOf(i.id, "article"), a.updated_at, a.status, a.title),
           a.posts > 0 && `Its feed post goes with it, with ${plural(a.replies, "reply", "replies")} and ${plural(a.loves, "love")}.`,
           a.cover && "Its cover image is deleted.",
           "It can’t be brought back.",
@@ -230,7 +234,13 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
         return card(`Guestbook note on ${nameOf(db, n.owner_id)}’s page, written by ${nameOf(db, n.writer_id)}, ${day(n.created_at)}`, [
           { label: "Note", before: shown ? n.body : unseen(n.status === "approved" ? "her Guestbook doesn’t show it to admins." : "she hasn’t approved it, so only she and its writer read it."), after: "Removed" },
           { label: "Its state", before: n.status, after: "Removed" },
-        ], { emails: "", notes: ["It can’t be brought back.", NO_EMAIL] });
+        ], { emails: "", notes: [
+          `Written ${n.created_at}.`,
+          // A deleted note's number can be given to the next one: the mark names this row, its words included.
+          revision("guestbook", i.id, n.writer_id, n.created_at, n.body),
+          "It can’t be brought back.",
+          NO_EMAIL,
+        ] });
       },
     },
   }),

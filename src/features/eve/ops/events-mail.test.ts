@@ -9,7 +9,7 @@ import { forgetAccess, sealToken } from "@/server/gmail";
 import { FakeGmail, GMAIL_ENV, type FakeMessage } from "@/test/fake-gmail";
 import { stopGmailSync, syncGmail } from "@/features/mail/sync.server";
 import { EVE_OPERATIONS } from "../catalog.server";
-import { decideProposal, listProposals, propose, resetWriteLimits } from "../eve.server";
+import { CARD_CHANGED, decideProposal, listProposals, propose, resetWriteLimits } from "../eve.server";
 
 const email = vi.hoisted(() => ({ send: vi.fn<(m: unknown) => Promise<{ sent: true } | { sent: false; reason: "not-configured" | "send-failed" }>>() }));
 vi.mock("@/server/email", async (orig) => ({ ...(await orig<object>()), sendEmail: email.send, siteFrom: () => "The Women's Collective <info@thewomenscollective.club>" }));
@@ -108,6 +108,19 @@ describe("refunding a ticket", () => {
     expect(audit("eve.confirmed")).toHaveLength(1);
   });
 
+  it("after a partial refund in Stripe, says the balance the worker refunds and the earlier refund, and a refund recorded after the card changes it", async () => {
+    const before = await cardOf("refund_ticket", { ticket: TICKET, why: "host" });
+    db.prepare("update event_tickets set refunded_cents = 1000 where id = ?").run(TICKET);
+    await expect(decideProposal(ctx(), before.id, "confirm", before.seen)).rejects.toThrow(CARD_CHANGED);
+    expect(ticketStatus(TICKET)).toBe("seated");
+    const shown = (await listProposals(ctx())).find((p) => p.id === before.id)!;
+    expect(shown.rows[0]).toEqual({ label: "Ticket", before: "Paid", after: "Refunded in full: the $15 left of $25" });
+    expect(shown.notes).toContain("Stripe already refunded $10 of the $25 earlier, so it refunds the $15 left. A refund can’t be taken back.");
+    const done = await confirm(shown.id);
+    expect(done).toMatchObject({ ok: true, outcome: { ok: true, text: expect.stringContaining("A refund of the $15 left of the $25 ticket is queued (Stripe already refunded $10 earlier)") } });
+    expect(ticketStatus(TICKET)).toBe("refunding");
+  });
+
   it("gets no card for a ticket that isn't there or isn't paid, a reason it doesn't know, or a key it doesn't take", async () => {
     await expect(propose(ctx(), "refund_ticket", { ticket: "tk_nothere000000001", why: "other" })).rejects.toMatchObject({ status: 404 });
     await expect(propose(ctx(), "refund_ticket", { ticket: TICKET, why: "because" })).rejects.toMatchObject({ status: 400 });
@@ -146,6 +159,15 @@ describe("refunding a headshot session", () => {
     expect(db.prepare("select status from headshot_bookings where id = ?").get(BOOKING)).toEqual({ status: "declined" });
     expect(JSON.parse(audit("headshot.refund_asked")[0]!.detail)).toMatchObject({ payment: PAYMENT, via: "eve", proposal: shown.id });
     expect(audit("eve.confirmed")).toHaveLength(1);
+  });
+
+  it("after a partial refund in Stripe, says the balance the worker refunds and the earlier refund", async () => {
+    db.prepare("update event_tickets set refunded_cents = 5000 where id = ?").run(PAYMENT);
+    const shown = await cardOf("refund_headshot", { id: BOOKING, payment: PAYMENT, reason: "The photographer is ill" });
+    expect(shown.rows[0]).toEqual({ label: "Payment", before: "Paid $150", after: "Refunded in full: the $100 left of $150" });
+    expect(shown.notes).toContain("Stripe already refunded $50 of the $150 earlier, so it refunds the $100 left. A refund can’t be taken back.");
+    expect(await confirm(shown.id)).toMatchObject({ ok: true, outcome: { ok: true, text: expect.stringContaining("A refund of the $100 left of the $150 headshot payment is queued (Stripe already refunded $50 earlier)") } });
+    expect(ticketStatus(PAYMENT)).toBe("refunding");
   });
 
   it("refuses while payments are off, and gets no card for a request that isn't there or has moved on", async () => {
