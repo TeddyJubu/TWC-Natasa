@@ -9,6 +9,8 @@ import { fieldClass, primaryButton, secondaryButton } from "@/app/layout/app-cla
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { errorMessage } from "@/features/account/helpers";
+import { lockedWording } from "@/features/membership/plans";
+import { LockedWording } from "@/features/membership/LockedWording";
 import { VISIBILITIES, VISIBILITY_LABELS, type Visibility } from "@/features/lexicon/prompts";
 import { KIND_LABELS, MARKET_KINDS, MARKET_LIMITS, type MarketItemInput, type MarketItemView, type MarketKind } from "./market";
 import { ownMarketQuery, useDeleteMarketItem, useSaveMarketItem, useSetMarketVisibility } from "./queries";
@@ -55,7 +57,12 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
   }, [editing, full]);
   const edit = (key: string, start: MarketItemInput) => { returnTo.current = `${visId}-${key}`; setEditing(start); };
   if (limit === 0) {
-    return <p className="pt-5 text-sm text-app-muted">My market comes with Member and Business membership. Your listings stay saved but nobody sees them.</p>;
+    return (
+      <div className="grid gap-1 pt-5 text-sm text-app-muted">
+        <p><LockedWording text={lockedWording("member", "marketSell")} /></p>
+        <p>Your listings stay saved but nobody sees them.</p>
+      </div>
+    );
   }
   async function drop(item: MarketItemView) {
     if (!(await askConfirm(`Remove “${item.title}” from your market?`, "Remove listing", true))) return;
@@ -71,7 +78,7 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
           {VISIBILITIES.map((v) => <option key={v} value={v}>{seenBy(v)}</option>)}
         </SelectControl>
         <p className="text-xs text-app-muted">
-          {offers ? "Member offers are for members only, whoever sees the rest." : "Posting your own offers for members comes with Business."}
+          {offers ? "Member offers are for members only, whoever sees the rest." : <LockedWording text={lockedWording("member", "marketOffers")} />}
         </p>
         {setVisibility.isError && <p role="alert" className="text-sm text-danger">{errorMessage(setVisibility.error)}</p>}
       </div>

@@ -51,6 +51,11 @@ describe("tap targets on phones (390px)", () => {
     ["twc-app.css", ".air .dir-search .twc-input", "min-height"], // /directory's search (40px)
     ["twc-app.css", ".dir-select", "min-height"], // /directory's constellation select (40px)
     ["twc-app.css", "button.air-link", "min-height"], // "Add another", "Discard changes" (20px)
+    ["twc-app.css", ".air-mode", "min-height"], // Notifications' email choices (21px, TWCN-21 MEM-5)
+    ["twc-app.css", ".air-bell-head button", "min-height"], // the bell's Mark all read (20px)
+    ["twc-app.css", ".air-compose-add", "min-height"], // the composer's Photo (19px)
+    ["twc-app.css", ".air-kind", "min-height"], // the composer's Update, Ask, Offer, Event (19px)
+    ["twc-app.css", "label.air-link", "min-height"], // the Directory card's Add business logo (20px)
   ])("%s %s has %s 44px", (file, selector, prop) => {
     expect(value(file, selector, prop, true)).toBe("44px");
   });
@@ -58,6 +63,21 @@ describe("tap targets on phones (390px)", () => {
     for (const file of ["twc-sections.css", "twc-home.css"]) {
       expect(value(file, ".twc-pf__btn", "width", false)).toBe("44px");
       expect(value(file, ".twc-pf__btn", "height", false)).toBe("44px");
+    }
+  });
+  it("the card dialog's 40px close takes a 44px target (TWCN-21, MEM-5)", () => {
+    expect(value("twc-lexicon.css", ".lex-dialog-x", "width", false)).toBe("40px");
+    expect(value("twc-lexicon.css", ".lex-dialog-x::after", "inset", false)).toBe("-2px");
+  });
+  it("Notifications' email choices and Add business logo carry the classes that make them 44px", () => {
+    const src = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
+    expect(src("features/notifications/NotificationPrefs.tsx")).toMatch(/<SelectControl aria-labelledby=\{id\} className="air-mode"/);
+    expect(src("features/account/ProfileCards.tsx")).toMatch(/<label className="air-link min-w-11 /);
+  });
+  it("every text field is 16px on phones, so iOS Safari doesn't zoom into it (TWCN-21, MEM-6)", () => {
+    expect(value("twc.css", ".twc-input", "font-size", true)).toBe("16px");
+    for (const selector of [".app-ground .twc-input", ".air .dir-search .twc-input", ".air-compose-photos .twc-input", ".air-compose-field"]) {
+      expect(value("twc-app.css", selector, "font-size", true)).toBe("16px");
     }
   });
   it("the card's turn-back circle keeps its 32px look with a 44px target", () => {

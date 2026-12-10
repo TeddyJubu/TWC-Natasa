@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { cn } from "@/index";
 import { ring } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { bellQuery, useMarkBellRead } from "./queries";
 
 const when = (at: number) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
@@ -26,6 +27,9 @@ export function NotificationBell({ className }: { className?: string }) {
   const unread = bell.data?.unread ?? 0;
   const items = bell.data?.items ?? [];
   const close = () => setOpen(false);
+  // "Mark all read" leaves once nothing is unread: focus goes to the panel's heading (MEM-1).
+  const land = useFocusLanding();
+  const heading = React.useRef<HTMLHeadingElement>(null);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} className={cn("air-bell", ring, className)}>
@@ -34,9 +38,14 @@ export function NotificationBell({ className }: { className?: string }) {
       </PopoverTrigger>
       <PopoverContent side="bottom" align="end" sideOffset={8} className="air-bell-panel">
         <div className="air-bell-head">
-          <h2 className="text-sm font-semibold">Notifications</h2>
+          <h2 ref={heading} tabIndex={-1} className={cn("text-sm font-semibold", ring)}>Notifications</h2>
           {unread > 0 && (
-            <button type="button" disabled={mark.isPending} onClick={() => mark.mutate({ all: true })} className={cn("twc-link text-sm", ring)}>Mark all read</button>
+            <button
+              type="button" disabled={mark.isPending} className={cn("twc-link text-sm", ring)}
+              onClick={() => mark.mutate({ all: true }, { onSuccess: () => land(() => heading.current) })}
+            >
+              Mark all read
+            </button>
           )}
         </div>
         {bell.isError && !bell.data ? <p role="alert" className="air-bell-note">We couldn’t load your notifications.</p>
@@ -50,7 +59,8 @@ export function NotificationBell({ className }: { className?: string }) {
                     {...(target(n.link) as { to: "/" })}
                     data-unread={n.read ? undefined : ""}
                     onClick={() => { if (!n.read) mark.mutate({ ids: [n.id] }); close(); }}
-                    className={ring}
+                    // Inset, so the list's scroll box doesn't clip it (MEM-2).
+                    className={cn(ring, "focus-visible:-outline-offset-2")}
                   >
                     <span>{n.text}{!n.read && <span className="sr-only"> (unread)</span>}</span>
                     <time dateTime={new Date(n.at).toISOString()}>{when(n.at)}</time>

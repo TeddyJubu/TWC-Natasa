@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, screen, within } from "@testing-library/react";
-import { renderWithQueries } from "@/test/dom";
+import { paragraph, renderWithQueries } from "@/test/dom";
 
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
@@ -254,7 +254,7 @@ describe("/events/<slug>", () => {
 
     loaderData = { event: detail(), viewer: { ...signedOut, signedIn: true } };
     renderWithQueries(<Page />);
-    expect(await screen.findByText("Bring a guest comes with Member. Become a Member.")).toBeTruthy();
+    expect(await screen.findByText(paragraph("Bring a guest comes with Member. Become a Member."))).toBeTruthy();
     expect(bringGuest).toHaveBeenCalledWith({ data: { eventUid: "e1" } });
     const panel = screen.getByRole("complementary", { name: "Are you coming?" });
     expect(panel.compareDocumentPosition(screen.getByRole("heading", { name: "Bring a guest" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

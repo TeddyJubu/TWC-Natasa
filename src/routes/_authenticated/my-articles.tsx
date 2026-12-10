@@ -142,11 +142,12 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
         <span className="font-medium">Title</span>
         <input ref={titleField} className={fieldClass} value={title} maxLength={MAX_TITLE} required onChange={(e) => setTitle(e.target.value)} />
       </label>
-      <label className="flex flex-col gap-1.5">
-        <span className="font-medium">Your article</span>
-        <textarea className={`${fieldClass} min-h-[360px]`} value={body} maxLength={MAX_BODY} required onChange={(e) => setBody(e.target.value)} aria-describedby="article-format" />
+      {/* The hint sits outside the label: it describes the field, it isn't part of its name (MEM-16). */}
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="article-body" className="font-medium">Your article</label>
+        <textarea id="article-body" className={`${fieldClass} min-h-[360px]`} value={body} maxLength={MAX_BODY} required onChange={(e) => setBody(e.target.value)} aria-describedby="article-format" />
         <span id="article-format" className="text-sm">{FORMAT_HELP}</span>
-      </label>
+      </div>
       <div className="flex flex-col gap-1.5">
         <span className="font-medium">Cover photo (optional)</span>
         <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Cover photo" className="min-h-11" onChange={(e) => void pick(e)} />
