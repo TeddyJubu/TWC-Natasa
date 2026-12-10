@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { chooseValue, renderWithQueries } from "@/test/dom";
+import { chooseValue, paragraph, renderWithQueries } from "@/test/dom";
 
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
@@ -70,7 +70,8 @@ describe("/directory", () => {
   it("on the guest tier: the locked line and no card, even with cards in the cache", () => {
     const locked = "Directory and chat rooms come with Member. Become a Member.";
     renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: true, admin: false, locked: { directory: locked } }], ...seed.slice(1)]);
-    expect(screen.getByText(locked)).toBeTruthy();
+    expect(screen.getByText(paragraph(locked))).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Become a Member." }).getAttribute("href")).toBe("/membership");
     expect(screen.queryByRole("list", { name: /Members, page/ })).toBeNull();
     expect(screen.queryByText("Lucía Ferreira")).toBeNull();
   });

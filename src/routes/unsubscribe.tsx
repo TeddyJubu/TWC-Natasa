@@ -3,6 +3,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { postApi } from "@/app/api";
 import { Refusal } from "@/app/refusal";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { DEFAULTS, isGroup } from "@/features/notifications/catalogue";
 
 // The link under an optional email (TWCN-19): it turns off that one group's emails for the account it names, signed
@@ -18,7 +19,8 @@ export const Route = createFileRoute("/unsubscribe")({
   component: UnsubscribePage,
 });
 
-type State = { at: "ready" } | { at: "sending" } | { at: "done"; label: string } | { at: "failed"; message: string };
+/** `dead`: the server no longer knows the link (a 404), so the button can't work and goes. */
+type State = { at: "ready" } | { at: "sending" } | { at: "done"; label: string } | { at: "failed"; message: string; dead: boolean };
 
 /** The group a link names, read only to word the page (the server checks the link). */
 const labelOf = (token: string) => {
@@ -29,6 +31,9 @@ const labelOf = (token: string) => {
 function UnsubscribePage() {
   const [token, setToken] = React.useState<string | null>(null);
   const [state, setState] = React.useState<State>({ at: "ready" });
+  // The button leaves with the answer: focus goes to "Done." or to the refusal (MEM-1).
+  const land = useFocusLanding();
+  const answer = React.useRef<HTMLParagraphElement>(null);
 
   React.useEffect(() => {
     const read = () => {
@@ -47,9 +52,12 @@ function UnsubscribePage() {
     setState({ at: "sending" });
     try {
       const done = await postApi<{ label: string }>("/api/unsubscribe", { t: token });
+      land(() => answer.current);
       setState({ at: "done", label: done.label });
     } catch (error) {
-      setState({ at: "failed", message: error instanceof Refusal ? error.message : "Something went wrong. Please try again." });
+      const dead = error instanceof Refusal && error.status === 404;
+      if (dead) land(() => answer.current);
+      setState({ at: "failed", message: error instanceof Refusal ? error.message : "Something went wrong. Please try again.", dead });
     }
   }
 
@@ -63,17 +71,21 @@ function UnsubscribePage() {
         {token !== null && !label && <p role="alert" className="twc-notice twc-notice--danger">This link isn’t complete. Open it again from your email.</p>}
         {label && state.at !== "done" && (
           <>
-            <p>We’ll stop emailing you about <b>{label}</b>. Everything else stays as it is.</p>
-            {state.at === "failed" && <p role="alert" className="twc-notice twc-notice--danger">{state.message}</p>}
-            <button type="button" className="twc-btn w-fit" disabled={state.at === "sending"} onClick={() => void turnOff()}>
-              {state.at === "sending" ? "Turning off…" : "Turn these emails off"}
-            </button>
+            <p>We’ll stop emailing you about ‘<b>{label}</b>’ emails. Everything else stays as it is.</p>
+            {state.at === "failed" && (
+              <p ref={answer} role="alert" tabIndex={-1} className="twc-notice twc-notice--danger">{state.message}</p>
+            )}
+            {!(state.at === "failed" && state.dead) && (
+              <button type="button" className="twc-btn w-fit" disabled={state.at === "sending"} onClick={() => void turnOff()}>
+                {state.at === "sending" ? "Turning off…" : "Turn these emails off"}
+              </button>
+            )}
           </>
         )}
         {state.at === "done" && (
           <div role="status" className="flex flex-col gap-3">
-            <p className="font-display text-[28px] font-extrabold leading-none [font-stretch:75%]">Done.</p>
-            <p>We won’t email you about {state.label} any more.</p>
+            <p ref={answer} tabIndex={-1} className="font-display text-[28px] font-extrabold leading-none [font-stretch:75%]">Done.</p>
+            <p>We won’t email you about ‘{state.label}’ emails any more.</p>
           </div>
         )}
         <Link to="/account/notifications" className="twc-link w-fit">Choose what we email you</Link>

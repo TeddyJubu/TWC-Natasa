@@ -16,6 +16,7 @@ import { FindConstellation } from "@/app/canvas/FindConstellation";
 import { Letter } from "@/app/canvas/Letter";
 import { jsonLdScript, organizationLd, parseSiteUrl } from "@/app/seo";
 import { siteUrl } from "@/app/site-url";
+import { AccountDeletedNotice } from "@/features/account/account-deleted";
 
 export const Route = createFileRoute("/")({
   head: () => {
@@ -49,6 +50,7 @@ function HomePage() {
     <AppPage className="sb-home">
       <AppNav />
       <main id="main" tabIndex={-1} className="outline-none">
+        <AccountDeletedNotice />
         <Intro />
         <Constellations />
         <Members />

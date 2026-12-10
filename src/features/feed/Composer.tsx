@@ -93,7 +93,7 @@ export function Composer({ name }: { name: string }) {
       <div className="air-compose-foot">
         <label className={cn("air-compose-add", photos.length >= MAX_PHOTOS && "is-full")}>
           <input type="file" multiple accept={AVATAR_TYPES.join(",")} onChange={pick} disabled={photos.length >= MAX_PHOTOS} className="sr-only" />
-          Photo<span className="sr-only">s (up to {MAX_PHOTOS})</span>
+          <Icon name="image" className="size-4" />Photo<span className="sr-only">s (up to {MAX_PHOTOS})</span>
         </label>
         <fieldset className="air-kinds">
           <legend className="sr-only">What kind of post</legend>
